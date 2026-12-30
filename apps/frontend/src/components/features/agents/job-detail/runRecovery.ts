@@ -16,6 +16,10 @@ export type FollowUpAction = 'watchPr' | 'resume' | 'retry';
 /** What the composer has out: `goal` is the write of `/goal`, which sends no message. */
 export type FollowUpSubmission = 'draft' | 'goal' | FollowUpAction;
 
+/** Whether a message that the page writes itself is on its way, which no draft shows. */
+export const sendsOwn = (submitting: FollowUpSubmission | null): boolean =>
+  submitting !== null && submitting !== 'draft' && submitting !== 'goal';
+
 /** The key every tab shares for Resume or Retry at one conversation boundary. */
 export function recoveryRequestId(
   action: 'resume' | 'retry',

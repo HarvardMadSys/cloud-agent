@@ -65,11 +65,15 @@ describe('opening a section', () => {
     expect(path.result.current).toBe('/settings/account');
   });
 
-  it('takes away the outline of a task that was opened from the page clicked', () => {
+  it.each([
+    ['its link', openSection],
+    ['another link', returnToPage],
+  ])('gives up the task on its way when %s leads to the page still shown', (_, follow) => {
     const task = renderHook(() => useTaskOpening());
-    act(() => openTask({ jobId: 'job', title: 'Job', ahead: true }));
+    act(() => openTask({ jobId: 'job', title: 'Job' }));
+    act(() => void follow('/settings/memory'));
     expect(task.result.current?.jobId).toBe('job');
-    act(() => void openSection('/settings/account'));
+    act(() => void follow('/settings/account'));
     expect(task.result.current).toBeNull();
   });
 

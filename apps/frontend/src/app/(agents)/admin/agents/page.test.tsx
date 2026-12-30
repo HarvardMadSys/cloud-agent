@@ -234,6 +234,27 @@ describe('the servers of an agent', () => {
     ]);
   });
 
+  it('calls a silent server offline, as the page Servers does, whatever its last state was', async () => {
+    const heard = (host: string, at: string) => server(host, { last_heartbeat_at: at });
+    list.mockResolvedValue(
+      pool({
+        observed_at: '2026-10-10T10:00:00Z',
+        hosts: [
+          heard('runner-b', '2026-10-10T09:50:00Z'),
+          heard('runner-a', '2026-10-10T09:59:50Z'),
+        ],
+      }),
+    );
+    render(<AdminAgentsPage />);
+    await menu();
+    const servers = openServers(/^Claude Code on servers: 1 of 1 online/);
+    expect(
+      within(servers)
+        .getAllByRole('rowheader')
+        .map(({ textContent }) => textContent),
+    ).toEqual(['runner-a', 'runner-boffline']);
+  });
+
   it('are listed for an agent whose versions no server has reported', async () => {
     list.mockResolvedValue(
       pool({ hosts: [server('runner-a', { runtime_versions_available: null })] }),

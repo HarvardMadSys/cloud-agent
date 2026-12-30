@@ -667,7 +667,7 @@ describe('CloudLab auto-scaling panel', () => {
       name: /Enable CloudLab auto-scaling/,
     });
     expect(enabled).toBeDisabled();
-    expect(screen.getByText(/Placement is pinned/)).toBeInTheDocument();
+    expect(screen.getByText(/Set New sandbox location to Any server/)).toBeInTheDocument();
     expect(screen.getByText(/Select at least 2 available deployment profiles/)).toBeInTheDocument();
   });
 

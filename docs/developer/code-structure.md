@@ -369,17 +369,19 @@ the chat's sandbox, and which places it waits for. The route's handler names
 that `Call` with `serves`, and the client of the runner or of the control plane
 sends it, so the two sides cannot differ in any of them. A turn is answered
 with a stream: its `Call` answers with `Lines`, and its handler names it with
-`streams`. So does the download of a workspace, with `Bytes`. The runner's
-routes for installation snapshots, for a member's start, its steps and its
-turn, and for the host's settings, policies and inventory are declared this
-way, and the control plane's for files and Git. The others still name their
-path on each side, with `route`. The runner calls six of those: the initial
-archive and its status, the preparation of an environment and its cancellation,
-SSH access, and the health check. The routes about a chat's workspace already
-have their refusals there. The control plane asks an error which one it is with
-`refused_with`, which also knows what a host says that is not updated yet. It
-sends a chat's requests through `ChatWorkspace.ask`, which counts a start of
-the container for exactly the calls that may start it.
+`streams`. So do the download of a workspace and a terminal's output, with
+`Bytes`. The runner's routes for installation snapshots, for a member's start,
+its steps and its turn, and for the host's settings, policies and inventory are
+declared this way. So are the control plane's for files, Git, terminals and
+sign-ins, and those that both use, for the preparation of an environment and SSH
+access. The others still name their path on each side, with `route`. The runner
+calls three of those: the initial archive, its status, and the health check. The
+control plane asks an error which refusal it is with `refused_with`, which also
+knows what a host says that is not updated yet. It sends a chat's requests about
+files and Git through `ChatWorkspace.ask`. What takes more than one request,
+such as the start of a terminal whose environment is prepared first, is in
+`sandbox_manager/sandbox_commands.py`. The client counts a start of the container
+for exactly the calls that may start it.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they

@@ -45,6 +45,7 @@ function open(text?: string) {
       queue: { apply },
       draft,
       files: { whileSending, reset } as never,
+      box: { current: null },
       blocked: false,
       compose,
       onSent,

@@ -314,7 +314,12 @@ describe('a server that does not answer', () => {
 
   it('forgets one added by hand whose machine is gone, or says what keeps its record', async () => {
     answerPool(pool([host({ ...SILENT, status: 'offline' })]));
-    mocked.remove.mockResolvedValue(pool([host({ status: 'disabled' })]));
+    // Removed, it is as silent as before, and every later read says the same of it.
+    const removed = pool([host({ ...SILENT, status: 'disabled' })]);
+    mocked.remove.mockImplementation(async () => {
+      answerPool(removed);
+      return removed;
+    });
     mocked.forget.mockRejectedValueOnce(refused('retained_groups_present'));
     openServer();
     const dialog = await open('runner-a');

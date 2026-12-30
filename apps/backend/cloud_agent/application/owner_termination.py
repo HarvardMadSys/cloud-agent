@@ -25,6 +25,15 @@ from cloud_agent.domain.accounts import permissions_for
 from cloud_agent.domain.host_pool import HOST_DISABLED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.providers.alert_webhook import deliver_event
+from cloud_agent_shared.contract.call import NoFields, Unread
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    LIST_TERMINALS,
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+    TerminalCoordinationRequest,
+    TerminalIds,
+)
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
@@ -66,7 +75,9 @@ async def _end_group_terminals(
     storage: Storage, group: dict[str, Any], token: str, open_for: timedelta
 ) -> bool:
     """Freeze, kill and release one group's terminals; whether nothing is left to wait for."""
-    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+    from cloud_agent.sandbox_manager.sandbox_manager_client import (
+        SandboxManagerError,
+    )
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         sandbox_manager_configuration_error,
         sandbox_manager_for_host,
@@ -96,15 +107,24 @@ async def _end_group_terminals(
     workspace = str(group["workspace_id"])
     try:
         async with asyncio.timeout(HOST_TIMEOUT_S):
-            await manager.suspend_terminals(workspace, job_id=token)
-            listing = await manager.list_terminals(workspace)
-            for terminal in listing.get("terminals") or []:
+            turn = TerminalCoordinationRequest.model_construct(job_id=token)
+            await manager.send(SUSPEND_TERMINALS, turn, reading=Unread, workspace_id=workspace)
+            listing = await manager.send(
+                LIST_TERMINALS, NoFields(), reading=TerminalIds, workspace_id=workspace
+            )
+            for terminal in listing.terminals:
                 try:
-                    await manager.delete_terminal(workspace, str(terminal["id"]))
+                    await manager.send(
+                        CLOSE_TERMINAL,
+                        NoFields(),
+                        reading=Unread,
+                        workspace_id=workspace,
+                        terminal_id=terminal.id,
+                    )
                 except SandboxManagerError as exc:
                     if exc.status_code != 404:
                         raise
-            await manager.resume_terminals(workspace, job_id=token)
+            await manager.send(RESUME_TERMINALS, turn, reading=Unread, workspace_id=workspace)
     except Exception as exc:
         if isinstance(exc, SandboxManagerError) and exc.status_code == 404:
             # No such workspace any more: its processes went with it.

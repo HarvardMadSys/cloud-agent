@@ -75,7 +75,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 2
+max_exceptions = 0
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -120,11 +120,3 @@ layers = [
 ]
 
 [host.exceptions]
-programs = [
-    # Step 2, `Call`: what the runner and the Sandbox Manager send each other moves to the shared contract.
-    "ephemeral_sign_in -> manager_api.models",
-]
-sessions = [
-    # Step 2, `Call`, as above.
-    "subscription_sign_in -> manager_api.models (types)",
-]

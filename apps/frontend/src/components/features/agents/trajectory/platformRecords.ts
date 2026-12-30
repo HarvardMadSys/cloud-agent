@@ -5,7 +5,7 @@
 import { translate } from '@/lib/i18n/translate';
 import { readableValue } from '../adapt/events';
 import { AGENT_START, READY_PHASES } from '../conversation/transcriptStatus';
-import { asText } from './payload';
+import { asText } from '@/lib/payload';
 import type { RunOutcome } from './runOutcome';
 import {
   isStagePhase,

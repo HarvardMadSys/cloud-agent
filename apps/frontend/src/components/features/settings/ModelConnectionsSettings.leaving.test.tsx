@@ -221,7 +221,7 @@ describe('the provider’s offer, pressed before its page is left', () => {
 
   it('does not take the owner from the page they went to', async () => {
     const { read, page } = await revisit(offering(false));
-    fireEvent.click(button('Create or link a Example Inference account'));
+    fireEvent.click(button('Create or link an account at Example Inference'));
     page.unmount();
     await read.answer(offering(false));
     expect(api.startModelSignIn).not.toHaveBeenCalled();

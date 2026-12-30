@@ -1,12 +1,12 @@
 import { english } from '../english';
 
 export const modelSignInEn = english({
-  'modelSignIn.action': 'Create or link a {name} account',
+  'modelSignIn.action': 'Create or link an account at {name}',
   'modelSignIn.leaving': 'Opening {name}…',
   'modelSignIn.description':
     'You approve a key at {name}, and it comes back as a verified connection of your own. {name} bills it and sets its usage limits.',
   'modelSignIn.noticeDescription':
-    'Create a {name} account, or link the one you have, to get a key of your own in one step.',
+    'Create an account at {name}, or link the one you have, to get a key of your own in one step.',
   'modelSignIn.manual': 'Add a connection by hand',
   'modelSignIn.setUp': 'Set up models',
   'modelSignIn.settingUp': 'Setting up your models…',

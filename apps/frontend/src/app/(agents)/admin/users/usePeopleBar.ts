@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import {
   choiceFilter,
   linkFilter,
@@ -42,6 +42,19 @@ export function usePeopleBar({
 }) {
   const t = useT();
   const change = (part: Partial<UserFilters>) => onChange((current) => ({ ...current, ...part }));
+  /** The state before Withdrawn was chosen, which holds the list to active accounts by itself. */
+  const stateBefore = useRef<UserFilters['state']>('');
+  const withdrawn = filters.status === 'revoked' && filters.state === 'active';
+  useEffect(() => {
+    if (!withdrawn) stateBefore.current = '';
+  }, [withdrawn]);
+  const chooseStatus = (status: UserFilters['status']) => {
+    if (status === 'revoked') {
+      stateBefore.current = filters.state;
+      change({ status, state: 'active' });
+    } else if (filters.status === 'revoked') change({ status, state: stateBefore.current });
+    else change({ status });
+  };
   const view = COUNT_VIEWS.find(
     ({ status, state }) => filters.status === status && filters.state === state,
   );
@@ -68,8 +81,7 @@ export function usePeopleBar({
         value: filters.status,
         initial: '',
         options: translated(FILTERS, t),
-        onChange: (status) =>
-          change(status === 'revoked' ? { status, state: 'active' } : { status }),
+        onChange: chooseStatus,
       }),
     ),
     held(

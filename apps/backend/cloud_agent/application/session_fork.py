@@ -25,8 +25,8 @@ from cloud_agent.environments.environments import (
     EnvironmentNotFound,
 )
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.sandbox_manager.sandbox_commands import prepare_environment
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    ENVIRONMENT_PREPARATION_TIMEOUT_S,
     SHARED_FORK_END_TIMEOUT_S,
     SHARED_SANDBOX_TIMEOUT_S,
     SandboxManagerError,
@@ -34,6 +34,8 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     shared_fork_timeout_s,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_environment import PREPARATION_S
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
@@ -242,10 +244,13 @@ async def _ready_host(
                 job_store,
                 operation_id,
                 coordinator_token,
-                host_timeout_s=ENVIRONMENT_PREPARATION_TIMEOUT_S,
+                host_timeout_s=PREPARATION_S,
             )
-            await sandbox_manager.with_start_seq(start_seq).prepare_environment(
-                str(operation["source_thread_id"]), environment
+            await prepare_environment(
+                sandbox_manager.with_start_seq(start_seq),
+                str(operation["source_thread_id"]),
+                environment,
+                reading=Unread,
             )
     except (SandboxManagerError, Refused) as exc:
         await job_store.session_fork.release_session_fork_materialization(

@@ -18,6 +18,11 @@ from cloud_agent.crypto.credential_cipher import (
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
+from cloud_agent_shared.contract.manager_terminals import (
+    TAKE_NEW_SIGN_IN,
+    NewSignIn,
+    SharedNewSignInRequest,
+)
 from cloud_agent_shared.kept_logins import (
     KeptLogin,
     decode_login,
@@ -29,6 +34,7 @@ from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 if TYPE_CHECKING:
     from cloud_agent.ports.subscription_logins import KeepOutcome, SubscriptionLoginRepository
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 logger = get_logger(__name__)
 
@@ -170,15 +176,9 @@ async def keep_new_sign_in(
     )
 
 
-class _NewSignInSource(Protocol):
-    async def new_sign_in(
-        self, thread_id: str, *, runtime_id: str, slot_id: int
-    ) -> dict[str, Any]: ...
-
-
 async def keep_terminal_sign_in(
     store: _Storage,
-    sandbox_manager: _NewSignInSource,
+    sandbox_manager: SandboxManagerClient,
     *,
     user_id: str,
     job_id: str,
@@ -195,9 +195,13 @@ async def keep_terminal_sign_in(
     """
     if not keeps_sign_in(runtime):
         return False
-    answer = await sandbox_manager.new_sign_in(thread_id, runtime_id=runtime, slot_id=slot_id)
-    content, signed_in_at = answer.get("content"), answer.get("signed_in_at")
-    if not answer.get("changed") or not isinstance(content, str):
+    taken = await sandbox_manager.send(
+        TAKE_NEW_SIGN_IN,
+        SharedNewSignInRequest.model_construct(runtime_id=runtime, slot_id=slot_id),
+        reading=NewSignIn,
+        thread_id=thread_id,
+    )
+    if not taken.changed or taken.content is None:
         return False
     try:
         outcome = await keep_new_sign_in(
@@ -205,8 +209,8 @@ async def keep_terminal_sign_in(
             user_id=user_id,
             job_id=job_id,
             runtime=runtime,
-            content=content,
-            signed_in_at=signed_in_at if isinstance(signed_in_at, int) else None,
+            content=taken.content,
+            signed_in_at=taken.signed_in_at,
         )
     except ValueError:
         logger.warning("agent_kept_sign_in_invalid", extra={"runtime": runtime})

@@ -400,6 +400,8 @@ interface ListTableProps<Row> extends TableProps<Row> {
   onClearFilters?: () => void;
   /** What stands in place of rows where there are none at all: one line, and what to do next. */
   empty: ReactNode;
+  /** Where else something matches, for where nothing does here. */
+  elsewhere?: ReactNode;
   /** Under the rows, or what stands in their place: the way to more of them, or to other pages. */
   more?: ReactNode;
 }
@@ -409,8 +411,9 @@ function NoRows({
   filtered,
   onClearFilters,
   empty,
+  elsewhere,
   opened,
-}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'> & {
+}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty' | 'elsewhere'> & {
   /** The row that was the only one. */
   opened: OpenedRow | null;
 }) {
@@ -421,6 +424,7 @@ function NoRows({
     <div ref={place}>
       <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
         {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
+        {filtered ? elsewhere : null}
         {filtered && onClearFilters ? (
           <Button onClick={onClearFilters}>{words.clearFilters}</Button>
         ) : null}
@@ -445,6 +449,7 @@ export function ListTable<Row>({
   filtered = false,
   onClearFilters,
   empty,
+  elsewhere,
   more,
   ...table
 }: ListTableProps<Row>) {
@@ -466,7 +471,8 @@ export function ListTable<Row>({
         <Rows {...table} {...{ name, opened, waiting }} rows={shown} />
       </>
     );
-  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty, opened }} />;
+  else if (shown)
+    body = <NoRows {...{ what, filtered, onClearFilters, empty, elsewhere, opened }} />;
   const reading = loading && shown === null;
   const list = (
     <Outlined

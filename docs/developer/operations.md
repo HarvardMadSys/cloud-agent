@@ -4253,7 +4253,7 @@ and says how long it has been silent. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
 **New sandbox location** selector over the list picks where a chat with no sandbox is
-created; the default, **Automatic**, lets whichever host polls first take it.
+created; the default, **Any server**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:
 
@@ -5074,7 +5074,7 @@ forge a record, so nothing acts on them; the request meter entry in
 A deployment can name one model provider where an owner creates an account, or
 signs in to the one they have, and comes back with a key of their own. The
 owner never copies a key: the composer's set-up notice and **Settings →
-Models** show **Create or link a *provider* account** while the owner has no
+Models** show **Create or link an account at *provider*** while the owner has no
 connection with that provider's Base URL. The flow follows OpenRouter's PKCE
 key flow
 ([design](../agents/specs/2026-11-28-model-provider-sign-in.md)).

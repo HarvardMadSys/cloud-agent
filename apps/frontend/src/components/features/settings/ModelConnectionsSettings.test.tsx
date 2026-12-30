@@ -1003,7 +1003,7 @@ describe('signing in at the deployment provider', () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));
     renderSettings();
     const button = await screen.findByRole('button', {
-      name: 'Create or link a Example Inference account',
+      name: 'Create or link an account at Example Inference',
     });
     fireEvent.click(screen.getByRole('button', { name: 'About Example Inference' }));
     expect(screen.getByRole('dialog', { name: 'About Example Inference' })).toHaveTextContent(

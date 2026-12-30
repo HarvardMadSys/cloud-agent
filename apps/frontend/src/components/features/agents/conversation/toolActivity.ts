@@ -5,7 +5,7 @@ import {
   asParsedRecord as record,
   firstText as text,
   parseJsonText as valueOf,
-} from '../trajectory/payload';
+} from '@/lib/payload';
 
 export interface ActivityTask {
   id?: string;

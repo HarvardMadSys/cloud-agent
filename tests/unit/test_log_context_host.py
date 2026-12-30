@@ -25,6 +25,7 @@ from tests.unit.test_member_launch_census import _context as _launch_context
 from cloud_agent import app as control_plane
 from cloud_agent.api.services import ApiServices
 from cloud_agent.relays.model.services import ModelRelayServices
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlaneClient,
 )
@@ -37,6 +38,13 @@ from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    TerminalFollowRequest,
+)
 from cloud_agent_shared.log_context import LOG_CONTEXT_HEADER, LogIds, bind
 
 if TYPE_CHECKING:
@@ -319,8 +327,10 @@ async def test_a_terminal_names_the_conversation_that_opened_it(monkeypatch) -> 
         with serving(lambda: manager_app(SharedSupervisor()), log_config=None) as (host, port):
             client = ControlPlaneClient(f"http://{host}:{port}", _TOKEN)
             with bind(job_id="ajob_1", attempt_id=3, thread_id="athr_child"):
-                opened = await client.create_terminal("athr_child", rows=24, cols=80)
-            await client.delete_terminal("athr_child", opened["id"])
+                opened = await open_terminal(client, "athr_child", rows=24, cols=80)
+            await client.send(
+                CLOSE_TERMINAL, NoFields(), workspace_id="athr_child", terminal_id=opened["id"]
+            )
     assert _lines(written, "read a terminal") == [
         {"thread_id": "athr_child", "sandbox_id": "asbx_shared"}
     ]
@@ -339,13 +349,18 @@ async def test_the_control_planes_client_names_the_work_of_each_request(monkeypa
         with serving(lambda: manager_app(SharedSupervisor()), log_config=None) as (host, port):
             client = ControlPlaneClient(f"http://{host}:{port}", _TOKEN)
             with bind(job_id="ajob_1", thread_id="athr_source"):
-                await client.list_terminals("athr_source")
-            await client.list_terminals("athr_child")
+                await client.send(LIST_TERMINALS, NoFields(), workspace_id="athr_source")
+            await client.send(LIST_TERMINALS, NoFields(), workspace_id="athr_child")
             with (
                 bind(job_id="ajob_2", thread_id="athr_source"),
                 pytest.raises(Exception, match="terminal"),
             ):
-                await client.stream_terminal("athr_source", "term_gone", after=0)
+                await client.open_stream(
+                    FOLLOW_TERMINAL,
+                    TerminalFollowRequest(),
+                    workspace_id="athr_source",
+                    terminal_id="term_gone",
+                )
     assert _lines(written, "GET /") == [
         {"job_id": "ajob_1", "thread_id": "athr_source"},
         {"thread_id": "athr_child"},

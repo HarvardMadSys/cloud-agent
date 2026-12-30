@@ -156,6 +156,7 @@ export function useFollowUpSend({
     queue,
     draft,
     files: attachments,
+    box: followUpBox,
     blocked: contextLost || isArchived || attachments.uploading || mcp.saving || ssh.saving,
     // An idle conversation takes the message as its next turn; a busy one queues it.
     compose: async () => {
@@ -185,9 +186,7 @@ export function useFollowUpSend({
       const moved = name !== 'draft' && codeOf(cause) === 'conversation_changed';
       const arrived = codeOf(cause) === 'message_already_arrived';
       // One taken back may have arrived too, with only its answer lost.
-      const takenBack = cause instanceof TakenBack;
-      if (moved || arrived || takenBack) void queue.refresh();
-      if (takenBack) followUpBox.current?.focus();
+      if (moved || arrived || cause instanceof TakenBack) void queue.refresh();
     },
   });
 

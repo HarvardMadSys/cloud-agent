@@ -1,6 +1,9 @@
 import type { accountAdminEn } from './accountAdmin';
+import type { countsAdminEn } from './countsAdmin';
 
-export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
+type OwnKey = Exclude<keyof typeof accountAdminEn, keyof typeof countsAdminEn>;
+
+export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.tool.policy': '注册规则',
   'adminAccounts.views': '用户视图',
   'adminAccounts.view.people': '人员',
@@ -312,7 +315,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.field.description': '功能说明',
   'adminAccounts.mail.to': '收件人',
   'adminAccounts.mail.toAbout':
-    '只有已验证的邮箱会收到。收件人在你发送或安排发送的那一刻确定。已关闭的账号不会收到邮件。',
+    '只有已验证的邮箱会收到。收件人在你发送或安排发送的那一刻确定。已关闭的账号不会收到邮件。已批准的账号停用后算作“已撤销”。',
   'adminAccounts.mail.access': '权限',
   'adminAccounts.mail.account': '账号',
   'adminAccounts.mail.when': '时间',
@@ -368,6 +371,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.whatPeople': '收件人',
   'adminAccounts.mail.everyone': '所有人',
   'adminAccounts.mail.audience': '{access}的用户',
+  'adminAccounts.mail.audienceHadAccess': '停用前有权限的用户',
   'adminAccounts.mail.audienceAccounts': '{who}（{accounts}）',
   'adminAccounts.mail.toCount': '{who}，{count} 人',
   'adminAccounts.mail.sentAt': '发送时间',
