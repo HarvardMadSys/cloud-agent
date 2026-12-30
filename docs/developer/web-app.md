@@ -112,6 +112,14 @@ account's data, as these pages read theirs from the API. A new settings page
 needs its heading in `SectionOutline.tsx`, where Usage has its own; the heading
 of an Admin page is its label in `adminSections.ts`.
 
+The admin console has a search of its own over all its pages, which the same keys
+open there as open the task search elsewhere (`admin/palette/`). It finds the
+pages in `adminSections.ts` by their label and by the words that
+`dictionaries/adminPages.ts` and its Chinese counterpart give each one, so a new
+page needs an entry in both. Every result is a link, and Enter clicks it, so a
+page with unsaved changes asks before it is left. Results that arrive later go
+under those already shown.
+
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
 in the same places as the reader moves between them; in **My settings** the
@@ -119,7 +127,7 @@ sidebar holds the settings navigation instead of the task list. The account
 menu lists **My settings**, Usage for an account that may use agents, Admin for
 administrators only, and Status where the deployment has a status page, and
 marks the area the page is in. An item's `aria-current` is `page` on the page it
-opens and `true` elsewhere in that area (`AccountMenu.tsx`).
+opens and `true` elsewhere in that area (`AccountMenuPanel.tsx`).
 
 **Usage** (`/usage`) is the account's own figures: its containers, what they use
 now, its token and container-time history, and Context insights

@@ -13,10 +13,9 @@ import { ShowMore } from '@/components/ui/ShowMore';
 
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
-import { governorOf, hrefIn, isChanged } from './catalogue';
+import { hrefIn, isChanged } from './catalogue';
 import type { Only } from './ListChips';
-import { findSettings, type Found } from './searchSettings';
-import type { SearchPlace } from './searchWords';
+import { findSettings, type Found, type Place } from './searchSettings';
 import type { SetupLeft } from './setupLeft';
 import { AT_RULE, GROUP, Rows, SubjectOutline } from './SubjectGroups';
 import type { ConfigurationState } from './useConfiguration';
@@ -32,22 +31,20 @@ export interface Search {
 /** What the search or a chip of All settings leaves. */
 export function found(
   { asked, only }: Search,
-  { catalogue, editor, savedOf }: ConfigurationState,
+  { catalogue, editor, savedOf, insteadOf }: ConfigurationState,
   left: SetupLeft | null,
 ): Found[] {
-  const applying = new Set(editor.fields);
   const kept = (field: SettingField) => {
     if (only === 'setup') return left?.keys.has(field.key) ?? false;
     return only !== 'changed' || isChanged(field, savedOf(field));
   };
   if (!asked) {
+    const applying = new Set(editor.fields);
     return catalogue.fields
       .filter((field) => (only === 'setup' || applying.has(field)) && kept(field))
       .map((field) => ({ field }));
   }
-  const hits = findSettings(catalogue, asked, (field) =>
-    applying.has(field) ? field : governorOf(catalogue, field, editor.valueOf),
-  );
+  const hits = findSettings(catalogue, asked, insteadOf);
   return only ? hits.filter((hit) => 'field' in hit && kept(hit.field)) : hits;
 }
 
@@ -63,7 +60,7 @@ export function foundInWords(
 }
 
 /** Something in the settings that has a form of its own. */
-function PlaceRow({ label, path, href }: SearchPlace) {
+function PlaceRow({ label, path, href }: Place) {
   return (
     <div className="relative flex min-h-[57px] items-center border-b border-border/60 py-2 text-sm leading-5">
       <div className="min-w-0 flex-1">

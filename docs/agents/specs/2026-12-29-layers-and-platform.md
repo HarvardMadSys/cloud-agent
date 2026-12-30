@@ -75,8 +75,10 @@ CONTROL PLANE  one main process, three relay processes
                integrations  goals  deployment
  adapters      storage (repositories and shared SQL)   providers   host_client
  capabilities  mcp  source_control  context  usage  memory  skills  account rules  sandbox_archive ...
- core          domain   schemas   ports with several implementations
- foundation    outbound   settings   tokens   crypto   logging
+ core          schemas   ports with several implementations
+ settings      the declarations, the saved values and what is read of them, tokens
+ domain        rules and vocabulary, without I/O; reads no setting
+ foundation    outbound   crypto   logging
 
 SHARED         contract, trajectory model, agent CLI catalog, egress rules, masking
 
@@ -100,7 +102,7 @@ Most are one type or one function in the wrong place.
 | Where | What | Change |
 |---|---|---|
 | `ports`, `schemas` to a capability (18) | A port or a wire model names a capability's type | The type moves to `domain/` or `schemas/` |
-| `settings` to `domain`, `accounts`, `ports` (6), and to `source_control` (1) | The registry imports each owner's list of settings | Owners hand their lists to the registry at assembly |
+| `settings` to `domain`, `accounts`, `ports` (6), and to `source_control` (1) | The registry imports each owner's list of settings | The registry gets a layer of its own above `domain`, which reads no setting. A registration at assembly would leave the registry empty in a program that skips it |
 | `accounts` to `application`, `storage` (4) | Two command-line programs | They move to `deployment/` |
 | Three single ones (3) | `storage` to `goals`, `mcp` to `application`, `schemas` to `ports` | One type or function moves down |
 | Host, `container` upward (27) | The container manager installs CLIs, names checkpoints and builds the network guard | See [The container](#the-host) |

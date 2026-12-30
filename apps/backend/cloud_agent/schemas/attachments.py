@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.domain.attachments import (
-    MAX_ATTACHMENT_PATH_LENGTH,
+from cloud_agent.domain.attachments import MAX_ATTACHMENT_PATH_LENGTH
+from cloud_agent.settings import (
     attachment_max_file_bytes,
     attachment_max_files,
     attachment_max_total_bytes,
