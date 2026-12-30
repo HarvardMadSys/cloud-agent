@@ -200,7 +200,6 @@ async def create_github_repository(
         result = CreateGitHubRepositoryResponse(
             repo=created["full_name"],
             web_url=created["html_url"],
-            default_branch=created["default_branch"],
             accessible=False,
         )
     except UserAuthorizationRevoked as exc:

@@ -378,7 +378,6 @@ export function createFixture() {
         mcp_runtimes: ['codex'],
         goal_runtimes: ['codex'],
         plugin_runtimes: [],
-        runtime_reasoning_efforts: {},
         default_model: 'fixture-model',
         default_model_connection_id: connectionId,
         model_connections_enabled: true,
@@ -440,7 +439,6 @@ export function createFixture() {
       json(res, {
         configured: true,
         enabled: true,
-        checks_per_hour: 20,
         max_models: 16,
         connections: [],
       });

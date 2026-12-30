@@ -99,7 +99,6 @@ def _team(team: TeamRecord) -> TeamResponse:
     return TeamResponse(
         id=team.id,
         name=team.name,
-        owner_user_id=team.owner_user_id,
         role=team.role,
         revision=team.revision,
         member_count=team.member_count,
@@ -362,7 +361,6 @@ async def list_audit_events(
         events=[
             TeamAuditEventResponse(
                 id=event.id,
-                actor_user_id=event.actor_user_id,
                 action=event.action,  # type: ignore[arg-type]
                 target_user_id=event.target_user_id,
                 target_id=event.target_id,

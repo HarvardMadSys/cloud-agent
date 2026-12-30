@@ -151,7 +151,6 @@ class TeamResponse(BaseModel):
 
     id: str
     name: str
-    owner_user_id: str
     role: TeamRole
     revision: int
     member_count: int
@@ -192,10 +191,8 @@ class InvitationResponse(BaseModel):
 
     id: str
     status: InvitationStatus
-    created_by_user_id: str
     created_at: datetime
     expires_at: datetime
-    claimed_by_user_id: str | None
     request_state: JoinRequestState | None
 
 
@@ -249,7 +246,6 @@ class TeamAuditEventResponse(BaseModel):
     """One administrative action, without tokens or secrets."""
 
     id: int
-    actor_user_id: str
     action: TeamAuditAction
     target_user_id: str | None
     target_id: str | None

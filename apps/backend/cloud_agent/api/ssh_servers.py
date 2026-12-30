@@ -214,7 +214,6 @@ class SshServerView(BaseModel):
     install_command: str
     pending_public_key: str | None
     pending_install_command: str | None
-    last_check_at: datetime | None
     last_check_error: str | None
     last_check_message: str | None
     revision: int
@@ -280,7 +279,6 @@ def _view(row: dict[str, Any]) -> SshServerView:
         pending_install_command=(
             install_command(row["pending_public_key"]) if row.get("pending_public_key") else None
         ),
-        last_check_at=row.get("last_check_at"),
         last_check_error=error,
         last_check_message=_CHECK_MESSAGES.get(error) if error else None,
         revision=row["revision"],

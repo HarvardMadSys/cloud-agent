@@ -118,7 +118,6 @@ export function connectionList(
   return {
     configured: true,
     enabled: true,
-    checks_per_hour: 20,
     max_models: 16,
     connections,
     ...fields,
@@ -160,7 +159,6 @@ export function agentConfig(fields: Record<string, unknown>) {
     mcp_runtimes: ALL_AGENTS,
     goal_runtimes: ALL_AGENTS,
     plugin_runtimes: [],
-    runtime_reasoning_efforts: {},
     default_model: null,
     default_model_connection_id: null,
     model_connections: [],

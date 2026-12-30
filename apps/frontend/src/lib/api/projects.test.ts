@@ -126,8 +126,6 @@ describe('named projects and project memory API client', () => {
 
     answer({
       project_id: PROJECT_ID,
-      conversations_action: 'archive',
-      affected_conversations: 2,
     });
     await deleteNamedProject(PROJECT_ID, 'archive');
     expect(lastCall().path).toBe(`/v1/agent/named-projects/${PROJECT_ID}?conversations=archive`);

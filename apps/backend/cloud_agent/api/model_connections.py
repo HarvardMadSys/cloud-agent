@@ -21,7 +21,6 @@ from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import as_http_exception, error_detail
-from cloud_agent.application.model_connection_check import CHECKS_PER_HOUR
 from cloud_agent.application.model_connection_service import verification_refused
 from cloud_agent.application.model_connection_status import connection_statuses
 from cloud_agent.application.model_connections import (
@@ -192,7 +191,6 @@ class ModelConnectionList(BaseModel):
     configured: bool
     #: Off, existing connections can be disabled or deleted, but not added or re-enabled.
     enabled: bool = True
-    checks_per_hour: int = CHECKS_PER_HOUR
     max_models: int = MAX_MODELS
     connections: list[ModelConnectionView]
     #: The model provider the owner can create or link an account at for a key; absent when the

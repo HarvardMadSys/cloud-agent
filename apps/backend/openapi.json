@@ -6475,17 +6475,6 @@
             "title": "Repos Withheld",
             "type": "boolean"
           },
-          "runtime_reasoning_efforts": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "description": "Effort levels each runtime can express.",
-            "title": "Runtime Reasoning Efforts",
-            "type": "object"
-          },
           "runtimes": {
             "description": "Runtime ids that can run here.",
             "items": {
@@ -7268,17 +7257,6 @@
             "description": "The turn is running and waits for its owner to sign in to its agent.",
             "title": "Waiting For Sign In",
             "type": "boolean"
-          },
-          "workspace_epoch": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workspace Epoch"
           },
           "workspace_pr_url": {
             "anyOf": [
@@ -9128,17 +9106,6 @@
             "description": "The turn is running and waits for its owner to sign in to its agent.",
             "title": "Waiting For Sign In",
             "type": "boolean"
-          },
-          "workspace_epoch": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workspace Epoch"
           },
           "workspace_pr_url": {
             "anyOf": [
@@ -11497,17 +11464,6 @@
           "content": {
             "title": "Content",
             "type": "string"
-          },
-          "content_length": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content Length"
           },
           "content_truncated": {
             "default": false,
@@ -18577,12 +18533,6 @@
             "title": "Accessible",
             "type": "boolean"
           },
-          "default_branch": {
-            "maxLength": 1024,
-            "minLength": 1,
-            "title": "Default Branch",
-            "type": "string"
-          },
           "repo": {
             "maxLength": 140,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
@@ -18599,7 +18549,6 @@
         "required": [
           "repo",
           "web_url",
-          "default_branch",
           "accessible"
         ],
         "title": "CreateGitHubRepositoryResponse",
@@ -23860,24 +23809,9 @@
       "InvitationResponse": {
         "description": "An invitation's metadata; the link itself is shown once, on creation.",
         "properties": {
-          "claimed_by_user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Claimed By User Id"
-          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
-            "type": "string"
-          },
-          "created_by_user_id": {
-            "title": "Created By User Id",
             "type": "string"
           },
           "expires_at": {
@@ -23921,10 +23855,8 @@
         "required": [
           "id",
           "status",
-          "created_by_user_id",
           "created_at",
           "expires_at",
-          "claimed_by_user_id",
           "request_state"
         ],
         "title": "InvitationResponse",
@@ -25881,11 +25813,6 @@
       "ModelConnectionList": {
         "description": "The owner's connections, and whether this deployment can store keys at all.",
         "properties": {
-          "checks_per_hour": {
-            "default": 20,
-            "title": "Checks Per Hour",
-            "type": "integer"
-          },
           "configured": {
             "title": "Configured",
             "type": "boolean"
@@ -26368,28 +26295,13 @@
       "NamedProjectDeleteResponse": {
         "description": "Outcome of soft-deleting a named project.",
         "properties": {
-          "affected_conversations": {
-            "default": 0,
-            "title": "Affected Conversations",
-            "type": "integer"
-          },
-          "conversations_action": {
-            "enum": [
-              "keep",
-              "archive",
-              "delete"
-            ],
-            "title": "Conversations Action",
-            "type": "string"
-          },
           "project_id": {
             "title": "Project Id",
             "type": "string"
           }
         },
         "required": [
-          "project_id",
-          "conversations_action"
+          "project_id"
         ],
         "title": "NamedProjectDeleteResponse",
         "type": "object"
@@ -35413,18 +35325,6 @@
             "title": "Install Command",
             "type": "string"
           },
-          "last_check_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Check At"
-          },
           "last_check_error": {
             "anyOf": [
               {
@@ -35535,7 +35435,6 @@
           "install_command",
           "pending_public_key",
           "pending_install_command",
-          "last_check_at",
           "last_check_error",
           "last_check_message",
           "revision",
@@ -35720,10 +35619,6 @@
             "title": "Action",
             "type": "string"
           },
-          "actor_user_id": {
-            "title": "Actor User Id",
-            "type": "string"
-          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -35758,7 +35653,6 @@
         },
         "required": [
           "id",
-          "actor_user_id",
           "action",
           "target_user_id",
           "target_id",
@@ -35914,10 +35808,6 @@
             "title": "Name",
             "type": "string"
           },
-          "owner_user_id": {
-            "title": "Owner User Id",
-            "type": "string"
-          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -35935,7 +35825,6 @@
         "required": [
           "id",
           "name",
-          "owner_user_id",
           "role",
           "revision",
           "member_count",

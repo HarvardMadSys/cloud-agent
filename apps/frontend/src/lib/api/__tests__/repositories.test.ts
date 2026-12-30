@@ -16,7 +16,6 @@ const createdRepository: CreatedGitHubRepository = {
   repo: 'octocat/new-project',
   web_url: 'https://github.com/octocat/new-project',
   accessible: true,
-  default_branch: 'main',
 };
 
 describe('createGitHubRepository', () => {

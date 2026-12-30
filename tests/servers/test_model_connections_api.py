@@ -371,7 +371,6 @@ async def test_a_verified_create_stores_its_facts_and_only_the_keys_ciphertext(p
         listed = await client.get(PATH)
     assert listed.headers["Cache-Control"] == "no-store"
     assert listed.json()["configured"] is True
-    assert listed.json()["checks_per_hour"] == check.CHECKS_PER_HOUR
     assert listed.json()["max_models"] == 16
     assert _KEY not in listed.text
 

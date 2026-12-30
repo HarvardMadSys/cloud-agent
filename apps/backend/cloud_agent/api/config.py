@@ -48,7 +48,6 @@ from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.plugins import supported_plugin_runtimes
 from cloud_agent_shared.runtime_catalog import (
     registered_runtimes,
-    runtime_reasoning_efforts,
     runtimes_supporting_mcp,
 )
 
@@ -173,7 +172,6 @@ async def get_agent_config(
         disabled_model_connections=sum(
             1 for row in model_connections if not row.get("enabled") and usable_runtimes(row)
         ),
-        runtime_reasoning_efforts=runtime_reasoning_efforts(),
         default_model=connection_default[0] if connection_default else None,
         default_model_connection_id=connection_default[1] if connection_default else None,
         model_connections_enabled=model_connections_enabled(),

@@ -215,7 +215,6 @@ async def test_creation_uses_current_owners_encrypted_user_token_and_preserves_g
     assert response.json() == {
         "repo": "octocat/new-repo",
         "web_url": "https://github.com/octocat/new-repo",
-        "default_branch": "trunk",
         "accessible": False,
     }
     assert credentials.created == [

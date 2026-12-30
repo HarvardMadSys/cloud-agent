@@ -151,9 +151,6 @@ class AgentConfigResponse(BaseModel):
         ge=0,
         description="Disabled connections with a model this owner could run once enabled.",
     )
-    runtime_reasoning_efforts: dict[str, list[str]] = Field(
-        default_factory=dict, description="Effort levels each runtime can express."
-    )
     default_model: str | None = Field(
         default=None,
         description="The newest turn's model while its connection still lists it; null means ask.",

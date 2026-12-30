@@ -36,7 +36,6 @@ class CreateGitHubRepositoryResponse(BaseModel):
 
     repo: str = Field(..., pattern=REPO_PATTERN, max_length=140)
     web_url: str = Field(..., pattern=r"^https?://[^/]+/", max_length=2048)
-    default_branch: str = Field(..., min_length=1, max_length=1024)
     accessible: bool
 
 

@@ -1115,8 +1115,6 @@ export interface ApiSchemas {
     repos_reading?: boolean;
     /** Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why. */
     repos_withheld?: boolean;
-    /** Effort levels each runtime can express. */
-    runtime_reasoning_efforts?: Record<string, string[]>;
     /** Runtime ids that can run here. */
     runtimes?: string[];
     /** Runtimes that run only on their owner's own vendor subscription. */
@@ -1223,7 +1221,6 @@ export interface ApiSchemas {
     updated_at?: string | null;
     /** The turn is running and waits for its owner to sign in to its agent. */
     waiting_for_sign_in?: boolean;
-    workspace_epoch?: number | null;
     /** The newest pull request the conversation's agent opened through the GitHub relay. */
     workspace_pr_url?: string | null;
     /** All pull requests opened by this conversation through the GitHub relay, newest first. */
@@ -1482,7 +1479,6 @@ export interface ApiSchemas {
     updated_at?: string | null;
     /** The turn is running and waits for its owner to sign in to its agent. */
     waiting_for_sign_in?: boolean;
-    workspace_epoch?: number | null;
     /** The newest pull request the conversation's agent opened through the GitHub relay. */
     workspace_pr_url?: string | null;
     /** All pull requests opened by this conversation through the GitHub relay, newest first. */
@@ -1895,7 +1891,6 @@ export interface ApiSchemas {
   /** One durable user or assistant message in a task thread. */
   AgentThreadMessageResponse: {
     content: string;
-    content_length?: number | null;
     content_truncated?: boolean;
     created_at?: string | null;
     id: number;
@@ -3145,7 +3140,6 @@ export interface ApiSchemas {
   /** The created repository and its separately checked Agent access. */
   CreateGitHubRepositoryResponse: {
     accessible: boolean;
-    default_branch: string;
     repo: string;
     web_url: string;
   };
@@ -4122,9 +4116,7 @@ export interface ApiSchemas {
   };
   /** An invitation's metadata; the link itself is shown once, on creation. */
   InvitationResponse: {
-    claimed_by_user_id: string | null;
     created_at: string;
-    created_by_user_id: string;
     expires_at: string;
     id: string;
     request_state: 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired' | null;
@@ -4496,7 +4488,6 @@ export interface ApiSchemas {
   };
   /** The owner's connections, and whether this deployment can store keys at all. */
   ModelConnectionList: {
-    checks_per_hour?: number;
     configured: boolean;
     connections: ApiSchemas['ModelConnectionView'][];
     enabled?: boolean;
@@ -4586,8 +4577,6 @@ export interface ApiSchemas {
   };
   /** Outcome of soft-deleting a named project. */
   NamedProjectDeleteResponse: {
-    affected_conversations?: number;
-    conversations_action: 'keep' | 'archive' | 'delete';
     project_id: string;
   };
   /** The caller's active named projects. */
@@ -6284,7 +6273,6 @@ export interface ApiSchemas {
     host_key: ApiSchemas['SshHostKeyView'] | null;
     id: string;
     install_command: string;
-    last_check_at: string | null;
     last_check_error: string | null;
     last_check_message: string | null;
     name: string;
@@ -6335,7 +6323,6 @@ export interface ApiSchemas {
   /** One administrative action, without tokens or secrets. */
   TeamAuditEventResponse: {
     action: 'team_created' | 'team_renamed' | 'team_deleted' | 'invitation_created' | 'invitation_revoked' | 'join_requested' | 'join_approved' | 'join_declined' | 'member_left' | 'member_removed' | 'member_role_changed' | 'ownership_transferred' | 'environment_created' | 'environment_updated' | 'environment_archived';
-    actor_user_id: string;
     created_at: string;
     id: number;
     target_id: string | null;
@@ -6372,7 +6359,6 @@ export interface ApiSchemas {
     id: string;
     member_count: number;
     name: string;
-    owner_user_id: string;
     revision: number;
     role: 'owner' | 'admin' | 'member';
   };
