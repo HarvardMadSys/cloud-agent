@@ -440,6 +440,15 @@ highest reasoning level the model offers it reads a book
 (`sources/deepThought.ts`), and it blinks twice when the theme changes
 (`sources/themeChange.ts`). With reduced motion it does not fly.
 
+Nimbo shares in good news, and never in trouble. When the notice of a finished
+model setup leaves the box, Nimbo lands in its place without a word
+(`sources/landing.ts`). A plan sign-in that was just kept makes it hop and tuck a
+card under its scarf, with one line the first time for each plan; a GitHub
+connection just made gets a hop (`sources/goodNews.ts`). Such news is told in
+the memory of the page (`profile/nimboNews.ts`) and waits there until Nimbo is
+back on the box: ten minutes for a plan, 30 seconds for GitHub. With reduced
+motion only its face changes and the card is simply there.
+
 The keys that run the task describe the box to a screen reader and are not
 drawn: **Run**'s mark and title show them. Each suggestion is a chip with its
 title. Its reason and advice describe the chip, and show in a line under the

@@ -41,6 +41,7 @@ export const nimboZhCN: Record<keyof typeof nimboEn, string> = {
   'nimbo.load.full': '我的天空现在挤满啦！一有空位，我马上接住你的任务。',
   'nimbo.offline': '糟糕，雾太大，我看不见你了！检查一下网络连接吧？',
   'nimbo.online': '找到你啦！雾散了，我又能看见你了。',
+  'nimbo.news.plan': '掖好啦！你的 {account} 登录已加密保存。',
   'nimbo.task.done': '好耶，搞定啦！「{title}」已经为你准备好了。',
   'nimbo.task.oneDone': '好耶，搞定啦！你有个任务已经准备好了。',
   'nimbo.task.manyDone': '好耶，{n} 个任务都搞定啦！就等你来看了。',
