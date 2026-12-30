@@ -5,17 +5,21 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.support.agent_jobs import claim_job, create_job, expire_attempt, give_back
 
+from cloud_agent.context.context_timing import assemble_timing
+from cloud_agent.domain.attempt_totals import session_statistics, thread_stats
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.notices import sandbox_incident
 from cloud_agent.domain.record_uploads import RecordUpload, read_records as read_uploaded
 from cloud_agent.storage._sql import turn_log
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
+from cloud_agent.storage._sql.trajectory_events import record_end
 from cloud_agent_host.stream_redaction import Row
 from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open, write_record
@@ -98,6 +102,62 @@ async def test_records_leave_what_the_events_they_say_the_same_as_left(
         await job_pool.execute("UPDATE agent_jobs SET state = 'cancelled'")
     of_events, of_records = left
     assert of_records == of_events
+
+
+@pytest.mark.parametrize("writes_records", [False, True], ids=["in events", "in records"])
+async def test_the_start_of_the_sandbox_is_not_the_models_time(
+    job_store, job_pool, writes_records
+) -> None:
+    """For a host of either release, and once more after an earlier control plane summed it up."""
+    claim = await _claimed(job_store, writes_records=writes_records)
+    host = TurnLog("claude-code")
+    told = [
+        ("lifecycle", {"phase": "started"}, 0),
+        ("lifecycle", {"phase": "environment_prepared"}, 15),
+        ("lifecycle", {"phase": "turn_started"}, 20),
+        ("message", {"text": "Hello."}, 23),
+        ("usage", {"output_tokens": 40}, 23),
+        ("lifecycle", {"phase": "result"}, 24),
+        ("lifecycle", {"phase": "shared_workspace_settled"}, 26),
+    ]
+    for number, (kind, payload, after) in enumerate(told, start=1):
+        at = NOON + timedelta(seconds=after)
+        if writes_records:
+            records, _ = read_uploaded(map(json.loads, host.event(Row(kind, payload, at))))
+            assert await _send(job_store, claim, number, *records) is False
+        else:
+            event = ReportedEvent(kind, payload, number, at)
+            assert await job_store.attempt_commands.append_events(**_fence(claim), events=[event])
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("UPDATE agent_attempts SET status = 'finished', finished_at = NOW()")
+        await record_end(conn, claim["attempt_id"])
+
+    async def figures() -> tuple[float | None, ...]:
+        attempts = await job_store.trajectories.turn(claim["id"])
+        times = await job_store.conversation_contexts.times(claim["id"], user_id="user-1")
+        admin = session_statistics(attempts)
+        return (
+            admin.model_seconds,
+            admin.output_tokens_per_second,
+            thread_stats([attempts]).output_tokens_per_second,
+            assemble_timing(times).active_ms,
+        )
+
+    assert await figures() == (4, 10, 10, 4000)
+    log = await _log(job_pool, claim)
+    convert = partial(
+        job_store.trajectory_conversion.convert, before=None, window=100, max_events=10_000
+    )
+    assert (await convert()).attempts == 0
+    await job_pool.execute("UPDATE agent_attempts SET log_version = 3")
+    await job_pool.execute("UPDATE agent_attempt_totals SET recorded_ms = 26000")
+    assert (await figures())[0] == 26
+
+    assert (await convert()).attempts == 1
+
+    assert await figures() == (4, 10, 10, 4000)
+    assert await _log(job_pool, claim) == log
+    assert (await convert()).attempts == 0
 
 
 async def test_an_upload_is_stored_once_however_often_it_comes(job_store, job_pool) -> None:

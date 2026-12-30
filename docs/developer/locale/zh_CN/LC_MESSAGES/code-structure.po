@@ -1374,12 +1374,12 @@ msgid "What the supervisor and the archives keep of one member"
 msgstr "supervisor 和归档为一个成员保存的内容"
 
 #: ../developer/code-structure.md
-msgid "`claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log`"
+msgid "`claimed_job`, `control_plane_client`, `turn_log`, `ordered_sender`, `question_change_signals`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "A turn's claim, its worker HTTP calls and its event uploads"
-msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
+msgid "A turn's claim, its worker HTTP calls, and its log with the uploads of it"
+msgstr "轮次的认领、它的 worker HTTP 调用，以及它的日志和日志的上传"
 
 #: ../developer/code-structure.md
 msgid "`sandbox_manager_client`, `refused_call`"
@@ -1594,8 +1594,8 @@ msgid ""
 msgstr "`source_preparation.py` 在沙箱之外，对对话的源代码做可信的 Git 操作。"
 
 #: ../developer/code-structure.md
-msgid "`claimed_job.py` defines claim payloads and lease errors. `control_plane_client.py` owns attempt-scoped worker HTTP calls, deadlines and event replay; it queues a turn's events on the ordered sender in `event_sender.py`, which uploads them in batches. `stream_redaction.py` masks the pieces of a streamed text together, so a secret split across two rows is stored in neither. `turn_log.py` reads what is told of a turn as the records of its log, by the rules in `cloud_agent_shared/trajectory/events/`; no host uploads them yet."
-msgstr "`claimed_job.py` 定义认领载荷和租约错误。`control_plane_client.py` 负责 attempt 范围的 worker HTTP 调用、超时和事件重放；它把一轮的事件放进 `event_sender.py` 中的有序发送器，由后者分批上传。`stream_redaction.py` 把一段流式文本的各个片段放在一起脱敏，因此被拆到两行中的机密，哪一行都不会存下它。`turn_log.py` 按 `cloud_agent_shared/trajectory/events/` 中的规则，把关于一轮的各项内容读成它的日志记录；目前还没有主机上传它们。"
+msgid "`claimed_job.py` defines claim payloads and lease errors. `control_plane_client.py` owns attempt-scoped worker HTTP calls, their deadlines and what is sent again. `stream_redaction.py` masks the pieces of a streamed text together, so a secret split across two of them is stored in neither. `turn_log.py` then reads what is told of the turn as records, by the rules in `cloud_agent_shared/trajectory/events/`, and the ordered sender in `ordered_sender.py` uploads them in batches."
+msgstr "`claimed_job.py` 定义认领载荷和租约错误。`control_plane_client.py` 负责 attempt 范围的 worker HTTP 调用、它们的超时和重新发送。`stream_redaction.py` 把一段流式文本的各个片段放在一起脱敏，因此被拆到两个片段中的机密，哪个片段都不会存下它。随后 `turn_log.py` 按 `cloud_agent_shared/trajectory/events/` 中的规则，把关于这一轮的各项内容读成记录（record），由 `ordered_sender.py` 中的有序发送器分批上传。"
 
 #: ../developer/code-structure.md:186
 msgid "Containers and the group lifecycle"

@@ -7,9 +7,9 @@ an active pool used to confirm the slot limit that opens it.
 from __future__ import annotations
 
 import pytest
-from tests.support.audit import BY_ADMIN
 from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_member
 from tests.support.compute_workflow import rig, run_next
+from tests.support.configuration import save_pool
 from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
@@ -36,17 +36,6 @@ async def _report(db, sampled="NOW()") -> None:
                    'cpu_logical_count',16,'memory_total_bytes',$1::bigint)""",
             SLOT_CAPACITY["memory_total_bytes"],
         )
-
-
-async def _save_policy(repo, *, enabled: bool) -> None:
-    """Save the pool's settings, as an administrator does."""
-    policy = (await repo.get_cloudlab_autoscaling())["policy"]
-    await repo.update_cloudlab_autoscaling(
-        expected_revision=policy["revision"],
-        policy={**policy, "enabled": enabled},
-        profile_snapshots={},
-        **BY_ADMIN,
-    )
 
 
 def _autoscaler(repo, hosts) -> CloudLabAutoscaler:
@@ -108,7 +97,7 @@ async def test_a_server_held_for_a_moment_opens_again_after_the_pool_was_turned_
     assert await _admission(host_pool_db) == CLOSED
 
     before = await repo.get_cloudlab_autoscaling()
-    await _save_policy(repo, enabled=False)
+    await save_pool(host_pool_store, {"enabled": False})
     await autoscaler.reconcile()
     assert await _admission(host_pool_db) == CLOSED
     await _report(host_pool_db)
@@ -154,7 +143,7 @@ async def test_a_server_held_for_another_reason_stays_held_while_the_pool_is_off
     repo = host_pool_store.compute_resources
     async with host_pool_db.acquire() as conn:
         await conn.execute(statement)
-    await _save_policy(repo, enabled=False)
+    await save_pool(host_pool_store, {"enabled": False})
 
     for _ in range(3):
         await _report(host_pool_db)

@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import string
 from typing import Any
 
 import pytest
-from tests.unit.test_launch_secret_masking import _control, _Plane
+from tests.support.record_plane import RecordPlane, client_of
 from tests.unit.test_secret_redaction import _OriginalRedactor
 
 from cloud_agent_host.normalized_event import NormalizedEvent
@@ -63,25 +64,24 @@ def _strings(value: Any) -> list[str]:
     return []
 
 
-def _stored(*events: NormalizedEvent) -> list[dict[str, Any]]:
-    """The payloads a real worker client uploads for ``events``, under ``SECRETS``."""
-    plane = _Plane()
-    control = _control(plane, SECRETS)
+def _logged(event: NormalizedEvent, secrets: dict[str, str]) -> list[str]:
+    """Every string that a real worker client uploads of ``event``."""
+    plane = RecordPlane()
+    control = client_of(plane, secrets=secrets)
     try:
-        for event in events:
-            control.append_event(event)
+        control.append_event(event)
         control.flush()
     finally:
         control.close()
-    return [event["payload"] for event in plane.events]
+    return _strings(plane.uploads())
 
 
-def _assert_masked(payload: dict[str, Any], *names: str) -> None:
-    strings = _strings(payload)
+def _assert_masked(event: NormalizedEvent, *names: str) -> None:
+    strings = _logged(event, SECRETS)
     for name in names:
-        assert any(f"[secret:{name}]" in s for s in strings), (name, payload)
+        assert any(f"[secret:{name}]" in s for s in strings), (name, strings)
     for spelling in set().union(*map(_spellings, SECRETS.values())):
-        assert not any(spelling in s for s in strings), (spelling, payload)
+        assert not any(spelling in s for s in strings), (spelling, strings)
 
 
 @pytest.mark.parametrize("ascii_only", [False, True])
@@ -92,10 +92,10 @@ def test_escaped_spellings_are_masked_in_event_text(ascii_only: bool) -> None:
         ),
         json.dumps([MIXED, SPARSE], ensure_ascii=ascii_only),
     )
-    events = [ClaudeCodeRuntime().parse_event(line) for line in lines]
-    assert [event.event_type for event in events if event] == ["raw", "raw"]
-    for payload in _stored(*filter(None, events)):
-        _assert_masked(payload, "MIXED", "SPARSE")
+    for line in lines:
+        event = ClaudeCodeRuntime().parse_event(line)
+        assert event is not None and event.event_type == "raw"
+        _assert_masked(event, "MIXED", "SPARSE")
 
 
 @pytest.mark.parametrize("ascii_only", [False, True])
@@ -105,9 +105,7 @@ def test_spellings_escaped_twice_are_masked_in_event_text(ascii_only: bool) -> N
     notification = {"method": "item/novel", "params": {"text": MIXED, "output": output}}
     row = _raw_row(notification, json.dumps(notification, ensure_ascii=ascii_only), {})
     # The runner rebuilds each streamed event before it appends it.
-    (payload,) = _stored(NormalizedEvent(row.event_type, row.payload))
-    assert payload["protocol"] == "codex-app-server"
-    _assert_masked(payload, "MIXED", "SPARSE")
+    _assert_masked(NormalizedEvent(row.event_type, row.payload), "MIXED", "SPARSE")
 
 
 def test_escaped_spellings_are_masked_in_a_bounded_payload() -> None:
@@ -115,8 +113,7 @@ def test_escaped_spellings_are_masked_in_a_bounded_payload() -> None:
     event = NormalizedEvent("tool_use", {"name": "Write", "input": {"content": content}})
     assert event.payload["truncated"] is True
     assert event.payload["input"].endswith(TRUNCATION_NOTICE)
-    (payload,) = _stored(event)
-    _assert_masked(payload, "MIXED", "SPARSE")
+    _assert_masked(event, "MIXED", "SPARSE")
 
 
 def test_escaped_spellings_are_masked_across_stream_chunks() -> None:
@@ -143,16 +140,11 @@ def test_the_start_of_a_value_before_the_truncation_notice_is_masked() -> None:
     cut = event(kept - start - 12)
     assert cut.payload["input"].removesuffix(TRUNCATION_NOTICE).endswith(token[:12])
 
-    plane = _Plane()
-    control = _control(plane, {"TOKEN": token})
-    try:
-        control.append_event(cut)
-        control.flush()
-    finally:
-        control.close()
-    preview = plane.events[0]["payload"]["input"]
-    assert preview.endswith("x[secret:TOKEN]" + TRUNCATION_NOTICE)
-    assert token[:MIN_SECRET_CHARS] not in preview
+    logged = _logged(cut, {"TOKEN": token})
+    # The marker is longer than what it hides, so the masked text is cut once more.
+    kept_text = max(logged, key=len).removesuffix(TRUNCATION_NOTICE)
+    assert re.search(r"x\[secret:TOK[^x]*$", kept_text)
+    assert not any(token[:MIN_SECRET_CHARS] in each for each in logged)
 
 
 def test_value_starts_before_the_truncation_notice_are_masked() -> None:

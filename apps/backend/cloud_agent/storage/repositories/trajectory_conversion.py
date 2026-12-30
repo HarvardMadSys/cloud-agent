@@ -67,6 +67,11 @@ LACKS_SQL = f"""
             AND (own.facts ? 'process_observation_complete') IS NOT TRUE)
 """
 
+#: It has a log that its host wrote, whose sums an earlier release made. Only they are made again.
+_OLD_SUMS_SQL = f"""
+    a.status <> 'running' AND a.uploads IS NOT NULL AND a.log_version < {LOG_VERSION}
+"""
+
 #: Bounded by ids, so a pass costs the same on any history.
 _UNCONVERTED_SQL = f"""
     /* trajectory_conversion_unsettled */
@@ -80,18 +85,18 @@ _UNCONVERTED_SQL = f"""
     SELECT bounds.oldest, bounds.attempts, lacking.*
     FROM (SELECT MIN(id) AS oldest, COUNT(*) AS attempts FROM recent) bounds
     LEFT JOIN LATERAL (
-        SELECT a.id AS attempt_id, event.seq AS event_seq
+        SELECT a.id AS attempt_id, COALESCE(event.seq, 0) AS event_seq
         FROM recent a {STORED_SQL}
-        WHERE {LACKS_SQL}
+        WHERE ({LACKS_SQL}) OR ({_OLD_SUMS_SQL})
     ) lacking ON TRUE
     ORDER BY lacking.attempt_id DESC
 """
 
 #: The attempt, unless another process converts it or has done so since the window was read.
 _LOCK_SQL = f"""
-    SELECT j.runtime
+    SELECT j.runtime, a.uploads IS NOT NULL AS by_its_host
     FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id {STORED_SQL}
-    WHERE a.id = $1 AND {LACKS_SQL}
+    WHERE a.id = $1 AND (({LACKS_SQL}) OR ({_OLD_SUMS_SQL}))
     FOR UPDATE OF a SKIP LOCKED
 """
 
@@ -172,11 +177,12 @@ class PostgresTrajectoryConversion:
 
 async def _convert(conn: Any, attempt_id: int) -> None:
     async with conn.transaction():
-        runtime = await conn.fetchval(_LOCK_SQL, attempt_id)
-        if runtime is None:
+        attempt = await conn.fetchrow(_LOCK_SQL, attempt_id)
+        if attempt is None:
             return
-        await forget_records(conn, attempt_id)
-        await make_records(conn, attempt_id, runtime)
+        if not attempt["by_its_host"]:
+            await forget_records(conn, attempt_id)
+            await make_records(conn, attempt_id, attempt["runtime"])
         await keep_totals(conn, attempt_id)
         await conn.execute(_CONVERTED_SQL, attempt_id)
 
