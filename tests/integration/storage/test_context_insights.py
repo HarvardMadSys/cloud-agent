@@ -30,9 +30,9 @@ from tests.support.conversations import (
 )
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import context as context_api, owner_usage as owner_usage_api
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.projects import resolve_project_repositories
 from cloud_agent.storage.repositories.context_insights import PostgresContextInsights
 from cloud_agent_shared.trajectory.records import Note
