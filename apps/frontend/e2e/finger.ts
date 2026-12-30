@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { settled } from './motion';
 
 /** How much of the page's height, over the middle of `control`, a finger presses it at. */
 export const fingerHeight = (control: Locator) =>
@@ -121,7 +122,9 @@ export async function changeEveryRow(page: Page) {
   }
 }
 
+/** What stands under a fold lies over its rows as it starts to open, so this waits for the end. */
 export async function openEveryFold(page: Page) {
   const folds = page.locator('main details:not([open]) > summary').filter({ visible: true });
   while (await folds.count()) await folds.first().click();
+  await settled(page.locator('main'));
 }
