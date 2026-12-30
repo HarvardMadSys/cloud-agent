@@ -19,7 +19,7 @@ def test_sigterm_during_preflight_does_not_kill_the_turn_child() -> None:
         from cloud_agent_host.turn import turn_child
 
         class Backend:
-            def preflight(self):
+            def check_ready(self):
                 os.kill(os.getpid(), signal.SIGTERM)
                 # The handler runs on the main thread at the next bytecode boundary.
                 for _ in range(100):

@@ -11,12 +11,11 @@ from typing import Any
 import httpx
 import pytest
 from tests.support.runner_fakes import settlements
-from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
+from tests.unit.test_agent_runner import (
     _JOB,
     _LEASE_TTL_S,
     _Control,
     _event_control,
-    _reset_profiling_cache,
     _run_shared_boundary_case,
     _Stream,
     _Supervisor,

@@ -8,12 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  forkAgentJob,
-  getAgentJob,
-  listAllAgentThreadEvents,
-  type AgentJobApi,
-} from '@/lib/api/agents';
+import { forkAgentJob, getAgentJob, readTrajectory, type AgentJobApi } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { forkRefusedEn } from '@/lib/i18n/dictionaries/forkRefused';
@@ -217,7 +212,7 @@ describe('confirming a fork', () => {
                   kind: 'tool_use',
                   tool: 'Read',
                   detail: 'README.md',
-                  output: [],
+                  resultState: 'received',
                   attemptNo: 1,
                 },
                 { kind: 'message', text: 'Final settled answer', attemptNo: 1 },
@@ -544,7 +539,7 @@ describe('a fork', () => {
     );
     expect(getAgentJob).toHaveBeenCalledWith('ajob_parent');
     // Its steps are read only once the trajectory asks for them.
-    expect(listAllAgentThreadEvents).not.toHaveBeenCalled();
+    expect(readTrajectory).not.toHaveBeenCalled();
   });
 
   it('says nothing of sharing when it has a copy of the files', async () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { settledTurn } from '@/test/jobDetailPage';
+import { conversationOf, settledTurn } from '@/test/jobDetailPage';
 import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
@@ -10,22 +10,27 @@ import {
   getAgentJobImage,
   listAgentJobArtifactImages,
   type AgentJobApi,
-  type AgentThreadApi,
-  type AgentThreadEventApi,
 } from '@/lib/api/agents';
-import { toDisplayJob } from '@/components/features/agents/adapt/jobAdapter';
 import { clearScreenshotListings } from '@/components/features/agents/conversation/TurnScreenshots';
 import { JobDetail } from './JobDetail';
-import { buildTrajectorySteps } from '@/components/features/agents/trajectory/trajectorySteps';
-import { threadFields } from '@/test/agentJobs';
+import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
+import { happened, turnLog } from '@/test/trajectories';
 import { gitStatus, gitView } from '@/test/workspace';
 
+const stepsRead = vi.hoisted(() => vi.fn());
 vi.mock('@/components/features/agents/trajectory/trajectorySteps', async (importOriginal) => {
   const original =
     await importOriginal<
       typeof import('@/components/features/agents/trajectory/trajectorySteps')
     >();
-  return { ...original, buildTrajectorySteps: vi.fn(original.buildTrajectorySteps) };
+  const createStepsReader: typeof original.createStepsReader = () => {
+    const read = original.createStepsReader();
+    return (...args) => {
+      stepsRead(...args);
+      return read(...args);
+    };
+  };
+  return { ...original, createStepsReader };
 });
 
 function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}): AgentJobApi {
@@ -50,66 +55,33 @@ function patch(path: string, added: string): string {
   ].join('\n');
 }
 
-function diffEvent(job: AgentJobApi, text: string, seq = 1): AgentThreadEventApi {
-  return {
-    id: job.turn_no! * 100 + seq,
-    job_id: job.id,
-    turn_no: job.turn_no!,
-    attempt_id: job.current_attempt_id!,
-    seq,
-    event_type: 'diff',
-    payload: { text },
-    created_at: null,
-  };
-}
+/** The log of a turn that recorded its changes in `diffs`. */
+const recorded = (job: AgentJobApi, diffs: string[], facts = {}) =>
+  turnLog(
+    job,
+    diffs.map((output) => happened('diff', {}, { output, facts })),
+  );
 
 const LIVE_PATCH = patch('src/live-workspace.tsx', 'live workspace content');
 
-function fixture(jobs = [rawJob('history-turn', 1), rawJob('current-turn', 2)]) {
-  const current = jobs.find((job) => job.id === 'current-turn')!;
-  const events = jobs.map((job) =>
-    diffEvent(
-      job,
-      patch(
-        job.id === 'history-turn' ? 'src/history.tsx' : 'src/current.tsx',
-        `${job.id} recorded content`,
-      ),
-    ),
-  );
-  const thread: AgentThreadApi = {
-    ...threadFields(current.thread_id!),
-    jobs,
-    messages: jobs.flatMap((job) => [
-      {
-        id: job.turn_no! * 10,
-        role: 'user' as const,
-        content: job.task_prompt,
-        job_id: job.id,
-        created_at: null,
-      },
-      {
-        id: job.turn_no! * 10 + 1,
-        role: 'assistant' as const,
-        content: `Answer for ${job.id}`,
-        job_id: job.id,
-        created_at: null,
-      },
-    ]),
-  };
-  return {
-    job: toDisplayJob(current, {
-      gitMetadata: gitStatus({
-        branch: 'main',
-        changes: [{ code: ' M', path: 'src/live-workspace.tsx' }],
-      }),
-      events: events.filter((event) => event.job_id === current.id),
-      thread,
-      threadEvents: events,
+function fixture(
+  jobs = [rawJob('history-turn', 1), rawJob('current-turn', 2)],
+  /** Facts of the recorded diffs. */
+  facts = {},
+) {
+  const attempts = jobs.map((job) => {
+    const path = job.id === 'history-turn' ? 'src/history.tsx' : 'src/current.tsx';
+    return recorded(job, [patch(path, `${job.id} recorded content`)], facts);
+  });
+  const page = conversationOf(jobs, attempts, {
+    open: jobs.find((job) => job.id === 'current-turn'),
+    replies: Object.fromEntries(jobs.map(({ id }) => [id, [{ content: `Answer for ${id}` }]])),
+    gitMetadata: gitStatus({
+      branch: 'main',
+      changes: [{ code: ' M', path: 'src/live-workspace.tsx' }],
     }),
-    events,
-    threadJobs: jobs,
-    userId: 'result-owner',
-  };
+  });
+  return { ...page, userId: 'result-owner' };
 }
 
 beforeEach(() => {
@@ -129,26 +101,27 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('recorded results in the conversation', () => {
-  it('defers trajectory work in chat, reuses it while inspecting, and rebuilds after new events', async () => {
-    vi.mocked(buildTrajectorySteps).mockClear();
+  it('reads the steps only once Trajectory shows them, and again only once there are more', async () => {
     const props = fixture();
     const { rerender } = render(<JobDetail {...props} />);
-    expect(buildTrajectorySteps).not.toHaveBeenCalled();
+    expect(stepsRead).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    expect(buildTrajectorySteps).toHaveBeenCalledTimes(1);
     fireEvent.change(await screen.findByLabelText('Search steps'), {
       target: { value: 'current' },
     });
-    expect(buildTrajectorySteps).toHaveBeenCalledTimes(1);
+    expect(stepsRead).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'chat' }));
 
-    const events = [...props.events, diffEvent(props.threadJobs[1], patch('src/new.ts', 'new'), 2)];
-    rerender(<JobDetail {...props} events={events} />);
-    expect(buildTrajectorySteps).toHaveBeenCalledTimes(1);
+    const current = props.threadJobs[1];
+    const trajectory = new Map(props.trajectory).set(current.id, [
+      recorded(current, [patch('src/current.tsx', 'before'), patch('src/new.ts', 'new')]),
+    ]);
+    rerender(<JobDetail {...props} trajectory={trajectory} />);
+    expect(stepsRead).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    expect(buildTrajectorySteps).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(buildTrajectorySteps).mock.lastCall?.[0]).toBe(events);
+    expect(stepsRead).toHaveBeenCalledTimes(2);
+    expect(stepsRead).toHaveBeenLastCalledWith(trajectory, props.threadJobs);
   });
 
   it('moves keyboard focus into the recorded workspace and restores the file opener when closed', async () => {
@@ -280,12 +253,8 @@ describe('recorded results in the conversation', () => {
   });
 
   it('keeps live workspace changes out of cards when the stored turn diff is clipped', () => {
-    const props = fixture();
-    const clippedEvents = props.events.map((event) => ({
-      ...event,
-      payload: { ...event.payload, truncated: true },
-    }));
-    render(<JobDetail {...props} events={clippedEvents} />);
+    const props = fixture(undefined, { output_truncated: true });
+    render(<JobDetail {...props} />);
     expect(props.job.diffFiles).toContain('src/live-workspace.tsx');
     expect(screen.queryByRole('region', { name: 'Recorded run results' })).not.toBeInTheDocument();
   });
@@ -307,7 +276,7 @@ describe('recorded results in the conversation', () => {
           {...props}
           job={scope === 'thread' ? { ...props.job, threadId: 'other-thread' } : props.job}
           userId={scope === 'account' ? 'other-owner' : props.userId}
-          events={[]}
+          trajectory={NO_TRAJECTORY}
           threadJobs={[]}
         />,
       );

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { LiveTool } from '../../trajectory/agentLiveStatus';
+import type { LiveTool } from '../../trajectory/liveStatus';
 import type { AgentEvent, ToolUseEvent } from '../../types';
-import { backgroundCaller, callingGroup, isLiveCall, liveSpeaker } from './liveSpeaker';
+import { backgroundCaller, callingGroup, liveSpeaker } from './liveSpeaker';
 import type {
   ChatBlock,
   ChatRow,
@@ -12,12 +12,19 @@ import type {
   SubagentChatRow,
 } from './types';
 
-function call(id: string | undefined, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
-  return { kind: 'tool_use', tool: 'Bash', detail: 'ls', id, resultState: 'waiting', ...change };
+function call(spanId: string, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
+  return {
+    kind: 'tool_use',
+    tool: 'Bash',
+    detail: 'ls',
+    spanId,
+    resultState: 'waiting',
+    ...change,
+  };
 }
 
 function step(event: ToolUseEvent): StepChatRow {
-  const blockKey = `job:${event.id}`;
+  const blockKey = `job:${event.spanId}`;
   return { kind: 'step', key: blockKey, anchors: [blockKey], calls: [{ event, blockKey }] };
 }
 
@@ -105,17 +112,8 @@ describe('what says what the running agent does', () => {
   });
 });
 
-describe('the running call', () => {
-  it('is found by its record where the runtime gave it no id', () => {
-    const unnamed = call(undefined, { sourceEventId: 7 });
-    expect(isLiveCall(unnamed, tool(unnamed))).toBe(true);
-    expect(isLiveCall(call(undefined, { sourceEventId: 8 }), tool(unnamed))).toBe(false);
-    expect(isLiveCall(call(undefined), tool(call(undefined)))).toBe(false);
-  });
-});
-
 describe('a subagent that runs on after its start', () => {
-  const nested = step(call('b', { parentToolUseId: 'a' }));
+  const nested = step(call('b', { starter: 'a' }));
 
   it('is found by its own running call, and passed over while it is silent', () => {
     const sent = subagent(call('a', { resultState: 'received' }), [nested]);

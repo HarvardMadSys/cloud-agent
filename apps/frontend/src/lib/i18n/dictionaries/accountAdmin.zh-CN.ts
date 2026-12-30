@@ -6,7 +6,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.view.people': '人员',
   'adminAccounts.view.teams': '团队',
   'adminAccounts.filter.pending': '等待审核',
-  'adminAccounts.filter.approved': '已批准',
   'adminAccounts.filter.rejected': '已拒绝',
   'adminAccounts.filter.revoked': '已撤销权限',
   'adminAccounts.filter.notApplied': '未申请',
@@ -19,7 +18,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.sort.lastLogin': '最近登录',
   'adminAccounts.search': '搜索账号',
   'adminAccounts.searchPlaceholder': '姓名、邮箱、手机号或 ID',
-  'adminAccounts.applicationStatus': '申请状态',
   'adminAccounts.accountState': '账号状态',
   'adminAccounts.sortLabel': '排序',
   'adminAccounts.refresh': '刷新',
@@ -337,6 +335,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.back': '返回',
   'adminAccounts.mail.doubt': '之前的一次尝试可能已经发出。',
   'adminAccounts.mail.from': '发件人',
+  'adminAccounts.mail.noSender': '未设置',
   'adminAccounts.mail.doubtRepeatable':
     '之前的一次尝试可能已经发出。如果已经发出，再次发送也不会重复发出。',
   'adminAccounts.mail.gone': '这份公告的较早版本已被接受。发送此版本将是另一封邮件。',

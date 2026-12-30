@@ -29,7 +29,7 @@ describe('the edits a run saved', () => {
   });
 
   it('counts a subagent’s edits', () => {
-    expect(savedEdits([edit('a.ts', { parentToolUseId: 'toolu_agent' })]).count).toBe(1);
+    expect(savedEdits([edit('a.ts', { starter: '1:1' })]).count).toBe(1);
   });
 
   it('leaves out an edit with any other result', () => {
@@ -39,7 +39,6 @@ describe('the edits a run saved', () => {
       'waiting',
       'not_recorded',
       'cancelled',
-      'unknown',
     ] as const) {
       expect
         .soft(savedEdits([edit('a.ts', { resultState })]), resultState)

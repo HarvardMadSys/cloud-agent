@@ -14,6 +14,7 @@ export const appShellZhCN: Record<keyof typeof appShellEn, string> = {
   'nav.docsNamed': '{name} 文档',
   'nav.contact': '联系我们',
   'nav.expandTaskList': '展开任务列表',
+  'nav.expandTaskListForYou': '展开任务列表，{count} 个待你查看',
   'nav.collapseTaskList': '收起任务列表',
   'nav.expandAdminSections': '展开管理分区',
   'nav.collapseAdminSections': '收起管理分区',

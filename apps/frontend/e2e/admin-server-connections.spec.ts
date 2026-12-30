@@ -31,6 +31,18 @@ const providers = {
   ssh_connection_id: connections[0].id,
 };
 
+const PROVIDERS = [
+  ['cloudlab', 'CloudLab'],
+  ['existing_ssh', 'Existing server over SSH'],
+].map(([id, label]) => ({
+  id,
+  label,
+  modes: ['provision'],
+  capabilities: {},
+  fields: [],
+  connection_fields: [],
+}));
+
 const setups = Array.from(
   { length: 6 },
   (_, index): ComputeSetup => ({
@@ -77,7 +89,22 @@ const PAGES: Record<string, { reads: Read[]; row: string }> = {
   setup: { reads: ['providers', 'connections', 'audit'], row: 'Prepared 5' },
 };
 
-async function open(page: Page, name: string) {
+/** As on a deployment without the parts that a prepared server gets. */
+const blocked = {
+  ...status,
+  available: false,
+  blocked_reasons: [
+    {
+      code: 'release_bundle_missing',
+      message:
+        'Preparing servers needs the Host bundle included in the control-plane release. Update ' +
+        'the deployment, or use Add by hand under Server setup.',
+    },
+  ],
+  defaults: null,
+};
+
+async function open(page: Page, name: string, setup: object = status) {
   const reads = await heldAdministrator(page, 'few', {
     connections: { connections },
     providers,
@@ -85,7 +112,7 @@ async function open(page: Page, name: string) {
   await page.route(`${ADMIN}/compute-deployment-profiles`, (route) =>
     route.fulfill({ json: { setups } }),
   );
-  await page.route(`${ADMIN}/compute-automatic-setup`, (route) => route.fulfill({ json: status }));
+  await page.route(`${ADMIN}/compute-automatic-setup`, (route) => route.fulfill({ json: setup }));
   await watchShifts(page);
   await page.goto(`/admin/settings/servers/${name}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -117,7 +144,58 @@ for (const [size, viewport] of [
           .evaluate((main) => main.scrollWidth - main.clientWidth);
         expect(beyond, 'how far the page scrolls sideways').toBe(0);
       });
+
+    test('the reason why servers cannot be prepared pushes nothing down', async ({ page }) => {
+      const reads = await open(page, 'setup', blocked);
+      await expect(page.locator('[data-outline]').first()).toBeVisible();
+      for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[]) {
+        await step(page, read);
+        await reads.answer(read);
+      }
+      const reason = page.getByRole('alert').filter({ hasText: 'needs the Host bundle' });
+      await expect(reason).toBeVisible();
+      await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
+      await step(page, 'end');
+      expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    });
+
+    test('what is needed first pushes the form of a new server nowhere', async ({ page }) => {
+      const reads = await heldAdministrator(page, 'few', {
+        connections: { connections },
+        providers: { ...providers, providers: PROVIDERS },
+      });
+      let answerSetup = () => {};
+      const asked = new Promise<void>((answer) => (answerSetup = answer));
+      await page.route(`${ADMIN}/compute-deployment-profiles`, (route) =>
+        route.fulfill({ json: { setups: [] } }),
+      );
+      await page.route(`${ADMIN}/compute-automatic-setup`, async (route) => {
+        await asked;
+        await route.fulfill({ json: blocked });
+      });
+      await watchShifts(page);
+      await page.goto('/admin/servers/add');
+      for (const read of ['servers', 'connections', 'providers', 'audit'] as Read[]) {
+        await step(page, read);
+        await reads.answer(read);
+      }
+      await step(page, 'setup');
+      answerSetup();
+      const needed = page.getByRole('region', { name: 'Needed first' });
+      await expect(needed).toContainText('needs the Host bundle');
+      await expect(page.getByRole('textbox', { name: 'Name' })).toBeVisible();
+      await step(page, 'end');
+      expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    });
   });
+
+test('a link to a value of the server setup opens the form at it', async ({ page }) => {
+  const reads = await open(page, 'setup#server_setup.protected_cidrs');
+  for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[])
+    await reads.answer(read);
+  const dialog = page.getByRole('dialog', { name: 'Prepare again?' });
+  await expect(dialog.getByRole('textbox', { name: 'Blocked networks' })).toBeFocused();
+});
 
 test('Add server says what is needed first, and is as wide as a phone', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 760 });

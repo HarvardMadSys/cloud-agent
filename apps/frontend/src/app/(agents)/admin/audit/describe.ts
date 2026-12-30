@@ -1,7 +1,7 @@
 import { fullMoment } from '@/components/features/admin/list/listTime';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
-import type { ServerName } from '@/lib/api/serverNames';
 import { asRecord } from '@/lib/record';
+import { shortId } from '@/lib/shortId';
 
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../agents/agentNames';
@@ -14,6 +14,7 @@ import {
   settingChanges,
   type NamedSetting,
 } from './changes';
+import type { RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
@@ -59,9 +60,6 @@ const FIXED: Record<string, string> = {
   'agent.settings.update': 'Changed application settings',
   'agent.settings.test_alert': 'Sent a test alert',
   'agent.source_control.github_app_created': 'Created the GitHub App',
-  'agent.compute.connection.create': 'Added a server connection',
-  'agent.compute.connection.update': 'Updated a server connection',
-  'agent.compute.connection.remove': 'Removed a server connection',
   'agent.compute.profile.create': 'Added a server setup',
   'agent.compute.profile.remove': 'Removed a server setup',
   'agent.compute.cloudlab_autoscaling.set': 'Changed autoscaling',
@@ -168,6 +166,7 @@ type Sentence = (row: {
   host: string;
   definitions: NamedSetting[];
   entry: AdminAuditLogEntry;
+  names?: RecordNames;
 }) => string;
 
 /** "2 min" or "3 h". */
@@ -195,7 +194,7 @@ function sandbox(entry: AdminAuditLogEntry, details: Details): string {
 /** The stored `delete` and `resume` read as the console names them. */
 const ACCOUNT: Record<string, (who: string) => string> = {
   approve: (who) => `Approved ${who}`,
-  reject: (who) => `Rejected ${who}’s application`,
+  reject: (who) => `Declined ${who}’s application`,
   revoke: (who) => `Revoked ${who}’s access to Agent`,
   suspend: (who) => `Suspended ${who}`,
   restore: (who) => `Lifted the suspension of ${who}`,
@@ -308,12 +307,28 @@ const TOKEN_SENTENCES: Record<string, Sentence> = {
   },
 };
 
+/** The log has only the ID of an account or a key, on purpose. */
+function connection(
+  done: string,
+  { target_id: id }: AdminAuditLogEntry,
+  names?: RecordNames,
+): string {
+  const named = names?.known.get(id);
+  if (named)
+    return `${done} the ${named.kind === 'key' ? 'SSH key' : 'cloud account'} ${named.name}`;
+  const since = done !== 'Removed' && names?.gone.has(id) ? ' (removed)' : '';
+  return `${done} the cloud account or SSH key ${shortId(id)}${since}`;
+}
+
 const SENTENCES: Record<string, Sentence> = {
   ...ACCOUNT_SENTENCES,
   ...PROVIDED_SENTENCES,
   'agent.local_account.set_running_turns': ({ details, entry }) =>
     `Set ${subject(entry)}’s running turns limit to ${runningTurns(details.to)} (was ${runningTurns(details.from)})`,
   ...TOKEN_SENTENCES,
+  'agent.compute.connection.create': ({ entry, names }) => connection('Added', entry, names),
+  'agent.compute.connection.update': ({ entry, names }) => connection('Updated', entry, names),
+  'agent.compute.connection.remove': ({ entry, names }) => connection('Removed', entry, names),
   'agent.local_login_events.purge': ({ details, entry }) => {
     const before = text(details.before);
     if (before) {
@@ -413,14 +428,12 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.profiling.stop': ({ details }) => measurementChange('off', details),
 };
 
-export type ServerNames = ReadonlyMap<string, Pick<ServerName, 'name'>>;
-
 const HOSTS = ['host', 'new_host'];
 
 /** The details with each server under the name the rest of the console gives it. */
-function withServerNames(details: Details, servers?: ServerNames): Details {
+function withServerNames(details: Details, names?: RecordNames): Details {
   const named = HOSTS.flatMap((key) => {
-    const name = servers?.get(String(details[key]))?.name;
+    const name = names?.known.get(String(details[key]))?.name;
     return name ? [[key, name]] : [];
   });
   return { ...details, ...Object.fromEntries(named) };
@@ -429,12 +442,12 @@ function withServerNames(details: Details, servers?: ServerNames): Details {
 export function describeAuditEntry(
   entry: AdminAuditLogEntry,
   definitions: NamedSetting[] = [],
-  servers?: ServerNames,
+  names?: RecordNames,
 ): string {
   const sentence = SENTENCES[entry.action];
   if (sentence) {
-    const details = withServerNames(asRecord(entry.details), servers);
-    return sentence({ details, host: text(details.host) ?? 'a server', definitions, entry });
+    const details = withServerNames(asRecord(entry.details), names);
+    return sentence({ details, host: text(details.host) ?? 'a server', definitions, entry, names });
   }
   return FIXED[entry.action] ?? actionWords(entry.action);
 }
@@ -459,10 +472,11 @@ function fieldName(field: string, definitions: NamedSetting[]): string {
 export function recordedChanges(
   entry: AdminAuditLogEntry,
   definitions: NamedSetting[],
+  names?: RecordNames,
 ): { field: string; before: string; after: string }[] {
   const save = SETTING_SAVES[entry.action];
   const show = (value: unknown, field: string) =>
-    save && value === null ? save.cleared : changeValue(value, field, definitions);
+    save && value === null ? save.cleared : changeValue(value, field, definitions, names);
   return auditChanges(entry.details).map(({ field, before, after: value }) => ({
     field: fieldName(field, definitions),
     before: show(before, field),
@@ -486,10 +500,12 @@ export interface ListedEntry {
 export function describeRow(
   entry: AdminAuditLogEntry,
   definitions: NamedSetting[] = [],
-  servers?: ServerNames,
+  names?: RecordNames,
 ): ListedEntry {
-  const { host } = withServerNames(asRecord(entry.details), servers);
-  const changes = recordedChanges(entry, definitions).filter(({ field }) => field !== 'revision');
+  const { host } = withServerNames(asRecord(entry.details), names);
+  const changes = recordedChanges(entry, definitions, names).filter(
+    ({ field }) => field !== 'revision',
+  );
   const pairs = changes.map(({ before, after: value }) => `${before} → ${value}`);
   const each = changes.map(({ field }, at) => `${field}: ${pairs[at]}`);
   const save = SETTING_SAVES[entry.action];
@@ -501,7 +517,7 @@ export function describeRow(
       values: changes.length === 1 ? pairs : each,
     };
   }
-  const what = describeAuditEntry(entry, definitions, servers);
+  const what = describeAuditEntry(entry, definitions, names);
   const target = entry.target_label;
   const general = entry.action in FIXED || entry.action === 'agent.sandbox_archive_settings.set';
   return {

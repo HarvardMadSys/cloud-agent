@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { deferred } from '@/test/deferred';
+import { attemptLog, text } from '@/test/trajectories';
 import {
   getAgentJob,
   getAgentJobThread,
-  listAgentThreadEvents,
+  readTrajectoryPage,
   type AgentJobApi,
   type AgentThreadApi,
 } from './agents';
@@ -13,7 +14,7 @@ import { createAgentReadScope, PREFETCH_FRESH_MS } from './agentReadScope';
 vi.mock('./agents', () => ({
   getAgentJob: vi.fn(),
   getAgentJobThread: vi.fn(),
-  listAgentThreadEvents: vi.fn(),
+  readTrajectoryPage: vi.fn(),
 }));
 
 const JOB = { id: 'job-a' } as AgentJobApi;
@@ -21,11 +22,7 @@ const LIVE = { live: () => true };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(listAgentThreadEvents).mockResolvedValue({
-    events: [],
-    next_cursor: 0,
-    has_more: false,
-  });
+  vi.mocked(readTrajectoryPage).mockResolvedValue({ attempts: [], next: null });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -281,138 +278,143 @@ describe('reads ahead of an opening', () => {
   });
 });
 
-describe('the events read ahead', () => {
-  const page = { events: [], next_cursor: 7, has_more: false };
+describe('the page of steps read ahead', () => {
+  const page = { attempts: [attemptLog()], next: null };
+  const FROM_START = { after: 0 };
   const settle = () => new Promise((resolve) => setTimeout(resolve));
-  function serveRow(row = JOB) {
-    vi.mocked(getAgentJob).mockResolvedValue(row);
-    vi.mocked(getAgentJobThread).mockResolvedValue(null);
-    vi.mocked(listAgentThreadEvents).mockResolvedValue(page);
-    return row;
-  }
 
-  it('are read once the row has answered, and serve the open that takes that row, once', async () => {
-    const held = deferred<AgentJobApi>();
-    serveRow();
-    vi.mocked(getAgentJob).mockReturnValue(held.promise);
+  beforeEach(() => {
+    vi.mocked(getAgentJob).mockResolvedValue(JOB);
+    vi.mocked(getAgentJobThread).mockResolvedValue(null);
+    vi.mocked(readTrajectoryPage).mockResolvedValue(page);
+  });
+
+  /** How often the server was asked for a page of steps. */
+  const asked = () => vi.mocked(readTrajectoryPage).mock.calls.length;
+
+  it('for a mouse that rests is asked for once the row has answered, and serves one open', async () => {
+    const row = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockReturnValue(row.promise);
     const reads = createAgentReadScope(LIVE);
     reads.prefetch('job-a');
     await settle();
-    // Before the row says whether the turn has ended, its events may not be all of them.
-    expect(listAgentThreadEvents).not.toHaveBeenCalled();
-    held.resolve(JOB);
+    expect(readTrajectoryPage).not.toHaveBeenCalled();
+    row.resolve(JOB);
     await settle();
-    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a', 0);
-
-    const row = await reads.getAgentJob('job-a');
-    // Another read of the row, or of another part of the log.
-    expect(reads.takeEvents({ ...row }, 0)).toBeUndefined();
-    expect(reads.takeEvents(row, 5)).toBeUndefined();
-    expect(await reads.takeEvents(row, 0)).toBe(page);
-    expect(reads.takeEvents(row, 0)).toBeUndefined();
+    expect(readTrajectoryPage).toHaveBeenCalledExactlyOnceWith('job-a', FROM_START);
+    expect(await reads.readTrajectoryPage('job-a')).toBe(page);
+    expect(asked()).toBe(1);
+    await settle();
+    await reads.readTrajectoryPage('job-a');
+    expect(asked()).toBe(2);
   });
 
-  it('are not read for a pointer that has left, unless the task is opened', async () => {
-    serveRow();
+  it('for a click is asked for at once, and is the one that the page then waits for', async () => {
+    vi.mocked(getAgentJob).mockReturnValue(new Promise(() => undefined));
+    const reads = createAgentReadScope();
+    reads.prefetch('job-a', { opening: true });
+    expect(asked()).toBe(1);
+    const { signal } = new AbortController();
+    expect(await reads.readTrajectoryPage('job-a', { signal })).toBe(page);
+    expect(asked()).toBe(1);
+  });
+
+  it('is asked for once by a mouse that rests and then clicks', async () => {
+    const reads = createAgentReadScope(LIVE);
+    reads.prefetch('job-a');
+    await settle();
+    reads.prefetch('job-a', { opening: true });
+    await reads.readTrajectoryPage('job-a');
+    expect(asked()).toBe(1);
+  });
+
+  it('is asked for once by a click before the row has answered', async () => {
+    const row = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockReturnValue(row.promise);
+    const reads = createAgentReadScope(LIVE);
+    reads.prefetch('job-a');
+    reads.prefetch('job-a', { opening: true });
+    await reads.readTrajectoryPage('job-a');
+    row.resolve(JOB);
+    await settle();
+    expect(asked()).toBe(1);
+  });
+
+  it('serves no read from another place, which has its own signal', async () => {
+    const reads = createAgentReadScope(LIVE);
+    reads.prefetch('job-a', { opening: true });
+    const { signal } = new AbortController();
+    await reads.readTrajectoryPage('job-a', { after: 5, signal });
+    expect(vi.mocked(readTrajectoryPage).mock.calls).toEqual([
+      ['job-a', FROM_START],
+      ['job-a', { after: 5, signal }],
+    ]);
+  });
+
+  it('is not asked for once the mouse has left, unless the task is opened', async () => {
     const reads = createAgentReadScope(LIVE);
     const left = new AbortController();
     reads.prefetch('job-a', { signal: left.signal });
     left.abort();
     await settle();
-    expect(listAgentThreadEvents).not.toHaveBeenCalled();
+    expect(asked()).toBe(0);
 
     const opened = new AbortController();
     reads.prefetch('job-b', { signal: opened.signal });
     opened.abort();
     reads.prefetch('job-b', { opening: true });
     await settle();
-    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-b', 0);
+    expect(readTrajectoryPage).toHaveBeenCalledExactlyOnceWith('job-b', FROM_START);
   });
 
-  it('are asked for beside the row only where they are not being read already', async () => {
-    const row = serveRow();
+  it('is not asked for by a read ahead that does not want it', async () => {
     const reads = createAgentReadScope(LIVE);
-    const { signal } = new AbortController();
-    expect(await reads.readEventsEarly('job-a', signal)).toBe(page);
-    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a', 0, signal);
-
-    reads.prefetch('job-a');
+    reads.prefetch('job-a', { steps: false });
     await settle();
-    vi.mocked(listAgentThreadEvents).mockClear();
-    expect(reads.readEventsEarly('job-a', signal)).toBeUndefined();
-    expect(listAgentThreadEvents).not.toHaveBeenCalled();
-    expect(await reads.takeEvents(row, 0)).toBe(page);
-
-    // Its failure is no failure of the page, which reads them after the row in any case.
-    vi.mocked(listAgentThreadEvents).mockRejectedValueOnce(new Error('offline'));
-    expect(await reads.readEventsEarly('job-b', signal)).toBeUndefined();
-  });
-
-  it('are asked for once by a click whose page opens before the row has answered', async () => {
-    const held = deferred<AgentJobApi>();
-    const row = serveRow();
-    vi.mocked(getAgentJob).mockReturnValue(held.promise);
-    const reads = createAgentReadScope(LIVE);
-    reads.prefetch('job-a', { opening: true });
-    const early = reads.readEventsEarly('job-a', new AbortController().signal);
-    const taken = reads.getAgentJob('job-a');
-    await settle();
-    held.resolve(row);
-    expect(await taken).toBe(row);
-    await settle();
-    expect(listAgentThreadEvents).toHaveBeenCalledOnce();
-    expect(await early).toBe(page);
-  });
-
-  it('are read only once they are asked for', async () => {
-    serveRow();
-    const reads = createAgentReadScope(LIVE);
-    reads.prefetch('job-a', { events: false });
-    await settle();
-    expect(listAgentThreadEvents).not.toHaveBeenCalled();
+    expect(asked()).toBe(0);
     reads.prefetch('job-a');
     await settle();
     expect(getAgentJob).toHaveBeenCalledOnce();
-    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a', 0);
+    expect(asked()).toBe(1);
   });
 
-  it('are read for the conversation wanted last alone', async () => {
-    serveRow();
+  it('is asked for only of the conversation that was wanted last', async () => {
     const reads = createAgentReadScope(LIVE);
     reads.prefetch('job-a');
     reads.prefetch('job-b');
     await settle();
-    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-b', 0);
+    expect(readTrajectoryPage).toHaveBeenCalledExactlyOnceWith('job-b', FROM_START);
   });
 
-  it('are not read on hover while no pushes would say that they are out of date', async () => {
-    serveRow();
+  it('is not asked for before a click while no pushes would say that it is out of date', async () => {
     const reads = createAgentReadScope();
     reads.prefetch('job-a');
     await settle();
-    expect(listAgentThreadEvents).not.toHaveBeenCalled();
+    expect(asked()).toBe(0);
   });
 
-  it('are dropped by a change, a failure, and once they are old', async () => {
-    const row = serveRow();
+  it('is read again after a change, a failure, and once it is old', async () => {
     const reads = createAgentReadScope(LIVE);
     reads.prefetch('job-a');
     await settle();
     reads.invalidate('job-b');
     reads.invalidate('job-a');
-    expect(reads.takeEvents(row, 0)).toBeUndefined();
+    await reads.readTrajectoryPage('job-a');
+    expect(asked()).toBe(2);
 
-    vi.mocked(listAgentThreadEvents).mockRejectedValueOnce(new Error('offline'));
+    vi.mocked(readTrajectoryPage).mockRejectedValueOnce(new Error('offline'));
     reads.prefetch('job-a');
     await settle();
-    expect(reads.takeEvents(row, 0)).toBeUndefined();
+    expect(await reads.readTrajectoryPage('job-a')).toBe(page);
+    expect(asked()).toBe(4);
 
     vi.useFakeTimers();
     reads.invalidate();
     reads.prefetch('job-a');
     await vi.advanceTimersByTimeAsync(PREFETCH_FRESH_MS);
-    expect(listAgentThreadEvents).toHaveBeenCalledTimes(3);
-    expect(reads.takeEvents(row, 0)).toBeUndefined();
+    expect(asked()).toBe(5);
+    await reads.readTrajectoryPage('job-a');
+    expect(asked()).toBe(6);
   });
 });
 
@@ -424,29 +426,37 @@ describe('a task shown before', () => {
     reads.shownTasks.keep({
       job: { ...JOB, thread_id: 'thread-a' },
       thread: { thread_id: 'thread-a', jobs: [], messages: [], sync_cursor: 'then' } as never,
-      events: [],
-      after: 41,
+      trajectory: new Map([
+        [
+          'job-a',
+          [41, 42].map((attemptId) => attemptLog([text('Said')], { attempt_id: attemptId })),
+        ],
+      ]),
       ended: true,
       prompts: new Map(),
     });
     return reads;
   }
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
 
   it('is read ahead at a turn that started since as its page reads it', async () => {
     const reads = shownBefore();
     reads.shownTasks.addTurn('thread-a', 'job-a2');
     reads.prefetch('job-a2');
-    await new Promise((resolve) => setTimeout(resolve));
+    await settle();
     expect(getAgentJobThread).toHaveBeenCalledExactlyOnceWith('job-a2', { anchor: true });
-    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a2', 41);
+    expect(readTrajectoryPage).toHaveBeenCalledExactlyOnceWith('job-a2', { after: 41 });
   });
 
   it('is read ahead from where it was left', async () => {
     const reads = shownBefore();
     reads.prefetch('job-a');
-    await new Promise((resolve) => setTimeout(resolve));
+    await settle();
     expect(getAgentJobThread).toHaveBeenCalledExactlyOnceWith('job-a', { after: 'then' });
-    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a', 41);
+    // The newest attempt that is held is read again.
+    expect(readTrajectoryPage).toHaveBeenCalledExactlyOnceWith('job-a', { after: 41 });
+    await reads.readTrajectoryPage('job-a', { after: 41 });
+    expect(readTrajectoryPage).toHaveBeenCalledOnce();
     // What changed makes reads stale; the copy is read again behind the page anyway.
     reads.invalidate();
     expect(reads.shownTasks.get('job-a')).toBeDefined();

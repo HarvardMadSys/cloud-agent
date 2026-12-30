@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { shellCommand, toolKind, toolSummary } from './toolSummary';
-import type { AgentEvent } from '../types';
-
-type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
+import type { ToolUseEvent } from '../types';
 
 function tool(tool: string, input?: unknown, extra: Partial<ToolUseEvent> = {}): ToolUseEvent {
-  return { kind: 'tool_use', tool, detail: '', input, ...extra };
+  return { kind: 'tool_use', tool, detail: '', input, resultState: 'received', ...extra };
 }
 
 describe('recorded tool summaries', () => {
@@ -31,6 +29,11 @@ describe('recorded tool summaries', () => {
     expect(toolSummary(tool(`functions.${name.toLowerCase()}_file`, { path: 'README.md' }))).toBe(
       `functions.${name.toLowerCase()}_file: README.md`,
     );
+  });
+
+  it('shows the files that Codex changed', () => {
+    const changes = [{ path: 'src/a.ts' }, { path: 'src/b.ts' }];
+    expect(toolSummary(tool('fileChange', { changes }))).toBe('fileChange: src/a.ts, src/b.ts');
   });
 
   it('includes search scope only when it was recorded', () => {
@@ -158,6 +161,7 @@ describe('tool kinds', () => {
     ['functions.exec_command', 'command'],
     ['Edit', 'edit'],
     ['apply_patch', 'edit'],
+    ['fileChange', 'edit'],
     ['web_search', 'web'],
     ['Mystery', 'other'],
   ] as const)('reads %s as a %s call', (name, kind) => {

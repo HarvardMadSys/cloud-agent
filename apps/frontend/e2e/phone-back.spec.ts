@@ -1,13 +1,16 @@
 import type { Page } from '@playwright/test';
-import { EVENTS } from './contextFixture';
+import { ATTEMPT } from './contextFixture';
 import {
   configure,
+  holdDown,
+  listButton,
   messageBox,
   noUnknownCalls,
   openView,
   openWorkspace,
   taskActions,
 } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // Back on a phone: it closes what is open over the page, one thing for one press, and then leaves
@@ -16,12 +19,12 @@ import { expect, test } from './network-change';
 test.use({ viewport: { width: 393, height: 720 }, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page, request }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await configure(request, { threadEvents: { source: EVENTS } });
+  await configure(request, { attempts: [ATTEMPT] });
 });
 test.afterEach(noUnknownCalls);
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const openList = (page: Page) => button(page, 'Expand task list').tap();
+const openList = (page: Page) => listButton(page).tap();
 const list = (page: Page) => page.locator('#agents-sidebar');
 const path = (page: Page) => new URL(page.url()).pathname;
 
@@ -128,7 +131,8 @@ test('does not go back to a task archived from the task list', async ({ page }) 
     .tap();
   await expect.poll(() => path(page)).toBe('/source');
   await openList(page);
-  await list(page).getByRole('button', { name: 'More actions for Source conversation' }).tap();
+  await settled(page.locator('body'));
+  await holdDown(page, list(page).getByRole('link', { name: /^Source conversation/ }));
   await page.getByRole('menuitem', { name: 'Archive task' }).tap();
   await expect.poll(() => path(page)).toBe('/');
   await page.goBack();

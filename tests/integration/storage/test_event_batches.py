@@ -522,9 +522,10 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
     assert (begin, commit) == ("BEGIN;", "COMMIT;") and two == hundred
     assert len(one) == 8 and one[:2] == [begin, fence_sql] and one[3:] == hundred[3:]
     assert one[2] != insert, "one event takes the single insert"
-    assert mixed[:6] == hundred[:6] and mixed[7] == release and mixed[-1] == commit
-    assert "INSERT INTO agent_spans" in mixed[6], "its call and its message are spans"
-    side_effects = mixed[8:-1]
+    assert mixed[:6] == hundred[:6] and mixed[8] == release and mixed[-1] == commit
+    assert "record = 'grow'" in mixed[6], "the preview is over, and its text is measured once"
+    assert "INSERT INTO agent_spans" in mixed[7], "its call and its message are spans"
+    side_effects = mixed[9:-1]
     assert len(side_effects) == 3
     assert "terminal_ready = TRUE" in side_effects[0]
     assert "UPDATE agent_threads" in side_effects[1]

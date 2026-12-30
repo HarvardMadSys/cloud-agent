@@ -1,10 +1,10 @@
 // How one request's composition reads. The provider's reported input, the CLI's own account and the
-// content reconstructed from stored events stay apart. A category the CLI does not expose has no
+// content reconstructed from the record stay apart. A category the CLI does not expose has no
 // size, never 0, and no difference between two totals is given a category.
 
 import type {
+  CarriedContentApi,
   CompositionEntryApi,
-  EventContentApi,
   NativeSnapshotApi,
   NativeSnapshotCategoryApi,
 } from '@/lib/api/agents';
@@ -69,7 +69,7 @@ export function nativeCategories(snapshot: NativeSnapshotApi): {
   };
 }
 
-/** Entries of one category (or all) whose label or preview holds `query`, largest first as sent. */
+/** Entries of one category (or all) whose name or preview holds `query`, largest first as sent. */
 export function filterEntries(
   entries: CompositionEntryApi[],
   category: string | null,
@@ -80,13 +80,9 @@ export function filterEntries(
   const kept = entries.filter(
     (entry) =>
       (!category || entry.category === category) &&
-      (!needle ||
-        entry.label.toLowerCase().includes(needle) ||
-        entry.preview.toLowerCase().includes(needle)),
+      (!needle || [entry.name, entry.preview].some((text) => text?.toLowerCase().includes(needle))),
   );
-  if (order === 'largest') return kept;
-  // Transcript order: the turn, then the stored event; a turn's prompt leads it.
-  return [...kept].sort((a, b) => a.turn_no - b.turn_no || (a.event_id ?? -1) - (b.event_id ?? -1));
+  return order === 'largest' ? kept : kept.sort((a, b) => a.position - b.position);
 }
 
 export type EntryOrder = 'largest' | 'transcript';
@@ -103,7 +99,7 @@ export const EXCLUDED_REASONS = [
  * The text read so far with one more window: a first window starts it over, a later one joins only
  * where the text ends. A window that does not join returns `pages` itself.
  */
-export function withPage(pages: EventContentApi[], page: EventContentApi): EventContentApi[] {
+export function withPage(pages: CarriedContentApi[], page: CarriedContentApi): CarriedContentApi[] {
   if (page.offset === 0) return [page];
   const last = pages[pages.length - 1];
   return last !== undefined && last.next_offset === page.offset ? [...pages, page] : pages;

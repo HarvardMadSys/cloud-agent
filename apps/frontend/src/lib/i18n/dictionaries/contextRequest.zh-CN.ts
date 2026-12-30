@@ -3,7 +3,6 @@ import type { contextRequestEn } from './contextRequest';
 export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> = {
   'contextRequest.loading': '正在读取这次请求…',
   'contextRequest.error': '无法读取这次请求的构成。',
-  'contextRequest.noEvent': '这次请求没有可以对应的存储事件。',
   'contextRequest.provider': '服务商报告的输入',
   'contextRequest.providerDetail': '{read} 从缓存读取 · {write} 写入缓存 · {uncached} 未缓存',
   'contextRequest.native': 'CLI 自己的统计',

@@ -4,6 +4,7 @@ import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin'
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import { auditEntry } from '@/test/adminOverview';
 
+import { recordNames } from '../audit/recordNames';
 import { recentChange } from './recentChange';
 
 const NAMES = {
@@ -14,7 +15,9 @@ const NAMES = {
     { key: 'accounts.signup_enabled', label: 'Public sign-up' },
     { key: 'compute.max_servers', label: 'Most servers' },
   ] as AdminSettingDefinition[],
-  servers: new Map([['compute-1', { name: 'hazel', allocationId: 'a-1' }]]),
+  records: recordNames(new Map([['compute-1', { name: 'hazel', allocationId: 'a-1' }]]), [
+    { id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' },
+  ]),
 };
 
 const said = (over: Partial<AdminAuditLogEntry>) => {
@@ -98,6 +101,23 @@ describe('a recent change', () => {
     expect(
       said({ action: 'agent.compute.autoscaling.retry', details: { failed_servers: 3 } }),
     ).toEqual(['Let auto-scaling try again after failed servers', null]);
+  });
+
+  it('names an SSH key, which the log has only the ID of', () => {
+    expect(
+      said({
+        action: 'agent.compute.ssh_key.set',
+        details: { changes: { ssh_connection_id: { previous: null, value: 'conn-key' } } },
+      }),
+    ).toEqual(['Changed the SSH key new servers sign in with', 'SSH key: Not set → Lab key']);
+    expect(
+      said({
+        action: 'agent.compute.connection.create',
+        target_type: 'compute_connection',
+        target_id: 'conn-key',
+        details: { connection_id: 'conn-key' },
+      }),
+    ).toEqual(['Added the SSH key Lab key', null]);
   });
 
   it('does not repeat a value that its sentence has, nor the number of a revision', () => {

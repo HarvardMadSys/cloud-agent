@@ -7,7 +7,6 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useEffect, useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react';
 
 import { useT } from '@/components/providers';
-import type { AgentJobApi } from '@/lib/api/agents';
 import { fadeInPlace, glideAround, glideGround } from '@/lib/glide';
 import { ExecutionOverview } from './ExecutionOverview';
 import { OverviewStrip } from './OverviewStrip';
@@ -15,12 +14,10 @@ import { useOverviewExpanded } from './overviewPreference';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
 
 export function TrajectoryOverviewCard({
-  jobs,
   stepCount,
   overview,
   onFold,
 }: {
-  jobs: AgentJobApi[];
   stepCount: number;
   overview: ComponentProps<typeof ExecutionOverview>;
   /** Told that the reader opens or folds the card, for the steps below to move with it. */
@@ -63,7 +60,6 @@ export function TrajectoryOverviewCard({
     <div ref={shell}>
       {expanded ? (
         <ExpandedCard
-          jobs={jobs}
           stepCount={stepCount}
           overview={overview}
           headingRef={headingRef}
@@ -71,7 +67,6 @@ export function TrajectoryOverviewCard({
         />
       ) : (
         <OverviewStrip
-          jobs={jobs}
           model={overview.model}
           stepCount={stepCount}
           headingRef={headingRef}
@@ -83,13 +78,11 @@ export function TrajectoryOverviewCard({
 }
 
 function ExpandedCard({
-  jobs,
   stepCount,
   overview,
   headingRef,
   onFold,
 }: {
-  jobs: AgentJobApi[];
   stepCount: number;
   overview: ComponentProps<typeof ExecutionOverview>;
   headingRef: Ref<HTMLButtonElement>;
@@ -127,7 +120,7 @@ function ExpandedCard({
         <div className="px-4 pb-2 pt-1.5">
           <ExecutionOverview {...overview} />
         </div>
-        <TrajectoryTimeBreakdown jobs={jobs} />
+        <TrajectoryTimeBreakdown />
       </div>
     </div>
   );

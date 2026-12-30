@@ -140,6 +140,32 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page).toHaveURL(/\/admin\/servers\/alloc-birch\/lease$/);
   });
 
+  test('a server named as real ones are has its whole name beside its lease', async ({ page }) => {
+    const answers = overviewAnswers()['/admin/agent/servers'];
+    await routeOverview(page, {
+      '/admin/agent/servers': {
+        ...answers,
+        allocations: answers.allocations.map((item) => ({ ...item, name: `lab-${item.name}-02` })),
+      },
+    });
+    for (const width of [1440, 1100, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/admin');
+      const leases = part(page, 'Leases ending first');
+      const names = leases.getByRole('listitem').getByRole('link');
+      await expect(names).toHaveCount(5);
+      const cut = await names.evaluateAll((links) =>
+        links.filter((link) => link.scrollWidth > link.clientWidth).map((link) => link.textContent),
+      );
+      expect(cut, `at ${width}px`).toEqual([]);
+      const bars = await leases
+        .locator('[data-lease-bar]')
+        .evaluateAll((marks) => marks.map((mark) => mark.getBoundingClientRect().left));
+      expect(new Set(bars).size).toBe(1);
+      expect(await spill(page)).toBe(0);
+    }
+  });
+
   test('the headline figures fill two rows of three, each row in line with the page', async ({
     page,
   }) => {
@@ -205,6 +231,49 @@ test.describe('beside the task list at 1,100px', () => {
       expect(users.height).toBe(turns.height);
       expect(users.height).toBeLessThan(100);
     });
+
+  test('a service without turns has parts as short while its week is read again', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const usage = overviewAnswers()[USAGE];
+    // The totals of no turns, as the server sends them.
+    const summary = { ...usage.summary, run_count: 0, totals: null };
+    const answer = await holdUsage(page, {
+      ...usage,
+      summary,
+      by_user: { group_count: 0, groups: [], other: null },
+    });
+    await page.goto('/admin');
+    answer();
+    await expect(page.getByText('No turns in the last 7 days')).toHaveCount(2);
+    await expect(page.getByRole('link', { name: 'Tokens 0' })).toBeVisible();
+
+    const again = await holdUsage(page, { ...usage, summary });
+    await page.reload();
+    await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(6);
+    const before = await boxes(page, LOWER);
+    await expect(page.getByText('No turns in the last 7 days')).toHaveCount(0);
+    again();
+    await expect(page.getByText('No turns in the last 7 days')).toHaveCount(2);
+    expect(await boxes(page, LOWER)).toEqual(before);
+  });
+
+  test('what stands beside Refresh has its place before the page was read', async ({ page }) => {
+    const answers = overviewAnswers()['/admin/agent/overview'];
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/admin/agent/overview', async (route) => {
+      await held;
+      return route.fulfill({ json: answers });
+    });
+    await page.goto('/admin');
+    const actions = page.getByRole('button', { name: 'Refresh' }).locator('..');
+    const before = await actions.boundingBox();
+    answer();
+    await expect(page.getByText('Updated just now')).toBeVisible();
+    expect(await actions.boundingBox()).toEqual(before);
+  });
 
   test('a bar is as tall as its day had turns, and opens them', async ({ page }) => {
     await page.goto('/admin');

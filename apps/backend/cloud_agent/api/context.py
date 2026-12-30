@@ -6,7 +6,7 @@ import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -23,35 +23,40 @@ from cloud_agent.context.command_executions import (
     MAX_COMMAND_PAGE,
     MAX_COMMAND_SEARCH,
     CommandExecutions,
+    CommandFilter,
+    CommandQuery,
+    CommandSort,
+    read_command_executions,
 )
-from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands
+from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands, window_bands
 from cloud_agent.context.context_insights import (
     DEFAULT_CONTEXT_PAGE,
     MAX_CONTEXT_PAGE,
     MAX_SEARCH_CHARS,
-    PENDING_COUNT_CAP,
-    REFRESH_ATTEMPTS_PER_READ,
-    REFRESH_EVENTS_PER_READ,
-    ContextActivityDay,
     ContextInsightsCursor,
     ContextInsightsPage,
-    ContextInsightsSummary,
-    ContextProfiling,
-    ContextProject,
-    ContextSort,
-    ConversationContext,
-    InsightsFilters,
-    compose,
     context_cursor_scope,
 )
-from cloud_agent.context.context_request import RequestComposition
-from cloud_agent.context.context_timing import ThreadTiming, assemble_timing
-from cloud_agent.context.context_view import ThreadContextView, assemble_thread_context
-from cloud_agent.domain.command_executions import (  # noqa: TC001 — FastAPI resolves annotations at runtime.
-    CommandFilter,
-    CommandSort,
+from cloud_agent.context.context_request import (
+    MAX_REQUEST_ENTRIES,
+    RequestComposition,
+    assemble_request,
 )
+from cloud_agent.context.context_timing import ThreadTiming, assemble_timing
+from cloud_agent.context.context_view import (
+    MAX_VIEW_POINTS,
+    ThreadContextView,
+    assemble_thread_context,
+)
+from cloud_agent.domain.context_insights import (
+    ContextRange,
+    ContextSort,
+    InsightsFilters,
+    RankingPlace,
+)
+from cloud_agent.domain.conversation_context import Side  # noqa: TC001 — as above.
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
+from cloud_agent.domain.span_ids import read_span_id
 from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
@@ -75,20 +80,15 @@ async def get_thread_context(
 ) -> ThreadContextView:
     """The Context view of the caller's conversation holding ``job_id``."""
     context_store = require_store(store)
-    result = await context_store.context_queries.thread_context(
-        job_id=job_id, user_id=user["user_id"]
+    overview = await context_store.conversation_contexts.overview(
+        job_id, user_id=user["user_id"], newest=MAX_VIEW_POINTS
     )
-    if result is None:
-        raise typed_error(404, "not_found", f"No thread for {job_id}")
-    log_context.add(job_id=job_id, thread_id=result.get("thread_id"))
-    # Tens of milliseconds of CPU at 50 turns of 1,000 requests, read every 5 s, so it leaves
-    # the event loop.
+    if overview is None:
+        raise _not_found(job_id)
+    log_context.add(job_id=job_id, thread_id=overview.conversation.thread_id)
+    # Off the event loop: it is read every 5 s, and a long conversation takes tens of milliseconds.
     return await asyncio.to_thread(
-        assemble_thread_context,
-        thread_id=result["thread_id"],
-        generated_at=datetime.now(UTC),
-        jobs=result["jobs"],
-        attempts=result["attempts"],
+        assemble_thread_context, overview, generated_at=datetime.now(UTC)
     )
 
 
@@ -100,14 +100,11 @@ async def get_thread_context_timing(
 ) -> ThreadTiming:
     """Where the caller's conversation's execution time went."""
     context_store = require_store(store)
-    result = await context_store.context_queries.thread_context(
-        job_id=job_id, user_id=user["user_id"]
-    )
-    if result is None:
+    attempts = await context_store.conversation_contexts.times(job_id, user_id=user["user_id"])
+    if attempts is None:
         raise _not_found(job_id)
-    log_context.add(job_id=job_id, thread_id=result.get("thread_id"))
-    # Off the event loop, as the view above.
-    return await asyncio.to_thread(assemble_timing, result["attempts"])
+    log_context.add(job_id=job_id)
+    return await asyncio.to_thread(assemble_timing, attempts)
 
 
 @router.get("/jobs/{job_id}/thread/context/dna", response_model=DnaBands)
@@ -118,19 +115,19 @@ async def get_thread_context_dna(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> DnaBands:
-    """The items each request in ``from``..``to`` carried (recorded estimates)."""
+    """The texts that each request from ``from`` to ``to`` carried."""
     if last < first or last - first + 1 > MAX_DNA_REQUESTS:
         raise typed_error(
             422, "invalid_range", f"Ask for 1 to {MAX_DNA_REQUESTS} requests at a time."
         )
     context_store = require_store(store)
-    bands = await context_store.context_queries.dna_bands(
-        job_id=job_id, user_id=user["user_id"], first=first, last=last
+    carried = await context_store.conversation_contexts.carried(
+        job_id, user_id=user["user_id"], first=first, last=last
     )
-    if bands is None:
+    if carried is None:
         raise _not_found(job_id)
     log_context.add(job_id=job_id)
-    return bands
+    return await asyncio.to_thread(window_bands, carried)
 
 
 @router.get(
@@ -160,118 +157,100 @@ async def get_thread_context_commands(
     """One page of the caller's conversation's command executions."""
     context_store = require_store(store)
     try:
-        page = await context_store.command_executions.command_executions(
-            job_id=job_id,
+        page = await read_command_executions(
+            context_store.tool_calls,
+            job_id,
             user_id=user["user_id"],
-            filter=filter,
-            sort=sort,
-            q=q,
-            program=program,
-            cursor=cursor,
-            limit=limit,
+            query=CommandQuery(
+                filter=filter, sort=sort, q=q, program=program, cursor=cursor, limit=limit
+            ),
         )
     except ValueError as error:
         raise typed_error(422, "invalid_cursor", str(error)) from None
     if page is None:
         raise _not_found(job_id)
     log_context.add(job_id=job_id)
-    return CommandExecutions.model_validate(page)
+    return page
 
 
 MAX_CONTENT_WINDOW = 20_000
 
 
-class EventContent(BaseModel):
-    """A window of one stored content event's text."""
+class CarriedContent(BaseModel):
+    """A part of a text that a request can carry."""
 
     model_config = ConfigDict(extra="forbid")
 
-    event_id: int
-    event_type: str
-    phase: str | None = None
     offset: int = Field(ge=0)
     text: str
     total_chars: int = Field(ge=0)
-    #: The stored event itself was clipped when it was recorded.
+    #: The text was cut when it was recorded.
     truncated: bool
     next_offset: int | None = None
 
 
 def _not_found(job_id: str) -> HTTPException:
-    return typed_error(404, "not_found", f"No such request for {job_id}")
+    return typed_error(404, "not_found", f"No such context for {job_id}")
 
 
-@router.get("/jobs/{job_id}/thread/context/requests/{event_id}", response_model=RequestComposition)
+def _span(job_id: str, span_id: str) -> tuple[int, int]:
+    """The attempt and the number that a span's address names."""
+    span = read_span_id(span_id)
+    if span is None:
+        raise _not_found(job_id)
+    return span
+
+
+@router.get("/jobs/{job_id}/thread/context/requests/{span_id}", response_model=RequestComposition)
 async def get_request_composition(
     job_id: str,
-    event_id: int = Path(ge=1),
+    span_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> RequestComposition:
-    """What one request of the caller's conversation carried, labelled by kind."""
+    """What the request carried that the span ``span_id`` answered, labelled by kind."""
     context_store = require_store(store)
-    result = await context_store.context_queries.request_composition(
-        job_id=job_id, user_id=user["user_id"], event_id=event_id
+    request = await context_store.conversation_contexts.request(
+        job_id,
+        user_id=user["user_id"],
+        answer=_span(job_id, span_id),
+        previews=MAX_REQUEST_ENTRIES,
     )
-    if result is None:
+    if request is None:
         raise _not_found(job_id)
     log_context.add(job_id=job_id)
-    return result
+    return await asyncio.to_thread(assemble_request, request)
 
 
-@router.get("/jobs/{job_id}/thread/context/content/{event_id}", response_model=EventContent)
-async def get_event_content(
+@router.get("/jobs/{job_id}/thread/context/content/{span_id}/{side}", response_model=CarriedContent)
+async def get_carried_content(
     job_id: str,
-    event_id: int = Path(ge=1),
+    span_id: str,
+    side: Side,
     offset: int = Query(0, ge=0, le=10_000_000),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
-) -> EventContent:
-    """A window of one stored content event of the caller's conversation, already masked."""
+) -> CarriedContent:
+    """A part of what went into a span of the caller's conversation, or came out of it."""
     context_store = require_store(store)
-    row = await context_store.context_queries.event_content(
-        job_id=job_id,
+    found = await context_store.conversation_contexts.text(
+        job_id,
         user_id=user["user_id"],
-        event_id=event_id,
+        span=_span(job_id, span_id),
+        side=side,
         offset=offset,
         limit=MAX_CONTENT_WINDOW,
     )
-    if row is None:
+    if found is None:
         raise _not_found(job_id)
     log_context.add(job_id=job_id)
-    total = int(row["total_chars"] or 0)
-    end = offset + len(row["text"] or "")
-    return EventContent(
-        event_id=event_id,
-        event_type=str(row["event_type"]),
-        phase=row.get("phase"),
+    end = offset + len(found.text)
+    return CarriedContent(
         offset=offset,
-        text=str(row["text"] or ""),
-        total_chars=total,
-        truncated=bool(row["truncated"]),
-        next_offset=end if end < total else None,
-    )
-
-
-def _conversation(row: dict[str, Any]) -> ConversationContext:
-    return ConversationContext(
-        thread_id=row["thread_id"],
-        title=row.get("title"),
-        repo=row.get("repo"),
-        archived=bool(row.get("archived")),
-        latest_job_id=row["latest_job_id"],
-        turns=int(row["turns"]),
-        last_turn_at=row["last_turn_at"],
-        runtimes=sorted(value for value in row.get("runtimes") or [] if value),
-        models=sorted(value for value in row.get("models") or [] if value),
-        attempts=int(row["attempts"]),
-        attempts_profiled=int(row["attempts_profiled"]),
-        main_requests=int(row["main_requests"]),
-        subagent_requests=int(row["subagent_requests"]),
-        peak_prompt_tokens=row.get("peak_prompt_tokens"),
-        latest_prompt_tokens=row.get("latest_prompt_tokens"),
-        context_window=row.get("context_window"),
-        compactions=int(row["compactions"]),
+        text=found.text,
+        total_chars=found.chars,
+        truncated=found.cut,
+        next_offset=end if end < found.chars else None,
     )
 
 
@@ -341,22 +320,13 @@ async def read_context_insights(
         resolved = await resolve_period(context_store, user["user_id"], period)
     if filters.day_since is not None and not (resolved.since <= filters.day_since < resolved.until):
         raise _invalid(_DAY_OUTSIDE)
-    result = await context_store.context_queries.insights_page(
-        user_id=user["user_id"],
-        since=resolved.since,
-        until=resolved.until,
+    ranking = await context_store.context_insights.ranking(
+        ContextRange(user["user_id"], resolved.since, resolved.until, filters),
         sort=sort,
-        cursor=after,
+        after=None if after is None else RankingPlace(after.number, after.at, after.thread_id),
         limit=limit,
-        refresh_attempts=REFRESH_ATTEMPTS_PER_READ,
-        refresh_events=REFRESH_EVENTS_PER_READ,
-        pending_cap=PENDING_COUNT_CAP,
-        filters=filters,
     )
-    rows = result["page"]
-    more = len(rows) > limit
-    rows = rows[:limit]
-    conversations = [_conversation(row) for row in rows]
+    conversations = ranking.conversations
     if conversations:
         try:
             usage = await context_store.admin_usage.sums(
@@ -373,44 +343,23 @@ async def read_context_insights(
             raise usage_unavailable() from None
         for conversation in conversations:
             conversation.usage = usage.by["thread_id"].get(conversation.thread_id)
-    composition = {row["thread_id"]: row for row in result.get("composition") or []}
-    for conversation in conversations:
-        found = composition.get(conversation.thread_id)
-        conversation.composition = compose([found]) if found is not None else None
-    next_cursor = None
-    if more and rows:
-        last = rows[-1]
-        next_cursor = encode_cursor(
+    following = None
+    if ranking.following is not None:
+        following = encode_cursor(
             ContextInsightsCursor(
                 scope=scope,
                 since=resolved.since,
                 until=resolved.until,
-                number=int(last["sort_number"]),
-                at=last["last_turn_at"],
-                thread_id=last["thread_id"],
+                **ranking.following._asdict(),
             )
         )
-    pending = int(result["pending"])
     return ContextInsightsPage(
         period=resolved,
         generated_at=datetime.now(UTC),
-        summary=ContextInsightsSummary(**result["summary"]),
-        profiling=ContextProfiling(
-            pending_attempts=min(pending, PENDING_COUNT_CAP),
-            pending_capped=pending > PENDING_COUNT_CAP,
-            complete=pending == 0,
-        ),
+        summary=ranking.summary,
         conversations=conversations,
-        next_cursor=next_cursor,
-        activity=(
-            [ContextActivityDay(**row) for row in result["activity"]]
-            if after is None and "activity" in result
-            else None
-        ),
-        projects=(
-            [ContextProject(**row) for row in result["projects"]]
-            if after is None and "projects" in result
-            else None
-        ),
-        composition=compose(composition.values()) if after is None else None,
+        next_cursor=following,
+        activity=ranking.activity,
+        projects=ranking.projects,
+        composition=ranking.composition,
     )

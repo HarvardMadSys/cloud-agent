@@ -16,7 +16,8 @@ export const FAILED_OUTPUT_LINES = 20;
 /** The first lines of a change its open row shows. */
 export const DIFF_LINES = 12;
 
-export type InspectEvent = (event: AgentEvent, jobId: string) => void;
+/** Opens a call's step in Trajectory. */
+export type InspectCall = (call: ToolUseEvent) => void;
 
 export interface StepCall {
   event: ToolUseEvent;
@@ -30,8 +31,7 @@ interface RowBase {
   key: string;
   /**
    * The reading anchors (`data-block-key`) of every event the row stands for, the first being the
-   * row's own. To-do calls, diagnostics and the agent's closing record, which draw nothing, leave
-   * theirs on a neighbouring row.
+   * row's own. To-do calls, which draw nothing, leave theirs on a neighbouring row.
    */
   anchors: string[];
   attemptNo?: number;
@@ -69,7 +69,7 @@ export interface EventChatRow extends RowBase {
   event: AgentEvent;
   /** Its place in the list of events. */
   index: number;
-  /** Nothing drawn was recorded after it, so a retried request here may still be waiting. */
+  /** Nothing was recorded after it, so a retried request here may still be waiting. */
   newest?: boolean;
 }
 

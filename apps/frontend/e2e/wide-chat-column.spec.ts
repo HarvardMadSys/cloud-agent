@@ -2,6 +2,7 @@ import { type APIRequestContext, type Locator, type Page } from '@playwright/tes
 import { box, configure, messageBox, noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { attempt, text } from './turns';
 
 // The column is 48rem at every width of Chat that has room for it, centred, and takes all of Chat
 // where it is narrower. The turn rail sits beside it once Chat is 64rem wide; below that the column
@@ -38,40 +39,24 @@ async function roomIn(region: Locator) {
   return region.evaluate((element) => element.clientWidth);
 }
 
-function message(id: number, jobId: string, turnNo: number, text: string) {
-  return {
-    id,
-    attempt_id: turnNo,
-    seq: 1,
-    event_type: 'message',
-    payload: { text },
-    created_at: '2026-10-17T00:00:01Z',
-    job_id: jobId,
-    turn_no: turnNo,
-  };
-}
-
 async function secondTurn(request: APIRequestContext) {
   const sent = await request.post('/api/v1/agent/threads/thread-source/messages', {
     data: { prompt: 'Now accept quoted numbers too.' },
     headers: { 'Idempotency-Key': 'second-turn' },
   });
   expect(sent.ok()).toBe(true);
-  const events = [
-    message(1, 'source', 1, 'I read the writer.'),
-    message(2, 'followup-1', 2, REPLY),
-  ];
-  const config = {
+  await configure(request, {
     jobs: { 'followup-1': { state: 'succeeded', conversation_state: 'idle' } },
-    threadEvents: { 'followup-1': events },
-  };
-  await configure(request, config);
+    attempts: [
+      attempt([text('I read the writer.')]),
+      attempt([text(REPLY)], { attempt_id: 2, job_id: 'followup-1', turn_no: 2 }),
+    ],
+  });
   return '/followup-1';
 }
 
 test.beforeEach(async ({ request }) => {
-  const config = { threadEvents: { source: [message(1, 'source', 1, REPLY)] } };
-  await configure(request, config);
+  await configure(request, { attempts: [attempt([text(REPLY)])] });
 });
 test.afterEach(noUnknownCalls);
 

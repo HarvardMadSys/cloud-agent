@@ -11,7 +11,6 @@ from typing import Any
 from .clock import clock
 from .models import AdmissionInstance, Measurement, ProfilingRun, RunManifest
 from .schema import (
-    MAX_REMOTE_STAGES,
     MAX_RUN_ID_CHARS,
     PRODUCER_INSTANCE_ID,
     RUN_ID_PATTERN,
@@ -129,21 +128,14 @@ def _target(body: Mapping[str, Any]) -> dict[str, str]:
     return normalized
 
 
-def _admissions(
-    raw: Any,
-    *,
-    continuous: bool,
-    bounded: bool,
-) -> tuple[AdmissionInstance, ...]:
-    """Normalize immutable admission entries under one boundary's policy."""
+def _admissions(raw: Any, *, continuous: bool) -> tuple[AdmissionInstance, ...]:
+    """Normalize a descriptor's immutable admission entries."""
     if raw is None:
         values: Sequence[Any] = ()
     elif isinstance(raw, list):
         values = raw
     else:
         raise ValueError("admission_instances must be a list")
-    if bounded and len(values) > MAX_REMOTE_STAGES:
-        raise ValueError("admission_instances has too many entries")
     admissions: list[AdmissionInstance] = []
     for item in values:
         if not isinstance(item, Mapping):
@@ -172,7 +164,7 @@ def _configured_admissions(
     raw: Any, *, continuous: bool, max_operations: int
 ) -> tuple[AdmissionInstance, ...]:
     """Normalize descriptor admissions and add this producer once."""
-    admissions = list(_admissions(raw, continuous=continuous, bounded=False))
+    admissions = list(_admissions(raw, continuous=continuous))
     if not any(item.instance == PRODUCER_INSTANCE_ID for item in admissions):
         admissions.append(
             AdmissionInstance(
@@ -243,26 +235,7 @@ def inherited_manifest(context: Mapping[str, Any]) -> RunManifest | None:
             max_operations=max_operations,
             continuous=continuous,
             config_version=_config_version(raw),
-            admission_instances=_admissions(
-                context.get("admission_instances"),
-                continuous=continuous,
-                bounded=True,
-            ),
             source=source,
-        )
-    except (TypeError, ValueError):
-        return None
-
-
-def inherited_admissions(
-    context: Mapping[str, Any], *, continuous: bool
-) -> tuple[AdmissionInstance, ...] | None:
-    """The admission owners a handoff carries, for a run read from this process's environment."""
-    try:
-        return _admissions(
-            context.get("admission_instances"),
-            continuous=continuous,
-            bounded=True,
         )
     except (TypeError, ValueError):
         return None

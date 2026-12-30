@@ -1,5 +1,5 @@
 import { type Locator, type Page, type Request, type Route } from '@playwright/test';
-import { noUnknownCalls } from './fixture';
+import { listButton, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 // A click on Archived, a settings page or an admin page draws that page's heading at once, with the
@@ -482,9 +482,10 @@ test('a phone shows the section over the list it was chosen from', async ({ page
   await page.setViewportSize({ width: 390, height: 844 });
   await holdPayloads(page);
   await page.goto('/source');
-  await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
-  await sidebar(page).getByRole('link', { name: 'Archived', exact: true }).click();
+  await listButton(page).click();
+  await sidebar(page).getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('menuitem', { name: 'Archived', exact: true }).click();
   await expect(heading(page)).toHaveText('Archived tasks');
   await expect(heading(page)).toBeInViewport();
-  await expect(sidebar(page).getByRole('link', { name: 'Archived', exact: true })).toBeHidden();
+  await expect(sidebar(page)).toBeHidden();
 });

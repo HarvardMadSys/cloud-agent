@@ -3,7 +3,6 @@ import { english } from '../english';
 export const contextRequestEn = english({
   'contextRequest.loading': 'Reading this request…',
   'contextRequest.error': 'Could not read this request’s composition.',
-  'contextRequest.noEvent': 'This request has no stored event to anchor its composition.',
   'contextRequest.provider': 'Reported input',
   'contextRequest.providerDetail':
     '{read} read from cache · {write} written to cache · {uncached} uncached',

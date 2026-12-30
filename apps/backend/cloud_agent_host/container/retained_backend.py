@@ -20,6 +20,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxSpec,
     TerminalProcess,
 )
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.network.network_guard import GUARD_RECHECK_S
 
 if TYPE_CHECKING:
@@ -156,6 +157,6 @@ class RetainedChatBackend(SandboxBackend):
             member_slot=spec.member_slot,
         )
 
-    def preflight(self) -> None:
-        """Use the container backend checks without probing a host bind mount."""
-        self.manager.backend.preflight()
+    def check_ready(self) -> None:
+        """Run the whole ``preflight`` on the container backend behind this chat, network included."""
+        preflight(self.manager.backend)

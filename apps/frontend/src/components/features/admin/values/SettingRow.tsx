@@ -143,6 +143,10 @@ export interface SettingRowProps {
   draft?: SettingValue | null;
   /** Why the value is not accepted. */
   refusal?: string;
+  /** The saved secret that has to be entered again because of what is entered here. */
+  secret?: SettingField;
+  /** Brings another setting on screen. */
+  onShow?: (field: SettingField) => void;
   /** Something does not work until it is set. */
   missing?: boolean;
   /** The id of the control, which a link to the setting goes to. */
@@ -320,8 +324,23 @@ function warningAt(
   return field.warn?.(shown) ?? null;
 }
 
+/** At an address that a saved secret goes to: the secret has to be entered again, further away. */
+function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secret' | 'onShow'>) {
+  if (!secret) return null;
+  return (
+    <p
+      id={`${id}-secret`}
+      className="col-span-full mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left"
+    >
+      <button type="button" onClick={() => onShow?.(secret)} className={LINK_UNDER}>
+        Enter {secret.label} again
+      </button>
+    </p>
+  );
+}
+
 function Row(props: SettingRowProps) {
-  const { field, refusal, missing = false, id, draft } = props;
+  const { field, refusal, missing = false, id, draft, secret, onShow } = props;
   const { saved, unsaved, shown, change, undo, escape } = useRow(props);
   const reset = () => change(null);
   /** The link that was pressed goes with what it did. */
@@ -341,13 +360,11 @@ function Row(props: SettingRowProps) {
     onReset: then(reset),
     onUndo: then(undo),
   });
-  const described = [
-    props.href && `${id}-place`,
-    line && `${id}-line`,
-    warning && `${id}-warning`,
-    refusal && `${id}-error`,
-  ];
-  const said = described.filter(Boolean).join(' ') || undefined;
+  const parts = { place: props.href, line, warning, error: refusal, secret };
+  const said =
+    Object.entries(parts)
+      .flatMap(([part, shows]) => (shows ? [`${id}-${part}`] : []))
+      .join(' ') || undefined;
   return (
     <div
       data-setting={idOf(field)}
@@ -389,6 +406,7 @@ function Row(props: SettingRowProps) {
           {warning}
         </p>
       ) : null}
+      <SecretAgain id={id} secret={secret} onShow={onShow} />
     </div>
   );
 }

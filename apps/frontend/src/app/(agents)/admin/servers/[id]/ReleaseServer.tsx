@@ -16,7 +16,7 @@ import { retirementImpact } from '../../reads/servers';
 import { useAdminRead } from '../../useAdminRead';
 import { NameDialog } from './NameDialog';
 import { releaseWaits } from './releaseWaits';
-import { moveHoldsRelease } from './ServerHead';
+import { moveHoldsRelease } from './serverMenu';
 import { onIt, ServerFacts } from './ServerFacts';
 
 interface ReleaseProps {

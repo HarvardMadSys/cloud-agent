@@ -958,6 +958,7 @@
             "default": 0,
             "minimum": 0,
             "maximum": 65535,
+            "unit": "port",
             "zero": "Automatic",
             "comma_separated": false,
             "ordered": false,

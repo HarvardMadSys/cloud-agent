@@ -165,7 +165,6 @@ class SharedSessionRoutes:
                 has_settled_context=body.has_settled_context,
                 manifest=shared_manifest(body.members),
                 expected_container_id=body.expected_container_id,
-                profiling=body.profiling,
                 start_seq=body.start_seq,
                 restore=None if body.restore is None else body.restore.require_supported(),
                 environment_snapshot=body.environment_snapshot,
@@ -250,7 +249,6 @@ class SharedSessionRoutes:
                 thread_id,
                 body.token,
                 resident_launch(thread_id, body.launch),
-                profiling=body.profiling,
                 borrow_only=body.borrow_only,
                 stages=stages,
             )

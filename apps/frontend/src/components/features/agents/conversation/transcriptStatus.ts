@@ -24,6 +24,11 @@ export const AGENT_START: ReadonlySet<string> = new Set(['init']);
 
 export const READY_PHASES: ReadonlySet<string> = new Set(['workspace_ready', 'init']);
 
+/** Whether the milestone says that the sandbox was ready, as the end of its preparation does. */
+function isReady({ text, endedAt }: LifecycleEvent): boolean {
+  return READY_PHASES.has(text) || (text === 'workspace_preparing' && Boolean(endedAt));
+}
+
 /** A stop or an interruption: a milestone crossed rather than ticked, and never folded away. */
 export function lifecycleNeedsAttention(text: string): boolean {
   const phase = text.trim().toLowerCase();
@@ -31,7 +36,7 @@ export function lifecycleNeedsAttention(text: string): boolean {
 }
 
 function isSetupPhase(event: AgentEvent | undefined): event is LifecycleEvent {
-  return event?.kind === 'lifecycle' && !event.diagnostic && SETUP_PHASES.has(event.text);
+  return event?.kind === 'lifecycle' && SETUP_PHASES.has(event.text);
 }
 
 /** A milestone of a setup that never got ready, when no setup row stands for it. */
@@ -41,7 +46,6 @@ export function isUnfinishedSetupPhase(event: LifecycleEvent): boolean {
 
 /** A stop, or a line that is no milestone, such as the error that ended the run. */
 export function lifecycleStaysInView(event: LifecycleEvent): boolean {
-  if (event.diagnostic) return false;
   return lifecycleNeedsAttention(event.text) || !lifecyclePhaseLabel(event.text).milestone;
 }
 
@@ -60,28 +64,6 @@ export function hasEndedTranscript(
   return !(selectedAttemptIsCurrent && isActiveJobState(job.state));
 }
 
-/** The agent's closing record. */
-function isAgentEnd(event: AgentEvent): boolean {
-  return event.kind === 'lifecycle' && !event.diagnostic && event.text === 'result';
-}
-
-/**
- * Rows Chat leaves to the Trajectory: diagnostics, and the agent's closing record, since the run's
- * status already says whether it is finishing or done.
- */
-export function hiddenRows(events: readonly AgentEvent[]): number[] {
-  return events.flatMap((event, index) =>
-    isAgentEnd(event) || (event.kind === 'lifecycle' && event.diagnostic) ? [index] : [],
-  );
-}
-
-export function lastDrawnRow(events: readonly AgentEvent[], hidden: ReadonlySet<number>): number {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    if (!hidden.has(index)) return index;
-  }
-  return -1;
-}
-
 export type SetupState = 'running' | 'ready';
 
 /**
@@ -92,24 +74,20 @@ export type SetupState = 'running' | 'ready';
 export function setupRun(
   events: readonly AgentEvent[],
   start: number,
-  skipped: ReadonlySet<number>,
   live: boolean,
 ): { indices: number[]; state: SetupState } | null {
   const first = events[start];
   if (!isSetupPhase(first)) return null;
-  const indices: number[] = [];
-  let end = start;
-  for (; end < events.length; end += 1) {
-    if (skipped.has(end)) continue;
-    const event = events[end];
+  const phases: LifecycleEvent[] = [];
+  for (const event of events.slice(start)) {
     if (!isSetupPhase(event) || event.attemptNo !== first.attemptNo) break;
-    indices.push(end);
+    phases.push(event);
   }
-  const phases = indices.map((index) => (events[index] as LifecycleEvent).text);
-  if (phases.every((phase) => AGENT_START.has(phase))) return null;
-  if (phases.some((phase) => READY_PHASES.has(phase))) return { indices, state: 'ready' };
+  if (phases.every(({ text }) => AGENT_START.has(text))) return null;
+  const indices = phases.map((_phase, place) => start + place);
+  if (phases.some(isReady)) return { indices, state: 'ready' };
   // Still setting up only while nothing has come after it.
-  return live && lastDrawnRow(events, skipped) < end ? { indices, state: 'running' } : null;
+  return live && start + phases.length === events.length ? { indices, state: 'running' } : null;
 }
 
 /** How long a sandbox took to be ready, in ms, with its two parts. */
@@ -126,9 +104,10 @@ export function setupSpans(
   phases: readonly LifecycleEvent[],
   claimedAt: number | null | undefined,
 ): SetupSpans {
-  const ready = phases.find((phase) => READY_PHASES.has(phase.text));
-  const workspace = recordedSpan(phases[0]?.at, ready?.at);
-  if (claimedAt == null || workspace === undefined) return { workspace };
-  const container = Date.parse(phases[0].at ?? '') - claimedAt;
-  return { whole: container + workspace, container, workspace };
+  const ready = phases.find(isReady);
+  const workspace = recordedSpan(phases[0]?.at, ready?.endedAt ?? ready?.at);
+  const container = Date.parse(phases[0]?.at ?? '') - (claimedAt ?? NaN);
+  return workspace !== undefined && container >= 0
+    ? { whole: container + workspace, container, workspace }
+    : { workspace };
 }

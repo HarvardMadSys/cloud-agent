@@ -269,10 +269,6 @@ export function Coverage({ page, shown }: { page: ThreadCommandsApi; shown: numb
           <ForkParentLink />
         </p>
       ) : null}
-      {coverage.results_partial ? <p>{t('context.commands.partial')}</p> : null}
-      {coverage.unsupported_runtimes.length > 0 ? (
-        <p>{t('executions.unsupported', { runtimes: coverage.unsupported_runtimes.join(', ') })}</p>
-      ) : null}
       {page.page.total > 0 ? (
         <p>
           {rangeLine}

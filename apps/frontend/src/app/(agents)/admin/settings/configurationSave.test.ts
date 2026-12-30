@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Change } from '@/components/features/admin/values/types';
+import { ANSWER_LOST } from '@/components/features/admin/values/words';
 import {
   CONFIGURATION_CHANGED,
   SAVED_NOT_LOADED,
@@ -239,6 +240,7 @@ describe('saving settings', () => {
     send.mockRejectedValueOnce(new APIError('CONFLICT', 'The Terms come from a file.', 409));
     expect(await save([MINE], '')).toEqual({ failed: 'The Terms come from a file.' });
     send.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    expect(await save([MINE], '')).toEqual({ failed: 'Failed to fetch' });
+    // It may have been made, which nothing tells here, and the editor may look again.
+    expect(await save([MINE], '')).toEqual({ failed: ANSWER_LOST, look: expect.any(Function) });
   });
 });

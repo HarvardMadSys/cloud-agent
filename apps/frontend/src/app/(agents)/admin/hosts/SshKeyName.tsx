@@ -1,36 +1,6 @@
 import type { ComputeConnection } from '@/lib/api/compute';
-import { LiveText } from '@/lib/liveClock';
 
-import { AuditActor } from '../audit/AuditActor';
-import { ago, Time } from '../shared';
-
-const muted = 'text-muted';
-
-/** When the key was saved and who saved it, as far as the control plane recorded either. */
-function Added({ sshKey }: { sshKey: ComputeConnection }) {
-  const when = sshKey.created_at;
-  const who = sshKey.added_by;
-  if (!when && !who) return null;
-  return (
-    <p className={`text-xs ${muted}`}>
-      Added
-      {when && (
-        <>
-          {' '}
-          <Time value={when}>
-            <LiveText read={() => ago(when)} />
-          </Time>
-        </>
-      )}
-      {who && (
-        <>
-          {' '}
-          by <AuditActor actor={who} currentUserId={null} />
-        </>
-      )}
-    </p>
-  );
-}
+import { ConnectionAdded } from './ConnectionAdded';
 
 /**
  * A saved SSH key, the same wherever the console names one: its name, the
@@ -54,13 +24,13 @@ export default function SshKeyName({
     <div className={`min-w-0 space-y-0.5 ${className}`}>
       {named && <p className="break-words text-sm font-medium text-foreground">{sshKey.name}</p>}
       {fingerprint ? (
-        <p className={`break-all font-mono text-xs ${muted}`}>{fingerprint}</p>
+        <p className="break-all font-mono text-xs text-muted">{fingerprint}</p>
       ) : (
         <p className="text-xs text-secondary">
           No fingerprint yet: Check reads it from the private key.
         </p>
       )}
-      <Added sshKey={sshKey} />
+      <ConnectionAdded connection={sshKey} />
     </div>
   );
 }

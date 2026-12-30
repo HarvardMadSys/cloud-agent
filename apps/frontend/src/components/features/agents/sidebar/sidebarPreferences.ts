@@ -2,6 +2,8 @@ import { accountSetting } from '@/lib/storedSetting';
 
 export interface SidebarPreferences {
   group: 'project' | 'flat';
+  /** The reader chose `group`; saved before that was asked, it may be only the default. */
+  groupChosen: boolean;
   order: 'manual' | 'updated';
   manualInitialized: boolean;
   projects: string[];
@@ -13,6 +15,7 @@ export interface SidebarPreferences {
 }
 export const DEFAULT_PREFERENCES: SidebarPreferences = {
   group: 'project',
+  groupChosen: false,
   order: 'updated',
   manualInitialized: false,
   projects: [],
@@ -30,6 +33,7 @@ export function parseSidebarPreferences(saved: string | null): SidebarPreference
     const manualInitialized = value.manualInitialized === true || value.order === 'manual';
     return {
       group: value.group === 'flat' ? 'flat' : 'project',
+      groupChosen: value.groupChosen === true || value.group === 'flat',
       order: value.order === 'manual' ? 'manual' : 'updated',
       manualInitialized,
       projects: strings(value.projects),
@@ -48,6 +52,11 @@ export function parseSidebarPreferences(saved: string | null): SidebarPreference
 }
 export const { storageKey: sidebarPreferencesKey, useSetting: useSidebarPreferences } =
   accountSetting('agents.sidebar.navigation.', parseSidebarPreferences, JSON.stringify);
+/** A phone's list says what came last, whatever its project, unless the reader chose otherwise. */
+export const PHONE_VIEW = { group: 'flat', order: DEFAULT_PREFERENCES.order } as const;
+export function viewOn(phone: boolean | undefined, stored: SidebarPreferences): SidebarPreferences {
+  return phone && !stored.groupChosen ? { ...stored, group: PHONE_VIEW.group } : stored;
+}
 /** Keep remembered order stable as new rows appear; unknown rows append. */
 export function manualOrder<T>(items: T[], saved: string[], key: (item: T) => string): T[] {
   const ranks = new Map(saved.map((id, index) => [id, index]));

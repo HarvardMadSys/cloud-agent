@@ -3,6 +3,8 @@ import type { sidebarEn } from './sidebar';
 export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.pinned': '已置顶',
   'sidebar.tasks': '任务',
+  'sidebar.forYou': '待你查看',
+  'sidebar.latest': '最近',
   'sidebar.projects': '项目',
   'sidebar.addWorkspace': '新建项目',
   'sidebar.closeWorkspacePicker': '关闭项目选择',

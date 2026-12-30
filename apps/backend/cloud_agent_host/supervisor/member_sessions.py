@@ -37,7 +37,7 @@ from cloud_agent_host.observe.guest_observer import (
     GuestObserverCursor,
 )
 from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
-from cloud_agent_host.resident_probe import probe_refusal_message
+from cloud_agent_host.resident_probe import differing_fields, probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_NONE,
     SessionBusy,
@@ -75,11 +75,7 @@ from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL, Environment
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.operation_profiling import (
     StageObserver,
-    StageRecorder,
-    context_call_id,
-    start_stage_recording,
     substage,
-    timed_by,
 )
 from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED
 from cloud_agent_shared.trajectory.stages import StageLog
@@ -149,7 +145,6 @@ class MemberSessions:
         has_settled_context: bool,
         manifest: builtins.list[SharedMemberManifest],
         expected_container_id: str | None = None,
-        profiling: dict[str, Any] | None = None,
         start_seq: int | None = None,
         restore: CheckpointRestore | None = None,
         environment_snapshot: EnvironmentSnapshotRef | None = None,
@@ -175,7 +170,6 @@ class MemberSessions:
                     manifest=manifest,
                     facts=facts,
                     expected_container_id=expected_container_id,
-                    profiling=profiling,
                     start_seq=start_seq,
                     restore=restore,
                     environment_snapshot=environment_snapshot,
@@ -209,16 +203,12 @@ class MemberSessions:
         manifest: builtins.list[SharedMemberManifest],
         facts: SandboxActionFacts,
         expected_container_id: str | None,
-        profiling: dict[str, Any] | None,
         start_seq: int | None,
         restore: CheckpointRestore | None,
         environment_snapshot: EnvironmentSnapshotRef | None,
         wait_until: float | None,
         stages: StageLog,
     ) -> SharedSessionLease:
-        recorder = start_stage_recording(profiling)
-        observer = timed_by(stages, recorder)
-        call_id = context_call_id(profiling)
         # Before the manifest, which brings only an unleased member up to date.
         self._end_superseded_lease(spec, thread_id, owner, activation_generation)
         self._registration.register_manifest(
@@ -226,7 +216,7 @@ class MemberSessions:
             manifest,
             expected_container_id=expected_container_id,
             facts=facts,
-            observer=observer,
+            observer=stages,
             restore=restore,
             environment_snapshot=environment_snapshot,
             wait_until=wait_until,
@@ -250,8 +240,6 @@ class MemberSessions:
                 owner=owner,
                 activation_generation=activation_generation,
                 facts=facts,
-                recorder=recorder,
-                call_id=call_id,
             )
             if existing is not None:
                 return existing
@@ -271,7 +259,7 @@ class MemberSessions:
             group,
             start_seq=start_seq,
             facts=facts,
-            observer=observer,
+            observer=stages,
             wait_until=wait_until,
         )
         if facts.container_action in ("create", "start"):
@@ -296,8 +284,6 @@ class MemberSessions:
                 owner=owner,
                 activation_generation=activation_generation,
                 facts=facts,
-                recorder=recorder,
-                call_id=call_id,
             )
             if existing is not None:
                 return existing
@@ -319,14 +305,7 @@ class MemberSessions:
                 else ("restored" if has_settled_context else "new")
             )
             group.idle_deadline = None
-            return self._lease(
-                group,
-                member,
-                facts=facts,
-                recorder=recorder,
-                call_id=call_id,
-                network_verified=True,
-            )
+            return self._lease(group, member, facts=facts, network_verified=True)
 
     def release_unanswered(self, thread_id: str, token: str) -> None:
         """Release a lease whose token was never handed over, because its caller had gone.
@@ -463,8 +442,6 @@ class MemberSessions:
         owner: str,
         activation_generation: int,
         facts: SandboxActionFacts,
-        recorder: StageRecorder | None,
-        call_id: str | None,
     ) -> SharedSessionLease | None:
         """Return the owner's existing lease, refuse a busy member, else None.
 
@@ -481,7 +458,7 @@ class MemberSessions:
         )
         if member.lease_token is not None:
             if member.lease_owner == owner:
-                return self._lease(group, member, facts=facts, recorder=recorder, call_id=call_id)
+                return self._lease(group, member, facts=facts)
             raise SessionBusy(f"chat {thread_id!r} already has an active turn")
         if member.current_turn is not None:
             raise SessionBusy(f"chat {thread_id!r} already has a running turn")
@@ -503,7 +480,6 @@ class MemberSessions:
         thread_id: str,
         token: str,
         launch: ResidentLaunch,
-        profiling: dict[str, Any] | None = None,
         *,
         borrow_only: bool = False,
         stages: StageLog | None = None,
@@ -514,8 +490,6 @@ class MemberSessions:
         a CLI that never answers may keep this thread. ``stages`` times what it does.
         """
         deadline = resident_start_deadline(plugins=bool(launch.plugins))
-        recorder = start_stage_recording(profiling)
-        call_id = context_call_id(profiling)
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
             self._state.wait_for_start_locked(group)
@@ -531,7 +505,7 @@ class MemberSessions:
                     group,
                     member,
                     launch,
-                    observer=timed_by(stages or StageLog(), recorder),
+                    observer=stages,
                     lease_token=token,
                     borrow_only=borrow_only,
                     deadline=deadline,
@@ -539,15 +513,7 @@ class MemberSessions:
         finally:
             member.turn_lock.release()
         with self._state.lock:
-            return self._state.descriptor(
-                group,
-                member,
-                resident_action=resident_action,
-                stages=recorder.stages if recorder is not None else [],
-                call_id=call_id,
-                recorded=recorder is not None,
-                truncated=recorder is not None and recorder.stopped_early(),
-            )
+            return self._state.descriptor(group, member, resident_action=resident_action)
 
     def borrowed_secrets(self, thread_id: str, token: str) -> dict[str, str]:
         """What the leased member's live process was started with and output must not show, by name.
@@ -1351,6 +1317,7 @@ class MemberSessions:
                     member.lease_residency = (lease_token, member.residency_generation)
                 return "reuse"
             self._refuse_unearned_replacement(
+                member,
                 None if ended else current,
                 launch,
                 same_residency=same_residency,
@@ -1385,6 +1352,7 @@ class MemberSessions:
 
     @staticmethod
     def _refuse_unearned_replacement(
+        member: _Member,
         current: ResidentTransport[DialectRuntime] | None,
         launch: ResidentLaunch,
         *,
@@ -1403,7 +1371,18 @@ class MemberSessions:
                 raise SandboxError("no live resident process to borrow")
             return
         if borrow_only or not (launch.credential or launch.inference_subscription):
-            raise SandboxError(probe_refusal_message(current, launch, same_residency))
+            fields = differing_fields(current, launch, same_residency)
+            logger.info(
+                "a chat's live agent process cannot serve its next turn",
+                extra={
+                    "event": "shared_member_process_not_reused",
+                    "thread_id": member.thread_id,
+                    "resident_slot_id": member.resident_slot_id,
+                    "activation_generation": member.activation_generation,
+                    "differs": fields,
+                },
+            )
+            raise SandboxError(probe_refusal_message(fields))
 
     @staticmethod
     def _refuse_unfenced_process(
@@ -1444,8 +1423,6 @@ class MemberSessions:
         member: _Member,
         *,
         facts: SandboxActionFacts,
-        recorder: StageRecorder | None,
-        call_id: str | None,
         network_verified: bool = False,
     ) -> SharedSessionLease:
         """Build the caller's receipt, including what this call did to the container."""
@@ -1463,10 +1440,6 @@ class MemberSessions:
             resident_state=member.resident_state,
             resident_slot_id=member.resident_slot_id,
             container_action=facts.container_action,
-            stages=list(recorder.stages) if recorder is not None else [],
-            profiling_call_id=call_id,
-            profiling_recorded=recorder is not None,
-            profiling_truncated=recorder is not None and recorder.stopped_early(),
             network_verified=network_verified,
             environment_snapshot_id=(
                 group.inspection.labels.get(SNAPSHOT_LABEL, "").partition(":")[2] or None

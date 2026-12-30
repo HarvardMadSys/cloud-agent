@@ -99,6 +99,8 @@ export function Editor({
           own={savedOf(one).own}
           draft={editor.draftOf(one)}
           refusal={editor.refusalAt(one)}
+          secret={editor.secretFor(one)}
+          onShow={editor.show}
           id={`control-${one.key}`}
           link={`https://agent.example.org/admin/settings#control-${one.key}`}
           onChange={editor.edit}

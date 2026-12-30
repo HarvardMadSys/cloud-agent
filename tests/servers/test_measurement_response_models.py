@@ -56,7 +56,7 @@ def test_a_start_a_live_run_and_a_stop_are_described() -> None:
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
-                "operations": ["attempt.startup", "files.list"],
+                "operations": ["terminal.open", "files.list"],
                 "target": {"host": HOST},
                 "duration_seconds": 600,
             },

@@ -59,7 +59,7 @@ failed and not tried. Closing the tab asks first.
 **Withdrawn** lists the active
 accounts whose access was withdrawn; suspending and closing an account
 withdraw access too, and those accounts are under **Suspended** and
-**Closed**. **Last
+**Closed**, with **None** for their access. **Last
 active** is the latest of the account's last sign-in, the last turn it started
 (a goal's automatic rounds excluded) and the last change the audit log records
 it making, as an administrator or to its own account. A session lasts 30 days

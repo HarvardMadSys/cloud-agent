@@ -1,285 +1,122 @@
-import type { AgentJobEventApi } from '@/lib/api/agents';
-import type { AgentEvent, ToolUseEvent } from '../types';
-import { isTruncatedPayload } from '../trajectory/payload';
+// What an event of a run is in Chat: a milestone, a notice, an error, or nothing. What Chat leaves
+// out, such as the bookkeeping of a runtime or of the platform, is in the Trajectory.
+
 import { asRecord } from '@/lib/record';
-import { replyPreviewPiece } from '../trajectory/trajectoryProtocol';
+import type { ToldSpan } from '@/lib/api/agents/spans';
+import { endOf } from '@/lib/trajectory/spans';
+import type { AgentEvent, CallResult } from '../types';
 import { toolErrorCount } from '../trajectory/runOutcome';
 import { isScriptFailureMessage, ownerFailureMessage } from './jobState';
 import { sandboxIncidentMessage, sandboxIncidentText } from './sandboxIncidentNotice';
 
-export function firstText(payload: Record<string, unknown> | null, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = payload?.[key];
-    if (typeof value === 'string' && value) return value;
-  }
-  return '';
+type RetryRow = Extract<AgentEvent, { kind: 'model_retry' }>;
+
+/** A value as its reader sees it: text as it is, and any other as indented JSON. */
+export function readableValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return value === null || value === undefined ? '' : JSON.stringify(value, null, 2);
 }
 
-function modelRetry(
-  payload: Record<string, unknown>,
-  event: AgentJobEventApi,
-): Extract<AgentEvent, { kind: 'model_retry' }> {
-  const delay = payload.retry_delay_ms;
-  const attempt = payload.attempt;
-  const maximum = payload.max_retries;
-  const counted = typeof attempt === 'number' && Number.isInteger(attempt) && attempt > 0;
+/** How a call that is over came out. */
+export function resultOf({ state, facts }: Pick<ToldSpan, 'state' | 'facts'>): CallResult {
+  if (state === 'failed') return 'failed';
+  if (state === 'stopped') return 'cancelled';
+  return facts.status === 'skipped' ? 'skipped' : 'received';
+}
+
+const isCount = (value: unknown, least: number): value is number =>
+  Number.isInteger(value) && (value as number) >= least;
+
+function retryRow({ data, output, started_at: at }: ToldSpan): RetryRow {
+  const { attempt, max_retries: limit, retry_delay_ms: delay } = data;
+  const counted = isCount(attempt, 1);
   return {
     kind: 'model_retry',
-    ...(counted ? { attempt } : {}),
-    ...(counted && typeof maximum === 'number' && Number.isInteger(maximum) && maximum >= attempt
-      ? { maxRetries: maximum }
-      : {}),
-    ...(typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
-      ? { delayMs: delay }
-      : {}),
-    ...(payload.error_status === 503 ? { unavailable: true } : {}),
-    ...(typeof payload.message === 'string' && payload.message.trim()
-      ? { message: payload.message.trim() }
-      : {}),
-    ...recordedAt(event),
-    sourceEventId: event.id,
+    attempt: counted ? attempt : undefined,
+    maxRetries: counted && isCount(limit, attempt) ? limit : undefined,
+    delayMs: typeof delay === 'number' && delay >= 0 ? delay : undefined,
+    unavailable: data.error_status === 503 || undefined,
+    message: readableValue(output).trim() || undefined,
+    at,
   };
 }
 
 /** A line a CLI prints about itself, such as Claude Code's `[ede_diagnostic] result_type=user`. */
 const DIAGNOSTIC_LINE = /^\[[\w-]*diagnostic\]/i;
 
-function recordedAt(event: AgentJobEventApi): { at?: string } {
-  return event.created_at ? { at: event.created_at } : {};
-}
-
-function errorRow(text: string, sourceEventId: number): AgentEvent {
+function errorRow({ output }: ToldSpan): AgentEvent | null {
+  const text = readableValue(output) || 'An error occurred';
   // The host's count of failed calls (`runOutcome.ts`): each call already shows that it failed.
-  if (toolErrorCount(text) !== null) {
-    return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
-  }
-  const reasons = text.split('; ');
-  const owned = reasons.filter((reason) => !DIAGNOSTIC_LINE.test(reason.trim()));
-  if (owned.length === 0) return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
-  return { kind: 'lifecycle', text: ownerFailureMessage(owned.join('; ')), sourceEventId };
+  if (toolErrorCount(text) !== null) return null;
+  const reasons = text.split('; ').filter((reason) => !DIAGNOSTIC_LINE.test(reason.trim()));
+  return reasons.length === 0
+    ? null
+    : { kind: 'lifecycle', text: ownerFailureMessage(reasons.join('; ')) };
 }
 
-function readableValue(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value === null || value === undefined) return '';
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
+function milestone(text: string, { started_at: at }: ToldSpan): AgentEvent {
+  return { kind: 'lifecycle', text, at };
 }
 
-function commandText(value: unknown): string {
-  const input = asRecord(value);
-  const command = input.command ?? input.cmd;
-  if (typeof command === 'string') return command;
-  if (Array.isArray(command) && command.every((part) => typeof part === 'string')) {
-    return command.join(' ');
-  }
-  return readableValue(value);
-}
-
-/** Stands in for a paired result that carried no text; it is not the tool's output. */
-export const EMPTY_TOOL_OUTPUT = 'Command completed with no output.';
-
-/**
- * Kept with the stored object, so an unchanged row keeps its array across projections of a running
- * turn.
- */
-const splitOutputs = new WeakMap<object, { text: string; lines: string[] }>();
-
-export function linesOf(source: object, text: string): string[] {
-  const kept = splitOutputs.get(source);
-  if (kept?.text === text) return kept.lines;
-  const lines = text.split('\n');
-  splitOutputs.set(source, { text, lines });
-  return lines;
-}
-
-interface RowSource {
-  event: AgentJobEventApi;
-  payload: Record<string, unknown>;
-  sourceEventId: number;
-  owner: string;
-}
-
-type RowBuilder = (source: RowSource) => AgentEvent | null;
-
-export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
-  const payload = event.payload ?? {};
-  const build = ROW_BUILDERS.get(event.event_type);
-  if (!build) return null;
-  return build({
-    event,
-    payload,
-    // The only identity that survives folding; the Chat reading anchor is restored by it.
-    sourceEventId: event.id,
-    // Claude's delegating call, or the Codex thread a subagent runs in.
-    owner: firstText(payload, 'parent_tool_use_id', 'agent_thread_id'),
-  });
-}
-
-const ROW_BUILDERS = new Map<string, RowBuilder>([
-  ['thinking', thinkingRow],
-  ['message', messageRow],
-  ['user_message', userMessageRow],
-  ['tool_use', toolUseRow],
-  ['tool_result', toolResultRow],
-  ['error', errorEventRow],
-  ['attempt_superseded', attemptSupersededRow],
-  ['lifecycle', lifecycleRow],
-  ['raw', rawRow],
+const RATE_LIMITS = new Map<unknown, string>([
+  ['rejected', 'Model usage limit reached'],
+  ['allowed_warning', 'Approaching model usage limit'],
 ]);
 
-function thinkingRow({ payload, owner, sourceEventId }: RowSource): AgentEvent | null {
-  return owner ? null : { kind: 'thinking', text: firstText(payload, 'text'), sourceEventId };
+function rateLimitRow({ data }: ToldSpan): AgentEvent | null {
+  const text = RATE_LIMITS.get(asRecord(data.info).status);
+  return text === undefined ? null : { kind: 'lifecycle', text };
 }
 
-function messageRow({ payload, owner, sourceEventId }: RowSource): AgentEvent | null {
-  // A delegated agent's answer belongs to its delegation's result.
-  if (owner) return null;
-  const previewId = firstText(payload, 'preview_id');
-  return {
-    kind: 'message',
-    text: firstText(payload, 'text'),
-    sourceEventId,
-    ...(previewId ? { previewId } : {}),
-  };
+function incidentRow({ data }: ToldSpan): AgentEvent {
+  const message = sandboxIncidentMessage(data);
+  return { kind: 'lifecycle', text: sandboxIncidentText(message), message };
 }
 
-function userMessageRow({ payload, sourceEventId }: RowSource): AgentEvent {
-  return { kind: 'user_message', text: firstText(payload, 'text'), sourceEventId };
-}
+const EVENT_ROWS = new Map<string, (span: ToldSpan) => AgentEvent | null>([
+  ['error', errorRow],
+  ['api_retry', retryRow],
+  ['rate_limit', rateLimitRow],
+  ['sandbox_incident', incidentRow],
+  ['attempt_superseded', () => ({ kind: 'lifecycle', text: 'attempt_superseded' })],
+  [
+    'tool_result',
+    (span) => ({
+      kind: 'tool_result',
+      text: readableValue(span.output),
+      resultState: resultOf(span),
+    }),
+  ],
+  [
+    'checked_out',
+    (span) =>
+      milestone(
+        span.data.reused === true
+          ? 'workspace_reused'
+          : span.data.temporary === true
+            ? 'workspace_created'
+            : 'checked_out',
+        span,
+      ),
+  ],
+  [
+    'workspace_preparing',
+    (span) => ({
+      ...milestone('workspace_preparing', span),
+      endedAt: span.state === 'open' ? undefined : (endOf(span) ?? span.started_at),
+    }),
+  ],
+  // What it did is told once it has: until then the live status says that it goes on.
+  [
+    'compaction_start',
+    (span) =>
+      span.state === 'done'
+        ? { kind: 'lifecycle', text: 'compact_boundary', at: endOf(span) }
+        : null,
+  ],
+]);
 
-/** Tools a runtime records by its own item type rather than a name. */
-const RECORDED_TOOL_NAMES: Record<string, string> = { commandExecution: 'Shell' };
-
-function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
-  const recorded = firstText(payload, 'name');
-  const name = Object.hasOwn(RECORDED_TOOL_NAMES, recorded)
-    ? RECORDED_TOOL_NAMES[recorded]
-    : recorded || 'Bash';
-  const mcpServer = firstText(payload, 'mcp_server');
-  const nativeKind = firstText(payload, 'kind');
-  return {
-    kind: 'tool_use',
-    tool: name,
-    ...(mcpServer ? { mcpServer } : {}),
-    ...(nativeKind ? { nativeKind } : {}),
-    id: firstText(payload, 'id') || undefined,
-    ...(Object.hasOwn(payload, 'input') ? { input: payload.input } : {}),
-    ...(owner ? { parentToolUseId: owner } : {}),
-    ...(payload.native_tool_status === 'completed' ? { resultState: 'received' as const } : {}),
-    ...(payload.native_tool_status === 'cancelled' ? { resultState: 'cancelled' as const } : {}),
-    ...recordedAt(event),
-    detail: commandText(payload.input) || 'Running tool',
-    ...toolOutputFields(payload),
-    sourceEventId,
-  };
-}
-
-/** A call's own result, which only a projected collaboration call has (`collabCompletion`). */
-function toolOutputFields(
-  payload: Record<string, unknown>,
-): Pick<ToolUseEvent, 'output' | 'outputIsError' | 'outputTruncated'> {
-  const output = readableValue(payload.output);
-  return {
-    ...(output ? { output: linesOf(payload, output) } : {}),
-    ...(payload.is_error === true ? { outputIsError: true } : {}),
-    ...(output && isTruncatedPayload(payload) ? { outputTruncated: true } : {}),
-  };
-}
-
-function toolResultRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
-  return {
-    kind: 'tool_result',
-    text: readableValue(payload.content),
-    toolUseId: firstText(payload, 'tool_use_id') || undefined,
-    ...(Object.hasOwn(payload, 'structured_output')
-      ? { structuredOutput: payload.structured_output }
-      : {}),
-    ...(typeof payload.exit_code === 'number' ? { exitCode: payload.exit_code } : {}),
-    ...(owner ? { parentToolUseId: owner } : {}),
-    ...(payload.native_tool_status === 'cancelled' ? { cancelled: true } : {}),
-    // A skipped result, such as an edit with nothing to change, is an error on the wire, but the
-    // call did not fail.
-    ...(payload.native_tool_status === 'skipped' ? { skipped: true } : {}),
-    isError: payload.is_error === true && payload.native_tool_status !== 'skipped',
-    ...(isTruncatedPayload(payload) ? { truncated: true } : {}),
-    ...recordedAt(event),
-    sourceEventId,
-  };
-}
-
-function errorEventRow({ payload, sourceEventId }: RowSource): AgentEvent {
-  return errorRow(firstText(payload, 'detail', 'text') || 'An error occurred', sourceEventId);
-}
-
-function attemptSupersededRow({ sourceEventId }: RowSource): AgentEvent {
-  return { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId };
-}
-
-/**
- * Whether a run's `started` record says that the platform added the conversation's goal to its
- * prompt, and with it the request to end with a report (`prompt_injections.py`). Undefined for any
- * other record.
- */
-export function startedUnderGoal({ event_type, payload }: AgentJobEventApi): boolean | undefined {
-  if (event_type !== 'lifecycle' || payload?.phase !== 'started') return undefined;
-  const added = payload.context_injections;
-  return Array.isArray(added) && added.some((one) => asRecord(one).producer === 'goal');
-}
-
-function lifecycleRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent | null {
-  // A subagent finishing its own turn is not this conversation's milestone.
-  if (owner) return null;
-  const phase = firstText(payload, 'phase', 'text') || 'lifecycle';
-  if (phase === 'api_retry') return modelRetry(payload, event);
-  const at = recordedAt(event);
-  if (phase === 'checked_out' && payload.reused === true) {
-    return { kind: 'lifecycle', text: 'workspace_reused', ...at, sourceEventId };
-  }
-  if (phase === 'checked_out' && payload.temporary === true) {
-    return { kind: 'lifecycle', text: 'workspace_created', ...at, sourceEventId };
-  }
-  if (phase === 'rate_limit') return rateLimitRow(payload, sourceEventId);
-  // The calls that failed say so themselves.
-  if (phase === 'shared_tool_errors_observed') {
-    return {
-      kind: 'lifecycle',
-      text: 'Some tools encountered errors',
-      diagnostic: true,
-      sourceEventId,
-    };
-  }
-  if (phase === 'sandbox_incident') {
-    const message = sandboxIncidentMessage(payload);
-    return { kind: 'lifecycle', text: sandboxIncidentText(message), message, sourceEventId };
-  }
-  return Object.hasOwn(LIFECYCLE_LABELS, phase)
-    ? { kind: 'lifecycle', text: phase, ...at, sourceEventId }
-    : null;
-}
-
-function rateLimitRow(payload: Record<string, unknown>, sourceEventId: number): AgentEvent | null {
-  const { status } = asRecord(payload.info);
-  if (status === 'rejected') {
-    return { kind: 'lifecycle', text: 'Model usage limit reached', sourceEventId };
-  }
-  if (status === 'allowed_warning') {
-    return { kind: 'lifecycle', text: 'Approaching model usage limit', sourceEventId };
-  }
-  return null;
-}
-
-function rawRow({ event, sourceEventId }: RowSource): AgentEvent | null {
-  const piece = replyPreviewPiece(event);
-  if (!piece) return null;
-  const { text, previewId } = piece;
-  return { kind: 'message', text, sourceEventId, previewId, streaming: true };
-}
-
-const LIFECYCLE_LABELS: Record<string, string> = {
+const MILESTONES: Record<string, string> = {
   started: 'Run started',
   init: 'Agent ready',
   checked_out: 'Repository ready',
@@ -291,23 +128,27 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   compact_boundary: 'Context compacted to keep going',
   summary_replaced:
     'This connection cannot read the chat\u2019s summary. The agent got shortened messages instead.',
-  result: 'Agent finished',
   cancelled_by_owner: 'Stopped by you',
 };
 
-/**
- * Render one lifecycle phase. An unrecognised phase is a diagnostic, not a milestone: a progress
- * counter given a tick would read as hundreds of finished steps.
- */
+/** An event as Chat shows it, or null where Chat does not. */
+export function eventRow(span: ToldSpan): AgentEvent | null {
+  // Codex's own notifications have the names they came with.
+  if ('notification' in span.data) return null;
+  const name = span.name ?? '';
+  const row = EVENT_ROWS.get(name);
+  if (row) return row(span);
+  return Object.hasOwn(MILESTONES, name) ? milestone(name, span) : null;
+}
+
+/** The words of a milestone, or of a line that is none: an error, or a script's output. */
 export function lifecyclePhaseLabel(value: string): { text: string; milestone: boolean } {
   // A script's output is shown as written, whatever words it holds.
   if (isScriptFailureMessage(value)) return { text: value, milestone: false };
   const phase = value.trim().toLowerCase();
   // Own entries only: the text can be the agent's own words, and `__proto__` must not find
   // Object.prototype's.
-  if (Object.hasOwn(LIFECYCLE_LABELS, phase)) {
-    return { text: LIFECYCLE_LABELS[phase], milestone: true };
-  }
+  if (Object.hasOwn(MILESTONES, phase)) return { text: MILESTONES[phase], milestone: true };
   if (phase.includes('superseded')) return { text: 'Run interrupted', milestone: true };
   return { text: value.replaceAll('_', ' '), milestone: false };
 }

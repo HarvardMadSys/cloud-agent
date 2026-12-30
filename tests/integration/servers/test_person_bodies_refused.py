@@ -10,7 +10,7 @@ through the application ``create_app`` builds, over the real store.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
@@ -23,6 +23,7 @@ from tests.integration.servers.test_pending_message_queue import (
     _REPO,
     _claim_body,
 )
+from tests.support.agent_jobs import job_events
 from tests.support.model_connections import verified_connection
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection
 from tests.support.services import use_services
@@ -40,6 +41,9 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
 )
+
+if TYPE_CHECKING:
+    import asyncpg
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -190,7 +194,9 @@ async def test_a_body_postgres_cannot_take_is_refused(
     assert response.status_code == 422, response.text
 
 
-async def test_what_a_host_reports_is_still_kept(http: tuple[AsyncClient, dict[str, str]]):
+async def test_what_a_host_reports_is_still_kept(
+    pool: asyncpg.Pool, http: tuple[AsyncClient, dict[str, str]]
+):
     """Only a person's body is refused; a turn's tool output is stored with U+FFFD."""
     client, ids = http
     claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w"))
@@ -214,5 +220,5 @@ async def test_what_a_host_reports_is_still_kept(http: tuple[AsyncClient, dict[s
     )
 
     assert event.status_code == 201, event.text
-    events = (await client.get(f"/v1/agent/jobs/{ids['job']}/events")).json()["events"]
+    events = await job_events(pool, ids["job"])
     assert events[-1]["payload"] == {"content": "cat\ufffd/proc/self/cmdline"}

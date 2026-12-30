@@ -1,7 +1,7 @@
 // The Context tab of a long conversation: that its sections line up, and that the bar, the trend
 // and the browser answer one another.
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { EVENTS, REQUESTS, routeContext } from './contextFixture';
+import { ATTEMPT, REQUESTS, routeContext } from './contextFixture';
 import { configure, noUnknownCalls } from './fixture';
 import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
@@ -45,7 +45,7 @@ async function keepRunning(page: Page, request: APIRequestContext) {
 }
 
 test.beforeEach(async ({ request }) => {
-  await configure(request, { threadEvents: { source: EVENTS } });
+  await configure(request, { attempts: [ATTEMPT] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -241,7 +241,7 @@ test.describe('on a phone', () => {
     await section.getByRole('button', { name: 'Previous request' }).tap();
     await expect(section).toContainText(`Request ${LATEST - 1} · run`);
     await section.getByRole('button', { name: /smaller parts/ }).tap();
-    await expect(section.getByRole('button', { name: /^Compaction summary/ })).toBeVisible();
+    await expect(section.getByRole('button', { name: /^Compaction summary\s*\d/ })).toBeVisible();
     expect(await sideways()).toBeLessThanOrEqual(0);
   });
 
