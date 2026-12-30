@@ -13,13 +13,12 @@ from tests.support.storage import partial_storage
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_rotation import (
     ComputeRotation,
-    candidate_configuration,
     classify_candidate_failure,
     next_node_type,
 )
 from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.domain.compute import refused_for_capacity
-from cloud_agent.domain.compute_values import RenewalPolicy
+from cloud_agent.domain.compute_values import RenewalPolicy, candidate_configuration
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 
 NOW = datetime.now(UTC)
@@ -411,6 +410,7 @@ async def test_a_draining_move_waits_for_what_it_would_cut_off(turns, others, la
 async def test_replacement_profile_keeps_the_source_release_and_bundle():
     mover = rotation()
     mover.repository.list_allocations = AsyncMock(return_value=[])
+    mover.repository.list_reserved_deployment_profiles = AsyncMock(return_value=[])
     compatible = SimpleNamespace(id="same", deployment_sha="a", source_sha256="b")
     profiles = {
         "different-release": SimpleNamespace(
@@ -435,6 +435,7 @@ async def test_replacement_profile_keeps_the_source_release_and_bundle():
 async def test_replacement_profile_preserves_the_hosts_explicit_storage_path():
     mover = rotation()
     mover.repository.list_allocations = AsyncMock(return_value=[])
+    mover.repository.list_reserved_deployment_profiles = AsyncMock(return_value=[])
     spare = DeploymentProfile(
         id="spare",
         label="Spare host setup",
