@@ -220,6 +220,9 @@ async def test_a_text_that_was_cut_says_so_and_is_still_known_as_the_one_in_use(
     assert (newer["in_use"], newer["value_final"], newer["final"]) == (True, cut, cut)
     assert (older["in_use"], older["value_final"], older["final"]) == (False, cut, None)
     assert newer["value"].startswith("a" * 4096 + "… (5,000 characters")
+    start = {"start": "a" * 4096, "length": 5000}
+    assert (newer["value_cut"], newer["previous_cut"]) == (start, start)
+    assert (older["value_cut"], older["previous_cut"]) == (start, None)
 
 
 async def test_a_long_text_that_was_recorded_whole_is_the_one_in_use(trail):

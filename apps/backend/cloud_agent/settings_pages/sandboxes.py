@@ -104,6 +104,7 @@ PAGE = SettingsPage(
                 Setting(
                     "enabled",
                     "Archive to S3",
+                    search_words="access key workload identity KMS versioning",
                     document="sandbox-archive",
                     default=False,
                     consequence=Consequence(
@@ -122,6 +123,7 @@ PAGE = SettingsPage(
                 Setting(
                     "checkpoints_enabled",
                     "Restorable checkpoints",
+                    search_words="checkpoint restore migration",
                     document="sandbox-archive",
                     default=True,
                     description="Each clean stop also keeps a copy to restore the sandbox from.",
@@ -129,11 +131,13 @@ PAGE = SettingsPage(
                 Setting(
                     "bucket",
                     "Bucket",
+                    search_words="s3_uri destination",
                     document="sandbox-archive",
                     default=SANDBOX_ARCHIVE_BUCKET,
                     check=is_s3_bucket_name,
                     hint="Use 3 to 63 lowercase letters, digits, dots or hyphens.",
-                    description="Cannot be changed once a copy is stored there.",
+                    description="Copies go to s3://<bucket>/cloud-agent/sandbox. "
+                    "Cannot be changed once one is stored there.",
                 ),
                 Setting(
                     "region",
