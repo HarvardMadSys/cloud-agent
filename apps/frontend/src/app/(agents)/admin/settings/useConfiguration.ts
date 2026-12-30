@@ -213,9 +213,14 @@ export function useConfiguration({
     onShow: show,
   });
 
-  /** Shows the setting `key`, or what it depends on where it does not apply. */
-  const reveal = (key: string) => {
-    const field = catalogue.fields.find((one) => one.key === key);
+  /**
+   * Shows the setting `key`, or what it depends on where it does not apply. Two subjects may each
+   * have one of that name: the one of `subject` comes first.
+   */
+  const reveal = (key: string, subject?: string | null) => {
+    const named = catalogue.fields.filter((one) => one.key === key);
+    const title = catalogue.subjects.find((one) => one.key === subject)?.title;
+    const field = named.find(({ path }) => path[0] === title) ?? named[0];
     if (field) show(governorOf(catalogue, field, editor.valueOf) ?? field);
   };
   const found = useCallback(() => setWanted(null), []);

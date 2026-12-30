@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
@@ -30,6 +30,7 @@ import { NEW_SETUP } from '../addresses';
 import { FirstKey } from '../FirstKey';
 import { ENCRYPTION_KEY, SIGNING_KEY } from '../missingKeys';
 import { ServerSettingsPage } from '../ServerSettingsPage';
+import { addressedSetupField } from '../../settingsInForms';
 import { PrepareDialog, signInKey, unfinishedRun } from './PrepareDialog';
 import { RemoveSetup } from './RemoveSetup';
 
@@ -251,7 +252,22 @@ export default function ServerSetupPage() {
   const account = useSignedInAccount();
   const { left, keyless, ready: canPrepare } = nextRun(data, account);
   const [open, setOpen] = useState<'prepare' | ComputeSetup | null>(null);
-  const close = () => setOpen(null);
+  /** The field of the form that a link led to. */
+  const [addressed, setAddressed] = useState<string>();
+  const known = useRef(false);
+  useEffect(() => {
+    if (!data || known.current) return;
+    // Only as the page opens: one that cannot prepare yet says why, and opens nothing later.
+    known.current = true;
+    const field = addressedSetupField();
+    if (!field || !canPrepare) return;
+    setAddressed(field);
+    setOpen('prepare');
+  }, [data, canPrepare]);
+  const close = () => {
+    setOpen(null);
+    setAddressed(undefined);
+  };
   const title = useRef<HTMLHeadingElement>(null);
   const refocus = useRefocus(title, title);
   // An older control plane does not send them.
@@ -338,6 +354,7 @@ export default function ServerSetupPage() {
         <PrepareDialog
           setup={data}
           again={again}
+          field={addressed}
           onDone={(prepared) => {
             close();
             toast.success(`${prepared} ${prepared === 1 ? 'setup' : 'setups'} prepared`);

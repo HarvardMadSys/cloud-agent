@@ -119,6 +119,14 @@ for (const [size, viewport] of [
       });
   });
 
+test('a link to a value of the server setup opens the form at it', async ({ page }) => {
+  const reads = await open(page, 'setup#server_setup.protected_cidrs');
+  for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[])
+    await reads.answer(read);
+  const dialog = page.getByRole('dialog', { name: 'Prepare again?' });
+  await expect(dialog.getByRole('textbox', { name: 'Blocked networks' })).toBeFocused();
+});
+
 test('Add server says what is needed first, and is as wide as a phone', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 760 });
   const reads = await heldAdministrator(page, 'few');

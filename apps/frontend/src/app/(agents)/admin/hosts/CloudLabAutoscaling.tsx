@@ -21,6 +21,7 @@ import { HeadingAbout } from '../console';
 import { FieldsLocked } from '../settings/fieldsLocked';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
 import { SETTINGS_VIEW } from '../settings/settingRows';
+import { useAddressedControl } from '../settings/useAddressedControl';
 import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';
 import type { AutoscalingProviderId } from './autoscaling-ui';
 import {
@@ -218,6 +219,14 @@ export default function CloudLabAutoscaling({
     changeRenewalPolicy((renewal) => ({ ...renewal, [field]: minutes * 60 }));
 
   const providerId = draft?.policy.provider_id ?? 'cloudlab';
+  useAddressedControl('compute-setting-autoscaling', {
+    ready: draft !== null && snapshot !== null,
+    open: () => {
+      setEditing(true);
+      setSaved(false);
+    },
+    provider: providerId,
+  });
   const providerLabel = providerId === 'chameleon' ? 'Chameleon' : 'CloudLab';
   const accountConnections = connections.filter(
     (connection) => connection.provider_id === providerId,

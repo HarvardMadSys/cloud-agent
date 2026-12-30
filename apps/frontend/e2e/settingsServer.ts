@@ -25,8 +25,11 @@ export class SettingsServer {
   }
 
   /** Another administrator saves `changes`. */
-  changeElsewhere(changes: Record<string, string>) {
-    this.server.save({ documents: [{ document: 'application', reviewed_revision: 0, changes }] });
+  changeElsewhere(
+    changes: Record<string, string>,
+    document: 'application' | 'compute' = 'application',
+  ) {
+    this.server.save({ documents: [{ document, reviewed_revision: 0, changes }] });
   }
 
   async route(page: Page) {

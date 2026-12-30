@@ -109,12 +109,15 @@ function LastRun({
 export function PrepareDialog({
   setup,
   again,
+  field,
   onDone,
   onClose,
 }: {
   setup: ServerSetup;
   /** Servers were prepared before. */
   again: boolean;
+  /** The field to start at, in place of the first. */
+  field?: string;
   onDone: (prepared: number) => void;
   onClose: () => void;
 }) {
@@ -177,6 +180,7 @@ export function PrepareDialog({
   };
 
   const input = (key: keyof Fields) => ({
+    'data-field': key,
     className: INPUT,
     required: true,
     readOnly: sending,
@@ -196,7 +200,7 @@ export function PrepareDialog({
           : 'It takes some minutes.'
       }
       closeLabel="Close"
-      initialFocus="input"
+      initialFocus={field ? `[data-field="${field}"]` : 'input'}
       busy={sending}
       onClose={onClose}
       onSubmit={(event) => {
