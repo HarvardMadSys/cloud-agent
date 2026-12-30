@@ -101,9 +101,13 @@ function TeamsCell({ account: { teams } }: { account: AccountEntry }) {
 function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const t = useT();
   if (!value) return <span className="text-muted">{t(never)}</span>;
-  // One with its year is too wide for one line of a narrow list.
+  // One with its year is too wide for one line of a narrow list, so its clock may stand below.
   return (
-    <span className={saysYear(new Date(value)) ? undefined : 'whitespace-nowrap'}>
+    <span
+      className={
+        saysYear(new Date(value)) ? 'break-keep [overflow-wrap:normal]' : 'whitespace-nowrap'
+      }
+    >
       <ListedTime value={value} />
     </span>
   );
@@ -114,7 +118,7 @@ function When({ value, never }: { value: string | null | undefined; never: Trans
 const ACCESS = 'w-[19%] list-narrow:w-[max(17cqw,100px)]';
 const ACCOUNT = 'w-[15%] list-narrow:w-[max(16cqw,116px)]';
 const TEAMS = 'w-[12%] list-narrow:w-[max(14cqw,92px)]';
-const TIME = 'w-[14%] list-narrow:w-[max(16cqw,114px)]';
+const TIME = 'w-[14%] list-narrow:w-[max(16cqw,120px)]';
 
 const lastSignIn = (t: Translator): ListColumn<AccountEntry> => ({
   key: 'signIn',
