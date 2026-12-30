@@ -59,6 +59,9 @@ import ActivityPage from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { holdFrames } from '@/test/heldFrames';
+import { inYear } from '@/test/inYear';
+
+inYear(2026);
 
 const since = '2026-09-10T08:00:00Z';
 const until = '2026-09-17T08:00:00Z';
