@@ -14,7 +14,7 @@ import { ADA, settingsServer } from '@/test/settings';
 import { openAbout } from '../aboutTestFixtures';
 import { SettingsPages } from './SettingsPages';
 // Loaded on first use: here before the first test, so that no wait includes it.
-import './SettingHistory';
+import { SettingHistory } from './SettingHistory';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
@@ -208,6 +208,40 @@ describe('the history of a setting', () => {
       .filter((entry) => within(entry).queryByRole('button', { name: 'Use again' }));
     expect(usable).toHaveLength(1);
     expect(usable[0]).toHaveTextContent(/^Brave/);
+  });
+
+  it('offers no value that is held back today', async () => {
+    const server = settingsServer({ 'application/web_search_provider': { value: 'gone' } });
+    for (const web_search_provider of ['brave', 'serper', 'brave'])
+      save(server, { web_search_provider });
+    readHistory.mockImplementation(async (place, page) => server.historyOf(place, page));
+    const show = (disabled: boolean) => {
+      const serper = { value: 'serper', label: 'Serper', disabled };
+      render(
+        <SettingHistory
+          field={{
+            document: 'application',
+            key: 'web_search_provider',
+            label: 'Search with',
+            path: ['Integrations'],
+            kind: 'choice',
+            default: 'brave',
+            choices: [{ value: 'brave', label: 'Brave' }, serper],
+          }}
+          saved={{ value: 'brave', revision: 3 }}
+          page={{ failed: null, readAgain: async () => undefined }}
+          onUse={() => undefined}
+          onDenied={() => undefined}
+          onClose={() => undefined}
+        />,
+      );
+    };
+    show(false);
+    expect(await screen.findAllByRole('button', { name: 'Use again' })).toHaveLength(1);
+    cleanup();
+    show(true);
+    expect(await screen.findByText('Serper')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Use again' })).toBeNull();
   });
 
   it('offers no value outside the limits of today, and none where nothing can be changed', async () => {

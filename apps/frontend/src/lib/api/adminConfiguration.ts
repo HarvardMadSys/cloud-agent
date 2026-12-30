@@ -93,10 +93,10 @@ export const getRecentSaves = (limit: number, document?: string, signal?: AbortS
 
 /** The values that one setting has had, newest first, from `before` on. */
 export const getSettingHistory = (
-  { document, key, host, allocation_id }: SettingPlace,
+  { document, key, host }: SettingPlace,
   page: { before?: number; limit: number },
   signal?: AbortSignal,
-) => readHistory({ document, key, host, allocation_id, ...page }, signal);
+) => readHistory({ document, key, host, ...page }, signal);
 
 export const sendTestAlert = () =>
   requestJson<ApiSchemas['AlertTestResult']>('/admin/agent/settings/test-alert', {

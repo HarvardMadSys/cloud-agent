@@ -58,7 +58,6 @@ describe('Audit log filters in the address bar', () => {
       'document=server&setting=sandbox_memory_mib&host=runner-a',
       { host: 'runner-a' },
     ],
-    ['of a lease', 'document=lease&setting=duration&allocation_id=a-1', { allocation_id: 'a-1' }],
   ])('holds the log to one setting %s', (_which, query, owner) => {
     const [document, key] = [...new URLSearchParams(query).values()];
     const filters = auditFiltersFromQuery(query);
@@ -73,7 +72,6 @@ describe('Audit log filters in the address bar', () => {
       'setting=turns.max_running_per_user',
       'document=application',
       'document=server&setting=sandbox_memory_mib',
-      'document=lease&setting=duration&host=runner-a',
     ])
       expect(auditFiltersFromQuery(query)).toEqual(NO_FILTERS);
   });

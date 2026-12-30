@@ -87,14 +87,13 @@ function period(value: string | null, from: string, to: string): AuditFilters['p
   return value === '24h' || value === '7d' ? value : '';
 }
 
-/** Null for one that says too little. A server's own value and a lease's name whose it is. */
+/** Null for one that says too little. A server's own value names the server. */
 function setting(params: URLSearchParams): SettingPlace | null {
   const [document, key] = [params.get('document'), params.get('setting')];
   if (!document || !key) return null;
-  const owner = { server: 'host', lease: 'allocation_id' }[document];
-  if (!owner) return { document, key };
-  const id = params.get(owner);
-  return id ? { document, key, [owner]: id } : null;
+  if (document !== 'server') return { document, key };
+  const host = params.get('host');
+  return host ? { document, key, host } : null;
 }
 
 export function auditFiltersFromQuery(query: string): AuditFilters {
@@ -128,11 +127,10 @@ export function queryFromAuditFilters(filters: AuditFilters): string {
     params.set('target_id', filters.object.id);
   }
   if (filters.setting) {
-    const { document, key, host, allocation_id: allocation } = filters.setting;
+    const { document, key, host } = filters.setting;
     params.set('document', document);
     params.set('setting', key);
     if (host) params.set('host', host);
-    if (allocation) params.set('allocation_id', allocation);
   }
   if (filters.category) params.set('category', filters.category);
   if (filters.everyone) params.set('actors', 'all');

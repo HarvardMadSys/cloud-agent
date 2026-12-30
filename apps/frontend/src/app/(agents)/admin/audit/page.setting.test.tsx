@@ -123,3 +123,22 @@ it('has a chip for each where an address names an account and a thing', async ()
   );
   expect(screen.getByText('Only about').parentElement).toHaveTextContent('host runner-a');
 });
+
+it.each(['Only about', 'And about', 'Setting'])(
+  'returns by Back to all that a link named, after the cross of %s',
+  async (chip) => {
+    const link = `user=acct-7&target_type=host&target_id=runner-a&${LINK}`;
+    search.value = link;
+    window.history.replaceState(null, '', `/admin/audit?${link}`);
+    render(<AdminAuditLogPage />);
+    await screen.findByText('Running turns');
+    const crosses = () => screen.getAllByRole('button', { name: /^Remove the filter/ }).length;
+    const before = crosses();
+
+    fireEvent.click(screen.getByRole('button', { name: `Remove the filter ${chip}` }));
+    await waitFor(() => expect(crosses()).toBe(before - 1));
+    window.history.back();
+    await waitFor(() => expect(crosses()).toBe(before));
+    expect(window.location.search).toBe(`?${link}`);
+  },
+);

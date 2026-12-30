@@ -56,22 +56,19 @@ const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
 /** "Memory", or "Memory on cedar" for one server's own value. Its key where it has no name. */
 function settingName(
-  { document, key, host, allocation_id: lease }: SettingPlace,
+  { document, key, host }: SettingPlace,
   definitions: NamedSetting[],
   servers: ReadonlyMap<string, ServerName>,
 ): string {
   // One server's own value is of a setting that every server has.
   const among = document === 'server' ? 'servers' : document;
   const named = definitions.find((one) => one.document === among && one.key === key);
-  const server = host
-    ? (servers.get(host)?.name ?? host)
-    : lease && ([...servers.values()].find((one) => one.allocationId === lease)?.name ?? lease);
-  return `${named?.label ?? key}${server ? ` on ${server}` : ''}`;
+  return `${named?.label ?? key}${host ? ` on ${servers.get(host)?.name ?? host}` : ''}`;
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));
 const about = ({ user, object, setting }: AuditFilters) =>
-  user ?? object?.id ?? (setting && Object.values(setting).join(' '));
+  [user, object?.id, setting?.key].filter((name) => typeof name === 'string');
 const entryKey = (entry: AdminAuditLogEntry) => String(entry.id);
 const views = VIEWS.map(({ key, label }) => ({ value: key ?? 'all', label }));
 

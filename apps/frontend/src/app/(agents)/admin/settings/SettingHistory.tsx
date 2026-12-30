@@ -192,7 +192,9 @@ function savedAmong(changes: SettingChange[], field: SettingField, saved: Saved)
 /** Whether the setting takes `value` today, and it would be a change. */
 function canUse(field: SettingField, saved: Saved, value: SettingValue | null): boolean {
   const gone =
-    value !== null && field.choices && !field.choices.some((choice) => choice.value === value);
+    value !== null &&
+    field.choices &&
+    !field.choices.some((choice) => choice.value === value && !choice.disabled);
   if (gone || field.readOnly !== undefined || refusalOf(field, value) !== null) return false;
   return isChange(field, saved, value);
 }
