@@ -3760,7 +3760,7 @@ export interface ApiSchemas {
     install_url?: string | null;
     repos?: string[];
   };
-  /** The users whose saved GitHub token goes to the GitHub API address of the settings. */
+  /** The users with a saved GitHub token, who connect again after a new GitHub API address. */
   GitHubTokensResponse: {
     users: number;
   };
@@ -5845,7 +5845,7 @@ export interface ApiSchemas {
   };
   /** What follows from a change, said before it is saved. It has one trigger: to or when. */
   SettingConsequence: {
-    /** What the page counts to say how much a change affects: the accounts it unlinks, the CloudLab accounts that need their token again unless it was entered for the new address, or the saved credentials that go to the new address. */
+    /** What the page counts to say how much a change affects: the accounts it unlinks, or the CloudLab accounts that need their token again and the users who connect GitHub again, unless they did so for the new address before. */
     count?: 'provider_links' | 'cloudlab_accounts' | 'github_tokens' | null;
     /** Absent where the page writes it from count. */
     text?: string | null;
@@ -6148,6 +6148,7 @@ export interface ApiSchemas {
     load_status: 'unconfigured' | 'unavailable' | 'ready';
     manage_url?: string | null;
     provider: 'github' | 'gitlab';
+    reconnect_reason?: 'address_changed' | null;
     repositories?: ApiSchemas['SourceControlRepository'][];
     repositories_reading?: boolean;
     withheld?: ApiSchemas['WithheldRepositories'][];

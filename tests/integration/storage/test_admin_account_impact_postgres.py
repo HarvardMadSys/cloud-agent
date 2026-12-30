@@ -15,6 +15,7 @@ from tests.support.local_accounts import (
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.domain.accounts import AccountTransitionRefused
+from cloud_agent.source_control.github_app import GITHUB_API
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -395,6 +396,7 @@ async def test_only_users_with_a_saved_github_token_are_counted(storage):
             github_user_id=number,
             login=login,
             installations=[],
+            connected_to=GITHUB_API,
             access_token_ciphertext=token,
         )
         return user
@@ -410,4 +412,9 @@ async def test_only_users_with_a_saved_github_token_are_counted(storage):
     assert await storage.source_control.clear_github_tokens(
         user_id=ben, access_token_ciphertext="sealed-ben"
     )
+    assert await count() == 1
+    # A deleted account keeps its rows until it is erased, and connects nothing again.
+    dora = await connect("dora", 4, "sealed-dora")
+    assert await count() == 2
+    await act(storage, dora, "delete")
     assert await count() == 1
