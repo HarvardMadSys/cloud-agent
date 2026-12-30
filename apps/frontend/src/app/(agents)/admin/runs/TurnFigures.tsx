@@ -1,5 +1,5 @@
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { formatDuration } from '@/lib/metricFormat';
+import { finiteMetric, formatDuration, wholeDuration } from '@/lib/metricFormat';
 import type { AdminSessionStatistics } from '@/lib/api/adminRuns';
 import { LiveText } from '@/lib/liveClock';
 
@@ -8,8 +8,16 @@ import { SECTION_TEXT } from './detail';
 
 const UNAVAILABLE = 'Unavailable';
 
-function duration(seconds: number | null | undefined): string {
-  return formatDuration(typeof seconds === 'number' ? seconds * 1000 : null) ?? UNAVAILABLE;
+/** A length, with what its figure leaves out set small beside it. */
+function length(ms: number | null): { value: string; unit?: string } {
+  const value = formatDuration(ms);
+  if (value === null) return { value: UNAVAILABLE };
+  return { value, unit: wholeDuration(ms)!.slice(value.length + 1) };
+}
+
+function estimated(seconds: number | null | undefined) {
+  const measured = finiteMetric(seconds);
+  return length(measured === null ? null : measured * 1000);
 }
 
 /** As whole as the task's own Context says it, but for a speed that would then read 0 or 1. */
@@ -30,10 +38,14 @@ function measured(statistics: AdminSessionStatistics | null): boolean {
 }
 
 /** From the first run's start to the end of the last, startups included; so far while it runs. */
-function TimeTaken({ from, to }: { from: string; to: string | null | undefined }) {
-  const took = (end: number) => formatDuration(Math.max(0, end - Date.parse(from))) ?? UNAVAILABLE;
-  if (to === undefined) return <>{UNAVAILABLE}</>;
-  return to ? <>{took(Date.parse(to))}</> : <LiveText read={() => took(Date.now())} />;
+function timeTaken(from: string, to: string | null | undefined) {
+  if (to === undefined) return length(null);
+  const since = (end: number) => length(Math.max(0, end - Date.parse(from)));
+  if (to) return since(Date.parse(to));
+  return {
+    value: <LiveText read={() => since(Date.now()).value} />,
+    unit: <LiveText read={() => since(Date.now()).unit ?? ''} />,
+  };
 }
 
 /**
@@ -54,20 +66,20 @@ export function TurnFigures({
   const estimates = [
     {
       label: 'Model time',
-      value: duration(statistics?.model_seconds),
+      ...estimated(statistics?.model_seconds),
       note: 'Estimated',
       description: 'Estimated time outside tool intervals, including agent harness overhead.',
     },
     {
       label: 'Tool time',
-      value: duration(statistics?.tool_seconds),
+      ...estimated(statistics?.tool_seconds),
       note: 'Estimated',
       description:
         'Estimated from recorded tool calls and results. Overlapping intervals are counted once.',
     },
     {
       label: 'First output',
-      value: duration(statistics?.first_output_seconds),
+      ...estimated(statistics?.first_output_seconds),
       note: 'After the start',
       description:
         'Time from the turn starting to its first recorded output event, including sandbox, workspace and agent startup and the wait for a whole message block; averaged over runs with a recorded sample when the turn restarted. Not time to first token.',
@@ -89,16 +101,17 @@ export function TurnFigures({
         {started ? (
           <Stat
             label="Time taken"
-            value={<TimeTaken from={started} to={finished} />}
+            {...timeTaken(started, finished)}
             words={finished === undefined}
             note={finished === null ? 'So far' : 'With startup'}
           />
         ) : null}
-        {shown.map(({ label, value, note, description }) => (
+        {shown.map(({ label, value, unit, note, description }) => (
           <Stat
             key={label}
             label={<span title={description}>{label}</span>}
             value={value}
+            unit={unit}
             words={value === UNAVAILABLE}
             note={note}
           />

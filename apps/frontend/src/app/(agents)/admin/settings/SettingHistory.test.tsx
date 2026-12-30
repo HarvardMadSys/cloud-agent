@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import * as api from '@/lib/api/adminConfiguration';
+import { getComputeConnections, type ComputeConnection } from '@/lib/api/compute';
 import { listTime } from '@/components/features/admin/list/listTime';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
@@ -33,6 +34,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
+  getComputeConnections: vi.fn(),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
@@ -162,12 +164,12 @@ describe('the history of a setting', () => {
     expect(documents[0].changes).toEqual({ [TURNS]: null });
   });
 
-  it('says of a secret only that it was set, replaced or removed', async () => {
+  it('says of a secret only that it was set, replaced or cleared', async () => {
     const server = settingsServer();
     for (const value of ['first', 'second', null]) save(server, { serper_api_key: value });
     await open('/admin/settings/integrations', server);
     const drawer = await openHistory('Serper API key');
-    expect(values(drawer)).toEqual([`Removed${BY_ADA}`, `Replaced${BY_ADA}`, `Set${BY_ADA}`]);
+    expect(values(drawer)).toEqual([`Cleared${BY_ADA}`, `Replaced${BY_ADA}`, `Set${BY_ADA}`]);
   });
 
   it('shows the start of a text that was too long to keep, without a way back to it', async () => {
@@ -229,6 +231,7 @@ describe('the history of a setting', () => {
             choices: [{ value: 'brave', label: 'Brave' }, serper],
           }}
           saved={{ value: 'brave', revision: 3 }}
+          servers={{ names: new Map(), available: null }}
           page={{ failed: null, readAgain: async () => undefined }}
           onUse={() => undefined}
           onDenied={() => undefined}
@@ -242,6 +245,42 @@ describe('the history of a setting', () => {
     show(true);
     expect(await screen.findByText('Serper')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Use again' })).toBeNull();
+  });
+
+  it('names an SSH key as the audit log does', async () => {
+    const server = settingsServer({ 'compute/ssh_connection_id': { value: 'old' } });
+    save(server, { ssh_connection_id: 'new' }, { document: 'compute' });
+    readHistory.mockImplementation(async (place, page) => server.historyOf(place, page));
+    let answer = (_: Awaited<ReturnType<typeof getComputeConnections>>) => {};
+    vi.mocked(getComputeConnections).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(
+      <SettingHistory
+        field={{
+          document: 'compute',
+          key: 'ssh_connection_id',
+          label: 'SSH key',
+          path: ['Servers'],
+          kind: 'choice',
+          default: '',
+        }}
+        saved={{ value: 'new', revision: 2 }}
+        servers={{ names: new Map(), available: null }}
+        page={{ failed: null, readAgain: async () => undefined }}
+        onUse={() => undefined}
+        onDenied={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const drawer = await screen.findByRole('dialog', { name: 'SSH key' });
+    expect(await within(drawer).findByText('new')).toHaveClass('sr-only');
+    const key = { id: 'new', name: 'Example key', provider_id: 'existing_ssh' };
+    await act(async () => answer({ connections: [key as ComputeConnection] }));
+    await waitFor(() =>
+      expect(values(drawer)).toEqual([
+        expect.stringMatching(/^Example key/),
+        expect.stringMatching(/^old \(removed\)/),
+      ]),
+    );
   });
 
   it('offers no value outside the limits of today, and none where nothing can be changed', async () => {

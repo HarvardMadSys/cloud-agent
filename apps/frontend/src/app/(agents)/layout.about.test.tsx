@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { getUserProfile } from '@/lib/api/userProfile';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
@@ -70,6 +70,9 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', async () => {
 });
 
 import AgentsLayout from './layout';
+import { DeferredAccountMenuPanel } from '@/components/features/agents/sidebar/DeferredAccountMenuPanel';
+
+beforeAll(() => DeferredAccountMenuPanel.load());
 
 /** Media queries; `phone` answers the layout's `(max-width: 767px)`. */
 const media = vi.hoisted(() => ({ phone: false, listeners: new Set<() => void>() }));

@@ -35,7 +35,7 @@ import { TrendTip, TrendWords } from './TrendTip';
 import { useColumnCard } from './useColumnCard';
 import { DNA_MAX_COLUMNS, useDnaBands } from './useDnaBands';
 import { useTrendWindow } from './useTrendWindow';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 
 /**
  * The y-scale: Total has room for the window's line, Adaptive fits the requests shown, and Delta
