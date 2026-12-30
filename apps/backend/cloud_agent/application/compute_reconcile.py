@@ -57,6 +57,7 @@ from cloud_agent.application.compute_update_recovery import (
     host_answers,
     rollout_unanswered,
 )
+from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     RECLAIMED_QUIET_SECONDS,
@@ -229,8 +230,7 @@ def _retry_delay(operation: dict[str, Any], code: str, streak: dict[str, Any]) -
     )
     if reads and code != "rate_limited":
         longest = min(longest, compute_config.observation_seconds())
-    exponent = min(int(streak["count"]) - 1, 16)
-    return float(min(_RETRY_FIRST_SECONDS * 2**exponent, longest))
+    return doubling_backoff(_RETRY_FIRST_SECONDS, longest, int(streak["count"]))
 
 
 class ComputeReconciler:

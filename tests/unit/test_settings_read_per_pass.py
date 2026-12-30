@@ -46,8 +46,8 @@ async def test_the_queue_monitor_reads_the_alert_age_on_every_pass(monkeypatch):
 
 
 async def test_every_look_at_the_queue_reads_the_cap_on_running_turns(monkeypatch):
-    """The status owners are shown, and the metrics' read."""
-    saved = {"turns.max_running_per_user": 0}
+    """The status owners are shown, and the metrics' reads, one of which has the cap on queued ones."""
+    saved = {"turns.max_running_per_user": 0, "turns.max_queued_per_user": 20}
     exceptions = Mock(return_value=False)
     for module in (operational_health, turns):
         monkeypatch.setattr(module, "integer_setting", saved.__getitem__)
@@ -56,12 +56,14 @@ async def test_every_look_at_the_queue_reads_the_cap_on_running_turns(monkeypatc
     store = SimpleNamespace(
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 0}),
         read_deployment=AsyncMock(side_effect=RuntimeError("only what is asked matters")),
+        read_background_queues=AsyncMock(return_value=()),
         pool_usage=Mock(),
     )
     reader = operational_health.QueueStatusReader(ttl_seconds=0)
     metrics = turns.DeploymentMetrics(store, CollectorRegistry())
     for cap, exist in ((0, False), (2, True)):
         saved["turns.max_running_per_user"] = cap
+        saved["turns.max_queued_per_user"] = cap + 5
         exceptions.return_value = exist
         await reader.status(store)
         await metrics.refresh()
@@ -71,6 +73,10 @@ async def test_every_look_at_the_queue_reads_the_cap_on_running_turns(monkeypatc
             (call.kwargs["max_running_turns_per_user"], call.kwargs["running_turn_exceptions"])
             for call in read.await_args_list
         ] == [(0, False), (2, True)]
+    assert [call.kwargs for call in store.read_background_queues.await_args_list] == [
+        {"max_queued_turns_per_user": 5},
+        {"max_queued_turns_per_user": 7},
+    ]
 
 
 async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(monkeypatch):

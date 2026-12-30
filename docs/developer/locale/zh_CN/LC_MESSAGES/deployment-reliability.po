@@ -1291,6 +1291,37 @@ msgid ""
 msgstr "该循环上一次没有失败地完成一轮工作的时间，以 1970 年以来的秒数表示；如果还没有过，则是循环首次启动的时间。"
 
 #: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_background_queue_waiting{queue}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Work in a [background queue](#background-queues) that nobody has taken "
+"up, due now or later."
+msgstr "[后台队列](#background-queues)中还没有人接手的工作，包括已到期和尚未到期的。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_background_queue_oldest_due_age_seconds{queue}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Age of the oldest due work, which can include time when something else "
+"held it back; 0 when none is due."
+msgstr "最早到期的工作的到期时长，可能包括它被其他事情挡住的时间；没有到期的工作时为 0。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_background_queue_given_up{queue}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Work of the queue that is not tried again unless a person asks for it."
+msgstr "队列中已放弃的工作：除非有人要求，否则不会再尝试。"
+
+#: ../developer/deployment-reliability.md
 msgid "`cloud_agent_github_relay_certificate_end_timestamp_seconds`"
 msgstr "`cloud_agent_github_relay_certificate_end_timestamp_seconds`"
 
@@ -1311,6 +1342,21 @@ msgstr ""
 "队列、轮次和主机的数值来自同一次数据库读取，最多每 10 秒读一次，而且只在有人抓取时才读。读取失败或超过 5 "
 "秒时，抓取仍会得到响应，只是不含队列和主机的数值。也要对 `absent(cloud_agent_queued_turns)` "
 "设告警，因为针对缺失数值的告警永远不会触发。"
+
+#: ../developer/deployment-reliability.md:383
+msgid ""
+"The values of the [background queues](#background-queues) come from a "
+"second read, which runs beside the first and may take 3 seconds. When it "
+"fails, only these values are missing. An empty queue reports 0, so a "
+"scrape without them means that this read failed or took too long, and "
+"says nothing about the queues. The control plane logs "
+"`background_queues_read_failed` when that begins. Alert on "
+"`absent(cloud_agent_background_queue_waiting)` as well."
+msgstr ""
+"[后台队列](#background-queues)的数值来自第二次读取，它与第一次同时进行，最多用 3 "
+"秒。它失败时，只缺少这些数值。空队列报告 0，所以抓取结果里没有这些数值，说明这次读取失败或超时，"
+"并不说明队列的状况。这种情况开始时，控制平面会记录 `background_queues_read_failed`。也要对 "
+"`absent(cloud_agent_background_queue_waiting)` 设告警。"
 
 #: ../developer/deployment-reliability.md:380
 msgid ""
@@ -1381,6 +1427,166 @@ msgstr ""
 "中继只提供 `cloud_agent_http_*` 和 `cloud_agent_db_pool_*` 指标，GitHub "
 "中继还提供其证书的过期时间。队列、轮次和主机的数值描述整个部署，它们和后台循环的数值一样，只由 API 进程提供，所以不会重复计数。GitHub "
 "中继和模型中继会原样传回上游的响应，所以它们的状态类别和耗时主要反映 GitHub 和模型提供商自身的情况。"
+
+#: ../developer/deployment-reliability.md:421
+msgid "Background queues"
+msgstr "后台队列"
+
+#: ../developer/deployment-reliability.md:423
+msgid ""
+"Besides turns, eight kinds of work wait in the database until a pass of "
+"the control plane, a host or a request takes them. Work is due when it "
+"would be taken now."
+msgstr "除了轮次，还有八类工作在数据库中等待，由控制平面的后台循环、主机或某个请求来接手。现在就会被接手的工作称为已到期。"
+
+#: ../developer/deployment-reliability.md
+msgid "`queue`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "What waits"
+msgstr "等待的是什么"
+
+#: ../developer/deployment-reliability.md
+msgid "What was given up"
+msgstr "放弃的是什么"
+
+#: ../developer/deployment-reliability.md
+msgid "`compute_operations`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"An operation on a server, such as adding, updating or releasing it. While"
+" another operation holds the server, it is not due."
+msgstr "对服务器的操作，例如添加、更新或释放。另一个操作占用这台服务器期间，它不算到期。"
+
+#: ../developer/deployment-reliability.md
+msgid "One that ended as `blocked`, `failed` or `unknown`."
+msgstr "以 `blocked`、`failed` 或 `unknown` 结束的操作。"
+
+#: ../developer/deployment-reliability.md
+msgid "`sandbox_deletions`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "The deletion of a stopped sandbox, with its archive."
+msgstr "删除已停止的沙箱，包括先为它归档。"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"One that failed, used up its eight tries or its 24 hours, or whose "
+"sandbox changed after the request. For some sandboxes of deleted chats "
+"the control plane asks again by itself."
+msgstr "失败的删除、用完八次尝试或 24 小时期限的删除，以及沙箱在请求之后发生了变化的删除。对于已删除对话的一部分沙箱，控制平面会自行再次请求。"
+
+#: ../developer/deployment-reliability.md
+msgid "`goal_wakeups`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"The decision on the next round of a goal. While the goal's owner is at "
+"the limit on [queued turns](operations.md#queued-turns-per-user), it is "
+"not due."
+msgstr "决定目标的下一轮。目标的所有者达到[排队轮次](operations.md#queued-turns-per-user)上限期间，它不算到期。"
+
+#: ../developer/deployment-reliability.md
+msgid "A goal that was paused because its next round could not be scheduled."
+msgstr "因为无法安排下一轮而暂停的目标。"
+
+#: ../developer/deployment-reliability.md
+msgid "`announcements`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Mail that an administrator sends to many accounts. Nothing takes it while"
+" no mail provider is configured."
+msgstr "管理员发给许多账号的邮件。没有配置邮件服务商时，不会有人接手。"
+
+#: ../developer/deployment-reliability.md
+msgid "Mail that the provider accepted for nobody."
+msgstr "邮件服务商没有为任何收件人接受的邮件。"
+
+#: ../developer/deployment-reliability.md
+msgid "`environment_runs`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "A test of an environment, or a build of its snapshot."
+msgstr "环境的测试，或环境快照的构建。"
+
+#: ../developer/deployment-reliability.md
+msgid "One that failed after ten claims."
+msgstr "认领十次之后失败的运行。"
+
+#: ../developer/deployment-reliability.md
+msgid "`snapshot_deletions`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "A stored snapshot that a host has to delete."
+msgstr "需要由主机删除的已存储快照。"
+
+#: ../developer/deployment-reliability.md
+msgid "None: it is tried until a host confirms it."
+msgstr "没有：会一直尝试，直到有主机确认删除。"
+
+#: ../developer/deployment-reliability.md
+msgid "`forks`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "A Fork whose request stopped before the end."
+msgstr "请求中途停止的 Fork。"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"A Fork that no request goes on with. Its host or the control plane ends "
+"it, and the owner can fork again."
+msgstr "不再有请求继续处理的 Fork。它的主机或控制平面会结束它，所有者可以重新 Fork。"
+
+#: ../developer/deployment-reliability.md
+msgid "`messages_sent_now`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "A message sent into a running turn that the turn's host does not have yet."
+msgstr "发送到正在运行的轮次、但该轮次的主机还没有收到的消息。"
+
+#: ../developer/deployment-reliability.md
+msgid "None: it goes back to the chat's own queue."
+msgstr "没有：消息会回到对话自己的队列。"
+
+#: ../developer/deployment-reliability.md:437
+msgid ""
+"Work that somebody holds under a claim that has not run out does not wait"
+" and is not due. Such work is in none of the three values, except a Fork:"
+" it counts as given up as soon as that is decided, also while the request"
+" that decided it still holds it."
+msgstr ""
+"已被认领且认领尚未过期的工作不算等待，也不算到期。这样的工作不计入这三个数值，只有 Fork "
+"例外：一旦决定放弃，它就计为已放弃，即使作出决定的请求仍持有它。"
+
+#: ../developer/deployment-reliability.md:441
+msgid ""
+"The age counts from the time the work itself names: its schedule, its "
+"next try, or the end of the last claim. Work that something else held "
+"back can therefore show a long age for the short time until it is taken."
+msgstr ""
+"到期时长从工作自身记录的时间算起：计划时间、下一次尝试的时间，或上一次认领过期的时间。因此，之前被其他事情挡住的工作，"
+"在被接手前的短时间内可能显示很长的到期时长。"
+
+#: ../developer/deployment-reliability.md:445
+msgid ""
+"Finished rows are kept, so a failed environment run or announcement stays"
+" in `cloud_agent_background_queue_given_up`. To hear of new ones, alert "
+"on `delta(cloud_agent_background_queue_given_up[1h]) > 0`."
+msgstr ""
+"已结束的记录会保留，所以失败的环境运行或群发邮件会一直计入 "
+"`cloud_agent_background_queue_given_up`。要在出现新的放弃时收到通知，请对 "
+"`delta(cloud_agent_background_queue_given_up[1h]) > 0` 告警。"
 
 #: ../developer/deployment-reliability.md:415
 msgid "Sample dashboard and alerts"
@@ -1498,6 +1704,17 @@ msgstr ""
 "循环运行了 15 分钟仍没有成功完成一轮工作时，`CloudAgentBackgroundLoopFailing` "
 "触发。它不包括三个循环：`mcp_catalog_task` 和 `agent_memory_task` "
 "每小时才工作一次；管理员给许多账号发邮件时，`account_broadcast_task` 的一轮可能要一小时。仪表板也会显示这三个循环。"
+
+#: ../developer/deployment-reliability.md:490
+msgid ""
+"`CloudAgentBackgroundQueueStuck` fires when the oldest due work in a "
+"[background queue](#background-queues) stays older than an hour. It names"
+" the queue. It cannot fire while the values are missing, which "
+"`CloudAgentBackgroundQueueMetricsMissing` reports."
+msgstr ""
+"[后台队列](#background-queues)中最早到期的工作的到期时长持续超过一小时时，`CloudAgentBackgroundQueueStuck` "
+"会触发，并指出是哪个队列。缺少这些数值时它无法触发，这种情况由 "
+"`CloudAgentBackgroundQueueMetricsMissing` 报告。"
 
 #: ../developer/deployment-reliability.md:456
 msgid ""

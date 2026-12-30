@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from cloud_agent.domain.execution_profiles import default_execution_profile
+from cloud_agent.domain.metrics import BackgroundQueue
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage._sql.environment_snapshots import (
@@ -24,6 +25,7 @@ from cloud_agent.storage._sql.environment_snapshots import (
 )
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.environments import retire_changed_snapshots
 from cloud_agent_shared.environment_snapshots import (
@@ -69,6 +71,26 @@ _SUMMARY_STATES = ("queued", "building", "ready", "failed")
 DELETION_LEASE_S = 15 * 60
 #: Stored objects one host is handed at a time.
 DELETIONS_PER_READ = 20
+
+
+def _deletion_due_sql(lease_seconds: str) -> str:
+    """Of a snapshot: its object is to be deleted, and no host was handed that lately."""
+    return f"""state='deleting'
+                    AND (deletion_host IS NULL
+                         OR updated_at < NOW() - make_interval(secs => {lease_seconds}))"""
+
+
+#: A deletion is handed out until a host confirms it, so none is given up.
+SNAPSHOT_DELETION_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.SNAPSHOT_DELETIONS,
+    f"""
+    SELECT CASE WHEN deletion_host IS NULL THEN updated_at
+                ELSE updated_at + make_interval(secs => {DELETION_LEASE_S}) END AS due_since,
+           FALSE AS given_up
+    FROM agent_environment_snapshots WHERE {_deletion_due_sql(str(DELETION_LEASE_S))}
+    """,
+)
+
 #: A snapshot a job (user ``$2``, binding ``$3``) may report on: its own, or any member's of
 #: the team environment its binding names.
 _JOB_MAY_USE = (
@@ -662,11 +684,9 @@ class PostgresEnvironmentSnapshotRepository:
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 WITH due AS MATERIALIZED (
-                    SELECT id FROM agent_environment_snapshots WHERE state='deleting'
-                    AND (deletion_host IS NULL
-                         OR updated_at < NOW() - make_interval(secs => $2))
+                    SELECT id FROM agent_environment_snapshots WHERE {_deletion_due_sql("$2")}
                     ORDER BY updated_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
                 UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$1
                 WHERE id IN (SELECT id FROM due)

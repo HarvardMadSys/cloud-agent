@@ -1,4 +1,7 @@
-"""The one read behind the metrics endpoint's queue, turn and Host values."""
+"""The reads behind the metrics endpoint's queue, turn and Host values.
+
+What counts in a background queue is defined beside that queue's claim.
+"""
 
 from __future__ import annotations
 
@@ -6,17 +9,27 @@ from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_DRAINING, HOST_ONLINE
 from cloud_agent.domain.metrics import (
+    BackgroundQueue,
     DeploymentReading,
     HostSlots,
     HostSuccesses,
     PoolUsage,
+    QueueFigures,
     TurnProgress,
 )
 from cloud_agent.ports.metrics import MetricsQueries
+from cloud_agent.storage._sql.environment_claims import ENVIRONMENT_RUN_FIGURES_SQL
+from cloud_agent.storage._sql.fork_queue import FORK_FIGURES_SQL
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.sandbox_transitions import DELETION_FIGURES_SQL
 from cloud_agent.storage._sql.turn_caps import effective_running_cap, last_at_running_cap
+from cloud_agent.storage.repositories.account_broadcasts import BROADCAST_FIGURES_SQL
+from cloud_agent.storage.repositories.compute.operations import OPERATION_FIGURES_SQL
+from cloud_agent.storage.repositories.environment_snapshots import SNAPSHOT_DELETION_FIGURES_SQL
+from cloud_agent.storage.repositories.goal_wakeups import WAKEUP_FIGURES_SQL
+from cloud_agent.storage.repositories.pending_messages import SEND_NOW_FIGURES_SQL
 from cloud_agent_shared.host_loops import HOST_LOOPS
 
 if TYPE_CHECKING:
@@ -136,6 +149,20 @@ _HOSTS_SQL = f"""
     ORDER BY h.host
 """
 
+#: One row for each background queue. ``$1`` is the limit on queued turns per user, 0 for none.
+BACKGROUND_QUEUES_SQL = "\nUNION ALL".join(
+    (
+        OPERATION_FIGURES_SQL,
+        DELETION_FIGURES_SQL,
+        WAKEUP_FIGURES_SQL,
+        BROADCAST_FIGURES_SQL,
+        ENVIRONMENT_RUN_FIGURES_SQL,
+        SNAPSHOT_DELETION_FIGURES_SQL,
+        FORK_FIGURES_SQL,
+        SEND_NOW_FIGURES_SQL,
+    )
+)
+
 #: A Host that is offline or died while it drained is what the times are for.
 _HOST_SUCCESSES_SQL = f"""
     SELECT host, host_loops, EXTRACT(EPOCH FROM last_heartbeat_at)::float8 AS heartbeat_at
@@ -209,4 +236,19 @@ class PostgresMetricsQueries(MetricsQueries):
                 for row in turns
             ),
             successes=tuple(_successes(row) for row in successes),
+        )
+
+    @override
+    async def read_background_queues(
+        self, *, max_queued_turns_per_user: int = 0
+    ) -> tuple[QueueFigures, ...]:
+        rows = await self._pool.fetch(BACKGROUND_QUEUES_SQL, max_queued_turns_per_user)
+        return tuple(
+            QueueFigures(
+                queue=BackgroundQueue(row["queue"]),
+                waiting=row["waiting"],
+                oldest_due_age_s=max(0.0, row["oldest_due_age_s"]),
+                given_up=row["given_up"],
+            )
+            for row in rows
         )
