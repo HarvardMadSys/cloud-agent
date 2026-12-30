@@ -10,7 +10,7 @@ import { drawsSame } from '../drawsSame';
 import { ActivityTimer, type LiveStatus } from '../LiveAgentStatus';
 import { LiveMark } from '../LiveMark';
 import { OverlaidAnchors } from '../StatusRows';
-import { useChanged } from '../useArrivals';
+import { useChanged } from '@/components/features/agents/useArrivals';
 import { useRowDisclosure, type RowDisclosure } from './rowDisclosure';
 import { rowAnchors } from './StepGroup';
 import { readStep } from './stepReading';

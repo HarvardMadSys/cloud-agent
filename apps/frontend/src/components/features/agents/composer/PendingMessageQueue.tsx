@@ -11,7 +11,7 @@ import { formatFileSize } from '@/lib/metricFormat';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 
-import { useAddedFade } from '../conversation/useArrivals';
+import { useAddedFade } from '@/components/features/agents/useArrivals';
 import { isComposerSubmit } from './composerKeys';
 import { sameSkills } from './messageChoices';
 import { sameChoice, turnChoice } from './modelSource';

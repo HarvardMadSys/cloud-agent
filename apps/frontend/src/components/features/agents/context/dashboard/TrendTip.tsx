@@ -27,9 +27,7 @@ function tipTitle(column: TrendColumn, granularity: Granularity, t: Translator):
 }
 
 function partsOf(column: TrendColumn, keys: string[]): { key: string; value: number }[] {
-  return keys
-    .map((key, k) => ({ key, value: column.cats?.[k] ?? 0 }))
-    .filter((part) => part.value !== 0);
+  return keys.map((key, k) => ({ key, value: column.cats[k] })).filter((part) => part.value !== 0);
 }
 
 function stepWords(column: TrendColumn, t: Translator): string {
@@ -51,16 +49,12 @@ export function TrendWords({ column, keys, delta, granularity, overlay }: TipPro
           ? t('context.sizeNotReported')
           : `${t('dashboard.trend.observed')} ${sign(column.observed)}`}
       </p>
-      {column.cats ? (
-        <p>
-          <span>{t('dashboard.window.parts')}</span>{' '}
-          {partsOf(column, keys)
-            .map((part) => `${t(labelOf(part.key))} ${sign(part.value)}`)
-            .join(' · ')}
-        </p>
-      ) : (
-        <p>{t('dashboard.trend.noCategories')}</p>
-      )}
+      <p>
+        <span>{t('dashboard.window.parts')}</span>{' '}
+        {partsOf(column, keys)
+          .map((part) => `${t(labelOf(part.key))} ${sign(part.value)}`)
+          .join(' · ')}
+      </p>
       {overlay === 'duration' ? <p>{stepWords(column, t)}</p> : null}
     </div>
   );
@@ -101,26 +95,18 @@ export function TrendTip({
       <p className="text-[17px] font-semibold leading-6 tracking-[-0.02em] tabular-nums text-foreground">
         {column.observed === null ? t('context.sizeNotReported') : sign(column.observed)}
       </p>
-      {column.cats ? (
-        <>
-          <p className="mt-1.5 border-t border-border pt-1.5 text-muted">
-            {t('dashboard.window.parts')}
-          </p>
-          <ul>
-            {parts.map((part) => (
-              <li key={part.key} className="flex items-center gap-2">
-                <span className={`h-2 w-2 shrink-0 rounded-sm ${swatchOf(part.key).bg}`} />
-                <span className="min-w-0 flex-1 truncate text-foreground">
-                  {t(labelOf(part.key))}
-                </span>
-                <span className="tabular-nums text-foreground">{sign(part.value)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <p className="text-secondary">{t('dashboard.trend.noCategories')}</p>
-      )}
+      <p className="mt-1.5 border-t border-border pt-1.5 text-muted">
+        {t('dashboard.window.parts')}
+      </p>
+      <ul>
+        {parts.map((part) => (
+          <li key={part.key} className="flex items-center gap-2">
+            <span className={`h-2 w-2 shrink-0 rounded-sm ${swatchOf(part.key).bg}`} />
+            <span className="min-w-0 flex-1 truncate text-foreground">{t(labelOf(part.key))}</span>
+            <span className="tabular-nums text-foreground">{sign(part.value)}</span>
+          </li>
+        ))}
+      </ul>
       {overlay === 'duration' ? (
         <p className="mt-1.5 border-t border-border pt-1.5 text-secondary">
           {stepWords(column, t)}

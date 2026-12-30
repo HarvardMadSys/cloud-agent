@@ -137,7 +137,7 @@ SELECT name, count(*), sum(duration_ms) FROM agent_spans
 WHERE kind = 'tool' AND started_at >= now() - interval '30 days' GROUP BY name;
 ```
 
-One port, `Trajectories`, reads the log and its spans for every page:
+One port, `Trajectories`, reads the log and its spans for the pages that show steps:
 
 ```python
 await trajectories.turn(job_id)                       # its attempts, and what each adds up to
@@ -165,6 +165,18 @@ await trajectories.records(job_id=…, attempt_id=…)    # the log as it is sto
 - **A state is told as it is stored.** A span that is still open although its attempt is over was left running, or lost with the attempt. The attempt's own `status` says which, so the reader derives it, and a page and a stream need not agree on when to say so.
 - **Some of the log is only read when it is asked for:** processes, requests to a model's provider, and the text that an event grows, such as the output of a runtime. There can be more of these than of all else, and no conversation shows them before a step is opened.
 
+### The context of a request
+
+The Context tab shows what each model request carried. No runtime says that, so it is read from the trajectory, by one rule: a request carries the texts that were there before it in its own attempt, since the last compaction if there was one, and before them what the last attempt of each earlier turn left.
+
+- **A request is an answer.** Its span has the size that the provider counted. An answer that was cut before its size was told is not counted.
+- **A span knows how long its texts are**, in characters and in estimated tokens. They are written when the span ends. So the first part of the rule is a running sum over the spans of an attempt, in one place (`storage/_sql/context_steps.py`), and no text is read for it.
+- **The totals of an attempt say what it leaves to later requests.** So the second part (`domain/conversation_context.py`) needs one row for each attempt, and a request late in a long conversation costs no more than an early one.
+- **What the platform adds to a prompt is an event** named `platform_…`, with its size and without its text.
+- **Everything shown has an address.** A request, a carried text and an event are spans, so each opens as the step that it is.
+
+Two ports read it: `ConversationContexts` one conversation, `ContextInsights` all of an owner's in a period.
+
 ## The log is the source, and spans are derived
 
 An earlier draft updated the spans in place and kept no log. It was simpler by one table, and it was wrong for this data:
@@ -187,8 +199,8 @@ Three tables take the place of six.
 | Table | One row is | Written |
 |---|---|---|
 | `agent_records` | One record: `(attempt_id, seq)`, the span's number, which record it is, `at`, when it was stored, and the rest of it as one JSON value | Once, never changed |
-| `agent_spans` | One span: `(attempt_id, no)`, the fields of `Span`, no text | When it opens, when it ends, when it is noted on |
-| `agent_attempt_totals` | What one attempt adds up to: tokens, tool calls and times | In the transaction that ends the attempt, and in any that adds records later |
+| `agent_spans` | One span: `(attempt_id, no)`, the fields of `Span`, how long its texts are, no text | When it opens, when it ends, when it is noted on |
+| `agent_attempt_totals` | What one attempt adds up to: tokens, tool calls, times and what a later request carries of it | In the transaction that ends the attempt, and in any that adds records later |
 
 - **`seq` counts the records of one attempt**, without gaps, under the lock of the attempt's row, which every writer takes first. Only one attempt of a turn can write at a time, so `(attempt, seq)` is a complete cursor.
 - **An upload has a number, and the attempt's row holds the last one stored.** A repeated upload is one comparison. A repeated upload is sent unchanged.
@@ -231,6 +243,7 @@ PostgreSQL 16 on a shared machine, with 5.8 million events against 2.6 million s
 - **Every event leaves a record, stored at the same time.** So the store sees when a log lacks an event, for example one that the control plane being replaced stored. A log with a hole looks whole, so the attempt then keeps none, and is read again once it is over. The same goes when the records cannot be written, and for a turn with more than a thousand spans open at once. The check goes by times, and two things escape it during the update that brings it: an event of the old control plane that waited for the new one to write to the same turn, and a report that the old one stored without a process observer. Step 6 finds both, because it compares every log with its events.
 - **A resource report adds to the log what the sandbox measured** (`trajectory_resources.py`): the exact window and the use of each call as notes, each process as a span, and the rest as a note on the attempt. A reported call that no event names is kept in that note. A host from before events had times sent only how long a call ran and how far into the turn a process started, so those are counted from the call's and the turn's stored times.
 - **A worker converts what has ended.** It looks through all attempts, newest first, for one that has events and no log, or a log older than its last event. It reads each in one transaction, by the same reader, so the log is the one that would have been written as the turn ran.
+- **An attempt has the version of the reader that made its log** (`agent_attempts.log_version`). When the reader comes to say more of the same events, its version goes up, and the worker makes the older logs again. The old log is read until the new one takes its place in the same transaction. This goes with the events in step 6.
 
 What the events do not say, the records leave out:
 

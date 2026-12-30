@@ -35,6 +35,7 @@ from cloud_agent_host.container.sandbox import (
     ContainerBackend,
     build_backend_from_env,
 )
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
@@ -223,7 +224,7 @@ def _lifespan(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        sandbox.preflight()
+        preflight(sandbox)
         expected_docker_root = (os.environ.get("AGENT_RETAINED_DOCKER_DATA_ROOT") or "").strip()
         if expected_docker_root:
             if context.retained_manager is None:

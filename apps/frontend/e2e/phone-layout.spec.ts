@@ -11,9 +11,9 @@ import { settled } from './motion';
 import { expect, test } from './network-change';
 
 async function measured(request: APIRequestContext) {
-  const timing = { attempt_id: 1, attempt_no: 1, continuity_mode: null, context_status: null };
-  const config = { jobs: { source: { attempt_telemetry: [{ ...timing, duration_ms: 12_000 }] } } };
-  await configure(request, config);
+  await configure(request, {
+    jobs: { source: { telemetry_attempt_id: 1, duration_ms: 12_000 } },
+  });
 }
 async function box(page: Page, selector: string) {
   const found = await page.locator(selector).first().boundingBox();

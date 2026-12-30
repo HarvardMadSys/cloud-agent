@@ -316,7 +316,7 @@ msgid "The container of one group: its members, files, terminals and markers"
 msgstr "一个沙箱组的容器：成员、文件、终端和标记"
 
 #: ../developer/code-structure.md
-msgid "`guard`"
+msgid "`network`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -590,8 +590,8 @@ msgid "`context/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "A conversation's context: its profile, timing, events, insights and views"
-msgstr "对话的上下文：概况、耗时、事件、洞察和视图"
+msgid "A conversation's context: its requests, timing, events, insights and views"
+msgstr "对话的上下文：请求、耗时、事件、洞察和视图"
 
 #: ../developer/code-structure.md
 msgid "`crypto/`"
@@ -1608,10 +1608,13 @@ msgstr ""
 msgid ""
 "`container/sandbox.py` owns the container and process boundary. "
 "`container/sandbox_inventory.py` is the retained-container inventory the "
-"capacity report reads."
+"capacity report reads. `container/sandbox_preflight.py` checks, before a "
+"host claims work, its backend, a real sandbox group under Kata and the "
+"network."
 msgstr ""
 "`container/sandbox.py` 负责容器与进程的边界。`container/sandbox_inventory.py` "
-"是容量报告读取的保留容器清单。"
+"是容量报告读取的保留容器清单。`container/sandbox_preflight.py` "
+"在主机领取工作之前检查它的后端、Kata 下一个真实的沙箱组，以及网络。"
 
 #: ../developer/code-structure.md:208
 msgid ""
@@ -1977,16 +1980,13 @@ msgstr ""
 "`components/` 下，浏览器工具和 API 客户端在 `lib/` "
 "下。仅服务端的集成放在现有的服务端模块里；浏览器组件不得把服务端凭据拉进自己的导入图。"
 
-#: ../developer/code-structure.md:271
-msgid ""
-"`lib/api/agents.ts` is the public API facade over the modules in "
-"`lib/api/agents/`: jobs, threads, sessions, goals, configuration, "
-"integrations, resource and usage reads, workspace files, terminals and "
-"event streams. Keep endpoint paths, retries, credentials, cursors and "
-"notifications with the operation that owns them."
-msgstr ""
-"`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` "
-"中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
+#: ../developer/code-structure.md
+msgid "`lib/api/agents.ts` is the public API facade over the modules in `lib/api/agents/`: jobs, threads, sessions, goals, configuration, integrations, resource and usage reads, workspace files, terminals and event streams. Keep endpoint paths, retries, credentials, cursors and notifications with the operation that owns them."
+msgstr "`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` 中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
+
+#: ../developer/code-structure.md
+msgid "`lib/trajectory/` holds a conversation's spans, and applies each record of a stream to them by the rules of `cloud_agent_shared/trajectory/spans.py`. Both are tested on the cases in `tests/fixtures/trajectory/`."
+msgstr "`lib/trajectory/` 保存对话的 span，并按 `cloud_agent_shared/trajectory/spans.py` 的规则把事件流中的每条记录应用到它们上。两边用 `tests/fixtures/trajectory/` 中的同一组用例测试。"
 
 #: ../developer/code-structure.md:277
 msgid "Inside `components/features/agents/`, each concern has its own folder:"
@@ -2001,10 +2001,8 @@ msgid "`adapt/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"The Job and Thread API-shape adapters, and the event, diff, resource and "
-"job-state readers they share"
-msgstr "Job 和 Thread 两种 API 形状的 adapter，以及它们共用的事件、diff、资源和任务状态读取函数"
+msgid "The Job and Thread API-shape adapters, Chat's rows of a turn's spans, and the event, diff and job-state readers they share"
+msgstr "Job 和 Thread 两种 API 形状的 adapter，由一轮的 span 生成的 Chat 各行，以及它们共用的事件、diff 和任务状态读取函数"
 
 #: ../developer/code-structure.md
 msgid "`conversation/`"
@@ -2025,6 +2023,16 @@ msgid ""
 msgstr "消息输入框、新任务输入区、模型和仓库选择器、排队中的消息"
 
 #: ../developer/code-structure.md
+msgid "`reading/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The shown turn as the page reads it: its row and stream, the "
+"conversation's older turns, and the workspace's Git status"
+msgstr "页面读取的当前轮次：它的行和流、对话中更早的轮次，以及工作区的 Git 状态"
+
+#: ../developer/code-structure.md
 msgid "`sidebar/`"
 msgstr ""
 
@@ -2041,8 +2049,8 @@ msgid "Workspace files and tabs, terminals, recorded diffs, temporary workspaces
 msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工作区"
 
 #: ../developer/code-structure.md
-msgid "Trajectory view, step inspector, and the protocol and step projections"
-msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
+msgid "Trajectory view, step inspector, and the steps made of a turn's spans"
+msgstr "轨迹视图、步骤检查器，以及由一轮的 span 生成的步骤"
 
 #: ../developer/code-structure.md:511
 msgid ""

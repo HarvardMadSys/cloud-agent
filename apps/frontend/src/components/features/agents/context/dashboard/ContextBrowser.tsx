@@ -3,8 +3,8 @@
 // What the selected request carried, part by part. Adapted from bowenliang123/dsh-context
 // `src/client/components/browser.tsx` (Apache-2.0, commit
 // 32982aa6aa2c70fbda6b81281de98a72ea625001). The items are the platform's reconstruction from
-// stored events: estimates. The total and the rows are the request's ledger, which the bar at the
-// top of the view draws too, and a change is counted by item identity.
+// what was recorded: estimates. The total and the rows are the request's ledger, which the bar at
+// the top of the view draws too, and a change is counted by item identity.
 
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
@@ -85,6 +85,7 @@ export function ContextBrowser({
   }
   const at = points.indexOf(point);
   const composition = current.value;
+  const state = readState(current);
   const ledger = composition ? requestLedger(composition) : null;
   const title = t('dashboard.browser.request', {
     index: (shown.index + 1).toLocaleString(locale),
@@ -109,9 +110,7 @@ export function ContextBrowser({
           </p>
         ) : null}
       </div>
-      {readState(current, point).map((key) => (
-        <Note key={key}>{t(key)}</Note>
-      ))}
+      {state ? <Note>{t(state)}</Note> : null}
       <div ref={late}>
         {composition && ledger ? (
           <Carried
@@ -166,12 +165,9 @@ function Carried({ composition, ...table }: ComponentProps<typeof PartsTable>) {
 }
 
 /** What stands in for the parts, or beside those of the request before. */
-function readState(current: LoadedComposition, point: ContextPointApi): TranslationKey[] {
-  const states: TranslationKey[] = [];
-  if (current.loading && !current.value) states.push('contextRequest.loading');
-  if (current.error) states.push('contextRequest.error');
-  if (point.event_id === null) states.push('contextRequest.noEvent');
-  return states;
+function readState(current: LoadedComposition): TranslationKey | null {
+  if (current.loading && !current.value) return 'contextRequest.loading';
+  return current.error ? 'contextRequest.error' : null;
 }
 
 function browserNotes(composition: RequestCompositionApi | null, t: Translator): CardNote[] {

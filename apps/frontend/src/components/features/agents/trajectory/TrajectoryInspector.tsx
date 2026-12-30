@@ -2,28 +2,30 @@
 
 // The right-hand inspector: one assistant message, one tool call, or one turn.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { useT } from '@/components/providers';
-import { getAgentAttemptTrajectory, type AgentJobApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { callDuration, isMeasured } from '@/lib/trajectory/spans';
+import type { ToldSpan, Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf } from '@/lib/trajectory/trajectory';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';
 import { HiddenStepNotes } from './HiddenStepNotes';
 import {
   EmptyNote,
+  RawStep,
   STATUS_LABEL,
-  StoredRecord,
-  TabPanel,
   StepTabs,
+  TabPanel,
+  TextBlock,
   TruncationNote,
   ValueBlock,
   recordedAt,
 } from './StepDetailParts';
-import { useAttemptNumbers } from '../job-detail/attemptNumbers';
-import { RunDetails, turnAttemptNumbers } from './RunDetails';
+import { readableValue } from '../adapt/events';
+import { RunDetails } from './RunDetails';
 import { isSetupStep, SetupStepDetails } from './SetupStepDetails';
 import { StepLinkButton } from './StepLinkButton';
 import { ToolStepDetails } from './ToolStepDetails';
@@ -39,8 +41,7 @@ import {
   type ToolTab,
 } from './trajectoryInspectorTabs';
 import { runFacts } from './runFacts';
-import { runStart } from './sandboxSetup';
-import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
+import type { TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
 import type { StepFilter } from './trajectoryNavigation';
 import type { AgentJob } from '../types';
@@ -48,59 +49,6 @@ import { Markdown } from '@/components/ui/Markdown';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { PaneHeader } from '@/components/ui/PaneHeader';
 import '@/lib/i18n/dictionaries/trajectory';
-
-/**
- * How long the sandbox measured a call to take. Without a measurement, the Timing tab falls back to
- * the stored event times. An id that the attempt used for more calls names no single measurement,
- * so none is reported.
- */
-function useMeasuredMs(jobId?: string, attemptId?: number, callId?: string): number | null {
-  const key = `${jobId}:${attemptId}:${callId}`;
-  const [measured, setMeasured] = useState<{ key: string; ms: number | null } | null>(null);
-
-  useEffect(() => {
-    if (!jobId || !attemptId || !callId) return undefined;
-    const controller = new AbortController();
-    getAgentAttemptTrajectory(jobId, attemptId, ['tool'], controller.signal)
-      .then(({ spans }) => {
-        if (controller.signal.aborted) return;
-        const calls = spans.filter(({ facts }) => facts.call_id === callId);
-        const exact = calls.length === 1 && isMeasured(calls[0]);
-        setMeasured({ key, ms: exact ? callDuration(calls[0]) : null });
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [attemptId, callId, jobId, key]);
-
-  return measured?.key === key ? measured.ms : null;
-}
-
-/** What the page knows of the run that recorded an event step. */
-interface StepRun {
-  /** The attempt's number within its turn. Without one, the attempt is called by its id. */
-  attemptNo?: number;
-  /** When the turn's newest run started. */
-  startedAt?: string | null;
-  /** Why the turn's run failed or was stopped. */
-  failureNote?: string;
-}
-
-function useStepRun(
-  step: TrajectoryStep | undefined,
-  jobs: AgentJobApi[],
-  currentJob: AgentJob,
-): StepRun {
-  const t = useT();
-  const numbers = useAttemptNumbers();
-  if (!step) return {};
-  const record = jobs.find((job) => job.id === step.jobId);
-  const loaded = currentJob.id === step.jobId ? currentJob : null;
-  return {
-    attemptNo: turnAttemptNumbers(record, loaded, numbers.get(step.jobId)).get(step.attemptId),
-    startedAt: runStart(step.jobId, jobs, currentJob),
-    failureNote: runFacts(record, loaded, t).failureNote,
-  };
-}
 
 /** What the step is and where: a record listed without a number says only its run. */
 function stepHeading(t: Translator, step: TrajectoryStep): string {
@@ -111,12 +59,20 @@ function stepHeading(t: Translator, step: TrajectoryStep): string {
 }
 
 /** A session start whose runtime reported no harness, as pi's never does. */
-function reportsNoHarness(step: TrajectoryStep): boolean {
-  const event = step.sourceEvents[0];
+function reportsNoHarness({ spans: [span] }: TrajectoryStep): boolean {
+  return span?.name === 'init' && span.data.harness === undefined;
+}
+
+/** What an event said: its words, then the rest by name. */
+function EventContent({ span: { output, data } }: { span: ToldSpan }) {
+  const t = useT();
+  const words = readableValue(output);
+  const named = Object.keys(data).length > 0;
   return (
-    event?.event_type === 'lifecycle' &&
-    event.payload?.phase === 'init' &&
-    event.payload.harness === undefined
+    <>
+      {words || !named ? <TextBlock text={words} what={t('stepDetails.text')} /> : null}
+      {named ? <ValueBlock value={data} what={t('stepDetails.payload')} /> : null}
+    </>
   );
 }
 
@@ -124,48 +80,40 @@ function EventStepDetails({
   step,
   tab,
   idPrefix,
-  run,
+  failureNote,
 }: {
   step: TrajectoryStep;
   tab: EventTab;
   idPrefix: string;
-  run: StepRun;
+  /** Why the turn's run failed or was stopped. */
+  failureNote?: string;
 }) {
   const t = useT();
-  const payload = step.sourceEvents[0]?.payload ?? {};
+  // A turn's prompt is recorded on the turn, and has none.
+  const span: ToldSpan | undefined = step.spans[0];
   if (tab === 'raw') {
     return (
       <TabPanel idPrefix={idPrefix} tab="raw">
-        {step.kind === 'user' && step.sourceEvents.length === 0 ? (
+        {span ? (
+          <RawStep step={step} />
+        ) : (
           <ValueBlock
             value={{ job_id: step.jobId, task_prompt: step.inputText }}
             what={t('stepDetails.userInput')}
           />
-        ) : null}
-        <TruncationNote payload={payload} />
-        <div className="space-y-1.5">
-          {step.sourceEvents.map((event) => (
-            <StoredRecord
-              key={event.id}
-              title={`#${event.id} · ${event.event_type} · seq ${event.seq} · attempt ${event.attempt_id}`}
-              event={event}
-            />
-          ))}
-        </div>
+        )}
       </TabPanel>
     );
   }
   if (isSetupStep(step)) {
-    return <SetupStepDetails {...{ step, idPrefix, ...run }} />;
+    return <SetupStepDetails {...{ step, idPrefix, failureNote }} />;
   }
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
       <Facts look="small">
         <Fact label={t('stepDetails.eventType')}>
           <span className="font-mono">
-            {step.kind === 'user'
-              ? t('stepDetails.userInput')
-              : (step.sourceEvents[0]?.event_type ?? stepLabel(t, step))}
+            {step.kind === 'user' ? t('stepDetails.userInput') : (span?.name ?? stepLabel(t, step))}
           </span>
         </Fact>
         <Fact label={t('stepDetails.status')} tone={step.status === 'failed' ? 'error' : 'muted'}>
@@ -174,26 +122,20 @@ function EventStepDetails({
         <Fact label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</Fact>
         {step.kind !== 'user' ? (
           <>
-            <Fact label={t('stepDetails.seq')}>
-              {step.sourceEvents[0]?.seq ?? t('stepDetails.notRecorded')}
-            </Fact>
-            {run.attemptNo === undefined ? (
-              <Fact label={t('stepDetails.attemptId')}>{step.attemptId}</Fact>
-            ) : (
-              <Fact label={t('stepDetails.attempt')}>{run.attemptNo}</Fact>
-            )}
+            <Fact label={t('stepDetails.record')}>#{span?.no}</Fact>
+            <Fact label={t('stepDetails.attempt')}>{step.attemptNo}</Fact>
           </>
         ) : null}
       </Facts>
-      <TruncationNote payload={payload} />
+      <TruncationNote cut={step.truncated} />
       {reportsNoHarness(step) ? (
         <p className="text-[12px] text-secondary">{t('stepDetails.initWithoutHarness')}</p>
       ) : null}
       {step.kind === 'user' ? (
         <Markdown text={step.inputText ?? ''} />
-      ) : (
-        <ValueBlock value={payload} what={t('stepDetails.payload')} />
-      )}
+      ) : span ? (
+        <EventContent span={span} />
+      ) : null}
     </TabPanel>
   );
 }
@@ -201,9 +143,9 @@ function EventStepDetails({
 export function TrajectoryInspector({
   selection,
   steps,
-  events,
-  eventsLoading,
-  eventsFailed,
+  trajectory,
+  loading,
+  failed,
   jobs,
   currentJob,
   query,
@@ -217,10 +159,10 @@ export function TrajectoryInspector({
 }: {
   selection: InspectorSelection;
   steps: TrajectoryStep[];
-  events: StoredEvent[];
-  /** The page is still reading the events, or could not read them all. */
-  eventsLoading?: boolean;
-  eventsFailed?: boolean;
+  trajectory: Trajectory;
+  /** The page is still reading the trajectory, or could not read all of it. */
+  loading?: boolean;
+  failed?: boolean;
   jobs: AgentJobApi[];
   currentJob: AgentJob;
   /** The live search, so the panel can say when it hides the selected step. */
@@ -250,11 +192,6 @@ export function TrajectoryInspector({
 
   const byKey = useMemo(() => new Map(steps.map((step) => [step.key, step])), [steps]);
   const step = selection.kind === 'step' ? byKey.get(selection.stepKey) : undefined;
-  const stepRun = useStepRun(step, jobs, currentJob);
-  // A step whose records disagree names no single call, so no measurement can be attributed to it.
-  const call =
-    step?.kind === 'tool' && step.status !== 'not_recorded' && !step.ambiguity ? step : undefined;
-  const measuredMs = useMeasuredMs(call?.jobId, call?.attemptId, call?.callId);
 
   if (selection.kind === 'run') {
     const threadJob = jobs.find((item) => item.id === selection.jobId);
@@ -278,7 +215,8 @@ export function TrajectoryInspector({
           tab={selection.tab}
           job={threadJob}
           fallback={currentJob}
-          {...{ events, eventsLoading, eventsFailed }}
+          attempts={attemptsOf(trajectory, selection.jobId)}
+          {...{ loading, failed }}
           onSelectTab={onSelectTab}
           onOpenGitDiff={onOpenGitDiff}
         />
@@ -361,7 +299,6 @@ export function TrajectoryInspector({
           tab={activeTab as ToolTab}
           parent={parent}
           delegatedSteps={delegatedSteps}
-          measuredMs={measuredMs}
           onSelectStep={onSelectStep}
           onSelectTab={(tab) => onSelectTab(tab)}
         />
@@ -372,7 +309,13 @@ export function TrajectoryInspector({
           step={step}
           tab={activeTab as EventTab}
           idPrefix={idPrefix}
-          run={stepRun}
+          failureNote={
+            runFacts(
+              jobs.find((job) => job.id === step.jobId),
+              currentJob.id === step.jobId ? currentJob : null,
+              t,
+            ).failureNote
+          }
         />
       )}
     </div>

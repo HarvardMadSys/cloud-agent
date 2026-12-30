@@ -473,7 +473,7 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree(monke
     backend = ProcessBackend(acknowledged_unsafe=True)
     roots: list[object] = []
     monkeypatch.setattr(
-        backend, "preflight", lambda *, workdir_root=None: roots.append(workdir_root)
+        backend, "check_ready", lambda *, workdir_root=None: roots.append(workdir_root)
     )
     app = create_app(
         backend=backend,

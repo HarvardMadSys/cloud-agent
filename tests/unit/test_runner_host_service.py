@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
-from tests.support.process_backend import ProcessBackend
+from tests.support.process_backend import ProcessBackend, recorded_preflight
 from tests.support.process_state import (
     flush_profiling_sink,
     forget_profiling,
@@ -175,7 +175,7 @@ def service(monkeypatch):
     # these tests expect. The waiting itself is tested below.
     monkeypatch.setattr(host_service, "wait_for_work", _wait_times_out)
     backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
+    monkeypatch.setattr(backend, "check_ready", lambda **_kw: None)
 
     released: list[tuple[str, str]] = []
     monkeypatch.setattr(
@@ -250,7 +250,7 @@ def test_the_deployment_canary_always_runs_the_full_probe(monkeypatch):
     events = []
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
     monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-    monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
+    monkeypatch.setattr(turn_child, "preflight", recorded_preflight(backend, events))
     monkeypatch.setattr(backend, "check_network", lambda: pytest.fail("canary skipped the probe"))
     try:
         assert (
@@ -431,7 +431,7 @@ def _qualified_backend(monkeypatch, events: list[str]):
     from cloud_agent_host.container.sandbox import ContainerBackend
 
     backend = ContainerBackend(image="sandbox")
-    monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
+    monkeypatch.setattr(host_service, "preflight", recorded_preflight(backend, events))
     monkeypatch.setattr(backend, "check_network", lambda: events.append("network"))
     monkeypatch.setattr(backend, "version_stamp", lambda **_: {})
     return backend
@@ -1007,7 +1007,7 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
     """Built once a pass: the environment-test claim used to build a second one."""
     _identity, _process_backend, _released = service
     backend = sandbox.ContainerBackend(image="img")
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
+    monkeypatch.setattr(host_service, "preflight", lambda _backend: None)
     monkeypatch.setattr(
         backend, "version_stamp", lambda **_: {"sandbox_image_digest": "sha256:" + "a" * 64}
     )
@@ -1067,7 +1067,7 @@ def test_a_turn_process_declines_when_its_backend_is_not_usable(monkeypatch):
     def build() -> Any:
         backend = ProcessBackend(acknowledged_unsafe=True)
         monkeypatch.setattr(
-            backend, "preflight", lambda **_kw: (_ for _ in ()).throw(SandboxError("no docker"))
+            backend, "check_ready", lambda **_kw: (_ for _ in ()).throw(SandboxError("no docker"))
         )
         return backend
 
@@ -1142,7 +1142,7 @@ def test_a_turn_is_accepted_only_after_its_preflight(monkeypatch):
         assert job.job_id == "ajob_1"
         return 0
 
-    monkeypatch.setattr(backend, "preflight", preflight)
+    monkeypatch.setattr(backend, "check_ready", preflight)
     monkeypatch.setattr(turn_child, "run_turn", run)
 
     code = turn_child._serve_turn(

@@ -1,6 +1,6 @@
 'use client';
 
-// The few stored items that take the most room, whatever their category. Each opens to its first
+// The few items that take the most room, whatever their category. Each opens to its first
 // words, its whole text and its step.
 
 import { useState } from 'react';
@@ -41,6 +41,7 @@ export function LargestItems({
         {items.map((entry) => {
           const key = itemKey(entry);
           const label = entryLabel(entry, t);
+          const category = t(labelOf(entry.category));
           return (
             <PartRow
               key={key}
@@ -48,7 +49,7 @@ export function LargestItems({
               part={partOf(entry.category)}
               bg={swatchOf(entry.category).bg}
               name={label}
-              title={`${t(labelOf(entry.category))} · ${label}`}
+              title={label === category ? label : `${category} · ${label}`}
               change={
                 <span className="whitespace-nowrap">
                   {t('contextRequest.entry.turn', { turn: entry.turn_no })}

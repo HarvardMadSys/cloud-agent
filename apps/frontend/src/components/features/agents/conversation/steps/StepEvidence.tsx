@@ -31,7 +31,7 @@ import {
   DIFF_LINES,
   FAILED_OUTPUT_LINES,
   OUTPUT_LINES,
-  type InspectEvent,
+  type InspectCall,
   type StepCall,
 } from './types';
 
@@ -196,15 +196,8 @@ function StepResult({
   const t = useT();
   const { text, whole, exitCode } = useMemo(() => shownOutput(event), [event]);
   if (stoppedWithoutOutput(event)) return <Note>{t('transcript.noOutputBeforeStop')}</Note>;
-  if (event.output === undefined) {
-    return (
-      <Note>
-        {event.resultState === 'waiting'
-          ? t('transcript.waitingResult')
-          : toolResultLabel(event, t)}
-      </Note>
-    );
-  }
+  if (event.resultState === 'waiting') return <Note>{t('transcript.waitingResult')}</Note>;
+  if (event.resultState === 'not_recorded') return <Note>{toolResultLabel(event, t)}</Note>;
   const about = (
     <>
       {whole ? null : (
@@ -270,9 +263,7 @@ function ChangeEvidence({ event, foldKey, reading }: CallProps & { reading: Read
   const { lines } = changeDiff(reading);
   const foldable = folds(lines.length, DIFF_LINES);
   // The result of an edit that went through only says that it did.
-  const plain =
-    !callFailed(event) &&
-    (event.resultState ? event.resultState === 'received' : event.output !== undefined);
+  const plain = event.resultState === 'received';
   return (
     <>
       {lines.length ? (
@@ -323,7 +314,7 @@ function DelegationEvidence({ event, foldKey, activity }: CallProps & { activity
     outputTruncated: callOutput(event)?.whole === false,
   });
   // A result that went through is read into the agents' states.
-  const unread = !reply && (output === undefined || callFailed(event));
+  const unread = !reply && event.resultState !== 'received';
   return (
     <>
       <div className="space-y-2 px-3.5 py-2.5">
@@ -377,15 +368,13 @@ function CallEvidence({
   call: { event, blockKey },
   name,
   heading,
-  jobId,
-  onInspectEvent,
+  onInspectCall,
 }: {
   call: StepCall;
   /** What the call goes by where its button is read alone. */
   name: string;
   heading?: string;
-  jobId: string;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }) {
   return (
     <div className="group/call relative">
@@ -395,9 +384,7 @@ function CallEvidence({
       <div>
         <CallBody event={event} foldKey={blockKey} />
       </div>
-      {onInspectEvent ? (
-        <TrajectoryLink name={name} onOpen={() => onInspectEvent(event, jobId)} />
-      ) : null}
+      {onInspectCall ? <TrajectoryLink name={name} onOpen={() => onInspectCall(event)} /> : null}
     </div>
   );
 }
@@ -407,16 +394,15 @@ export interface StepEvidenceProps {
   /** The row's key: what it opened is remembered under it. */
   rowKey: string;
   title: string;
-  jobId: string;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }
 
-function StepEvidenceView({ calls, rowKey, title, jobId, onInspectEvent }: StepEvidenceProps) {
+function StepEvidenceView({ calls, rowKey, title, onInspectCall }: StepEvidenceProps) {
   const t = useT();
   const id = useId();
   const { open, setOpen } = useRowDisclosure(`${rowKey}:edits`, false);
   if (calls.length === 1) {
-    return <CallEvidence call={calls[0]} name={title} {...{ jobId, onInspectEvent }} />;
+    return <CallEvidence call={calls[0]} name={title} onInspectCall={onInspectCall} />;
   }
   // Every call keeps its number. A failed one is what the row's red is about, so it is not folded.
   const numbered = calls.map((call, index) => ({
@@ -434,7 +420,7 @@ function StepEvidenceView({ calls, rowKey, title, jobId, onInspectEvent }: StepE
             <CallEvidence
               key={call.blockKey}
               name={heading}
-              {...{ call, heading, jobId, onInspectEvent }}
+              {...{ call, heading, onInspectCall }}
             />
           ))}
       </div>

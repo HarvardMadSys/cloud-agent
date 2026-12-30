@@ -27,7 +27,7 @@ export interface ConversationTurnDescription {
   messages: AgentThreadMessage[];
   events: AgentEvent[];
   /**
-   * Rows from the durable copy, when the stored event log carries no message for this turn (a
+   * Rows from the durable copy, when the trajectory holds no message of this turn (a
    * fork).
    */
   fallbackResponses: AgentThreadMessage[];
@@ -364,9 +364,6 @@ export function messageBlockKey(jobId: string, messageId: number): string {
   return `${jobId}:m${messageId}`;
 }
 
-/** The stored event id when the row has one, which folding a tool result into its call keeps. */
 export function eventBlockKey(jobId: string, event: AgentEvent, index: number): string {
-  if (event.kind === 'tool_use' && event.activityKey)
-    return `${jobId}:activity:${event.activityKey}`;
-  return `${jobId}:e${event.sourceEventId ?? `i${index}`}`;
+  return `${jobId}:e${event.spanId ?? `i${index}`}`;
 }

@@ -1,20 +1,12 @@
-import type {
-  AgentGitWorkspaceMetadataApi,
-  AgentJobApi,
-  AgentThreadApi,
-  AgentThreadEventApi,
-} from './agents';
+import type { Trajectory } from './agents/spans';
+import type { AgentGitWorkspaceMetadataApi, AgentJobApi, AgentThreadApi } from './agents';
 
 /** A task as its page had it when the reader left: whole as of a read, and what streamed since. */
 export interface ShownTask {
   job: AgentJobApi;
   thread: AgentThreadApi;
-  events: AgentThreadEventApi[];
-  /** Where the next read of its events resumes (`resumeAfter`). */
-  after: number;
-  /** Whether it has every streamed piece of its answers (`listAgentThreadEvents`). */
-  whole?: boolean;
-  /** Whether `events` has every event of the turn. */
+  trajectory: Trajectory;
+  /** Whether `trajectory` has all that was done in the turn. */
   ended: boolean;
   /** The whole prompts of its turns, by job id: `thread` has previews of long ones. */
   prompts: ReadonlyMap<string, string>;
@@ -60,7 +52,7 @@ export const SHOWN_TASKS_MAX = 20;
 /** What the kept tasks may hold together, in characters of their JSON values. */
 export const SHOWN_TASKS_MAX_SIZE = 24_000_000;
 
-/** Visits each value but not its text: a log of 20,000 events takes a few milliseconds. */
+/** Visits each value but not its text: 20,000 spans take a few milliseconds. */
 function sizeOf(value: unknown): number {
   if (typeof value === 'string') return value.length;
   if (typeof value !== 'object' || value === null) return 8;
@@ -105,13 +97,13 @@ export function createShownTasks(): ShownTasks {
 
   /** What to keep of `task`, or null when its conversation is gone, moved or too long to keep. */
   function entryOf(task: ShownTask): Kept | null {
-    const { job, thread, events, prompts, gitMetadata } = task;
+    const { job, thread, trajectory, prompts, gitMetadata } = task;
     const turns = new Set([job.id, ...thread.jobs.map((turn) => turn.id)]);
     if (deleted.has(job.thread_id) || [...deleted].some((jobId) => turns.has(jobId))) return null;
     // It was read before the conversation was archived, or restored.
     const moved = archived.get(job.thread_id) ?? Boolean(job.archived_at);
     if (moved !== Boolean(job.archived_at)) return null;
-    const size = sizeOf([job, thread, events, ...prompts, gitMetadata]);
+    const size = sizeOf([job, thread, ...trajectory.values(), ...prompts, gitMetadata]);
     // One transcript too long to keep does not push out the others.
     return size > SHOWN_TASKS_MAX_SIZE ? null : { task, size, turns };
   }

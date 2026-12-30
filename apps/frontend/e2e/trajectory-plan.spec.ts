@@ -1,57 +1,34 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { emitEvents as emit, fromEnd, newSteps, noUnknownCalls, view } from './fixture';
+import { configure, emitRecords, fromEnd, newSteps, noUnknownCalls, view } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, happened, tells, text, type Part } from './turns';
 
 const TODOS = ['Generate logs', 'Write analyze.py', 'Write the tests', 'Run the checks'];
 const CALLS = 12;
 
-let nextId = 0;
-function stored(event_type: string, payload: object, secondsAgo = 0) {
-  nextId += 1;
-  return {
-    id: nextId,
-    seq: nextId,
-    attempt_id: 1,
-    job_id: 'source',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(Date.now() - secondsAgo * 1000).toISOString(),
-  };
-}
-
-function call(id: string, name: string, input: object, content = 'ok', failed = false) {
-  const ago = Math.max(0, 600 - nextId);
-  return [
-    stored('tool_use', { id, name, input }, ago),
-    stored('tool_result', { tool_use_id: id, content, is_error: failed }, ago - 1),
-  ];
-}
 const move = (todo: number, status: string) =>
-  call(`move-${todo}-${status}`, 'TaskUpdate', { taskId: String(todo), status });
+  call('TaskUpdate', { taskId: String(todo), status }, 'ok');
 const command = (todo: number, index: number) =>
-  call(`c${todo}-${index}`, 'Bash', { command: `part ${todo}.${index}` }, 'ok', index === 5);
+  call('Bash', { command: `part ${todo}.${index}` }, 'ok', {
+    state: index === 5 ? 'failed' : 'done',
+  });
 
-function history(through: number, open: boolean) {
-  nextId = 0;
-  return [
-    stored('lifecycle', { phase: 'turn_started' }, 600),
-    ...TODOS.flatMap((subject, at) =>
-      call(
-        `new-${at + 1}`,
-        'TaskCreate',
-        { subject },
-        `Task #${at + 1} created successfully: ${subject}`,
-      ),
-    ),
-    ...Array.from({ length: through }, (_, at) => [
-      ...move(at + 1, 'in_progress'),
-      ...Array.from({ length: CALLS }, (_, index) => command(at + 1, index)).flat(),
-      ...(open && at + 1 === through ? [] : move(at + 1, 'completed')),
-    ]).flat(),
-  ];
-}
+/** The plan, and the first `through` of its to-dos: each is started, worked on and completed. */
+const history = (through: number, open: boolean) => [
+  happened('turn_started'),
+  ...TODOS.map((subject, index) =>
+    call('TaskCreate', { subject }, `Task #${index + 1} created successfully: ${subject}`),
+  ),
+  ...Array.from({ length: through }, (_, index) => [
+    move(index + 1, 'in_progress'),
+    ...Array.from({ length: CALLS }, (__, part) => command(index + 1, part)),
+    ...(open && index + 1 === through ? [] : [move(index + 1, 'completed')]),
+  ]).flat(),
+];
+/** The number of a command's span in it. */
+const commandNo = (todo: number, index: number) =>
+  1 + TODOS.length + (todo - 1) * (CALLS + 2) + 2 + index;
 
 const finished = {
   state: 'succeeded',
@@ -65,15 +42,15 @@ const running = {
   started_at: new Date(Date.now() - 600_000).toISOString(),
 };
 
-async function configure(request: APIRequestContext, job: object, events: object[]) {
-  const data = { jobs: { source: job }, threadEvents: { source: events } };
-  expect((await request.post('/__fixture/config', { data })).ok()).toBe(true);
+async function write(request: APIRequestContext, job: object, spans: Part[]) {
+  const timed = spans.map((span, index) => ({ ...span, ...at(600 - 2 * index, 1) }));
+  await configure(request, { jobs: { source: job }, attempts: [attempt(timed)] });
 }
 
 const header = (page: Page, todo: number) =>
   page.locator('[data-section-key]').filter({ hasText: `#${todo} ${TODOS[todo - 1]}` });
-const row = (page: Page, todo: number, index: number) =>
-  page.locator(`[data-step-key="tool:source:1:c${todo}-${index}"]`);
+const step = (page: Page, no: number) => page.locator(`[data-step-key="1:${no}"]`);
+const row = (page: Page, todo: number, index: number) => step(page, commandNo(todo, index));
 async function top(locator: Locator) {
   const found = await locator.boundingBox();
   if (!found) throw new Error(`Not laid out: ${locator}`);
@@ -110,9 +87,9 @@ test.afterEach(noUnknownCalls);
 
 test.describe('a finished run', () => {
   test.beforeEach(async ({ request }) => {
-    await configure(request, finished, [
+    await write(request, finished, [
       ...history(4, false),
-      stored('message', { text: 'The analyzer and its tests are in place.', usage_id: 'end' }),
+      text('The analyzer and its tests are in place.'),
     ]);
   });
 
@@ -153,7 +130,7 @@ test.describe('a finished run', () => {
   });
 
   test('a link and the search reach steps in folded sections', async ({ page }) => {
-    await page.goto('/source#run-1/step-tool:1:c3-7');
+    await page.goto(`/source#run-1/step-1:${commandNo(3, 7)}`);
     await expect(row(page, 3, 7)).toHaveAttribute('aria-current', 'true');
     await expect(row(page, 3, 7)).toBeInViewport();
     await expect(header(page, 2)).toHaveAttribute('aria-expanded', 'false');
@@ -180,7 +157,7 @@ test.describe('a finished run', () => {
     );
     await openTrajectory(page);
     const bar = (todo: number, index: number) =>
-      page.locator(`[data-span-key="tool:source:1:c${todo}-${index}"]`);
+      page.locator(`[data-span-key="1:${commandNo(todo, index)}"]`);
 
     // Drag over the bars from 3.2 on: an interval, which selects no step.
     const from = await bar(3, 2).boundingBox();
@@ -203,7 +180,7 @@ test.describe('a finished run', () => {
   test('o acts on the section in view once the selected step is scrolled away', async ({
     page,
   }) => {
-    await page.goto('/source#run-1/step-tool:1:c1-3');
+    await page.goto(`/source#run-1/step-1:${commandNo(1, 3)}`);
     await expect(page.getByRole('button', { name: 'Close details' })).toBeFocused();
     await expect(row(page, 1, 3)).toBeInViewport();
     await page.keyboard.press('o');
@@ -286,11 +263,11 @@ test.describe('a finished run', () => {
 test('o leaves a section alone once the view is past it', async ({ page, request }) => {
   const plan = history(4, false);
   const after = Array.from({ length: 40 }, (_, index) =>
-    call(`after-${index}`, 'Bash', { command: `after ${index}` }),
-  ).flat();
-  await configure(request, finished, [...plan, ...after]);
+    call('Bash', { command: `after ${index}` }, 'ok'),
+  );
+  await write(request, finished, [...plan, ...after]);
   await openTrajectory(page);
-  await scrollToTop(page, page.locator('[data-step-key="tool:source:1:after-15"]'));
+  await scrollToTop(page, step(page, plan.length + 16));
   await expect(header(page, 4)).not.toBeInViewport();
   const before = await fromEnd(page);
   await page.keyboard.press('o');
@@ -305,11 +282,8 @@ test('a long last message is cut with a cue, and Tab skips the links below the c
   request,
 }) => {
   const lines = Array.from({ length: 30 }, (_, at) => `- Line ${at + 1}`).join('\n');
-  const text = `See [the first note](https://example.com/1).\n\n${lines}\n\nThen [the last note](https://example.com/2).`;
-  await configure(request, finished, [
-    ...history(1, false),
-    stored('message', { text, usage_id: 'end' }),
-  ]);
+  const words = `See [the first note](https://example.com/1).\n\n${lines}\n\nThen [the last note](https://example.com/2).`;
+  await write(request, finished, [...history(1, false), text(words)]);
   await openTrajectory(page);
   const outcome = page.getByRole('region', { name: 'Run outcome' });
   await outcome.getByRole('link', { name: 'the first note' }).focus();
@@ -324,11 +298,8 @@ test('a long last message is cut with a cue, and Tab skips the links below the c
 
 test('focus that leaves a toggle at once is not scrolled away again', async ({ page, request }) => {
   const lines = Array.from({ length: 60 }, (_, at) => `- Line ${at + 1}`).join('\n');
-  const text = `Done.\n\n${lines}\n\nThen [the last note](https://example.com/2).`;
-  await configure(request, finished, [
-    ...history(1, false),
-    stored('message', { text, usage_id: 'end' }),
-  ]);
+  const words = `Done.\n\n${lines}\n\nThen [the last note](https://example.com/2).`;
+  await write(request, finished, [...history(1, false), text(words)]);
   await openTrajectory(page);
   const outcome = page.getByRole('region', { name: 'Run outcome' });
   const more = outcome.getByRole('button', { name: 'Show more' });
@@ -367,10 +338,10 @@ test('what the outcome card opens and folds stays where the reader has it', asyn
       '+b',
     ].join('\n'),
   ).join('\n');
-  await configure(request, finished, [
+  await write(request, finished, [
     ...history(2, false),
-    stored('message', { text: `All done.\n\n${lines}`, usage_id: 'end' }),
-    stored('diff', { text: diff }),
+    text(`All done.\n\n${lines}`),
+    happened('diff', {}, { output: diff }),
   ]);
   await openTrajectory(page);
   await wheel(page, 5000);
@@ -415,10 +386,7 @@ test('Show more at the end of the list keeps the message’s first line in place
   request,
 }) => {
   const lines = Array.from({ length: 60 }, (_, at) => `- Line ${at + 1}`).join('\n');
-  await configure(request, finished, [
-    ...history(2, false),
-    stored('message', { text: `All done.\n\n${lines}`, usage_id: 'end' }),
-  ]);
+  await write(request, finished, [...history(2, false), text(`All done.\n\n${lines}`)]);
   await openTrajectory(page);
   await wheel(page, 5000);
   await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
@@ -433,8 +401,11 @@ test('Show more at the end of the list keeps the message’s first line in place
 });
 
 test.describe('a live run', () => {
+  /** The number of the first span that is told of later. */
+  const NEXT = history(3, true).length + 1;
+
   test.beforeEach(async ({ request }) => {
-    await configure(request, running, history(3, true));
+    await write(request, running, history(3, true));
   });
 
   test('a step that comes in the frame of a scroll leaves the list where it was scrolled', async ({
@@ -447,12 +418,13 @@ test.describe('a live run', () => {
     await wheel(page, -100);
     await expect.poll(() => fromEnd(page)).toBe(100);
     // The list scrolls as the new row is put in it, before the page has heard of the scroll.
-    await view(page).evaluate((scroller) => {
+    await view(page).evaluate((scroller, next) => {
       const insertBefore = Node.prototype.insertBefore;
       const appendChild = Node.prototype.appendChild;
-      const NEW = '[data-step-key="tool:source:1:c3-20"]';
+      const added = `[data-step-key="1:${next}"]`;
       const scrollFor = (node: Node) => {
-        if (!(node instanceof Element) || !(node.matches(NEW) || node.querySelector(NEW))) return;
+        if (!(node instanceof Element)) return;
+        if (!node.matches(added) && !node.querySelector(added)) return;
         Node.prototype.insertBefore = insertBefore;
         Node.prototype.appendChild = appendChild;
         scroller.scrollTop -= 150;
@@ -465,10 +437,10 @@ test.describe('a live run', () => {
         if (scroller.contains(this)) scrollFor(node);
         return appendChild.call(this, node) as T;
       };
-    });
+    }, NEXT);
     const before = await top(row(page, 3, 11));
 
-    await emit(request, command(3, 20));
+    await emitRecords(request, [tells(NEXT, command(3, 20))]);
 
     await expect(newSteps(page)).toHaveText(/1 new step$/);
     expect(await top(row(page, 3, 11))).toBeCloseTo(before + 150, 0);
@@ -492,11 +464,11 @@ test.describe('a live run', () => {
     expect(await top(header(page, 2))).toBeCloseTo(before, 0);
     await expect(newSteps(page)).toHaveCount(0);
 
-    await emit(request, command(3, 20));
+    await emitRecords(request, [tells(NEXT, command(3, 20))]);
     await expect(newSteps(page)).toHaveText(/1 new step$/);
     expect(await top(header(page, 2))).toBeCloseTo(before, 0);
     await newSteps(page).click();
-    await expect(row(page, 3, 20)).toBeInViewport();
+    await expect(step(page, NEXT)).toBeInViewport();
   });
 
   test('the next to-do opens as it starts, and the one before it stays open', async ({
@@ -505,8 +477,12 @@ test.describe('a live run', () => {
   }) => {
     await openTrajectory(page);
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
-    await emit(request, [...move(3, 'completed'), ...move(4, 'in_progress'), ...command(4, 0)]);
-    await expect(row(page, 4, 0)).toBeInViewport();
+    await emitRecords(request, [
+      tells(NEXT, move(3, 'completed')),
+      tells(NEXT + 1, move(4, 'in_progress')),
+      tells(NEXT + 2, command(4, 0)),
+    ]);
+    await expect(step(page, NEXT + 2)).toBeInViewport();
     await expect(header(page, 3)).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
     await expect(newSteps(page)).toHaveCount(0);
@@ -523,7 +499,7 @@ test.describe('a live run', () => {
     await expect(row(page, 3, 0)).toHaveCount(0);
     await wheel(page, 3000);
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
-    await emit(request, command(3, 30));
+    await emitRecords(request, [tells(NEXT, command(3, 30))]);
     await expect(header(page, 3)).toContainText('14 steps');
     await expect(newSteps(page)).toHaveCount(0);
   });
@@ -542,9 +518,9 @@ test.describe('a live run', () => {
     await header(page, 3).click();
     await expect(row(page, 3, 0)).toHaveCount(0);
     await wheel(page, -600);
-    await emit(request, command(3, 30));
+    await emitRecords(request, [tells(NEXT, command(3, 30))]);
     await expect(newSteps(page)).toHaveText(/1 new step$/);
     await newSteps(page).click();
-    await expect(row(page, 3, 30)).toBeInViewport();
+    await expect(step(page, NEXT)).toBeInViewport();
   });
 });

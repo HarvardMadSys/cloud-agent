@@ -1,9 +1,6 @@
 'use client';
 
-// What one call actually asked for and what came back, read from the stored events, never from the
-// row preview.
-
-import { useMemo } from 'react';
+// What one call actually asked for and what came back, never read from the row's preview.
 
 import { TabPanel } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
@@ -19,7 +16,6 @@ export function ToolStepDetails({
   tab,
   parent,
   delegatedSteps = [],
-  measuredMs = null,
   onSelectStep,
   onSelectTab,
 }: {
@@ -27,16 +23,10 @@ export function ToolStepDetails({
   tab: ToolTab;
   parent?: TrajectoryStep;
   delegatedSteps?: TrajectoryStep[];
-  /** How long the sandbox measured the call to take. */
-  measuredMs?: number | null;
   onSelectStep?: (key: string) => void;
   onSelectTab: (tab: ToolTab) => void;
 }) {
   const idPrefix = `step-${step.key}`;
-  const resultEvents = useMemo(
-    () => step.sourceEvents.filter((event) => event.event_type === 'tool_result'),
-    [step.sourceEvents],
-  );
 
   if (tab === 'payload') {
     return (
@@ -49,7 +39,7 @@ export function ToolStepDetails({
   if (tab === 'result') {
     return (
       <TabPanel idPrefix={idPrefix} tab="result">
-        <ToolResultTab step={step} resultEvents={resultEvents} />
+        <ToolResultTab step={step} />
       </TabPanel>
     );
   }
@@ -57,7 +47,7 @@ export function ToolStepDetails({
   if (tab === 'timing') {
     return (
       <TabPanel idPrefix={idPrefix} tab="timing">
-        <ToolTimingRows step={step} measuredMs={measuredMs} />
+        <ToolTimingRows step={step} />
       </TabPanel>
     );
   }
@@ -68,8 +58,6 @@ export function ToolStepDetails({
         step={step}
         parent={parent}
         delegatedSteps={delegatedSteps}
-        resultEvents={resultEvents}
-        measuredMs={measuredMs}
         onSelectStep={onSelectStep}
         onSelectTab={onSelectTab}
       />

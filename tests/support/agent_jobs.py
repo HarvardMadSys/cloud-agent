@@ -23,6 +23,8 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.storage.assembly import Storage
 
 
@@ -49,13 +51,14 @@ async def create_job(store: Storage, **overrides) -> dict:
     return await store.conversation_commands.create_job(**params)
 
 
-async def job_events(store: Storage, job_id: str, *, after_id: int = 0) -> list[dict]:
-    """The job's events after ``after_id``, each with its ``payload`` parsed."""
-    events, _ = await store.execution_queries.list_events_after(job_id=job_id, after_id=after_id)
-    return [
-        {**event, "payload": event["payload_json"] and json.loads(event["payload_json"])}
-        for event in events
-    ]
+async def job_events(pool: asyncpg.Pool, job_id: str) -> list[dict]:
+    """The events stored for the job, oldest first, each with its ``payload`` parsed."""
+    rows = await pool.fetch(
+        "SELECT id, attempt_id, seq, event_type, payload FROM agent_job_events "
+        "WHERE job_id = $1 ORDER BY id",
+        job_id,
+    )
+    return [{**row, "payload": row["payload"] and json.loads(row["payload"])} for row in rows]
 
 
 async def settled(pool, store: Storage, job_id: str) -> None:

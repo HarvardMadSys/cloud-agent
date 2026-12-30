@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { JobDetail } from './JobDetail';
-import { onWorkspaceGitNews } from '@/components/features/agents/workspace/workspaceGitNews';
+import { onWorkspaceGitNews } from '@/components/features/agents/workspaceGitNews';
 
 // A file made by a command in a terminal has no turn to report it.
 

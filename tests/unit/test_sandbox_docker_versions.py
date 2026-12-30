@@ -9,13 +9,16 @@ check asks again, so nothing the long-lived host reads is ever reused.
 from __future__ import annotations
 
 import subprocess
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from cloud_agent_host.container import sandbox as sandbox_mod
-from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_shared.egress import network_from_env
 
 _NETWORK = network_from_env(
@@ -78,8 +81,8 @@ def test_a_docker_that_does_not_answer_is_still_not_usable(
     calls, ensured = _docker(monkeypatch, versions=versions)
 
     with pytest.raises(SandboxError, match=r"docker is not usable: .*" + reason):
-        ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight(
-            check_network=check_network
+        preflight(
+            ContainerBackend(image="img:1", sandbox_network=_NETWORK), check_network=check_network
         )
 
     assert calls == [_VERSIONS]
@@ -91,7 +94,7 @@ def test_a_docker_that_answers_too_old_is_refused_for_gateway_priority(monkeypat
     calls, ensured = _docker(monkeypatch, versions=(0, "27.5.1 1.47", ""))
 
     with pytest.raises(SandboxError, match=r"Docker 28 or newer.*client 27\.5\.1.*API 1\.47"):
-        ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight()
+        preflight(ContainerBackend(image="img:1", sandbox_network=_NETWORK))
 
     assert calls == [_VERSIONS]
     assert ensured == []
@@ -101,9 +104,36 @@ def test_a_preflight_without_the_network_check_still_proves_docker_answers(monke
     """The candidate check: only whether Docker answers, which an old one does."""
     calls, _ensured = _docker(monkeypatch, versions=(0, "27.5.1 1.47", ""))
 
-    ContainerBackend(image="img:1").preflight(check_network=False)
+    preflight(ContainerBackend(image="img:1"), check_network=False)
 
     assert calls == [_VERSIONS]
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["passes", "fails"])
+def test_a_kata_group_proves_the_kernel_between_docker_and_the_network(monkeypatch, fails):
+    """The network's rules are not installed for a host whose sandbox does not start."""
+    calls, ensured = _docker(monkeypatch)
+    seen: list[Any] = []
+
+    def probe(manager):
+        seen.append((list(calls), dict(manager.backend._kernel_probe)))
+        if fails:
+            raise SandboxError("the group did not start")
+        return "guest-kernel"
+
+    monkeypatch.setattr(sandbox_mod, "check_runtime_state", lambda: None)
+    monkeypatch.setattr(ChatSandboxManager, "probe_guest_observer", probe)
+    backend = ContainerBackend(image="img:1", runtime=KATA_RUNTIME, sandbox_network=_NETWORK)
+    backend._kernel_probe["guest_kernel"] = "previous-kernel"
+
+    with pytest.raises(SandboxError, match="did not start") if fails else nullcontext():
+        preflight(backend)
+
+    [(before, kernel)] = seen
+    assert before == [_VERSIONS]
+    assert kernel["guest_kernel"] is None, "an earlier kernel does not outlive a new check"
+    assert backend._kernel_probe["guest_kernel"] == (None if fails else "guest-kernel")
+    assert ensured == ([] if fails else [{"max_age_s": 0}])
 
 
 def test_every_network_check_outside_a_preflight_asks_docker_again(monkeypatch):
@@ -112,7 +142,7 @@ def test_every_network_check_outside_a_preflight_asks_docker_again(monkeypatch):
     calls, ensured = _docker(monkeypatch)
     backend = ContainerBackend(image="img:1", sandbox_network=_NETWORK)
 
-    backend.preflight()
+    preflight(backend)
 
     assert [argv for argv in calls if argv[1] == "version"] == [_VERSIONS]
     assert calls[0] == _VERSIONS, "Docker is asked before anything else"

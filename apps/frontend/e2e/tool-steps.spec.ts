@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 import { chooseLevel, evidence, stepRow } from './chatLevels';
 import { box, configure, noUnknownCalls, openTrajectory, view } from './fixture';
 import { expect, test } from './network-change';
+import { answer, at, attempt, call, text } from './turns';
 
 const OUTPUT = [
   'Exit code 1',
@@ -10,75 +11,46 @@ const OUTPUT = [
   '1 failed, 30 passed in 0.42s',
 ].join('\n');
 
-const CALLS: { name: string; input: Record<string, unknown>; result: string; error?: boolean }[] = [
-  {
-    name: 'Read',
-    input: { file_path: 'apps/api/handlers.py', offset: 40, limit: 30 },
-    result: '    40→def handle():\n    41→    return None',
-  },
-  {
-    name: 'Edit',
-    input: {
+const TURN = attempt([
+  answer(),
+  text('I will make an empty request return {}.'),
+  call(
+    'Read',
+    { file_path: 'apps/api/handlers.py', offset: 40, limit: 30 },
+    '    40→def handle():\n    41→    return None',
+  ),
+  call(
+    'Edit',
+    {
       file_path: 'apps/api/handlers.py',
       old_string: '    return None',
       new_string: '    # An empty request has an empty answer.\n    return {}',
     },
-    result: 'The file apps/api/handlers.py has been updated.',
-  },
-  {
-    name: 'Write',
-    input: {
+    'The file apps/api/handlers.py has been updated.',
+  ),
+  call(
+    'Write',
+    {
       file_path: 'tests/test_handlers.py',
       content:
         'from apps.api.handlers import handle\n\n\ndef test_empty():\n    assert handle() == {}\n',
     },
-    result: 'File created successfully at: tests/test_handlers.py',
-  },
-  {
-    name: 'Bash',
-    input: {
-      command: 'pytest -q tests/test_handlers.py',
-      description: 'Run the handler tests',
-    },
-    result: OUTPUT,
-    error: true,
-  },
-];
-
-function stored(id: number, eventType: string, payload: Record<string, unknown>) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: `2026-10-17T00:00:${String(id).padStart(2, '0')}Z`,
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
-
-function storedEvents() {
-  return [
-    stored(1, 'message', { text: 'I will make an empty request return {}.', usage_id: 'msg_1' }),
-    ...CALLS.flatMap(({ name, input, result, error }, index) => [
-      stored(index * 2 + 2, 'tool_use', { id: `t${index + 1}`, name, input, usage_id: 'msg_1' }),
-      stored(index * 2 + 3, 'tool_result', {
-        tool_use_id: `t${index + 1}`,
-        content: result,
-        ...(error ? { is_error: true } : {}),
-      }),
-    ]),
-  ];
-}
+    'File created successfully at: tests/test_handlers.py',
+  ),
+  call(
+    'Bash',
+    { command: 'pytest -q tests/test_handlers.py', description: 'Run the handler tests' },
+    OUTPUT,
+    { state: 'failed' },
+  ),
+]);
 
 function row(page: Page, tool: string) {
   return page.locator('button').filter({ has: page.getByText(tool, { exact: true }) });
 }
 
 test.beforeEach(async ({ request }) => {
-  const config = { threadEvents: { source: storedEvents() } };
-  await configure(request, config);
+  await configure(request, { attempts: [TURN] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -120,17 +92,10 @@ test('results start at one place, whatever the tool’s name and the duration', 
     { name: 'TaskUpdate', input: { taskId: '1', status: 'completed' }, seconds: 81 },
     { name: 'mcp__tracker__search_issues', input: { query: 'open' }, seconds: 4 },
   ];
-  const events = calls.flatMap(({ name, input, seconds }, index) => {
-    const at = (offset: number) =>
-      new Date(Date.UTC(2026, 9, 17, 0, index * 5) + offset * 1000).toISOString();
-    const use = { id: `r${index}`, name, input, usage_id: 'msg_1' };
-    const result = { tool_use_id: `r${index}`, content: 'done' };
-    return [
-      { ...stored(index * 2 + 1, 'tool_use', use), created_at: at(0) },
-      { ...stored(index * 2 + 2, 'tool_result', result), created_at: at(seconds) },
-    ];
-  });
-  await configure(request, { threadEvents: { source: events } });
+  const spans = calls.map(({ name, input, seconds }, index) =>
+    call(name, input, 'done', at(900 - index * 300, seconds)),
+  );
+  await configure(request, { attempts: [attempt([answer(), ...spans])] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openTrajectory(page);
 
@@ -150,26 +115,21 @@ for (const width of [901, 965, 1440]) {
   }) => {
     const name = 'mcp__github_enterprise__create_pull_request';
     const input = { title: 'Fix the empty request', base: 'dev' };
-    const events = [
-      stored(1, 'tool_use', { id: 'agent', name: 'Agent', input: { description: 'Look' } }),
-      stored(2, 'tool_use', { id: 'pr', name, input, parent_tool_use_id: 'agent' }),
-      stored(3, 'tool_result', {
-        tool_use_id: 'pr',
-        content: 'Created pull request 12',
-        parent_tool_use_id: 'agent',
-      }),
-      stored(4, 'tool_result', { tool_use_id: 'agent', content: 'Looked' }),
+    const own = { parent: 1, agent: 1 };
+    const spans = [
+      call('Agent', { description: 'Look' }, 'Looked'),
+      call(name, input, 'Created pull request 12', own),
     ];
-    await configure(request, { threadEvents: { source: events } });
+    await configure(request, { attempts: [attempt(spans)] });
     await page.setViewportSize({ width, height: 900 });
     await openTrajectory(page);
 
-    const call = row(page, name);
-    await expect(call).toContainText('↳ Subagent');
-    expect((await box(call)).width).toBeGreaterThanOrEqual(576);
-    const label = await box(call.getByText(name, { exact: true }));
-    const words = await box(call.getByText('{"title"'));
-    const arrow = await box(call.getByText('→', { exact: true }));
+    const opened = row(page, name);
+    await expect(opened).toContainText('↳ Subagent');
+    expect((await box(opened)).width).toBeGreaterThanOrEqual(576);
+    const label = await box(opened.getByText(name, { exact: true }));
+    const words = await box(opened.getByText('{"title"'));
+    const arrow = await box(opened.getByText('→', { exact: true }));
     expect(label.x + label.width).toBeLessThanOrEqual(words.x);
     expect(words.x + words.width).toBeLessThanOrEqual(arrow.x);
     expect(label.width).toBeGreaterThanOrEqual(60);

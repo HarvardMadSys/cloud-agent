@@ -54,7 +54,6 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'context.events.source.opencode_prune': 'OpenCode',
   'context.events.source.cli_compact_boundary': 'Agent CLI',
   'context.events.source.codex_context_compaction': 'Codex',
-  'context.events.source.codex_thread_compacted': 'Codex',
   'context.events.source.opencode_session_compacted': 'Agent 服务端',
   'context.events.source.turn_settings': '运行设置',
   'context.events.source.request_usage': '请求用量',
@@ -115,7 +114,7 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.composition.recordedNote':
     '按字符数估算，存下的每一项内容只算一次。CLI 的系统提示词和工具定义不会存下，所以这里没有它们。agent 上报的 token 数见“历史用量”。',
   'contextInsights.composition.total': '共记录 {tokens} token',
-  'contextInsights.composition.coverage': '{turns} 次运行中已读取 {profiled} 次',
+  'contextInsights.composition.runs': '运行次数：{count}',
   'contextInsights.composition.truncated': '{count} 次运行的记录被截短，估算偏少',
   'contextInsights.composition.none': '这些任务还没有任何记录。',
   'contextInsights.row.recorded': '记录 {tokens}',

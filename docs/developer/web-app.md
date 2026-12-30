@@ -358,21 +358,28 @@ UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
 fields need the single-job detail read. The page carries no waiting messages:
 read the queue from `GET /v1/agent/threads/{thread_id}/messages`.
 
-`GET /v1/agent/jobs/{job_id}/thread/events` pages the event log of every turn
-of the conversation, `GET /v1/agent/jobs/{job_id}/events` that of one turn. A
-page holds at most `limit` events, 500 by default and up to 1,000, and also
-ends once its payloads pass 4 MiB, so one shorter than `limit` need not be the
-last. While `has_more` is true, pass `next_cursor` as `after` to read on.
+`GET /v1/agent/jobs/{job_id}/thread/trajectory` reads what was done in the
+conversation, the newest attempts first. An attempt comes with its spans, the
+oldest first, and their texts: one span for each answer, text, tool call and
+event. The attempt's processes and its requests to the model's provider are
+left out. A page holds at most `limit` spans, 1,000 by default and at most, and
+also ends once its texts pass 4 MiB. While `next` is not null, pass it as
+`before` to read on. An attempt too large for one page goes on at the top of
+the next. With `after`, only attempts with a higher id are read.
 
-An answer is stored as the pieces streamed while it was written and as the
-complete message. With `replaced_pieces=false`, `/thread/events` leaves out the
-pieces of ended turns that show nothing beside that message, and `next_cursor`
-can be an event that was left out. A task's page opens with this shorter log.
-When the Trajectory, a step's details or a run's details open, it reads the log
-again with every piece, because **Raw**, the copied records and the downloaded
-log list them. The pieces of an answer that never completed are always sent. So
-are those of an answer whose message is not in the same page, because each page
-is drawn before the next one is read.
+`GET /v1/agent/jobs/{job_id}/trajectory/stream` sends what a running turn's log
+gains, as server-sent events: `attempt` when an attempt begins or stands
+differently, `record` for each record, and `turn` for the turn's state. A
+record's event id is its attempt's id and its place in the log, such as
+`12.40`. The stream goes on after the one named by `after` or `Last-Event-ID`,
+and ends after the `turn` that says the turn is over.
+
+`GET /v1/agent/jobs/{job_id}/attempts/{attempt_id}/records` reads an attempt's
+log as it is stored, at most 1,000 records a page: with `span`, only the
+records of those spans. While `has_more` is true, pass the last record's `seq`
+as `after`. **Download log** in the task's menu and **Download** in a run's
+details save these records, one JSON object a line (`taskLog.ts`). **Raw** and
+the copied records of a step show its spans, which the page already holds.
 
 ## New task
 
@@ -600,12 +607,12 @@ the first click's page arriving late keeps the second row marked
 (`useActiveRowKey.ts`).
 
 A task shown before needs no outline. Its page keeps it when the reader leaves:
-the turn's row, the conversation, its events and the workspace's changes. A
+the turn's row, the conversation, its trajectory and the workspace's changes. A
 click on its row, Back and Forward then show it on the first render, and the
 page reads what was added since. The copy is found by any turn of its
 conversation: if another turn has started meanwhile, the page shows the copy
 and goes on to that turn in one step, as after a follow-up. A running turn's
-stream opens after that read, from the last event it returned. The copies
+stream opens after that read, from the last record the page holds. The copies
 belong to the account's read scope and go with it on sign-out or a change of
 account. There are at most 20, with at most 24 million characters in all: the
 conversations shown last, and those read ahead. One is dropped when its
@@ -617,12 +624,12 @@ browser is idle, it reads the 12 conversations with the newest activity, two at
 a time with a pause after each, and keeps them as if the reader had left them.
 A conversation whose turn has ended since, or that has a new turn, is read
 again from where its copy stops. These are plain reads of the turn's row, the
-conversation and its events: none marks a conversation read, wakes its sandbox
-or opens its stream. The ones read ahead are the first to be dropped, so they
-take no room from the tasks the reader left. A log of more than 4,000 events is
-left to its page. Nothing is read ahead while the tab is hidden or the list is
-collapsed, or for a reader whose browser asks for little data
-(`tasksAhead.ts`, `useTasksAhead.ts`).
+conversation and its trajectory: none marks a conversation read, wakes its
+sandbox or opens its stream. The ones read ahead are the first to be dropped,
+so they take no room from the tasks the reader left. A conversation with more
+than four pages of steps is left to its page. Nothing is read ahead while the
+tab is hidden or the list is collapsed, or for a reader whose browser asks for
+little data (`tasksAhead.ts`, `useTasksAhead.ts`).
 
 A proxy in front of the service may limit the requests of a browser, and reading
 ahead must leave the page's own room. So it reads the next task only while there
@@ -649,31 +656,37 @@ each is as tall as the browser takes a skipped turn to be, so nothing in view
 moves. One that comes near the view before its time is drawn at once
 (`laterTurns.ts`).
 
-The click starts the task's reads: its turn and the conversation page it opens
-on, and after the turn's row the first page of its events. A mouse resting on a
-row for 150 ms or pressed on it reads them ahead. The keyboard's focus resting
-for 150 ms, or a finger held for 50 ms, reads all but the events, because focus
-stops at every row on its way down the list and a finger rests before it
-scrolls. Moving along the list reads nothing, and the events are read only for
-the row the reader is still on. On a page that is not a task's, the task's
-route is asked for as well, and the new-task page loads the task page's code
-once it is idle (`TaskPageAhead.tsx`). A read made ahead answers one opening
-within 10 seconds, and a change the owner's change stream reports drops it
-sooner. While that stream is not live, as on a deployment without it or while
-it reconnects, nothing would drop it, so a read made ahead that has already
-answered is not used and the click reads again (`AgentReadScope.prefetch`,
-`useRowOpening.ts`).
+The click starts the task's reads: its turn, the conversation page it opens on
+and the newest page of its trajectory, all at once. A mouse resting on a row
+for 150 ms or pressed on it reads them ahead, the trajectory only once the
+turn's row is here and only for the row the reader is still on, because a page
+of it can be large. The keyboard's focus resting for 150 ms, or a finger held
+for 50 ms, reads all but the trajectory, because focus stops at every row on
+its way down the list and a finger rests before it scrolls. Moving along the
+list reads nothing. On a page that is not a task's, the task's route is asked
+for as well, and the new-task page loads the task page's code once it is idle
+(`TaskPageAhead.tsx`). A read made ahead answers one opening within 10 seconds,
+and a change the owner's change stream reports drops it sooner. While that
+stream is not live, as on a deployment without it or while it reconnects,
+nothing would drop it, so a read made ahead that has already answered is not
+used and the click reads again (`AgentReadScope.prefetch`, `useRowOpening.ts`).
 
-A page that holds nothing of the task asks for the first page of its events at
-once, beside the turn's row. A turn's steps and texts stand over its reply and
-would push it down if they were drawn later, so the page waits up to 100 ms for
-them before it draws the conversation. An ended turn then shows whole, as a task
-shown before does, while its events are read again after the row: a turn that
-ended between the two reads may have stored more. That second read is answered
-with a 304 when nothing was added. In a log of more than one page, an early
-page that came in time is the first page of that read. One that comes later is
-drawn when it comes, and that read does not wait for it. For a running turn the
-early page is dropped (`earlyEvents.ts`).
+The page reads the trajectory beside the turn's row. A turn's steps and texts
+stand over its reply and would push it down if they were drawn later, so the
+page waits up to 100 ms for the newest page of them and draws it with the
+conversation. Older pages are drawn as they come, the newest attempts first
+(`stepsRead.ts`). Of a task shown before, the page reads only the attempts
+after the last one it holds whole. When the row tells of more than was read,
+because the turn ended or began again between the two reads, the page reads
+those attempts once more.
+
+A running turn's stream opens once all of that is held, so it brings only what
+is new (`useTurnStream.ts`). The page draws its records together, at most ten
+times a second (`useTrajectoryLog.ts`), and each adds to its span by the rules
+that the server follows (`lib/trajectory/`). When the turn is over the page
+reads the task again. A stream that fails is opened again after a pause that
+grows to 30 seconds, and the page reads the task again meanwhile. After one
+refused with a 429 it reads only the turn's row.
 
 ### Opening Trajectory and Context
 
@@ -805,12 +818,12 @@ full**, and the rest is in its name. Below 22rem the header has no meter, so the
 title stays readable.
 
 Some endpoints report no input size, or count it as 0. No request has an empty
-input, so the size is then unknown: the meter says **Not reported**, beside the
-window where one is known, and the Context tab and the insights in Settings say
-the same. An endpoint translated from chat completions counts the input only as
-an answer ends. Until then the meter keeps the size of the request before it. It
-also keeps that size after a record that is no request: Codex's own estimate of
-the context after compacting, or an error message that Claude Code wrote itself.
+input, so the size is then unknown. The Context tab and Context insights say
+**Not reported** for such a request, and the meter keeps the size of the one
+before it. The meter itself says **Not reported**, beside the window where one is
+known, only while no request of the conversation has a size. An endpoint
+translated from chat completions counts the input only as an answer ends, so
+until then the size of the request before it stays too.
 
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With
@@ -820,13 +833,13 @@ when no window was reported, or a dash when the size was not. A header that take
 Below 32.5rem, as in one that keeps its one row while it is narrowed to 72rem,
 there is no meter.
 
-The meter reads the usage records in the events the page already holds and
-streams (`latestRequest.ts`), so it follows the run with no request of its
-own. It stays empty until the whole history has been read once, also when a
-read of it failed part-way. It does not read the Context tab's endpoint, which
-derives a running attempt's profile again on every read. The two follow the
-same rules for each agent, so a change to `context_profile.py`'s reading of
-usage also belongs in `latestRequest.ts`.
+The meter reads the usage in the trajectory the page already holds and streams
+(`latestRequest.ts`), so it follows the run with no request of its own. It
+stays empty until the whole trajectory has been read once, also when a read of
+it failed part-way. It does not read the Context tab's endpoint. The two find
+the latest request, its window and the compactions after it by the same rule, so
+a change to `storage/_sql/context_steps.py` can also belong in
+`latestRequest.ts`.
 
 ### The width of Chat
 
@@ -880,7 +893,7 @@ status the previous turn read.
 
 Sources: [`useConversationQueue.ts`](../../apps/frontend/src/components/features/agents/job-detail/useConversationQueue.ts),
 [`useComposerDraft.ts`](../../apps/frontend/src/components/features/agents/composer/useComposerDraft.ts)
-and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts).
+and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/reading/useTurnGitMetadata.ts).
 
 ### The composer's layout
 
@@ -1105,9 +1118,9 @@ The transcript and the rail render from the same turn descriptions
 and pauses while another view takes the transcript's place; the rail and
 **Back to bottom** only ask it to move, and a **Side chat** tab uses it too.
 It finds turns by `data-turn-key` and rows by `data-block-key`, keyed by job
-id and the row's durable message or stored event, so a new kind of row needs a
-`data-block-key` to serve as an anchor. `useJobConversation` derives the
-rail's entries again on every streamed event, and `sameNavigationEntries`
+id and the row's durable message or span, so a new kind of row needs a
+`data-block-key` to serve as an anchor. `useJobConversation` derives the rail's
+entries again whenever the trajectory changes, and `sameNavigationEntries`
 hands the memoized rail its previous array when no mark changed, so a field
 added to an entry must be compared there too.
 
@@ -1122,13 +1135,12 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   took on the same clock once `workspace_ready` or the agent's `init` arrives.
   Its tooltip gives the two parts: starting the container, which ends at the
   `started` phase, and preparing the workspace. The claim is the attempt's
-  `started_at` (`claimedAt.tsx`). Where no claim is known the row counts from
-  the first phase and names the figure **workspace prepared in**. The time
-  before the claim is the queue's and shows as **Queued**. The row carries
-  every phase's reading anchor. **Compact** has it in the line of the work it
-  belongs to. A setup that never got ready, because it failed or was stopped,
-  keeps one row per phase at every level, so the step that failed stays
-  visible.
+  `started_at`. Where no claim is known the row counts from the first phase and
+  names the figure **workspace prepared in**. The time before the claim is the
+  queue's and shows as **Queued**. The row carries every phase's reading
+  anchor. **Compact** has it in the line of the work it belongs to. A setup
+  that never got ready, because it failed or was stopped, keeps one row per
+  phase at every level, so the step that failed stays visible.
 - The model provider's retries of one request (`api_retry` lifecycle events)
   fold into one row that updates in place, such as "The model provider is
   busy. Retrying (6 of 15), next try in 18s." OpenCode and Kilo say why the
@@ -1183,12 +1195,12 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   waited within about half a second, also when the command prints nothing more.
   Once a command has printed more than fits, the host stores no more events of
   its output, and the line says that the output shows when the command ends
-  (`bridgeToolOutput.ts`). For every other agent the line has no place, since no
+  (`liveStatus.ts`). For every other agent the line has no place, since no
   stored event carries a call's output before the call ends.
 
 Between **Sandbox ready** and the agent's first output, the status line and
-the header's pill name each step from recorded events, never from a timer
-(`agentLiveStatus.ts`):
+the header's pill name each step from the attempt's spans, never from a timer
+(`liveStatus.ts`):
 
 - **Starting Claude Code…**, with the name of the turn's agent, counts from
   `workspace_ready`, after which the host starts the agent's CLI. For Claude
@@ -1202,7 +1214,7 @@ the header's pill name each step from recorded events, never from a timer
   (`resident_state` is `live` in the attempt's `started` record) goes
   straight to this step at `workspace_ready`.
 
-The line gives no prompt size, because no event reports one before the first
+The line gives no prompt size, because nothing reports one before the first
 response.
 
 In the Trajectory, the host's count of failed tool calls is the last step of
@@ -1236,10 +1248,10 @@ the agent runs.
 | A link to the run's measurements | Not shown | Not shown | Shown |
 
 Going up a level only adds: what one level draws is at every level above it, in
-the same order. The rows are made once from the turn's events, the same for
-every level, and the level then decides how they are drawn
-(`steps/chatRows.ts`). Request payloads, process figures, IDs, diagnostics and
-each update of the to-do list are in the Trajectory instead.
+the same order. The rows are made once from the turn's spans
+(`adapt/turnRows.ts`), the same for every level, and the level then decides how
+they are drawn (`steps/chatRows.ts`). Request payloads, process figures, IDs,
+diagnostics and each update of the to-do list are in the Trajectory instead.
 
 **Compact** folds each stretch of work into one line that counts its steps,
 such as "15 steps, 2 failed and recovered" (`steps/WorkStretch.tsx`). What the
@@ -1301,8 +1313,8 @@ opened or closed stays so when the level changes or new steps arrive
 
 Reasoning is one line in **Detailed**, which opens in full
 (`steps/ReasoningLine.tsx`). The [mark of reasoning](#the-mark-of-reasoning)
-stands where a step has its icon. A row carries the reading anchor of each event it
-stands for, so a change of level keeps the reader's place.
+stands where a step has its icon. A row carries the reading anchor of each span
+it stands for, so a change of level keeps the reader's place.
 
 Sources: [`transcriptPresentation.tsx`](../../apps/frontend/src/components/features/agents/conversation/transcriptPresentation.tsx),
 [`chatRows.ts`](../../apps/frontend/src/components/features/agents/conversation/steps/chatRows.ts),
@@ -1368,10 +1380,10 @@ turn's failed tool calls. The web app reads that recorded status, never the
 result's words: the call's row in Chat reads **Skipped** in grey, the
 Trajectory's row says **Skipped** in grey with no red edge, and the **Errors**
 chip, the `e` key and the overview's red marks pass over it
-(`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context tab's **File
+(`turnSteps.ts`, `adapt/turnRows.ts`). In the Context tab's **File
 activity** such an edit reads **skipped** in grey, and a cancelled call
 **cancelled**; neither counts as a write or as failed
-(`file_activity/normalize.py`). Claude Code checks for identical strings before
+(`file_activity/operations.py`). Claude Code checks for identical strings before
 it looks for the file, so an edit whose two strings are the same reads as skipped
 even when its path was wrong. Results stored before the host recorded them as
 skipped still read as failed.
@@ -1483,17 +1495,17 @@ details. **View execution** opens those details on **Overview**, where a
 The tab lists every attempt of the run, one after another: CPU, peak memory
 and network, the share of the run that was sampled when that is not all of it,
 the time split between tools and other work, the table of calls and the table
-of the programs they ran. The attempts and their numbers come from the
-attempts' timing (`attemptNumbers.tsx`), because only the loaded turn's row
-lists its attempts. An attempt that stored no event is listed too.
+of the programs they ran. The attempts and their calls come from the turn's
+trajectory. An attempt that recorded nothing is listed too.
 
 The host reports an attempt's figures when it ends. While it runs, the tab says
-that they come then, and lists its calls from the events. Only the attempt that
-ran is read again when it ends, and what the tab shows stays while it is read.
-If an attempt's figures can't be read, the tab says so with **Retry** and still
-lists the calls with the times their records give. It says that no call was
-recorded only once the turn's events have been read. A run's token counts are
-in the **Usage** tab beside it, and one call's own timing is in its step.
+that they come then, and lists its calls from the trajectory. Only the attempt
+that ran is read again when it ends, and what the tab shows stays while it is
+read. If an attempt's figures can't be read, the tab says so with **Retry** and
+still lists the calls with the times their records give. It says that no call
+was recorded only once the turn's trajectory has been read. A run's token
+counts are in the **Usage** tab beside it, and one call's own timing is in its
+step.
 
 A run's reported token counts are in the Context tab, on the **Run N usage**
 line above its dashboard. A turn that ran on a model this deployment provides
@@ -1575,8 +1587,8 @@ such as a repository that is too large, offers none of these. When the
 workspace has changes, the card has **View changes**, and the (i) beside its
 title says that it shows the whole workspace and not only this run's changes.
 
-The card also says what the run left, only from its recorded events: how many
-of the agent's edit and write calls succeeded and in which files, such as **2
+The card also says what the run left, only from its recorded calls: how many of
+the agent's edit and write calls succeeded and in which files, such as **2
 edits to wordstats.py were saved.** It names three files and counts the rest,
 and leaves out files outside `/workspace`. What a command changed is in no
 record, and a command may also have undone an edit, so the line is in the past
@@ -1584,9 +1596,10 @@ tense and the same (i) adds that commands may have changed files too. An agent
 whose edits are not recorded as edit or write calls, such as Codex, gets no
 such line. Neither does a workspace that a read found without changes, a task
 whose session is lost, since its workspace may be gone, or a run with a later
-one, which may have changed the files again. Commands left in the background are listed in the same card, as
-[Commands left in the background](#commands-left-in-the-background) describes.
-The card says nothing of what the run did not do, which no record holds.
+one, which may have changed the files again. Commands left in the background
+are listed in the same card, as [Commands left in the
+background](#commands-left-in-the-background) describes. The card says nothing
+of what the run did not do, which no record holds.
 
 In the message box, `/stop`, `/retry`, `/fork`, `/model`, `/diff` and `/export`
 stop the run, send the newest run's message again by Retry's rules, fork the
@@ -1651,16 +1664,16 @@ screen, the task menu's Fork says why.
 
 A task that works in the same sandbox as the task it came from has a **Shared
 workspace** badge in its header, whose tooltip names that task; in a header of one row, or one of 26rem to 56rem, the badge shows
-only its icon. A fork copies its source's turns but not their events, so its Trajectory reads
-them from the tasks that ran them:
-`GET /v1/agent/jobs/{job_id}/thread/events` for the turn it was forked from
-(`fork_anchor_job_id`), then up a chain of forks, at most
-four tasks. The inherited steps come first, faded, above a divider that says
-**Forked from “title” at turn N** and links to that task. If an earlier task in
-the chain cannot be read, or the chain is longer than four tasks, the divider
-says that the earliest steps are missing. If the read fails, the divider
-offers **Retry**, and opening the Trajectory again also reads again. Run
-details is offered for the fork's own turns only. Context's notes on copied runs link to
+only its icon. A fork copies its source's turns but not what was done in them,
+so its Trajectory reads that from the tasks that ran them:
+`GET /v1/agent/jobs/{job_id}/thread/trajectory` for the turn it was forked from
+(`fork_anchor_job_id`), then up a chain of forks, at most four tasks. The
+inherited steps come first, faded, above a divider that says **Forked from
+“title” at turn N** and links to that task. If an earlier task in the chain
+cannot be read, or the chain is longer than four tasks, the divider says that
+the earliest steps are missing. If the read fails, the divider offers
+**Retry**, and opening the Trajectory again also reads again. Run details is
+offered for the fork's own turns only. Context's notes on copied runs link to
 the same task.
 
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
@@ -1763,23 +1776,23 @@ number wherever these tabs show it. A number shown in more than one place
 comes from one function, and two numbers that measure different things have
 different names. Each number's hover text,
 from [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts),
-says what it counts and names the other view's number where the two differ:
+says what it counts:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. **Measurements** in a run's details splits each attempt's own time. |
+| Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over the attempts of the trajectory (`attemptTimings.ts`), or over the turn's row while its attempts are not read. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. **Measurements** in a run's details splits each attempt's own time. |
 | Using tools, other work | The parts of **Elapsed** in the Trajectory, and each attempt's time split under **Measurements** in a run's details | The times of the tool calls (`tool_time_ms`), overlapping calls once: as the sandbox measured them, or for a call it did not measure, as the host read them from the agent's output. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
-| Call to result, Duration | A tool call's row in the Trajectory, and its details | **Call to result** is the time from the call's stored record to its result's, and is the one a row shows. **Duration** in the details is the tool's own run as the sandbox hooks measured it, with **Call to result** beside it. For a call without that measurement, **Duration** is the time between the two records. |
-| Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
-| Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
-| Tool calls | The composer's status line | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. Every runtime writes one record per call, so the count means the same for each. |
-| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
+| Call to result, Duration | A tool call's row in the Trajectory, and its details | **Duration** is the tool's own run as the sandbox hooks measured it, and is the one a row shows. **Call to result** is the time from the call to its result as the host read them from the agent's output, and stands beside **Duration** in the details. For a call without that measurement, **Duration** in the details is the call to its result, and the row's tooltip names it so. |
+| Timing stats slices | The share bar and the strip of Timing stats in Context | Each attempt's first recorded span to the end of its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
+| Tool runs | Timing stats in Context | The times of the tool calls, overlapping calls once, from the same spans as **Using tools**. |
+| Tool calls | The composer's status line | The tool calls of the trajectory, from every turn, loaded or not. A call is one span on every runtime, so the count means the same for each. |
+| Steps | The step count in the Trajectory | One for each prompt, answer and tool call, and for each event that `eventStep.ts` counts. A runtime that does not tell its answers apart makes one step for each text and each thought, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diffs or results whose call is not known. |
 | Model requests | The figures under **What the agent sees now** | The main agent's requests, with the subagents' given apart. |
 | Recent growth | The figures under **What the agent sees now** | `recentGrowth` in [`insights.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/insights.ts): the mean change of the reported input over the last ten requests, or since the last compaction where that is nearer, and how many more requests like them fit the reported window. It needs four requests with a reported size, and says so when there are fewer. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, which adds up what the latest run's **Run N usage** line in Context shows of one run (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `prompt_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
-| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
+| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{span_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the recorded texts by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K,
@@ -1788,10 +1801,7 @@ written the same way: no number carries an approximation or lower-bound sign.
 Durations are written by `formatDuration` in the same file, the size of a file by
 `formatFileSize`, memory and disk in Admin by `formatBinaryBytes`, and other
 counts by `compactCount`. The tool-call count is taken from the
-trajectory's projection. While a turn runs it is counted at most once every 15
-seconds, except on the Trajectory tab or with a step open in the inspector:
-there the page has built the projection already, and the count follows each
-event as the Trajectory's own does.
+trajectory the page holds, and follows a running turn.
 
 Sources: [`ComposerStatusLine.tsx`](../../apps/frontend/src/components/features/agents/job-detail/ComposerStatusLine.tsx),
 [`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
@@ -1916,6 +1926,11 @@ The **System prompt** row opens to say what is known about the prompt: its size 
 measured it, or why nothing did. The platform records only the size, never the
 text, so the row cannot show the text.
 
+A request, an item of a request and a context event each open their own step in
+the Trajectory, which they name by its span (`openContextPoint`). A run's prompt
+opens its run, and so does what the platform added to a prompt, which the
+Trajectory does not list (`turnSteps.ts`).
+
 Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
 [`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
 [`PartsTable.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PartsTable.tsx),
@@ -1997,21 +2012,22 @@ unseen after the run, and Stop would not end them, so the host launches it
 without them.
 
 Only Claude Code records enough to tell. A `Bash` call that runs in the
-background, because the agent asked (`run_in_background`) or because its
-timeout or a message moved it there, answers with `backgroundTaskId` in its
-structured result, and from 2.1.334 with `backgroundOutputPath`. The host
-stores Claude Code's `task_notification` that a task ended as a
-`background_task_ended` lifecycle event with the task id, the call id and the
-status, and the transcript marks the call that started the task. A `TaskStop`
-call, or a `TaskOutput` read that reports the task ended, ends it too. A
-command that ends between turns is recorded in the next turn, so earlier turns
-show no note. A command that a subagent started keeps running in the same way,
-but the note does not list it, because its result names no task. Codex,
-OpenCode, Kilo, pi and Grok Build record nothing that tells a command in the
-background from a call whose result was lost, and show none.
+background, because the agent asked (`run_in_background`) or because its timeout
+or a message moved it there, answers with `backgroundTaskId` in its structured
+result, and from 2.1.334 with `backgroundOutputPath`. The host stores Claude
+Code's `task_notification` that a task ended as a `background_task_ended`
+lifecycle event with the task id, the call id and the status. The call's span in
+the trajectory has the task's id and ends when the task does: with that event,
+with a `TaskStop` call, or with a `TaskOutput` read that reports the task ended,
+which leaves its length unknown. A command that ends between turns is recorded
+in the next turn, so its call stays open and earlier turns show no note. A
+command that a subagent started keeps running in the same way, but the note does
+not list it, because its result names no task. Codex, OpenCode, Kilo, pi and
+Grok Build record nothing that tells a command in the background from a call
+whose result was lost, and show none.
 
-The command list of the Context view reads the same records. There an end that
-is recorded in a later turn counts for the command that started the task.
+In the command list of the Context view, an end that is recorded in a later turn
+counts for the command that started the task.
 
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the
@@ -2098,7 +2114,7 @@ stage when the claim is not recorded. **Took** is the time since the stage
 above it, because most stages are recorded when they end. The scripts of the
 task's environment are below the stage that ran them, each with its result and
 its own time; a script that ran in an earlier run keeps both from then. **Raw**
-has the stored records of all stages.
+has the spans of all stages.
 
 No stage records its own failure. The host records the environment's scripts
 only after all of them succeeded or were skipped. A setup that failed therefore
@@ -2157,33 +2173,33 @@ filter goes.
 Outside text fields, dialogs, menus and the workspace, the Trajectory tab
 answers to single keys: `j` and `k` select the next and previous listed step,
 `]` and `[` the first step of the next and previous run, `e` the next failed
-step, `c` copies the selected step's stored records, and `?` lists the keys.
-`/` focuses the step search. `f` and then, within a second and a half, `e`,
-`t` or `m` turns the **Errors**, **Tools** or **Assistant** chip on, or off
-again. `o` opens or folds one to-do's section: the one with focus, else the
-selected step's while it is in view, else the one at the top of the view or
-the first below it with its header in view. `O` opens every
-section, or folds them all when all are open. `1`, `2` and `3` show Chat,
-Trajectory and Context, from any of the three (`singleKeys.ts`).
-None of them takes a modifier, so the Ctrl and Command chords keep working,
-and Escape closes the key list before the step inspector. **Settings →
-Keyboard shortcuts** lists them as well, and its **Single-key shortcuts**
-switch turns all of them off for the account in this browser
-(`singleKeysPreference.ts`). The `?` button still opens the list, which then
-says that they are off.
+step, `c` copies the selected step's spans as JSON, one a line, and `?` lists
+the keys. `/` focuses the step search. `f` and then, within a second and a
+half, `e`, `t` or `m` turns the **Errors**, **Tools** or **Assistant** chip on,
+or off again. `o` opens or folds one to-do's section: the one with focus, else
+the selected step's while it is in view, else the one at the top of the view or
+the first below it with its header in view. `O` opens every section, or folds
+them all when all are open. `1`, `2` and `3` show Chat, Trajectory and Context,
+from any of the three (`singleKeys.ts`). None of them takes a modifier, so the
+Ctrl and Command chords keep working, and Escape closes the key list before the
+step inspector. **Settings → Keyboard shortcuts** lists them as well, and its
+**Single-key shortcuts** switch turns all of them off for the account in this
+browser (`singleKeysPreference.ts`). The `?` button still opens the list, which
+then says that they are off.
 
 The step open in the inspector is in the page's address as a fragment, such as
-`#run-2/step-tool:1:toolu_01`: the run number, then the step's key without the
-run's job id. A step's display number changes when history backfills, so the
-fragment uses the key. Selecting a step replaces the fragment without adding a
-history entry, and closing the inspector removes it. An address with a step's
-fragment opens the Trajectory tab and selects that step once the page has read
-its run, unless the reader selects another step first. Once the page has read
-every event and no step matches, it removes the fragment and says that the
-linked step is not in this task. **Copy link to step**
-in the inspector's header copies the address. The path changes to the newest
-run's job when a run starts (see [The turn the page shows](#the-turn-the-page-shows)),
-and the fragment stays, so a copied link still opens the step after later runs.
+`#run-2/step-12:3`: the run number, then the step's key, which is its attempt's
+id and the number of its span, or `user` for the run's prompt. A step's display
+number changes when history backfills, so the fragment uses the key. Selecting
+a step replaces the fragment without adding a history entry, and closing the
+inspector removes it. An address with a step's fragment opens the Trajectory
+tab and selects that step once the page has read its run, unless the reader
+selects another step first. Once the page has read the whole trajectory and no
+step matches, it removes the fragment and says that the linked step is not in
+this task. **Copy link to step** in the inspector's header copies the address.
+The path changes to the newest run's job when a run starts (see [The turn the
+page shows](#the-turn-the-page-shows)), and the fragment stays, so a copied
+link still opens the step after later runs.
 
 Sources: [`trajectoryNavigation.ts`](../../apps/frontend/src/components/features/agents/trajectory/trajectoryNavigation.ts),
 [`TrajectoryFilters.tsx`](../../apps/frontend/src/components/features/agents/trajectory/TrajectoryFilters.tsx),
@@ -2265,7 +2281,7 @@ which reloads whenever its stream fails, can use them up sooner. A read that is
 answered starts the six again. A refusal, such as a 403 or a 404, is not made
 again. The status is read again when the turn's state changes and when the
 reader leaves the Terminal tab, where a command may have changed a file
-([`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts)).
+([`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/reading/useTurnGitMetadata.ts)).
 The status read names up to 200 changed files; a longer
 **Changes** list in Files is read when it is shown. From 1,000 files on the
 counts are rounded down to two figures with a plus, such as 2.4K+ in English

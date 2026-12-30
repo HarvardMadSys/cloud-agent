@@ -30,7 +30,7 @@ import {
   type AgentNotice,
 } from './AgentNotifications';
 import { AgentReadProvider } from './AgentReadProvider';
-import { useTaskPageAddress } from './conversation/turnAddress';
+import { useTaskPageAddress } from './turnAddress';
 import { NOTIFICATION_PERMISSION_EVENT } from './notificationPreferences';
 import { QUESTION_POLL_MS, useNativeQuestions } from './conversation/useNativeQuestions';
 

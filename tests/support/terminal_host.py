@@ -157,9 +157,18 @@ class Shell:
             time.sleep(0.01)
         return False
 
-    def is_frozen(self) -> bool:
-        """Whether its processes are stopped, and nothing is written."""
-        return process_state(self.pid) == "T" and not self.runs(within_s=0.3)
+    def is_frozen(self, *, within_s: float = 10.0) -> bool:
+        """Whether its processes are stopped, and nothing is written.
+
+        A signal is acted on when the process is next run, which a busy machine can put off, so the
+        stop is waited for. A shell that nothing has stopped does not come to it.
+        """
+        ends_at = time.monotonic() + within_s
+        while process_state(self.pid) != "T":
+            if time.monotonic() >= ends_at:
+                return False
+            time.sleep(0.01)
+        return not self.runs(within_s=0.3)
 
 
 class TerminalHost:
@@ -168,9 +177,12 @@ class TerminalHost:
     def __init__(self, folder: Path) -> None:
         self._folder = folder
         folder.mkdir()
-        with socket.socket() as found:
-            found.bind(("127.0.0.1", 0))
-            self._port = found.getsockname()[1]
+        # Kept bound, so that the system gives the port to nobody else before the manager starts, or
+        # starts again. Both sockets reuse the address, and only the manager's listens.
+        self._port_kept = socket.socket()
+        self._port_kept.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._port_kept.bind(("127.0.0.1", 0))
+        self._port = self._port_kept.getsockname()[1]
         self.url = f"http://127.0.0.1:{self._port}"
         self._process: subprocess.Popen[bytes] | None = None
 
@@ -224,6 +236,7 @@ class TerminalHost:
     def close(self) -> None:
         if self._process is not None and self._process.poll() is None:
             self.kill()
+        self._port_kept.close()
         end_shells(self._folder)
 
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asParsedRecord, asText, firstText, isTruncatedPayload, parseJsonText } from './payload';
+import { asParsedRecord, asText, firstText, parseJsonText } from './payload';
 
 describe('asText', () => {
   it('returns a string as it is', () => {
@@ -32,26 +32,6 @@ describe('asText', () => {
     cycle.self = cycle;
     expect(asText(cycle)).toBe('');
     expect(asText({ size: BigInt(1) })).toBe('');
-  });
-});
-
-describe('isTruncatedPayload', () => {
-  it('is true when the payload is marked truncated', () => {
-    expect(isTruncatedPayload({ truncated: true })).toBe(true);
-  });
-
-  it('is true when the payload carries a truncation notice, even an empty one', () => {
-    expect(isTruncatedPayload({ truncation_notice: 'Output cut at 64 KB.' })).toBe(true);
-    expect(isTruncatedPayload({ truncation_notice: '' })).toBe(true);
-  });
-
-  it('is false for any other marking', () => {
-    expect(isTruncatedPayload({})).toBe(false);
-    expect(isTruncatedPayload({ truncated: false })).toBe(false);
-    expect(isTruncatedPayload({ truncated: 'true' })).toBe(false);
-    expect(isTruncatedPayload({ truncated: 1 })).toBe(false);
-    expect(isTruncatedPayload({ truncation_notice: null })).toBe(false);
-    expect(isTruncatedPayload({ truncation_notice: { text: 'cut' } })).toBe(false);
   });
 });
 

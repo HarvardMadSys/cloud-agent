@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useCallback, type ComponentProps, type MouseEvent } from 'react';
 import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { useAgentReads } from './AgentReadProvider';
-import { onTaskPage, showTask, showTurnOnPage, taskPath } from './conversation/turnAddress';
 import { settleSectionOpening } from './sectionOpening';
 import { openTask, restLeft } from './taskOpening';
+import { onTaskPage, showTask, showTurnOnPage, taskPath } from './turnAddress';
 
 /** A task to go to, with what is known of it before its page has read it. */
 export interface TaskTarget {

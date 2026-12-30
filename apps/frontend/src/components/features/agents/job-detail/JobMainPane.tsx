@@ -8,11 +8,10 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { scrollerOf } from '@/lib/geometry';
 import { useWatchThreadContext } from '../context/threadContextData';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { useStaleFade } from '../ReconnectingNotice';
 import { DeferredSubagentConversation } from '../conversation/DeferredSubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
-import { EventsRead } from '../conversation/useArrivals';
+import { EventsRead } from '@/components/features/agents/useArrivals';
 import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import type { RunState } from '../runState';
@@ -28,13 +27,14 @@ import { usePreloadedViews } from './viewPreparation';
 interface JobViewProps {
   panels: JobDetailPanels;
   job: AgentJob;
-  events: StoredEvent[];
   threadJobs: AgentJobApi[];
   subagentView: OpenSubagent;
   /** Where a fork came from: the trajectory starts with its inherited steps. */
   lineage?: ForkLineage | null;
   run: RunState;
-  eventsLoading: boolean;
+  loading: boolean;
+  /** Some of what was done could not be read. */
+  incomplete: boolean;
   /** What each settled run recorded, which the trajectory shows at the run's end. */
   recordedOutputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
   /** The account has keys pressed alone on. */
@@ -46,12 +46,12 @@ function JobView({
   view,
   panels,
   job,
-  events,
   threadJobs,
   subagentView,
   lineage = null,
   run,
-  eventsLoading,
+  loading,
+  incomplete,
   recordedOutputs,
   singleKeys,
 }: JobViewProps & { view: TaskView }) {
@@ -66,7 +66,7 @@ function JobView({
   ) : (
     <div className="flex-1">
       <TrajectoryView
-        events={events}
+        jobId={job.id}
         jobs={threadJobs}
         steps={trajectory.steps}
         inherited={trajectory.inherited}
@@ -84,7 +84,8 @@ function JobView({
         onOpenRun={openRun}
         focusJobId={focusJobId}
         live={{ job, run }}
-        loading={eventsLoading}
+        loading={loading}
+        incomplete={incomplete}
         outputs={recordedOutputs}
         onOpenFile={panels.openRecordedFile}
         singleKeys={singleKeys}
@@ -130,11 +131,11 @@ export function JobMainPane({
   presentation: { mode: TranscriptPresentation };
   transcript: ReactNode;
 }) {
-  const { panels, job, events, subagentView, eventsLoading } = views;
+  const { panels, job, subagentView, loading } = views;
   const { column } = panels;
   const { openSubagent, openSubagentJobId, subagentEvents, subagentOfCall } = subagentView;
   const stale = useStaleFade();
-  usePreloadedViews(!eventsLoading);
+  usePreloadedViews(!loading);
   const pane = useRef<HTMLDivElement>(null);
   // The views share the page's scroller. Chat keeps its own reading position; another view opens at
   // its top, not at Chat's offset, and then goes elsewhere itself (`useTrajectoryScroll`).
@@ -154,12 +155,12 @@ export function JobMainPane({
         job={job}
         presentation={presentation.mode}
         onBack={() => panels.setSubagent(null)}
-        onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}
+        onInspectCall={panels.inspectCall}
       />
     ) : (
-      // Rows that appear while the events are still being read are history,
+      // Rows that appear while the conversation is still being read are history,
       // which the transcript draws without an entrance.
-      <EventsRead.Provider value={!eventsLoading}>
+      <EventsRead.Provider value={!loading}>
         <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
       </EventsRead.Provider>
     );
