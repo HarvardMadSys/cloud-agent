@@ -674,6 +674,9 @@ download with an error, so the browser does not keep a truncated file. The API i
 `GET /admin/agent/database-backup` (whether it is allowed, and whether the image
 has `pg_dump`) and `POST /admin/agent/database-backup`.
 
+A client-key passphrase in the URL (`sslpassword`) could reach `pg_dump` only on
+its command line, so with one the download is refused with 503.
+
 The archive holds every account, conversation and setting; treat it as the
 database itself. Saved secrets stay encrypted under
 `AGENT_SETTINGS_ENCRYPTION_KEY`, which the download does not contain: keep the
