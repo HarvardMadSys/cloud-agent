@@ -201,6 +201,4 @@ export function rolloutInWords({ using, notYet }: Rollout): string {
 }
 
 /** Said of a save where nothing tells whether the server made it. */
-export const ANSWER_LOST = 'No answer came to this save. The page shows what is stored now.';
-export const ANSWER_LOST_UNREAD =
-  'No answer came to this save, and the settings could not be read again.';
+export const ANSWER_LOST = 'The answer was lost. The page shows what is stored now.';

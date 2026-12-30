@@ -95,7 +95,8 @@ export function sayItIsSaved(
       if ('saved' in outcome) {
         if (outcome.warning === undefined) toast.success(words.changedBack, { id });
         else sayWithWarning(outcome.warning);
-      } else toast.error(words.notChangedBack(failureOf(outcome, sent, words)), { id });
+      } else if ('failed' in outcome && outcome.lost) toast.error(outcome.failed, { id });
+      else toast.error(words.notChangedBack(failureOf(outcome, sent, words)), { id });
     } catch (cause) {
       toast.error(words.notChangedBack(getErrorMessage(cause)), { id });
     }
