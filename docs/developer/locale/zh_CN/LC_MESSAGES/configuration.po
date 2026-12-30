@@ -2228,6 +2228,10 @@ msgstr ""
 "#provided-models)。"
 
 #: ../developer/configuration.md
+msgid "`AGENT_MODEL_RELAY_DIRECT_ROUTE`"
+msgstr ""
+
+#: ../developer/configuration.md
 msgid ""
 "*Optional.* `<provider's https:// origin>=<its address inside>`, for "
 "example `https://models.example=http://gateway:3001`: the model relay "
