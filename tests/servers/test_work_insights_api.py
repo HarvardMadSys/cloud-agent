@@ -13,6 +13,7 @@ from tests.support.storage import capability_mock, partial_storage
 from cloud_agent.api import work_insights
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.domain.agent_access import AgentAccess
+from cloud_agent.profile.user_avatar import generate_user_avatar
 
 PATH = "/v1/agent/insights"
 
@@ -29,7 +30,12 @@ def app(monkeypatch):
         allowed=True, permissions=["agent.use"]
     )
     application.dependency_overrides[get_owner_directory] = lambda: gateway
-    store = partial_storage(local_accounts=SESSIONS, work_insights=repository)
+    profiles = capability_mock("user_profile")
+    profiles.companions.return_value = {}
+    store = partial_storage(
+        local_accounts=SESSIONS, work_insights=repository, user_profile=profiles
+    )
+    application.state.profiles = profiles
     application.dependency_overrides[get_storage] = lambda: store
     application.state.repository = repository
     return application
@@ -52,3 +58,18 @@ async def test_insights_are_the_owners_and_never_cached(app):
     ]
     assert body["avatar"]["data_url"].startswith("data:image/svg+xml")
     app.state.repository.recent_requests.assert_awaited_once_with("owner-1", 50)
+
+
+async def test_the_avatar_is_the_companion_the_owner_chose_in_the_habitat_of_their_work(app):
+    session = SESSIONS.sign_in("owner-1")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
+    ) as http:
+        for companion in ("eevee", "squirtle"):
+            app.state.profiles.companions.return_value = {"owner-1": companion}
+            read = await http.get(PATH, headers={"Authorization": f"Bearer {session}"})
+            avatar = read.json()["avatar"]
+            assert avatar["species"] == companion
+            assert (
+                avatar["data_url"] != generate_user_avatar("owner-1", companion=companion).data_url
+            )

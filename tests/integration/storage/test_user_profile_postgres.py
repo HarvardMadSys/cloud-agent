@@ -59,3 +59,38 @@ async def test_profiles_are_persistent_owner_scoped_and_revision_checked(job_sto
             await conn.execute(
                 "UPDATE agent_user_profiles SET first_name = repeat('x', 101) WHERE user_id = 'alice'"
             )
+
+
+async def test_a_companion_is_kept_apart_from_the_names_and_their_revision(job_store):
+    repo = job_store.user_profile
+    await repo.choose_companion("alice", "eevee")
+    assert await repo.get_user_profile("alice") == ProfileView(companion="eevee")
+    # A form that was open before the choice still saves, and keeps it.
+    saved = await repo.save_user_profile(
+        "alice",
+        first_name="Alice",
+        last_name="",
+        expected_revision=0,
+        replace_image=False,
+        image_data_url=None,
+    )
+    assert (saved.first_name, saved.companion, saved.revision) == ("Alice", "eevee", 1)
+    await repo.choose_companion("alice", "gengar")
+    kept = await repo.get_user_profile("alice")
+    assert (kept.first_name, kept.companion, kept.revision) == ("Alice", "gengar", 1)
+    await repo.save_user_profile(
+        "bob",
+        first_name="Bob",
+        last_name="",
+        expected_revision=0,
+        replace_image=False,
+        image_data_url=None,
+    )
+    assert await repo.companions(["alice", "bob", "carol"]) == {"alice": "gengar"}
+
+
+async def test_a_companion_of_a_later_release_reads_as_none_chosen(job_store):
+    repo = job_store.user_profile
+    await repo.choose_companion("alice", "mew")
+    assert (await repo.get_user_profile("alice")).companion is None
+    assert await repo.companions(["alice"]) == {}

@@ -1,27 +1,8 @@
 'use client';
 
-import { useId, type KeyboardEvent } from 'react';
+import { useId } from 'react';
 import { CheckIcon } from '@/components/ui/icons';
-import { stepTarget } from '@/components/ui/listKeys';
-
-/**
- * Manual activation: the arrow keys, Home and End move focus without choosing, and Space (natively)
- * or Enter chooses the focused row.
- */
-function moveWithoutChoosing(event: KeyboardEvent<HTMLDivElement>) {
-  const radios = [...event.currentTarget.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-  const at = radios.indexOf(event.target as HTMLInputElement);
-  if (at < 0) return;
-  if (event.key === 'Enter') {
-    event.preventDefault();
-    radios[at].click();
-    return;
-  }
-  const next = stepTarget(event, at, radios.length, { wrap: true, arrows: 'both' });
-  if (next === null) return;
-  event.preventDefault();
-  radios[next].focus();
-}
+import { moveWithoutChoosing } from '@/components/ui/radioKeys';
 
 const ROW =
   'flex min-h-8 w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1 text-left text-[13px] leading-5 text-foreground transition-colors hover:bg-surface-hover peer-checked:bg-accent-subtle peer-checked:font-medium peer-checked:text-accent peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11';

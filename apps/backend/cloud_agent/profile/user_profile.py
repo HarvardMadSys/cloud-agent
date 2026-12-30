@@ -11,7 +11,9 @@ import warnings
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from cloud_agent.schemas.user_profile import ProfileView
+from cloud_agent.schemas.user_profile import (
+    CompanionSpecies,  # noqa: TC001 - Pydantic model field.
+)
 from cloud_agent_shared.storable_fields import DbBigint
 
 MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024
@@ -31,11 +33,43 @@ class ProfileConflict(ValueError):
     """The profile changed after the owner opened its editor."""
 
 
-class ProfileResponse(ProfileView):
-    """The profile, the account email, and the account's fixed companion picture."""
+class CompanionResponse(BaseModel):
+    """The account's companion, in its plain habitat, and whether the owner chose it."""
 
-    email: str
+    companion: CompanionSpecies
+    companion_chosen: bool
     companion_data_url: str
+
+
+class ProfileResponse(CompanionResponse):
+    """The saved profile, the account email and the account's companion."""
+
+    first_name: str
+    last_name: str
+    image_data_url: str | None
+    revision: int
+    email: str
+
+
+class CompanionChoice(BaseModel):
+    """One companion as it would look on this account."""
+
+    companion: CompanionSpecies
+    data_url: str
+
+
+class CompanionChoices(BaseModel):
+    """Every companion an owner can choose, in the order they are offered."""
+
+    companions: list[CompanionChoice]
+
+
+class ChooseCompanion(BaseModel):
+    """The companion the owner picked."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    companion: CompanionSpecies
 
 
 class UpdateProfile(BaseModel):
