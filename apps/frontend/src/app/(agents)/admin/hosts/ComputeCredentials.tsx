@@ -42,11 +42,6 @@ export const SSH_KEY_SETTING = `${CREDENTIALS_SETUP}#ssh_connection_id`;
 /** A setting of the servers of one provider, such as CloudLab's `project`. */
 export const providerSetting = (providerId: string, key: string): string =>
   `${CREDENTIALS_SETUP}#${providerId}.${key}`;
-/** The sections of the former forms, which go with them. */
-export const SSH_KEY_SECTION = 'compute-setting-ssh-key';
-export function providerSettingsSection(providerId: string): string {
-  return `compute-setting-${providerId}`;
-}
 
 /**
  * The saved account a choice names. One saved is the choice until

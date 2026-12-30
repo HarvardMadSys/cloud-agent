@@ -23,11 +23,6 @@
     @apply block resize-y py-1.5;
   }
 
-  /* Disabled until Edit, a settings card's fields show their values at full contrast. */
-  .ui-settings-view .ui-input:disabled {
-    @apply cursor-default border-transparent bg-surface-muted/70 opacity-100 shadow-none;
-  }
-
   .ui-input:focus-visible {
     outline: 2px solid transparent;
     outline-offset: 0;

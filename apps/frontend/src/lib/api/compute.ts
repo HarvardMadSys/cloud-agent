@@ -12,12 +12,6 @@ export type ComputeProvider = ApiSchemas['ComputeProvider'];
 
 export type ComputeCatalog = ApiSchemas['ComputeCatalog'];
 
-/** The read sends every field, and a save sends them all back. */
-export type CloudLabDefaults = Required<ApiSchemas['CloudLabDefaults']>;
-
-/** The read sends every field, and a save sends them all back. */
-export type ChameleonDefaults = Required<ApiSchemas['ChameleonDefaults']>;
-
 export type ComputeHostKey = ApiSchemas['ComputeHostKey'];
 
 /** Only an SSH key sends its fingerprint and host keys. */
@@ -116,20 +110,6 @@ export const createAutomaticComputeSetup = (body: AutomaticComputeSetupRequest) 
     '/compute-deployment-profiles/automatic',
     body,
   );
-export const setComputeSshKey = (sshConnectionId: string) =>
-  write<ApiSchemas['ComputeSignInKey']>(
-    '/compute-ssh-key',
-    { ssh_connection_id: sshConnectionId },
-    'PUT',
-  );
-export const getCloudLabDefaults = (signal?: AbortSignal) =>
-  get<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', signal);
-export const saveCloudLabDefaults = (defaults: CloudLabDefaults) =>
-  write<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', defaults, 'PUT');
-export const getChameleonDefaults = (signal?: AbortSignal) =>
-  get<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', signal);
-export const saveChameleonDefaults = (defaults: ChameleonDefaults) =>
-  write<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', defaults, 'PUT');
 
 export type ComputeServerSnapshot = Omit<ApiSchemas['ComputeServerSnapshot'], 'allocations'> & {
   allocations: ComputeAllocation[];
@@ -262,7 +242,7 @@ export const confirmComputeOperationAbsent = (id: string) =>
     {},
   );
 
-export interface CloudLabAutoscalingConfiguration {
+interface CloudLabAutoscalingConfiguration {
   project?: string;
   group?: string;
   profile_project?: string;
@@ -372,15 +352,6 @@ export interface CloudLabAutoscalingSnapshot {
 
 export type CloudLabPreferredNodesSnapshot = ApiSchemas['CloudLabPreferredNodes'];
 
-type CloudLabAutoscalingPolicyWrite = Omit<CloudLabAutoscalingPolicy, 'revision'>;
-
-/**
- * `policy` is every field of the policy the page read, typed as the page reads it: the schema has
- * each optional and leaves `configuration` free-form.
- */
-type UpdateCloudLabAutoscalingRequest = Omit<ApiSchemas['UpdateCloudLabAutoscaling'], 'policy'> & {
-  policy: CloudLabAutoscalingPolicyWrite;
-};
 export const getCloudLabAutoscaling = (signal?: AbortSignal) =>
   get<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', signal);
 /** Lets the pool add servers again after so many failed that it stopped. */
@@ -388,5 +359,3 @@ export const retryAutoscaling = () =>
   requestJson<CloudLabAutoscalingSnapshot>(`${ROOT}/compute-autoscaling/retry`, { method: 'POST' });
 export const getCloudLabPreferredNodes = (signal?: AbortSignal) =>
   get<CloudLabPreferredNodesSnapshot>('/compute-availability/cloudlab', signal);
-export const updateCloudLabAutoscaling = (body: UpdateCloudLabAutoscalingRequest) =>
-  write<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', body, 'PUT');

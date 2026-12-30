@@ -58,10 +58,6 @@ vi.mock('@/lib/api/compute', () => ({
 
 vi.mock('@/lib/api/admin', () => ({ forgetAgentRunnerHost: vi.fn() }));
 
-vi.mock('./CloudLabAutoscaling', () => ({
-  default: () => <p>CloudLab auto-scaling controls</p>,
-}));
-
 const catalog: ComputeCatalog = {
   revision: 0,
   secret_store_configured: true,

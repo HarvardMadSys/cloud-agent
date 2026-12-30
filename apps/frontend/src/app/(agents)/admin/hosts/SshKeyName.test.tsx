@@ -8,7 +8,6 @@ import type { ComputeConnection } from '@/lib/api/compute';
 import { connectionFields } from '@/test/compute';
 
 import { timeTitle } from '../shared';
-import { OneSshKeyNote } from './OneSshKey';
 import SshKeyName from './SshKeyName';
 
 afterEach(cleanup);
@@ -109,18 +108,6 @@ describe('a named SSH key', () => {
     // Saved before its public half was kept, and from before the time was sent.
     expect(container).toHaveTextContent(
       /^Node keyNo fingerprint yet: Check reads it from the private key\.$/,
-    );
-  });
-
-  it('is how the autoscaling form names the key every server signs in with', () => {
-    const { container } = render(<OneSshKeyNote sshKey={key()} />);
-
-    expect(container).toHaveTextContent(
-      'SSH keyNode keySHA256:nodeKeyAdded 2h agoChange it in Settings → Servers',
-    );
-    expect(screen.getByRole('link')).toHaveAttribute(
-      'href',
-      '/admin/settings/servers#compute-setting-ssh-key',
     );
   });
 });

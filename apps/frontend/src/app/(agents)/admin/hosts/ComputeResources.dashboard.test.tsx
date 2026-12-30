@@ -51,9 +51,6 @@ vi.mock('@/lib/api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: async () => ({ entries: [], next_before: null }),
 }));
-vi.mock('./CloudLabAutoscaling', () => ({
-  default: () => <p>CloudLab auto-scaling controls</p>,
-}));
 
 function allocation(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
   return {

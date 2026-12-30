@@ -16,7 +16,6 @@ export const inputClass = 'ui-input w-full disabled:cursor-not-allowed disabled:
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
 /** Confirms something that can't be undone. */
-export const confirmDangerClass = 'ui-button ui-button-danger';
 
 /**
  * A form's `onInvalid`: open each collapsed section around a control the
@@ -32,7 +31,7 @@ export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
 }
 
 /** One row of a form that is not a labelled field: a tick box, a note or a choice. */
-export const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
+const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
 
 /** A tick box with its words, as a form row. */
 export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 text-foreground`;
