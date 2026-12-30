@@ -43,8 +43,8 @@ from tests.support.due_chats import advance_due
 from tests.support.row_records import Recorder, recorder
 from tests.support.services import use_services
 
-from cloud_agent.application import send_now as send_now_delivery
 from cloud_agent.application.detached_work import finish_detached_work
+from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.turn_endings import SettledOutcome
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable

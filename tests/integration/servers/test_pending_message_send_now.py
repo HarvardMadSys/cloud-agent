@@ -26,7 +26,7 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 from tests.support.host_calls import AnswersCalls, Asked, answers
 
-from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_sessions import GIVE_INPUT
 from cloud_agent_shared.shared_protocol import (

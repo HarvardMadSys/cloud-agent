@@ -2,7 +2,7 @@
 
 A message is sent through one route whatever the conversation is doing: idle, it becomes the
 next turn in the same request; busy, it waits in the thread's queue
-(`application.pending_messages`). Fork's own orchestration is `application.session_fork`.
+(`application.messages.pending_messages`). Fork's own orchestration is `application.session_fork`.
 """
 
 from __future__ import annotations
@@ -40,9 +40,9 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import error_detail, no_such_thread_error, typed_error
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
-from cloud_agent.application import send_now as send_now_delivery
-from cloud_agent.application.follow_ups import prepare_follow_up, refuse_session_reset
-from cloud_agent.application.pending_messages import prepared_head
+from cloud_agent.application.messages import send_now as send_now_delivery
+from cloud_agent.application.messages.follow_ups import prepare_follow_up, refuse_session_reset
+from cloud_agent.application.messages.pending_messages import prepared_head
 from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.conversation_refusals import ClientRequestConflict, PendingMessageConflict

@@ -183,6 +183,7 @@ a field of their listener's class in `workers/process_services.py`,
 | `application/models/` | Connecting models: checking, saving and ending a connection, signing in at a provider, and kept vendor sign-ins | What a model connection or a sign-in for models does changes |
 | `application/integrations/` | Connecting MCP servers and SSH servers, and creating the deployment's GitHub App | What may be connected, or how a connection is checked, changes |
 | `application/workspace/` | Opening a chat's files and terminals for one request of its owner, which repositories the owner may still see, and the incidents of a chat's sandbox | Who may open a workspace or a terminal, or what a chat is told about its sandbox, changes |
+| `application/messages/` | Rewriting a draft, admitting a new task or message, sending waiting messages in order, and delivering one into a running turn | What a sent message must pass, or when it is delivered, changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes
@@ -255,7 +256,7 @@ repository's method would not take.
 
 `mcp/runtime.py` owns MCP sessions: lazy host construction, fenced reaping,
 maintenance and closing. The relay's handlers and bootstrap both call it
-directly. `application/send_now.py` owns the eager send-now handoff tasks;
+directly. `application/messages/send_now.py` owns the eager send-now handoff tasks;
 crash recovery stays with the durable delivery rows and their recovery worker.
 
 `application/workspace/chat_workspace.py` opens a chat's workspace for one request of its

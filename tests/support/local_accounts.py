@@ -20,7 +20,7 @@ from tests.support.db import db_config, migrate_to_head, reset_agent_tables
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.passwords import hash_password
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.application.send_now import close_send_now_handovers
+from cloud_agent.application.messages.send_now import close_send_now_handovers
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage

@@ -7,8 +7,8 @@ import contextlib
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.messages.send_now import recover_handoffs
 from cloud_agent.application.residency import close_residency
-from cloud_agent.application.send_now import recover_handoffs
 from cloud_agent.application.session_fork import end_given_up_forks
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_BEFORE_OFFLINE

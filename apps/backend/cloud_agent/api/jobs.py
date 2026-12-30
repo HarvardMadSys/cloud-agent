@@ -27,7 +27,7 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.application.goals.start import start_goal
-from cloud_agent.application.job_admission import create_job_as
+from cloud_agent.application.messages.job_admission import create_job_as
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.application.workspace.chat_workspace import chat_workspace_id, registered_host

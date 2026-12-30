@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.send_now")
 
 #: How long a queued turn gets to acquire a host before the message returns to its queue.
 HAND_OVER_WAIT_S = 600.0

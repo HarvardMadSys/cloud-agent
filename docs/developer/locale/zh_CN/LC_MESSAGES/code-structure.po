@@ -620,6 +620,20 @@ msgid ""
 msgstr "谁可以打开工作区或终端，或对话会得知哪些沙箱事件发生变化"
 
 #: ../developer/code-structure.md
+msgid "`application/messages/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Rewriting a draft, admitting a new task or message, sending waiting "
+"messages in order, and delivering one into a running turn"
+msgstr "改写草稿，准入新任务或消息，按顺序发送等待中的消息，以及把一条消息送入正在运行的轮次"
+
+#: ../developer/code-structure.md
+msgid "What a sent message must pass, or when it is delivered, changes"
+msgstr "已发送消息必须通过的检查或送达时机发生变化"
+
+#: ../developer/code-structure.md
 msgid "`providers/`"
 msgstr ""
 
@@ -925,12 +939,12 @@ msgstr ""
 msgid ""
 "`mcp/runtime.py` owns MCP sessions: lazy host construction, fenced "
 "reaping, maintenance and closing. The relay's handlers and bootstrap both"
-" call it directly. `application/send_now.py` owns the eager send-now "
+" call it directly. `application/messages/send_now.py` owns the eager send-now "
 "handoff tasks; crash recovery stays with the durable delivery rows and "
 "their recovery worker."
 msgstr ""
 "`mcp/runtime.py` 负责 MCP 会话：延迟构建宿主、带栅栏的回收、维护和关闭。中继的处理函数和 bootstrap "
-"都直接调用它。`application/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
+"都直接调用它。`application/messages/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
 
 #: ../developer/code-structure.md
 msgid ""
