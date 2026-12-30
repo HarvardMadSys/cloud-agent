@@ -138,6 +138,8 @@ class Setting:
     #: For a secret: the environment variable with the path of a file that the deployment mounts. The
     #: secret in it is used while none is saved, where the deployment itself has it sent.
     mounted_env: str | None = None
+    #: Whether the text of that file is such a secret, as its reader loads it.
+    mounted_check: Callable[[str], bool] | None = None
 
     @property
     def full_name(self) -> str:

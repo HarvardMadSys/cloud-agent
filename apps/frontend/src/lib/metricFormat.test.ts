@@ -4,12 +4,15 @@ import {
   compactCount,
   formatBinaryBytes,
   formatBytes,
-  formatCpu,
+  cpuMs,
+  durationTip,
   formatDuration,
   formatFileSize,
   formatTokens,
   rounded,
+  runClock,
   trim,
+  wholeDuration,
 } from './metricFormat';
 
 describe('rounded', () => {
@@ -46,6 +49,72 @@ describe('formatDuration', () => {
     expect(formatDuration(null)).toBeNull();
     expect(formatDuration(Number.NaN)).toBeNull();
     expect(formatDuration(-1)).toBeNull();
+  });
+
+  it('goes on in hours and days, in two units and without a zero one', () => {
+    const HOUR = 3_600_000;
+    for (const [ms, expected] of [
+      [HOUR, '1h'],
+      [HOUR + 48 * 60_000, '1h 48m'],
+      [3 * HOUR, '3h'],
+      [24 * HOUR, '1d'],
+      [51 * HOUR, '2d 3h'],
+      // A clock would not say the minute, or the hour, before it is over.
+      [HOUR + 59_000, '1h'],
+      [2 * HOUR - 1_000, '1h 59m'],
+      [24 * HOUR - 1_000, '23h 59m'],
+      [48 * HOUR - 1_000, '1d 23h'],
+      // Seconds are rounded as they are below an hour, which can carry to the next unit.
+      [HOUR - 400, '1h'],
+      [HOUR - 600, '59m 59s'],
+      [24 * HOUR - 400, '1d'],
+    ] as const) {
+      expect(formatDuration(ms), String(ms)).toBe(expected);
+    }
+  });
+
+  it('is no wider for a day than for an hour', () => {
+    const widest = '59m 59s'.length;
+    for (let ms = 60_000; ms < 99 * 86_400_000; ms += 1_234_567) {
+      expect(formatDuration(ms)!.length).toBeLessThanOrEqual(widest);
+    }
+  });
+});
+
+describe('what formatDuration cuts', () => {
+  it('is in the whole of the length, at any length', () => {
+    expect(wholeDuration(420)).toBe('420ms');
+    expect(wholeDuration(125_000)).toBe('2m 5s');
+    expect(wholeDuration(6_490_000)).toBe('1h 48m 10s');
+    expect(wholeDuration(7_200_000)).toBe('2h');
+    expect(wholeDuration(183_845_000)).toBe('2d 3h 4m 5s');
+    expect(wholeDuration(86_430_000)).toBe('1d 30s');
+    expect(wholeDuration(null)).toBeNull();
+  });
+
+  it('is in the tip, before its other words, and only where something is cut', () => {
+    expect(durationTip(6_490_000)).toBe('1h 48m 10s');
+    expect(durationTip(6_490_000, 'Tool time')).toBe('1h 48m 10s\nTool time');
+    expect(durationTip(6_480_000, 'Tool time')).toBe('Tool time');
+    expect(durationTip(125_000)).toBeUndefined();
+    expect(durationTip(null, null)).toBeUndefined();
+  });
+});
+
+describe('runClock', () => {
+  it('writes the time in whole seconds', () => {
+    expect(runClock(0)).toBe('0s');
+    expect(runClock(45_900)).toBe('45s');
+    expect(runClock(123_000)).toBe('2m 3s');
+    expect(runClock(3_725_000)).toBe('1h 2m');
+    // The zero of the seconds keeps its place while they tick; an hour has no zero to keep.
+    expect(runClock(120_900)).toBe('2m 0s');
+    expect(runClock(3_599_600)).toBe('59m 59s');
+    expect(runClock(3 * 3_600_000)).toBe('3h');
+    expect(runClock(27 * 3_600_000 + 59_000)).toBe('1d 3h');
+    // Whole, the seconds go on ticking, and so does their zero.
+    expect(runClock(6_490_900, wholeDuration)).toBe('1h 48m 10s');
+    expect(runClock(6_480_000, wholeDuration)).toBe('1h 48m 0s');
   });
 });
 
@@ -152,13 +221,13 @@ describe('formatters', () => {
     expect(formatDuration(null)).toBeNull();
     expect(formatDuration(undefined)).toBeNull();
     expect(formatBytes(null)).toBeNull();
-    expect(formatCpu(null)).toBeNull();
+    expect(cpuMs(null)).toBeNull();
   });
 
   it('scales bytes and cpu time to a readable unit', () => {
     expect(formatBytes(1024)).toBe('1KB');
     expect(formatBytes(1_288_490_188)).toBe('1.2GB');
-    expect(formatCpu(18_200_000)).toBe('18.2s');
+    expect(formatDuration(cpuMs(18_200_000))).toBe('18.2s');
   });
 
   it('carries rounding across the unit boundary rather than printing past it', () => {
