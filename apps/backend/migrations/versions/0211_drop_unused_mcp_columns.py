@@ -14,16 +14,16 @@ waits for the other. It changes only the catalog. A statement waits at most five
 seconds for its lock and then fails the revision; applying it again does what is
 left. The downgrade puts both columns back, with their defaults, in the same way.
 
-Revision ID: 0210_drop_unused_mcp_columns
-Revises: 0209_chosen_companion
+Revision ID: 0211_drop_unused_mcp_columns
+Revises: 0210_host_records
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0210_drop_unused_mcp_columns"
-down_revision = "0209_chosen_companion"
+revision = "0211_drop_unused_mcp_columns"
+down_revision = "0210_host_records"
 branch_labels = None
 depends_on = None
 

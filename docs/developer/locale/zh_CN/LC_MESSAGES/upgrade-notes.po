@@ -2731,12 +2731,12 @@ msgstr "最后两个未使用的 MCP 列被删除"
 
 #: ../developer/upgrade-notes.md:1437
 msgid ""
-"`0210_drop_unused_mcp_columns` drops `request_timeout_s` of "
+"`0211_drop_unused_mcp_columns` drops `request_timeout_s` of "
 "`agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which "
 "nothing reads or writes. Their values are deleted for good. Every "
 "connection already uses the setting **MCP request timeout (seconds)**. "
 "The downgrade puts the columns back, without the values."
-msgstr "`0210_drop_unused_mcp_columns` 删除 `agent_mcp_connections` 的 `request_timeout_s` 和 `agent_mcp_capabilities` 的 `support`，这两列已没有代码读写，其中的值会永久删除。每个连接早已改用设置 **MCP request timeout (seconds)**。降级会加回这两列，但不恢复其中的值。"
+msgstr "`0211_drop_unused_mcp_columns` 删除 `agent_mcp_connections` 的 `request_timeout_s` 和 `agent_mcp_capabilities` 的 `support`，这两列已没有代码读写，其中的值会永久删除。每个连接早已改用设置 **MCP request timeout (seconds)**。降级会加回这两列，但不恢复其中的值。"
 
 #: ../developer/upgrade-notes.md:1443
 msgid ""
