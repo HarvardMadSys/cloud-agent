@@ -290,7 +290,7 @@ class SetHostSlotsRequest(BaseModel):
 
 
 class SetHostSettingsRequest(BaseModel):
-    """Set or clear runtime settings, for every server or for one."""
+    """Set or clear runtime settings for one server."""
 
     settings: dict[str, StrictInt | None] = Field(
         ...,

@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from tests.support.agent_jobs import give_back
 from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.db import heartbeat_one
 from tests.support.host_pool import (
     age_heartbeat as _age_heartbeat,
@@ -21,6 +22,7 @@ from tests.support.host_pool import (
     shared_attestation as _shared_attestation,
 )
 
+from cloud_agent.domain.configuration import ConfigurationChanged
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -1081,14 +1083,15 @@ async def test_global_host_settings_change_one_key_at_a_time(
     """Setting one value leaves the others; None clears only the one named."""
     assert await hosts.host_settings() == (0, {})
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": 7200}, **BY_ADMIN)
+    async def save(reviewed: int, **changes) -> int:
+        return await save_settings(host_pool_store, "servers", changes, reviewed=reviewed)
+
+    await save(0, agent_timeout_s=7200)
     assert await hosts.host_settings() == (1, {"agent_timeout_s": 7200})
-    await hosts.set_host_settings(
-        changes={"terminal_max_sessions": 32, "agent_timeout_s": 900}, **BY_ADMIN
-    )
+    await save(1, terminal_max_sessions=32, agent_timeout_s=900)
     assert (await hosts.host_settings())[1] == {"agent_timeout_s": 900, "terminal_max_sessions": 32}
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
+    await save(2, agent_timeout_s=None)
     assert await hosts.host_settings() == (3, {"terminal_max_sessions": 32})
 
 
@@ -1099,65 +1102,50 @@ async def test_global_host_settings_survive_a_missing_policy_row(
     async with host_pool_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_runner_policy")
 
-    await hosts.set_host_settings(changes={"chat_idle_timeout_s": 600}, **BY_ADMIN)
+    await save_settings(host_pool_store, "servers", {"chat_idle_timeout_s": 600}, reviewed=0)
 
     assert (await hosts.host_settings())[1] == {"chat_idle_timeout_s": 600}
 
 
-async def test_archive_policy_cas_is_noop_and_lost_response_idempotent(
-    hosts: PostgresHostPoolRepository,
+async def test_the_same_archive_settings_again_are_no_change_whatever_was_reviewed(
+    host_pool_store, hosts: PostgresHostPoolRepository
 ):
+    """Also when the answer to the first save was lost."""
     initial = await hosts.sandbox_archive_settings()
     assert initial["revision"] == 0
     assert initial["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
 
-    changed = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert changed is not None and changed["revision"] == 1
+    async def save(reviewed: int, **changes) -> int:
+        policy = _archive_settings(**changes)
+        return await save_settings(host_pool_store, "sandbox-archive", policy, reviewed=reviewed)
 
-    no_op = await hosts.set_sandbox_archive_settings(
-        expected_revision=1, settings=_archive_settings(), **BY_ADMIN
-    )
-    retry = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert no_op is not None and retry is not None
-    assert no_op["revision"] == retry["revision"] == 1
-    assert no_op["updated_at"] == retry["updated_at"] == changed["updated_at"]
+    assert await save(0) == 1
+    saved = await hosts.sandbox_archive_settings()
+    assert await save(1) == await save(0) == 1
+    assert await hosts.sandbox_archive_settings() == saved
 
-    conflict = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(enabled=False), **BY_ADMIN
-    )
-    assert conflict is None
-    future = await hosts.set_sandbox_archive_settings(
-        expected_revision=2, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert future is None
+    for reviewed, changes in ((0, {"enabled": False}), (2, {})):
+        with pytest.raises(ConfigurationChanged):
+            await save(reviewed, **changes)
+    assert await hosts.sandbox_archive_settings() == saved
 
 
-async def test_concurrent_identical_archive_policy_writes_increment_once(
-    host_pool_db,
-    hosts: PostgresHostPoolRepository,
-):
-    results = await asyncio.gather(
+async def test_concurrent_identical_archive_settings_are_saved_once(host_pool_db, host_pool_store):
+    revisions = await asyncio.gather(
         *(
-            hosts.set_sandbox_archive_settings(
-                expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-            )
+            save_settings(host_pool_store, "sandbox-archive", _archive_settings(), reviewed=0)
             for _ in range(8)
         )
     )
 
-    assert all(result is not None and result["revision"] == 1 for result in results)
+    assert revisions == [1] * 8
     async with host_pool_db.acquire() as conn:
         records = await conn.fetch("SELECT action FROM agent_admin_audit_log")
     assert [row["action"] for row in records] == ["agent.sandbox_archive_settings.set"]
 
 
 async def test_archive_policy_missing_singleton_reads_and_recreates_cleanly(
-    host_pool_db,
-    hosts: PostgresHostPoolRepository,
+    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
     async with host_pool_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_runner_policy WHERE id")
@@ -1166,11 +1154,9 @@ async def test_archive_policy_missing_singleton_reads_and_recreates_cleanly(
     assert missing["revision"] == 0
     assert missing["updated_at"] is None
 
-    restored = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert restored is not None and restored["revision"] == 1
-    assert restored["updated_at"] is not None
+    policy = _archive_settings()
+    assert await save_settings(host_pool_store, "sandbox-archive", policy, reviewed=0) == 1
+    assert (await hosts.sandbox_archive_settings())["updated_at"] is not None
 
 
 async def test_each_heartbeat_replaces_the_archive_revision_and_is_credential_fenced(
