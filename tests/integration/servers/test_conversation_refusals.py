@@ -207,10 +207,10 @@ async def test_a_sent_message_whose_key_now_names_another_turn_is_still_accepted
     job = await api.create()
     thread_id = job["thread_id"]
     await api.run(job)
-    settle = turns_api._settle
+    advance = turns_api.advance
 
     async def settled_elsewhere(*args: Any, **kwargs: Any) -> SettleOutcome:
-        outcome = await settle(*args, **kwargs)
+        outcome = await advance(*args, **kwargs)
         assert outcome.job is not None
         await api.pool.execute(
             "UPDATE agent_jobs SET client_request_fingerprint = $2 WHERE id = $1",
@@ -219,7 +219,7 @@ async def test_a_sent_message_whose_key_now_names_another_turn_is_still_accepted
         )
         return SettleOutcome()
 
-    monkeypatch.setattr(turns_api, "_settle", settled_elsewhere)
+    monkeypatch.setattr(turns_api, "advance", settled_elsewhere)
 
     sent = await api.send(thread_id, "next", key="message-key")
 

@@ -172,7 +172,7 @@ async def test_terminals_to_resume(seen: _Seen, monkeypatch) -> None:
 
 async def test_waiting_queues(seen: _Seen, monkeypatch) -> None:
     monkeypatch.setattr(
-        pending_messages, "_settle_with", seen.step(pending_messages.SettleOutcome())
+        pending_messages, "settle_queue_with", seen.step(pending_messages.SettleOutcome())
     )
     messages = SimpleNamespace(threads_to_settle=AsyncMock(return_value=["athr_1", "athr_2"]))
     store: Any = SimpleNamespace(pending_messages=messages)

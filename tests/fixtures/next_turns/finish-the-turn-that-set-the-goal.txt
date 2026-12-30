@@ -8,10 +8,6 @@ locks, in order
 
 locks, in order
   - agent_threads chat-1: no key update
-  - agent_jobs turn-1: no key update
-
-locks, in order
-  - agent_threads chat-1: no key update
   - agent_goal_wakeups #1: update
   - agent_jobs turn-1: no key update
   - advisory lock: exclusive
