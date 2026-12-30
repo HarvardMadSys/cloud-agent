@@ -206,7 +206,8 @@ test('another visit of the list between leaves the row and the pages to return t
   await expect(rows(page)).toHaveCount(50);
   expect(asked.slice(4)).toEqual([0]);
   await page.getByRole('link', { name: 'Task 3', exact: true }).focus();
-  await page.goto('/admin/agents');
+  // An empty page, since one of the console would be left with its reads on their way.
+  await page.goto('about:blank');
   await page.goBack();
   await expect(rows(page)).toHaveCount(50);
   await page.goBack();
