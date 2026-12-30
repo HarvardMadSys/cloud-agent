@@ -106,7 +106,6 @@ export function useCursorPages<Page extends CursorPage>({
   /** The pages to read before any row shows: only for the view that the page opens with. */
   const hold = useRef(awaited);
   const [shown, setShown] = useState(() => (unreadable || awaited ? null : opening(first)));
-  const page = shown?.page ?? null;
   const [reading, setReading] = useState(!unreadable);
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState<string | null>(unreadable);
@@ -129,8 +128,11 @@ export function useCursorPages<Page extends CursorPage>({
   const readAgain = () =>
     void Promise.resolve(moreRead.current).then(() => setChanges((value) => value + 1));
   useAgainAfterChange(readAgain, !unreadable);
-  // From the render that brings another view, no row of the one before is shown.
-  if (view !== first && !unreadable) {
+  // From the render that brings another view, no row of the one before is shown, nor what became
+  // of its read.
+  const isNew = view !== first && !unreadable;
+  const page = isNew ? null : (shown?.page ?? null);
+  if (isNew) {
     setView(first);
     setShown(opening(first));
     setReading(true);
@@ -267,7 +269,7 @@ export function useCursorPages<Page extends CursorPage>({
     loading: reading && page === null,
     /** Whether the first page is being read, also behind the rows on screen. */
     reading,
-    error,
+    error: isNew ? null : error,
     /** Whether the rows on screen are from before a read that failed. */
     stale: error !== null && page !== null,
     /** Reads every page on screen again. Without it there is nothing a retry could change. */
