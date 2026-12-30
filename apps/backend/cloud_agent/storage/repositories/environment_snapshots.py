@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.domain.metrics import BackgroundQueue
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
+from cloud_agent.settings import default_execution_profile
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage._sql.environment_snapshots import (
     discard_environment_snapshots,
