@@ -22,7 +22,7 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.domain.source_control import REPO_PATTERN
+from cloud_agent.domain.source_control import REPO_PATTERN, LoadStatus
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.integrations import (
     ConnectOutcomeRequest,
@@ -68,9 +68,8 @@ from cloud_agent.source_control.source_control import (
     issue_oauth_state,
     note_connection_saved,
 )
-from cloud_agent.source_control.source_control_runtime import (  # noqa: TC001 — FastAPI resolves them.
-    GitHubAppState,
-    LoadStatus,
+from cloud_agent.source_control.source_control_runtime import (
+    GitHubAppState,  # noqa: TC001 — FastAPI resolves them.
 )
 from cloud_agent.source_control.token_renewal import when_unlocked
 

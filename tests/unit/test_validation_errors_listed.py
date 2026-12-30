@@ -22,7 +22,6 @@ from fastapi.testclient import TestClient
 from tests.support.owners import use_session_secret
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api._parameters import MAX_PERSON_BODY_ENTRIES
 from cloud_agent.api._sensitive_routes import (
@@ -34,6 +33,7 @@ from cloud_agent.api._sensitive_routes import (
 )
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app, create_mcp_app
+from cloud_agent.domain.agent_access import AgentAccess
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

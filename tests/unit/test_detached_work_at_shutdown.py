@@ -72,7 +72,7 @@ async def test_the_alert_about_the_shared_admin_token_is_sent(
         await shutdown.work()
 
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/alert")
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
     admin_token_access._alert("203.0.113.9", {"method": "POST", "route": "/admin/agent/servers"})
 
     assert await shutdown.run() == []

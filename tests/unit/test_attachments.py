@@ -9,7 +9,12 @@ from typing import Any
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 
-from cloud_agent.attachments.models import (
+from cloud_agent.attachments.selection import (
+    check_selection,
+    prompt_with_attachments,
+    resolve_attachments,
+)
+from cloud_agent.domain.attachments import (
     MAX_ATTACHMENT_PATH_LENGTH,
     MAX_THREAD_ATTACHMENT_BYTES,
     MAX_THREAD_ATTACHMENT_FILES,
@@ -20,11 +25,6 @@ from cloud_agent.attachments.models import (
     check_thread_total,
     current_uploads,
     safe_attachment_path,
-)
-from cloud_agent.attachments.selection import (
-    check_selection,
-    prompt_with_attachments,
-    resolve_attachments,
 )
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR

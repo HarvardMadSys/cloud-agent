@@ -20,7 +20,7 @@ from cloud_agent.domain.turn_wait import (
 from cloud_agent.schemas.resources import (
     RunResourceSummary,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
-from cloud_agent.usage.turn_report import (
+from cloud_agent.schemas.usage import (
     JobUsageResponse,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
 

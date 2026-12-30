@@ -30,7 +30,6 @@ from cryptography.x509.oid import NameOID
 from cloud_agent.application import model_connection_check, model_sign_in
 from cloud_agent.application.model_sign_in import NoAnswer
 from cloud_agent.application.runtime_upgrades import RegistryClient
-from cloud_agent.deployment import operational_health
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.environments import environment_source
 from cloud_agent.mcp.package_pins import Releases
@@ -43,6 +42,7 @@ from cloud_agent.outbound import clients
 from cloud_agent.outbound.addresses import EgressPolicy
 from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
 from cloud_agent.outbound.tls import shared_tls_context
+from cloud_agent.providers import alert_webhook
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.source_control.source_control import (
@@ -331,7 +331,7 @@ async def _signs_in_at_a_provider() -> None:
 
 
 async def _posts_an_alert() -> None:
-    await operational_health._post({"text": "x"})
+    await alert_webhook._post({"text": "x"})
 
 
 async def _lists_gitlab_projects() -> None:
@@ -377,8 +377,8 @@ async def test_the_clients_built_per_request_share_it_and_a_pinned_one_stays_pin
         assert self.follow_redirects is False
         raise httpx.ConnectError("no network in this test", request=request)
 
-    monkeypatch.setenv(operational_health.ENV_ALERT_WEBHOOK, "https://alerts.example.org/hook")
-    monkeypatch.setattr(operational_health, "guard_webhook", checked)
+    monkeypatch.setenv(alert_webhook.ENV_ALERT_WEBHOOK, "https://alerts.example.org/hook")
+    monkeypatch.setattr(alert_webhook, "guard_webhook", checked)
     monkeypatch.setattr(httpx.AsyncClient, "send", unreachable)
     pools = _record_pools(monkeypatch)
 

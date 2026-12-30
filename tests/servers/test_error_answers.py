@@ -41,7 +41,7 @@ from cloud_agent.application import (
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import ResidencyGone
 from cloud_agent.application.owner_model_connections import OwnerModelConnections
-from cloud_agent.attachments.models import AttachmentError, AttachmentLeaseLost
+from cloud_agent.domain.attachments import AttachmentError, AttachmentLeaseLost
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.goals import GoalConflict
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict
@@ -51,6 +51,7 @@ from cloud_agent.domain.projects import (
     ProjectNameTaken,
     ProjectNotFound,
 )
+from cloud_agent.domain.skills import SkillConflict, SkillError
 from cloud_agent.domain.ssh_servers import SshServerConflict, SshServerUnavailable
 from cloud_agent.environments import environment_source
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentEncryptionError
@@ -61,7 +62,6 @@ from cloud_agent.memory.agent_memory import (
     AgentMemoryNotFound,
 )
 from cloud_agent.skills.imports import SkillImportNotFound
-from cloud_agent.skills.models import SkillConflict, SkillError
 from cloud_agent.source_control.entitlement import (
     GitHubReconnectRequired,
     RepoAccessUnavailable,

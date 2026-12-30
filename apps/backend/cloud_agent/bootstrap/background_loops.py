@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
-from cloud_agent.deployment.operational_health import deliver_event, delivery_failure
 from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.domain.loop_passes import PassRecord
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.providers.alert_webhook import deliver_event, delivery_failure
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:

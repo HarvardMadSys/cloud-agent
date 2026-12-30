@@ -25,11 +25,11 @@ from cloud_agent.application.compute_pool_failures import (
     last_failure,
 )
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
-from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.providers.alert_webhook import deliver_event
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.settings import integer_setting
 

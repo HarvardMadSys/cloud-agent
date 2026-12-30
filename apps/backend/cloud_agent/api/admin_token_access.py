@@ -227,7 +227,7 @@ async def note_shared_token_use(request: Request, storage: Any) -> None:
 
 def _alert(address: str, details: dict[str, Any]) -> None:
     """Log a use of the shared token, and send it to the alert webhook if one is set."""
-    from cloud_agent.deployment.operational_health import ENV_ALERT_WEBHOOK
+    from cloud_agent.providers.alert_webhook import ENV_ALERT_WEBHOOK
     from cloud_agent.settings import setting_env
 
     event = {"address": address, "method": details["method"], "route": details["route"]}
@@ -238,7 +238,7 @@ def _alert(address: str, details: dict[str, Any]) -> None:
 
 
 async def _deliver(event: dict[str, str]) -> None:
-    from cloud_agent.deployment.operational_health import deliver_event
+    from cloud_agent.providers.alert_webhook import deliver_event
 
     try:
         await deliver_event("admin_token_shared_use", event)

@@ -13,11 +13,11 @@ from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.services import use_services
 from tests.unit.test_user_profile import data_url, picture
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import user_profile
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.app import install_admin_no_store
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.profile.user_avatar import generate_user_avatar
 from cloud_agent.profile.user_profile import (
     MAX_PROFILE_IMAGE_DATA_URL,

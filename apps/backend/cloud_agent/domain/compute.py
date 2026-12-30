@@ -898,3 +898,60 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
 def provisioned_storage_path(provider_id: str) -> str | None:
     """The sandbox storage path a provider's new nodes prepare themselves, if any."""
     return CHAMELEON_SANDBOX_STORAGE_PATH if provider_id == "chameleon" else None
+
+
+def validate_sandbox_storage_path(value: str) -> str:
+    """Require a dedicated absolute storage directory without traversal.
+
+    The host verifies the directory is an existing mount before deploying.
+    Docker and containerd keep their default paths and store their data in
+    this mount's ``docker`` and ``containerd`` child directories.
+    """
+    if not re.fullmatch(r"/[a-zA-Z0-9/_-]+", value) or "//" in value:
+        raise ValueError("Sandbox storage must be an absolute path without traversal")
+    value = value.rstrip("/") or "/"
+    system_roots = {
+        "/",
+        "/bin",
+        "/boot",
+        "/dev",
+        "/etc",
+        "/home",
+        "/lib",
+        "/lib64",
+        "/media",
+        "/mnt",
+        "/opt",
+        "/proc",
+        "/root",
+        "/run",
+        "/sbin",
+        "/srv",
+        "/sys",
+        "/tmp",
+        "/usr",
+        "/var",
+        "/var/lib",
+    }
+    protected_roots = (
+        "/bin",
+        "/boot",
+        "/dev",
+        "/etc",
+        "/lib",
+        "/lib64",
+        "/proc",
+        "/run",
+        "/sbin",
+        "/sys",
+        "/usr",
+        "/var/lib/docker",
+        "/var/lib/containerd",
+        "/var/lib/cloud-agent",
+        "/var/lib/hybridinference",
+    )
+    if value in system_roots or any(
+        value == root or value.startswith(root + "/") for root in protected_roots
+    ):
+        raise ValueError("Choose a dedicated sandbox storage directory")
+    return value

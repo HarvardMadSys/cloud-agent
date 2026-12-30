@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.domain.accounts import permissions_for
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
