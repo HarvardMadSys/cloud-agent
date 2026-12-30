@@ -2,8 +2,10 @@
 // pool of hosts and the inventory of servers, read at different times, and either may fail. Both
 // call a host that has gone silent online until the control plane's next pass over the hosts.
 
-import type { AgentRunnerHost } from '@/lib/api/admin';
+import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
+
+import { serverName } from '../serverName';
 
 /** Three missed heartbeats, after which the control plane calls a host offline as well. */
 export const SILENT_AFTER_MS = 90_000;
@@ -61,9 +63,16 @@ function heardBefore(host: AgentRunnerHost, poolAt: number, { host: listed, at }
   return host.last_heartbeat_at === null ? host.seconds_since_seen + since : since;
 }
 
+const nameOf = ({ host, labels }: AgentRunnerHost) => serverName(host, labels?.physical_host);
+
+/** By the server's name, then by id: the pool answers in the order of the last heartbeats. */
+const byName = (one: AgentRunnerHost, two: AgentRunnerHost) =>
+  nameOf(one).localeCompare(nameOf(two), undefined, { numeric: true }) ||
+  one.host.localeCompare(two.host, undefined, { numeric: true });
+
 /**
- * The hosts of the pool, each in the state that the newer of the two reads gives it, and the pool
- * with no time known.
+ * The hosts of the pool in a lasting order, each in the state that the newer of the two reads gives
+ * it, and the pool with no time known.
  */
 export function knownHosts(
   pool: { hosts: AgentRunnerHost[]; observedAt: string | null },
@@ -72,7 +81,7 @@ export function knownHosts(
   const listed = new Map(inventory?.hosts.map((host) => [host.host, host]));
   const poolAt = Date.parse(pool.observedAt ?? '');
   const inventoryAt = Date.parse(inventory?.observed_at ?? '');
-  return pool.hosts.map((host) => {
+  return [...pool.hosts].sort(byName).map((host) => {
     const other = listed.get(host.host);
     if (!other || !(inventoryAt > poolAt))
       return {
@@ -84,6 +93,10 @@ export function knownHosts(
     return { ...host, ...stateOf(told), heardSecondsAgo: heardBefore(host, poolAt, told) };
   });
 }
+
+/** The same for a page that reads the pool and no inventory. */
+export const poolHosts = (pool: AgentRunnerHostPool): KnownHost[] =>
+  knownHosts({ hosts: pool.hosts, observedAt: pool.observed_at ?? null }, null);
 
 /** The inventory, with the state that `hosts` have of each host in it. */
 export function withPool(inventory: ComputeServerSnapshot, hosts: KnownHost[]): KnownServers {

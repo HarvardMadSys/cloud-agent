@@ -3,11 +3,15 @@
 import { useMemo } from 'react';
 
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
+import type { AdminOverview } from '@/lib/api/adminOverview';
 import { useLiveClock } from '@/lib/liveClock';
 import { finiteMetric } from '@/lib/metricFormat';
 
 import { EMPTY_VALUE } from '../console';
+import { NO_READING, turnsNow } from '../Figure';
+import { RUNNING_HREF } from '../overview/present';
 import { countOf } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import {
   formatBytes,
   formatCpu,
@@ -65,6 +69,19 @@ function shortened(value: string): string {
   return String(Number(amount.toFixed(amount >= 100 ? 0 : 1)));
 }
 
+/** With the place of its note. */
+const UNREAD = { value: <span className={EMPTY_VALUE}>—</span>, note: <span>&nbsp;</span> };
+
+/**
+ * The turns that are recorded as running, which is what the Overview says and Activity lists. One
+ * whose server has gone silent is among them until it is given up, and in no sandbox's own count.
+ */
+function TurnsRunning({ overview: { data, error } }: { overview: PartRead<AdminOverview> }) {
+  if (data) return <Stat label={TURNS} href={RUNNING_HREF} {...turnsNow(data.turns, null)} />;
+  return <Stat label={TURNS} {...(error === null ? UNREAD : NO_READING)} />;
+}
+const TURNS = 'Turns running';
+
 /**
  * The running sandboxes in five figures, whatever the list under them shows. Those removed from the
  * list are left out. Until they are read each figure is a dash, with its note's line kept.
@@ -72,8 +89,11 @@ function shortened(value: string): string {
 export function SandboxFigures({
   running,
   silent = NONE_SILENT,
+  overview,
 }: {
   running: SandboxObservation[] | null;
+  /** The turns now, as the Overview counts them. */
+  overview: PartRead<AdminOverview>;
   /** The hosts that have stopped answering. */
   silent?: ReadonlyMap<string, string>;
 }) {
@@ -87,12 +107,6 @@ export function SandboxFigures({
   };
   const measured = (covered: number) => `${covered} of ${count} measured`;
   const figures = [
-    {
-      label: 'Running',
-      value: count,
-      note: `${summary.idle} idle`,
-    },
-    { label: 'Turns running', value: summary.activeTurns },
     {
       label: 'Tasks',
       value: summary.sessions,
@@ -113,13 +127,13 @@ export function SandboxFigures({
     // A number and its unit stay on one line.
     <div className="[&_dt+dd]:whitespace-nowrap">
       <StatStrip label="Running sandboxes">
-        {figures.map(({ label, note, ...figure }) => (
-          <Stat
-            key={label}
-            label={label}
-            {...(running ? figure : { value: <span className={EMPTY_VALUE}>—</span> })}
-            note={note && (running ? note : <span>&nbsp;</span>)}
-          />
+        <Stat
+          label="Running"
+          {...(running ? { value: count, note: `${summary.idle} idle` } : UNREAD)}
+        />
+        <TurnsRunning overview={overview} />
+        {figures.map(({ label, ...figure }) => (
+          <Stat key={label} label={label} {...(running ? figure : UNREAD)} />
         ))}
       </StatStrip>
     </div>

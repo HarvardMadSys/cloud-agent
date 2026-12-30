@@ -47,9 +47,9 @@ const NO_FLAGS = {
 const RESUME =
   'Resume the existing deletion request for sandbox sandbox-one, shared by 2 tasks? It keeps its first choice to archive or not, and any archive already verified.';
 const FORCE_DISCARD =
-  'Permanently delete the sandbox shared by 2 tasks without uploading it to S3? The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Workspace files and agent session history on the server are destroyed and cannot be restored. Chat history remains.';
+  'Permanently delete the sandbox shared by 2 tasks without uploading it to S3? The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Chat history remains.';
 const STOPPED_DISCARD =
-  'Permanently delete the stopped sandbox shared by 2 tasks without uploading it to S3? Workspace files and agent session history on the server are destroyed and cannot be restored. Chat history remains.';
+  'Permanently delete the stopped sandbox shared by 2 tasks without uploading it to S3? Chat history remains.';
 const COLD_DISCARD =
   'Permanently delete sandbox sandbox-one, shared by 2 tasks? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. The files saved in its checkpoint are lost to its tasks, and the tasks cannot continue. Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 const FORCE_DELETE =
