@@ -212,7 +212,7 @@ passwords as Argon2id hashes.
 | `agent_local_auth_rate_limits` | One fixed-window abuse counter for a bucket and a hashed key. Ended windows are deleted as new ones open. | `baseline/accounts.py` |
 | `agent_local_access_terminations` | One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. `reported_at` (`0190_termination_reported.py`) is when the operator was last told that it stays open. | `baseline/accounts.py` |
 | `agent_local_setup` | First-run setup: the pending one-time setup code, or the time setup closed. | `baseline/accounts.py` |
-| `agent_local_signup_domains` | One email domain whose people need no approval, exact or with its subdomains, as the release before `0208_sign_up_domains_setting.py` stores it. The setting `accounts.signup_domains` holds the list now, and triggers keep the two the same until a later release drops the table. | `baseline/accounts.py` |
+| `agent_local_signup_domains` | One email domain whose people need no approval, exact or with its subdomains, as the release before `0213_sign_up_domains_setting.py` stores it. The setting `accounts.signup_domains` holds the list now, and triggers keep the two the same until a later release drops the table. | `baseline/accounts.py` |
 | `agent_local_broadcasts` | One administrator mail to accounts: its audience, its body and its send state. | `baseline/accounts.py` |
 | `agent_local_broadcast_recipients` | One account a broadcast goes to, with the address it had when the broadcast was created and the delivery outcome. | `baseline/accounts.py` |
 | `agent_user_profiles` | An owner's display name, profile picture and chosen companion. | `baseline/accounts.py` |

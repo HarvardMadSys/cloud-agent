@@ -7,6 +7,7 @@ domains are stored in. The last tests are about the list itself.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -294,19 +295,34 @@ async def test_a_domain_that_the_release_before_adds_or_removes_decides_at_once(
     assert await deployment.let_in("ben@lab.edu") is False
 
 
-async def test_nobody_is_approved_while_the_saved_policy_cannot_be_read(
-    deployment: _Deployment, pool: Any
-) -> None:
-    await deployment.save(approval_policy="domains")
-    await deployment.sign_up("ada@lab.edu")
-    token = deployment.mailer.token("verify_email")
+@contextlib.asynccontextmanager
+async def _settings_away(pool: Any) -> AsyncIterator[None]:
+    """While this is open every read of the saved settings fails."""
     await pool.execute("ALTER TABLE agent_settings RENAME TO agent_settings_away")
     try:
-        with pytest.raises(asyncpg.UndefinedTableError):
-            await deployment.http.post("/v1/auth/verify-email", json={"token": token})
+        yield
     finally:
         await pool.execute("ALTER TABLE agent_settings_away RENAME TO agent_settings")
-    assert await deployment.let_in("ada@lab.edu") is False
+
+
+@pytest.mark.parametrize("policy", ["manual", "domains"])
+async def test_a_link_followed_while_the_policy_cannot_be_read_works_once_it_can(
+    deployment: _Deployment, pool: Any, policy: str
+) -> None:
+    """Nobody is approved by a guess, and neither the link nor the notice of it is lost."""
+    await deployment.save(approval_policy=policy, signup_notify_emails="ops@other.edu")
+    await deployment.sign_up("ada@lab.edu")
+    token = {"token": deployment.mailer.token("verify_email")}
+    async with _settings_away(pool):
+        with pytest.raises(asyncpg.UndefinedTableError):
+            await deployment.http.post("/v1/auth/verify-email", json=token)
+    assert "new_application" not in [mail.kind for mail in deployment.mailer.sent]
+
+    followed = await deployment.http.post("/v1/auth/verify-email", json=token)
+    assert followed.status_code == 200, followed.text
+    assert await deployment.let_in("ada@lab.edu") is (policy == "domains")
+    told = [mail.to for mail in deployment.mailer.sent if mail.kind == "new_application"]
+    assert told == ([] if policy == "domains" else ["ops@other.edu"])
 
 
 async def _records(deployment: _Deployment) -> list[dict[str, Any]]:

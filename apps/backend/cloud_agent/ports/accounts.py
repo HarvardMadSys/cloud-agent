@@ -2,6 +2,11 @@
 
 Every method that changes an account or its admission bumps the account's one version in the same
 transaction, and every administrator change writes its audit row there too.
+
+Every method that verifies an account's identity, as a sign-up, a link or a code does, approves the
+account there too where the settings as they are saved then do, unless an administrator has decided
+on it. When they cannot be read the method raises and has changed nothing, so an emailed link or
+code still works.
 """
 
 from __future__ import annotations
@@ -316,7 +321,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         is off: accepted, not proven) or ``operator`` (made on the command
         line). ``purpose`` submits the Agent application at once, as a
         signup that waits for approval does; otherwise the account has not
-        applied yet.
+        applied yet. The approval policy does not decide on an ``operator``'s.
         """
         ...
 
@@ -362,8 +367,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         The identity is verified by ``provider``, so the account may sign in at
         once. The Terms are recorded as accepted: the button that starts the
         sign-in says that continuing accepts them. It has not applied for Agent
-        use; approving it is the caller's choice. ``False`` if the provider
-        account is linked to an account already.
+        use; the provider's own setting may approve it, as the approval policy
+        may. ``False`` if the provider account is linked to an account already.
         """
         ...
 
@@ -757,21 +762,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         Refused (``listed_admin_address``) for what the configured
         administrator address list would grant back, checked on the locked
         account, so every caller is held to it.
-        """
-        ...
-
-    async def approve_by_policy(
-        self, *, account_id: str, actor_id: str, by_signup_policy: bool = False
-    ) -> AccountRecord | None:
-        """Approve a verified, active account that a policy admits; ``None`` if it may not.
-
-        The automatic counterpart of an administrator's approval, in its own
-        audited transaction: refused (``None``) unless the account is active,
-        verified, never decided on before and has no open termination.
-
-        With ``by_signup_policy``, refused as well unless the saved sign-up policy
-        approves the account, both as they are in that transaction. When the policy
-        cannot be read this raises, and nothing is approved.
         """
         ...
 

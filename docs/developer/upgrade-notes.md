@@ -1211,7 +1211,7 @@ build, run the migration again. The downgrade drops the index.
 
 The domains whose people need no approval have moved from **Users → Sign-up
 rules** to **Settings → Sign-in**, where they show while the approval policy is
-`domains`. Whom they let in has not changed. `0208_sign_up_domains_setting` copies
+`domains`. Whom they let in has not changed. `0213_sign_up_domains_setting` copies
 them from their table into the setting `accounts.signup_domains`. It waits at most
 five seconds each for the locks of `agent_settings` and
 `agent_local_signup_domains`, and holds both until it ends.

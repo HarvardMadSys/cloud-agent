@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.sign_in_provider import KEY_APPROVE
 from cloud_agent.domain.signup_domains import (
     SIGNUP_DOMAINS,
     SignupPolicy,
@@ -50,6 +51,8 @@ _RESERVED_TLDS: tuple[str, ...] = (".test", ".example", ".invalid", ".localhost"
 
 #: The audit actor of an approval the policy made.
 POLICY_ACTOR = "signup-policy"
+#: The audit actor of an approval that ``sign_in_provider.approve_new_accounts`` gives.
+PROVIDER_ACTOR = "sign-in-provider"
 
 
 def is_email_domain_blocked(email: str) -> bool:
@@ -88,6 +91,14 @@ def signup_policy(saved: Mapping[str, Any]) -> SignupPolicy:
         by_domain=values[_APPROVAL_POLICY] == "domains",
         entries=tuple(domain_entries(str(values[SIGNUP_DOMAINS]))),
     )
+
+
+def provider_approves(saved: Mapping[str, Any]) -> bool:
+    """Whether ``saved``, read as for :func:`signup_policy`, approves the provider's new accounts."""
+    values, _problems = saved_values(
+        {KEY_APPROVE: saved[KEY_APPROVE]} if KEY_APPROVE in saved else {}
+    )
+    return bool(values[KEY_APPROVE])
 
 
 def admin_notify_enabled() -> bool:

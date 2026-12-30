@@ -14,7 +14,13 @@ from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
-from cloud_agent.accounts.policy import admin_emails
+from cloud_agent.accounts.policy import (
+    POLICY_ACTOR,
+    PROVIDER_ACTOR,
+    admin_emails,
+    provider_approves,
+    signup_policy,
+)
 from cloud_agent.domain.accounts import (
     ACCESS_GRANTING_ACTIONS,
     AccountNotFound,
@@ -39,6 +45,7 @@ from cloud_agent.ports.accounts import (
     TerminationAttempt,
 )
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
+from cloud_agent.storage._sql.documents import saved_settings
 from cloud_agent.storage._sql.erasure_leftovers import account_holders, record_no_copies
 from cloud_agent.storage._sql.local_accounts import (
     ACCESS_ENDED_SQL,
@@ -53,7 +60,6 @@ from cloud_agent.storage._sql.local_accounts import (
     locked_account,
     read_account,
     record,
-    saved_signup_policy,
     write_audit,
 )
 from cloud_agent.storage._sql.local_erasure import (
@@ -317,6 +323,7 @@ class PostgresLocalAccountRepository(
             user_name=user_name,
             tos_accepted=tos_accepted,
             purpose=purpose,
+            signs_up=email_verified_by != "operator",
         )
 
     @override
@@ -354,6 +361,7 @@ class PostgresLocalAccountRepository(
             user_name=user_name,
             tos_accepted=tos_accepted,
             purpose=purpose,
+            signs_up=True,
         )
 
     @override
@@ -367,6 +375,7 @@ class PostgresLocalAccountRepository(
             user_name=None,
             tos_accepted=True,
             purpose=None,
+            signs_up=True,
         )
 
     @override
@@ -407,6 +416,7 @@ class PostgresLocalAccountRepository(
         user_name: str | None,
         tos_accepted: bool,
         purpose: str | None,
+        signs_up: bool = False,
         approved_by: str | None = None,
     ) -> bool:
         try:
@@ -459,6 +469,10 @@ class PostgresLocalAccountRepository(
                         "submitted_at) VALUES ($1, 'pending', $2, NOW())",
                         account_id,
                         purpose,
+                    )
+                if signs_up:
+                    await self._approve_by_policy(
+                        conn, account_id, from_provider=identities[0][0] == "provider"
                     )
                 return True
         except IdentifierTaken:
@@ -671,42 +685,40 @@ class PostgresLocalAccountRepository(
             return AdminActionResult(account=await read_account(conn, account_id), edit=edit)
 
     @override
-    async def approve_by_policy(
-        self, *, account_id: str, actor_id: str, by_signup_policy: bool = False
-    ) -> AccountRecord | None:
-        async with self._pool.acquire() as conn, conn.transaction():
-            try:
-                current = await locked_account(conn, account_id)
-            except AccountNotFound:
-                return None
-            if (
-                current.status != "active"
-                or not current.identity_verified
-                or current.admission_status in ("approved", "rejected", "revoked")
-                # An earlier decision is an administrator's to change: applying again
-                # keeps who made it.
-                or current.reviewed_by is not None
-            ):
-                return None
-            if by_signup_policy:
-                policy = await saved_signup_policy(conn)
-                if not policy.approves(current.email, proven=current.email_proven):
-                    return None
-            try:
-                await _refuse_grant_while_cleanup_open(conn, account_id)
-                edit = plan_admin_action(current, "approve", reason=None, actor_account_id=None)
-            except AccountTransitionRefused:
-                return None
-            await self._write_edit(conn, current, edit, actor_id=actor_id)
-            await write_audit(
-                conn,
-                action="agent.local_account.approve",
-                actor_id=actor_id,
-                admin_ip="local",
-                account_id=account_id,
-                details=_audit_details(current, edit, current.version + 1),
-            )
-            return await read_account(conn, account_id)
+    async def _approve_by_policy(
+        self, conn: Any, account_id: str, *, from_provider: bool = False
+    ) -> None:
+        current = await locked_account(conn, account_id)
+        if (
+            current.status != "active"
+            or not current.identity_verified
+            or current.admission_status in ("approved", "rejected", "revoked")
+            # An earlier decision is an administrator's to change: applying again
+            # keeps who made it.
+            or current.reviewed_by is not None
+        ):
+            return
+        saved = await saved_settings(conn)
+        if from_provider and provider_approves(saved):
+            actor_id = PROVIDER_ACTOR
+        elif signup_policy(saved).approves(current.email, proven=current.email_proven):
+            actor_id = POLICY_ACTOR
+        else:
+            return
+        try:
+            await _refuse_grant_while_cleanup_open(conn, account_id)
+            edit = plan_admin_action(current, "approve", reason=None, actor_account_id=None)
+        except AccountTransitionRefused:
+            return
+        await self._write_edit(conn, current, edit, actor_id=actor_id)
+        await write_audit(
+            conn,
+            action="agent.local_account.approve",
+            actor_id=actor_id,
+            admin_ip="local",
+            account_id=account_id,
+            details=_audit_details(current, edit, current.version + 1),
+        )
 
     @override
     async def set_account_values(

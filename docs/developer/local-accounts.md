@@ -588,10 +588,12 @@ approval** (`accounts.signup_domains`), which **Settings → Sign-in** shows whi
 the policy is `domains`. An entry is a domain such as `example.edu`, or
 `*.example.edu` for its subdomains without the domain itself; it is saved in lower
 case, and an international one in its `xn--` form. A change of the list or of the
-policy counts for every account that is verified after it was saved. Its audit
-record names the domains it added and removed. The policy never approves an account
-that was rejected or whose access was withdrawn: when it applies again, it waits
-for an administrator.
+policy counts for every account that is verified after it was saved, as one of
+**Approve sign-ups from this provider automatically** does. While the saved settings
+cannot be read, no account is verified, and an emailed link or code still works
+afterwards. The audit record of a change names the domains it added and removed. The
+policy never approves an account that was rejected or whose access was withdrawn:
+when it applies again, it waits for an administrator.
 
 The administrator flag grants nothing on its own, and granting it never
 approves an account. Suspension revokes the account's sessions, clears the

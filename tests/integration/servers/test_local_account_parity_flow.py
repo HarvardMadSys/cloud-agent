@@ -680,8 +680,8 @@ async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(
 async def test_the_domain_policy_leaves_withdrawn_access_to_an_administrator(env, monkeypatch):
     storage, email = env.state.services.storage, "member@lab.edu"
     by_domain = {**settings.initial_settings(), "accounts.approval_policy": "domains"}
-    await save_settings(storage, monkeypatch, by_domain)
     account_id = await make_account(storage, email, admission="approved")
+    await save_settings(storage, monkeypatch, by_domain)
     async with _client(env) as http:
         assert (await _admin(http, env, account_id, "revoke")).status_code == 200
         await enforce_ended_access(storage)

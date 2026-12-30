@@ -17,8 +17,8 @@ from cloud_agent.storage.repositories.settings import SettingsRevisionConflict
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0207_given_up_indexes"
-_REVISION = "0208_sign_up_domains_setting"
+_BEFORE = "0212_account_address"
+_REVISION = "0213_sign_up_domains_setting"
 
 # As the release before the migration adds, removes and saves.
 _ADD = (

@@ -787,12 +787,12 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "One email domain whose people need no approval, exact or with its "
-"subdomains, as the release before `0208_sign_up_domains_setting.py` "
+"subdomains, as the release before `0213_sign_up_domains_setting.py` "
 "stores it. The setting `accounts.signup_domains` holds the list now, and "
 "triggers keep the two the same until a later release drops the table."
 msgstr ""
 "一个邮箱域名，可以只匹配域名本身，也可以连同其子域名；该域名下的人无需审批。这是 "
-"`0208_sign_up_domains_setting.py` 之前的版本保存列表的方式。列表现在保存在设置 "
+"`0213_sign_up_domains_setting.py` 之前的版本保存列表的方式。列表现在保存在设置 "
 "`accounts.signup_domains` 中，触发器使两者保持一致，直到后续版本删除这张表。"
 
 #: ../developer/database-schema.md

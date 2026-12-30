@@ -36,7 +36,6 @@ from cloud_agent.accounts.passwords import (
     verify_password,
 )
 from cloud_agent.accounts.policy import (
-    POLICY_ACTOR,
     admin_emails,
     is_email_domain_blocked,
     require_email_verification,
@@ -350,20 +349,15 @@ class LocalAccountFlows:
             await self._notify_admins(account)
 
     async def after_verified_identity(self, account_id: str, *, applied: bool) -> SignUpOutcome:
-        """Apply the approval policy once an identity is (or may be) verified.
+        """What became of an account whose identity is (or may be) verified now.
 
-        A waiting application tells the administrators once, when its identity becomes
-        verified. ``applied`` is false for a re-check that must not notify again.
+        The transaction that verified it has applied the approval policy. A waiting
+        application tells the administrators once, when its identity becomes verified:
+        ``applied`` is false where they are not to hear of it.
         """
         account = await self._accounts.get_account(account_id)
         if account is None:
             return SignUpOutcome(account=None, waits_for_approval=False)
-        if account.identity_verified:
-            approved = await self._accounts.approve_by_policy(
-                account_id=account_id, actor_id=POLICY_ACTOR, by_signup_policy=True
-            )
-            if approved is not None:
-                return SignUpOutcome(account=approved, waits_for_approval=False)
         waits = account.admission_status == "pending"
         if waits and applied and account.identity_verified:
             await self.notify_admins(account)

@@ -28,16 +28,16 @@ plane of this release that still serves would read a missing one as an empty lis
 everybody. Until it is stopped it does not see what the table is changed to. The control plane from
 before ignores the setting and keeps it, and the next upgrade writes it from the table.
 
-Revision ID: 0208_sign_up_domains_setting
-Revises: 0207_given_up_indexes
+Revision ID: 0213_sign_up_domains_setting
+Revises: 0212_account_address
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0208_sign_up_domains_setting"
-down_revision = "0207_given_up_indexes"
+revision = "0213_sign_up_domains_setting"
+down_revision = "0212_account_address"
 branch_labels = None
 depends_on = None
 
