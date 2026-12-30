@@ -299,6 +299,27 @@ describe('standalone pinned section', () => {
     },
   );
 
+  it('gives focus back to the row after a Retry that was clicked and refused', async () => {
+    api.pin
+      .mockRejectedValueOnce(new Error('refused'))
+      .mockRejectedValueOnce(new Error('refused again'));
+    render(page);
+    const row = await screen.findByRole('link', { name: /^Regular task/ });
+    const quick = within(row.closest<HTMLElement>('[aria-busy]')!).getByRole('button', {
+      name: 'Pin task',
+    });
+    act(() => quick.focus());
+    fireEvent.click(quick, { detail: 1 });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    act(() => retry.focus());
+    fireEvent.click(retry, { detail: 1 });
+    await screen.findByText('refused again');
+    const again = screen.getByRole('button', { name: 'Retry' });
+    act(() => again.focus());
+    fireEvent.keyDown(again, { key: 'Escape' });
+    expect(row).toHaveFocus();
+  });
+
   it('leaves the open task alone, in name and in place, when another is pinned', async () => {
     rows.push(conversation('Open task', 'owner/recent', false));
     api.pathname = '/Open task';

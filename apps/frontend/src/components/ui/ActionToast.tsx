@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import toast, { type Toast } from 'react-hot-toast';
 
 /** Long enough to read what happened, decide, and get to the button. */
@@ -60,13 +60,15 @@ function ActionToastBody({
       button.current?.focus();
     }
   }, []);
-  // It came to a hidden page: its time starts when that is seen.
-  useEffect(() => {
-    if (!visible || !document.hidden) return undefined;
-    const seen = () => onHold(document.activeElement === button.current);
-    document.addEventListener('visibilitychange', seen);
-    return () => document.removeEventListener('visibilitychange', seen);
+  // Its time runs while the page is seen and the button has no focus.
+  const keepTime = useCallback(() => {
+    if (visible) onHold(document.hidden || document.activeElement === button.current);
   }, [visible, onHold]);
+  useEffect(() => {
+    keepTime();
+    document.addEventListener('visibilitychange', keepTime);
+    return () => document.removeEventListener('visibilitychange', keepTime);
+  }, [keepTime]);
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="min-w-0">
@@ -80,8 +82,8 @@ function ActionToastBody({
         type="button"
         // A click made with a key, or by a screen reader, counts no presses.
         onClick={(event) => onAct(event.detail === 0)}
-        onFocus={() => visible && onHold(true)}
-        onBlur={() => visible && onHold(false)}
+        onFocus={keepTime}
+        onBlur={keepTime}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
@@ -104,11 +106,10 @@ let count = 0;
 
 /**
  * Says what was done, with one button that answers it, such as Undo. It stays
- * for 8 s, which start when the page is seen. The timer stops while the pointer
- * is on the toasts, which the toaster does for every toast, and while the
- * button has focus; when focus leaves, the 8 s start again. Escape on the
- * button closes it. The action runs once, and not from a toast that is already
- * leaving.
+ * for 8 s. The timer stops while the pointer is on the toasts, which the
+ * toaster does for every toast, while the button has focus and while the page
+ * is hidden; after the last two, the 8 s start again. Escape on the button
+ * closes it. The action runs once, and not from a toast that is already leaving.
  */
 export function showActionToast(options: ActionToastOptions): void {
   const { id, kind = 'success', message, subject, action } = options;
@@ -123,6 +124,7 @@ export function showActionToast(options: ActionToastOptions): void {
   const show = (duration: number) => {
     if (!closed) toast[kind](body, { id, duration, ...(kind === 'error' && { ariaProps: ALERT }) });
   };
+  const hold = (held: boolean) => show(held ? Infinity : ACTION_TOAST_MS);
   const body = (shown: Toast) => (
     <ActionToastBody
       key={key}
@@ -136,9 +138,9 @@ export function showActionToast(options: ActionToastOptions): void {
         close(keyboard);
         action.run(keyboard);
       }}
-      onHold={(held) => show(held ? Infinity : ACTION_TOAST_MS)}
+      onHold={hold}
       onClose={() => close(true)}
     />
   );
-  show(document.hidden ? Infinity : ACTION_TOAST_MS);
+  show(ACTION_TOAST_MS);
 }

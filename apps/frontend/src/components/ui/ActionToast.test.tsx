@@ -18,6 +18,7 @@ afterEach(() => {
   act(() => toast.remove());
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -133,27 +134,55 @@ it('takes focus for a notice that replaces one still on its way out', () => {
   expect(undo()).toHaveFocus();
 });
 
-it('starts its time once the page is seen, where it came to a hidden one', () => {
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-  show();
-  pass(60_000);
-  expect(undo()).toBeInTheDocument();
-  hidden.mockRestore();
+/** The tab is hidden, or shown again. */
+function hide(hidden: boolean) {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
   fireEvent(document, new Event('visibilitychange'));
-  pass(7900);
-  expect(undo()).toBeInTheDocument();
-  pass(200);
+}
+
+it.each(['before it came', 'after it came'])(
+  'waits while the page is hidden, where that was %s',
+  (when) => {
+    if (when === 'before it came') hide(true);
+    show();
+    pass(500);
+    if (when === 'after it came') hide(true);
+    pass(60_000);
+    expect(undo()).toBeInTheDocument();
+    hide(false);
+    pass(7900);
+    expect(undo()).toBeInTheDocument();
+    pass(200);
+    pass(2000);
+    expect(undo()).toBeNull();
+  },
+);
+
+it('does not stay for good where the page is seen just as it comes', () => {
+  hide(true);
+  act(() => {
+    showActionToast({ id: 'one', message: 'Archived', action: { label: 'Undo', run: vi.fn() } });
+    hide(false);
+  });
+  pass(8100);
   pass(2000);
   expect(undo()).toBeNull();
 });
 
+it('still waits for its button’s focus as the page is seen again', () => {
+  show({ takeFocus: true });
+  hide(true);
+  hide(false);
+  pass(60_000);
+  expect(undo()).toHaveFocus();
+});
+
 it('stays away where it was dismissed before the page is seen', () => {
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  hide(true);
   show();
   act(() => toast.dismiss('one'));
   pass(2000);
-  hidden.mockRestore();
-  fireEvent(document, new Event('visibilitychange'));
+  hide(false);
   expect(undo()).toBeNull();
 });
 

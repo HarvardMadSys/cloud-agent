@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast, { Toaster } from 'react-hot-toast';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { expectReady, held } from '@/test/heldRequest';
@@ -260,27 +260,81 @@ it('takes a failure away as the row is archived again', async () => {
 });
 
 it.each([
-  { goesOn: false, says: 'leaves the page of the task that is archived' },
-  { goesOn: true, says: 'keeps a reader who went on to another task before it was archived' },
-])('$says', async ({ goesOn }) => {
-  api.pathname = '/a';
+  { at: '/a', then: '/a', leaves: true, says: 'leaves the page of the task that is archived' },
+  { at: '/b', then: '/a', leaves: true, says: 'leaves it where the task was opened before Retry' },
+  { at: '/a', then: '/b', leaves: false, says: 'keeps a reader who went on to another task' },
+  {
+    at: '/a',
+    then: '/usage',
+    leaves: false,
+    says: 'keeps a reader who went on to a page of no task',
+  },
+])('$says', async ({ at, then, leaves }) => {
+  api.pathname = at;
   api.archive.mockRejectedValueOnce(new Error('refused'));
   const view = render(page);
   await screen.findByRole('link', { name: 'Task a' });
   chooseRowAction('Task a', 'Archive task');
   const retry = await screen.findByRole('button', { name: 'Retry' });
-  if (goesOn) {
-    api.pathname = '/b';
-    view.rerender(
-      <>
-        <AgentsSidebar />
-        {toaster}
-      </>,
-    );
-  }
+  api.pathname = then;
+  view.rerender(
+    <>
+      <AgentsSidebar />
+      {toaster}
+    </>,
+  );
   fireEvent.click(retry);
   await screen.findByText('Task archived');
-  expect(api.replace.mock.calls).toEqual(goesOn ? [] : [['/']]);
+  expect(api.replace.mock.calls).toEqual(leaves ? [['/']] : []);
+});
+
+/** Escape, on the button of the notice that says `words`. */
+async function leave(words: string) {
+  const notice = (await screen.findByText(words)).closest<HTMLElement>('[role]')!;
+  const button = within(notice).getByRole('button');
+  act(() => button.focus());
+  fireEvent.keyDown(button, { key: 'Escape' });
+}
+
+it('gives focus back to the row’s menu button after an archive from its menu was refused', async () => {
+  api.archive.mockRejectedValueOnce(new Error('refused'));
+  render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  chooseRowAction('Task a', 'Archive task');
+  await leave('refused');
+  expect(screen.getByRole('button', { name: 'More actions for Task a' })).toHaveFocus();
+});
+
+describe('focus after an archive that was started with the mouse, and refused', () => {
+  const click = (button: HTMLElement) => {
+    act(() => button.focus());
+    fireEvent.click(button, { detail: 1 });
+  };
+  beforeEach(async () => {
+    api.archive.mockRejectedValueOnce(new Error('refused'));
+    render(page);
+    await screen.findByRole('link', { name: 'Task a' });
+    click(screen.getAllByRole('button', { name: 'Archive task' })[0]);
+    await screen.findByRole('button', { name: 'Retry' });
+  });
+
+  it('goes to the row, as only the pointer shows the button that was used', async () => {
+    await leave('refused');
+    expect(screen.getByRole('link', { name: 'Task a' })).toHaveFocus();
+  });
+
+  it('goes to the row after a Retry that was clicked, too', async () => {
+    api.archive.mockRejectedValueOnce(new Error('refused again'));
+    click(screen.getByRole('button', { name: 'Retry' }));
+    await leave('refused again');
+    expect(screen.getByRole('link', { name: 'Task a' })).toHaveFocus();
+  });
+
+  it('goes to the row beside it once that Retry has archived it', async () => {
+    click(screen.getByRole('button', { name: 'Retry' }));
+    await leave('Task archived');
+    expect(screen.getByRole('link', { name: 'Task b' })).toHaveFocus();
+  });
 });
 
 it('holds a row pinned here and archived from its page until both are answered', async () => {

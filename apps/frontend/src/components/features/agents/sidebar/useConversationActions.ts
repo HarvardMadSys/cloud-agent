@@ -43,6 +43,12 @@ function accountToasts() {
   };
 }
 
+/** How an action was started: whether from the keyboard, and where focus goes back to. */
+interface Press {
+  keyboard: boolean;
+  returnFocus: () => void;
+}
+
 /** Whether the control the reader just used was used from the keyboard. */
 function usedKeyboard(): boolean {
   try {
@@ -52,14 +58,19 @@ function usedKeyboard(): boolean {
   }
 }
 
-/** Gives focus back to the control in use now or, once its row has gone, to the row beside that. */
+/**
+ * Gives focus back to the control in use now, to its row or, once that has gone, to the row beside
+ * it. Made at the first press and handed on through each Retry and Undo: those are pressed in a
+ * notice, which goes.
+ */
 function wayBack(): () => void {
   const used = document.activeElement as HTMLElement | null;
   const row = used?.closest('[aria-busy]');
-  const links = [row?.nextElementSibling, row?.previousElementSibling].map((beside) =>
-    beside?.querySelector('a'),
+  const links = [row, row?.nextElementSibling, row?.previousElementSibling].map((one) =>
+    one?.querySelector('a'),
   );
-  const places = used === document.body ? links : [used, ...links];
+  // The row's quick buttons are out of the tab order, and are seen only under the pointer.
+  const places = used && used.tabIndex >= 0 ? [used, ...links] : links;
   return () => {
     const place =
       places.find((candidate) => candidate?.isConnected) ??
@@ -135,14 +146,13 @@ export function useConversationActions({
     return reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed'));
   });
 
-  const page = useRef({ activeKey, pathname });
-  page.current = { activeKey, pathname };
-  /** Leaves the page of a task that has gone, unless the reader left it before the answer. */
+  // The lists forget a row as its archive is announced: the address still shows that task.
+  const page = useRef({ key: activeKey, pathname });
+  if (activeKey !== null || page.current.pathname !== pathname)
+    page.current = { key: activeKey, pathname };
+  /** Leaves the page of a task that has gone, where the reader is on it at the answer. */
   const leavePage = (key: string) => {
-    const now = page.current;
-    // The lists forget a row as its archive is announced: then the address tells.
-    const stays = now.activeKey === null ? now.pathname === pathname : now.activeKey === key;
-    if (activeKey === key && stays) router.replace('/');
+    if (page.current.key === key) router.replace('/');
   };
 
   /** Holds the row until the returned function is called. */
@@ -177,8 +187,7 @@ export function useConversationActions({
     key: string,
     jobId: string,
     subject: string,
-    returnFocus: () => void,
-    keyboard: boolean,
+    { keyboard, returnFocus }: Press,
   ) {
     try {
       await restoreAgentJob(jobId);
@@ -187,17 +196,20 @@ export function useConversationActions({
         id: `archived:${key}`,
         message: failure(cause, 'sessionArchive.restoreFailed'),
         subject,
-        retry: (again) => undoArchive(key, jobId, subject, returnFocus, again),
+        retry: (again) => undoArchive(key, jobId, subject, { keyboard: again, returnFocus }),
         takeFocus: keyboard,
         returnFocus,
       });
     }
   }
   /** `subject`, the task's title, tells the notices of two archives in a row apart. */
-  async function archive(key: string, jobId: string, subject: string) {
+  async function archive(
+    key: string,
+    jobId: string,
+    subject: string,
+    { keyboard, returnFocus }: Press = { keyboard: usedKeyboard(), returnFocus: wayBack() },
+  ) {
     const id = `archived:${key}`;
-    const keyboard = usedKeyboard();
-    const returnFocus = wayBack();
     const answered = markBusy(key);
     toast.dismiss(id);
     try {
@@ -213,7 +225,7 @@ export function useConversationActions({
         subject,
         action: {
           label: t('sidebar.undoArchive'),
-          run: (again) => void undoArchive(key, jobId, subject, returnFocus, again),
+          run: (again) => void undoArchive(key, jobId, subject, { keyboard: again, returnFocus }),
         },
         takeFocus: keyboard,
         returnFocus,
@@ -223,7 +235,7 @@ export function useConversationActions({
         id,
         message: failure(cause, 'sidebar.archiveFailed'),
         subject,
-        retry: () => archive(key, jobId, subject),
+        retry: (again) => archive(key, jobId, subject, { keyboard: again, returnFocus }),
         returnFocus,
       });
     } finally {
@@ -247,9 +259,14 @@ export function useConversationActions({
     });
   }
 
-  async function setPinned(key: string, jobId: string, pinned: boolean, subject: string) {
+  async function setPinned(
+    key: string,
+    jobId: string,
+    pinned: boolean,
+    subject: string,
+    returnFocus = wayBack(),
+  ) {
     const id = `pinned:${key}`;
-    const returnFocus = wayBack();
     const answered = markBusy(key);
     toast.dismiss(id);
     // Read before the request: its answer is announced to the sidebar, which
@@ -273,7 +290,7 @@ export function useConversationActions({
         id,
         message: failure(cause, pinned ? 'sidebar.pinFailed' : 'sidebar.unpinFailed'),
         subject,
-        retry: () => setPinned(key, jobId, pinned, subject),
+        retry: () => setPinned(key, jobId, pinned, subject, returnFocus),
         returnFocus,
       });
     } finally {
