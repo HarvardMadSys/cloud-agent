@@ -668,7 +668,7 @@ export function ProjectFolder({
   retryKey?: number;
   managedRefresh: boolean;
   readPage: ConversationReader;
-  hiddenThreads: Set<string>;
+  hiddenThreads: ReadonlySet<string>;
   pinUpdates: ReadonlyMap<string, SidebarPinUpdate>;
   registerRows: (rows: SidebarConversation[], loadedRefresh: number | null) => void;
   orderRows: (rows: SidebarConversation[]) => SidebarConversation[];
