@@ -1,6 +1,7 @@
 import {
   getAgentRunnerHostCapacityHistory,
   getAgentRunnerHosts,
+  type AgentHostCapacityHistory,
   type AgentRunnerHostPool,
   type CapacityRange,
 } from '@/lib/api/admin';
@@ -54,11 +55,37 @@ export const autoScaling = adminKept('auto-scaling', async (signal) =>
   answeredNow(await getCloudLabAutoscaling(signal)),
 );
 export const computeOperations = adminKept('operations', () => getComputeOperations());
+/** A reading may arrive up to 90 seconds after it was taken, so the newest minutes are read again. */
+const LATE_READINGS_MS = 5 * 60_000;
+
+/** The curve up to now, from the one read before: a day has 1,441 points, and one is new a minute. */
+async function curveUpToNow(
+  last: AgentHostCapacityHistory,
+  signal: AbortSignal,
+  host: string,
+  range: CapacityRange,
+): Promise<AgentHostCapacityHistory> {
+  const from = new Date(Date.parse(last.until) - LATE_READINGS_MS).toISOString();
+  const now = await getAgentRunnerHostCapacityHistory(host, range, signal, from);
+  // The host enrolled again, and none of the points kept are the new enrollment's.
+  if (now.capacity_epoch !== last.capacity_epoch)
+    return getAgentRunnerHostCapacityHistory(host, range, signal);
+  const begins = Date.parse(now.since);
+  // An older server sends every point, and then none of the kept ones is before the first.
+  const joins = Date.parse(now.points[0]?.bucket_at ?? now.until);
+  const kept = last.points.filter(({ bucket_at }) => {
+    const at = Date.parse(bucket_at);
+    return at >= begins && at < joins;
+  });
+  return { ...now, points: [...kept, ...now.points] };
+}
 /** One host's load over time. The last argument is its enrollment, which has a curve of its own. */
 export const capacityHistory = adminKept(
   'capacity-history',
   (signal, host: string, range: CapacityRange, _epoch: string | null) =>
     getAgentRunnerHostCapacityHistory(host, range, signal),
+  undefined,
+  curveUpToNow,
 );
 /** What the release of a server would meet now. */
 export const retirementImpact = adminKept('retirement-impact', (_signal, id: string) =>

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.schemas.capacity_protocol import history_window
+from cloud_agent.schemas.capacity_protocol import first_history_point, history_window
 
 if TYPE_CHECKING:
+    from datetime import datetime
     from typing import Any
 
     import asyncpg
@@ -108,7 +109,7 @@ class PostgresHostCapacityRepository:
         return 0 if removed is None else int(removed)
 
     async def host_capacity_history(
-        self, *, host: str, range_seconds: int
+        self, *, host: str, range_seconds: int, points_since: datetime | None = None
     ) -> dict[str, Any] | None:
         """Read one host's stored capacity history for the current epoch.
 
@@ -120,13 +121,16 @@ class PostgresHostCapacityRepository:
         Args:
             host: Enrollment name.
             range_seconds: Window length ending at the read's own minute.
+            points_since: Leave out the rows before this minute. The window
+                stays the whole range.
 
         Returns:
-            ``{"capacity_epoch", "since", "until", "observed_at", "rows"}``,
-            or ``None`` when no such host exists. A host that has never
-            reported capacity answers with an empty point list rather than
-            ``None``: it exists, and "not measured" is a different answer from
-            "not here".
+            ``{"capacity_epoch", "since", "until", "points_from",
+            "observed_at", "rows"}``, or ``None`` when no such host exists.
+            ``points_from`` is the first minute the rows cover. A host that
+            has never reported capacity answers with an empty point list
+            rather than ``None``: it exists, and "not measured" is a different
+            answer from "not here".
         """
         async with (
             self._pool.acquire() as conn,
@@ -139,6 +143,7 @@ class PostgresHostCapacityRepository:
             if epoch is None:
                 return None
             since, until = history_window(now=observed_at, seconds=range_seconds)
+            points_from = first_history_point(points_since=points_since, since=since, until=until)
             rows = await conn.fetch(
                 """
                 SELECT bucket_at, sampled_at, linux_boot_id, cpu_percent,
@@ -151,13 +156,14 @@ class PostgresHostCapacityRepository:
                 """,
                 host,
                 epoch,
-                since,
+                points_from,
                 until,
             )
         return {
             "capacity_epoch": epoch,
             "since": since,
             "until": until,
+            "points_from": points_from,
             "observed_at": observed_at,
             "rows": [dict(row) for row in rows],
         }
