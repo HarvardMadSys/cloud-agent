@@ -27699,6 +27699,11 @@
             "title": "Waits For Sandbox Storage",
             "type": "boolean"
           },
+          "waits_for_server_slot": {
+            "description": "Whether the turn named by `job_id` waits for a free slot on the server of its chat's sandbox, the only one that can run it. Always false while `stalled`, `at_running_turn_cap` or `waits_for_server_update` is set.",
+            "title": "Waits For Server Slot",
+            "type": "boolean"
+          },
           "waits_for_server_update": {
             "description": "Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show.",
             "title": "Waits For Server Update",
@@ -27712,6 +27717,7 @@
           "waits_for_removed_server",
           "waits_for_disk_space",
           "waits_for_sandbox_storage",
+          "waits_for_server_slot",
           "sandbox_restore_failed"
         ],
         "title": "OwnerQueueStatus",
