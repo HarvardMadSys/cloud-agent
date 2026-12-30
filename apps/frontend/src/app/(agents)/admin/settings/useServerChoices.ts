@@ -48,7 +48,7 @@ export function unreadInWords({ what }: Unread, refer: ReadonlySet<string>): str
   return said.length ? said.join(' ') : null;
 }
 
-export interface NamedServers {
+interface NamedServers {
   servers: ServerChoices;
   /** The auto-scaling pool as it is now, not its settings. */
   pool: PoolRead;
