@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/avatarGuide';
 import { useT } from '@/components/providers';
 import { Disclosure } from '@/components/ui/Disclosure';
 

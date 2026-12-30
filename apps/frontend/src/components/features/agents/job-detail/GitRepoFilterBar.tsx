@@ -3,7 +3,6 @@
 import { useT } from '@/components/providers';
 import { FilterChip } from '@/components/ui/FilterChip';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
-import '@/lib/i18n/dictionaries/taskPage';
 import type { AgentDiffFile, AgentJobRepository } from '../types';
 
 export interface GitRepoPill {
