@@ -29,6 +29,7 @@ ROOT = "/admin/agent"
 FREE_FORM = {
     ("GET", f"{ROOT}/compute-autoscaling/cloudlab"),
     ("PUT", f"{ROOT}/compute-autoscaling/cloudlab"),
+    ("POST", f"{ROOT}/compute-autoscaling/retry"),
     # Server setups, which the web client reads elsewhere.
     ("GET", f"{ROOT}/compute-deployment-profiles"),
     ("DELETE", f"{ROOT}/compute-deployment-profiles/{{profile_id}}"),

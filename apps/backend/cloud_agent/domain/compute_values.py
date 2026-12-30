@@ -7,7 +7,8 @@ they are.
 from __future__ import annotations
 
 import ipaddress
-from typing import Annotated, Any, Literal, Self
+import json
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -29,6 +30,20 @@ from cloud_agent.domain.compute import (
     DEFAULT_MOVE_OUT_BEFORE_SECONDS,
     validate_sandbox_storage_path,
 )
+from cloud_agent_shared.storable_fields import StorableName
+from cloud_agent_shared.storable_text import is_storable_json
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+def is_kept_by_jsonb(value: Any) -> bool:
+    """Whether PostgreSQL stores a JSON value as it is, in its texts and its numbers."""
+    try:
+        json.dumps(value, allow_nan=False)
+    except (ValueError, RecursionError):
+        return False
+    return is_storable_json(value)
 
 
 class UnfitValues(ValueError):
@@ -116,7 +131,7 @@ class RenewalPolicy(_ComputeValues):
     stop_new_groups_before_seconds: int = Field(default=1800, ge=0, le=604800)
     stop_claims_before_seconds: int = Field(default=300, ge=0, le=604800)
     move_out_before_seconds: int = Field(default=DEFAULT_MOVE_OUT_BEFORE_SECONDS, ge=0, le=604800)
-    reason: str = Field(default="", max_length=2000)
+    reason: StorableName = Field(default="", max_length=2000)
     rotation_enabled: bool = False
     max_node_age_seconds: int = Field(default=604800, ge=3600, le=2592000)
     # In the order tried.
@@ -129,15 +144,21 @@ class RenewalPolicy(_ComputeValues):
     @model_validator(mode="after")
     def ordered_deadlines(self) -> Self:
         """Renew early enough to react before either admission deadline."""
+        unfit = {}
         if not (
             self.extend_to_horizon_seconds
             > self.renew_before_seconds
             > self.stop_new_groups_before_seconds
             >= self.stop_claims_before_seconds
         ):
-            raise ValueError("require horizon > renew_before > stop_new_groups >= stop_claims")
+            unfit["renew_before_seconds"] = (
+                "Extend by must be longer than Ask before the end, that longer than Refuse "
+                "sandboxes before the end, and that not shorter than Refuse turns before the end."
+            )
         if self.enabled and not self.reason:
-            raise ValueError("an actual reason is required to enable automatic renewal")
+            unfit["reason"] = "Enter the reason given to the provider."
+        if unfit:
+            raise UnfitValues(unfit)
         if self.rotation_enabled and (not self.enabled or not self.node_types):
             raise ValueError("node replacement needs automatic renewal and candidate node types")
         if len(set(self.node_types)) != len(self.node_types):
@@ -152,7 +173,7 @@ class CloudLabAutoscalingPolicy(_ComputeValues):
     provider_id: Literal["cloudlab", "chameleon"] = "cloudlab"
     min_hosts: int = Field(default=0, ge=0, le=8)
     max_hosts: int = Field(default=0, ge=0, le=8)
-    connection_id: str | None = Field(default=None, min_length=1, max_length=128)
+    connection_id: StorableName | None = Field(default=None, min_length=1, max_length=128)
     configuration: dict[str, Any] = Field(default_factory=dict)
     deployment_profiles: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]] = Field(
         default_factory=list, max_length=8
@@ -170,20 +191,39 @@ class CloudLabAutoscalingPolicy(_ComputeValues):
         """Accept only the shared absolute sandbox-storage path grammar."""
         return None if value is None else validate_sandbox_storage_path(value)
 
+    @field_validator("configuration")
+    @classmethod
+    def validate_configuration(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """Refuse the texts and the numbers that ``jsonb`` does not take."""
+        if not is_kept_by_jsonb(value):
+            raise ValueError("A value has a character or a number that cannot be saved")
+        return value
+
     @model_validator(mode="after")
     def validate_capacity(self) -> Self:
         """Keep capacity, profile reservations and v1 renewal features coherent."""
-        if self.min_hosts > self.max_hosts:
-            raise ValueError("minimum hosts cannot exceed maximum hosts")
-        if len(set(self.deployment_profiles)) != len(self.deployment_profiles):
-            raise ValueError("deployment profiles must be distinct")
         if self.renewal_policy.rotation_enabled:
             raise ValueError("automatic node rotation is not supported by autoscaling v1")
-        if self.max_hosts > len(self.deployment_profiles):
-            raise ValueError("maximum hosts exceeds reserved deployment profiles")
-        if self.enabled and (self.max_hosts < 1 or self.connection_id is None):
-            raise ValueError("enabled autoscaling requires capacity and a provider account")
+        if unfit := unfit_pool(self.model_dump()):
+            raise UnfitValues(unfit)
         return self
+
+
+def unfit_pool(policy: Mapping[str, Any]) -> dict[str, str]:
+    """What of an auto-scaling policy does not go together, or is missing while it is on."""
+    unfit = {}
+    most, setups = policy["max_hosts"], policy["deployment_profiles"]
+    if policy["min_hosts"] > most:
+        unfit["min_hosts"] = "Fewest servers must not be more than Most servers."
+    if len(set(setups)) != len(setups):
+        unfit["deployment_profiles"] = "Name each server setup once."
+    elif most > len(setups) or (policy["enabled"] and not setups):
+        unfit["deployment_profiles"] = "Each server of the pool needs a server setup of its own."
+    if policy["enabled"] and most < 1:
+        unfit["max_hosts"] = "Auto-scaling needs room for one server or more."
+    if policy["enabled"] and policy["connection_id"] is None:
+        unfit["connection_id"] = "Choose the account that auto-scaling uses."
+    return unfit
 
 
 class SetupMachine(_ComputeValues):
