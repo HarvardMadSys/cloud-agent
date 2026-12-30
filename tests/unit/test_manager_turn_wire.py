@@ -68,24 +68,20 @@ STREAMED = {
     "transfer-encoding": "chunked",
 }
 COMPLETED = (
-    b'{"kind":"result","status":"completed","final_output":"done","exit_code":0,'
+    b'{"kind":"result","status":"completed","exit_code":0,'
     b'"native_turn_settled":true,"prompt_lost":false,"raw_tail":"","stderr":"a warning\\n",'
     b'"resources":{"process_observation_complete":true,"tool_calls":[],"closed":true}}\n'
 )
 FAILED = COMPLETED.replace(
-    b'"completed","final_output":"done","exit_code":0,"native_turn_settled":true',
-    b'"failed","final_output":"","exit_code":1,"native_turn_settled":false',
+    b'"completed","exit_code":0,"native_turn_settled":true',
+    b'"failed","exit_code":1,"native_turn_settled":false',
 )
 PROMPT_LOST = COMPLETED.replace(
-    b'"completed","final_output":"done","exit_code":0,"native_turn_settled":true,'
-    b'"prompt_lost":false',
-    b'"failed","final_output":"refused","exit_code":1,"native_turn_settled":true,'
-    b'"prompt_lost":true',
+    b'"completed","exit_code":0,"native_turn_settled":true,"prompt_lost":false',
+    b'"failed","exit_code":1,"native_turn_settled":true,"prompt_lost":true',
 )
-CANCELLED = (
-    COMPLETED.replace(b'"completed"', b'"cancelled"')
-    .replace(b'"done"', b'""')
-    .replace(b'"exit_code":0', b'"exit_code":130')
+CANCELLED = COMPLETED.replace(b'"completed"', b'"cancelled"').replace(
+    b'"exit_code":0', b'"exit_code":130'
 )
 
 
@@ -292,6 +288,19 @@ def test_the_result_of_a_run_that_does_not_complete(wire, supervisor, result, la
     stream.close()
 
     assert bytes(_answered(wire).answer) == last
+
+
+def test_an_answer_longer_than_one_line_may_be_does_not_fail_its_turn(wire, supervisor):
+    """Its messages went as events, so the result does not repeat them."""
+    answer = "答" * (6 * 2**20)
+    assert len(json.dumps(answer)) > MAX_PROTOCOL_LINE_BYTES * 4
+    supervisor.turn.result = TurnResult("completed", answer, 0, native_turn_settled=True)
+    supervisor.turn.end()
+
+    relayed = relay(wire.client)
+
+    assert relayed.outcome.exit_code == 0
+    assert bytes(_answered(wire).answer) == COMPLETED
 
 
 class Refused(NamedTuple):

@@ -6,7 +6,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.environment_preparation import prepared_in, runs_no_script
+from cloud_agent_host.environment.environment_preparation import prepared_in, runs_no_script
 from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,

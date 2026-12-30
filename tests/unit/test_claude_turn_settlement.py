@@ -1261,7 +1261,8 @@ def test_a_completed_resident_turn_finishes_the_platform_attempt(resident, monke
     assert frame["kind"] == "result"
     assert frame["status"] == "completed"
     assert frame["native_turn_settled"] is True
-    assert frame["final_output"] == "All 214 tests pass."
+    assert owner.turn is not None
+    assert owner.turn.wait().final_output == "All 214 tests pass."
     assert owner.completed == [owner.turn] and owner.aborted == []
     assert exit_code == 0
     assert len(settlements(supervisor)) == 1

@@ -21,8 +21,6 @@ from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
 )
-from cloud_agent_host import workspace_git
-from cloud_agent_host.project_repositories import missing_commits_script
 from cloud_agent_host.source_preparation import (
     _resident_base_ready,
     _retained_head,
@@ -30,7 +28,9 @@ from cloud_agent_host.source_preparation import (
     missing_repository_bases,
 )
 from cloud_agent_host.turn import shared_live_attempt
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace import workspace_git
+from cloud_agent_host.workspace.project_repositories import missing_commits_script
+from cloud_agent_host.workspace.workspace_git import (
     GitMount,
     read_base_file,
     read_multi_base_file,

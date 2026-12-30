@@ -127,7 +127,7 @@ sidebar holds the settings navigation instead of the task list. The account
 menu lists **My settings**, Usage for an account that may use agents, Admin for
 administrators only, and Status where the deployment has a status page, and
 marks the area the page is in. An item's `aria-current` is `page` on the page it
-opens and `true` elsewhere in that area (`AccountMenu.tsx`).
+opens and `true` elsewhere in that area (`AccountMenuPanel.tsx`).
 
 **Usage** (`/usage`) is the account's own figures: its containers, what they use
 now, its token and container-time history, and Context insights
@@ -897,16 +897,16 @@ took it, as the owner's bubble marked **Steer · Trajectory step N**, and the
 Trajectory lists it as a **User** step marked **Steer · during step N**. N is
 the number of the agent's last step in that turn before the message arrived, as
 the Trajectory numbers the turn's steps (`numberSteps`). Chat's mark names the
-Trajectory because Chat counts a turn's steps in its own way, by its calls. Chat
-takes the number from the step count behind the composer's status line
-([Conversation numbers](#conversation-numbers)). While the turn runs, that count
-can take up to 15 seconds to read a new message; until then the mark keeps its
-line over the bubble but is not shown, and it then appears once, with the
-number. A message shown from its stored copy, as while the conversation's
+Trajectory because Chat counts a turn's steps in its own way, by its calls. The
+number is there with the message, and the steps are not numbered again for what
+the turn does after it (`steerReader.ts`). It can still change while the answer
+that the message came into is being written, which counts only if it says
+something, and when an earlier attempt or the prompt of the turn is read after
+the message. A message shown from its stored copy, as while the conversation's
 history loads, reads **Steer** alone. On a screen narrower than 640 px, the mark
 takes at most two fifths of its Trajectory row and ends in an ellipsis, and its
 tooltip has the whole text
-([`SteerBadge.tsx`](../../apps/frontend/src/components/features/agents/trajectory/SteerBadge.tsx)).
+([`SteerBadge.tsx`](../../apps/frontend/src/components/features/agents/SteerBadge.tsx)).
 
 The new turn's workspace status cannot be read until a host takes the turn:
 the server answers `available: false`. Until the turn leaves the queue, or a

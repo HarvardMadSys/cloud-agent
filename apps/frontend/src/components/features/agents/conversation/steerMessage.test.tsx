@@ -9,7 +9,6 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 import { attemptLog, call, ownerMessage } from '@/test/trajectories';
 import { turnRows } from '../adapt/turnRows';
 import { ConversationMetricsProvider } from '../job-detail/conversationMetrics';
-import { createStepsReader } from '../trajectory/trajectorySteps';
 import type { AgentThreadMessage } from '../types';
 import { EventRow } from './ChatMessages';
 import { ThreadTurn } from './ThreadTurn';
@@ -32,9 +31,9 @@ describe('a message sent into a running turn', () => {
   });
 
   it("says which of the trajectory's steps it arrived during", () => {
-    const steps = createStepsReader()(withRead(NO_TRAJECTORY, [LOG]), [RUNNING_JOB]);
+    const trajectory = withRead(NO_TRAJECTORY, [LOG]);
     render(
-      <ConversationMetricsProvider jobs={[]} trajectory={NO_TRAJECTORY} getSteps={() => steps}>
+      <ConversationMetricsProvider jobs={[RUNNING_JOB]} trajectory={trajectory}>
         <EventRow event={steer} blockKey="ajob_1:e1:3" />
       </ConversationMetricsProvider>,
     );

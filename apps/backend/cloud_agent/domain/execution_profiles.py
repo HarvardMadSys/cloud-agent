@@ -24,7 +24,6 @@ class ExecutionProfile(StrEnum):
     UNTRUSTED_KATA_V1 = "untrusted-kata-v1"
 
 
-ENV_DEFAULT_EXECUTION_PROFILE = "AGENT_DEFAULT_EXECUTION_PROFILE"
 KATA_RUNTIME = "io.containerd.kata.v2"
 RESERVED_EXECUTION_METADATA_KEYS = frozenset(
     {
@@ -99,22 +98,3 @@ def compatible_shared_sandbox_followup_attested(attestation: Mapping[str, object
     still match exactly.
     """
     return _shared_sandbox_claim_attested(attestation, creates_group=False)
-
-
-def default_execution_profile() -> ExecutionProfile:
-    """Return the deployment policy for newly created root threads.
-
-    An invalid value refuses job creation instead of silently weakening to the trusted profile.
-    """
-    from cloud_agent.settings import settings_environment
-
-    raw = (
-        settings_environment().get(ENV_DEFAULT_EXECUTION_PROFILE) or ExecutionProfile.TRUSTED_V1
-    ).strip()
-    try:
-        return ExecutionProfile(raw)
-    except ValueError as exc:
-        allowed = ", ".join(profile.value for profile in ExecutionProfile)
-        raise ValueError(
-            f"{ENV_DEFAULT_EXECUTION_PROFILE} must be one of: {allowed}; got {raw!r}"
-        ) from exc

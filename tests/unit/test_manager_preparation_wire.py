@@ -18,10 +18,10 @@ from tests.support.manager_wire import ManagerWire, client_over
 from tests.support.workspace_manager import CHAT, WorkspaceManager, prepared
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import EnvironmentScriptFailed
+from cloud_agent_host.environment.environment_preparation import EnvironmentScriptFailed
+from cloud_agent_host.environment.setup import SetupResult
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import MANAGER_STOPPING, SessionLeaseLost
-from cloud_agent_host.setup import SetupResult
 from cloud_agent_shared.contract.manager_environment import (
     APPLY_SSH_ACCESS,
     PREPARE_ENVIRONMENT,
