@@ -675,18 +675,18 @@ describe('ContextDashboard', () => {
     expect(within(trend).queryByRole('button', { name: 'All' })).not.toBeInTheDocument();
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     const overview = within(trend).getByRole('button', { name: 'Overview' });
-    expect(overview).toHaveAttribute('aria-pressed', 'false');
-    expect(overview.className).not.toMatch(/text-accent/);
     openAdvanced(trend);
     const adaptive = within(trend).getByRole('button', { name: 'Adaptive' });
+    expect(overview).toHaveAttribute('aria-pressed', 'false');
+    expect(adaptive).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(adaptive);
-    expect(adaptive.className).toMatch(/text-accent/);
-    expect(overview.className).not.toMatch(/text-accent/);
+    expect(adaptive).toHaveAttribute('aria-pressed', 'true');
+    expect(overview).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(adaptive);
+    expect(adaptive).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(overview);
     expect(overview).toHaveAttribute('aria-pressed', 'true');
-    expect(overview.className).toMatch(/text-accent/);
-    expect(adaptive.className).not.toMatch(/text-accent/);
+    expect(adaptive).toHaveAttribute('aria-pressed', 'false');
     expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
     expect(
       within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
@@ -917,8 +917,13 @@ describe('ContextDashboard', () => {
     const selected = card('Selected request');
     expect(notesOf(selected)).not.toHaveTextContent('Next request.');
     expect(within(selected).queryByText(NEAR_FULL)).not.toBeInTheDocument();
+    const title = within(selected).getByRole('heading');
+    const said = vi.fn(() => title.textContent);
+    title.addEventListener('focus', said);
     fireEvent.click(within(selected).getByRole('button', { name: 'Show the latest request' }));
-    expect(card('What the agent sees now')).toBeInTheDocument();
+    // The button has gone. The title has the focus, and says what is shown now when it gets it.
+    expect(title).toHaveFocus();
+    expect(said).toHaveReturnedWith('What the agent sees now');
     expect(within(card('Context browser')).getByText('Request 4 · run 2')).toBeInTheDocument();
   });
 

@@ -11,10 +11,11 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import {
   DetailSection,
   EmptyNote,
+  NamedStep,
   RawStep,
+  recordedCount,
   STATUS_LABEL,
   TabPanel,
-  recordedCount,
 } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
@@ -41,23 +42,17 @@ function ToolCallList({
   return (
     <ul className="space-y-1">
       {tools.map((tool) => (
-        <li key={tool.key}>
-          <button
-            type="button"
-            onClick={() => onSelectStep?.(tool.key)}
-            className="flex w-full items-baseline gap-2 rounded border border-border px-2 py-1 text-left transition-colors hover:bg-surface-hover/60"
-          >
-            <span className="shrink-0 font-medium text-foreground">{stepLabel(t, tool)}</span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-secondary">
-              <ToolStepText step={tool} />
-            </span>
-            {tool.status === 'failed' ? (
-              <span className="shrink-0 text-[12px] text-status-error">
-                {t('stepDetails.state.failed')}
-              </span>
-            ) : null}
-          </button>
-        </li>
+        <NamedStep
+          key={tool.key}
+          name={stepLabel(t, tool)}
+          state={tool.status === 'failed' ? t('stepDetails.state.failed') : undefined}
+          failed={tool.status === 'failed'}
+          onOpen={() => onSelectStep?.(tool.key)}
+        >
+          <span className="font-mono">
+            <ToolStepText step={tool} />
+          </span>
+        </NamedStep>
       ))}
     </ul>
   );
