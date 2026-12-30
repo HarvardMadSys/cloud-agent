@@ -6,7 +6,7 @@ import { useCallback, type ComponentProps, type MouseEvent } from 'react';
 import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { useAgentReads } from './AgentReadProvider';
 import { onTaskPage, showTask, showTurnOnPage, taskPath } from './conversation/turnAddress';
-import { returnToPage } from './sectionOpening';
+import { settleSectionOpening } from './sectionOpening';
 import { openTask, restLeft } from './taskOpening';
 
 /** A task to go to, with what is known of it before its page has read it. */
@@ -42,9 +42,10 @@ export function useTaskMove(): (to: TaskTarget) => boolean {
   const reads = useAgentReads();
   return useCallback(
     ({ jobId, threadId, title = '', repo }) => {
-      returnToPage(taskPath(jobId));
       if (showTurnOnPage(jobId, threadId)) return true;
-      if (window.location.pathname !== taskPath(jobId)) {
+      // Back to the page still shown, from a section on its way.
+      if (window.location.pathname === taskPath(jobId)) settleSectionOpening();
+      else {
         if (threadId !== undefined) reads.shownTasks.addTurn(threadId, jobId);
         const shown = reads.shownTasks.get(jobId) !== undefined;
         // In a narrow window the list has left a strip of the page, which comes back as the task.

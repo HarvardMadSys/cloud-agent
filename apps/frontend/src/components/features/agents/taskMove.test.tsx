@@ -17,7 +17,7 @@ import {
 } from './conversation/turnAddress';
 import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { TaskLink, useGoToTask, type TaskTarget } from './taskMove';
-import { QUICK_MOVE_MS, resetTaskOpenings, useTaskOpening } from './taskOpening';
+import { openTask, QUICK_MOVE_MS, resetTaskOpenings, useTaskOpening } from './taskOpening';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
@@ -80,6 +80,15 @@ describe('a move to a task', () => {
     expect(window.history.length).toBe(length);
     expect(opening.result.current).toBeNull();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it('to the task on screen keeps what its page draws until it has read it', () => {
+    showTaskPage();
+    window.history.replaceState(null, '', '/job-a');
+    const opening = renderHook(() => useTaskOpening());
+    act(() => openTask({ jobId: 'job-a', title: 'Task' }));
+    goTo({ jobId: 'job-a', threadId: 'thread-a' });
+    expect(opening.result.current).toMatchObject({ jobId: 'job-a', title: 'Task' });
   });
 });
 
