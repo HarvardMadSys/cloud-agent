@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.application import compute_extension
+from cloud_agent.application import compute_extension, compute_steps
 from cloud_agent.application.compute_clock import moment
 from cloud_agent.application.compute_renewal import (
     next_request,
@@ -169,6 +169,101 @@ async def test_the_first_refusal_alerts_once(scheduled, account):
     assert scheduled.commands.extend.await_count == (1 if account == "verified" else 0)
     await scheduled.schedule(_asked(f"{FIRST}:2", "blocked", 1), _asked(FIRST, "blocked", 6))
     assert len(scheduled.sent) == 1
+
+
+@pytest.fixture
+def accounts(scheduled, monkeypatch):
+    """The accounts whose need of a token was not reported yet, by id, with a webhook saved."""
+    names = {"lab": "Main", "spare": "Spare"}
+    address = "https://portal.example.org"
+
+    async def to_report(ids):
+        return [
+            {"id": one, "name": names[one], "address": address}
+            for one in sorted(ids)
+            if one in names
+        ]
+
+    async def reported(*, connection_id, address):
+        assert address == "https://portal.example.org"
+        del names[connection_id]
+
+    monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/alert")
+    scheduled.repository.accounts_to_report.side_effect = to_report
+    scheduled.repository.account_reported.side_effect = reported
+    scheduled.allocation.update(connection_id="lab", connection_status="needs_token")
+    return scheduled
+
+
+@pytest.mark.asyncio
+async def test_an_account_that_needs_its_token_alerts_at_once_and_not_only_before_the_end(accounts):
+    accounts.allocation["expires_at"] = NOW + timedelta(days=20)
+    for _ in range(3):
+        await accounts.schedule()
+    [reason] = accounts.sent
+    assert "the account Main needs its token again" in reason
+    assert "Settings, Servers, Cloud accounts" in reason
+    ends = f"{NOW + timedelta(days=20):%Y-%m-%d %H:%M} UTC"
+    assert f"The lease ends at {ends}" in reason
+    assert "everything that is only on it will be gone then" in reason
+    accounts.commands.extend.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_alert_about_an_account_that_was_not_delivered_is_sent_again(
+    accounts, monkeypatch
+):
+    delivered = compute_steps.deliver_event
+    failing = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(compute_steps, "deliver_event", failing)
+    for _ in range(2):
+        await accounts.schedule()
+    assert failing.await_count == 2
+    monkeypatch.setattr(compute_steps, "deliver_event", delivered)
+    for _ in range(3):
+        await accounts.schedule()
+    assert len(accounts.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_account_is_reported_once_a_webhook_is_saved(accounts, monkeypatch, caplog):
+    monkeypatch.delenv("AGENT_ALERT_WEBHOOK_URL")
+    for _ in range(3):
+        await accounts.schedule()
+    accounts.repository.account_reported.assert_not_awaited()
+    # The log says it, and not at every pass.
+    assert [record.message for record in caplog.records].count("compute_operation_failing") == 1
+    accounts.sent.clear()
+    monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/alert")
+    for _ in range(3):
+        await accounts.schedule()
+    assert len(accounts.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_one_alert_for_an_account_names_every_server_whose_lease_it_holds(accounts):
+    def server(name, account="lab", **over):
+        own = {"id": name, "name": name, "hosts": [], "connection_id": account}
+        return {**accounts.allocation, **own, **over}
+
+    rows = [
+        server("later", expires_at=END + timedelta(days=9)),
+        server("first"),
+        server("other", "spare"),
+        # Nothing would be asked for these.
+        server("by-hand", policy={**POLICY.model_dump(), "enabled": False}),
+        server("observed", management_mode="observe"),
+        server("leaving", release_committed_at=NOW),
+        server("ended", expires_at=NOW - timedelta(minutes=1)),
+        server("no-end", expires_at=None),
+        server("fine", connection_status="verified"),
+    ]
+    await accounts.reconciler.renewal.report_accounts(rows, NOW)
+    main, spare = accounts.sent
+    assert main.endswith("Not renewed either: later")
+    assert "Not renewed either" not in spare
+    [call] = accounts.repository.accounts_to_report.await_args_list
+    assert set(call.args[0]) == {"lab", "spare"}
 
 
 @pytest.mark.parametrize("state", ["pending", "running", "waiting"])

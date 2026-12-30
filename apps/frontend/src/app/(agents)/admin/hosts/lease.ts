@@ -4,6 +4,7 @@
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 
 import { LEASE_SOON_MS } from '../overview/present';
+import { editAccountHref } from '../settings/servers/addresses';
 import { hasStopped, isMadeUpFor, isStuck } from './operationWords';
 
 /** The newest request to extend the lease. The API lists operations newest first. */
@@ -33,6 +34,18 @@ function lastRenewal(
 }
 
 /**
+ * Where to enter the token of the server's account again, if it was entered for another address of
+ * the provider. Nothing is asked of the provider for the server until then.
+ */
+export const tokenNeededAt = ({
+  blocked_reasons,
+  connection_id,
+}: ComputeAllocation): string | null =>
+  blocked_reasons.some(({ code }) => code === 'credential_address_changed')
+    ? editAccountHref(connection_id)
+    : null;
+
+/**
  * Why nothing is asked for a lease that the control plane is to renew: the provider refuses the
  * credential of the account, or its last answer named no end to renew before.
  */
@@ -50,6 +63,7 @@ const renewsItself = ({ management_mode, policy, rotation }: ComputeAllocation) 
 
 /** What becomes of a server's lease when it ends. */
 export type LeaseOutlook =
+  | 'accountNeedsToken'
   | 'refused'
   | 'accountRefused'
   | 'endUnknown'
@@ -68,6 +82,8 @@ export function leaseOutlook(
   now: number,
 ): LeaseOutlook | null {
   if (allocation.desired_state === 'absent') return 'released';
+  // Before a refusal: another request would be of no use until then.
+  if (renewsItself(allocation) && tokenNeededAt(allocation)) return 'accountNeedsToken';
   const renewal = lastRenewal(allocation, operations ?? []);
   if (renewal && hasStopped(renewal)) return 'refused';
   if (!renewsItself(allocation)) return 'ends';
@@ -81,7 +97,7 @@ export function leaseOutlook(
 
 /** Whether someone has to act on a lease that has `left` to run. */
 export function leaseNeedsAttention(outlook: LeaseOutlook | null, left: number): boolean {
-  if (outlook === 'refused') return true;
+  if (outlook === 'refused' || outlook === 'accountNeedsToken') return true;
   const unrenewed = outlook === 'ends' || outlook === 'accountRefused' || outlook === 'endUnknown';
   return unrenewed && left <= LEASE_SOON_MS;
 }

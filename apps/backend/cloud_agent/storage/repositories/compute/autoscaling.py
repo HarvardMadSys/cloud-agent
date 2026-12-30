@@ -19,6 +19,7 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.autoscaling_document import START_ANEW_SQL, ResavedPolicy
+from cloud_agent.storage._sql.compute_accounts import present_status
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.configuration import save_documents
@@ -453,13 +454,13 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
     async def _require_verified_connections(conn: Any, *pairs: tuple[str | None, str]) -> None:
         """Refuse unless each named connection is a verified one of its provider."""
         for connection_id, provider_id in pairs:
-            if connection_id is None or not await conn.fetchval(
-                """SELECT 1 FROM agent_compute_connections
-                   WHERE id=$1 AND provider_id=$2 AND status='verified'
-                   FOR SHARE""",
+            account = connection_id and await conn.fetchrow(
+                """SELECT status, entered_for FROM agent_compute_connections
+                   WHERE id=$1 AND provider_id=$2 FOR SHARE""",
                 connection_id,
                 provider_id,
-            ):
+            )
+            if not account or present_status(provider_id, *account) != "verified":
                 raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
 
     @override

@@ -16,6 +16,7 @@ import type {
   ThreadCommandsApi,
 } from '@/lib/api/agents';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { formatDuration } from '@/lib/metricFormat';
 import { useSearchText } from '@/lib/useSearchText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -25,7 +26,7 @@ import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
 import { CommandRow } from './CommandRow';
 import { Attention, Coverage, Programs, SummaryRail } from './CommandExecutionsRail';
-import { COMMAND_FILTERS, COMMAND_SORTS, cutoffLabel } from './commandsPresent';
+import { COMMAND_FILTERS, COMMAND_SORTS } from './commandsPresent';
 import { useCommandPages, type CommandQuery } from './useCommandPages';
 
 const FILTER_LABEL: Record<CommandFilter, TranslationKey> = {
@@ -71,7 +72,7 @@ export function CommandExecutions({
   );
   const page = pages[0] ?? null;
   const executions = dedupe(pages.flatMap((entry) => entry.executions));
-  const cutoff = cutoffLabel(page?.slow_cutoff_ms ?? 10_000);
+  const cutoff = formatDuration(page?.slow_cutoff_ms ?? 10_000) ?? '';
   const toggleProgram = (name: string) => update({ program: query.program === name ? null : name });
 
   return (
