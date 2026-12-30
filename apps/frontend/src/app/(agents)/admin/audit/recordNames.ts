@@ -2,7 +2,7 @@ import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { ComputeConnection } from '@/lib/api/compute';
 import type { ServerName } from '@/lib/api/serverNames';
 
-import { auditChanges, HOLDS_CONNECTION } from './changes';
+import { auditChanges, holdsConnection } from './changes';
 
 interface RecordName {
   name: string;
@@ -40,7 +40,7 @@ export const isAboutConnection = ({ target_type: type }: AdminAuditLogEntry) =>
 /** The IDs of the cloud accounts and SSH keys in an entry. */
 export function connectionsOf(entry: AdminAuditLogEntry): string[] {
   const ids = auditChanges(entry.details)
-    .filter(({ field }) => HOLDS_CONNECTION.has(field))
+    .filter(({ field }) => holdsConnection(field))
     .flatMap(({ before, after }) => [before, after])
     .filter((id): id is string => typeof id === 'string' && id !== '');
   return isAboutConnection(entry) ? [entry.target_id, ...ids] : ids;
