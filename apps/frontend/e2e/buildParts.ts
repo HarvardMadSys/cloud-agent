@@ -68,6 +68,8 @@ export function sentTwice(): string[] {
       if (!inFile.has(file)) inFile.set(file, modulesIn(file));
       for (const id of inFile.get(file)!) holders.set(id, [...(holders.get(id) ?? []), file]);
     }
+    // Without this, a build with files of another form would pass, since nothing is read from them.
+    expect(holders.size, page).toBeGreaterThan(0);
     for (const files of holders.values()) if (files.length > 1) found.add(files.join(' and '));
   }
   return [...found];
