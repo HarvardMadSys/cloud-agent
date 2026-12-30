@@ -646,6 +646,7 @@ async def _settle(
         return
     connection = admitted.connection
     connection_id = str(connection["id"])
+    config_revision = int(connection["config_revision"])
     if status == 401:
         if not await refused():
             raise Refused(
@@ -654,7 +655,7 @@ async def _settle(
                 "The model provider refused to authorize this request.",
             )
         await admitted.store.operator_models.mark_operator_key_refused(
-            connection_id=connection_id, refused=True
+            connection_id=connection_id, config_revision=config_revision, refused=True
         )
         logger.error(
             "agent_model_relay_key_refused",
@@ -668,7 +669,7 @@ async def _settle(
         )
     if status < 400 and connection.get("key_refused_at") is not None:
         await admitted.store.operator_models.mark_operator_key_refused(
-            connection_id=connection_id, refused=False
+            connection_id=connection_id, config_revision=config_revision, refused=False
         )
 
 
