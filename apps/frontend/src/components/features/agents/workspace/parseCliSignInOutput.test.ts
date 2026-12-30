@@ -50,6 +50,23 @@ describe('parseCliSignInOutput', () => {
     expect(parseCliSignInOutput('muse', 'The code expires in 15 minutes.').code).toBeNull();
   });
 
+  it.each(['UESR-9CJ9F', 'UESJ-HDVPV', 'UEUE-AETBD'])('reads the Codex code %s', (code) => {
+    // As Codex 0.180.0 prints it. Some of its codes hold no digit.
+    const raw =
+      '\r\nWelcome to Codex [v\x1b[90m0.180.0\x1b[0m]\r\n' +
+      "\x1b[90mOpenAI's command-line coding agent\x1b[0m\r\n\r\n" +
+      'Follow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n' +
+      '1. Open this link in your browser and sign in to your account\r\n' +
+      '   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n\r\n' +
+      '2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\r\n' +
+      `   \x1b[94m${code}\x1b[0m\r\n\r\n` +
+      '\x1b[90mContinue only if you started this login in Codex.\x1b[0m\r\n';
+    expect(parseCliSignInOutput('codex', raw)).toMatchObject({
+      url: 'https://auth.openai.com/codex/device',
+      code,
+    });
+  });
+
   it('ignores URLs outside the vendor allowlist', () => {
     const raw = 'Visit https://evil.example.com/phish and enter code ABCD-1234\r\n';
     const parsed = parseCliSignInOutput('grok', raw);

@@ -92,6 +92,18 @@ _MARK_AFTER = (
     'test -z "$mark" || { umask 077; printf %s "$mark" > "$marker"; }'
 )
 
+# Around a login command that signs out first (``SubscriptionVendor.login_signs_out``), with the
+# login dir, the login file's name and the variable that names the CLI's home. The CLI finds
+# nothing to sign out of, a sign-in given up leaves the login as it was, and the new one is never
+# outside the login dir. An hour after it started, one that was killed is over.
+_LOGIN_APART = (
+    'set -eu; login="$1"; name="$2"; home_env="$3"; shift 3; umask 077; '
+    'find "$login" -mindepth 1 -maxdepth 1 -name ".sign-in.*" -mmin +60 -exec rm -rf -- {} +; '
+    'new=$(mktemp -d "$login/.sign-in.XXXXXX"); trap \'rm -rf -- "$new"\' EXIT; '
+    "trap 'exit 130' HUP INT TERM; "
+    'env "$home_env=$new" "$@"; mv -fT -- "$new/$name" "$login/$name"'
+)
+
 
 class SubscriptionSignInRequired(DriverError):
     """The member's CLI holds no login its vendor accepts: the turn cannot start or go on.
@@ -329,6 +341,9 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
     }
     binary = {entry.name: entry.binary for entry in RUNTIME_CATALOG}[sign_in.runtime_id]
     command = sign_in_argv(sign_in.runtime_id, binary, login_dir)
+    if vendor.login_signs_out:
+        apart = ["sh", login_dir, vendor.credential_files[0], vendor.home_env]
+        command = ["/bin/sh", "-c", _LOGIN_APART, *apart, *command]
     if vendor.kept_login_file:
         command = [
             "/bin/sh",

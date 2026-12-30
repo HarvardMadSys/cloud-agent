@@ -44,6 +44,8 @@ const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 // The code is in capitals, so a sentence such as "The code expires in 15 minutes" names none.
 const LABELED_CODE_PATTERN =
   /(?:[Cc]ode|CODE)\s*[:：]?\s*([A-Z0-9]{3,5}-[A-Z0-9]{3,5}|[A-Z0-9]{6,10})\b/;
+// A line with nothing but the code, as Codex and Grok Build print it. It can be letters alone.
+const CODE_LINE_PATTERN = /^[ \t]*([A-Z0-9]{4}-[A-Z0-9]{4,5})[ \t]*$/m;
 const HYPHENATED_CODE_PATTERN = /\b([A-Z0-9]{4}-[A-Z0-9]{4,5})\b/;
 
 export function signInFlowKind(runtime: string): SignInFlowKind {
@@ -104,8 +106,11 @@ export function parseCliSignInOutput(runtime: string, rawText: string): ParsedCl
   if (signInFlowKind(runtime) === 'device-code') {
     // Strip URLs before scanning for codes so query parameters never masquerade as a user code.
     const withoutUrls = cleanText.replace(URL_PATTERN, ' ');
+    const line = withoutUrls.match(CODE_LINE_PATTERN);
     const labeled = withoutUrls.match(LABELED_CODE_PATTERN);
-    if (labeled?.[1]) {
+    if (line?.[1]) {
+      code = line[1];
+    } else if (labeled?.[1]) {
       code = labeled[1];
     } else {
       const hyphenated = withoutUrls.match(HYPHENATED_CODE_PATTERN);

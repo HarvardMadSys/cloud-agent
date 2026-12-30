@@ -1,6 +1,6 @@
 """Records of what an attempt just stored, in the transaction that stored it.
 
-It goes when hosts write records themselves (``cloud_agent.domain.trajectory_events``). Until then
+It goes when hosts write records themselves (``cloud_agent_shared.trajectory.events.reader``). Until then
 an attempt whose log would lack something has none, for a log with a hole looks whole.
 """
 
@@ -10,11 +10,11 @@ from asyncio import to_thread
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.trajectory_events import OWNER_STOPPED, EventReader, named_ids
-from cloud_agent.domain.trajectory_resources import REPORT, TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.trajectory import append_records, span_of_row
+from cloud_agent_shared.trajectory.events.reader import OWNER_STOPPED, EventReader, named_ids
+from cloud_agent_shared.trajectory.events.resources import REPORT, TURN_STARTED, resource_records
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
 if TYPE_CHECKING:
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from cloud_agent.domain.execution import ReportedEvent
-    from cloud_agent_shared.trajectory.records import Clock
 
 logger = get_logger(__name__)
 
@@ -154,18 +153,11 @@ async def record_end(conn: Any, attempt_id: int) -> None:
 
 
 def read_stored(reader: EventReader, event: ReportedEvent, stored_at: datetime) -> None:
-    """Read an event that was stored at ``stored_at``, or keep it as it came if that fails.
-
-    One without a time of its own, as older hosts send them, has the time it was stored.
-    """
-    clock: Clock = "read"
+    """Read an event. One without a time, as older hosts send them, has that of its storing."""
     if event.occurred_at is None:
-        event, clock = event._replace(occurred_at=stored_at), "stored"
-    try:
-        reader.read(event, clock=clock)
-    except Exception:
-        logger.exception("An event of type %s cannot be read", event.event_type)
-        reader.set_aside(event)
+        reader.read_or_keep(event._replace(occurred_at=stored_at), clock="stored")
+    else:
+        reader.read_or_keep(event)
 
 
 async def forget_records(conn: Any, attempt_id: int) -> None:

@@ -1335,6 +1335,21 @@ Some figures of earlier turns change:
 `agent_attempt_context_profiles` is no longer read or written, and a later revision
 drops it.
 
+### The control plane takes logs that hosts write
+
+A host can upload the records of its turn's log to `POST
+/v1/agent/worker/jobs/<job>/records`. The hosts of this release do not do so yet: they
+upload events and resource reports as before, and the control plane makes the records
+of them. The hosts of a later release write their logs themselves, so update the
+control plane to this release before you update a host past it.
+
+`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
+`source_span` with an index to `agent_thread_messages`. It rewrites no row and
+waits at most five seconds for the lock of each table. The index is built
+`CONCURRENTLY`, so that messages can be added meanwhile. If the build is
+interrupted, run the migration again. The control plane being replaced serves on
+it. The downgrade drops the columns.
+
 ### The control plane decides whether a turn is tried again
 
 A host that could not start a turn now asks the control plane whether the turn
