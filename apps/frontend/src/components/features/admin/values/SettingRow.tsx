@@ -341,7 +341,7 @@ function Refusal({ id, className, children }: { id: string; className: string; c
     <ErrorText
       id={id}
       role="alert"
-      className={`-mb-1 break-words text-right text-xs leading-4 max-[899px]:mb-0 ${className}`}
+      className={`-mb-1 text-balance break-words text-right text-xs leading-4 max-[899px]:mb-0 ${className}`}
     >
       {children}
     </ErrorText>

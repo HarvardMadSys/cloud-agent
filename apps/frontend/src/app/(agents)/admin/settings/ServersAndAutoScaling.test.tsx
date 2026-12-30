@@ -203,6 +203,41 @@ describe('Settings, Servers', () => {
     );
   });
 
+  it('draws the settings once its rows can say all, and at once on the next visit', async () => {
+    let read = () => {};
+    const held = new Promise<void>((resolve) => (read = resolve));
+    vi.mocked(compute.getComputeAutomaticSetup).mockImplementation(async () => {
+      await held;
+      return prepared;
+    });
+    const { unmount } = await open(SERVERS);
+    await screen.findByText('Loading settings…');
+    expect(row('compute/ssh_connection_id')).toBeNull();
+    await act(async () => read());
+    expect(line('Server setup')).toHaveTextContent('2 prepared');
+    expect(row('compute/ssh_connection_id')).toBeVisible();
+    unmount();
+    vi.mocked(compute.getComputeAutomaticSetup).mockReturnValue(new Promise(() => {}));
+    await open(SERVERS);
+    expect(line('Server setup')).toHaveTextContent('2 prepared');
+    expect(row('compute/ssh_connection_id')).toBeVisible();
+  });
+
+  it('draws the settings after three seconds without the rest', async () => {
+    vi.mocked(compute.getComputeConnections).mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open(SERVERS);
+      await screen.findByText('Loading settings…');
+      expect(row('compute/ssh_connection_id')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(row('compute/ssh_connection_id')).toBeVisible();
+      expect(line('Cloud accounts')).toHaveTextContent('Cloud accountsManage');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gives new servers their first key here', async () => {
     answer({ chosen: null, connections: [KEY], setups: [] });
     vi.mocked(compute.validateComputeConnection).mockResolvedValue({} as never);
@@ -265,10 +300,11 @@ describe('Settings, Servers', () => {
   });
 
   it('shows the settings when the rest cannot be read, and reads it again', async () => {
-    vi.mocked(compute.getComputeAutomaticSetup).mockRejectedValueOnce(new Error('No answer'));
+    vi.mocked(compute.getComputeAutomaticSetup).mockRejectedValue(new Error('No answer'));
     await open(SERVERS);
     expect(await within(group('New servers')).findByText(/No answer/)).toBeVisible();
     expect(row('compute/ssh_connection_id')).toBeVisible();
+    answer();
     fireEvent.click(within(group('New servers')).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(line('Server setup')).toHaveTextContent('2 prepared'));
   });

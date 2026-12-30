@@ -13,7 +13,7 @@ import type { ConfigurationState } from '../useConfiguration';
 import { unreadInWords, type Unread } from '../useServerChoices';
 import { FreeNodesButton, type OnlyType } from './FreeNodesButton';
 import { KeyNames } from './KeyNames';
-import { NewServersRows } from './NewServersRows';
+import { NewServersRows, type SetupRead } from './NewServersRows';
 import { NodeTypeNamed } from './NodeTypeNamed';
 import { isObject, namedNodeType, withNodeType, withoutNodeType } from './nodeTypes';
 import { PageRow } from './PageRow';
@@ -52,13 +52,14 @@ const freeNodes = (settings: ConfigurationState, document: string, only?: OnlyTy
 export function serversParts(
   settings: ConfigurationState,
   { unread, onChanged, onDenied }: ComputeParts,
+  setup: SetupRead,
 ): GroupParts {
-  const { revision = 0, settings: saved } = settings.configuration?.documents.compute ?? {};
+  const saved = settings.configuration?.documents.compute?.settings;
   return {
     'New servers': {
       before: (
         <NewServersRows
-          revision={revision}
+          read={setup}
           hasKey={Boolean(saved?.ssh_connection_id?.value)}
           unread={unreadInWords(unread, new Set(['ssh-key']))}
           onChanged={onChanged}

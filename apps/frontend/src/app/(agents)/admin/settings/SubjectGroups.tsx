@@ -10,6 +10,7 @@ import { Bone } from '@/components/ui/Bone';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Section } from '@/components/ui/Section';
 
+import { Outlined } from '../outlines';
 import { isChanged, type SettingGroup, type Subject } from './catalogue';
 import { useRowHistory } from './rowHistory';
 import type { ConfigurationState } from './useConfiguration';
@@ -239,6 +240,20 @@ export function SubjectGroups({
         </Section>
       ) : null}
     </>
+  );
+}
+
+/** A subject once it can be drawn. One that takes the place of another keeps the same outline. */
+export function SubjectRead({ loading, children }: { loading: boolean; children?: ReactNode }) {
+  return (
+    <Outlined
+      name="admin:settings"
+      loading={loading}
+      label="Loading settings…"
+      outline={<SubjectOutline />}
+    >
+      {children}
+    </Outlined>
   );
 }
 

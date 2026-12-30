@@ -31,7 +31,6 @@ import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
 import { useSettingsRevision } from '../adminReads';
 import { DETAIL_LINK, HEAD_LINK } from '../console';
-import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
@@ -49,7 +48,7 @@ import { provideSettingsMove } from './moveInSettings';
 import { missingIn } from './SetupRequired';
 import type { ComputeGroupsProps } from './servers/ComputeGroups';
 import type { ComputeParts } from './servers/parts';
-import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
+import { SubjectGroups, SubjectRead, type GroupParts } from './SubjectGroups';
 import { EXPECTED_SUBJECTS, settingIn, SETTINGS, subjectAt, subjectHref } from './subjects';
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
@@ -67,10 +66,15 @@ type Listed = (typeof EXPECTED_SUBJECTS)[number];
 
 const ComputeGroups = onDemand<ComputeGroupsProps>(
   () => import('./servers/ComputeGroups').then((module) => module.ComputeGroups),
-  (_, waiting) => (waiting.failed || waiting.retry ? <PartWaiting {...waiting} /> : OUTLINE),
+  (_, waiting) =>
+    waiting.failed || waiting.retry ? <PartWaiting {...waiting} /> : <SubjectRead loading />,
 );
-const OUTLINE = <SubjectOutline />;
-/** The subjects that it draws. */
+/** Reads what stands beside the settings of new servers, while these are read. */
+const SetupAhead = onDemand(
+  () => import('./servers/ComputeGroups').then((module) => module.SetupAhead),
+  () => null,
+);
+/** The subjects that `ComputeGroups` draws. */
 const COMPUTE = ['servers', 'auto-scaling'];
 
 /** The subject of a setting that is still looked for. */
@@ -469,17 +473,13 @@ function SubjectContent({
         </SubjectHead>
       ) : null}
       {current && configuration && !subject ? <NoSubject /> : null}
+      {current === 'servers' && !configuration ? <SetupAhead /> : null}
       {listed && (configuration || !failed) ? (
-        <Outlined
-          name="admin:settings"
-          loading={!subject}
-          label="Loading settings…"
-          outline={OUTLINE}
-        >
+        <SubjectRead loading={!subject}>
           {subject ? (
             <SubjectBody subject={subject} settings={settings} servers={servers} {...compute} />
           ) : null}
-        </Outlined>
+        </SubjectRead>
       ) : null}
     </>
   );

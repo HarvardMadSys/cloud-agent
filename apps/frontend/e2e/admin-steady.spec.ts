@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { connectionFields } from '../src/test/compute';
 import { configurationOf } from '../src/test/settings';
 import { holdParts } from './buildParts';
 import {
@@ -138,6 +139,26 @@ for (const [name, viewport] of [
         await expect(group).toBeVisible();
         await expectSteady(page);
       });
+
+    test('the servers settings stay where they are when their rows say what to do first', async ({
+      page,
+    }) => {
+      const account = { ...connectionFields, provider_id: 'cloudlab', configuration: {} };
+      const connections = [
+        { ...account, id: 'new', name: 'Example CloudLab', status: 'verified' },
+        { ...account, id: 'old', name: 'Example CloudLab, old address', status: 'needs_token' },
+      ];
+      const status = { ...(answerTo('setupStatus', 'few') as object), values_changed: true };
+      const address = '/admin/settings/servers';
+      await openInTurn(page, address, readsOf(address), 'few', {
+        connections: { connections },
+        setupStatus: status,
+      });
+      const rows = page.getByRole('region', { name: 'New servers' });
+      await expect(rows.getByText('old address needs its token again.')).toBeVisible();
+      await expect(rows.getByRole('button', { name: 'Prepare' })).toBeVisible();
+      await expectSteady(page);
+    });
 
     test('the listed sign-up domains arrive without moving what is around them', async ({
       page,

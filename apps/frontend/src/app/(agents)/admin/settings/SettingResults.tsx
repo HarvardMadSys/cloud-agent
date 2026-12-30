@@ -11,13 +11,12 @@ import { ForwardIcon } from '@/components/ui/icons';
 import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
 
-import { Outlined } from '../outlines';
 import { hrefIn, isChanged } from './catalogue';
 import type { Only } from './ListChips';
 import { findSettings, type Found, type Place } from './searchSettings';
 import type { SetupLeft } from './setupLeft';
 import { SetupUnread } from './SetupRequired';
-import { AT_RULE, GROUP, Rows, SubjectOutline } from './SubjectGroups';
+import { AT_RULE, GROUP, Rows, SubjectRead } from './SubjectGroups';
 import type { ConfigurationState } from './useConfiguration';
 
 const PAGE = 40;
@@ -169,16 +168,7 @@ export function SettingResults({
   const shown = PAGE * (pages.of === search.asked ? pages.count : 1);
   if (!hits) {
     if (rows.settings.failed) return null;
-    return (
-      <Outlined
-        name="admin:settings"
-        loading
-        label="Loading settings…"
-        outline={<SubjectOutline />}
-      >
-        {null}
-      </Outlined>
-    );
+    return <SubjectRead loading />;
   }
   const more = hits.length - shown;
   const grouped = !search.asked && search.only === 'setup';

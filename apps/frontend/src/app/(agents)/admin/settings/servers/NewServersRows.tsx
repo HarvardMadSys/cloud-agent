@@ -16,11 +16,10 @@ import { Button } from '@/components/ui/Button';
 import { StatusText } from '@/components/ui/StatusText';
 import type { ComputeConnection } from '@/lib/api/compute';
 
-import { useAdminView } from '../../adminKept';
 import { EMPTY_VALUE } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
-import { serverSetup, type ServerSetup } from '../../reads/connections';
-import { useAdminRead } from '../../useAdminRead';
+import type { ServerSetup } from '../../reads/connections';
+import type { useAdminRead } from '../../useAdminRead';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
 import { tokensNeeded } from './connectionStates';
 import { FirstKey } from './FirstKey';
@@ -35,6 +34,11 @@ const SETUP =
 const names = (items: ComputeConnection[]) =>
   items.map(({ name }) => name).join(', ') || <span className={EMPTY_VALUE}>None</span>;
 const isKey = ({ provider_id }: ComputeConnection) => provider_id === 'existing_ssh';
+
+export type SetupRead = Pick<
+  ReturnType<typeof useAdminRead<ServerSetup>>,
+  'data' | 'error' | 'stale' | 'retry'
+>;
 
 interface RowProps {
   setup: ServerSetup | null;
@@ -152,14 +156,13 @@ function SetupRow({ setup, waits, onPrepare }: RowProps & { onPrepare: () => voi
 
 /** The accounts, keys and setups that new servers are made with, over the settings of these. */
 export function NewServersRows({
-  revision,
+  read: { data, error, stale, retry },
   hasKey,
   unread,
   onChanged,
   onDenied,
 }: {
-  /** Of the settings of new servers: another one may ask for another setup. */
-  revision: number;
+  read: SetupRead;
   /** One key is chosen in the settings. */
   hasKey: boolean;
   /** Why the SSH key of the settings cannot be named. */
@@ -168,8 +171,6 @@ export function NewServersRows({
   onChanged: () => void;
   onDenied: (cause: unknown) => void;
 }) {
-  const view = useAdminView(serverSetup);
-  const { data, error, stale, retry } = useAdminRead(view, revision, onDenied);
   const [preparing, setPreparing] = useState(false);
   const changed = () => {
     retry();
