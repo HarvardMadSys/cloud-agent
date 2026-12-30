@@ -63,8 +63,13 @@ def test_the_plugin_is_listed_once_opencode_has_installed_its_package(wrapper, t
     assert wrapper.summary_pieces() == []
 
 
-def test_the_plugin_is_not_listed_in_a_new_chat(wrapper) -> None:
+def test_the_plugin_is_not_listed_where_opencode_would_install_first(wrapper) -> None:
     assert wrapper.summary_pieces() == []
+
+
+def test_the_plugin_is_listed_in_a_new_chat_where_the_install_is_skipped(wrapper) -> None:
+    wrapper.skip_unused_install()
+    assert wrapper.summary_pieces() == [wrapper.SUMMARY_PIECES.as_uri()]
 
 
 @pytest.mark.parametrize(
@@ -126,8 +131,11 @@ def test_the_owners_plugins_stay_listed_with_and_without_ours(
         wrapper.main()
         return json.loads((tmp_path / "activation" / "config.json").read_text())["plugin"]
 
+    # Their tool needs the package, so OpenCode installs it.
+    config = tmp_path / "config" / "opencode"
+    (config / "tools").mkdir(parents=True)
     assert listed() == ["file:///theirs"]
-    _install(tmp_path / "config" / "opencode")
+    _install(config)
     assert listed() == [wrapper.SUMMARY_PIECES.as_uri(), "file:///theirs"]
 
 

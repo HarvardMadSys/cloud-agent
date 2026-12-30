@@ -14,6 +14,8 @@ class SharedInitialArchiveRequest(SharedSandboxIdentityRequest):
     token: str = Field(..., min_length=1, max_length=512)
     preparation_id: str = Field(..., min_length=1, max_length=256)
     base_sha: str = Field(..., min_length=7, max_length=64)
+    #: This activation created the container, so it holds no initial marker of its own.
+    new_container: bool = False
 
 
 class SharedInitialArchiveStatusRequest(SharedSandboxIdentityRequest):
