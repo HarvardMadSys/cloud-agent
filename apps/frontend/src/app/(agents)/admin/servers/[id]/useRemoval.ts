@@ -165,7 +165,7 @@ export function useRemoval({
     onForgotten();
   }
 
-  function refuse(cause: unknown, stopping: boolean, agreement?: Agreement) {
+  function refuse(cause: unknown, stopping: boolean) {
     if (accessDenied(cause)) pool.deny();
     const code = cause instanceof APIError ? cause.code : '';
     const learn = (next: Plan) => {
@@ -174,7 +174,7 @@ export function useRemoval({
     };
     setAgreed(false);
     setChanged((before) => ({ ...before, words: '' }));
-    setRefusal(refusalOf(cause, source, stopping, agreement));
+    setRefusal(refusalOf(cause, source, stopping));
     if (code === 'server_ended_records_kept') {
       // The server is recorded as gone now; only an ordinary removal is left.
       learn(NOTHING_LEFT);
@@ -210,7 +210,7 @@ export function useRemoval({
         try {
           await act(agreement);
         } catch (cause) {
-          refuse(cause, left.length > 0, agreement);
+          refuse(cause, left.length > 0);
           throw cause;
         }
       });

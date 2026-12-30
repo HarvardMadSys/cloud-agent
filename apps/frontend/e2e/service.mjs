@@ -185,6 +185,8 @@ export function createFixture() {
       usage: {},
       usageSource: {},
       changesLive: false,
+      // For how long the change stream's hello says that nothing changed; left out while unset.
+      changesQuietMs: undefined,
       // What `/v1/agent/service-load` answers; a spec sets it with `configure`.
       serviceLoad: 'normal',
       unknown: [],
@@ -377,7 +379,6 @@ export function createFixture() {
         mcp_runtimes: ['codex'],
         goal_runtimes: ['codex'],
         plugin_runtimes: [],
-        runtime_reasoning_efforts: {},
         default_model: 'fixture-model',
         default_model_connection_id: connectionId,
         model_connections_enabled: true,
@@ -452,7 +453,6 @@ export function createFixture() {
       json(res, {
         configured: true,
         enabled: true,
-        checks_per_hour: 20,
         max_models: 16,
         connections: [],
       });
@@ -735,7 +735,9 @@ export function createFixture() {
       stream(
         req,
         res,
-        state.changesLive ? frame('hello', { live: true }) : undefined,
+        state.changesLive
+          ? frame('hello', { live: true, quiet_ms: state.changesQuietMs })
+          : undefined,
         changeStreams,
       );
     else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')

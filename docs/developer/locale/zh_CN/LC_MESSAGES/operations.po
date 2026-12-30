@@ -344,8 +344,10 @@ msgid "A server"
 msgstr "服务器"
 
 #: ../developer/operations.md
-msgid "It is offline, needs attention, has no compatible agent or did not start"
-msgstr "离线、需要处理、没有兼容的 agent，或没有启动成功"
+msgid ""
+"It is offline, takes no new sandboxes, needs attention, has no compatible"
+" agent or did not start"
+msgstr "离线、不接受新沙箱、需要处理、没有兼容的 agent，或没有启动成功"
 
 #: ../developer/operations.md
 msgid "The server"
@@ -5176,6 +5178,19 @@ msgstr ""
 "能够再次检查该容器后，主机会在一分钟内重新接管它。请在主机上用日志中的名称运行 `docker container inspect` "
 "查看错误，并重启 Docker 或修复其存储来恢复容器。`docker rm` 会连同对话的文件一起删除，因此只有在不再需要这些文件时才使用。"
 
+#: ../developer/operations.md:2219
+msgid ""
+"A container that Docker answers for only with an error is also stopped if"
+" it was running, because the network guard cannot tell what it is "
+"(`sandbox_network_unidentified_stop`). A long file copy, such as the "
+"download of a large workspace, only delays Docker's answer. The container"
+" may then be logged as `chat_sandbox_unreadable` with a timeout in "
+"`detail`, but it keeps running and needs no repair."
+msgstr ""
+"如果 Docker 对某个容器只返回错误，而该容器原本正在运行，它也会被停止，因为网络守卫无法判断它是什么（`sandbox_network_unidentified_stop`）。"
+"耗时较长的文件复制（例如下载很大的工作区）只会推迟 Docker 的回答。这时该容器可能被记录为 `chat_sandbox_unreadable`，"
+"`detail` 中是超时，但它会继续运行，不需要修复。"
+
 #: ../developer/operations.md:1904
 msgid "1. Only enrolled sandbox hosts run jobs"
 msgstr "1\\. 只有已注册的沙箱主机才会运行任务"
@@ -6125,11 +6140,11 @@ msgstr "`hostname -s`"
 #: ../developer/operations.md
 msgid ""
 "Display-only name of the physical server. The admin inventory groups "
-"hosts by it, and Activity and a turn's page show it where they name a "
-"host, with the host ID on hover. Set it explicitly when invoking Compose "
-"directly"
+"hosts by it, and Activity, a turn's page, Measurements and Sandboxes show"
+" it for a host that belongs to no named server, with the host ID on "
+"hover. Set it explicitly when invoking Compose directly"
 msgstr ""
-"仅用于显示的物理服务器名称。管理端清单按它给主机分组，Activity 和轮次页面在显示主机的地方也显示它，悬停时显示主机 ID。直接调用 "
+"仅用于显示的物理服务器名称。管理端清单按它给主机分组；主机不属于任何已命名的服务器时，Activity、轮次页面、Measurements 和 Sandboxes 也显示它，悬停时显示主机 ID。直接调用 "
 "Compose 时要显式设置"
 
 #: ../developer/operations.md
@@ -9274,13 +9289,17 @@ msgid ""
 "shows the same servers in rows, and the choice is kept in the browser. "
 "A server that has not reported for 90 seconds is **Offline**; one that is "
 "paused, updated or being removed stays so and says how long it has been "
-"silent. "
+"silent. One that is up and refuses new sandboxes, as while it is short of "
+"storage or memory, is **Not accepting new sandboxes**, and its own page "
+"says why. "
 "The menu of a server pauses it or puts it back to work, sends new "
 "sandboxes to it, releases it or removes it, as its own page does. "
 "The **New sandbox location** selector over the list, which is **Start "
 "on** in **Admin → Settings → Sandboxes**, picks where a chat with no "
-"sandbox is created; the default, **Any server**, lets whichever host "
-"polls first take it. Once a group exists, only its owning host can claim "
+"sandbox is created; the default, **Any server**, offers it first to the "
+"waiting server with the most CPUs for each turn it would run, and then to "
+"the others ([how](deployment-reliability.md#empty-queue-waits-and-ci-"
+"evidence)). Once a group exists, only its owning host can claim "
 "its turns. Runners pull work, so placement is enforced when a runner "
 "claims a job:"
 msgstr ""
@@ -9288,9 +9307,9 @@ msgstr ""
 "列出所有以经认证的心跳报到的已注册执行环境，并按它们报告的物理服务器分组。每台服务器都有自己的页面，列出它的负载、设置、租约和历史。列表上方是所有服务器合计的在线服务器数、正在运行的轮次数和沙箱数，以及自动扩缩当前的状态。列表把每台服务器画成一个表盘：外圈的每一段对应一个可同时运行的轮次，正在运行的会亮起（达到"
 " 37 个轮次时画成一条连续的弧线）；内圈两条弧线分别表示 CPU 和内存，达到 80% "
 "时变为琥珀色。由多台机器组成的服务器会把各台的轮次相加，并显示其中最高的 CPU 和内存，每台机器及其各自的数字列在表盘旁边。**Table** "
-"以表格列出同样的服务器，所选视图保存在浏览器中。超过 90 秒没有报到的服务器显示为 **Offline**；已暂停、正在更新或正在移除的服务器保持原状态，并注明已静默多久。服务器的菜单可以暂停它或让它恢复工作、让新沙箱在它上面创建、释放它或移除它，与它自己的页面相同。列表上方的 **New sandbox location** 选择器（即 **Admin → "
+"以表格列出同样的服务器，所选视图保存在浏览器中。超过 90 秒没有报到的服务器显示为 **Offline**；已暂停、正在更新或正在移除的服务器保持原状态，并注明已静默多久。在线但拒绝新沙箱的服务器（例如存储或内存不足时）显示为 **Not accepting new sandboxes**，原因见它自己的页面。服务器的菜单可以暂停它或让它恢复工作、让新沙箱在它上面创建、释放它或移除它，与它自己的页面相同。列表上方的 **New sandbox location** 选择器（即 **Admin → "
 "Settings → Sandboxes** 中的 **Start on**）决定没有沙箱的对话在哪里创建；默认的 **Any server** "
-"表示由最先轮询的主机接手。组一旦存在，就只有其所属主机能认领它的轮次。runner 主动拉取任务，所以放置规则在 runner 认领任务时执行："
+"会先交给正在等待的服务器中平均每个轮次分到的 CPU 最多的那一台，再依次交给其他服务器（[具体规则](deployment-reliability.md#empty-queue-waits-and-ci-evidence)）。组一旦存在，就只有其所属主机能认领它的轮次。runner 主动拉取任务，所以放置规则在 runner 认领任务时执行："
 
 #: ../developer/operations.md:3891
 msgid ""
@@ -9974,6 +9993,21 @@ msgstr ""
 "`network_guard_rules_changed`，重新安装缺失的部分，并恢复每个运行中组的中继和 SSH 例外（无法恢复时记录 "
 "`chat_group_exceptions_not_restored`）。连续两次检查失败会记录 "
 "`shared_chat_network_unguarded`，并停止所有运行中的组，保留工作区和原生会话。唤醒组时会先重新安装并校验规则。"
+
+#: ../developer/operations.md:4648
+msgid ""
+"**Only identified sandboxes run.** In the same pass the sandbox manager "
+"inspects every running sandbox. It logs "
+"`sandbox_network_unidentified_stop`, with the reason in `detail`, and "
+"stops one that it cannot identify. The exception is a sandbox that it "
+"identified before under the same container ID and that Docker now only "
+"does not inspect in time, as while files are copied out of it. That one "
+"keeps running for up to three hours, and the tables are still read back "
+"in every pass. If they fail, it is stopped first."
+msgstr ""
+"**只有已识别的沙箱才能运行**。在同一轮检查中，Sandbox Manager 会检查（inspect）每个运行中的沙箱；无法识别的沙箱会被停止，并记录 "
+"`sandbox_network_unidentified_stop`，原因在 `detail` 中。例外是：它此前已在同一容器 ID 下识别过、而 Docker "
+"现在只是没有及时返回检查结果的沙箱，例如正在从中复制文件时。这样的沙箱最多可以继续运行三小时，每一轮仍会回读规则表；一旦规则表检查失败，会最先停止它。"
 
 #: ../developer/operations.md:4240
 msgid ""
@@ -12357,9 +12391,52 @@ msgid ""
 "key), let the save verify it, then turn it on from its menu."
 msgstr "在 **Admin → Models** 中添加连接（名称、Base URL 和密钥），等保存时完成验证，然后在它的菜单中开启。"
 
-#: ../developer/operations.md:5380
-msgid "**Operating it:**"
-msgstr "**运维要点**："
+#: ../developer/operations.md
+msgid "A provider on the same machine"
+msgstr "同一台机器上的提供商"
+
+#: ../developer/operations.md
+msgid "When the provider runs beside the control plane, its public address sends every model request out of the machine and back in, through whatever stands in front of the provider. A proxy there may count all of them as one client and refuse some. The model relay can send them to the provider inside instead. Leave the connection's Base URL as it is, and join the relay to the provider's network in a private Compose override:"
+msgstr "当提供商与控制平面运行在同一台机器上时，经由其公开地址的每个模型请求都会先离开机器再回来，并经过提供商前面的所有设施。那里的代理可能把所有这些请求算作同一个客户端，并拒绝其中一部分。模型中继可以改为在内部把请求发给提供商。连接的 Base URL 保持不变，并在私有的 Compose 覆盖文件中把中继接入提供商的网络："
+
+#: ../developer/operations.md
+msgid "Name the file and the route in the deployment root's `.env`, and deploy:"
+msgstr "在部署根目录的 `.env` 中写明该文件和路由，然后部署："
+
+#: ../developer/operations.md
+msgid "Before the second `=` is the origin of the Base URL, and after it the provider's address on the shared network. The address is reached from inside the relay's container, where `127.0.0.1` is the container itself: name the provider's container, not a port published on the machine's loopback."
+msgstr "第二个 `=` 之前是 Base URL 的源，之后是提供商在共享网络上的地址。该地址从中继的容器内部访问，而在容器内 `127.0.0.1` 是容器自身：请写提供商的容器名，而不是发布在机器回环地址上的端口。"
+
+#: ../developer/operations.md
+msgid ""
+"Requests to that one origin take the route, for provided connections and "
+"for relayed connections of owners. They carry the provider's public host "
+"name in `Host`. Every other Base URL must still be public."
+msgstr ""
+"发往这一个源的请求走这条路由，包括部署提供的连接和所有者经中继的连接。请求在 `Host` 中携带提供商的公开主机名。其他所有 Base URL "
+"仍然必须是公开地址。"
+
+#: ../developer/operations.md
+msgid "The provider's key crosses that network in plain HTTP, and whatever is on it can reach the relay. Use a network that holds the provider alone."
+msgstr "提供商的密钥以明文 HTTP 经过该网络，并且该网络上的任何容器都能访问中继。请使用只包含提供商的网络。"
+
+#: ../developer/operations.md
+msgid "The address inside must be an `http://` one, private, and outside `AGENT_EGRESS_PROTECTED_CIDRS`. The relay does not start on a route written another way, and refuses requests while the name leads anywhere else."
+msgstr "内部地址必须是 `http://` 地址，属于私有网段，并且不在 `AGENT_EGRESS_PROTECTED_CIDRS` 之内。路由写法不符时中继不会启动；名称指向其他地方时，中继会拒绝请求。"
+
+#: ../developer/operations.md
+msgid "The control plane's own connection checks and listings, and the check of a refused key, keep using the public address, so it must go on working."
+msgstr "控制平面自己的连接检查和模型列表，以及对被拒绝密钥的检查，仍使用公开地址，因此公开地址必须继续可用。"
+
+#: ../developer/operations.md
+msgid ""
+"When the address inside does not answer, requests fail with `502 "
+"provider_unreachable`. They do not fall back to the public address."
+msgstr "内部地址没有应答时，请求以 `502 provider_unreachable` 失败，不会退回到公开地址。"
+
+#: ../developer/operations.md
+msgid "Operating provided models"
+msgstr "运维部署提供的模型"
 
 #: ../developer/operations.md:5382
 msgid ""

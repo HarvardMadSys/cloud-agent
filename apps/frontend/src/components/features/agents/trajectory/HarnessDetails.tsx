@@ -13,12 +13,12 @@ import type { HarnessInventory, TrajectoryStep } from './trajectorySteps';
 import type { HarnessTab } from './trajectoryInspectorTabs';
 
 /** A value the runtime reported, or the fact that it reported none. */
-function Reported({ value, mono = true }: { value: string | null; mono?: boolean }) {
+function Reported({ value }: { value: string | null }) {
   const t = useT();
   if (value === null) {
     return <span className="text-muted">{t('stepDetails.notRecorded')}</span>;
   }
-  return <span className={mono ? 'font-mono' : undefined}>{value}</span>;
+  return <span className="font-mono">{value}</span>;
 }
 
 function ToolNames({ harness }: { harness: HarnessInventory }) {

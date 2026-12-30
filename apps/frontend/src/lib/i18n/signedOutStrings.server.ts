@@ -13,6 +13,7 @@ import { commonZhCN } from './dictionaries/common.zh-CN';
 import { landingZhCN } from './dictionaries/landing.zh-CN';
 import { providerSignInZhCN } from './dictionaries/providerSignIn.zh-CN';
 import { settingsNavigationZhCN } from './dictionaries/settingsNavigation.zh-CN';
+import { setupRecoveryZhCN } from './dictionaries/setupRecovery.zh-CN';
 import { siteFooterZhCN } from './dictionaries/siteFooter.zh-CN';
 import { teamsZhCN } from './dictionaries/teams.zh-CN';
 import { termsReaderZhCN } from './dictionaries/termsReader.zh-CN';
@@ -47,6 +48,7 @@ const SIGNED_OUT_STRINGS: Record<Exclude<Locale, 'en'>, Partial<Dictionary>> = {
     ...siteFooterZhCN,
     ...commonZhCN,
     ...accountsZhCN,
+    ...setupRecoveryZhCN,
     ...opening,
     ...NOT_FOUND_STRINGS['zh-CN'],
   },

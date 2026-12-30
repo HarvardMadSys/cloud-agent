@@ -25,7 +25,7 @@ import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN, DetailLines } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
 import { listedSandbox, sandboxDetail, sandboxHistory } from '../../reads/sandboxes';
-import { useServerNames } from '../../serverNames';
+import { useHostServers } from '../../serverNames';
 import { AdminRequired, Time } from '../../shared';
 import { UNTITLED } from '../../taskTitle';
 import { useAdminRead } from '../../useAdminRead';
@@ -255,7 +255,7 @@ function StateNotes({
   onAsk,
 }: {
   observation: SandboxObservation;
-  servers: ReturnType<typeof useServerNames>;
+  servers: ReturnType<typeof useHostServers>;
   history: AdminSandboxHistory;
   onAsk: (ask: SandboxAsk) => void;
 }) {
@@ -293,7 +293,7 @@ function Sections({
   observation: SandboxObservation;
   history: AdminSandboxHistory;
   detail: Detail;
-  servers: ReturnType<typeof useServerNames>;
+  servers: ReturnType<typeof useHostServers>;
   list: ReturnType<typeof useSandboxHistory>;
 }) {
   const events = useMemo(() => orderedEvents(history.events), [history.events]);
@@ -341,7 +341,7 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
   const { history, loading, loadError, retry, denied, setDenied, setRevision } = page;
   const onDenied = useCallback(() => setDenied(true), [setDenied]);
   const now = useSandboxNow(sandboxId, onDenied);
-  const servers = useServerNames();
+  const servers = useHostServers();
   const [ask, setAsk] = useState<SandboxAsk | null>(null);
   const gone = useGone(sandboxId, page, now);
   const known = useListed(sandboxId, gone || (loadError !== null && now.error !== null));

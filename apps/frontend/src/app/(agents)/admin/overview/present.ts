@@ -23,8 +23,6 @@ const ACTIVITY_HREF = '/admin/activity';
 /** Activity asks for a window with every filter, and no turn runs for as long as its longest. */
 export const RUNNING_HREF = `${ACTIVITY_HREF}?level=turns&days=90&state=running`;
 
-export const sandboxHref = (id: string) => `${SANDBOXES_HREF}/${encodeURIComponent(id)}`;
-
 export const USAGE_DAYS = 7;
 
 /** A lease that ends within this is called out. */

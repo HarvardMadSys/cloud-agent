@@ -262,12 +262,12 @@ msgstr "**静态存储的机密**。任何可用的凭据都不以明文保存�
 #: ../developer/database-schema.md:128
 msgid ""
 "A token the control plane only has to recognize is stored as a hash: "
-"account sessions, emailed links and phone codes, team invitation links, "
-"host enrollment tokens and credentials, server registration tokens and "
-"OAuth `state` values. Passwords are stored as password hashes."
+"account sessions, emailed links, the codes sent by mail and by SMS, team "
+"invitation links, named admin tokens, host enrollment tokens and "
+"credentials, server registration tokens and OAuth `state` values. "
+"Passwords are stored as password hashes."
 msgstr ""
-"控制平面只需要识别的令牌以哈希保存：账号会话、邮件链接和手机验证码、团队邀请链接、主机注册令牌和凭据、服务器登记令牌，以及 OAuth "
-"`state` 值。密码以密码哈希保存。"
+"控制平面只需要识别的令牌以哈希保存：账号会话、邮件链接、通过邮件和短信发送的验证码、团队邀请链接、具名管理令牌、主机注册令牌和凭据、服务器登记令牌，以及 OAuth `state` 值。密码以密码哈希保存。"
 
 #: ../developer/database-schema.md:132
 msgid ""
@@ -1194,23 +1194,17 @@ msgstr "某个所有者的标记上次清理到的事务 id。游标比它更旧
 msgid "What attempts record"
 msgstr "attempt 记录的内容"
 
-#: ../developer/database-schema.md:276
+#: ../developer/database-schema.md:275
 msgid ""
 "Rows that belong to one attempt record what it measured, what its agent "
-"was told and what it was admitted to do, and go with the attempt. The "
-"context profile is a cache: a reader rebuilds a row "
-"that is missing or older than the attempt's events. A sandbox incident is"
-" an `incident.*` row of `agent_sandbox_events` that a host reported, and "
-"the prompt of a conversation's next turn tells its agent of those it has "
-"not been told yet. An `incident.files_restored` row is no incident: the "
-"control plane writes it when the owner puts the files back, so that every"
-" agent of the group is told the same way."
+"was told and what it was admitted to do, and go with the attempt. A "
+"sandbox incident is an `incident.*` row of `agent_sandbox_events` that a "
+"host reported, and the prompt of a conversation's next turn tells its "
+"agent of those it has not been told yet. An `incident.files_restored` row"
+" is no incident: the control plane writes it when the owner puts the "
+"files back, so that every agent of the group is told the same way."
 msgstr ""
-"属于某个 attempt 的行记录了它测到了什么、它的 agent 被告知了什么、它获准做什么，并随 attempt "
-"一起删除。上下文概况是缓存：行缺失或落后于 attempt "
-"的事件时，读取方会重建它。沙箱事件是主机上报的、`agent_sandbox_events` 中的一行 "
-"`incident.*`；对话下一轮的提示词会把 agent 还不知道的沙箱事件告诉它。`incident.files_restored` "
-"行不是事件：所有者恢复文件时由控制平面写入，这样组里的每个 agent 都以同样的方式得到告知。"
+"属于某个 attempt 的行记录了它测到了什么、它的 agent 被告知了什么、它获准做什么，并随 attempt 一起删除。沙箱事件是主机上报的、`agent_sandbox_events` 中的一行 `incident.*`；对话下一轮的提示词会把 agent 还不知道的沙箱事件告诉它。`incident.files_restored` 行不是事件：所有者恢复文件时由控制平面写入，这样组里的每个 agent 都以同样的方式得到告知。"
 
 #: ../developer/database-schema.md:286
 msgid ""

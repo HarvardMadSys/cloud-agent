@@ -113,6 +113,14 @@ describe('what auto-scaling needs before it can be on', () => {
     ]);
   });
 
+  it('names a chosen setup by its ID too where another has its name', () => {
+    const same = [setup('one', false), setup('two')].map((one) => ({ ...one, label: 'Server 1' }));
+    const servers = { ...READ, setups: same } as unknown as ServerChoices;
+    expect(needed({}, servers)).toEqual([
+      ['/admin/settings/servers/setup', 'Server 1 · one is not ready.', true],
+    ]);
+  });
+
   it.each([
     ['is no longer saved', []],
     ['is being prepared', [{ ...setup('one'), pending: true }]],

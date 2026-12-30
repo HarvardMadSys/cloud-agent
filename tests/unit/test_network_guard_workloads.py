@@ -6,15 +6,25 @@ import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
 from tests.unit.test_chat_group_network import _world
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.container.chat_sandbox_models import CHAT_PROBE_LABEL
+from cloud_agent_host.container.docker_engine import DockerTimedOut
+from cloud_agent_host.container.exact_container import INSPECT_TIMEOUT_S
+from cloud_agent_host.container.sandbox_files import ARCHIVE_TIMEOUT_PER_GIB_S
 from cloud_agent_host.environment.environment_run import environment_run_spec
-from cloud_agent_host.supervisor.guarded_workloads import running_guarded_workloads
+from cloud_agent_host.supervisor import guarded_workloads
+from cloud_agent_host.supervisor.guarded_workloads import (
+    IDENTIFIED_INSPECT_S,
+    UNREAD_STOP_S,
+    running_guarded_workloads,
+)
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 
 class _RecordingManager(_Manager):
@@ -94,7 +104,7 @@ def test_malformed_owned_workload_is_stopped_without_hiding_valid_workloads() ->
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         return listed(argv, **kwargs)
 
-    def inspect_one(container_id):
+    def inspect_one(container_id, **_kwargs):
         if container_id == "malformed-container":
             raise SandboxError("Docker returned an invalid inspection")
         return inspect(container_id)
@@ -267,7 +277,7 @@ def test_failed_malformed_stop_and_rule_check_exact_stops_known_id() -> None:
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         return listed(argv, **kwargs)
 
-    def invalid_inspection(_container_id):
+    def invalid_inspection(_container_id, **_kwargs):
         raise AttributeError("Docker inspection has no State")
 
     manager.exact.run = run  # type: ignore[method-assign]
@@ -434,3 +444,214 @@ def test_guard_exact_stops_a_stopping_group_then_its_stop_finishes() -> None:
     assert errors == []
     assert checkpoints == [(False, ("agent-net",))]
     assert manager.items[_spec().container_name].networks == ()
+
+
+class _LockedManager(_RecordingManager):
+    """One running sandbox, and what Docker says when asked to list, inspect or stop it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.spec = _spec()
+        self.items[self.spec.container_name] = self._inspection(self.spec)
+        self.listed: str | None = "container-shared"
+        #: What an inspection raises instead of answering.
+        self.trouble: Exception | None = None
+        self.inspect_timeouts: list[float] = []
+        self.raw_stops: list[str] = []
+        self.raw_stop_works = True
+        self.unproven = False
+
+    def run(self, argv, **_kwargs):
+        if argv[1] == "stop":
+            self.raw_stops.append(argv[-1])
+            return SimpleNamespace(returncode=0 if self.raw_stop_works else 1, stdout="", stderr="")
+        return SimpleNamespace(
+            returncode=1 if self.listed is None else 0,
+            stdout=f"{self.listed}\t" if self.listed else "",
+            stderr="",
+        )
+
+    def inspect(self, container_name, **kwargs):
+        if "timeout" in kwargs:
+            self.inspect_timeouts.append(kwargs["timeout"])
+        if self.trouble is not None:
+            raise self.trouble
+        return self.items[self.spec.container_name]
+
+    def guest_unproven(self, _container_id):
+        return self.unproven
+
+
+_TIMED_OUT = DockerTimedOut("Docker lifecycle command failed: timed out")
+
+
+def _locked_after_a_pass() -> tuple[_LockedManager, object]:
+    """A sandbox one pass identified, whose inspections time out from now on."""
+    manager = _LockedManager()
+    supervisor = hooked_supervisor(manager)
+    assert supervisor.guard_network().unproven is None
+    manager.trouble = _TIMED_OUT
+    return manager, supervisor
+
+
+def test_an_identified_sandbox_keeps_running_and_guarded_while_a_copy_locks_it() -> None:
+    manager, supervisor = _locked_after_a_pass()
+
+    for _pass in range(5):
+        assert supervisor.guard_network().unproven is None
+
+    assert manager.raw_stops == []
+    assert manager.exact_stops == []
+    assert manager.host_rule_running == [[manager.spec]] * 6
+    # Only the first pass, which knew nothing of it, waits as long as any other inspection.
+    assert manager.inspect_timeouts == [INSPECT_TIMEOUT_S] + [IDENTIFIED_INSPECT_S] * 5
+
+
+def _answers_with_an_error(manager, _supervisor) -> None:
+    manager.trouble = SandboxError("Docker returned an invalid inspection")
+
+
+def _start_not_proven(manager, _supervisor) -> None:
+    manager.unproven = True
+
+
+def _replaced(manager, _supervisor) -> None:
+    manager.listed = "replacement"
+
+
+def _gone_for_one_pass(manager, supervisor) -> None:
+    manager.listed = ""
+    supervisor.guard_network()
+    manager.listed = "container-shared"
+
+
+@pytest.mark.parametrize(
+    ("change", "stopped", "error"),
+    [
+        (_answers_with_an_error, "container-shared", "SandboxError"),
+        (_start_not_proven, "container-shared", "DockerTimedOut"),
+        (_replaced, "replacement", "DockerTimedOut"),
+        (_gone_for_one_pass, "container-shared", "DockerTimedOut"),
+    ],
+)
+def test_any_other_sandbox_that_cannot_be_identified_is_stopped_and_logged(
+    caplog, change, stopped, error
+) -> None:
+    manager, supervisor = _locked_after_a_pass()
+    change(manager, supervisor)
+
+    supervisor.guard_network()
+
+    assert manager.raw_stops == [stopped]
+    [record] = [
+        entry
+        for entry in caplog.records
+        if getattr(entry, "event", None) == "sandbox_network_unidentified_stop"
+    ]
+    assert (record.container_id, record.error_type) == (stopped[:12], error)
+    assert record.detail == str(manager.trouble)
+
+
+def test_a_failed_listing_does_not_forget_the_identified_sandboxes() -> None:
+    manager, supervisor = _locked_after_a_pass()
+    manager.listed = None
+    assert supervisor.guard_network().unproven == "running_sandboxes"
+    manager.listed = "container-shared"
+
+    assert supervisor.guard_network().unproven is None
+
+    assert manager.raw_stops == []
+    assert manager.host_rule_running[-1] == [manager.spec]
+
+
+def test_a_sandbox_whose_stop_failed_is_stopped_again_though_it_only_times_out() -> None:
+    manager, supervisor = _locked_after_a_pass()
+    # As after its start: only the failed stop keeps this from identifying it again.
+    manager.container = lambda _container_id: manager.items[manager.spec.container_name]
+    manager.trouble = SandboxError("Docker returned an invalid inspection")
+    manager.raw_stop_works = False
+    supervisor.guard_network()
+    manager.trouble = _TIMED_OUT
+
+    supervisor.guard_network()
+
+    assert manager.raw_stops == ["container-shared"] * 2
+
+
+def test_a_sandbox_unread_for_longer_than_any_copy_is_stopped(monkeypatch) -> None:
+    now = 1000.0
+    monkeypatch.setattr(guarded_workloads, "time", SimpleNamespace(monotonic=lambda: now))
+    manager, supervisor = _locked_after_a_pass()
+    supervisor.guard_network()
+    now += UNREAD_STOP_S - 1
+    supervisor.guard_network()
+    assert manager.raw_stops == []
+
+    # One answer starts the time again.
+    manager.trouble = None
+    supervisor.guard_network()
+    manager.trouble = _TIMED_OUT
+    now += 1
+    supervisor.guard_network()
+    assert manager.raw_stops == []
+
+    now += UNREAD_STOP_S
+    supervisor.guard_network()
+    assert manager.raw_stops == ["container-shared"]
+
+
+def test_the_longest_copy_the_settings_allow_ends_before_an_unread_sandbox_is_stopped() -> None:
+    largest_mib = max(
+        HOST_SETTINGS_BY_KEY[key].maximum
+        for key in ("source_import_max_mib", "workspace_download_max_mib")
+    )
+
+    assert largest_mib / 1024 * ARCHIVE_TIMEOUT_PER_GIB_S < UNREAD_STOP_S
+
+
+def test_failed_host_rules_stop_an_unread_sandbox_before_anything_inspects_it_again() -> None:
+    manager, supervisor = _locked_after_a_pass()
+    asked_before_stop: list[int] = []
+    run = manager.run
+
+    def noting(argv, **kwargs):
+        if argv[1] == "stop":
+            asked_before_stop.append(len(manager.inspect_timeouts))
+        return run(argv, **kwargs)
+
+    manager.run = noting  # type: ignore[method-assign]
+    manager.host_rule_failures = 2
+
+    assert supervisor.guard_network().unproven == "host_rules"
+
+    # The first pass and this one asked once each; the second discovery comes after the stop.
+    assert asked_before_stop[0] == 2
+    assert manager.raw_stops[0] == "container-shared"
+    assert manager.exact_stops == [(manager.spec.sandbox_id, "container-shared", False)]
+
+
+@pytest.mark.parametrize("proven", [True, False])
+def test_before_the_first_pass_only_a_proven_start_identifies_a_locked_sandbox(
+    monkeypatch, proven
+) -> None:
+    manager, docker, _guard = _world(monkeypatch)
+    spec = _spec()
+    docker.add_sandbox(spec, running=True)
+    if proven:
+        manager.exact.record_proof(spec, manager.exact.require(spec))
+    stops: list[str] = []
+
+    def run(argv, **_kwargs):
+        if argv[1:3] == ["container", "ls"]:
+            return SimpleNamespace(returncode=0, stdout="sandbox-container\t", stderr="")
+        if argv[1] == "stop":
+            stops.append(argv[-1])
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        raise _TIMED_OUT
+
+    monkeypatch.setattr(manager.exact, "run", run)
+
+    inventory = running_guarded_workloads(manager)
+
+    assert [workload.spec for workload in inventory.workloads] == ([spec] if proven else [])
+    assert stops == ([] if proven else ["sandbox-container"])

@@ -41,10 +41,6 @@ _COLUMNS = (
     "id, repo, project_id, content, description, status, origin, source_job_ids, version, "
     "created_at, updated_at, last_used_at, archived_at"
 )
-_LEGACY_COLUMNS = (
-    "id, repo, NULL::text AS project_id, content, description, status, origin, source_job_ids, "
-    "version, created_at, updated_at, last_used_at, archived_at"
-)
 _PURGE_BATCH_SIZE = 500
 _PURGE_MAX_BATCHES = 10
 logger = get_logger(__name__)
@@ -56,33 +52,12 @@ def _scope_keys(repo: str | None, project_id: str | None = None) -> tuple[str, s
     return repo or "", project_id or ""
 
 
-async def _has_project_column(conn: Any) -> bool:
-    """Return True when ``0186_project_env_and_memory`` is applied on ``conn``."""
-    return bool(
-        await conn.fetchval(
-            "SELECT EXISTS ("
-            "SELECT 1 FROM pg_attribute "
-            "WHERE attrelid = 'agent_memories'::regclass "
-            "AND attname = 'project_id' AND NOT attisdropped"
-            ")"
-        )
-    )
-
-
-def _archive_page_sql(
-    *, has_cursor: bool, by_project: bool = False, has_project_col: bool = True
-) -> str:
+def _archive_page_sql(*, has_cursor: bool, by_project: bool = False) -> str:
     """Keep the cursor as an index bound even for generic prepared plans."""
-    cols = _COLUMNS if has_project_col else _LEGACY_COLUMNS
     cursor = "AND (archived_at,id) < ($3,$4) " if has_cursor else ""
-    if by_project:
-        scope = "project_id=$2"
-    elif has_project_col:
-        scope = "COALESCE(repo, '')=$2 AND project_id IS NULL"
-    else:
-        scope = "COALESCE(repo, '')=$2"
+    scope = "project_id=$2" if by_project else "COALESCE(repo, '')=$2 AND project_id IS NULL"
     return (
-        f"SELECT {cols} FROM agent_memories "
+        f"SELECT {_COLUMNS} FROM agent_memories "
         f"WHERE user_id=$1 AND {scope} AND status='archived' "
         f"{cursor}ORDER BY archived_at DESC,id DESC LIMIT 51"
     )
@@ -124,18 +99,9 @@ async def _enabled(
     user_id: str,
     repo: str | None,
     project_id: str | None = None,
-    *,
-    has_project_col: bool = True,
 ) -> bool:
     """Read the scope's switch; memory is on until its owner turns it off."""
     r_key, p_key = _scope_keys(repo, project_id)
-    if not has_project_col:
-        enabled = await conn.fetchval(
-            "SELECT enabled FROM agent_memory_settings WHERE user_id = $1 AND repo = $2",
-            user_id,
-            r_key,
-        )
-        return enabled is not False
     enabled = await conn.fetchval(
         "SELECT enabled FROM agent_memory_settings "
         "WHERE user_id = $1 AND repo = $2 AND project_id = $3",
@@ -151,20 +117,11 @@ async def _imports_notes(
     user_id: str,
     repo: str | None,
     project_id: str | None = None,
-    *,
-    has_project_col: bool = True,
 ) -> bool:
     """Whether the repository or project takes its sandboxes' notes: on until turned off."""
     r_key, p_key = _scope_keys(repo, project_id)
     if not r_key and not p_key:
         return False
-    if not has_project_col:
-        native_import = await conn.fetchval(
-            "SELECT native_import FROM agent_memory_settings WHERE user_id = $1 AND repo = $2",
-            user_id,
-            r_key,
-        )
-        return native_import is not False
     native_import = await conn.fetchval(
         "SELECT native_import FROM agent_memory_settings "
         "WHERE user_id = $1 AND repo = $2 AND project_id = $3",
@@ -195,21 +152,11 @@ async def _pending(
     user_id: str,
     repo: str | None,
     project_id: str | None = None,
-    *,
-    has_project_col: bool = True,
 ) -> list[asyncpg.Record]:
     """The repository's or project's imported memories that wait for owner approval."""
     r_key, p_key = _scope_keys(repo, project_id)
     if not r_key and not p_key:
         return []
-    if not has_project_col:
-        return await conn.fetch(
-            f"SELECT {_LEGACY_COLUMNS} FROM agent_memories "
-            "WHERE user_id = $1 AND COALESCE(repo, '') = $2 AND status = 'pending' "
-            "ORDER BY created_at DESC, id",
-            user_id,
-            r_key,
-        )
     return await conn.fetch(
         f"SELECT {_COLUMNS} FROM agent_memories "
         "WHERE user_id = $1 AND COALESCE(repo, '') = $2 AND COALESCE(project_id, '') = $3 "
@@ -599,43 +546,29 @@ class PostgresAgentMemoryRepository:
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
-            has_proj = await _has_project_column(conn)
-            if has_proj:
-                active = await conn.fetch(
-                    f"SELECT {_COLUMNS} FROM agent_memories "
-                    "WHERE user_id = $1 AND COALESCE(repo, '') = $2 "
-                    "AND COALESCE(project_id, '') = $3 AND status='active' "
-                    "ORDER BY created_at DESC, id",
-                    user_id,
-                    r_key,
-                    p_key,
-                )
-            else:
-                active = await conn.fetch(
-                    f"SELECT {_LEGACY_COLUMNS} FROM agent_memories "
-                    "WHERE user_id = $1 AND COALESCE(repo, '') = $2 AND status='active' "
-                    "ORDER BY created_at DESC, id",
-                    user_id,
-                    r_key,
-                )
+            active = await conn.fetch(
+                f"SELECT {_COLUMNS} FROM agent_memories "
+                "WHERE user_id = $1 AND COALESCE(repo, '') = $2 "
+                "AND COALESCE(project_id, '') = $3 AND status='active' "
+                "ORDER BY created_at DESC, id",
+                user_id,
+                r_key,
+                p_key,
+            )
             by_proj = bool(p_key)
             archived = await conn.fetch(
-                _archive_page_sql(
-                    has_cursor=before is not None, by_project=by_proj, has_project_col=has_proj
-                ),
+                _archive_page_sql(has_cursor=before is not None, by_project=by_proj),
                 user_id,
                 p_key if by_proj else r_key,
                 *((before, before_id) if before is not None else ()),
             )
             pending = (
-                await _pending(conn, user_id, repo, project_id, has_project_col=has_proj)
+                await _pending(conn, user_id, repo, project_id)
                 if (repo is not None or project_id is not None)
                 else []
             )
-            enabled = await _enabled(conn, user_id, repo, project_id, has_project_col=has_proj)
-            native_import = await _imports_notes(
-                conn, user_id, repo, project_id, has_project_col=has_proj
-            )
+            enabled = await _enabled(conn, user_id, repo, project_id)
+            native_import = await _imports_notes(conn, user_id, repo, project_id)
         page = archived[:50]
         return AgentMemoryScopeView(
             repo=repo,
@@ -878,31 +811,18 @@ class PostgresAgentMemoryRepository:
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             await _require_project(conn, user_id, project_id)
-            if await _has_project_column(conn):
-                await conn.execute(
-                    """
-                    INSERT INTO agent_memory_settings (user_id, repo, project_id, enabled, native_import)
-                    VALUES ($1, $2, $3, TRUE, $4)
-                    ON CONFLICT (user_id, repo, project_id) DO UPDATE
-                    SET native_import = EXCLUDED.native_import, updated_at = clock_timestamp()
-                    """,
-                    user_id,
-                    r_key,
-                    p_key,
-                    enabled,
-                )
-            else:
-                await conn.execute(
-                    """
-                    INSERT INTO agent_memory_settings (user_id, repo, enabled, native_import)
-                    VALUES ($1, $2, TRUE, $3)
-                    ON CONFLICT (user_id, repo) DO UPDATE
-                    SET native_import = EXCLUDED.native_import, updated_at = clock_timestamp()
-                    """,
-                    user_id,
-                    r_key,
-                    enabled,
-                )
+            await conn.execute(
+                """
+                INSERT INTO agent_memory_settings (user_id, repo, project_id, enabled, native_import)
+                VALUES ($1, $2, $3, TRUE, $4)
+                ON CONFLICT (user_id, repo, project_id) DO UPDATE
+                SET native_import = EXCLUDED.native_import, updated_at = clock_timestamp()
+                """,
+                user_id,
+                r_key,
+                p_key,
+                enabled,
+            )
         return await self.list_memories(user_id, repo, project_id=project_id)
 
     async def native_import_enabled(
@@ -917,21 +837,13 @@ class PostgresAgentMemoryRepository:
         if not r_key and not p_key:
             return False
         async with self._pool.acquire() as conn:
-            if await _has_project_column(conn):
-                row = await conn.fetchrow(
-                    "SELECT enabled, native_import FROM agent_memory_settings "
-                    "WHERE user_id = $1 AND repo = $2 AND project_id = $3",
-                    user_id,
-                    r_key,
-                    p_key,
-                )
-            else:
-                row = await conn.fetchrow(
-                    "SELECT enabled, native_import FROM agent_memory_settings "
-                    "WHERE user_id = $1 AND repo = $2",
-                    user_id,
-                    r_key,
-                )
+            row = await conn.fetchrow(
+                "SELECT enabled, native_import FROM agent_memory_settings "
+                "WHERE user_id = $1 AND repo = $2 AND project_id = $3",
+                user_id,
+                r_key,
+                p_key,
+            )
         return row is None or (row["enabled"] is not False and row["native_import"] is not False)
 
     async def memory_projects(self, user_id: str) -> list[str]:

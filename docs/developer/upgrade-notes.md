@@ -697,6 +697,17 @@ goes on. `deploy.sh` may wait up to `SHARED_READY_TIMEOUT`, 15 minutes by defaul
 between the two. The revision waits at most five seconds for each lock; apply it
 again when it fails.
 
+### Turns name the saved state of their files
+
+`0187_files_point` adds two nullable columns to `agent_jobs`: `files_point`, the
+[restore point](operations.md#restore-points) of the files a turn began with, and
+`files_point_reason`, why it has none. Both are empty for every turn the database
+already holds, and for every turn while restore points are off. The revision changes
+only the catalog. It waits at most five seconds for the table's lock and fails
+without a change when it cannot get it; apply it again. The control plane being
+replaced serves on it. The downgrade drops both columns. The saved states then stay
+in their sandboxes, unused, until those are deleted.
+
 ### Restored files are recorded
 
 `0188_file_restores` adds a table with each request to put a chat's files back. The
@@ -1301,6 +1312,16 @@ running to finish. When it is interrupted, apply the revision again, which drops
 invalid index and builds it anew. The control plane being replaced serves on it, and
 the downgrade drops the index.
 
+### A chat leaves a server that could not make its sandbox
+
+`0195_forget_unused_sandbox` replaces the function of the trigger that keeps
+`agent_sandbox_events` append-only. The control plane may now remove a sandbox that no
+turn ever got, together with the events that triggers wrote for it, so that any
+server can take the chat. Before, the chat stayed with the server that could not make
+the sandbox. The revision changes no row and locks no table. The control plane being
+replaced serves on it. The downgrade restores the function as it was, and refuses
+nothing.
+
 ### Hosts report whether their loops work
 
 `0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
@@ -1349,6 +1370,20 @@ of 0 tokens beside a text shows as unknown everywhere.
 input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
+
+### Models are set up on the provider account an owner linked
+
+`0203_linked_model_accounts` adds `identity_key` and `connection_id` to
+`agent_model_account_handles`: the account at the model provider that a handle stands
+for, and the connection its last setup saved. Both are empty for a handle the database
+already holds, until its owner next sets up models or links an account. It also adds
+`owner_proven` to `agent_local_login_identities`, which is false for a link that a
+model setup made, until the owner signs in with it. Every link the database already
+holds counts as proven. The revision rewrites no row. It waits at most five seconds
+for the lock of each table and fails without a change when it cannot get one; apply it
+again. The control plane being replaced serves on it. The downgrade drops the columns:
+an owner with a linked account then sets up models on the account their handle stands
+for, whichever that is.
 
 ### Conversations, commands and Context are read from the trajectories
 
@@ -1625,6 +1660,24 @@ curl -fsS -X PATCH -H "$auth" -H "$json" "$account/values" -d '{
 - **`sandbox_archive_settings_applied_revision`** is no longer in the answer of
   `GET /admin/agent/runner-hosts`. `documents["sandbox-archive"].servers` says which
   servers use the saved values.
+
+### Model time and output speed leave out the sandbox's start
+
+**Model time** and **Output speed** of a turn in Admin, and the output speed and Timing
+stats in Context, count from the agent getting the prompt to the last thing recorded of
+it. Before, they counted the start of the sandbox and the platform's wrap-up too, so a
+chat's first turn looked slower than it was. No migration is needed.
+
+Timing stats are right at once. The other figures of earlier turns are stored, so a worker
+makes them again, newest first, at the pace in the entry on [their
+tables](#tables-for-the-trajectories-of-turns). A turn shows its old figures until the
+worker has come to it. For a turn that was stored as events, the worker makes the log again
+too, and `check_trajectories` counts that log as still to be made. A log that a host wrote
+stays as it is.
+
+A run from before hosts recorded when they handed the prompt over counts from the agent's
+first sign of work. The wait for that is not in its model time, so its speed can read too
+high.
 
 ### Records stored by earlier builds
 

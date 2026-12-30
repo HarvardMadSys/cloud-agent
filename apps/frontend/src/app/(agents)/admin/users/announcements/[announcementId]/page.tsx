@@ -69,27 +69,26 @@ function TimeFact({ entry }: { entry: MailEntry }) {
 function OutcomeFact({ entry }: { entry: MailEntry }) {
   const { t } = useLocale();
   const { status, sent_count: sent, recipient_count: count } = entry;
-  const { failed_count: failed = 0, skipped_count: skipped = 0, erased_count: erased = 0 } = entry;
+  const { failed_count: failed, skipped_count: skipped, erased_count: erased } = entry;
   const label = t('adminAccounts.mail.accepted');
   const without: Partial<Record<MailEntry['status'], TranslationKey>> = {
     cancelled: 'adminAccounts.mail.never',
     scheduled: 'adminAccounts.mail.notYet',
   };
-  const reason = without[status] ?? (sent === undefined ? 'adminAccounts.mail.unread' : null);
+  const reason = without[status];
   if (reason)
     return (
       <Fact label={label} tone="muted">
         {t(reason)}
       </Fact>
     );
-  const accepted = sent ?? 0;
   const rest: [TranslationKey, number][] = [
     ['adminAccounts.mail.failedCount', failed],
     ['adminAccounts.mail.skippedCount', skipped],
     ['adminAccounts.mail.erasedCount', erased],
     [
       'adminAccounts.mail.pendingCount',
-      status === 'sending' ? count - accepted - failed - skipped - erased : 0,
+      status === 'sending' ? count - sent - failed - skipped - erased : 0,
     ],
   ];
   return (
@@ -100,7 +99,7 @@ function OutcomeFact({ entry }: { entry: MailEntry }) {
         </>
       }
     >
-      {t('adminAccounts.mail.acceptedOf', { sent: accepted, count })}
+      {t('adminAccounts.mail.acceptedOf', { sent, count })}
       {rest
         .filter(([, some]) => some > 0)
         .map(([key, some]) => (
@@ -117,9 +116,7 @@ function Text({ detail }: { detail: MailDetail }) {
   const { t } = useLocale();
   return (
     <Section id="mail-text" title={t('adminAccounts.mail.message')}>
-      <MailFrame subject={detail.broadcast.subject} html={detail.html ?? null}>
-        {t('adminAccounts.mail.unread')}
-      </MailFrame>
+      <MailFrame subject={detail.broadcast.subject} html={detail.html} />
     </Section>
   );
 }

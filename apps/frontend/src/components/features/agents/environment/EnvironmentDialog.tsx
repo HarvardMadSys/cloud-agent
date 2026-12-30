@@ -14,6 +14,7 @@ import type {
   EnvironmentConfig,
   EnvironmentRun,
   EnvironmentTeam,
+  EnvironmentVersion,
   VariableEdit,
 } from '@/lib/api/environments';
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
@@ -49,6 +50,50 @@ const TAB_LABELS: Record<Tab, TranslationKey> = {
 };
 
 /**
+ * The versions of an environment, newest first, read once they are `shown`. The server answers with
+ * the newest ones only: `older` reads the ones before those, and is null once there are none.
+ */
+function useEnvironmentHistory(
+  id: string | null,
+  global: boolean,
+  shown: boolean,
+  fail: (cause: unknown) => void,
+) {
+  const [history, setHistory] = useState<EnvironmentVersion[] | null>(null);
+  const [complete, setComplete] = useState(false);
+  useEffect(() => {
+    if (!shown || history || !id) return;
+    let active = true;
+    void getEnvironmentHistory(id, global)
+      .then((result) => {
+        if (!active) return;
+        setHistory(result.versions);
+        setComplete(false);
+      })
+      .catch((cause) => {
+        if (active) fail(cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, [shown, history, id, global, fail]);
+
+  const oldest = history?.at(-1)?.revision ?? 1;
+  async function older() {
+    const { versions } = await getEnvironmentHistory(id!, global, oldest);
+    setHistory((read) => read && [...read, ...versions]);
+    setComplete(versions.length === 0);
+  }
+  return {
+    history,
+    // The first version is 1.
+    older: complete || oldest <= 1 ? null : older,
+    /** To be read again, as a new version was saved. */
+    forget: () => setHistory(null),
+  };
+}
+
+/**
  * Edit one environment, or the owner's global variables when `initial.repo` is null. A new
  * environment with an empty `repo` chooses from `repos`. A team environment you may not change
  * opens read-only: it can still be tested, and its history read.
@@ -57,6 +102,7 @@ export function EnvironmentDialog({
   initial,
   globals: openedWith,
   repos = [],
+  githubConnected = true,
   teams = [],
   snapshotsEnabled = false,
   onSaved,
@@ -65,6 +111,8 @@ export function EnvironmentDialog({
   initial: EnvironmentConfig;
   globals: EnvironmentConfig;
   repos?: string[];
+  /** Whether the owner can choose from GitHub's repositories at all. */
+  githubConnected?: boolean;
   /** Teams a new environment may be created for: those you own or administer. */
   teams?: EnvironmentTeam[];
   /** Whether a passing test also saves the installation for new tasks. */
@@ -92,12 +140,12 @@ export function EnvironmentDialog({
   } = useAction<EnvironmentRequest>((cause) => say(t, failure(cause, 'common.failed')));
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [confirmingClose, setConfirmingClose] = useState(false);
+  // While it asks whether to discard unsaved changes, with the link to follow once they are.
+  const [closing, setClosing] = useState<{ go?: () => void } | null>(null);
   const [importing, setImporting] = useState(false);
   const [dotenv, setDotenv] = useState('');
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [suggestions, setSuggestions] = useState<ScriptSuggestion[] | null>(null);
-  const [history, setHistory] = useState<EnvironmentConfig[] | null>(null);
   const [restoring, setRestoring] = useState<number | null>(null);
   const [run, setRun] = useState<EnvironmentRun | null>(null);
   const [runVersion, setRunVersion] = useState<{ revision: number; global: number } | null>(
@@ -105,9 +153,15 @@ export function EnvironmentDialog({
       ? { revision: initial.latest_test.revision, global: initial.latest_test.global_revision }
       : null,
   );
+  const { history, older, forget } = useEnvironmentHistory(
+    value.id,
+    global,
+    tab === 'history',
+    fail,
+  );
   const { base, onNewest } = useNewestVersion(opened, form, (next) => {
     show(next);
-    setHistory(null);
+    forget();
   });
   const isNew = !value.id;
   const team = global ? null : (value.team ?? null);
@@ -118,9 +172,9 @@ export function EnvironmentDialog({
   const importToggle = useRef<HTMLButtonElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
 
-  function requestClose() {
+  function requestClose(go?: () => void) {
     if (busy !== false) return;
-    if (dirty) setConfirmingClose(true);
+    if (dirty) setClosing({ go });
     else onClose();
   }
 
@@ -137,20 +191,6 @@ export function EnvironmentDialog({
       active = false;
     };
   }, [tab, run, initial.latest_test]);
-  useEffect(() => {
-    if (tab !== 'history' || history || !value.id) return;
-    let active = true;
-    void getEnvironmentHistory(value.id, global)
-      .then((result) => {
-        if (active) setHistory(result.versions);
-      })
-      .catch((cause) => {
-        if (active) fail(cause);
-      });
-    return () => {
-      active = false;
-    };
-  }, [tab, history, value.id, global, fail]);
   useEnvironmentTestRun(run, setRun, fail);
 
   function change(next: EnvironmentConfig) {
@@ -178,7 +218,7 @@ export function EnvironmentDialog({
     base.current = fresh;
     setDirty(typed);
     setSaved(!typed);
-    setHistory(null);
+    forget();
     onSaved(next);
   }
   async function save() {
@@ -279,6 +319,8 @@ export function EnvironmentDialog({
     history: () => (
       <HistoryTab
         history={history}
+        older={older}
+        readOnly={readOnly}
         value={value}
         global={global}
         busy={busy}
@@ -300,7 +342,7 @@ export function EnvironmentDialog({
       closeLabel={t('environment.close')}
       // It asks before it drops a change.
       closeOnScrim
-      onClose={requestClose}
+      onClose={() => requestClose()}
       busy={busy !== false}
       initialFocus={
         isNew && !global ? '[data-environment-name]' : '[role="tab"][aria-selected="true"]'
@@ -314,8 +356,14 @@ export function EnvironmentDialog({
               isNew={isNew}
               readOnly={readOnly}
               repos={repos}
+              githubConnected={githubConnected}
               teams={teams}
               change={change}
+              onLeave={(event, go) => {
+                if (!dirty) return;
+                event.preventDefault();
+                requestClose(go);
+              }}
             />
           )}
           {team ? (
@@ -345,9 +393,12 @@ export function EnvironmentDialog({
       }
       footer={
         <EnvironmentDialogFooter
-          confirmingClose={confirmingClose}
-          setConfirmingClose={setConfirmingClose}
-          onClose={onClose}
+          confirmingClose={closing !== null}
+          onKeepEditing={() => setClosing(null)}
+          onDiscard={() => {
+            onClose();
+            closing?.go?.();
+          }}
           error={error}
           dirty={dirty}
           saved={saved}
@@ -369,8 +420,11 @@ export function EnvironmentDialog({
         aria-labelledby={tabs.length > 1 ? `${titleId}-tab-${tab}` : undefined}
         className="pt-2"
       >
-        {/* Read-only disables every control but a test's own. */}
-        <fieldset disabled={readOnly && tab !== 'test'} className="m-0 min-w-0 border-0 p-0">
+        {/* Read-only disables every control but a test's own and those that show the history. */}
+        <fieldset
+          disabled={readOnly && !['test', 'history'].includes(tab)}
+          className="m-0 min-w-0 border-0 p-0"
+        >
           {tabPanels[tab]()}
         </fieldset>
       </div>

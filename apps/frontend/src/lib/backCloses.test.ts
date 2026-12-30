@@ -115,6 +115,24 @@ it.each([
   await waitFor(() => expect(window.location.pathname + window.location.search).toBe(then));
 });
 
+it('keeps the step that the address names now, and says nothing of a change to it', async () => {
+  const named = vi.fn();
+  window.addEventListener('hashchange', named);
+  window.history.replaceState(null, '', '/task#run-1/step-3');
+  show().shut();
+  window.history.replaceState(null, '', '/task#run-1/step-2');
+  const note = show();
+  await back();
+  expect(note.close).toHaveBeenCalledTimes(1);
+  expect(window.location.hash).toBe('#run-1/step-2');
+  expect(named).not.toHaveBeenCalled();
+
+  // An address that the reader edits is still heard of.
+  window.location.hash = '#run-1/step-3';
+  await waitFor(() => expect(named).toHaveBeenCalledTimes(1));
+  window.removeEventListener('hashchange', named);
+});
+
 it('takes over an entry that the page wrote its address in', async () => {
   show().shut();
   window.history.replaceState(null, '', '/task');

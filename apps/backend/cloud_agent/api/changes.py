@@ -3,7 +3,9 @@
 Each changed job or thread is sent the moment Postgres says it changed. The stream replays
 nothing: ``hello`` comes once it collects the owner's changes, so a tab that reads its lists
 after that misses none, and ``resync`` when changes may have been missed. ``live`` in both says
-whether pushes are flowing; while it is false a tab reads on its own clock.
+whether pushes are flowing; while it is false a tab reads on its own clock. ``quiet_ms`` in
+``hello`` says for how long before it nothing of the owner's changed, so a page opened within
+that time need not read again what it read before the stream was up.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from cloud_agent.api._job_views import _iso
+from cloud_agent.api._live_stream import SSE_HEADERS
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
     owner_stream_closes_at,
@@ -45,12 +48,6 @@ router = APIRouter(prefix="/v1/agent")
 #: nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS``), so keep this well under that.
 _KEEPALIVE_S = 15.0
 
-_SSE_HEADERS = {
-    "Cache-Control": "no-cache, no-transform",
-    "Connection": "keep-alive",
-    "X-Accel-Buffering": "no",
-}
-
 
 def _frame(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
@@ -72,7 +69,7 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
     """A conversation's push.
 
     A tab skips its reads for a push one revision after the last in which only ``revision`` and
-    ``updated_at`` moved (``onlyActivityMoved`` in ``agentPush.ts``), so a write that changes
+    ``updated_at`` moved (``onlyActivityMoved`` in ``pushedRecords.ts``), so a write that changes
     something a tab reads must change a value here too. The tab compares with ``===``, so each
     value is flat.
     """
@@ -150,7 +147,9 @@ async def stream_owner_changes(
         closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, user_id)
         with signal.subscribe(user_id) as subscription:
-            yield _frame("hello", {"live": signal.listening})
+            # Subscribed first, so no change falls between the quiet time and the pushes.
+            quiet_ms = int(signal.quiet_s(user_id) * 1000)
+            yield _frame("hello", {"live": signal.listening, "quiet_ms": quiet_ms})
             while True:
                 remaining = closes_at - clock()
                 if remaining <= 0 or await request.is_disconnected() or not await still_admitted():
@@ -191,5 +190,5 @@ async def stream_owner_changes(
                     yield ": keepalive\n\n"
 
     return StreamingResponse(
-        slot.hold(frames()), media_type="text/event-stream", headers=_SSE_HEADERS
+        slot.hold(frames()), media_type="text/event-stream", headers=SSE_HEADERS
     )

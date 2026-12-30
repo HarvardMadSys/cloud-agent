@@ -3264,9 +3264,6 @@ class Bridge:
                 }
             )
             return
-        if kind == "ping":
-            self.emit({"bridge": "pong", "id": command_id, "session_id": self.session_id})
-            return
         raise BridgeError(f"unknown command type: {kind!r}")
 
     def run(self) -> None:

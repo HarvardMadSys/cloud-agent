@@ -29,6 +29,7 @@ import { useAdminRead } from '../../../useAdminRead';
 import { NEW_SETUP } from '../addresses';
 import { FirstKey } from '../FirstKey';
 import { ENCRYPTION_KEY, SIGNING_KEY } from '../missingKeys';
+import { setupName } from '../references';
 import { ServerSettingsPage } from '../ServerSettingsPage';
 import { PrepareDialog, signInKey, unfinishedRun } from './PrepareDialog';
 import { RemoveSetup } from './RemoveSetup';
@@ -249,8 +250,8 @@ export default function ServerSetupPage() {
   const close = () => setOpen(null);
   const title = useRef<HTMLHeadingElement>(null);
   const refocus = useRefocus(title, title);
-  // An older control plane does not send them.
-  const releases = data?.setups.some(({ deployment_sha: sha }) => sha) ?? false;
+  const setups = data?.setups;
+  const nameOf = useCallback((setup: ComputeSetup) => setupName(setup, setups ?? []), [setups]);
   const columns = useMemo<ListColumn<ComputeSetup>[]>(
     () => [
       {
@@ -263,7 +264,7 @@ export default function ServerSetupPage() {
           </>
         ),
       },
-      ...(releases ? [RELEASE] : []),
+      RELEASE,
       {
         key: 'uses',
         label: 'Used by',
@@ -278,13 +279,13 @@ export default function ServerSetupPage() {
         end: true,
         cell: (setup) => (
           <RowMenu
-            label={`Actions for ${setup.label}`}
+            label={`Actions for ${nameOf(setup)}`}
             items={[{ label: 'Remove', destructive: true, onSelect: () => setOpen(setup) }]}
           />
         ),
       },
     ],
-    [releases],
+    [nameOf],
   );
 
   return (
@@ -355,9 +356,10 @@ export default function ServerSetupPage() {
       {open && open !== 'prepare' && (
         <RemoveSetup
           setup={open}
+          name={nameOf(open)}
           onRemoved={() => {
             close();
-            toast.success(`${open.label} removed`);
+            toast.success(`${nameOf(open)} removed`);
             retry();
             refocus([]);
           }}

@@ -49,6 +49,7 @@ from cloud_agent_host.supervisor.group_stop import (
     release_detached,
 )
 from cloud_agent_host.supervisor.guarded_workloads import (
+    GuardedInventory,
     GuardedWorkload,
     KnownGuardedGroup,
     exact_stop_unguarded,
@@ -56,6 +57,7 @@ from cloud_agent_host.supervisor.guarded_workloads import (
     merge_guarded_inventories,
     retry_unresolved_stops,
     running_guarded_workloads,
+    stop_unread,
     workloads_with_known,
 )
 from cloud_agent_host.supervisor.idle_host_rules import IdleHostRules
@@ -128,6 +130,8 @@ class GroupLifecycleController:
         self._manager = state.manager
         self._archive = state.archive
         self._idle_host_rules = IdleHostRules(state.manager)
+        #: What the guard last found when Docker listed the host's containers. Its thread's own.
+        self._guarded = GuardedInventory()
         #: The stops that a shutdown began and has not finished.
         self._shutdown_stops: builtins.list[HandedOffStop] = []
         #: Called before a stopped sandbox starts, to free memory for it (``MemoryRelief``).
@@ -865,12 +869,19 @@ class GroupLifecycleController:
             for group in self._state.groups.values()
         ]
 
+    def _discover_guarded(self) -> GuardedInventory:
+        """Find what runs now, and keep it for the next discovery if Docker could list it."""
+        inventory = running_guarded_workloads(self._manager, self._guarded)
+        if inventory.complete:
+            self._guarded = inventory
+        return inventory
+
     def guard_network(self) -> GuardPass:
         """Fail-stop every running workload when the host cannot prove its rules.
 
         Discovery is host-wide, including environment runs and groups not yet reconciled.
         """
-        inventory = running_guarded_workloads(self._manager)
+        inventory = self._discover_guarded()
         with self._state.lock:
             workloads = workloads_with_known(inventory, self._known_groups_locked())
         if not workloads and inventory.complete and not inventory.unresolved_container_ids:
@@ -878,10 +889,8 @@ class GroupLifecycleController:
         failure = host_rule_failure(self._manager, workloads)
         if failure is None:
             return GuardPass([], None if inventory.complete else "running_sandboxes")
-        inventory = merge_guarded_inventories(
-            inventory,
-            running_guarded_workloads(self._manager),
-        )
+        stop_unread(self._manager, inventory)
+        inventory = merge_guarded_inventories(inventory, self._discover_guarded())
         with self._state.lock:
             workloads = workloads_with_known(inventory, self._known_groups_locked())
         retry_unresolved_stops(self._manager, inventory)

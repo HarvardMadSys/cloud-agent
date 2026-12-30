@@ -4,7 +4,7 @@ import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
 import type { Trajectory } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
-import { overlayPushed } from '@/components/features/agents/agentPush';
+import { overlayPushed } from '@/components/features/agents/pushedRecords';
 import { isActiveJobState } from '@/components/features/agents/conversationJob';
 import { isForbidden, isMissing } from '@/components/features/agents/readFailures';
 import type { TurnGitRead } from './useTurnGitMetadata';

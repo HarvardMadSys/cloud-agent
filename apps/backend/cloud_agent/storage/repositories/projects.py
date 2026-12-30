@@ -119,8 +119,8 @@ async def _project_conversations(
 
 async def _lock_project_conversations(
     conn: asyncpg.Connection, *, user_id: str, project_id: str, archived_too: bool
-) -> tuple[list[str], list[str]]:
-    """Lock the project's conversations; their ids, and those with their side chats after them.
+) -> list[str]:
+    """Lock the project's conversations; their ids, with those of their side chats after them.
 
     Another request may delete one meanwhile, or a Fork that held its source add its target. So
     they are read again under the locks, and on either everything is given back to a savepoint
@@ -141,7 +141,7 @@ async def _lock_project_conversations(
             current = await _project_conversations(conn, **selection)
             if set(current).issubset(selected):
                 await savepoint.commit()
-                return selected, locked
+                return locked
         await savepoint.rollback()
 
 
@@ -286,8 +286,6 @@ class PostgresProjectRepository:
     ) -> dict[str, Any]:
         """Soft-delete a named project and optionally archive or delete its conversations.
 
-        ``affected_conversations`` counts the main ones this archived or deleted.
-
         Raises:
             ProjectNotFound: The owner has no active project of this id.
             SelectedSessionForking: A conversation to delete is in an unfinished Fork.
@@ -321,10 +319,9 @@ class PostgresProjectRepository:
                 user_id,
                 project_id,
             )
-            selected: list[str] = []
             ended = EndedResidencies()
             if conversations_action != "keep":
-                selected, locked = await _lock_project_conversations(
+                locked = await _lock_project_conversations(
                     conn,
                     user_id=user_id,
                     project_id=project_id,
@@ -336,8 +333,6 @@ class PostgresProjectRepository:
                     ended = await delete_conversations(conn, locked, user_id)
         return {
             "project_id": project_id,
-            "conversations_action": conversations_action,
-            "affected_conversations": len(selected),
             "released_residencies": ended.released,
             "stopping_turns": ended.stopping,
         }
