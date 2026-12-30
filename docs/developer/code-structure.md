@@ -245,7 +245,6 @@ a new one.
 |---|---|---|
 | `local_accounts` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
 | `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
-| `attempt_commands` | A run's events give way to its spans | Nothing writes or reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.

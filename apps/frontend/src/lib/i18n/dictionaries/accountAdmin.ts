@@ -62,7 +62,6 @@ export const accountAdminEn = english({
   'adminAccounts.count.withdrawn': 'Withdrawn',
   'adminAccounts.count.suspended': 'Suspended',
   'adminAccounts.count.deleted': 'Closed',
-  'adminAccounts.back': 'Back to users',
   'adminAccounts.dismiss': 'Dismiss',
   'adminAccounts.column.user': 'User',
   'adminAccounts.column.access': 'Access',
@@ -256,21 +255,6 @@ export const accountAdminEn = english({
   'adminAccounts.history.unrecoverable': 'Deleted sign-in records cannot be recovered.',
   'adminAccounts.typed.prompt': 'Type the text below to confirm',
   'adminAccounts.confirm.keep': 'Keep them',
-
-  'adminAccounts.policy.domains': 'Signup domain allowlist',
-  'adminAccounts.policy.domainsAbout':
-    'Verified accounts from these domains are approved automatically; others wait for review. An address accepted while email verification is off counts only once a link sent to it is followed.',
-  'adminAccounts.policy.domainsEmpty':
-    'This list is empty, so every verified account is approved automatically.',
-  'adminAccounts.policy.manual':
-    'Not in use: the approval policy is “manual” (Admin → Settings → Sign-in), so every account waits for review.',
-  'adminAccounts.policy.domainToAdd': 'Domain to add',
-  'adminAccounts.policy.domainExample': 'example.edu or *.example.edu',
-  'adminAccounts.policy.addDomain': 'Add domain',
-  'adminAccounts.policy.remove': 'Remove',
-  'adminAccounts.policy.removeDomain': 'Remove {domain}',
-  'adminAccounts.policy.records': 'Sign-in records',
-  'adminAccounts.policy.recordsMoved': 'Delete old sign-in records on the Security page',
 
   'adminAccounts.list.filter': 'Filter',
   'adminAccounts.list.sortAndFilter': 'Sort and filter',
