@@ -187,13 +187,13 @@ it('says that the users found before could not be searched again', async () => {
   expect(screen.getByText('Could not search the users: Out of reach')).toBeVisible();
 });
 
-it('asks for six users once typing pauses, from two letters on', async () => {
+it('asks for one user more than it shows once typing pauses, from two letters on', async () => {
   await open();
   for (const words of ['a', 'ad', 'ada']) type(words);
   expect(screen.getByText('Searching…')).toBeVisible();
   await pause();
   expect(findAccounts).toHaveBeenCalledOnce();
-  expect(findAccounts).toHaveBeenCalledWith('ada', 6, expect.any(AbortSignal));
+  expect(findAccounts).toHaveBeenCalledWith('ada', 7, expect.any(AbortSignal));
   await answer('ada', account('ada', 'Ada Marsh'), account('ada2', null, { status: 'suspended' }));
   expect(rows('Users')).toEqual(['Ada Marshada@example.test', 'ada2@example.testSuspended']);
   expect(screen.getByText('Ada Marsh').closest('a')).toHaveAttribute('href', '/admin/users/ada');
@@ -241,4 +241,89 @@ it('says what it could not read', async () => {
   expect(screen.getByText('Could not search the users: Out of reach')).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('Could not search the users: Out of reach');
   expect(screen.queryByText('Nothing matches.')).not.toBeInTheDocument();
+});
+
+it('shows six users and the way to all of them, with the words that found them', async () => {
+  await open();
+  type('m&h %');
+  await pause();
+  const seven = Array.from({ length: 7 }, (_, at) => account(`m${at}`, `M&H % ${at}`));
+  await answer('m&h %', ...seven.slice(0, 6));
+  expect(rows('Users')).toHaveLength(6);
+  type('m&h');
+  await pause();
+  await answer('m&h', ...seven);
+  expect(rows('Users')).toHaveLength(7);
+  expect(rows('Users')!.at(-1)).toBe('More in Users');
+  expect(screen.getByText('More in Users').closest('a')).toHaveAttribute(
+    'href',
+    '/admin/users?q=m%26h',
+  );
+  // Nothing says how many there are for the next words before the server does.
+  type('m&h %');
+  expect(rows('Users')).toHaveLength(6);
+  expect(screen.queryByText('More in Users')).not.toBeInTheDocument();
+});
+
+it('puts the person whose name or email begins with the words before a setting that has them inside', async () => {
+  await open();
+  type('ada');
+  expect(rows('Settings')).toEqual([expect.stringContaining('Metadata timeout')]);
+  await pause();
+  await answer('ada', account('nadar', 'Nadar Holt'), account('ada', 'Marsh'));
+  expect(headings()).toEqual(['Users', 'Settings']);
+  expect(rows('Users')).toEqual(['Marshada@example.test', 'Nadar Holtnadar@example.test']);
+  expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+  // The domain is everyone's, and no name.
+  type('exam');
+  await pause();
+  await answer('exam', account('elm', 'Elm Holt'));
+  expect(headings().at(-1)).toBe('Users');
+});
+
+it('opens the user who comes first for the last words after an Enter, not one from before', async () => {
+  const opened: (string | null)[] = [];
+  const see = (event: MouseEvent) => {
+    opened.push((event.target as Element).closest('a')!.getAttribute('href'));
+    event.preventDefault();
+  };
+  document.addEventListener('click', see);
+  await open();
+  type('qq');
+  await pause();
+  const old = account('old', 'Xqqzed Holt');
+  await answer('qq', old);
+  type('qqz');
+  expect(rows('Users')).toEqual(['Xqqzed Holtold@example.test']);
+  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+  await pause();
+  expect(opened).toEqual([]);
+  await answer('qqz', old, account('new', 'Qqz Marsh'));
+  document.removeEventListener('click', see);
+  expect(opened).toEqual(['/admin/users/new']);
+});
+
+it('puts the user whose whole email is typed first', async () => {
+  await open();
+  type('ada@example.test');
+  await pause();
+  await answer(
+    'ada@example.test',
+    account('nada', 'Nada Holt'),
+    account('x.ada', 'Xaver Holt'),
+    account('ada', 'Marsh'),
+  );
+  expect(rows('Users')).toEqual([
+    'Marshada@example.test',
+    'Xaver Holtx.ada@example.test',
+    'Nada Holtnada@example.test',
+  ]);
+});
+
+it('keeps a user that the server found by what the row does not show', async () => {
+  await open();
+  type('5550100');
+  await pause();
+  await answer('5550100', account('ada', 'Ada Marsh'));
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test']);
 });

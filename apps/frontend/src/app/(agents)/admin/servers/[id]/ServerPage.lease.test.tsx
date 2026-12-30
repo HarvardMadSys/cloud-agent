@@ -3,11 +3,13 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
 import { held } from '@/test/heldRequest';
+import { configurationOf } from '@/test/settings';
 
 import { operation } from '../../hosts/computeTestFixtures';
 import { dateTime } from '../../shared';
@@ -24,16 +26,14 @@ import { localMinute } from './extension';
 import type { ServerTab } from '../../serverName';
 import { openServer, serverShown } from './serverPageTestFixtures';
 
-const toast = vi.hoisted(() => ({ success: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), remove: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
-vi.mock('@/lib/api/adminConfiguration', () => ({
-  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
-}));
 vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/adminConfiguration', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 
 const NAME = 'CloudLab experiment';
@@ -53,6 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   resetCalls();
   toast.success.mockReset();
+  vi.mocked(getConfiguration).mockResolvedValue(configurationOf());
   extend.mockReset().mockResolvedValue({ operation: asked() });
 });
 afterEach(() => {

@@ -6,16 +6,13 @@ import type {
   SavedAt,
   SettingField,
   SettingValue,
+  ValueRef,
 } from '@/components/features/admin/values/types';
 import type { ValueReader } from '@/components/features/admin/values/useValueEditor';
-import { idOf, sameValue } from '@/components/features/admin/values/words';
-import type {
-  Configuration,
-  SettingDefinition,
-  SettingState,
-  SettingsPageView,
-} from '@/lib/api/adminConfiguration';
+import { idOf, refOf, sameValue } from '@/components/features/admin/values/words';
+import type { Configuration, SettingDefinition, SettingState } from '@/lib/api/adminConfiguration';
 
+import { settingsOfOneServer } from '../reads/settings';
 import { hrefInForms, IN_FORMS } from './settingsInForms';
 import { SETTINGS, subjectHref } from './subjects';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
@@ -44,7 +41,7 @@ export interface ServerChoices {
   available: readonly string[] | null;
 }
 
-type When = Record<string, SettingValue>[];
+export type When = Record<string, SettingValue>[];
 
 export interface Catalogue {
   subjects: Subject[];
@@ -52,6 +49,8 @@ export interface Catalogue {
   fields: SettingField[];
   /** Every setting that is published. A record of a change may be about any of them. */
   published: SettingField[];
+  /** What is set on a server's own page alone: how many turns it runs, and its lease. */
+  ofOneServer: SettingField[];
   definitions: ReadonlyMap<string, SettingDefinition>;
   /** On what other values a setting depends. */
   when: ReadonlyMap<string, When>;
@@ -70,8 +69,9 @@ export const entriesOf = (text: string) =>
 /** `value` as the server sends it, as the control of `definition` takes it. */
 export function valueFrom(definition: SettingDefinition, value: unknown): SettingValue {
   if (definition.secret) return Boolean(value);
-  if (!definition.comma_separated) return (value ?? definition.default) as SettingValue;
-  return entriesOf(String(value ?? definition.default));
+  // One that says what it is while it has no value has no default either.
+  const saved = value ?? definition.default ?? '';
+  return definition.comma_separated ? entriesOf(String(saved)) : (saved as SettingValue);
 }
 
 /** A list goes back as the text it is stored as. */
@@ -118,11 +118,12 @@ const KEYS_SUBJECT = 'security';
 
 const given = <Value>(value: Value | null | undefined) => value ?? undefined;
 
-function toField(
+/** The field of `definition`, whose place `path` names. */
+export function toField(
   definition: SettingDefinition,
-  [subject, group]: [SettingsPageView, string],
-  state: SettingState | undefined,
-  servers: ServerChoices,
+  path: string[],
+  state?: SettingState,
+  servers: ServerChoices = { names: new Map(), available: null },
 ): SettingField {
   const { document, key, choices, refers_to } = definition;
   return {
@@ -131,11 +132,13 @@ function toField(
     label: definition.label,
     former: given(definition.former_label),
     searchWords: given(definition.search_words),
-    path: [subject.title, group],
+    path,
     kind: kindOf(definition),
     default: definition.secret ? false : valueFrom(definition, definition.default),
+    unset: given(definition.unset),
     description: given(definition.description),
     guide: given(definition.guide),
+    ordered: definition.ordered,
     choices:
       refers_to === 'server' ? serverChoices(servers, String(state?.value ?? '')) : given(choices),
     unit: given(definition.unit),
@@ -150,7 +153,6 @@ function toField(
     consequence: consequenceOf(definition),
     given: given(state?.deployment),
     readOnly: given(state?.read_only),
-    creates: subject.key === KEYS_SUBJECT && definition.secret === true,
     warn: warningOf(definition, servers),
   };
 }
@@ -167,7 +169,10 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
         definitions.set(id, definition);
         if (published.when.length) when.set(id, published.when as When);
         const state = stateOf(configuration, definition.document, definition.key);
-        return toField(definition, [page, published.title], state, servers);
+        return {
+          ...toField(definition, [page.title, published.title], state, servers),
+          creates: page.key === KEYS_SUBJECT && definition.secret === true,
+        };
       });
       all.push(...fields);
       const rows = fields.filter(({ document }) => !IN_FORMS.has(document));
@@ -181,7 +186,10 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
     return subject;
   });
   const fields = subjects.flatMap(fieldsOf);
-  return { subjects, fields, published: all, definitions, when };
+  const ofOneServer = settingsOfOneServer(configuration).map((definition) =>
+    toField(definition, definition.document === 'lease' ? ['Lease'] : []),
+  );
+  return { subjects, fields, published: all, ofOneServer, definitions, when };
 }
 
 /** The address of a setting. */
@@ -233,22 +241,30 @@ export function savedIn(
 }
 
 /** The settings of its own document that say whether `field` applies. */
-const governorsOf = ({ when }: Catalogue, field: SettingField) =>
+const governorsOf = ({ when }: Pick<Catalogue, 'when'>, field: SettingField) =>
   (when.get(idOf(field)) ?? []).map((all) =>
-    Object.entries(all).map(([key, value]) => ({ document: field.document, key, value })),
+    Object.entries(all).map(([key, value]) => ({ ...refOf(field), key, value })),
   );
 
 /** Whether `field` applies while others have the values `valueOf` reads. */
-export function appliesIn(catalogue: Catalogue, field: SettingField, valueOf: ValueReader) {
+export function appliesIn(
+  catalogue: Pick<Catalogue, 'when'>,
+  field: SettingField,
+  valueOf: ValueReader,
+) {
   const alternatives = governorsOf(catalogue, field);
   // One that this page does not know hides nothing.
-  const holds = (governor: { document: string; key: string; value: SettingValue }) =>
+  const holds = (governor: ValueRef & { value: SettingValue }) =>
     (valueOf(governor) ?? governor.value) === governor.value;
   return !alternatives.length || alternatives.some((all) => all.every(holds));
 }
 
 /** The first setting that keeps `field` from applying, which is where a link to it leads. */
-export function governorOf(catalogue: Catalogue, field: SettingField, valueOf: ValueReader) {
+export function governorOf(
+  catalogue: Pick<Catalogue, 'when' | 'published'>,
+  field: SettingField,
+  valueOf: ValueReader,
+) {
   if (appliesIn(catalogue, field, valueOf)) return null;
   const unmet = governorsOf(catalogue, field)
     .flat()

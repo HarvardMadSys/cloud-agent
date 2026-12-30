@@ -122,9 +122,8 @@ class MemoryResources:
         first: dict[str, dict[str, Any]] = {}
         for row in (row for row in self.audit_rows if row["action"] == action):
             target = (row["details"] or {}).get("connection_id")
-            kind = "break_glass" if row["actor_id"] == "admin-token" else "admin"
             actor = {
-                "actor_type": kind,
+                "actor_type": "break_glass" if row["actor_id"] == "admin-token" else "admin",
                 "actor_label": None,
                 "actor_deleted": False,
                 "actor_erased": False,

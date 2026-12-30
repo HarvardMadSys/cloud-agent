@@ -70,6 +70,19 @@ afterEach(() => {
 });
 
 describe('the figures over the servers', () => {
+  it('keep free the lines of the note that this browser last had', async () => {
+    render(<AdminServersPage />);
+    expect(figure('Online').join('')).toBe('');
+    await screen.findByText('1 paused, 1 offline');
+    cleanup();
+    resetCalls();
+    mocked.list.mockReturnValue(new Promise(() => {}));
+    vi.mocked(getComputeServers).mockReturnValue(new Promise(() => {}));
+    render(<AdminServersPage />);
+    const note = within(strip()).getByText('1 paused, 1 offline');
+    expect(note).toHaveClass('invisible');
+  });
+
   it('are all servers together, each with the list behind it', async () => {
     render(<AdminServersPage />);
     // Their names stand before anything has answered.
