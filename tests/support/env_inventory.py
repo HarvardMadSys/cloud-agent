@@ -821,14 +821,14 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
     ("apps/backend/cloud_agent_host/container/docker_engine.py", "run_docker"): (
         "a Docker CLI call, configured by the host's Docker client variables"
     ),
-    ("apps/backend/cloud_agent_host/runtime_probe.py", "_context.spawn"): (
+    ("apps/backend/cloud_agent_host/cli_versions/runtime_probe.py", "_context.spawn"): (
         "docker exec for a runtime probe; its values pass by name, never in argv"
     ),
-    ("apps/backend/cloud_agent_host/protocol_translator.py", "_exec_cli"): (
+    ("apps/backend/cloud_agent_host/loopback/protocol_translator.py", "_exec_cli"): (
         "the member's CLI, with the launcher's placeholders written over; its own"
         " AGENT_COMPAT_* names were consumed before"
     ),
-    ("apps/backend/cloud_agent_host/protocol_translator.py", "_launch_passthrough"): (
+    ("apps/backend/cloud_agent_host/loopback/protocol_translator.py", "_launch_passthrough"): (
         "a passthrough launch: refused if any value holds the token placeholder, its"
         " AGENT_COMPAT_* names consumed, the rest handed to the CLI"
     ),

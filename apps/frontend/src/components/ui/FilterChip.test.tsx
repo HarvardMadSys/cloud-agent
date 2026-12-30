@@ -46,6 +46,14 @@ describe('FilterChip', () => {
     expect(chip.className).not.toMatch(/(?:^|\s)border(?:\s|-)/);
   });
 
+  it('has a fill only while pressed, so one just turned off does not look on under the pointer', () => {
+    const { rerender } = render(<FilterChip pressed>Read</FilterChip>);
+    const chip = screen.getByRole('button');
+    expect(chip.className).toMatch(/\bbg-/);
+    rerender(<FilterChip pressed={false}>Read</FilterChip>);
+    expect(chip.className).not.toMatch(/\bbg-/);
+  });
+
   it('counts nothing as 0, and draws no count without one', () => {
     const { container, rerender } = render(
       <FilterChip pressed={false} count={0}>

@@ -19,18 +19,18 @@ from tests.support.model_urls import connection_url
 from tests.support.owners import on_connection
 from tests.support.ports import held_ports
 
-from cloud_agent_host import runtime_probe
 from cloud_agent_host.cli_connection import SubscriptionBaseUrl
-from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT, SANDBOX_GID
-from cloud_agent_host.drivers import DriverError, TurnResult
-from cloud_agent_host.normalized_event import MESSAGE, RAW, NormalizedEvent
-from cloud_agent_host.runtime_probe import (
+from cloud_agent_host.cli_versions import runtime_probe
+from cloud_agent_host.cli_versions.runtime_probe import (
     PROBE_MODEL_PORT,
     ContainerBounds,
     ProbeResult,
     probe_runtime,
 )
-from cloud_agent_host.runtime_probe_model import MODEL, REPLY
+from cloud_agent_host.cli_versions.runtime_probe_model import MODEL, REPLY
+from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT, SANDBOX_GID
+from cloud_agent_host.drivers import DriverError, TurnResult
+from cloud_agent_host.normalized_event import MESSAGE, RAW, NormalizedEvent
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.subscriptions import MUSE_SUBSCRIPTION
 
@@ -710,7 +710,7 @@ def test_a_container_that_cannot_be_created_is_a_failed_probe(
 def test_the_model_source_is_the_module_the_tests_import() -> None:
     # The container runs the file's text, not the imported module; both must
     # be the same file for the tests above to describe what the probe runs.
-    from cloud_agent_host import runtime_probe_model
+    from cloud_agent_host.cli_versions import runtime_probe_model
 
     assert runtime_probe._model_source() == Path(runtime_probe_model.__file__).read_text(
         encoding="utf-8"

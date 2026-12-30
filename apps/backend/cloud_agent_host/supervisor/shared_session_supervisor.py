@@ -22,7 +22,7 @@ from cloud_agent_host.observe.member_resources import (
     MEMBER_WINDOW_SAMPLE_INTERVAL_MS,
     RUNNING_CHECKPOINT_INTERVAL_S,
 )
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.session_lifecycle import (
     DEFAULT_CHAT_IDLE_TIMEOUT_S,
     DEFAULT_SWEEP_INTERVAL_S,

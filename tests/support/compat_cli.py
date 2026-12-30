@@ -26,7 +26,7 @@ WRAPPER = """\
 import http.client, sys
 zipapp, port = sys.argv[1], int(sys.argv[2])
 sys.path.insert(0, zipapp)
-import cloud_agent_host.protocol_translator as server
+import cloud_agent_host.loopback.protocol_translator as server
 
 def fake_upstream(host, _port, timeout=None, context=None):
     return http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)

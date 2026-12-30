@@ -3,8 +3,8 @@
 // The time breakdown's numbers, for the overview's full card and its strip.
 
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { useConversationAttempts } from '../job-detail/conversationMetrics';
 import { attemptSum, attemptTotal, leavesOutRuns, type AttemptTiming } from './attemptTimings';
+import { useConversationAttempts } from './conversationAttempts';
 
 const NO_ATTEMPTS: AttemptTiming[] = [];
 

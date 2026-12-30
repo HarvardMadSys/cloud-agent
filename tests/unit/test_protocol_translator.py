@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.compat_cli import write_wrapper
 
-from cloud_agent_host import protocol_translator as compat_server
-from cloud_agent_host.loopback_service import LaunchError
+from cloud_agent_host.loopback import protocol_translator as compat_server
+from cloud_agent_host.loopback.loopback_service import LaunchError
+from cloud_agent_host.loopback.model_request_log import ModelRequest
+from cloud_agent_host.loopback.protocol_translator import Binding, _Server
 from cloud_agent_host.member_setup.compat_helper import helper_archive
-from cloud_agent_host.model_request_log import ModelRequest
-from cloud_agent_host.protocol_translator import Binding, _Server
 from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import (
     CATALOG_PLACEHOLDER,

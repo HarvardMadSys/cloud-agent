@@ -95,7 +95,7 @@ def _outcome(runtime_id: str, state_dir: str, lines: list[Any]) -> tuple[str, st
     if not turn._saw_result:
         return "waiting", ""
     assert last["kind"] == "result", last["detail"]
-    return last["status"], last["final_output"]
+    return last["status"], turn.wait().final_output
 
 
 class _InlinePump:

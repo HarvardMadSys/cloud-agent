@@ -547,7 +547,12 @@ test('what Last active counts is behind an icon that the keyboard reaches', asyn
   const icon = page
     .getByRole('columnheader', { name: 'Last active', exact: true })
     .getByRole('button', { name: 'About Last active' });
-  await page.getByRole('button', { name: 'Refresh' }).focus();
+  // With the rows, since the focus would go past an icon that is not drawn yet.
+  await expect(page.getByRole('rowheader')).toHaveCount(2);
+  await expect(icon).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await refresh.focus();
+  await expect(refresh).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(icon).toBeFocused();
   await page.keyboard.press('Enter');
@@ -602,9 +607,8 @@ test.describe('on a phone', () => {
     }
     await page.getByRole('checkbox', { name: 'Select applicant@example.test' }).check();
     const bar = page.getByRole('group', { name: '1 selected' });
-    const inBar = await bar.getByRole('button').all();
-    expect(inBar).toHaveLength(3);
-    for (const target of inBar) {
+    await expect(bar.getByRole('button')).toHaveCount(3);
+    for (const target of await bar.getByRole('button').all()) {
       const box = (await target.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.x + box.width).toBeLessThanOrEqual(390);
