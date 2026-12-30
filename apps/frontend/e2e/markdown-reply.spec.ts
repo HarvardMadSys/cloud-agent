@@ -119,6 +119,51 @@ test('right-to-left text starts at the right, and code in it still reads left to
   expect(room.right).toBeGreaterThan(10);
 });
 
+test('each item, paragraph and cell reads in its own direction, on the side of its block', async ({
+  page,
+  request,
+}) => {
+  const blocks = [
+    '- GitHub: مستودع.\n- هذا بند عربي.\n- Plain.',
+    'First.',
+    '- هذا بند.\n- Run the tests (again).\n  - Nested (inner).\n\n  ```\n  npm test\n  ```',
+    '> اقتباس.\n>\n> Quoted (words).',
+    '| ملف | Note |\n|---|---|\n| القارئ | Reads (all). |',
+  ];
+  await configure(request, { attempts: [attempt([text(blocks.join('\n\n'))])] });
+  await page.goto('/source');
+  const reply = page.getByText('First.', { exact: true }).locator('..');
+  /** Which way `words` run to the full stop that ends them, and their side of what holds them. */
+  const drawn = (words: string) =>
+    reply.getByText(words).evaluate((node, words) => {
+      const written = [...node.childNodes].find((part) => part.textContent!.includes(words))!;
+      const at = (index: number) => {
+        const range = document.createRange();
+        range.setStart(written, index);
+        range.setEnd(written, index + 1);
+        return range.getBoundingClientRect();
+      };
+      const from = written.textContent!.indexOf(words);
+      const [first, last] = [at(from), at(from + words.length - 1)];
+      const box = node.getBoundingClientRect();
+      const left = Math.min(first.left, last.left) - box.left;
+      const right = box.right - Math.max(first.right, last.right);
+      return `${first.left < last.left ? 'ltr' : 'rtl'} at the ${left < right ? 'left' : 'right'}`;
+    }, words);
+  expect(await drawn('GitHub: مستودع.')).toBe('ltr at the left');
+  expect(await drawn('هذا بند عربي.')).toBe('rtl at the left');
+  expect(await drawn('Plain.')).toBe('ltr at the left');
+  expect(await drawn('هذا بند.')).toBe('rtl at the right');
+  expect(await drawn('Run the tests (again).')).toBe('ltr at the right');
+  expect(await drawn('Nested (inner).')).toBe('ltr at the right');
+  expect(await drawn('npm test')).toBe('ltr at the left');
+  expect(await drawn('Quoted (words).')).toBe('ltr at the right');
+  // The columns go from right to left.
+  const [file, note] = await reply.getByRole('columnheader').all();
+  expect((await file.boundingBox())!.x).toBeGreaterThan((await note.boundingBox())!.x);
+  expect(await drawn('Reads (all).')).toMatch(/^ltr/);
+});
+
 test('a task shows its checkbox and no bullet', async ({ page, request }) => {
   await configure(request, {
     attempts: [attempt([text('- [ ] Write it\n- [x] Test it\n- Plain\n\n1. [x] Numbered')])],

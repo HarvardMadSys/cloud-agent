@@ -76,6 +76,10 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 // Set inside a block whose direction its text decides, for what the block holds to follow it.
 const DirectedContext = createContext(false);
 
+// A text inside such a block, as an item or a cell: its words run in its own direction, and it
+// stands on the side of the block's bullets, rule or columns.
+const INNER_TEXT = 'text-left [&:dir(rtl)]:text-right [unicode-bidi:plaintext]';
+
 /**
  * A block that is laid out in the direction of its first letter outside code, right to left for
  * Arabic. A list, a quote and a table are one block each, so that their bullets, rule and columns
@@ -83,6 +87,7 @@ const DirectedContext = createContext(false);
  */
 function Block({
   as: Tag,
+  className,
   children,
   ...props
 }: {
@@ -90,9 +95,13 @@ function Block({
   className: string;
   children?: ReactNode;
 }) {
-  const dir = useContext(DirectedContext) ? undefined : 'auto';
+  const inner = useContext(DirectedContext);
   return (
-    <Tag dir={dir} {...props}>
+    <Tag
+      dir={inner ? undefined : 'auto'}
+      className={inner ? `${className} ${INNER_TEXT}` : className}
+      {...props}
+    >
       <DirectedContext.Provider value={true}>{children}</DirectedContext.Provider>
     </Tag>
   );
@@ -215,7 +224,7 @@ const components: Components = {
   // The checkbox of a task stands for its bullet. A numbered task keeps its number.
   li: ({ className, children }) => (
     <li
-      className={`leading-relaxed ${className?.includes('task-list-item') ? '[ul>&]:list-none' : ''}`}
+      className={`leading-relaxed ${INNER_TEXT} ${className?.includes('task-list-item') ? '[ul>&]:list-none' : ''}`}
     >
       {children}
     </li>
@@ -262,7 +271,7 @@ const components: Components = {
   ),
   hr: () => <hr className="my-3 border-border" />,
   pre: ({ children }) => (
-    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-border bg-surface-muted px-3.5 dark:bg-surface-raised py-3 font-mono text-[12px] leading-[1.6] phone:text-[13px] phone:leading-5 text-foreground">
+    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-border bg-surface-muted px-3.5 dark:bg-surface-raised py-3 font-mono text-[12px] leading-[1.6] phone:text-[13px] phone:leading-5 text-left text-foreground">
       {children}
     </MarkdownPre>
   ),
@@ -277,13 +286,13 @@ const components: Components = {
   th: ({ children, style }) => (
     <th
       style={style}
-      className={`${TABLE_CELL} bg-surface-hover/50 text-start align-bottom font-semibold phone:bg-transparent phone:text-[13px] phone:font-medium phone:text-muted`}
+      className={`${TABLE_CELL} ${INNER_TEXT} bg-surface-hover/50 align-bottom font-semibold phone:bg-transparent phone:text-[13px] phone:font-medium phone:text-muted`}
     >
       {children}
     </th>
   ),
   td: ({ children, style }) => (
-    <td style={style} className={`${TABLE_CELL} align-top`}>
+    <td style={style} className={`${TABLE_CELL} ${INNER_TEXT} align-top`}>
       {children}
     </td>
   ),

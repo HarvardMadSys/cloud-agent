@@ -54,6 +54,35 @@ it('links an address without the marks around it', () => {
   }
 });
 
+it.each([
+  [
+    'Markdown before Chinese',
+    '请按[文档](https://example.org/doc)里的步骤做',
+    ['https://example.org/doc'],
+  ],
+  [
+    'an address named by itself',
+    '[https://github.com/a/b/issues/1](https://github.com/a/b/issues/1)',
+    ['https://github.com/a/b/issues/1', 'https://github.com/a/b/issues/1'],
+  ],
+  [
+    'two links with no space between',
+    '[a](https://example.org/a)/[b](https://example.org/b)',
+    ['https://example.org/a', 'https://example.org/b'],
+  ],
+  ['brackets in brackets', '(see https://example.org/F_(g))', ['https://example.org/F_(g)']],
+  [
+    'brackets that open twice',
+    '(https://example.org/F_(g_(h)).)',
+    ['https://example.org/F_(g_(h))'],
+  ],
+])('ends an address where its bracket closes: %s', (_name, text, addresses) => {
+  expect(shown(text).textContent).toBe(text);
+  const links = screen.getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(addresses);
+  expect(links.map((link) => link.textContent)).toEqual(addresses);
+});
+
 it('links no other scheme, and no scheme alone', () => {
   shown('https://... http:// javascript:alert(1) [x](javascript:alert(1)) file:///workspace/a.md');
   expect(screen.queryByRole('link')).toBeNull();
