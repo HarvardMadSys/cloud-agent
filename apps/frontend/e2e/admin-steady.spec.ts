@@ -4,6 +4,7 @@ import { holdParts } from './buildParts';
 import {
   answerTo,
   computeDefaults,
+  expectStill,
   heldAdministrator,
   PAGES,
   readsOf,
@@ -76,9 +77,7 @@ async function expectSteady(page: Page) {
     .locator('#agents-workspace')
     .evaluate((main) => main.scrollWidth - main.clientWidth);
   expect(beyond, 'how far the page scrolls sideways').toBe(0);
-  const shifts = await page.evaluate(() => window.layoutShifts);
-  const total = shifts.reduce((sum, { value }) => sum + value, 0);
-  expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
+  await expectStill(page);
 }
 
 for (const [name, viewport] of [
