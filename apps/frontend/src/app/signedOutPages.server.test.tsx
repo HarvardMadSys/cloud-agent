@@ -23,6 +23,7 @@ it.each([
   'login',
   'resend-verification',
   'reset-password',
+  'setup',
   'setup/administrator',
   'sign-in/provider',
   'signup',
