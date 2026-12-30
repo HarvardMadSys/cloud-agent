@@ -225,7 +225,7 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
 
     @staticmethod
-    async def _take_lease_settings(conn: Any, source: Any, target: Any) -> None:
+    async def _take_lease_settings(conn: Any, host: str, source: Any, target: Any) -> None:
         """Give the node that gets the Host the lease settings of the one that had it.
 
         An administrator may have changed them since the replacement was requested.
@@ -237,10 +237,11 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
         if not changes:
             return
         mode = settings.pop(_MODE)
-        await conn.execute(
+        revision = await conn.fetchval(
             """UPDATE agent_compute_allocations
-            SET policy=$2::jsonb,management_mode=$3,revision=revision+1,updated_at=NOW()
-            WHERE id=$1""",
+            SET policy=$2::jsonb,management_mode=$3,policy_revision=policy_revision+1,
+                revision=revision+1,updated_at=NOW()
+            WHERE id=$1 RETURNING policy_revision""",
             target["id"],
             _json(settings),
             mode,
@@ -250,7 +251,12 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             action="agent.compute.allocation.policy",
             actor_id="service:compute-rotation",
             admin_ip="local",
-            details={"allocation_id": target["id"], "changes": changes},
+            details={
+                "allocation_id": target["id"],
+                "host": host,
+                "revision": revision,
+                "changes": changes,
+            },
         )
 
     @override
@@ -309,7 +315,7 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await conn.execute(
                 "UPDATE agent_runner_hosts SET compute_node_id=$2 WHERE host=$1", host, to_node_id
             )
-            await self._take_lease_settings(conn, source, target)
+            await self._take_lease_settings(conn, host, source, target)
             back = source["predecessor_id"] == target["id"]
             await conn.execute(
                 """UPDATE agent_compute_operations
