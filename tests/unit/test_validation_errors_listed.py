@@ -241,7 +241,9 @@ def test_a_long_message_is_cut(client: TestClient) -> None:
     body = {"settings": {LONG: 1}}
 
     response = client.put(
-        "/admin/agent/host-settings", content=json.dumps(body).encode(), headers=ADMIN
+        "/admin/agent/runner-hosts/host-a/settings",
+        content=json.dumps(body).encode(),
+        headers=ADMIN,
     )
 
     assert response.status_code == 422, response.text

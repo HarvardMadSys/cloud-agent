@@ -64,7 +64,7 @@ function TextControl({
     value,
     spellCheck: false,
     autoComplete: secret ? 'new-password' : 'off',
-    placeholder: secret ? words.settings.newValue : words.notSet,
+    placeholder: secret ? words.settings.newValue : (field.given?.value ?? words.notSet),
   };
   if (long) {
     return (
@@ -123,12 +123,14 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
     );
   }
   const set = value === true;
+  /** Whether one is used: the deployment may have it. */
+  const used = set || field.given !== undefined;
   return (
     <>
-      <span className={`text-sm ${set ? 'text-foreground' : 'text-muted'}`}>
+      <span className={`text-sm ${used ? 'text-foreground' : 'text-muted'}`}>
         {valueInWords(field, set, words)}
       </span>
-      {field.creates && !set ? (
+      {field.creates && !used ? (
         <Button
           aria-label={createOf(field.label)}
           aria-describedby={said['aria-describedby']}
@@ -143,7 +145,7 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
       ) : null}
       <Button
         id={id}
-        aria-label={(set ? replaceOf : addOf)(field.label)}
+        aria-label={(used ? replaceOf : addOf)(field.label)}
         aria-describedby={said['aria-describedby']}
         onClick={() => {
           pressed.current = true;
@@ -151,7 +153,7 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
         }}
         className="shrink-0"
       >
-        {set ? replace : add}
+        {used ? replace : add}
       </Button>
     </>
   );

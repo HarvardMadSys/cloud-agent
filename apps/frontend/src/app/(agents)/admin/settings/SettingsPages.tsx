@@ -40,7 +40,7 @@ import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
-import { LastSaved } from './RecentChanges';
+import { LastSaved } from './LastSaved';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
@@ -711,7 +711,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
-            <SettingHistoryProvider settings={settings} onDenied={denied}>
+            <SettingHistoryProvider settings={settings} servers={servers} onDenied={denied}>
               {searching || !current ? (
                 <Overview
                   search={search}
