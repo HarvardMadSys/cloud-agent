@@ -15,7 +15,7 @@ import { useRequestFacts, type RequestFacts } from '@/components/providers/reque
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { ToastProvider } from '@/components/providers/ToastProvider';
-import { clearAnnouncementDraft } from '@/lib/announcementDraft';
+import { clearAdminDrafts } from '@/lib/adminDrafts';
 import { followTouchKeyboard } from '@/lib/windowEdges';
 
 /**
@@ -24,7 +24,7 @@ import { followTouchKeyboard } from '@/lib/windowEdges';
  */
 function clearDraftsOfExpired(accountId?: string) {
   clearSideChatDrafts(accountId);
-  clearAnnouncementDraft(accountId);
+  clearAdminDrafts(accountId, 'announcement');
 }
 
 export function Providers({
