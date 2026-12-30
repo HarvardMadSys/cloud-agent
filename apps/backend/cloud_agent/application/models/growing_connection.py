@@ -12,18 +12,18 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_connection_save import (
+from cloud_agent.application.models.model_connection_save import (
     VerificationRefused,
     VerificationTimedOut,
     kept_checks,
     verify_endpoint,
 )
-from cloud_agent.application.model_connection_status import verification_status
+from cloud_agent.application.models.model_connection_status import verification_status
 from cloud_agent.domain.model_connections import ModelConnectionModelTaken
 from cloud_agent_shared.model_connections import MAX_MODELS
 
 if TYPE_CHECKING:
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.storage.assembly import Storage
 
 #: How often a change of the owner's own may come between reading the connection and adding to it.

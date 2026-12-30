@@ -45,7 +45,10 @@ from tests.support.compat_cli import (
     write_wrapper,
 )
 
-from cloud_agent.application.model_connections import model_connection_cipher, translator_token
+from cloud_agent.application.models.model_connections import (
+    model_connection_cipher,
+    translator_token,
+)
 from cloud_agent_host.cli_connection import (
     COMPAT_LAUNCHER,
     ExactBaseUrl,

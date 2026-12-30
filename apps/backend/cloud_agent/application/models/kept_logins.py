@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any, Protocol
 
-from cloud_agent.application.subscriptions import subscription_offer
+from cloud_agent.application.models.subscriptions import subscription_offer
 from cloud_agent.crypto.credential_cipher import (
     USER_CREDENTIAL_ENCRYPTION_KEY,
     CredentialCipher,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.subscription_logins import KeepOutcome, SubscriptionLoginRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.kept_logins")
 
 SUBSCRIPTION_LOGIN_DOMAIN = b"cloud-agent/subscription-login/v1"
 

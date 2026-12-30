@@ -1595,6 +1595,24 @@ records still open, with less detail:
   release and is upgraded again, a Fork of a pi chat with plugins that ran on it
   in between can end at the wrong turn.
 
+### The last two unused MCP columns are dropped
+
+`0215_drop_unused_mcp_columns` drops `request_timeout_s` of
+`agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which nothing
+reads or writes. Their values are deleted for good. Every connection already uses
+the setting **MCP request timeout (seconds)**. The downgrade puts the columns back,
+without the values.
+
+A control plane built before commit `4c7e60ea9` still uses them, so it cannot serve
+on this revision. When replacing one, stop its writers before applying the revision,
+as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision changes only the catalog, locks one table at a time and waits at most
+five seconds for each lock. When it cannot get one it fails, and the running control
+plane serves in that state too. Apply it again to drop the rest.
+
 ## When a change needs a note here
 
 Describe it here in the same pull request:

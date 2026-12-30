@@ -12,11 +12,11 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from cloud_agent.application import (
+from cloud_agent.application.models import (
     model_connection_check as check,
     model_connection_efforts as efforts_io,
 )
-from cloud_agent.application.model_connection_status import model_efforts, model_status
+from cloud_agent.application.models.model_connection_status import model_efforts, model_status
 from cloud_agent.domain.model_connections import (
     ModelConnectionUnusable,
     model_effort_offer,

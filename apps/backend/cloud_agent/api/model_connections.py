@@ -21,15 +21,15 @@ from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import as_http_exception, error_detail
-from cloud_agent.application.model_connection_service import verification_refused
-from cloud_agent.application.model_connection_status import connection_statuses
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connection_service import verification_refused
+from cloud_agent.application.models.model_connection_status import connection_statuses
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     model_connections_enabled,
 )
-from cloud_agent.application.model_sign_in import sign_in_offer
-from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
-from cloud_agent.application.owner_model_connections import OwnerModelConnections
+from cloud_agent.application.models.model_sign_in import sign_in_offer
+from cloud_agent.application.models.model_sign_in_secret import keeps_key_from_sandbox
+from cloud_agent.application.models.owner_model_connections import OwnerModelConnections
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import (
     ModelConnectionInvalid,
@@ -48,8 +48,8 @@ from cloud_agent_shared.model_connections import (
 if TYPE_CHECKING:
     from fastapi.responses import JSONResponse
 
-    from cloud_agent.application.model_connection_check import ReportProgress
-    from cloud_agent.application.model_connection_save import VerificationRefused
+    from cloud_agent.application.models.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_save import VerificationRefused
     from cloud_agent.storage.assembly import Storage
 
 

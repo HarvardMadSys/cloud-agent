@@ -19,7 +19,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.github_app_manifest import (
+from cloud_agent.application.integrations.github_app_manifest import (
     MAX_NAME_CHARS,
     ManifestLimitReached,
     finish_manifest,

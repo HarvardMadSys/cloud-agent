@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.ssh_servers import (
+from cloud_agent.application.integrations.ssh_servers import (
     CheckFailed,
     check_login,
     generate_key_pair,

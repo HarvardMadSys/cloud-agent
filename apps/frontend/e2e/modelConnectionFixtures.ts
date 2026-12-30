@@ -1,4 +1,4 @@
-// Statuses mirror `application.model_connection_status`.
+// Statuses mirror `application.models.model_connection_status`.
 
 export const ALL_AGENTS = ['claude-code', 'codex', 'kilo', 'opencode', 'pi'];
 

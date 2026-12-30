@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from tests.support.storage import partial_storage
 
 from cloud_agent.api import mcp_authorization
-from cloud_agent.application import mcp_connection_inputs
+from cloud_agent.application.integrations import mcp_connection_inputs
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import (
     catalog,

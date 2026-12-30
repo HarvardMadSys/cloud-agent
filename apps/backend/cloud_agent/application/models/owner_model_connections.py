@@ -9,15 +9,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.kept_models import kept_model_offers
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models.kept_models import kept_model_offers
+from cloud_agent.application.models.model_connection_check import (
     CHECK_MESSAGES,
     CHECKS_PER_HOUR,
     CheckStop,
     discover_models,
 )
-from cloud_agent.application.model_connection_efforts import read_effort_facts, refreshed_efforts
-from cloud_agent.application.model_connection_save import (
+from cloud_agent.application.models.model_connection_efforts import (
+    read_effort_facts,
+    refreshed_efforts,
+)
+from cloud_agent.application.models.model_connection_save import (
     CheckLimitReached,
     VerificationRefused,
     VerificationTimedOut,
@@ -26,14 +29,14 @@ from cloud_agent.application.model_connection_save import (
     recheck_model,
     verify_for_save,
 )
-from cloud_agent.application.model_connection_service import (
+from cloud_agent.application.models.model_connection_service import (
     ModelConnections,
     RefusalWords,
     Words,
     verification_refused,
     verification_timed_out,
 )
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     invalidate_connection,
     model_connection_cipher,
     new_connection_id,
@@ -43,10 +46,10 @@ from cloud_agent.domain.model_connections import is_connection_id
 from cloud_agent_shared.model_connections import MAX_MODELS
 
 if TYPE_CHECKING:
-    from cloud_agent.application.kept_models import KeptModelOffer
-    from cloud_agent.application.model_connection_check import ReportProgress
-    from cloud_agent.application.model_connection_efforts import EffortRead
-    from cloud_agent.application.model_connection_service import Checks, Row
+    from cloud_agent.application.models.kept_models import KeptModelOffer
+    from cloud_agent.application.models.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_efforts import EffortRead
+    from cloud_agent.application.models.model_connection_service import Checks, Row
     from cloud_agent.crypto.credential_cipher import CredentialCipher
     from cloud_agent.storage.assembly import Storage
 
