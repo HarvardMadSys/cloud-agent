@@ -31,6 +31,7 @@ describe('Find a setting', () => {
     ['Preferred node types', 'chameleon.node_types'],
     ['Node type profile parameter', 'cloudlab.node_type_binding'],
     ['Minimum hosts', 'min_hosts'],
+    ['minimum', 'min_hosts'],
     ['Maximum hosts', 'max_hosts'],
     ['Verified CloudLab account', 'connection_id'],
     ['Verified Chameleon account', 'connection_id'],

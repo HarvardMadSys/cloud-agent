@@ -67,6 +67,16 @@ describe('the settings that the console’s search finds', () => {
     });
   });
 
+  it('are found by the names that the form of auto-scaling had', () => {
+    for (const asked of ['Minimum hosts', 'minimum'])
+      expect(rows(asked)[0], asked).toMatchObject({
+        label: 'Fewest servers',
+        former: 'Minimum hosts',
+        href: '/admin/settings/auto-scaling#min_hosts',
+      });
+    expect(rows('Maximum hosts')[0]).toMatchObject({ label: 'Most servers' });
+  });
+
   it('are what has to be changed first, by the saved values', () => {
     const region = 'accounts.tencent_ses_region';
     expect(rows(region)[0].href).toBe('/admin/settings/messages#accounts.email_provider');
