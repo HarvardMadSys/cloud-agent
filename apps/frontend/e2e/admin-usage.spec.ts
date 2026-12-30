@@ -85,7 +85,7 @@ test.describe('beside the task list at 1,100px', () => {
     // week touches.
     await expect(under(page, 'Estimated cost').getByText('from $0.12')).toHaveAttribute(
       'title',
-      /^Previous 8 UTC days, [A-Z][a-z]{2} \d+ – [A-Z][a-z]{2} \d+: \$0\.12 \([\d,]+×\)$/,
+      /^Previous 8 UTC days, \d+ [A-Z][a-z]{2} to \d+ [A-Z][a-z]{2}: \$0\.12 \([\d,]+×\)$/,
     );
     await expect(page.locator('dt span', { hasText: /^Estimated cost$/ })).toHaveAttribute(
       'title',
@@ -494,7 +494,7 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/admin/usage');
     const days = page.getByRole('region', { name: 'Turns per day' });
-    const labels = days.locator('span').filter({ hasText: /^[A-Z][a-z]{2} \d+$/, visible: true });
+    const labels = days.locator('span').filter({ hasText: /^\d+ [A-Z][a-z]{2}$/, visible: true });
     await expect(labels.first()).toBeVisible();
     const boxes = await labels.evaluateAll((all) =>
       all.map((label) => {

@@ -108,9 +108,9 @@ test.describe('beside the task list at 1,100px', () => {
     const heights = await lines.evaluateAll((rows) => rows.map((row) => row.clientHeight));
     expect(new Set(heights).size).toBe(1);
     // The browser is in UTC here, which is said once.
-    const at = /\w+ \d+, \d{4}, \d+:\d\d:\d\d [AP]M UTC/.source;
+    const at = /\d+ [A-Z][a-z]{2} \d{4}, \d\d:\d\d/.source;
     await expect(lines.nth(0).getByRole('link')).toHaveAccessibleDescription(
-      new RegExp(`^The first applied ${at}$`),
+      new RegExp(`^The first applied ${at}:\\d\\d UTC$`),
     );
     await expect(lines.nth(2).getByRole('link')).toHaveAccessibleDescription(
       new RegExp(`^Turns created from ${at} to ${at}$`),
