@@ -356,6 +356,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_GITHUB_RELAY_TLS_DIR",
             "AGENT_MODEL_RELAY_BIND",
             "AGENT_MODEL_RELAY_PORT",
+            "AGENT_MODEL_RELAY_DIRECT_ROUTE",
             "AGENT_WEB_BIND",
             "AGENT_WEB_PORT",
             "AGENT_NETWORK_NAME",

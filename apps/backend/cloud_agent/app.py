@@ -451,23 +451,33 @@ def create_github_relay_app() -> FastAPI:
 def create_model_relay_app() -> FastAPI:
     """Build a listener that serves the model relay and a health check, and nothing else.
 
-    Its upstream client is its own: pinned to addresses checked as public, with no
-    proxy from the environment, no redirects and no cookies.
+    Its upstream client is its own: pinned to addresses checked as public, or the one the
+    operator named for a provider inside, with no proxy from the environment, no redirects and
+    no cookies.
     """
     configure_process_logging()
 
     from cloud_agent.relays.model import relay as model_relay
     from cloud_agent.relays.model.charges import HoldRequests
+    from cloud_agent.relays.model.direct_route import configured_direct_route
     from cloud_agent.relays.model.key_checks import KeyChecks
     from cloud_agent.relays.model.refusals import database_unavailable_response
     from cloud_agent.relays.model.services import ModelRelayServices
+
+    direct_route = configured_direct_route()
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
         async with lifespan(app, background=False), model_relay.relay_client() as client:
             built = services_of(app, ListenerServices)
             attach_services(
-                app, ModelRelayServices(**vars(built), upstream=client, key_checks=KeyChecks())
+                app,
+                ModelRelayServices(
+                    **vars(built),
+                    upstream=client,
+                    key_checks=KeyChecks(),
+                    direct_route=direct_route,
+                ),
             )
             try:
                 yield

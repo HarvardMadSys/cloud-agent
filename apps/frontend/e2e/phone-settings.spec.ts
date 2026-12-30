@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { configure, noUnknownCalls } from './fixture';
 import { providedSource } from '../src/test/connectionConfig';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { routeSettings, SETTINGS_TABS } from './settingsFixtures';
 import { routeOwnerUsage } from './usageFixtures';
@@ -121,6 +122,79 @@ for (const { path } of SETTINGS_TABS) {
     expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   });
 }
+
+/** Holds each read until it is let go. */
+function gates(paths: string[]) {
+  const open = new Map<string, () => void>();
+  const waits = new Map(
+    paths.map((path) => [path, new Promise<void>((resolve) => open.set(path, resolve))]),
+  );
+  return {
+    ready: (path: string) => waits.get(path) ?? Promise.resolve(),
+    answer: (path: string) => open.get(path)!(),
+  };
+}
+
+test('the companion’s row has its height before its name is there', async ({ page }) => {
+  for (const companion of ['eevee', 'jigglypuff', 'charmander']) {
+    const profile = gates(['/agent/profile']);
+    await page.unrouteAll();
+    await routeSettings(page, profile.ready);
+    await page.route('**/api/v1/agent/profile', async (route) => {
+      await profile.ready('/agent/profile');
+      await route.fulfill({
+        json: {
+          email: 'browser@example.invalid',
+          first_name: 'Browser',
+          last_name: 'Owner',
+          image_data_url: null,
+          companion,
+          companion_chosen: false,
+          companion_data_url: null,
+          revision: 1,
+        },
+      });
+    });
+    await page.goto('/settings/my-settings');
+    const first = page.getByRole('textbox', { name: 'First name' });
+    await expect(page.getByRole('button', { name: 'Choose your Pokémon' })).toBeVisible();
+    const { y } = await box(first);
+    profile.answer('/agent/profile');
+    await expect(page.getByRole('button', { name: new RegExp(companion, 'i') })).toBeVisible();
+    expect((await box(first)).y).toBe(y);
+  }
+});
+
+for (const order of [
+  ['/agent/mcp/connections', '/agent/skills'],
+  ['/agent/skills', '/agent/mcp/connections'],
+])
+  test(`Skills are not pushed down by the servers over them, read ${order.join(' before ')}`, async ({
+    page,
+  }) => {
+    const lists = gates(order);
+    await page.unrouteAll();
+    await routeSettings(page, lists.ready);
+    await page.goto('/settings/plugins');
+    const skills = page.getByRole('heading', { name: 'Skills' });
+    const seen: number[] = [];
+    const note = async () => {
+      await settled(page.locator('body'));
+      if (await skills.isVisible()) seen.push((await box(skills)).y);
+    };
+    await expect(page.getByText('Loading servers…')).toBeVisible();
+    await note();
+    for (const path of order) {
+      const answered = page.waitForResponse((response) => response.url().endsWith(path));
+      lists.answer(path);
+      await answered;
+      await note();
+    }
+    await expect(page.getByText('Fixture tools')).toBeVisible();
+    await expect(skills).toBeVisible();
+    await note();
+    expect(new Set(seen).size).toBe(1);
+  });
 
 test('Archived has its name in the bar too', async ({ page, request }) => {
   await configure(request, {});
