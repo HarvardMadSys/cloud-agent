@@ -30,11 +30,9 @@ export interface PreTaskSignInTarget {
 export function PreTaskSignInDialog({
   target,
   onClose,
-  onSignedIn,
 }: {
   target: PreTaskSignInTarget | null;
   onClose: () => void;
-  onSignedIn?: (runtime: string) => void;
 }) {
   const t = useT();
   const [status, setStatus] = useState<GuidedSignInStatus>('starting');
@@ -44,8 +42,6 @@ export function PreTaskSignInDialog({
   const sessionIdRef = useRef<string | null>(null);
   /** The CLI is done, and the server removes its sandbox once the sign-in is stored. */
   const completedRef = useRef(false);
-  const onSignedInRef = useRef(onSignedIn);
-  onSignedInRef.current = onSignedIn;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const tRef = useRef(t);
@@ -117,7 +113,6 @@ export function PreTaskSignInDialog({
         setStatus('done');
         kept = true;
         notifyKeptSignInsChanged();
-        onSignedInRef.current?.(runtime);
         closeTimer = setTimeout(() => onCloseRef.current(), 900);
       } catch (cause: unknown) {
         if (controller.signal.aborted) return;

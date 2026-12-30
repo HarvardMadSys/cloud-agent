@@ -57,13 +57,11 @@ describe('PreTaskSignInDialog', () => {
       });
     });
     vi.mocked(completePreTaskSignIn).mockResolvedValue({ kept: true });
-    const onSignedIn = vi.fn();
 
     render(
       <PreTaskSignInDialog
         target={{ runtime: 'grok', agent: 'Grok Build', account: 'Grok' }}
         onClose={vi.fn()}
-        onSignedIn={onSignedIn}
       />,
     );
 
@@ -73,7 +71,6 @@ describe('PreTaskSignInDialog', () => {
     finishStream();
     await waitFor(() => expect(completePreTaskSignIn).toHaveBeenCalledWith('grok', 'sgn_1'));
     expect(notifyKeptSignInsChanged).toHaveBeenCalledOnce();
-    expect(onSignedIn).toHaveBeenCalledWith('grok');
     expect(await screen.findByText('Signed in to Grok')).toBeVisible();
     // Nimbo is behind the dialog, and hears of it once that has gone.
     expect(newsForNimbo()).toBeNull();
