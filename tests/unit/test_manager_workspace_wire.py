@@ -31,9 +31,9 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
-from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
 from cloud_agent_host.manager_api import terminal_manager, workspaces
+from cloud_agent_host.workspace import retained_workspace
 from cloud_agent_host.workspace_history.guest_files import HistoryError
 from cloud_agent_shared.contract.manager_environment import (
     APPLY_SSH_ACCESS,

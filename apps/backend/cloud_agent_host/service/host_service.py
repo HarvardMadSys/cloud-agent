@@ -18,6 +18,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from cloud_agent_host.claimed_job import ClaimUnreachable
+from cloud_agent_host.cli_versions.runtime_downloads import (
+    DEFAULT_DOWNLOAD_NETWORK,
+    ENV_RUNTIME_DOWNLOAD_NETWORK,
+    ENV_RUNTIME_REGISTRY_URL,
+    RuntimeDownloads,
+)
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
@@ -40,12 +46,6 @@ from cloud_agent_host.memory_room import (
     MemoryRoom,
     new_sandbox_memory_error,
     no_new_sandbox,
-)
-from cloud_agent_host.runtime_downloads import (
-    DEFAULT_DOWNLOAD_NETWORK,
-    ENV_RUNTIME_DOWNLOAD_NETWORK,
-    ENV_RUNTIME_REGISTRY_URL,
-    RuntimeDownloads,
 )
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,

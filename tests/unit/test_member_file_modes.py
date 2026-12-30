@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.owners import launch_connection
 
-from cloud_agent_host import resident_transport
 from cloud_agent_host.container import chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
@@ -25,7 +24,8 @@ from cloud_agent_host.member_setup.member_homes import (
     member_home,
     member_tmpdir,
 )
-from cloud_agent_host.resident_transport import MEMBER_CLI_UMASK, ResidentTransportFactory
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import MEMBER_CLI_UMASK, ResidentTransportFactory
 
 if TYPE_CHECKING:
     from pathlib import Path

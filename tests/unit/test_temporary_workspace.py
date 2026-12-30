@@ -33,7 +33,7 @@ from cloud_agent.application.goals.controller import _check_access
 from cloud_agent.memory.agent_memory import claim_agent_memories as _claim_agent_memories
 from cloud_agent_host import source_preparation
 from cloud_agent_host.source_preparation import prepare_temporary_worktree
-from cloud_agent_host.workspace_git import run_git, run_git_metadata
+from cloud_agent_host.workspace.workspace_git import run_git, run_git_metadata
 from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
 )

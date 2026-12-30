@@ -22,7 +22,7 @@ from cloud_agent_host.cli_connection import COMPAT_LAUNCHER
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_members import _AWAIT_LAUNCH_SCRIPT
 from cloud_agent_host.launch.facets import ResidentLaunch
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_shared.errors import SandboxError
 
 pytestmark = pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")

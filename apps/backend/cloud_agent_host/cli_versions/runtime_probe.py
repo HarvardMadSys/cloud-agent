@@ -2,7 +2,7 @@
 
 ``--version`` proves only that a binary exists, so the probe holds one real turn: a
 container from the candidate image with no network, whose main process is
-:mod:`cloud_agent_host.runtime_probe_model` on loopback, with the CLI started as a
+:mod:`cloud_agent_host.cli_versions.runtime_probe_model` on loopback, with the CLI started as a
 retained chat starts a member. The version passes when the turn completes with the
 model's answer and nothing it printed was a shape the driver gave up on.
 
@@ -39,7 +39,7 @@ from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import reports_version
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("cloud_agent_host.runtime_probe")
 
 PROBE_MODEL_PORT = 18765
 PROBE_TIMEOUT_S = 240.0
@@ -287,7 +287,7 @@ def _sign_in_refused(box: _Container, runtime_id: str, version: str) -> ProbeRes
 
 
 def _turn(box: _Container, runtime_id: str, version: str) -> ProbeResult:
-    from cloud_agent_host.runtime_probe_model import MODEL, REPLY
+    from cloud_agent_host.cli_versions.runtime_probe_model import MODEL, REPLY
 
     # Opened and started as the sandbox manager opens and starts a member
     # (``ResidentTransportFactory``), then given one turn.

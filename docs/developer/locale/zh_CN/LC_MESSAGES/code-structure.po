@@ -1172,28 +1172,77 @@ msgid ""
 msgstr "成员的 CLI 启动前，可信主机装进成员里的东西：插件、MCP 辅助程序、运行时和可信文件"
 
 #: ../developer/code-structure.md
+msgid "`loopback/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The service beside a member's CLI, which meters the CLI's requests and "
+"translates their protocol"
+msgstr "与成员的 CLI 一起运行的服务，计量 CLI 的请求并转换协议"
+
+#: ../developer/code-structure.md
+msgid "`workspace/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Workspace files, Git views, downloads, and the commands behind them"
+msgstr "工作区文件、Git 视图、下载，以及它们背后的命令"
+
+#: ../developer/code-structure.md
+msgid "`resident/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Live CLI processes in retained containers, and how each is launched and "
+"reused"
+msgstr "保留容器中常驻的 CLI 进程，以及每个进程如何启动和复用"
+
+#: ../developer/code-structure.md
+msgid "`environment/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Repository environments: preparation, the group of a test or prebuild, "
+"and the setup script"
+msgstr "仓库环境：准备、测试或预构建所用的沙箱组，以及安装脚本"
+
+#: ../developer/code-structure.md
+msgid "`cli_versions/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Agent CLI versions downloaded on demand and their checks"
+msgstr "按需下载的 Agent CLI 版本及其检查"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
 "Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP "
-"layer"
-msgstr "启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP 层"
+"layer, with its copy of the profiling policy and what it measures of a "
+"call"
+msgstr ""
+"启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP "
+"层，包括它持有的性能剖析策略副本和它对一次调用的测量"
 
-#: ../developer/code-structure.md:185
+#: ../developer/code-structure.md:329
 msgid ""
 "The top level keeps the process entry points (`runner.py`, "
 "`sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the "
 "`host_capacity` and `storage_attestation` commands that deployment runs "
 "inside a runner) and the modules several packages share, such as "
-"`claimed_job.py`, `control_plane_client.py`, `drivers.py`, "
-"`resident_transport.py` and `session_lifecycle.py`:"
+"`claimed_job.py`, `control_plane_client.py`, `drivers.py` and "
+"`session_lifecycle.py`:"
 msgstr ""
 "顶层保留进程入口（`runner.py`、`sandbox_manager.py`、`archive_relay.py`、`candidate_check.py`，以及部署在"
 " runner 里运行的 `host_capacity` 和 `storage_attestation` 命令），以及多个包共用的模块，例如 "
-"`claimed_job.py`、`control_plane_client.py`、`drivers.py`、`resident_transport.py`"
-" 和 `session_lifecycle.py`："
+"`claimed_job.py`、`control_plane_client.py`、`drivers.py` 和 "
+"`session_lifecycle.py`："
 
 #: ../developer/code-structure.md
 msgid "Top-level modules"
@@ -1217,16 +1266,14 @@ msgid ""
 msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，流条目转成的事件，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
 
 #: ../developer/code-structure.md
-msgid ""
-"`resident_transport`, `launch_record`, `resident_launch_config`, "
-"`resident_probe`, `session_lifecycle`"
+msgid "`launch_record`, `session_lifecycle`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Live CLI processes in retained containers, and how each is launched and "
-"reused"
-msgstr "保留容器中常驻的 CLI 进程，以及每个进程如何启动和复用"
+"What each launch of a CLI records, and the calls about a group that the "
+"runner and the Sandbox Manager share"
+msgstr "每次启动 CLI 时记录的内容，以及 runner 和 Sandbox Manager 共用的沙箱组调用"
 
 #: ../developer/code-structure.md
 msgid "`member_manifest`"
@@ -1245,40 +1292,22 @@ msgid "A turn's claim, its worker HTTP calls and its event uploads"
 msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
 
 #: ../developer/code-structure.md
-msgid ""
-"`sandbox_manager_client`, `refused_call`, "
-"`sandbox_manager_profiling_policy`, `operation_call`"
+msgid "`sandbox_manager_client`, `refused_call`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The runner's client for the Sandbox Manager, the manager's answer when it"
-" declines a call, its copy of the profiling policy, and what it measures "
-"of a call"
-msgstr ""
-"runner 访问 Sandbox Manager 的客户端、Sandbox Manager "
-"拒绝调用时的应答、它持有的性能剖析策略副本，以及它对一次调用的测量"
+"The runner's client for the Sandbox Manager, and the manager's answer "
+"when it declines a call"
+msgstr "runner 访问 Sandbox Manager 的客户端，以及 Sandbox Manager 拒绝调用时的应答"
 
 #: ../developer/code-structure.md
-msgid "`runtime_downloads`, `runtime_probe`, `runtime_probe_model`"
+msgid "`request_meter`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Agent CLI versions downloaded on demand and their checks"
-msgstr "按需下载的 Agent CLI 版本及其检查"
-
-#: ../developer/code-structure.md
-msgid ""
-"`model_passthrough`, `protocol_translator`, `loopback_service`, "
-"`model_request_log`, `request_meter`"
-msgstr ""
-"`model_passthrough`、`protocol_translator`、`loopback_service`、`model_request_log`、`request_meter`"
-
-#: ../developer/code-structure.md
-msgid ""
-"The loopback services beside a member's CLI: the request meter, the "
-"protocol translator and what they share"
-msgstr "与成员的 CLI 一起运行的回环服务：请求计量器、协议转换器，以及它们共用的部分"
+msgid "A member's model requests, as its loopback service reports them"
+msgstr "成员的模型请求，由它的回环服务报告"
 
 #: ../developer/code-structure.md
 msgid "`subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access`"
@@ -1301,28 +1330,20 @@ msgid ""
 msgstr "为对话或环境测试准备源代码的可信 Git 操作"
 
 #: ../developer/code-structure.md
-msgid ""
-"`environment_preparation`, `environment_run`, `setup`, "
-"`action_receipts`"
+msgid "`action_receipts`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Repository environments: preparation, the group of a test or prebuild, "
-"the setup script and manual commands"
-msgstr "仓库环境：准备、测试或预构建所用的沙箱组、安装脚本和手动命令"
+msgid "What became of each manual command of an environment"
+msgstr "环境中每条手动命令的结果"
 
 #: ../developer/code-structure.md
-msgid ""
-"`retained_workspace`, `workspace_git`, `workspace_commands`, "
-"`workspace_download`, `upload_receipts`, `terminal_session`"
+msgid "`upload_receipts`, `terminal_session`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Workspace files, Git views, the commands behind them, downloads, which "
-"attachments a container has, and terminals"
-msgstr "工作区文件、Git 视图、它们背后的命令、下载、容器已有的附件，以及终端"
+msgid "Which attachments a container has, and terminals"
+msgstr "容器已有的附件，以及终端"
 
 #: ../developer/code-structure.md
 msgid ""
@@ -1337,7 +1358,7 @@ msgid ""
 msgstr "沙箱的浏览器和 MCP 服务器、CLI 自己保存的笔记，以及平台告诉 agent 的内容"
 
 #: ../developer/code-structure.md
-msgid "`sandbox_incidents`, `sandbox_incident_routes`, `storage_admission`"
+msgid "`sandbox_incidents`, `storage_admission`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1721,21 +1742,22 @@ msgstr ""
 msgid "The driver that opens a CLI's live session, and lookup of its launch steps"
 msgstr "打开 CLI 常驻会话的驱动，以及查找它的启动步骤"
 
-#: ../developer/code-structure.md:238
+#: ../developer/code-structure.md:485
 msgid ""
 "`drivers.py` holds the generic Driver, Session and Turn contract and the "
-"base classes the sessions share. `resident_transport.py` opens member "
-"processes and journals native Forks without branching on the CLI: each "
-"CLI's `member` module defines its launch steps (member config or private "
-"home, trusted helpers, plugin installer, where platform instructions go, "
-"Claude's commit attribution, and how a native Fork is made), and the "
-"factory calls them. `member_setup/member_homes.py` holds the private "
-"provider homes of Codex, OpenCode and Kilo members."
+"base classes the sessions share. `resident/resident_transport.py` opens "
+"member processes and journals native Forks without branching on the CLI: "
+"each CLI's `member` module defines its launch steps (member config or "
+"private home, trusted helpers, plugin installer, where platform "
+"instructions go, Claude's commit attribution, and how a native Fork is "
+"made), and the factory calls them. `member_setup/member_homes.py` holds "
+"the private provider homes of Codex, OpenCode and Kilo members."
 msgstr ""
 "`drivers.py` 存放通用的 Driver、Session 和 Turn "
-"契约，以及各会话共用的基类。`resident_transport.py` 启动成员进程并记录原生 Fork，不按 CLI 分支：每个 CLI 的"
-" `member` 模块定义自己的启动步骤（成员配置或私有 home、可信辅助程序、插件安装器、平台指令放在哪里、Claude "
-"的提交署名，以及怎样创建原生 Fork），由工厂调用。`member_setup/member_homes.py` 存放 Codex、OpenCode 和 Kilo "
+"契约，以及各会话共用的基类。`resident/resident_transport.py` 启动成员进程并记录原生 Fork，不按 CLI "
+"分支：每个 CLI 的 `member` 模块定义自己的启动步骤（成员配置或私有 "
+"home、可信辅助程序、插件安装器、平台指令放在哪里、Claude 的提交署名，以及怎样创建原生 "
+"Fork），由工厂调用。`member_setup/member_homes.py` 存放 Codex、OpenCode 和 Kilo "
 "成员的私有服务商 home。"
 
 #: ../developer/code-structure.md:247
@@ -2000,10 +2022,6 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid "Conversation list, folders, search, archive and getting started"
 msgstr "对话列表、文件夹、搜索、归档和入门引导"
-
-#: ../developer/code-structure.md
-msgid "`workspace/`"
-msgstr ""
 
 #: ../developer/code-structure.md
 msgid "Workspace files and tabs, terminals, recorded diffs, temporary workspaces"

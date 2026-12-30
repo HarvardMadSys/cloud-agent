@@ -17,7 +17,7 @@ from cloud_agent_host.cli_connection import (
 )
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.launch.inference import InferenceFacet
-from cloud_agent_host.model_passthrough import PassthroughBinding
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
