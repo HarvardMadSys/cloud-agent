@@ -15,6 +15,8 @@ const saved: UserProfile = {
   last_name: '',
   image_data_url: null,
   revision: 2,
+  companion: 'pikachu',
+  companion_chosen: false,
   companion_data_url: 'data:image/svg+xml,<svg/>',
 };
 

@@ -406,9 +406,13 @@ export function createFixture() {
         first_name: 'Browser',
         last_name: '',
         image_data_url: null,
+        companion: 'pikachu',
+        companion_chosen: false,
         companion_data_url: null,
         revision: 1,
       });
+    // Read ahead for a newcomer. A spec that opens the shelf brings its own pictures.
+    else if (api === '/v1/agent/profile/companions') json(res, { companions: [] });
     else if (api === '/v1/agent/insights') json(res, { avatar: null, suggestions: [] });
     else if (api === '/v1/agent/queue-status')
       json(res, {

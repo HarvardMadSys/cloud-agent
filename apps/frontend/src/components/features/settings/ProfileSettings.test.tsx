@@ -31,6 +31,8 @@ const profile: UserProfile = {
   last_name: 'Yang',
   image_data_url: null,
   revision: 3,
+  companion: 'pikachu',
+  companion_chosen: false,
   companion_data_url: 'data:image/svg+xml,<svg id="alice-companion"></svg>',
 };
 const companion = { dataUrl: profile.companion_data_url };
@@ -636,6 +638,8 @@ describe('Profile settings', () => {
       ...profile,
       email: 'bob@example.com',
       first_name: 'Bob',
+      companion: 'pikachu',
+      companion_chosen: false,
       companion_data_url: 'data:image/svg+xml,<svg id="bob-companion"></svg>',
     });
     view.rerender(<ProfileSettings />);

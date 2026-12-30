@@ -450,6 +450,13 @@ the memory of the page (`profile/nimboNews.ts`) and waits there until Nimbo is
 back on the box: ten minutes for a plan, 30 seconds for GitHub. With reduced
 motion only its face changes and the card is simply there.
 
+While the Pokémon to choose from are open, Nimbo leaves its seat and looks over
+their top edge from behind (`nimbo/peek.ts`), so it covers none of them. Its eyes
+follow the pointer or the choice in focus. It drifts back when they close, hops
+once the pick is saved, and names it in a line that a newcomer hears too
+(`sources/companions.ts`). With reduced motion, or where that place is out of
+view, it looks from its seat.
+
 The keys that run the task describe the box to a screen reader and are not
 drawn: **Run**'s mark and title show them. Each suggestion is a chip with its
 title. Its reason and advice describe the chip, and show in a line under the
@@ -2627,19 +2634,27 @@ not put `:`, `=` or "is" after a credential's name.
 ### Avatars and home suggestions
 
 Without a profile photo, an account is shown as one of seven generated Pokémon
-companions, fixed for the account (`companion_data_url` from
-`GET /v1/agent/profile`). On the homepage, its habitat and badges follow the
-work areas that English keywords reveal in the owner's latest 50 requests,
-and up to three suggestions point out change requests without success checks,
+companions (`companion_data_url` from `GET /v1/agent/profile`): the one its id
+gives it, until the owner chooses another. On the homepage, its habitat and
+badges follow the work areas that English keywords reveal in the owner's latest
+50 requests, and up to three suggestions point out change requests without success checks,
 failure reports without reproduction steps, and reviews without a stated
 scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
 `{suggestions, avatar}`. Everything is drawn locally as SVG; no
 identifier or request text is embedded, and no image service or model is
 used.
 
-New task shows the avatar at 56px beside its heading. **How your avatar is
-generated**, under **My settings → Profile**, explains the companion, its
-habitat and the work-area badges (`AvatarGuide.tsx`).
+The avatar over New task's heading is a button that opens the seven companions
+(`CompanionShelf.tsx`), and on a first visit a line under it says so. A press on
+one saves it and closes the shelf. **Pokémon**, under **My settings → Profile**,
+opens the same shelf. A photo hides the companion on New task, not on a team's
+roster. `GET /v1/agent/profile/companions` draws each companion with the
+account's pose and expression, and `PUT /v1/agent/profile/companion` saves the
+choice: the last one wins, and the profile's revision does not change. The page
+shows a choice before it is saved, and takes it back when saving fails.
+
+**How your avatar is generated**, under **My settings → Profile**, explains the
+companion, its habitat and the work-area badges (`AvatarGuide.tsx`).
 
 An owner uploads or removes the photo, with their names, under **My settings →
 Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:

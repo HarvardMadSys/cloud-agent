@@ -2370,6 +2370,10 @@ export interface ApiSchemas {
     provider_id: 'existing_ssh';
     sandbox_storage_path?: string | null;
   };
+  /** The companion the owner picked. */
+  ChooseCompanion: {
+    companion: 'pikachu' | 'bulbasaur' | 'charmander' | 'squirtle' | 'eevee' | 'gengar' | 'jigglypuff';
+  };
   /** Turn a link's token into the caller's join request. */
   ClaimInvitationRequest: {
     token: string;
@@ -2513,6 +2517,21 @@ export interface ApiSchemas {
     failure_rate: number | null;
     settled: number;
     total: number;
+  };
+  /** One companion as it would look on this account. */
+  CompanionChoice: {
+    companion: 'pikachu' | 'bulbasaur' | 'charmander' | 'squirtle' | 'eevee' | 'gengar' | 'jigglypuff';
+    data_url: string;
+  };
+  /** Every companion an owner can choose, in the order they are offered. */
+  CompanionChoices: {
+    companions: ApiSchemas['CompanionChoice'][];
+  };
+  /** The account's companion, in its plain habitat, and whether the owner chose it. */
+  CompanionResponse: {
+    companion: 'pikachu' | 'bulbasaur' | 'charmander' | 'squirtle' | 'eevee' | 'gengar' | 'jigglypuff';
+    companion_chosen: boolean;
+    companion_data_url: string;
   };
   /** Finish a multipart upload. The part list is the request body, which S3 checks itself. */
   CompleteArchiveMultipartUpload: {
@@ -4988,14 +5007,16 @@ export interface ApiSchemas {
     method: 'HEAD' | 'GET' | 'PUT' | 'POST' | 'DELETE';
     url: string;
   };
-  /** The profile, the account email, and the account's fixed companion picture. */
+  /** The saved profile, the account email and the account's companion. */
   ProfileResponse: {
+    companion: 'pikachu' | 'bulbasaur' | 'charmander' | 'squirtle' | 'eevee' | 'gengar' | 'jigglypuff';
+    companion_chosen: boolean;
     companion_data_url: string;
     email: string;
-    first_name?: string;
-    image_data_url?: string | null;
-    last_name?: string;
-    revision?: number;
+    first_name: string;
+    image_data_url: string | null;
+    last_name: string;
+    revision: number;
   };
   /** A timed run's allowed length; empty when the Admin API does not control. */
   ProfilingBounds: {
@@ -6669,6 +6690,7 @@ export interface ApiSchemas {
   /** An illustrated companion displayed directly by an image element. */
   UserAvatar: {
     data_url: string;
+    species: 'pikachu' | 'bulbasaur' | 'charmander' | 'squirtle' | 'eevee' | 'gengar' | 'jigglypuff';
     style?: 'illustrated';
   };
   ValidationError: {

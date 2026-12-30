@@ -34,6 +34,7 @@ export const settingsEn = english({
   'settings.profile.image': 'Profile image',
   'settings.profile.upload': 'Upload image',
   'settings.profile.remove': 'Remove image',
+  'settings.profile.companion': 'Pokémon',
   'settings.profile.imageHelp': 'PNG, JPEG, or WebP up to 2 MB',
   'settings.profile.firstName': 'First name',
   'settings.profile.lastName': 'Last name',
