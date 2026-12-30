@@ -283,6 +283,21 @@ describe('a link to a setting that has a form of its own', () => {
     link.remove();
   });
 
+  it('does not lead there again when a search is over', async () => {
+    await follow('/admin/settings/servers#cloudlab.project');
+    const form = within(document.getElementById('compute-setting-cloudlab')!);
+    const project = form.getByLabelText('CloudLab project');
+    await waitFor(() => expect(project).toHaveFocus());
+    const search = screen.getByRole('searchbox', { name: 'Find a setting' });
+    search.focus();
+    fireEvent.change(search, { target: { value: 'name' } });
+    expect(project).not.toBeVisible();
+    fireEvent.change(search, { target: { value: '' } });
+    await waitFor(() => expect(project).toBeVisible());
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    expect(search).toHaveFocus();
+  });
+
   it('goes to the name of a control that takes no edits now', async () => {
     vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue(policyOf('cloudlab', false));
     await follow('/admin/settings/auto-scaling#enabled');

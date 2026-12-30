@@ -9,7 +9,7 @@ import type {
   SettingValue,
   ValueRef,
 } from '@/components/features/admin/values/types';
-import { idOf, sameValue } from '@/components/features/admin/values/words';
+import { ANSWER_LOST, idOf, sameValue } from '@/components/features/admin/values/words';
 import {
   CONFIGURATION_CHANGED,
   SAVED_NOT_LOADED,
@@ -32,8 +32,8 @@ export interface ConfigurationStore {
   /** Reads them again for the page too. */
   readAgain: () => Promise<Configuration>;
   send: (change: ConfigurationChange) => Promise<SavedConfiguration>;
-  /** The newest changes that this administrator has made to `document`, where they can be read. */
-  ownChanges?: (document: string) => Promise<SettingChange[]>;
+  /** The newest changes of `document`, and whether this administrator made each. Setup has none. */
+  recorded?: (document: string) => Promise<(SettingChange & { mine: boolean })[]>;
 }
 
 type Definitions = ReadonlyMap<string, SettingDefinition>;
@@ -152,55 +152,50 @@ const isLost = (cause: unknown) =>
     ? (cause.statusCode ?? 500) >= 500
     : cause instanceof TypeError || cause instanceof SyntaxError;
 
-/** Whether `now` has `change`. Undefined where it cannot tell, since a secret is never read. */
-function isIn(now: Configuration, definitions: Definitions, change: Change) {
-  const { document, host, key, to } = change;
+/** Whether `now` has `change`. Of a secret it says only whether there is one. */
+function isIn(now: Configuration, definitions: Definitions, { document, key, to }: Change) {
   const definition = definitions.get(idOf({ document, key }));
   const state = now.documents[document as keyof Configuration['documents']]?.settings[key];
-  if (host || !definition || !state || state.problem) return false;
-  if (definition.secret) {
-    if (to === null || !state.configured) return Boolean(state.configured) === (to !== null);
-    return undefined;
-  }
+  if (!definition || !state || state.problem) return false;
+  if (definition.secret) return Boolean(state.configured) === (to !== null);
   const wanted = to ?? valueFrom(definition, definition.default);
   return sameValue(valueFrom(definition, state.value), wanted);
 }
 
 /**
- * The documents of a save whose answer was lost, if `now` has every change of it: a save is made as
- * a whole. That a secret was set since `before` is told by the record of it.
+ * The documents of a save whose answer was lost, if it was made. The values alone do not tell:
+ * somebody else may have saved the same ones. The record has to name this administrator, after
+ * `before`, for the last change of each of them, and a save is one entry in it.
  */
 async function madeOf(
   changes: Change[],
   before: Configuration,
   now: Configuration,
-  ownChanges: ConfigurationStore['ownChanges'],
+  recorded: ConfigurationStore['recorded'],
 ): Promise<SavedDocument[] | null> {
   const definitions = definitionsIn(now);
+  if (!recorded || !changes.every((change) => isIn(now, definitions, change))) return null;
   const revisionOf = ({ documents }: Configuration, document: string) =>
     documents[document as keyof Configuration['documents']]?.revision ?? 0;
-  for (const change of changes) {
-    const there = isIn(now, definitions, change);
-    if (there) continue;
-    if (there === false) return null;
-    // Without the record, one that was not there before is as good as mine.
-    if (!ownChanges && change.from === false) continue;
-    if (!ownChanges) return null;
-    const since = revisionOf(before, change.document);
-    const recorded = (await ownChanges(change.document)).some(
-      ({ key, value, revision }) => key === change.key && value && (revision ?? 0) > since,
+  const made: SavedDocument[] = [];
+  for (const document of new Set(changes.map((change) => change.document))) {
+    const since = revisionOf(before, document);
+    const newest = await recorded(document);
+    const last = changes
+      .filter((change) => change.document === document)
+      .map(({ key }) => newest.find((one) => one.key === key));
+    const isMine = last.every(
+      (one) => one?.mine && Number(one.revision) > since && one.id === last[0]?.id,
     );
-    if (!recorded) return null;
+    if (!isMine) return null;
+    made.push({ document, revision: revisionOf(now, document) });
   }
-  return [...new Set(changes.map(({ document }) => document))].map((document) => ({
-    document,
-    revision: revisionOf(now, document),
-  }));
+  return made;
 }
 
 /** Saves reviewed changes of any documents, all of them or none. */
 export function configurationSave(store: ConfigurationStore): Save {
-  const { current, readAgain, send, ownChanges } = store;
+  const { current, readAgain, send, recorded } = store;
   return async (changes, note) => {
     let before: Configuration | null = null;
     let definitions: Definitions = new Map();
@@ -217,11 +212,14 @@ export function configurationSave(store: ConfigurationStore): Save {
       const outcome = refusalOf(cause, definitions);
       if ('failed' in outcome && before && isLost(cause)) {
         const from = before;
-        const look = (now: Configuration) => madeOf(changes, from, now, ownChanges);
+        const look = (now: Configuration) => madeOf(changes, from, now, recorded);
         const made = await readAgain()
           .then(look)
           .catch(() => null);
-        return made ? { saved: made } : { ...outcome, look: async () => look(await current()) };
+        if (made) return { saved: made };
+        // Without a record only the reader can tell.
+        const failed = recorded ? outcome.failed : ANSWER_LOST;
+        return { failed, look: async () => look(await current()) };
       }
       if ('conflicts' in outcome) {
         try {

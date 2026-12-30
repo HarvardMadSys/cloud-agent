@@ -12,6 +12,7 @@ import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { ADA, settingsServer } from '@/test/settings';
 
+import { ConfigurationSetup } from './ConfigurationSetup';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -46,19 +47,20 @@ const ME: typeof ADA = { ...ADA, actor_account_id: 'admin-a', actor_label: 'Me' 
 const NAME = 'site.app_name';
 const TEAM = 'site.org_name';
 const PASSWORD = 'accounts.smtp_password';
+const LOST = 'No answer came to this save. The page shows what is stored now.';
 const noAnswer = () => new APIError('NETWORK_ERROR', 'Failed to fetch');
 
 type Server = ReturnType<typeof settingsServer>;
 type Sent = Parameters<Server['save']>[0];
 
-async function open(server: Server, subject = 'general') {
+async function open(server: Server, subject = 'general', page = <SettingsPages />) {
   read.mockImplementation(async () => server.read());
   history.mockImplementation(async (limit, document) => server.history(document, limit));
   save.mockImplementation(async (change) => server.save(change, ME));
   window.history.replaceState(null, '', `/admin/settings/${subject}`);
   render(
     <>
-      <SettingsPages />
+      {page}
       <ToastProvider />
     </>,
   );
@@ -91,6 +93,7 @@ beforeEach(() => appQueryClient.clear());
 afterEach(() => {
   act(() => toast.remove());
   cleanup();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
 });
 
@@ -130,6 +133,154 @@ describe('a save whose answer was lost', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible();
   });
 
+  it('is said to be saved at the next read where the server was slower than the first', async () => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    let sent: Sent;
+    losesAnswer((change) => (sent = change));
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toBeVisible();
+    server.save(sent!, ME);
+    await poll();
+    await closed();
+    expect(await screen.findByText('1 setting saved')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Changed back')).toBeVisible();
+    expect(valueOf(server, NAME)).toBe('Cloud Agent');
+  });
+
+  it('claims nothing where somebody else saved the same value', async () => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    losesAnswer(() => elsewhere(server, { [NAME]: 'Team Agent' }));
+    saveIn(await openReview());
+    await closed();
+    expect(await screen.findByText(LOST)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByText('1 setting saved')).toBeNull();
+    expect(valueOf(server, NAME)).toBe('Team Agent');
+  });
+
+  it('claims nothing where my own older save is the one that has a record', async () => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    losesAnswer(() => {
+      elsewhere(server, { [NAME]: 'Another' }, ME);
+      elsewhere(server, { [NAME]: 'Team Agent' });
+    });
+    saveIn(await openReview());
+    expect(await screen.findByText(LOST)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('claims nothing where a part of it has no record of mine', async () => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    enter(TEAM, 'Lab');
+    losesAnswer(() => {
+      elsewhere(server, { [NAME]: 'Team Agent' }, ME);
+      elsewhere(server, { [TEAM]: 'Lab' });
+    });
+    saveIn(await openReview());
+    expect(await screen.findByText(LOST)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  // The record names the administrator and not the tab. The value is the one that I wanted, I
+  // saved it, and Undo is refused as ever where somebody has changed it since.
+  it('takes the same change that I saved in another tab meanwhile for this one', async () => {
+    const server = settingsServer({ [`application/${NAME}`]: { value: 'Lab Agent' } });
+    await open(server);
+    enter(NAME, 'Team Agent');
+    losesAnswer(() => elsewhere(server, { [NAME]: 'Team Agent' }, ME));
+    saveIn(await openReview());
+    expect(await screen.findByText('1 setting saved')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Changed back')).toBeVisible();
+    expect(valueOf(server, NAME)).toBe('Lab Agent');
+  });
+
+  describe('is forgotten', () => {
+    const lose = async () => {
+      const server = settingsServer();
+      await open(server);
+      enter(NAME, 'Team Agent');
+      losesAnswer(() => undefined);
+      const dialog = await openReview();
+      saveIn(dialog);
+      expect(await within(dialog).findByRole('alert')).toBeVisible();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      return server;
+    };
+
+    it.each([
+      [
+        'Discard',
+        () => fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' })),
+      ],
+      ['Undo', () => fireEvent.click(screen.getByRole('button', { name: 'Undo Service name' }))],
+      ['another edit', () => enter(NAME, 'Another name')],
+    ])('after %s', async (_what, forget) => {
+      const server = await lose();
+      forget();
+      // Also where it is mine, from another tab: it is not the save that was lost.
+      elsewhere(server, { [NAME]: 'Team Agent' }, ME);
+      await poll();
+      await act(async () => {});
+      expect(server.savesOf('application')).toBe(1);
+      expect(screen.queryByText('1 setting saved')).toBeNull();
+      expect(screen.queryByText(LOST)).toBeNull();
+    });
+
+    it('after two minutes', async () => {
+      const server = await lose();
+      const now = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => now + 121_000);
+      elsewhere(server, { [NAME]: 'Team Agent' }, ME);
+      await poll();
+      expect(await screen.findByText(LOST)).toBeVisible();
+      expect(screen.queryByText('1 setting saved')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
+  });
+
+  describe('in administrator setup, which has no record of saves', () => {
+    const setup = <ConfigurationSetup recoveryToken="t" onDenied={vi.fn()} />;
+
+    it('is told as lost, with what is stored now', async () => {
+      const server = settingsServer();
+      await open(server, 'general', setup);
+      enter(NAME, 'Team Agent');
+      losesAnswer((change) => server.save(change));
+      saveIn(await openReview());
+      await closed();
+      expect(await screen.findByText(LOST)).toBeVisible();
+      expect(screen.queryByText('1 setting saved')).toBeNull();
+      expect(document.getElementById(`setting-${NAME}`)).toHaveValue('Team Agent');
+    });
+
+    it('keeps a secret that somebody has added meanwhile, which may be another one', async () => {
+      const server = settingsServer({
+        'application/accounts.email_provider': { value: 'smtp' },
+        'application/accounts.smtp_host': { value: 'smtp.example.org' },
+      });
+      await open(server, 'general', setup);
+      fireEvent.click(screen.getByRole('button', { name: 'Email and SMS' }));
+      enterPassword();
+      losesAnswer(() => elsewhere(server, { [PASSWORD]: 'theirs' }));
+      const dialog = await openReview();
+      saveIn(dialog);
+      expect(await within(dialog).findByText(LOST)).toBeVisible();
+      expect(dialog).toHaveAccessibleName('Review 1 change');
+      expect(screen.queryByText('1 setting saved')).toBeNull();
+    });
+  });
+
   it('keeps the changes and the error where it was not made', async () => {
     const server = settingsServer();
     await open(server);
@@ -167,6 +318,20 @@ describe('a save whose answer was lost', () => {
     saveIn(dialog);
     await closed();
     expect(valueOf(server, TEAM)).toBe('Lab');
+  });
+
+  it('claims nothing where somebody else added the secret', async () => {
+    const server = settingsServer({
+      'application/accounts.smtp_host': { value: 'smtp.example.org' },
+    });
+    await open(server, 'messages');
+    enterPassword();
+    losesAnswer(() => elsewhere(server, { [PASSWORD]: 'theirs' }));
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toBeVisible();
+    expect(dialog).toHaveAccessibleName('Review 1 change');
+    expect(screen.queryByText('1 setting saved')).toBeNull();
   });
 
   describe('of a secret that was set before', () => {

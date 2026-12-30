@@ -175,3 +175,6 @@ export function rolloutInWords({ using, notYet }: Rollout): string {
   const all = countOf(using + notYet.length, 'server');
   return `${using} of ${all}, not yet ${notYet.join(', ')}`;
 }
+
+/** Said of a save where nothing tells whether the server made it. */
+export const ANSWER_LOST = 'No answer came to this save. The page shows what is stored now.';

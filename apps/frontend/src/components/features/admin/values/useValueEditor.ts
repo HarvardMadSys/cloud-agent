@@ -22,6 +22,7 @@ import type {
   ValueRef,
 } from './types';
 import {
+  ANSWER_LOST,
   countOf,
   idOf,
   isChange,
@@ -123,7 +124,10 @@ type SaveMade = Extract<SaveOutcome, { saved: unknown }>;
 interface LostSave {
   sent: Unsaved[];
   look: () => Promise<SavedDocument[] | null>;
+  until: number;
 }
+/** A save that has not appeared by then is not coming. */
+const LOST_MS = 120_000;
 
 /** Whether this is the field of a secret that is open and still empty. */
 const isOpened = (field: SettingField, draft: SettingValue | null) =>
@@ -262,6 +266,8 @@ export function useValueEditor(options: ValueEditorOptions) {
   /** An edit may answer a refusal of another value too, so the next save asks again about all. */
   const answered = useCallback(
     (id: string) => {
+      // What is found saved later may be somebody else's, or mine from another tab.
+      setLost((one) => (one?.sent.some((sent) => sent.id === id) ? null : one));
       setRefused({});
       setConflicts((all) => without(all, [id]));
       clear();
@@ -347,6 +353,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     const count = some.length;
     const first = some[0].id;
     setDrafts((all) => without(all, ids));
+    setLost(null);
     setRefused({});
     setConflicts((all) => without(all, ids));
     clear();
@@ -404,16 +411,19 @@ export function useValueEditor(options: ValueEditorOptions) {
   useEffect(() => {
     if (!lost) return undefined;
     let over = false;
-    const { sent, look } = lost;
-    look().then(
-      (saved) => {
-        if (over || !saved) return;
-        setLost(null);
-        clear();
-        finish(sent, { saved });
-      },
-      () => undefined,
-    );
+    const { sent, look, until } = lost;
+    const late = Date.now() > until;
+    const settle = (saved: SavedDocument[] | null) => {
+      const left = sent.some(({ field, change }) => isChange(field, savedOf(field), change.to));
+      if (over || (!saved && left && !late)) return;
+      setLost(null);
+      if (!saved && left) return;
+      clear();
+      if (saved) finish(sent, { saved });
+      // The values are there, and nothing is left in the review, whoever saved them.
+      else sayWithWarning(ANSWER_LOST);
+    };
+    (late ? Promise.resolve(null) : look()).then(settle, () => settle(null));
     return () => {
       over = true;
     };
@@ -431,7 +441,7 @@ export function useValueEditor(options: ValueEditorOptions) {
         note,
       );
       if ('failed' in outcome) {
-        if (outcome.look) setLost({ sent, look: outcome.look });
+        if (outcome.look) setLost({ sent, look: outcome.look, until: Date.now() + LOST_MS });
         throw new Error(outcome.failed);
       }
       if ('conflicts' in outcome) setConflicts(byId(outcome.conflicts));

@@ -35,7 +35,7 @@ import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
 /** Among how many of the newest saves of a document one is looked for whose answer was lost. */
-const OWN_SAVES = 10;
+const LOOKED_THROUGH = 10;
 const NOTHING: Catalogue = {
   subjects: [],
   fields: [],
@@ -108,11 +108,12 @@ function useConfigurationRead(
   useAgainAfterChange(() => void load());
 
   const readAgain = useCallback(() => take(view.reread), [take, view]);
-  const ownChanges = useCallback(
+  const recorded = useCallback(
     async (document: string) =>
-      (await getRecentSaves(OWN_SAVES, document)).changes.filter(
-        ({ by }) => by?.actor_account_id === account,
-      ),
+      (await getRecentSaves(LOOKED_THROUGH, document)).changes.map((change) => ({
+        ...change,
+        mine: account !== undefined && change.by?.actor_account_id === account,
+      })),
     [account],
   );
   const save = useMemo(
@@ -120,7 +121,7 @@ function useConfigurationRead(
       configurationSave({
         current: async () => latest.current ?? (await view.read()),
         readAgain,
-        ownChanges: recoveryToken ? undefined : ownChanges,
+        recorded: recoveryToken ? undefined : recorded,
         send: async (change) => {
           // Undo is still on screen after setup is locked, and the token goes with setup.
           if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
@@ -136,7 +137,7 @@ function useConfigurationRead(
           }
         },
       }),
-    [account, view, readAgain, ownChanges, recoveryToken, mounted, onDenied],
+    [account, view, readAgain, recorded, recoveryToken, mounted, onDenied],
   );
 
   return {
