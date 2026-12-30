@@ -652,7 +652,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
-            <SettingHistoryProvider settings={settings} onDenied={denied}>
+            <SettingHistoryProvider settings={settings} servers={servers} onDenied={denied}>
               {searching || !current ? (
                 <Overview
                   search={search}

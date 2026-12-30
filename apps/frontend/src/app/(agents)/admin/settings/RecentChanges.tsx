@@ -11,6 +11,8 @@ import type { SettingChange } from '@/lib/api/adminConfiguration';
 
 import { useAdminView } from '../adminKept';
 import { describeActorByName } from '../audit/actors';
+import { ComingName } from '../audit/ComingName';
+import type { RecordNames } from '../audit/recordNames';
 import { HEAD_LINK } from '../console';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
@@ -19,7 +21,8 @@ import { serverHref } from '../serverName';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { hrefIn, listed, type Catalogue, type ServerChoices } from './catalogue';
-import { changeInWords, recordedField } from './recorded';
+import { changeInWords, isNameComing, recordedField } from './recorded';
+import { useRecordedNames } from './useRecordedNames';
 
 const ROW =
   'grid min-h-[57px] grid-cols-[minmax(0,1fr)_auto] content-center gap-x-4 gap-y-0.5 border-b border-border/60 py-[9px] text-sm leading-5';
@@ -36,10 +39,13 @@ function Actor({ by }: { by: NonNullable<SettingChange['by']> }) {
 function Save({
   catalogue,
   servers,
+  names: ids,
   changes,
 }: {
   catalogue: Catalogue;
   servers: ServerChoices;
+  /** For the IDs that a value may be. */
+  names: RecordNames;
   /** With one that comes first. */
   changes: SettingChange[];
 }) {
@@ -78,7 +84,11 @@ function Save({
         {by ? <Actor by={by} /> : null}
       </span>
       <span className="line-clamp-2 min-w-0 text-secondary [overflow-wrap:anywhere]">
-        {several ? theFirst(names) : <Changed words={changeInWords(field, change)} />}
+        {several ? (
+          theFirst(names)
+        ) : (
+          <Changed words={changeInWords(field, change, ids)} coming={isNameComing(change, ids)} />
+        )}
       </span>
       {at ? (
         <Time value={at} className="text-right text-xs leading-5 text-muted">
@@ -89,8 +99,19 @@ function Save({
   );
 }
 
-function Changed({ words: [before, after] }: { words: [string, string] }) {
-  return (
+function Changed({
+  words: [before, after],
+  coming,
+}: {
+  words: [string, string];
+  /** Whether a name in them is. */
+  coming: boolean;
+}) {
+  return coming ? (
+    <ComingName coming className="w-32">
+      {`${before} to ${after}`}
+    </ComingName>
+  ) : (
     <>
       <span className="text-muted">{before}</span>
       <span aria-hidden="true" className="mx-1 text-muted">
@@ -146,10 +167,13 @@ export function RecentChanges({
   if (catalogue) first.current ??= revision;
   const saved = revision - (first.current ?? revision);
   const { data, error, stale, answered, retry } = useAdminRead(view, saved, ignoreDenied);
+  const { names, ...named } = useRecordedNames(data?.changes, servers);
   const saves = savesOf(data?.changes ?? []);
   const rows =
     catalogue &&
-    saves.map((changes) => <Save key={changes[0].id} {...{ catalogue, servers, changes }} />);
+    saves.map((changes) => (
+      <Save key={changes[0].id} {...{ catalogue, servers, names, changes }} />
+    ));
   return (
     <Section
       title="Recently changed"
@@ -172,6 +196,15 @@ export function RecentChanges({
             stale={stale}
             what="changes"
             onRetry={retry}
+            className="pt-3"
+          />
+          <ReadNotice
+            error={
+              named.error &&
+              `Could not read the names of cloud accounts and SSH keys: ${named.error}`
+            }
+            label="Retry the names"
+            onRetry={named.retry}
             className="pt-3"
           />
           {data && catalogue && !saves.length ? (

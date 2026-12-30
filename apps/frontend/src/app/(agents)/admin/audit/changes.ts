@@ -126,7 +126,11 @@ function settingValue(value: unknown, setting: NamedSetting): string | undefined
 }
 
 /** A recorded text, which may be the ID of something that has a name. */
-function textValue(value: string, field: string, names?: RecordNames): string {
+export function textValue(
+  value: string,
+  field: string,
+  names?: Pick<RecordNames, 'known' | 'gone'>,
+): string {
   const name = names?.known.get(value)?.name;
   if (name !== undefined) return name;
   return holdsConnection(field) && names?.gone.has(value) ? `${value} (removed)` : value;

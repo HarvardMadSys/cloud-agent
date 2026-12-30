@@ -24,7 +24,7 @@ export interface RecordNames {
 const NONE: ReadonlySet<string> = new Set();
 
 export function recordNames(
-  servers: ReadonlyMap<string, ServerName>,
+  servers: ReadonlyMap<string, Pick<ServerName, 'name'>>,
   connections: Pick<ComputeConnection, 'id' | 'name' | 'provider_id'>[],
   { gone = NONE, reading = false, readingSettings = false }: Partial<RecordNames> = {},
 ): RecordNames {
@@ -48,12 +48,17 @@ export function connectionsOf(entry: AdminAuditLogEntry): string[] {
   return isAboutConnection(entry) ? [entry.target_id, ...ids] : ids;
 }
 
-/** Those of them that have no name here, and are not known to be gone. */
+/** Those of `ids` that have no name here, and are not known to be gone. */
+export const unnamed = (
+  ids: string[],
+  { known, gone }: Pick<RecordNames, 'known' | 'gone'>,
+): string[] => [...new Set(ids)].filter((id) => !known.has(id) && !gone.has(id));
+
+/** The same of the cloud accounts and SSH keys in `entries`. */
 export const unnamedIn = (
   entries: AdminAuditLogEntry[],
-  { known, gone }: Pick<RecordNames, 'known' | 'gone'>,
-): string[] =>
-  [...new Set(entries.flatMap(connectionsOf))].filter((id) => !known.has(id) && !gone.has(id));
+  names: Pick<RecordNames, 'known' | 'gone'>,
+): string[] => unnamed(entries.flatMap(connectionsOf), names);
 
 const savesSettings = ({ action, target_type: type }: AdminAuditLogEntry) =>
   type === 'setting' || action in SETTING_SAVES;

@@ -13,7 +13,7 @@ import { computeConnections, computeServers } from '../reads/servers';
 import { configuration } from '../reads/settings';
 import { useAdminRead, usePartRead } from '../useAdminRead';
 import type { NamedSetting } from './changes';
-import { recordNames, unnamedIn, type RecordNames } from './recordNames';
+import { connectionsOf, recordNames, unnamed, unnamedIn, type RecordNames } from './recordNames';
 
 /** The page's own reads say so. */
 const ignoreDenied = () => {};
@@ -27,23 +27,26 @@ const definitionsIn = (answer: Configuration | null): NamedSetting[] =>
   NO_DEFINITIONS;
 
 /**
- * The names for the entries of a page: of its servers, and of the settings, cloud accounts and SSH
- * keys, which this reads. IDs without a name are read for once more, all together, since they may
- * have been added after the read before. Those still without one are gone.
+ * The names of `servers`, and of the cloud accounts and SSH keys with `ids`, which this reads. IDs
+ * without a name are read for once more, all together, since they may have been added after the
+ * read before. Those still without one are gone.
  */
-export function useRecordNames(
-  servers: ReadonlyMap<string, ServerName>,
-  entries: AdminAuditLogEntry[],
-  refreshKey = 0,
+export function useNamesFor(
+  servers: ReadonlyMap<string, Pick<ServerName, 'name'>>,
+  /** The same array while it has the same ones. */
+  ids: string[],
+  {
+    refreshKey = 0,
+    readingSettings = false,
+    enabled = true,
+  }: { refreshKey?: number; readingSettings?: boolean; enabled?: boolean } = {},
 ) {
-  const settings = useAdminRead(useAdminView(configuration), refreshKey, ignoreDenied);
   const view = useAdminView(computeConnections);
-  const { data, loading, retry, ...read } = usePartRead(view, refreshKey, ignoreDenied);
+  const { data, loading, retry, ...read } = usePartRead(view, refreshKey, ignoreDenied, enabled);
   const error = read.error ?? (loading || data ? null : REFUSED);
   const [gone, setGone] = useState(NONE);
   /** What the last read was sent for. */
   const asked = useRef(NONE);
-  const readingSettings = settings.loading && settings.data === null;
   const names = useMemo(
     () =>
       recordNames(servers, data?.connections ?? [], {
@@ -53,25 +56,39 @@ export function useRecordNames(
       }),
     [servers, data, gone, error, readingSettings],
   );
-  const unnamed = useMemo(() => unnamedIn(entries, names), [entries, names]);
+  const missing = useMemo(() => unnamed(ids, names), [ids, names]);
   useEffect(() => {
-    if (loading || error !== null || unnamed.length === 0) return;
-    if (unnamed.every((id) => asked.current.has(id))) {
-      setGone((before) => new Set([...before, ...unnamed]));
+    if (loading || error !== null || missing.length === 0) return;
+    if (missing.every((id) => asked.current.has(id))) {
+      setGone((before) => new Set([...before, ...missing]));
       return;
     }
-    asked.current = new Set(unnamed);
+    asked.current = new Set(missing);
     retry();
-  }, [loading, error, unnamed, retry]);
+  }, [loading, error, missing, retry]);
   return {
     names,
-    /** Of every setting. Without them a change still reads, by the key of what it changed. */
-    definitions: useMemo(() => definitionsIn(settings.data), [settings.data]),
     data,
-    /** Why an entry has an ID in the place of a name, if one has. */
-    error: unnamed.length > 0 ? error : null,
+    /** Why there is an ID in the place of a name, if there is one. */
+    error: missing.length > 0 ? error : null,
     loading,
     retry,
+  };
+}
+
+/** The names for the entries of a page, and what the settings are called, which this reads too. */
+export function useRecordNames(
+  servers: ReadonlyMap<string, ServerName>,
+  entries: AdminAuditLogEntry[],
+  refreshKey = 0,
+) {
+  const settings = useAdminRead(useAdminView(configuration), refreshKey, ignoreDenied);
+  const readingSettings = settings.loading && settings.data === null;
+  const ids = useMemo(() => entries.flatMap(connectionsOf), [entries]);
+  return {
+    ...useNamesFor(servers, ids, { refreshKey, readingSettings }),
+    /** Of every setting. Without them a change still reads, by the key of what it changed. */
+    definitions: useMemo(() => definitionsIn(settings.data), [settings.data]),
   };
 }
 

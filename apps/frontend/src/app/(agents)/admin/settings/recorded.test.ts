@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SettingField } from '@/components/features/admin/values/types';
 
+import { recordNames } from '../audit/recordNames';
 import { recordedInWords, recordedValue } from './recorded';
 
 const field = (over: Partial<SettingField>): SettingField => ({
@@ -24,6 +25,16 @@ describe('a recorded value in words', () => {
     const unset = 'The number from its installation';
     expect(recordedInWords({ ...own, default: '', unset }, null)).toBe(unset);
     expect(recordedInWords(undefined, null)).toBe('Not set');
+  });
+
+  it('names what a value is the ID of, and no other text that is the same', () => {
+    const names = recordNames(new Map([['runner-a', { name: 'hazel' }]]), []);
+    const place = field({ kind: 'choice', default: '', choices: [{ value: '', label: 'Any' }] });
+    expect(recordedInWords(place, 'runner-a', { names })).toBe('hazel');
+    expect(recordedInWords(place, 'runner-b', { names })).toBe('runner-b');
+    expect(recordedInWords(place, '', { names })).toBe('Any');
+    const text = field({ kind: 'text', default: '' });
+    expect(recordedInWords(text, 'runner-a', { names })).toBe('runner-a');
   });
 
   it('writes a list as its entries, and takes it back as them', () => {

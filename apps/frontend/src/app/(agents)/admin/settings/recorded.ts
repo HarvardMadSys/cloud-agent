@@ -4,6 +4,8 @@ import { valueInWords } from '@/components/features/admin/values/words';
 import type { SettingPlace } from '@/lib/api/admin';
 import type { SettingChange } from '@/lib/api/adminConfiguration';
 
+import { holdsConnection, textValue } from '../audit/changes';
+import { unnamed, type RecordNames } from '../audit/recordNames';
 import { entriesOf, type Catalogue } from './catalogue';
 
 /** What the records of a setting are asked for by. */
@@ -39,14 +41,30 @@ export const recordedValue = (
   value: SettingChange['value'],
 ): SettingValue | null => (value !== null && kind === 'list' ? entriesOf(String(value)) : value);
 
+/** The IDs of the cloud accounts and SSH keys that `changes` were from and to. */
+export const connectionsIn = (changes: SettingChange[]): string[] =>
+  changes
+    .filter(({ key }) => holdsConnection(key))
+    .flatMap(({ previous, value }) => [previous, value])
+    .filter((id): id is string => typeof id === 'string' && id !== '');
+
+/** Whether the name of one of them is still on its way. */
+export const isNameComing = (change: SettingChange, names: RecordNames) =>
+  names.reading && unnamed(connectionsIn([change]), names).length > 0;
+
 export function recordedInWords(
   field: SettingField | undefined,
   value: SettingChange['value'],
-  document = field?.document,
+  { document = field?.document, names }: { document?: string; names?: RecordNames } = {},
 ): string {
   if (!field) return value === null ? 'Not set' : String(value);
   const given = recordedValue(field, value);
-  if (given !== null) return valueInWords(field, given);
+  if (given !== null) {
+    const words = valueInWords(field, given);
+    // One that is no choice now, of a setting that names something.
+    const isId = field.kind === 'choice' && words !== '' && words === given;
+    return isId ? textValue(words, field.key, names) : words;
+  }
   // Having none has words of its own, such as "Any server".
   if (field.default === '') return valueInWords(field, '');
   // The record does not say which value that was, and the default may have been another one then.
@@ -63,6 +81,7 @@ export function secretInWords({ previous, value }: Pick<SettingChange, 'previous
 export function changeInWords(
   field: SettingField | undefined,
   change: SettingChange,
+  names?: RecordNames,
 ): [before: string, after: string] {
   const { document, previous, value, secret } = change;
   if (secret) return [previous ? 'Set' : 'Not set', secretInWords(change)];
@@ -72,7 +91,9 @@ export function changeInWords(
     final: unknown,
   ) => {
     if (cut) return `${cut.start}…`;
-    return recorded === null && final ? 'Not recorded' : recordedInWords(field, recorded, document);
+    return recorded === null && final
+      ? 'Not recorded'
+      : recordedInWords(field, recorded, { document, names });
   };
   return [
     say(previous, change.previous_cut, change.final),
