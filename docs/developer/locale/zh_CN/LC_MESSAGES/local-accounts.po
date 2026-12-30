@@ -88,6 +88,20 @@ msgstr ""
 
 #: ../developer/local-accounts.md:38
 msgid ""
+"The limit on running turns, the note for administrators and the "
+"suspension message are changed where they stand, as [a setting "
+"is](operations.md#editing-settings): **Review** lists what was changed, "
+"**Save** saves all of it in one request, and **Undo** puts it back. A "
+"change that somebody else made to the account meanwhile does not hold up "
+"the save, unless it is of the same value: the review then asks which one "
+"to keep."
+msgstr ""
+"同时运行的轮次上限、管理员备注和停用消息都在原处直接修改，与[修改设置](operations.md#editing-"
+"settings)的方式相同：**Review** 列出改动的内容，**Save** 用一次请求保存全部改动，**Undo** "
+"撤回。期间别人对该账号的其他改动不会妨碍保存；如果改的是同一个值，则会在查看更改时询问保留哪一个。"
+
+#: ../developer/local-accounts.md:38
+msgid ""
 "If the answer to an action is lost, or does not come within 30 seconds, "
 "the account is read again and the question says what it is now. The "
 "action may have been done all the same. Once the page has been left, a "

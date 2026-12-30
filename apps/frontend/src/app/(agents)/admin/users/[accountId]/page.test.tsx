@@ -181,7 +181,7 @@ describe('the page of one user', () => {
       '/admin/audit?user=01WITHDRAWN',
     );
     expect(within(history).getByRole('button', { name: 'Show sign-in history' })).toBeVisible();
-    expect(screen.getByLabelText('Administrator note (never shown to the account)')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Note for administrators' })).toBeVisible();
 
     // What it connected and what it used, read for this account.
     const connected = screen.getByRole('region', { name: 'Connected credentials' });
@@ -607,7 +607,7 @@ describe('the page of somebody who waits for a decision', () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(approved);
     open('ada', 'status=pending');
     await screen.findByText('1 of 3 waiting');
-    const note = screen.getByLabelText('Administrator note (never shown to the account)');
+    const note = screen.getByRole('textbox', { name: 'Note for administrators' });
     fireEvent.change(note, { target: { value: 'Met at the workshop' } });
     ask('Approve access');
     vi.mocked(admin.getAccount).mockResolvedValue(approved);
@@ -622,7 +622,7 @@ describe('the page of somebody who waits for a decision', () => {
 
     fireEvent.click(step('Next'));
     const question = await screen.findByRole('dialog', { name: 'Leave without saving?' });
-    expect(question).toHaveTextContent('Not saved: Notes.');
+    expect(question).toHaveTextContent('Not saved: Note for administrators.');
     press('Stay');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(note).toHaveValue('Met at the workshop');

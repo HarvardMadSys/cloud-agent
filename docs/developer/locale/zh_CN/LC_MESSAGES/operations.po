@@ -8165,28 +8165,30 @@ msgstr ""
 "的自动扩缩容只计算上限允许开始的等待轮次，不会为其余轮次增加服务器。用户的空余名额先分给他等待最久的轮次，现有服务器此刻就能开始的后续消息也算在内。因上限而等待的轮次不会触发队列告警，它们为此等待的时间也不计入任何[队列指标"
 "](deployment-reliability.md#metrics)。"
 
-#: ../developer/operations.md:3329
+#: ../developer/operations.md:3673
 msgid ""
 "An administrator can give one account a limit of its own, on the "
-"account's page in **Admin → Users** under **Running turns limit**. It "
-"replaces the setting for that account, whether it is higher or lower:"
+"account's page in **Admin → Users** under **Limits**. It replaces the "
+"setting for that account, whether it is higher or lower:"
 msgstr ""
-"管理员可以在 **Admin → Users** 中该账号的页面上，通过 **Running turns limit** "
-"为它单独设置上限。这个上限无论更高还是更低，都会代替该账号适用的全局设置："
+"管理员可以在 **Admin → Users** 中该账号的页面上，在 **Limits** "
+"下为它单独设置上限。这个上限无论更高还是更低，都会代替该账号适用的全局设置："
 
-#: ../developer/operations.md:3333
-msgid "**Use the default** follows the setting, whatever it is changed to."
-msgstr "**Use the default**：跟随全局设置，设置改变时也随之改变。"
-
-#: ../developer/operations.md:3334
-msgid "**No limit for this account** lifts the setting's limit."
-msgstr "**No limit for this account**：不受全局设置的限制。"
-
-#: ../developer/operations.md:3335
+#: ../developer/operations.md:3677
 msgid ""
-"**A limit for this account** is a number from 1 to 10,000. It holds even "
-"while the setting is `0`."
-msgstr "**A limit for this account**：1 到 10,000 之间的一个数。即使全局设置为 `0`，它也有效。"
+"**Same as every user** follows the setting, whatever it is changed to. A "
+"number typed over it is the account's own."
+msgstr "**Same as every user**：跟随全局设置，设置改变时也随之改变。直接输入另一个数，它就成为该账号自己的上限。"
+
+#: ../developer/operations.md:3679
+msgid ""
+"An own limit is a number from 1 to 10,000. It holds even while the "
+"setting is `0`. **Use here too** goes back to the setting."
+msgstr "账号自己的上限是 1 到 10,000 之间的一个数。即使全局设置为 `0`，它也有效。**Use here too** 恢复为跟随全局设置。"
+
+#: ../developer/operations.md:3681
+msgid "An own `0` lifts the setting's limit."
+msgstr "账号自己的上限为 `0` 时，不受全局设置的限制。"
 
 #: ../developer/operations.md:3338
 msgid ""

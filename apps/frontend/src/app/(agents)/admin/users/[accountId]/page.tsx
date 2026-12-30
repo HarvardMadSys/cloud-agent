@@ -15,6 +15,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import type { AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { useAdminView } from '../../adminKept';
+import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
+import type { ValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN } from '../../console';
 import { GroupOutline, Outlined } from '../../outlines';
@@ -23,10 +25,10 @@ import { account as accountRead } from '../../reads/users';
 import { AdminRequired } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
 import { AccessActions } from '../AccessActions';
-import { AccountNotes } from '../AccountDetails';
 import { AccountFacts, AccountHead, Application } from '../AccountFacts';
 import { AccountHistory } from '../AccountHistory';
 import { AccountUsage } from '../AccountUsage';
+import { AccountValues, useAccountValues } from '../AccountValues';
 import { ConnectedCredentials } from '../ConnectedCredentials';
 import { mayErase, toDecide } from '../decisions';
 import { RESULT_NOTE } from '../detail';
@@ -34,23 +36,21 @@ import { ErasureSummary } from '../Erasure';
 import { filtersFromQuery, peopleHref } from '../filters';
 import { accountName } from '../naming';
 import { OwnedTeams } from '../OwnedTeams';
-import { RunningTurnsCap } from '../RunningTurnsCap';
-import { LeaveQuestion, useUnsaved, type TellUnsaved } from '../unsaved';
+import { UserValueWords } from '../valueWords';
 import { useFocusedTitle, useWaiting, WaitingSteps } from '../waiting';
 
 function Sections({
   account,
   reload,
-  onSaved,
+  editor,
   onDenied,
-  tellUnsaved,
 }: {
   account: AccountEntry;
   /** Differs once the account may have changed. */
   reload: number;
-  onSaved: () => void;
+  /** What is entered of the values that can be set here. */
+  editor: ValueEditor;
   onDenied: () => void;
-  tellUnsaved: TellUnsaved;
 }) {
   return (
     <div className={DETAIL_COLUMN}>
@@ -58,16 +58,12 @@ function Sections({
       {mayErase(account) && <OwnedTeams accountId={account.id} reload={reload} />}
       <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
         <AccountFacts account={account} />
-        {/* An erased account keeps nothing, so nothing is set for it. */}
-        {!account.erased_at && (
-          <div className={DETAIL_COLUMN}>
-            <RunningTurnsCap account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
-            <AccountNotes account={account} onSaved={onSaved} tellUnsaved={tellUnsaved} />
-          </div>
-        )}
-        <AccountUsage accountId={account.id} onDenied={onDenied} />
-        <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
+        <div className={DETAIL_COLUMN}>
+          <AccountUsage accountId={account.id} onDenied={onDenied} />
+          <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
+        </div>
       </div>
+      <AccountValues account={account} editor={editor} />
       <AccountHistory account={account} />
     </div>
   );
@@ -164,8 +160,12 @@ function UserView() {
   const user = useUser(accountId, from);
   // Kept here: the account is read again after an erasure, and its result is still needed.
   const [erasure, setErasure] = useState<ErasureResult | null>(null);
-  const unsaved = useUnsaved();
-  const { account, missing, read } = user;
+  const { account, missing, read, refresh } = user;
+  const editor = useAccountValues({
+    account,
+    keep: (now) => read.replace({ account: now }),
+    onSaved: refresh,
+  });
   if (user.denied) return <AdminRequired />;
   return (
     <AdminPage section="users" translated>
@@ -173,10 +173,9 @@ function UserView() {
         user={user}
         from={from}
         accountId={accountId}
-        unsaved={unsaved.parts.length > 0}
+        unsaved={editor.unsaved.length + editor.leftOut.length > 0}
         onErased={setErasure}
       />
-      <LeaveQuestion parts={unsaved.parts} />
       {erasure && (
         <div role="status" className={RESULT_NOTE}>
           <ErasureSummary result={erasure} />
@@ -198,12 +197,12 @@ function UserView() {
           <Sections
             account={account}
             reload={user.reload}
-            onSaved={user.refresh}
+            editor={editor}
             onDenied={user.onDenied}
-            tellUnsaved={unsaved.tell}
           />
         )}
       </Outlined>
+      <ValueEditing editor={editor} takesNote />
     </AdminPage>
   );
 }
@@ -211,7 +210,9 @@ function UserView() {
 export default function UserPage() {
   return (
     <Suspense fallback={null}>
-      <UserView />
+      <UserValueWords>
+        <UserView />
+      </UserValueWords>
     </Suspense>
   );
 }
