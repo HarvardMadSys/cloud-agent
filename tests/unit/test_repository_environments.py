@@ -731,9 +731,12 @@ def test_the_legacy_environments_flag_is_no_setting(monkeypatch):
     ("cancelled", "report_fails"), [(False, False), (True, False), (False, True)]
 )
 def test_a_phase_that_ends_in_an_error_is_not_left_running(
-    monkeypatch, tmp_path, cancelled, report_fails
+    monkeypatch, tmp_path, caplog, cancelled, report_fails
 ):
-    """The saved step says how it ended, the caller hears of it, and gets the error itself."""
+    """The saved step says how it ended, the caller hears of it, and gets the error itself.
+
+    The error may quote the host, so the step names none of it and the host's log does.
+    """
     error = RuntimeError("can't start new thread for demo-secret-123456")
     cancel = threading.Event()
     reported = []
@@ -767,6 +770,8 @@ def test_a_phase_that_ends_in_an_error_is_not_left_running(
     receipt = json.loads(next(tmp_path.glob("*.json")).read_text())
     [step] = receipt["steps"]
     assert step["state"] == ("cancelled" if cancelled else "failed")
-    assert step["detail"] == "can't start new thread for [secret:TOKEN]"
+    said = "The script was stopped." if cancelled else "The script could not be run to its end."
+    assert step["detail"] == said
+    assert "can't start new thread for [secret:TOKEN]" in caplog.text
     assert reported == [step]
     assert not receipt.get("setup_done")
