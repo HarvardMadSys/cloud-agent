@@ -960,6 +960,7 @@ async def worker_forget_unused_sandbox(
     return WorkerSandboxForgetResponse(forgotten=forgotten)
 
 
+# COMPAT(remove-after=2027-01-31): no host runs a release that tells of its turns in events.
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)
 async def worker_report_resources(
     job_id: str,
@@ -979,6 +980,7 @@ async def worker_report_resources(
     return WorkerAckResponse(ok=True)
 
 
+# COMPAT(remove-after=2027-01-31): no host runs a release that tells of its turns in events.
 @router.post("/worker/jobs/{job_id}/turn-resources", response_model=WorkerAckResponse)
 async def worker_report_turn_resources(
     job_id: str,

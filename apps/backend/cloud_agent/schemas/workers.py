@@ -113,6 +113,7 @@ class WorkerClaimRequest(BaseModel):
     attestation: WorkerClaimAttestation = Field(
         ..., description="What this exact runner replica runs; required for every claim."
     )
+    # COMPAT(remove-after=2027-01-31): every host writes records, so none has to say it.
     writes_records: bool = Field(
         False,
         description="The host tells of the turn in records. One that does not sends events.",
