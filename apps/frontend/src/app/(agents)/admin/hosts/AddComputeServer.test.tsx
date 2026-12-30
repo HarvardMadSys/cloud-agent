@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
@@ -13,7 +14,9 @@ import type {
 } from '@/lib/api/compute';
 import { connectionFields, operationFields, passingCheck, providerFields } from '@/test/compute';
 import { expectReady } from '@/test/heldRequest';
+import { optionNames } from '@/components/ui/__tests__/select';
 
+import { serverDrafts } from '@/lib/serverDrafts';
 import AddComputeServer from './AddComputeServer';
 
 vi.mock('@/lib/api/compute', () => ({
@@ -25,6 +28,7 @@ vi.mock('@/lib/api/compute', () => ({
 }));
 
 const catalog: ComputeCatalog = {
+  revision: 0,
   secret_store_configured: true,
   ssh_connection_id: 'ssh-account',
   deployment_profiles: [{ id: 'secure-kata', label: 'Kata isolation' }],
@@ -85,6 +89,7 @@ function operation(): ComputeOperation {
 }
 
 beforeEach(() => {
+  serverDrafts.clear();
   vi.resetAllMocks();
   vi.mocked(api.checkComputeServer).mockResolvedValue({ check: passingCheck() });
   vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
@@ -92,19 +97,35 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderAdd(onOperation = vi.fn()) {
-  render(
-    <AddComputeServer catalog={catalog} connections={connections} onOperation={onOperation} />,
+type AddProps = ComponentProps<typeof AddComputeServer>;
+
+/** The form, which reads again what it shows unless `reread` answers something else. */
+function Add({
+  catalog: offered = catalog,
+  connections: saved = connections,
+  ...props
+}: Partial<AddProps>) {
+  return (
+    <AddComputeServer
+      catalog={offered}
+      connections={saved}
+      reread={async () => ({ catalog: offered, connections: saved })}
+      onOperation={vi.fn()}
+      {...props}
+    />
   );
+}
+function renderAdd(onOperation = vi.fn()) {
+  render(<Add onOperation={onOperation} />);
   return onOperation;
 }
 function fillSshForm(path = '/home/agent/cloud-agent') {
-  fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Test server' } });
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test server' } });
   fireEvent.change(screen.getByLabelText('Host address'), { target: { value: 'host.example' } });
   fireEvent.change(screen.getByLabelText('SSH user'), { target: { value: 'agent' } });
-  fireEvent.change(screen.getByLabelText('Sandbox storage path'), { target: { value: path } });
+  fireEvent.change(screen.getByLabelText('Folder for sandboxes'), { target: { value: path } });
 }
-const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+const add = () => fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
 
 describe('adding an existing SSH server', () => {
   it('checks the server, then submits SSH credential references and leaves deployment selection to the server', async () => {
@@ -118,24 +139,23 @@ describe('adding an existing SSH server', () => {
     const receive = renderAdd();
     expect(screen.queryByLabelText('Agent deployment')).not.toBeInTheDocument();
     expect(screen.queryByText('Deployment settings')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('');
-    expect(screen.getByLabelText('Sandbox storage path')).toBeRequired();
-    expect(screen.getByRole('region', { name: 'Sandbox storage' })).toBeVisible();
+    expect(screen.getByLabelText('Folder for sandboxes')).toHaveValue('');
+    expect(screen.getByLabelText('Folder for sandboxes')).toBeRequired();
     fillSshForm(' /mnt/custom-data/ ');
     add();
     // It says it is checking the server while the check runs, and creates nothing yet.
-    expect(await screen.findByRole('button', { name: 'Checking server…' })).toHaveAttribute(
+    expect(await screen.findByRole('button', { name: 'Checking…' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
     expect(api.createComputeServer).not.toHaveBeenCalled();
     finish({ check: passingCheck() });
     await waitFor(() => expect(receive).toHaveBeenCalledWith(next, true));
-    expectReady(await screen.findByRole('button', { name: 'Add server' }));
+    expectReady(await screen.findByRole('button', { name: 'Check and add' }));
     // It names no key: the machine must hold the one key every server signs in with.
-    expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      'Lab keySHA256:labKeyAdd its public key to ~/.ssh/authorized_keys on the server first.',
-    );
+    const key = screen.getByRole('region', { name: 'Let the service sign in' });
+    expect(key).toHaveTextContent('Add this key to ~/.ssh/authorized_keys on the server first.');
+    expect(key).toHaveTextContent('Lab keySHA256:labKey');
     expect(screen.queryByRole('combobox', { name: /SSH key/ })).not.toBeInTheDocument();
     const checked = {
       provider_id: 'existing_ssh',
@@ -143,10 +163,10 @@ describe('adding an existing SSH server', () => {
       sandbox_storage_path: '/mnt/custom-data',
     };
     // The machine is checked first, with the values of the server it adds.
-    expect(api.checkComputeServer).toHaveBeenCalledWith({
-      ...checked,
-      deployment_profile: undefined,
-    });
+    expect(api.checkComputeServer).toHaveBeenCalledWith(
+      { ...checked, deployment_profile: undefined },
+      expect.any(AbortSignal),
+    );
     expect(vi.mocked(api.checkComputeServer).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(api.createComputeServer).mock.invocationCallOrder[0],
     );
@@ -168,9 +188,7 @@ describe('adding an existing SSH server', () => {
     const receive = renderAdd();
     fillSshForm();
     add();
-    expect(
-      await screen.findByText('host.example is not ready for server setup. Nothing was added.'),
-    ).toBeVisible();
+    expect(await screen.findByText('host.example is not ready. Nothing was added.')).toBeVisible();
     expect(screen.getByText(sudo.message)).toBeVisible();
     expect(screen.getByText(storage.message)).toBeVisible();
     // Each fix names the machine it is for, not whichever one a terminal is open on.
@@ -189,6 +207,7 @@ describe('adding an existing SSH server', () => {
     expect(
       screen.getByText(/'\/home\/agent\/cloud-agent \/home\/agent\/cloud-agent none bind 0 0'/),
     ).toBeVisible();
+    expect(screen.getByText('Fix the server, then press Check and add again.')).toBeVisible();
     expect(api.createComputeServer).not.toHaveBeenCalled();
     expect(receive).not.toHaveBeenCalled();
 
@@ -197,7 +216,7 @@ describe('adding an existing SSH server', () => {
     await waitFor(() => expect(receive).toHaveBeenCalledWith(operation(), true));
     expect(api.checkComputeServer).toHaveBeenCalledTimes(2);
     expect(api.createComputeServer).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/is not ready for server setup/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/is not ready/)).not.toBeInTheDocument();
   });
 
   it('names a machine that could not be checked, and gives no commands for it', async () => {
@@ -253,7 +272,7 @@ describe('adding an existing SSH server', () => {
     fillSshForm();
     add();
     expect(await screen.findByText(storage.message)).toBeVisible();
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
+    fireEvent.change(screen.getByLabelText('Folder for sandboxes'), {
       target: { value: '/mnt/data' },
     });
     expect(screen.queryByText(storage.message)).not.toBeInTheDocument();
@@ -346,39 +365,33 @@ describe('adding a CloudLab server', () => {
   };
   function renderCloudLab(profileName = 'worker', signInKey: string | null = 'ssh-account') {
     render(
-      <AddComputeServer
-        catalog={cloudLab(profileName, signInKey)}
-        connections={[...connections, account]}
-        onOperation={vi.fn()}
-      />,
+      <Add catalog={cloudLab(profileName, signInKey)} connections={[...connections, account]} />,
     );
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
   }
 
   it('shows what Settings set up and sends none of it, so the control plane fills it', async () => {
     renderCloudLab();
-    const saved = screen.getByRole('region', { name: 'CloudLab settings' });
+    const saved = screen.getByRole('region', { name: 'From settings' });
     for (const text of ['research', 'worker', 'r650, r6525', 'researcher']) {
       expect(saved).toHaveTextContent(text);
     }
     // The one key Settings names: no SSH key is chosen here.
-    expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      'Lab keySHA256:labKey',
-    );
+    expect(saved).toHaveTextContent('Lab keySHA256:labKey');
     expect(screen.getByRole('link', { name: 'Change the SSH key' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-ssh-key',
+      '/admin/settings/servers?from=add-server#ssh_connection_id',
     );
     expect(screen.queryByRole('region', { name: 'SSH access' })).not.toBeInTheDocument();
     expect(screen.queryByText('Select…')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Change in Settings → Compute' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-cloudlab',
+      '/admin/settings/servers?from=add-server#cloudlab.project',
     );
     for (const label of ['CloudLab project', 'Template name', 'CloudLab SSH user']) {
       expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
     }
-    fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Experiment' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Experiment' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
     await waitFor(() =>
       expect(api.createComputeServer).toHaveBeenCalledWith(
@@ -394,48 +407,67 @@ describe('adding a CloudLab server', () => {
     );
   });
 
-  it('points to Settings when no SSH key is set, and needs none to only track', () => {
+  it('waits for the SSH key that new servers accept, and needs none to only list one', () => {
     renderCloudLab('worker', null);
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Choose the SSH key new servers sign in with, under SSH key in Settings → Compute, before adding this server.',
+    expect(screen.getByRole('region', { name: 'From settings' })).toHaveTextContent(
+      'SSH keyNone yet',
     );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Only track this resource/ }));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expectReady(screen.getByRole('button', { name: 'Import resource' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'One I have' }));
+    fireEvent.click(screen.getByText('More options'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only list it' }));
+    expect(screen.getByRole('region', { name: 'From settings' })).not.toHaveTextContent('SSH key');
+    expectReady(screen.getByRole('button', { name: 'Add to the list' }));
   });
 
   it('warns when new nodes check host keys the sign-in SSH key does not hold', () => {
     render(
-      <AddComputeServer
+      <Add
         catalog={cloudLab('worker')}
         connections={[{ ...connections[0], configuration: {} }, account]}
-        onOperation={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    expect(
-      screen.getByText(
-        'Lab key has no verified host keys, which this server checks. Add them to it under Settings → Compute.',
-      ),
-    ).toBeVisible();
+    const keys = screen.getByRole('link', { name: 'SSH keys' });
+    expect(keys.closest('p')).toHaveTextContent(
+      'Lab key has no verified host keys, which this server checks. Add them to it under SSH keys.',
+    );
+    expect(keys).toHaveAttribute('href', '/admin/settings/servers/ssh-keys?from=add-server');
+  });
+
+  it('offers every account of the provider, and marks one that cannot be used', () => {
+    render(
+      <Add
+        catalog={cloudLab('worker')}
+        connections={[
+          ...connections,
+          { ...account, status: 'rejected' },
+          { ...account, id: 'moved-account', name: 'Moved account', status: 'needs_token' },
+          { ...account, id: 'other-account', name: 'Other account' },
+        ]}
+      />,
+    );
+    expect(optionNames(screen.getByRole('combobox', { name: 'Account' }))).toEqual(
+      expect.arrayContaining([
+        'Lab account (refused)',
+        'Moved account (token needed)',
+        'Other account',
+      ]),
+    );
   });
 
   it('points to Settings for a required value left blank, only where this server needs it', () => {
     renderCloudLab('');
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Set Template name under CloudLab defaults in Settings → Compute before adding this server.',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Set Template name first.');
     expect(screen.getByRole('link', { name: 'Open CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-cloudlab',
+      '/admin/settings/servers?from=add-server#cloudlab.profile_name',
     );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     // An existing experiment needs no template.
-    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'One I have' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expectReady(screen.getByRole('button', { name: 'Add server' }));
+    expectReady(screen.getByRole('button', { name: 'Connect server' }));
   });
 });
 
@@ -487,29 +519,23 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
     provider_id: 'chameleon',
     configuration: {},
   };
-  render(
-    <AddComputeServer
-      catalog={chameleon}
-      connections={[...connections, account]}
-      onOperation={vi.fn()}
-    />,
-  );
+  render(<Add catalog={chameleon} connections={[...connections, account]} />);
   fireEvent.click(screen.getByRole('radio', { name: /Chameleon/ }));
-  const settings = screen.getByRole('region', { name: 'Chameleon settings' });
+  const settings = screen.getByRole('region', { name: 'From settings' });
   for (const text of ['CC-Ubuntu24.04', 'sharednet1', 'cc'])
     expect(settings).toHaveTextContent(text);
-  expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent('Lab key');
-  expect(screen.getByRole('link', { name: 'Change in Settings → Compute' })).toHaveAttribute(
+  expect(settings).toHaveTextContent('Lab key');
+  expect(screen.getByRole('link', { name: 'Chameleon settings' })).toHaveAttribute(
     'href',
-    '/admin/settings?tab=compute#compute-setting-chameleon',
+    '/admin/settings/servers?from=add-server#chameleon.image',
   );
   expect(screen.queryByLabelText('Image')).not.toBeInTheDocument();
   // The node prepares its own storage: the path is shown, not asked, and not sent.
-  expect(screen.queryByLabelText('Sandbox storage path')).not.toBeInTheDocument();
-  expect(screen.getByRole('region', { name: 'Sandbox storage' })).toHaveTextContent(
-    '/srv/cloud-agent',
+  expect(screen.queryByLabelText('Folder for sandboxes')).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Server' })).toHaveTextContent(
+    'Folder for sandboxes/srv/cloud-agent',
   );
-  fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Lease' } });
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Lease' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
   await waitFor(() =>
     expect(api.createComputeServer).toHaveBeenCalledWith(

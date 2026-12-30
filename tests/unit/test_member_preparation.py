@@ -18,12 +18,7 @@ from typing import Any
 import pytest
 from tests.support.owners import launch_connection
 
-from cloud_agent_host import resident_transport
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
 from cloud_agent_host.container.chat_sandbox_members import (
     MEMBER_REAPER_TARGET,
@@ -33,17 +28,12 @@ from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MCP_SERVICE_UID,
+    MEMBER_UID_BASE,
     SIGN_IN_ENV,
     RetainedChatLost,
     claude_member_config_dir,
 )
-from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
-from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.launch import inference as inference_facet
-from cloud_agent_host.member_setup import mcp_helpers
-from cloud_agent_host.member_setup.compat_helper import helper_key
-from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_HOME_PROLOGUE
-from cloud_agent_host.member_setup.member_preparation import (
+from cloud_agent_host.container.member_preparation import (
     REQUEST_ENV,
     REQUEST_LIMIT_BYTES,
     RUNNER,
@@ -52,7 +42,15 @@ from cloud_agent_host.member_setup.member_preparation import (
     MemberStep,
     _request,
 )
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.launch import inference as inference_facet
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.member_setup import mcp_helpers
+from cloud_agent_host.member_setup.compat_helper import helper_key
+from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_HOME_PROLOGUE
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.base import MERGED_MCP_SERVER_NAME, AgentRuntime
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member

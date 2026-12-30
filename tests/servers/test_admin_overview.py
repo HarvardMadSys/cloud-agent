@@ -1,4 +1,4 @@
-"""The admin Overview routes: what they ask the store and the trail for, and what they answer."""
+"""The admin Overview route: what it asks the store for, and what it answers."""
 
 from __future__ import annotations
 
@@ -9,19 +9,19 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.run_sums import aggregate_prepared, run_parts
-from tests.support.usage import attempt_row
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_overview
-from cloud_agent.domain.audit import ACTIONS, PEOPLE, SENSITIVE_ACTIONS, actions_in
-from cloud_agent.domain.execution import TERMINAL_STATES
-from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
-from cloud_agent.usage.admin_usage import (
-    MAX_USAGE_RUNS,
-    grouped_aggregates,
-    prepare_jobs,
-    ranked_breakdown,
+from cloud_agent.api.deps import verify_admin_access
+from cloud_agent.domain.admin_overview import (
+    FailedTurns,
+    HostTurns,
+    PendingApplications,
+    SandboxDeletion,
+    UnfinishedDeletions,
+    UnfinishedTurns,
 )
+from cloud_agent.domain.audit import PEOPLE, ROUTINE_ACTIONS, SENSITIVE_ACTIONS, actions_in
 
 ADMIN = {"Authorization": "Bearer test-overview-admin"}
 SUBMITTED = datetime(2026, 12, 11, 9, 30, tzinfo=UTC)
@@ -43,6 +43,7 @@ def _row(row_id: int, action: str, **over: Any) -> dict[str, Any]:
         "target_id": "acct-7",
         "target_label": None,
         "details": None,
+        "changes": [],
         "success": True,
         "outcome": "applied",
         "reason": "probe campaign",
@@ -55,17 +56,30 @@ def _row(row_id: int, action: str, **over: Any) -> dict[str, Any]:
 
 
 class FakeOverview:
-    """Canned counts, remembering the window it was asked about."""
+    """Canned counts, remembering what it was asked."""
 
     def __init__(self) -> None:
+        self.named: list[int] = []
         self.windows: list[tuple[datetime, datetime]] = []
+        self.deletions_asked: list[tuple[datetime, int]] = []
+        self.failed = FailedTurns(
+            count=7, most_on=HostTurns(host="compute-1", name="maple", count=5)
+        )
 
-    async def pending_applications(self) -> tuple[int, datetime | None]:
-        return 3, SUBMITTED
+    async def pending_applications(self, *, named: int) -> PendingApplications:
+        self.named.append(named)
+        return PendingApplications(count=4, oldest_submitted_at=SUBMITTED, names=["Ada", "Ben"])
 
-    async def failed_turns(self, *, since: datetime, until: datetime) -> int:
+    async def unfinished_turns(self) -> UnfinishedTurns:
+        return UnfinishedTurns(running=14, waiting=2)
+
+    async def failed_turns(self, *, since: datetime, until: datetime) -> FailedTurns:
         self.windows.append((since, until))
-        return 7
+        return self.failed
+
+    async def unfinished_deletions(self, *, before: datetime, named: int) -> UnfinishedDeletions:
+        self.deletions_asked.append((before, named))
+        return UnfinishedDeletions(count=5, oldest=[SandboxDeletion("asbx_1", SUBMITTED)])
 
 
 class FakeTrail:
@@ -80,56 +94,13 @@ class FakeTrail:
         return self.rows[: kwargs["limit"]]
 
 
-class FakeUsage:
-    """Every owner's runs: ``summed`` as sums, ``jobs`` in batches of ``max_runs``."""
-
-    def __init__(self) -> None:
-        self.summed: list[dict[str, Any]] = []
-        self.jobs: list[dict[str, Any]] = []
-        self.calls: list[dict[str, Any]] = []
-        self.batches = 0
-        self.error: Exception | None = None
-
-    async def run_sums(self, *, max_runs: int, **kwargs: Any):
-        self.calls.append({"max_runs": max_runs, **kwargs})
-        if self.error is not None:
-            raise self.error
-        for part in run_parts(self.summed, self.jobs, max_runs=max_runs):
-            self.batches += bool(part[1])
-            yield part
-
-
-def _turn(index: int, user_id: str, tokens: int) -> dict[str, Any]:
-    """One finished Claude Code turn whose agent reported ``tokens`` input and 1 output."""
-    job_id = f"ajob_{index:06d}"
-    counts = {
-        "input_tokens": tokens,
-        "output_tokens": 1,
-        "cache_read_tokens": 0,
-        "cache_write_tokens": 0,
-    }
-    return {
-        "id": job_id,
-        "user_id": user_id,
-        "thread_id": f"athr_{index % 3}",
-        "model": "claude",
-        "runtime": "claude-code",
-        "repo": None,
-        "state": "succeeded",
-        "created_at": datetime(2026, 12, 20, tzinfo=UTC) + timedelta(seconds=index),
-        "usage": [attempt_row(job_id, index, counts)],
-    }
-
-
 @pytest.fixture
 async def overview_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-overview-admin")
     overview = FakeOverview()
     trail = FakeTrail()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(
-        admin_overview=overview, audit_log=trail, admin_usage=FakeUsage()
-    )
+    use_services(app, storage=SimpleNamespace(admin_overview=overview, audit_log=trail))
     app.include_router(admin_overview.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, overview, trail, app
@@ -137,49 +108,89 @@ async def overview_api(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_only_an_admin_reads_the_overview(overview_api) -> None:
-    client, overview, trail, _ = overview_api
-    response = await client.get("/admin/agent/overview")
+    client, overview, _, _ = overview_api
+    response = await client.get("/v1/admin/overview")
     assert response.status_code in {401, 403}
     assert overview.windows == []
-    assert trail.calls == []
 
 
 @pytest.mark.asyncio
-async def test_the_overview_counts_and_lists_what_an_administrator_acts_on(overview_api) -> None:
-    client, overview, trail, _ = overview_api
-    trail.rows = [_row(9, "agent.local_account.suspend"), _row(8, "agent.settings.update")]
+async def test_the_overview_counts_what_an_administrator_acts_on(overview_api) -> None:
+    client, overview, _, _ = overview_api
 
-    response = await client.get("/admin/agent/overview", headers=ADMIN)
+    response = await client.get("/v1/admin/overview", headers=ADMIN)
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
+    assert overview.named == [3]
     assert body["pending_applications"] == {
-        "count": 3,
+        "count": 4,
         "oldest_submitted_at": "2026-12-11T09:30:00Z",
+        "names": ["Ada", "Ben"],
     }
-    assert body["failed_turns"]["count"] == 7
+    assert body["turns"] == {"running": 14, "waiting": 2}
     # The last 24 hours, ending when the answer was made.
     ((since, until),) = overview.windows
     assert until - since == timedelta(hours=24)
-    assert body["failed_turns"]["since"] == since.isoformat().replace("+00:00", "Z")
-    assert body["failed_turns"]["until"] == body["generated_at"]
-    # Read as the Audit log reads a row.
-    first = body["sensitive_events"][0]
-    assert [event["id"] for event in body["sensitive_events"]] == [9, 8]
-    assert first["category"] == "accounts"
-    assert first["actor_account_id"] == "u-1"
-    assert first["subject_label"] == "probe@example.com"
-    assert first["reason"] == "probe campaign"
+    assert body["failed_turns"] == {
+        "count": 7,
+        "since": since.isoformat().replace("+00:00", "Z"),
+        "until": body["generated_at"],
+        "most_on": {"host": "compute-1", "name": "maple", "count": 5},
+    }
+    # A deletion takes minutes, so it is called out after six hours, as the Audit log does.
+    ((before, named),) = overview.deletions_asked
+    assert (until - before, named) == (timedelta(hours=6), 3)
+    assert body["unfinished_deletions"] == {
+        "count": 5,
+        "oldest": [{"sandbox_id": "asbx_1", "requested_at": "2026-12-11T09:30:00Z"}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_named_token_reads_how_many_wait_but_not_who(overview_api) -> None:
+    client, _, _, app = overview_api
+    app.dependency_overrides[verify_admin_access] = lambda: "token:atok_1"
+
+    body = (await client.get("/v1/admin/overview")).json()
+
+    assert body["pending_applications"]["count"] == 4
+    assert body["pending_applications"]["names"] == []
+
+
+@pytest.mark.asyncio
+async def test_failures_that_no_server_had_name_none(overview_api) -> None:
+    client, overview, _, _ = overview_api
+    overview.failed = FailedTurns(count=1, most_on=None)
+
+    body = (await client.get("/v1/admin/overview", headers=ADMIN)).json()
+
+    assert body["failed_turns"]["count"] == 1
+    assert body["failed_turns"]["most_on"] is None
+
+
+@pytest.mark.asyncio
+async def test_without_a_database_the_route_says_so(overview_api) -> None:
+    client, _, _, app = overview_api
+    use_services(app, storage=None)
+    response = await client.get("/v1/admin/overview", headers=ADMIN)
+    assert response.status_code == 503
 
 
 @pytest.mark.asyncio
 async def test_sensitive_actions_are_the_named_list_by_people(overview_api) -> None:
     """The same people the Audit log shows by default, and only the listed actions."""
     client, _, trail, _ = overview_api
+    trail.rows = [_row(9, "agent.local_account.suspend"), _row(8, "agent.settings.update")]
 
-    await client.get("/admin/agent/overview", headers=ADMIN)
+    body = (await client.get("/v1/admin/overview", headers=ADMIN)).json()
 
+    # Read as the Audit log reads a row.
+    first, second = body["sensitive_events"]
+    assert (first["id"], second["id"]) == (9, 8)
+    assert (first["category"], first["actor_account_id"]) == ("accounts", "u-1")
+    assert (first["subject_label"], first["reason"]) == ("probe@example.com", "probe campaign")
     (call,) = trail.calls
     # Nothing else narrows it: no user, target or page.
     assert call == {
@@ -189,134 +200,41 @@ async def test_sensitive_actions_are_the_named_list_by_people(overview_api) -> N
     }
 
 
-def test_every_sensitive_action_is_one_the_trail_declares() -> None:
-    """A misspelled name would match no row and quietly drop out of the card."""
-    assert len(set(SENSITIVE_ACTIONS)) == len(SENSITIVE_ACTIONS)
-    assert set(SENSITIVE_ACTIONS) <= set(ACTIONS)
+def test_every_change_is_in_the_list_or_left_out_on_purpose() -> None:
+    """A new action must be put into one of the two, and a misspelled one matches no row."""
+    listed, left_out = set(SENSITIVE_ACTIONS), set(ROUTINE_ACTIONS)
+    assert len(listed) == len(SENSITIVE_ACTIONS)
+    assert not listed & left_out
+    assert listed | left_out == set(actions_in(kind="change"))
 
 
-def test_sensitive_actions_cover_what_the_list_promises() -> None:
-    """Suspensions, deletions, roles, access, every settings change, removal and lease policy."""
-    sensitive = set(SENSITIVE_ACTIONS)
-    assert set(actions_in("settings")) <= sensitive
-    assert set(actions_in("access_control")) <= sensitive
+def test_the_list_has_access_settings_and_what_is_rented() -> None:
+    """What its line on the page promises, action by action where a whole category is not in it."""
+    listed = set(SENSITIVE_ACTIONS)
+    assert set(actions_in("settings")) <= listed
+    assert set(actions_in("access_control")) <= listed
     for name in (
-        "agent.local_account.suspend",
-        "agent.local_account.revoke",
-        "agent.local_account.delete",
-        "agent.local_account.erase",
-        "agent.local_account.grant_admin",
-        "agent.local_account.revoke_admin",
-        "agent.runner_host.remove",
-        "agent.compute.server.remove",
-        "agent.compute.server.force_remove",
-        "agent.compute.allocation.policy",
+        "local_account.approve",
+        "local_account.reject",
+        "local_account.import",
+        "local_account.set_running_turns",
+        "local_account.delete",
+        "local_account.grant_admin",
+        "admin_token.create",
+        "admin_token.revoke",
+        "compute.connection.create",
+        "compute.connection.update",
+        "compute.connection.remove",
+        "compute.server.add",
+        "compute.server.force_remove",
+        "compute.allocation.extend",
+        "compute.allocation.rotate",
+        "compute.allocation.policy",
+        "compute.autoscaling.retry",
+        "runner_host.remove",
+        "runner_host.set_active",
+        "runner_host.set_slots",
     ):
-        assert name in sensitive, name
-    # Routine work stays on the Audit log only.
-    for name in (
-        "agent.local_account.approve",
-        "agent.local_account.reject",
-        "agent.local_account.annotate",
-        "agent.sandbox.stop",
-        "agent.database.query",
-    ):
-        assert name not in sensitive, name
-
-
-@pytest.mark.asyncio
-async def test_without_a_database_the_route_says_so(overview_api) -> None:
-    client, _, _, app = overview_api
-    app.state.storage = None
-    response = await client.get("/admin/agent/overview", headers=ADMIN)
-    assert response.status_code == 503
-
-
-@pytest.mark.asyncio
-async def test_only_an_admin_reads_the_top_users(overview_api) -> None:
-    client, _, _, app = overview_api
-    response = await client.get("/admin/agent/overview/top-users")
-    assert response.status_code in {401, 403}
-    assert app.state.storage.admin_usage.calls == []
-
-
-@pytest.mark.asyncio
-async def test_top_users_sum_a_week_too_large_for_one_batch(overview_api) -> None:
-    """More turns than ``MAX_USAGE_RUNS`` are summed.
-
-    Those the database could not sum are read in batches and added to its sums.
-    """
-    client, _, _, app = overview_api
-    usage = app.state.storage.admin_usage
-    # Seven accounts, so five are ranked and two go to the remainder.
-    usage.jobs = [
-        _turn(index, f"acct-{index % 7}", 10 + index % 7) for index in range(MAX_USAGE_RUNS + 1)
-    ]
-    usage.summed = [
-        _turn(index, f"acct-{index % 7}", 10 + index % 7)
-        for index in range(MAX_USAGE_RUNS + 1, MAX_USAGE_RUNS + 50)
-    ]
-
-    response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
-
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
-    assert usage.batches == 2
-    body = response.json()
-    prepared = prepare_jobs([*usage.jobs, *usage.summed], terminal_states=TERMINAL_STATES)
-    assert body["summary"] == aggregate_prepared(prepared).model_dump(mode="json")
-    # The first five of the Usage page's ``by_user`` breakdown, and the rest as one row.
-    expected = ranked_breakdown(
-        grouped_aggregates(prepared, lambda row: row["user_id"]), top=admin_overview.TOP_USERS
-    )
-    assert body["by_user"] == expected.model_dump(mode="json")
-    assert [group["key"] for group in body["by_user"]["groups"]] == [
-        "acct-6",
-        "acct-5",
-        "acct-4",
-        "acct-3",
-        "acct-2",
-    ]
-    assert body["by_user"]["group_count"] == 7
-    assert body["summary"]["run_count"] == MAX_USAGE_RUNS + 50
-
-
-@pytest.mark.asyncio
-async def test_top_users_count_the_last_seven_days_up_to_each_read(overview_api) -> None:
-    """Every owner's turns; the window ends at the read and comes back with the answer."""
-    client, _, _, app = overview_api
-    usage = app.state.storage.admin_usage
-
-    first = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
-    second = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
-
-    for call, body in zip(usage.calls, (first, second), strict=True):
-        assert call["until"] - call["since"] == timedelta(days=7)
-        assert body["since"] == call["since"].isoformat().replace("+00:00", "Z")
-        assert body["until"] == call["until"].isoformat().replace("+00:00", "Z")
-        assert body["until"] == body["generated_at"]
-    # A second read, Retry included, counts up to its own moment.
-    assert usage.calls[1]["until"] > usage.calls[0]["until"]
-    assert first["summary"]["run_count"] == 0
-    assert first["by_user"] == {"group_count": 0, "groups": [], "other": None}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("error", "status", "error_type"),
-    [
-        (UsageQueryUnavailable(), 503, "usage_temporarily_unavailable"),
-        (UsageQueryTooLarge(), 422, "usage_query_too_large"),
-    ],
-)
-async def test_top_users_that_cannot_be_summed_return_no_partial_sum(
-    overview_api, error: Exception, status: int, error_type: str
-) -> None:
-    client, _, _, app = overview_api
-    app.state.storage.admin_usage.error = error
-
-    response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
-
-    assert response.status_code == status
-    assert response.json()["detail"]["error"]["type"] == error_type
-    assert "summary" not in response.json()
+        assert f"agent.{name}" in listed, name
+    for name in ("runner_host.drain", "sandbox.stop"):
+        assert f"agent.{name}" in ROUTINE_ACTIONS, name

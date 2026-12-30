@@ -12,13 +12,13 @@ from typing import Any
 import pytest
 from tests.integration.servers.test_pending_message_queue import _OWNER, _REPO, Api, api as api
 
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent.storage._sql.local_erasure import erase_owner_rows
 from cloud_agent.storage.repositories.projects import PostgresProjectRepository
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_PATH = "/v1/agent/named-projects"
+_PATH = "/v1/projects"
 
 
 async def _project(api: Api, name: str = "Checkout") -> str:
@@ -68,7 +68,6 @@ async def test_deleting_the_conversations_removes_what_waited_in_them(api: Api) 
     deleted = await _delete(api, project_id, "delete")
 
     assert deleted.status_code == 200, deleted.text
-    assert deleted.json()["affected_conversations"] == 1
     left = await api.pool.fetchrow(
         "SELECT (SELECT COUNT(*) FROM agent_pending_messages) AS messages, "
         "(SELECT COUNT(*) FROM agent_job_attachments) AS uploads, "
@@ -92,7 +91,7 @@ async def test_archiving_leaves_the_conversations_archived_before_alone(api: Api
 
     archived = await _delete(api, project_id, "archive")
 
-    assert archived.status_code == 200 and archived.json()["affected_conversations"] == 1
+    assert archived.status_code == 200
     assert await api.pool.fetchrow(read, earlier["thread_id"]) == before
     assert (await api.pool.fetchrow(read, current["thread_id"]))["archived_at"] is not None
 
@@ -111,7 +110,7 @@ async def test_no_conversation_starts_in_a_project_deleted_while_it_is_admitted(
 
     monkeypatch.setattr(PostgresProjectRepository, "get_named_project", deleted_after_the_read)
     refused = await api.client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json={
             "project_id": project_id,
             "task_prompt": "fix it",
@@ -172,7 +171,6 @@ async def test_archiving_takes_along_the_conversation_a_fork_is_making(api: Api)
     archived = await _delete_during_a_fork(api, project_id, job, "archive")
 
     assert archived.status_code == 200, archived.text
-    assert archived.json()["affected_conversations"] == 2
     child = await api.fork(job)
     assert child["thread_id"] != job["thread_id"]
     assert not await api.pool.fetch("SELECT id FROM agent_threads WHERE archived_at IS NULL")

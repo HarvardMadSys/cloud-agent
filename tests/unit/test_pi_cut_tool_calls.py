@@ -99,11 +99,10 @@ def _answer(
     ]
 
 
-@pytest.mark.parametrize(
-    ("pieces", "stop", "tokens"),
-    [
+def test_a_call_the_answer_ended_in_is_refused():
+    run = []
+    for pieces, stop, tokens in [
         (['{"command": "rm -rf bu'], "stop", 0),
-        (['{"command": "rm -rf bu'], "length", 110),
         # Some providers name a cut call a finished one.
         (['{"command": "rm -rf bu'], "toolUse", 110),
         (['{"command": "echo \\'], "stop", 110),
@@ -114,29 +113,27 @@ def _answer(
         ([], "length", 110),
         ([], "stop", 0),
         (["", " "], "stop", 0),
-    ],
-)
-def test_a_call_the_answer_ended_in_is_refused(pieces, stop, tokens):
-    events = _answer(("a", pieces, {"command": "x"}), stop=stop, tokens=tokens)
-
-    [(call, answer)] = _answers(events)
-
-    assert (call, answer["block"]) == ("a", True)
-    assert "not run" in answer["reason"]
+    ]:
+        answers = _answers(_answer(("a", pieces, {"command": "x"}), stop=stop, tokens=tokens))
+        if [(call, answer["block"]) for call, answer in answers] != [("a", True)] or (
+            "not run" not in answers[0][1]["reason"]
+        ):
+            run.append((pieces, stop, tokens, answers))
+    assert not run
 
 
-@pytest.mark.parametrize(
-    ("pieces", "stop", "tokens"),
-    [
+def test_a_whole_call_runs():
+    refused = []
+    for pieces, stop, tokens in [
         (['{"command": "echo ', '\\"}{[\\\\"}'], "toolUse", 110),
         # Some providers end an answer with calls with `stop`, or count no tokens.
         (['{"command": "ls"}'], "stop", 0),
         ([], "toolUse", 0),
         ([], "stop", 110),
-    ],
-)
-def test_a_whole_call_runs(pieces, stop, tokens):
-    assert _answers(_answer(("a", pieces, {}), stop=stop, tokens=tokens)) == []
+    ]:
+        if answers := _answers(_answer(("a", pieces, {}), stop=stop, tokens=tokens)):
+            refused.append((pieces, stop, tokens, answers))
+    assert not refused
 
 
 def test_only_the_cut_call_of_an_answer_is_refused():
@@ -159,9 +156,12 @@ def test_two_calls_of_one_answer_with_the_same_id_run_only_if_both_are_whole():
     assert _refused(_answer(*calls)) == ["same", "same"]
 
 
-@pytest.mark.parametrize("event", ["message_update", "toolcall_end", "message_end"])
-def test_a_call_whose_events_are_missing_is_refused(event):
-    assert _refused(_answer(("a", ['{"x": 1}'], {"x": 1}), without=event)) == ["a"]
+def test_a_call_whose_events_are_missing_is_refused():
+    refused = {
+        event: _refused(_answer(("a", ['{"x": 1}'], {"x": 1}), without=event))
+        for event in ["message_update", "toolcall_end", "message_end"]
+    }
+    assert refused == {key: ["a"] for key in refused}
 
 
 def test_a_call_made_by_a_tool_itself_runs():

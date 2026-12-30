@@ -28,8 +28,8 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => 'admin-1',
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(async () => ({ revision: 1, definitions: [], values: {} })),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: vi.fn(async () => ({ pages: [], documents: {} })),
 }));
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
@@ -196,13 +196,10 @@ describe('the list of connections', () => {
       );
       render(<AdminModelsPage />);
       const alert = within(await connection()).getByText(
-        'The provider has refused the stored API key since Nov 11, 2026, 3:30:00 AM EST. Requests on this connection fail until a working key is saved.',
+        'The provider has refused the stored API key since 11 Nov 2026, 03:30. Requests on this connection fail until a working key is saved.',
       );
       expect(alert).toHaveAttribute('role', 'alert');
-      expect(alert).toHaveAttribute(
-        'title',
-        expect.stringMatching(/\nNov 11, 2026, 8:30:00\sAM UTC$/),
-      );
+      expect(alert).toHaveAttribute('title', expect.stringMatching(/\n11 Nov 2026, 08:30:00 UTC$/));
     });
   });
 

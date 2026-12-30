@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -13,20 +12,21 @@ from fastapi import FastAPI
 
 from cloud_agent.api import mcp_authorization
 from cloud_agent.api.ssh_servers import _address
-from cloud_agent.application.model_connection_check import CheckStop, guard_base_url
-from cloud_agent.application.ssh_servers import CheckFailed, resolve_public_ipv4
+from cloud_agent.application.integrations.ssh_servers import CheckFailed, resolve_public_ipv4
+from cloud_agent.application.models.model_connection_check import CheckStop, guard_base_url
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.deployment import deploy_readiness
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import net_policy, oauth, oauth_authorization
 from cloud_agent.mcp.host import McpHost
 from cloud_agent.mcp.transports import TransportError, fetch_metadata, guard_target
+from cloud_agent.outbound import addresses
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 
 _BLOCKS = "93.184.216.0/24, 10.20.0.0/16"
 _INSIDE = "93.184.216.34"
 _OUTSIDE = "93.184.217.34"
-_REFUSED = "in a range this deployment protects"
+_REFUSED = "leads to a private, reserved or protected address"
 _UNREADABLE = "cannot be read"
 
 
@@ -118,25 +118,45 @@ def test_the_mcp_policy_refuses_a_protected_block_whatever_it_opens(
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", allow_private)
     policy = net_policy.policy_from_environment()
 
-    for widened in (policy, replace(policy, allowed_hosts=frozenset({"mcp.example"}))):
-        with pytest.raises(net_policy.EndpointRejected, match=_REFUSED):
-            net_policy.check_addresses("mcp.example", [_OUTSIDE, address], widened)
+    with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
+        addresses.check_addresses("mcp.example", [_OUTSIDE, address], policy)
+
+
+@pytest.mark.parametrize(
+    ("address", "rule"),
+    [
+        (_INSIDE, "in a range this deployment protects (93.184.216.0/24)"),
+        ("10.1.2.3", "a private or loopback address (10.0.0.0/8)"),
+        ("169.254.169.254", "in a range this platform never dials (169.254.0.0/16)"),
+    ],
+)
+def test_every_refused_address_is_answered_in_the_same_words(
+    protected, address: str, rule: str
+) -> None:
+    """The rule that matched is the cause alone, which a traceback in the log shows."""
+    with pytest.raises(addresses.EndpointRejected) as refused:
+        addresses.check_addresses("mcp.example", [address], net_policy.policy_from_environment())
+    assert str(refused.value) == (
+        "mcp.example leads to a private, reserved or protected address, which this deployment "
+        "never dials. Use the server's public URL."
+    )
+    assert str(refused.value.__cause__) == f"{address} is {rule}"
 
 
 def test_an_address_outside_the_blocks_is_still_dialled(protected) -> None:
     policy = net_policy.policy_from_environment()
-    assert net_policy.check_addresses("mcp.example", [_OUTSIDE], policy) == (_OUTSIDE,)
+    assert addresses.check_addresses("mcp.example", [_OUTSIDE], policy) == (_OUTSIDE,)
 
 
 def test_blocks_the_control_plane_cannot_read_refuse_every_dial(unreadable) -> None:
     policy = net_policy.policy_from_environment()
-    with pytest.raises(net_policy.EndpointRejected, match=_UNREADABLE):
-        net_policy.check_addresses("mcp.example", [_OUTSIDE], policy)
+    with pytest.raises(addresses.EndpointRejected, match=_UNREADABLE):
+        addresses.check_addresses("mcp.example", [_OUTSIDE], policy)
 
 
 def test_a_host_built_without_a_policy_still_refuses_the_blocks(protected) -> None:
-    with pytest.raises(net_policy.EndpointRejected, match=_REFUSED):
-        net_policy.check_addresses("mcp.example", [_INSIDE], McpHost()._policy())
+    with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
+        addresses.check_addresses("mcp.example", [_INSIDE], McpHost()._policy())
 
 
 # -- every request built from it ------------------------------------------------------

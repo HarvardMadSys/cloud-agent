@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/avatarGuide';
 import { useT } from '@/components/providers';
 import { Disclosure } from '@/components/ui/Disclosure';
 
@@ -40,7 +41,7 @@ export function AvatarGuide() {
       chevron="end"
       className="bg-surface"
       summary={t('avatarGuide.title')}
-      summaryClassName="ui-press-wide min-h-[3.25rem] justify-between !px-4 text-sm font-medium leading-5 text-foreground"
+      summaryClassName="ui-press-wide min-h-[3.25rem] justify-between !px-4 text-sm font-medium leading-5 text-foreground phone:text-[16px] phone:font-normal"
       bodyClassName="px-4 pb-4 pt-1"
     >
       <p className="mb-3 max-w-xl text-[13px] leading-5 text-secondary">

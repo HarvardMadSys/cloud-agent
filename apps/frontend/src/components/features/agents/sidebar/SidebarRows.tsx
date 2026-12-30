@@ -1,8 +1,9 @@
-import { StatusGlyph } from '@/components/ui/StatusGlyph';
+import { StatusGlyph, type StatusMark } from '@/components/ui/StatusGlyph';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useEffect, useId, useState, type ComponentProps, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { isActiveConversationState } from '../conversationJob';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectLabel, projectTitle } from './conversations';
@@ -16,7 +17,7 @@ import { useForkTree, type ForkOptions } from './useForkTree';
 import { byRecentActivity } from './sidebarSort';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
-import { SessionReviewBadge } from './SessionReviewBadge';
+import { PhoneRowWords, RowWords } from './RowWords';
 import { SIDEBAR_ROW_ICON_BUTTON } from './sidebarIconButton';
 import { PinIcon, TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
@@ -29,6 +30,7 @@ import { PlusIcon } from '@/components/ui/icons';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { isNamedProject } from '@/lib/temporaryWorkspace';
 import { MultiRepoProjectMark } from '../projects/ProjectIcons';
+import { returnToPage } from '../sectionOpening';
 import { onDemand } from '@/lib/onDemand';
 import type { SidebarProject } from '../useAgentProjects';
 
@@ -43,15 +45,9 @@ const ProjectFolderMenu = onDemand<MenuProps>(
 function RetryProjectMenu({ retry }: { retry: () => void }) {
   const t = useT();
   return (
-    <button
-      type="button"
-      data-row-action
-      className="ui-button ui-button-secondary"
-      onClick={retry}
-      title={t('common.partFailed')}
-    >
+    <Button data-row-action onClick={retry} title={t('common.partFailed')}>
       {t('common.retry')}
-    </button>
+    </Button>
   );
 }
 
@@ -102,6 +98,11 @@ const SHOWN_ON_HOVER =
  */
 const ROW_QUICK_ACTION = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 -mr-1 max-md:hidden [@media(pointer:coarse)]:hidden`;
 const ROW_MORE = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} aria-disabled:cursor-wait group-hover:aria-disabled:opacity-60 group-focus-within:aria-disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:aria-disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:aria-disabled:opacity-60`;
+/**
+ * On a phone a row's menu opens by holding the row, so More is drawn only for a mouse and while it
+ * has the keyboard's focus; a screen reader finds it at the row's end. It is painted over the mark.
+ */
+const PHONE_ROW_MORE = `${SIDEBAR_ROW_ICON_BUTTON} mr-1 h-11 w-11 bg-surface-hover opacity-0 pointer-events-none focus-visible:pointer-events-auto focus-visible:opacity-100 aria-disabled:cursor-wait [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100`;
 /**
  * Not moved with a transform: More's menu is drawn inside at a fixed position, which a transformed
  * ancestor would re-anchor.
@@ -191,6 +192,39 @@ function rowTone(isActive: boolean, stopped: boolean): string {
   return `${stopped ? 'text-muted' : 'text-foreground'} active:bg-border`;
 }
 
+/** How a row is drawn in a list beside the page and in a phone's. */
+const LOOKS = {
+  wide: {
+    row: 'rounded-md',
+    link: 'min-h-[34px] rounded-md py-1 pr-2 text-[13.5px] leading-5 max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none]',
+    news: '',
+    more: ROW_MORE,
+    chevron: '',
+    Words: RowWords,
+    Time: RowTime,
+    Bar: ActiveRowBar,
+    QuickActions: RowQuickActions,
+  },
+  phone: {
+    // Tinted while its menu is open, as it was under the finger.
+    row: 'rounded-[14px] has-[[role=menu]]:bg-surface-hover',
+    link: 'min-h-[60px] rounded-[14px] py-2 pr-3 text-base leading-[22px] select-none [-webkit-touch-callout:none]',
+    news: 'font-semibold',
+    more: PHONE_ROW_MORE,
+    chevron: 'compact:right-7',
+    Words: PhoneRowWords,
+    // In its second line.
+    Time: () => null,
+    // Its corners are too round for one: the fill says which task is open.
+    Bar: () => null,
+    QuickActions: () => null,
+  },
+};
+
+/** The marks that ask something of the reader. */
+const NEWS: readonly (StatusMark | null)[] = ['needsYou', 'failed', 'unread'];
+const newsWeight = (mark: StatusMark | null, weight: string) => (NEWS.includes(mark) ? weight : '');
+
 /** Pin (or Unpin) and Archive as buttons of the row, for a mouse. */
 function RowQuickActions({
   pinned,
@@ -238,17 +272,19 @@ function RowQuickActions({
 }
 
 export interface RowActions {
+  /** Drawn for a phone (`LOOKS`). */
+  phone?: boolean;
   activeKey: string | null;
   isUnread: (row: SidebarConversation) => boolean;
-  onRead: (row: SidebarConversation) => void;
-  archiving: string | null;
-  pinning: string | null;
+  onRead: (row: SidebarConversation, pressed?: boolean) => void;
+  /** The rows with an archive or a pin that is not answered yet. */
+  busyRows: readonly string[];
   /** The row whose permanent deletion is being confirmed or sent. */
   deleting: string | null;
   /** Pin and Archive buttons are off: rows move under the pointer (`useRowGuard`). */
   held?: boolean;
   onArchive: (key: string, jobId: string, title: string) => void;
-  onSetPinned: (key: string, jobId: string, pinned: boolean) => void;
+  onSetPinned: (key: string, jobId: string, pinned: boolean, title: string) => void;
   onDelete: (row: SidebarConversation) => void;
 }
 function rowAriaLabel(
@@ -261,9 +297,44 @@ function rowAriaLabel(
   return place ? `${title} · ${place}` : title;
 }
 
+/** The task's project, and that it is archived. `short`: without the owner of a repository. */
+function RowPlace({
+  row: { job, archived },
+  short,
+  query,
+}: {
+  row: SidebarConversation;
+  short?: boolean;
+  query: string;
+}) {
+  const t = useT();
+  const name = short
+    ? projectLabel(job.repo, t, job.projectName)
+    : projectTitle(job.repo, t, job.projectName, job.repositories);
+  return (
+    <>
+      <Highlight text={name} query={query} />
+      {archived ? ` · ${t('sidebar.archived')}` : null}
+    </>
+  );
+}
+
+function RowTime({ activity, className }: { activity: string | null; className: string }) {
+  if (!activity) return null;
+  return (
+    <span
+      aria-hidden="true"
+      // One column for every row's time, so the times line up.
+      className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_ACTIONS} max-md:hidden [@media(pointer:coarse)]:hidden ${className}`}
+    >
+      {activity}
+    </span>
+  );
+}
+
 /** Which of a row's actions are off, because one of them is in flight. */
-function rowActionsOff(row: SidebarConversation, { archiving, pinning, deleting }: RowActions) {
-  const busy = archiving === row.key || pinning === row.key;
+function rowActionsOff(row: SidebarConversation, { busyRows, deleting }: RowActions) {
+  const busy = busyRows.includes(row.key);
   const pin = busy || deleting === row.key;
   return { busy, pin, archive: row.archived || pin };
 }
@@ -272,6 +343,7 @@ export function TaskRow({
   flat = false,
   query = '',
   search = false,
+  copy = false,
   reorderProps,
   tree,
   forks,
@@ -281,13 +353,16 @@ export function TaskRow({
   flat?: boolean;
   query?: string;
   search?: boolean;
+  /** The task has a row of its own in another section, which is the one that moves. */
+  copy?: boolean;
   reorderProps?: SidebarReorderProps;
   /** Where the row stands among the forks of its list; absent in a list that is flat. */
   tree?: TreeRow;
   forks?: ForkOptions;
 }) {
   const t = useT();
-  const { activeKey, isUnread, onRead, held, onArchive, onSetPinned, onDelete } = actions;
+  const { phone, activeKey, isUnread, onRead, held, onArchive, onSetPinned, onDelete } = actions;
+  const look = LOOKS[phone ? 'phone' : 'wide'];
   const { key, job } = row;
   const isActive = key === activeKey;
   const inProgress = isActiveConversationState(job.conversationState);
@@ -317,13 +392,13 @@ export function TaskRow({
   // In a flat list the row says its project, and that it is archived.
   const place = row.archived ? `${project} · ${t('sidebar.archived')}` : project;
   const layout = parentLayout(tree, forks, activity, FADE_UNDER_ACTIONS);
-  const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
+  const pin = () => onSetPinned(key, job.id, !job.pinnedAt, job.title);
   const archive = () => onArchive(key, job.id, job.title);
   return (
     <div
-      className="group relative rounded-md transition-colors hover:bg-surface-hover"
+      className={`group relative transition-colors hover:bg-surface-hover ${look.row}`}
       aria-busy={off.busy}
-      data-flip-key={taskFlipKey(key, search)}
+      data-flip-key={taskFlipKey(key, search || copy)}
       data-flip-under={taskFlipUnder(tree)}
       {...reorderProps}
     >
@@ -337,7 +412,7 @@ export function TaskRow({
         {...opening.handlers}
         onClick={(event) => {
           if (press.claimClick(event)) return;
-          onRead(row);
+          onRead(row, true);
           opening.open(event);
         }}
         aria-label={rowAriaLabel(row, tree, flat && place, t)}
@@ -346,40 +421,35 @@ export function TaskRow({
         data-search-result={search ? 'true' : undefined}
         // The status too: with a mouse, the row's buttons cover its mark.
         title={`${project} · ${job.title}\n${label}`}
-        className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
+        className={`ui-focus-ring flex w-full items-center text-left transition-colors ${look.link} ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')} ${newsWeight(mark, look.news)}`}
       >
-        {isActive ? <ActiveRowBar /> : null}
+        {isActive ? <look.Bar /> : null}
         <span
           style={forkIndent(tree)}
           className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${layout.fade}`}
         >
           <ForkMark forked={row.forked} title={job.title} tree={tree} />
-          <span className={`min-w-0 flex-1 truncate ${layout.title}`}>
-            <Highlight text={job.title} query={query} />
-            <SessionReviewBadge shown={needsReview} className="block truncate text-[12px]" />
-            {flat && (
-              <span className="mt-0.5 block truncate text-[12px] font-normal text-secondary">
-                <Highlight text={project} query={query} />
-                {place.slice(project.length)}
-              </span>
-            )}
-          </span>
+          <look.Words
+            title={<Highlight text={job.title} query={query} />}
+            status={status}
+            review={needsReview}
+            place={flat && <RowPlace row={row} short={!search && phone} query={query} />}
+            activity={activity}
+            className={layout.title}
+          />
           {reads}
           <ConversationStatusIcon id={statusId} mark={mark} label={label} />
-          {activity && (
-            <span
-              aria-hidden="true"
-              // One column for every row's time, so the times line up.
-              className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_ACTIONS} max-md:hidden [@media(pointer:coarse)]:hidden ${layout.time}`}
-            >
-              {activity}
-            </span>
-          )}
+          <look.Time activity={activity} className={layout.time} />
         </span>
       </Link>
-      <ForkChevron tree={tree} forks={forks} className={layout.chevron} describedBy={statusId} />
+      <ForkChevron
+        tree={tree}
+        forks={forks}
+        className={`${layout.chevron} ${look.chevron}`}
+        describedBy={statusId}
+      />
       <div className={`${ROW_ACTIONS} ${layout.actions}`}>
-        <RowQuickActions
+        <look.QuickActions
           pinned={Boolean(job.pinnedAt)}
           pinDisabled={held || off.pin}
           onPin={pin}
@@ -398,7 +468,7 @@ export function TaskRow({
           archiveDisabled={off.archive}
           onArchive={archive}
           onDelete={() => onDelete(row)}
-          className={ROW_MORE}
+          className={look.more}
         />
       </div>
     </div>
@@ -430,20 +500,20 @@ export function ListStatus({
   return (
     <>
       {loading && (
-        <p role="status" className={`${indent} py-2 text-[12px] text-muted`}>
+        <p role="status" className={`${indent} py-2 text-[12px] text-muted compact:text-[13px]`}>
           {t('common.loading')}
         </p>
       )}
       {error && (
         <RetryNotice
           layout="inline"
-          className={`${indent} py-2 text-[12px]`}
+          className={`${indent} py-2 text-[12px] compact:text-[13px]`}
           message={error}
           onRetry={onRetry}
         />
       )}
       {!loading && !error && empty && (
-        <p className={`${indent} py-2 text-[12px] text-secondary`}>
+        <p className={`${indent} py-2 text-[12px] text-secondary compact:text-[13px]`}>
           {t(search ? 'sidebar.noMatches' : 'sidebar.noJobs')}
         </p>
       )}
@@ -452,7 +522,7 @@ export function ListStatus({
           look="row"
           busy={loading}
           onClick={onMore}
-          className={`min-h-8 rounded-lg ${indent} py-1.5 text-[12px] active:bg-border`}
+          className={`min-h-8 rounded-lg ${indent} py-1.5 text-[12px] ready:active:bg-border compact:min-h-11 compact:text-[13px]`}
         >
           {t('sidebar.loadMore')}
         </ShowMore>
@@ -521,7 +591,7 @@ function ProjectFolderHeader({
         aria-current={active ? 'true' : undefined}
         title={fullTitle}
         onClick={onToggle}
-        className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12"
+        className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12 compact:text-base"
       >
         <DisclosureChevron
           open={expanded}
@@ -545,6 +615,8 @@ function ProjectFolderHeader({
       ) : null}
       <EagerLink
         href={`/?repo=${encodeURIComponent(repo)}`}
+        // The same page as New task's own, with the project in its query.
+        onNavigate={() => returnToPage('/')}
         draggable={reorderProps.draggable ? false : undefined}
         data-row-action
         aria-label={t('sidebar.newTaskIn', { project: label })}
@@ -596,7 +668,7 @@ export function ProjectFolder({
   retryKey?: number;
   managedRefresh: boolean;
   readPage: ConversationReader;
-  hiddenThreads: Set<string>;
+  hiddenThreads: ReadonlySet<string>;
   pinUpdates: ReadonlyMap<string, SidebarPinUpdate>;
   registerRows: (rows: SidebarConversation[], loadedRefresh: number | null) => void;
   orderRows: (rows: SidebarConversation[]) => SidebarConversation[];

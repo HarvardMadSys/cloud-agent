@@ -44,6 +44,7 @@ vi.mock('@/components/providers', async () => {
 });
 
 vi.mock('@/lib/api/agents', () => ({
+  listAgentProjects: vi.fn(),
   listAgentConversations: vi.fn(),
   archiveAgentJob: mocks.archive,
   restoreAgentJob: mocks.restore,
@@ -57,7 +58,7 @@ vi.mock('../useAgentProjects', () => ({
   useAgentProjects: mocks.useAgentProjects,
 }));
 
-import { AboutProvider } from '@/components/AboutDialog';
+import { AboutProvider } from '@/components/AboutProvider';
 import { AgentsSidebar } from './AgentsSidebar';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { soleTurnConversationState } from '@/test/conversationState';

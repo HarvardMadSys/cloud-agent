@@ -43,84 +43,16 @@ PORTS_DIR = PRODUCTION / "ports"
 #: shorter. To fold one, move the port's docstrings onto the repository's methods
 #: and its value types to ``domain/``, take ``Storage`` in the routes and flows
 #: that named it, give each module below storage a small Protocol of its own, name
-#: the class in the assembly, then delete the port and its name here. ``teams``
-#: was the first.
+#: the class in the assembly, then delete the port and its name, here and in the
+#: table of docs/developer/code-structure.md. ``teams`` was the first.
 PORTS_TO_FOLD = {
-    "admin_account_impact",
-    "admin_conversations",
-    "admin_credentials",
-    "admin_database",
-    "admin_overview",
-    "admin_runs",
-    "admin_sandboxes",
-    "admin_tokens",
-    "admin_usage",
-    "agent_memory",
-    "attachments",
-    "attempt_commands",
-    "attempt_summaries",
-    "audit",
-    "audit_log",
-    "command_executions",
-    "compute_resources",
-    "context_queries",
-    "conversation_commands",
-    "conversation_queries",
-    "credential_queries",
-    "environment_snapshots",
-    "environments",
-    "execution_queries",
-    "file_activity_queries",
-    "file_restores",
-    "github_relay",
-    "goal_wakeups",
-    "goals",
-    "host_capacity",
-    "host_pool",
-    "ledger",
-    "local_accounts",
-    "mcp",
-    "mcp_catalog",
-    "metrics",
-    "model_connections",
-    "operation_measurements",
-    "operator_models",
-    "owner_usage",
-    "owner_work",
-    "pending_messages",
-    "profiling_control",
-    "projects",
-    "residency",
-    "sandbox",
-    "sandbox_incidents",
-    "session_fork",
-    "settings",
-    "skills",
-    "source_control",
-    "ssh_servers",
     "subscription_logins",
-    "subscription_models",
-    "team_admin",
-    "user_profile",
-    "web_search",
 }
 
 #: Ports that stay, because storage is one of several implementations: the
 #: other ``ChangeWakes`` is ``workers/change_wakes.py``. The adapters in
 #: ``ports/external/`` implement no storage and are not read here.
 SEVERAL_IMPLEMENTATIONS = {"ChangeWakes"}
-
-#: Protocols that go with a listed port: what ``admin_sandboxes`` returns as its
-#: ``inventory``, and the two parts of ``environments`` that a claim uses.
-PARTS_OF_LISTED_PORTS = {"AdminSandboxInventory", "EnvironmentExecutionRepository"}
-
-#: Packages above storage that the imports do not show to be: ``metrics`` does not
-#: import it yet, and storage still imports ``goals.models``.
-ALSO_ABOVE_STORAGE = {"goals", "metrics"}
-
-#: Protocols that stood in for a port before ``Storage`` did. Remove an entry
-#: with its Protocol; add none.
-PROTOCOLS_TO_REMOVE = {("api/config.py", "ModelPreferenceReader")}
 
 #: Shared vocabulary beside the ports, with no Protocol of its own.
 NOT_PORTS = {"__init__.py", "errors.py"}
@@ -179,7 +111,7 @@ def test_every_storage_protocol_belongs_to_a_listed_port() -> None:
     named = {port for _, port in ASSEMBLED.values() if port is not None}
     assert not named & SEVERAL_IMPLEMENTATIONS
     in_use = {base.__name__ for port in named for base in protocols[port].__mro__}
-    assert set(protocols) - in_use == SEVERAL_IMPLEMENTATIONS | PARTS_OF_LISTED_PORTS, (
+    assert set(protocols) - in_use == SEVERAL_IMPLEMENTATIONS, (
         "a Protocol in ports/ needs several implementations; a caller below storage declares "
         "the few methods it needs in its own module"
     )
@@ -277,29 +209,23 @@ def _stand_ins(source: str, folded: dict[str, type]) -> set[str]:
 def test_callers_above_storage_take_the_assembly() -> None:
     """No route or flow declares a Protocol of a repository whose port is gone."""
     folded = {name: repository_class(name) for name, (_, port) in ASSEMBLED.items() if port is None}
-    above = _above_storage() | ALSO_ABOVE_STORAGE
+    above = _above_storage()
     declared = {
         (path.relative_to(PRODUCTION).as_posix(), name)
         for path in PRODUCTION.rglob("*.py")
         if path.relative_to(PRODUCTION).parts[0] in above
         for name in _stand_ins(path.read_text(encoding="utf-8"), folded)
     }
-    added = sorted(declared - PROTOCOLS_TO_REMOVE)
-    assert not added, (
-        f"{added}: take Storage from cloud_agent.storage.assembly and call "
+    assert not declared, (
+        f"{sorted(declared)}: take Storage from cloud_agent.storage.assembly and call "
         "store.<capability>.<method>, as api/teams.py does"
     )
-    gone = sorted(PROTOCOLS_TO_REMOVE - declared)
-    assert not gone, f"{gone} are gone; remove them from PROTOCOLS_TO_REMOVE"
 
 
 def test_the_packages_above_storage_are_found() -> None:
     """The ones that build it, serve requests from it, and run flows and loops over it."""
     above = _above_storage()
-    for package in sorted(ALSO_ABOVE_STORAGE):
-        assert (PRODUCTION / package).is_dir(), f"{package} is gone: remove it from the list"
-        assert package not in above, f"the imports show {package} now: remove it from the list"
-    assert {"api", "application", "bootstrap", "deployment", "workers"} <= above
+    assert {"api", "application", "bootstrap", "deployment", "metrics", "workers"} <= above
     assert not above & {"accounts", "mcp", "skills", "storage"}
 
 

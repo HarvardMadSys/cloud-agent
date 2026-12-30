@@ -23,13 +23,13 @@ from tests.unit.test_shared_session_supervisor import _members, _spec as _group_
 
 from cloud_agent_host.container import chat_sandbox_writers as writers
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MEMBER_UID_BASE
+from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
-from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S, SessionBusy
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
@@ -110,7 +110,8 @@ def test_a_failed_read_is_raised_once_the_processes_run_again(failing):
     assert not any(guest.stopped.values())
     assert guest.manifest is None
     # Only without both reads may any identity have been frozen.
-    every = {10001, MEMBER_UID_BASE, *ENVIRONMENT_UIDS, *ACTION_UIDS}
+    runners = range(MCP_RUNNER_UID_BASE, MCP_RUNNER_UID_BASE + _SPEC.resident_slot_capacity)
+    every = {10001, MEMBER_UID_BASE, *ENVIRONMENT_UIDS, *ACTION_UIDS, *runners}
     assert set(guest.resumed) == (every if len(failing) == 2 else set(guest.stopped))
 
 
@@ -407,25 +408,6 @@ def test_a_container_that_stopped_meanwhile_owes_no_thaw(tmp_path):
     chat.acquire()
 
     assert len(chat.thaws) == asked
-    assert chat.group.unresumed_writers is None
-
-
-def test_a_failed_thaw_of_the_initial_archive_is_owed_too(tmp_path):
-    chat = _Failing(tmp_path)
-
-    with pytest.raises(writers.WritersStillStopped):
-        chat.supervisor.capture_initial_archive(
-            "athr_source",
-            chat.lease.token,
-            capture=lambda _backend, _spec, _members, _marker: {"stored": True},
-        )
-    assert chat.group.life.exclusive is None
-    chat.supervisor.abandon("athr_source", chat.lease.token, lost=False)
-    chat.stuck = False
-
-    chat.acquire()
-
-    assert len(chat.thaws) == 2
     assert chat.group.unresumed_writers is None
 
 

@@ -5,20 +5,31 @@ import { useT } from '@/components/providers';
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { usePhone } from '@/lib/phoneScreen';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { memo, useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
-import { chatSignIn } from '../composer/providedModels';
+import type { Trajectory } from '@/lib/api/agents/spans';
+import { chatSignIn } from '@/components/features/agents/models/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
-import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
-import type { AgentJob } from '../types';
+import type { AgentJob, RecordedFileSelection } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
+import { SideChatsMenu } from '../conversation/LazySideChatsMenu';
 import { shownChangeCount } from '../workspace/changeCount';
-import { changedFileCount } from '../workspace/workspaceGitMetadata';
-import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
+import { changedFileCount } from '../conversationJob';
+import { OTHER_DIALOG } from '../pageKeys';
+import { workspaceMayHaveChanged } from '@/components/features/agents/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
-import { OTHER_DIALOG, SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
+import {
+  FOOT_SHEET,
+  FOOT_SHEET_ROOM,
+  PART_PAGE,
+  SheetScrim,
+  sheetRole,
+  useNarrowLayout,
+  usePartPage,
+  useSheet,
+} from './narrowSheet';
 import {
   GitPanel,
   RecordedDiffPanel,
@@ -86,12 +97,15 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
 function TabPanel({
   tab,
   selected,
+  page,
   className = '',
   children,
   ...rest
 }: {
   tab: WorkspaceTab;
   selected: WorkspaceTab;
+  /** A phone's page, which has no tabs. */
+  page: boolean;
   className?: string;
   children: ReactNode;
   'data-side-chat-id'?: string;
@@ -100,7 +114,7 @@ function TabPanel({
     <div
       {...rest}
       id={`workspace-panel-${tab}`}
-      role="tabpanel"
+      role={page ? 'group' : 'tabpanel'}
       aria-labelledby={`workspace-tab-${tab}`}
       hidden={tab !== selected}
       className={`min-h-0 flex-1 ${className}`}
@@ -121,6 +135,7 @@ function WorkspacePanelsView({
   config,
   threadJobs,
   open,
+  page,
   fullScreen,
   tab,
   chats,
@@ -151,6 +166,8 @@ function WorkspacePanelsView({
   config: AgentConfigApi | null;
   threadJobs: AgentJobApi[];
   open: boolean;
+  /** On a phone each tab is a page, which the bar names. */
+  page: boolean;
   fullScreen: boolean;
   tab: WorkspaceTab;
   chats: SideChatTab[];
@@ -168,7 +185,7 @@ function WorkspacePanelsView({
   onSignedIn: () => void;
   onSelect: (tab: WorkspaceTab) => void;
   onOpenFile: (path: string) => void;
-  onAddChat: () => WorkspaceTab;
+  onAddChat: (kept?: Omit<SideChatTab, 'number'>) => WorkspaceTab;
   onCloseChat: (id: SideChatTab['id']) => WorkspaceTab;
   onBack: () => void;
   onToggleFullScreen: () => void;
@@ -187,18 +204,30 @@ function WorkspacePanelsView({
   }, [inTerminal, threadId]);
   return (
     <>
-      <WorkspaceTabBar
-        selected={tab}
-        chats={chats}
-        diffCount={changedFileCount(job)}
-        onSelect={onSelect}
-        onAdd={onAddChat}
-        onClose={onCloseChat}
-        onBack={onBack}
-        fullScreen={fullScreen}
-        onToggleFullScreen={onToggleFullScreen}
-      />
-      <TabPanel tab="environment" selected={tab} className={SCROLL_AREA}>
+      {page ? null : (
+        <WorkspaceTabBar
+          selected={tab}
+          chats={chats}
+          diffCount={changedFileCount(job)}
+          onSelect={onSelect}
+          onAdd={onAddChat}
+          onClose={onCloseChat}
+          earlierChats={(focus) => (
+            <SideChatsMenu
+              threadId={threadId}
+              userId={userId}
+              shown={open}
+              chats={chats}
+              onOpen={(chat) => focus(onAddChat(chat))}
+              onClose={onCloseChat}
+            />
+          )}
+          onBack={onBack}
+          fullScreen={fullScreen}
+          onToggleFullScreen={onToggleFullScreen}
+        />
+      )}
+      <TabPanel tab="environment" selected={tab} page={page} className={SCROLL_AREA}>
         {tab === 'environment' && (
           <WorkspaceEnvironment
             jobId={job.id}
@@ -208,7 +237,7 @@ function WorkspacePanelsView({
           />
         )}
       </TabPanel>
-      <TabPanel tab="git" selected={tab} className={`p-5 ${SCROLL_AREA}`}>
+      <TabPanel tab="git" selected={tab} page={page} className={`p-5 phone:p-4 ${SCROLL_AREA}`}>
         {!gitInitialized ? null : recordedFile ? (
           <RecordedDiffPanel
             selection={recordedFile}
@@ -233,7 +262,7 @@ function WorkspacePanelsView({
           />
         )}
       </TabPanel>
-      <TabPanel tab="terminal" selected={tab} className="p-3">
+      <TabPanel tab="terminal" selected={tab} page={page} className="p-3">
         {terminalInitialized ? (
           isArchived ? (
             <p className="p-4 text-sm text-secondary">{t('sessionArchive.terminal')}</p>
@@ -250,7 +279,7 @@ function WorkspacePanelsView({
           )
         ) : null}
       </TabPanel>
-      <TabPanel tab="files" selected={tab} className="overflow-hidden">
+      <TabPanel tab="files" selected={tab} page={page} className="overflow-hidden">
         {filesInitialized ? (
           <WorkspaceFiles
             job={job}
@@ -262,7 +291,13 @@ function WorkspacePanelsView({
         ) : null}
       </TabPanel>
       {chats.map((chat) => (
-        <TabPanel key={chat.id} tab={chat.id} selected={tab} data-side-chat-id={chat.id}>
+        <TabPanel
+          key={chat.id}
+          tab={chat.id}
+          selected={tab}
+          page={page}
+          data-side-chat-id={chat.id}
+        >
           <SideChat
             tab={chat}
             sourceJob={job}
@@ -280,22 +315,33 @@ function WorkspacePanelsView({
 
 const WorkspacePanels = memo(WorkspacePanelsView);
 
+// Full screen and a sheet are above the page's header, sidebar and conversation; below its dialogs,
+// menus and notices, which may open from inside. A sheet takes the default width: the dragged one
+// is sized against the conversation.
+const FULL_SCREEN =
+  'fixed inset-x-0 bottom-view-b top-view-t z-40 pb-safe-b pl-safe-l pr-safe-r pt-safe-t';
+const WORKSPACE_PLACE =
+  'h-full lg:w-[var(--job-workspace-width)] lg:shrink-0 max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(35rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full';
+
 /**
  * The workspace's region: a resizable column beside the conversation, a sheet over the page on a
- * narrow screen, or the whole window.
+ * narrow screen, a page on a phone, or the whole window.
  */
 function WorkspacePane({
   open,
   fullScreen,
   narrow,
+  page,
   width,
   onExitFullScreen,
   onClose,
   children,
 }: {
   open: boolean;
+  /** Not on a phone, whose page is all there is. */
   fullScreen: boolean;
   narrow: boolean;
+  page: boolean;
   width: number;
   onExitFullScreen: () => void;
   /** Close the pane beside the conversation, giving focus back to what opened it. */
@@ -304,13 +350,15 @@ function WorkspacePane({
 }) {
   const t = useT();
   const pane = useRef<HTMLElement>(null);
-  const sheet = narrow && open;
+  const over = narrow && open;
+  const sheet = over && !page;
   useSheet(pane, sheet);
+  usePartPage(pane, over && page);
   // One layer at a time: full screen, then the pane. A field, a dialog, a menu and a terminal have
   // their own use for the key.
   useEscape(open, 'pane', ({ target }) => {
     const from = target instanceof Element ? target : null;
-    if (!sheet && !pane.current?.contains(from)) return false;
+    if (!over && !pane.current?.contains(from)) return false;
     if (from?.closest(`${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], .xterm`))
       return false;
     return fullScreen ? onExitFullScreen() : onClose();
@@ -326,18 +374,14 @@ function WorkspacePane({
         aria-label={t('workspace.region')}
         hidden={!open}
         data-full-screen={fullScreen || undefined}
+        data-page={page ? '' : undefined}
         // In full screen or a sheet a click on text keeps focus in the pane, where its Escape is
         // handled.
-        tabIndex={fullScreen || sheet ? -1 : undefined}
+        tabIndex={fullScreen || over ? -1 : undefined}
         style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
         // `PaneMotion` draws it opening and closing.
-        className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-surface ${
-          // Above the page's header, sidebar and conversation; below its dialogs, menus and
-          // notices, which may open from inside. A sheet takes the default width: the dragged one
-          // is sized against the conversation.
-          fullScreen
-            ? 'fixed inset-0 z-40 outline-none'
-            : 'h-full outline-none lg:w-[var(--job-workspace-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(35rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full'
+        className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-surface outline-none ${
+          page ? `${PART_PAGE} pb-safe-b` : fullScreen ? FULL_SCREEN : WORKSPACE_PLACE
         }`}
       >
         {children}
@@ -346,9 +390,13 @@ function WorkspacePane({
   );
 }
 
+const INSPECTOR_PLACE =
+  'h-full border-l border-border bg-surface lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl';
+
 function InspectorPane({
   open,
   narrow,
+  phone,
   label,
   width,
   onClose,
@@ -356,6 +404,7 @@ function InspectorPane({
 }: {
   open: boolean;
   narrow: boolean;
+  phone: boolean;
   label: string;
   width: number;
   onClose: () => void;
@@ -376,10 +425,14 @@ function InspectorPane({
         aria-label={label}
         hidden={!open}
         tabIndex={sheet ? -1 : undefined}
-        style={{ '--job-inspector-width': `${width}px` } as CSSProperties}
-        className={`${
-          open ? 'flex' : 'hidden'
-        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-surface outline-none dark:border-white/10 lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl max-sm:w-full`}
+        data-foot={phone ? '' : undefined}
+        style={
+          // One height for all steps: the reader goes from one to the next.
+          (phone
+            ? { height: FOOT_SHEET_ROOM }
+            : { '--job-inspector-width': `${width}px` }) as CSSProperties
+        }
+        className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden outline-none ${phone ? FOOT_SHEET : INSPECTOR_PLACE}`}
       >
         {children}
       </aside>
@@ -393,9 +446,9 @@ export function JobDetailSidePanels({
   userId,
   presentation,
   config,
-  events,
-  eventsLoading,
-  eventsFailed,
+  trajectory,
+  loading,
+  failed,
   threadJobs,
   lineage = null,
   terminalWorkspaceReady,
@@ -409,10 +462,10 @@ export function JobDetailSidePanels({
   /** The level of Chat, for the side chats too. */
   presentation?: TranscriptPresentation;
   config: AgentConfigApi | null;
-  events: StoredEvent[];
-  /** The page is still reading the events, or could not read them all. */
-  eventsLoading: boolean;
-  eventsFailed: boolean;
+  trajectory: Trajectory;
+  /** The page is still reading the trajectory, or could not read all of it. */
+  loading: boolean;
+  failed: boolean;
   threadJobs: AgentJobApi[];
   /** Where a fork came from: its inherited steps can be inspected too. */
   lineage?: ForkLineage | null;
@@ -457,6 +510,7 @@ export function JobDetailSidePanels({
   const inspectorSteps = useInspectorSteps(trajectorySteps, lineage);
   const workspaceJob = useWorkspaceJob(job);
   const narrow = useNarrowLayout();
+  const phone = usePhone();
   // The page's actions are new on every render; the retained panels hold these, which keep one
   // identity.
   const actions = useRef({ onReview, onWatchPr, onSignedIn });
@@ -487,8 +541,9 @@ export function JobDetailSidePanels({
 
       <WorkspacePane
         open={workspaceOpen}
-        fullScreen={workspaceFullScreen}
+        fullScreen={workspaceFullScreen && !phone}
         narrow={narrow}
+        page={phone}
         width={workspacePane.width}
         onExitFullScreen={toggleWorkspaceFullScreen}
         onClose={toggleWorkspace}
@@ -501,6 +556,7 @@ export function JobDetailSidePanels({
             config={config}
             threadJobs={threadJobs}
             open={workspaceOpen}
+            page={phone}
             fullScreen={workspaceFullScreen}
             tab={workspaceTab}
             chats={workspaceTabs.chats}
@@ -539,6 +595,7 @@ export function JobDetailSidePanels({
       <InspectorPane
         open={inspector !== null}
         narrow={narrow}
+        phone={phone}
         label={t(inspector?.kind === 'run' ? 'stepDetails.runDetails' : 'stepDetails.title')}
         width={inspectorPane.width}
         onClose={closeInspector}
@@ -547,7 +604,7 @@ export function JobDetailSidePanels({
           <TrajectoryInspector
             selection={inspector}
             steps={inspectorSteps}
-            {...{ events, eventsLoading, eventsFailed }}
+            {...{ trajectory, loading, failed }}
             jobs={threadJobs}
             currentJob={job}
             query={trajectoryQuery}

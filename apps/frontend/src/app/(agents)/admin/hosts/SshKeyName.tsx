@@ -1,36 +1,7 @@
 import type { ComputeConnection } from '@/lib/api/compute';
-import { LiveText } from '@/lib/liveClock';
 
-import { AuditActor } from '../audit/AuditActor';
-import { ago, Time } from '../shared';
-
-const muted = 'text-muted';
-
-/** When the key was saved and who saved it, as far as the control plane recorded either. */
-function Added({ sshKey }: { sshKey: ComputeConnection }) {
-  const when = sshKey.created_at;
-  const who = sshKey.added_by;
-  if (!when && !who) return null;
-  return (
-    <p className={`text-xs ${muted}`}>
-      Added
-      {when && (
-        <>
-          {' '}
-          <Time value={when}>
-            <LiveText read={() => ago(when)} />
-          </Time>
-        </>
-      )}
-      {who && (
-        <>
-          {' '}
-          by <AuditActor actor={who} currentUserId={null} />
-        </>
-      )}
-    </p>
-  );
-}
+import { ConnectionAdded } from './ConnectionAdded';
+import { keyType } from './keyType';
 
 /**
  * A saved SSH key, the same wherever the console names one: its name, the
@@ -41,23 +12,31 @@ function Added({ sshKey }: { sshKey: ComputeConnection }) {
  */
 export default function SshKeyName({
   sshKey,
+  named = true,
   className = '',
 }: {
   sshKey: ComputeConnection;
+  /** Off in the drawer that is headed with its name, which says the key's type too. */
+  named?: boolean;
   className?: string;
 }) {
   const fingerprint = sshKey.public_key_fingerprint;
+  const { public_key: half } = sshKey.configuration;
+  const type = !named && typeof half === 'string' ? keyType(half.split(' ')[0]) : null;
   return (
     <div className={`min-w-0 space-y-0.5 ${className}`}>
-      <p className="break-words text-sm font-medium text-foreground">{sshKey.name}</p>
+      {named && <p className="break-words text-sm font-medium text-foreground">{sshKey.name}</p>}
       {fingerprint ? (
-        <p className={`break-all font-mono text-xs ${muted}`}>{fingerprint}</p>
+        <p className="break-all font-mono text-xs text-muted">
+          {type && <span className="font-sans">{type} </span>}
+          {fingerprint}
+        </p>
       ) : (
         <p className="text-xs text-secondary">
           No fingerprint yet: Check reads it from the private key.
         </p>
       )}
-      <Added sshKey={sshKey} />
+      <ConnectionAdded connection={sshKey} />
     </div>
   );
 }

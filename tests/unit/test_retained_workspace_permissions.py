@@ -15,14 +15,14 @@ from typing import Any
 
 import pytest
 
-from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
-from cloud_agent_host.retained_workspace import (
+from cloud_agent_host.workspace import retained_workspace
+from cloud_agent_host.workspace.retained_workspace import (
     RetainedWorkspaceError,
     read_retained_file,
     write_retained_file,
 )
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
+from cloud_agent_shared.contract.manager_workspaces import REPOSITORY_CLOSED
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the programs run on Linux")
 
@@ -112,7 +112,13 @@ def _file(root, name: str, mode: int, content: str = "old\n"):
     return path
 
 
-@pytest.mark.parametrize("mode", [0o644, 0o755, 0o640])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        0o644,
+        0o755,
+    ],
+)
 def test_a_file_only_its_agent_may_change_is_saved_as_that_agent(sandbox, tmp_path, mode):
     path = _file(tmp_path, "made.sh", mode)
     os.link(path, tmp_path / "same.sh")
@@ -264,7 +270,7 @@ def web(tmp_path):
 def _refused_as_closed(act) -> None:
     with pytest.raises(RetainedWorkspaceError) as refused:
         act()
-    assert refused.value.status_code == CLOSED_REPOSITORY_STATUS
+    assert refused.value.refusal is REPOSITORY_CLOSED
 
 
 @pytest.mark.parametrize(

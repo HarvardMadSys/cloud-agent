@@ -7,6 +7,9 @@
 import { isRecord } from '@/lib/record';
 
 import { agentApiBase } from './env';
+import { NEUTRAL_SITE_CONFIG } from './neutralSite';
+
+export { NEUTRAL_SITE_CONFIG };
 
 /** An empty URL hides its link. */
 export interface SiteBranding {
@@ -50,18 +53,6 @@ export interface RuntimeSiteConfig extends PublicAppearance {
     deployedAt: string;
   };
 }
-
-/** Also the context's default, so it is generic: a fallback never names a real site. */
-export const NEUTRAL_SITE_CONFIG: RuntimeSiteConfig = {
-  branding: {
-    appName: 'Cloud Agent',
-    orgName: '',
-    orgUrl: '',
-    statusUrl: '',
-    docsUrl: '',
-    contactUrl: '',
-  },
-};
 
 /** Quoted literals, so that the backend suite's inventory test sees them. */
 const SITE_CONFIG_ENV = {
@@ -197,7 +188,7 @@ function parseMember(value: unknown): TeamMember[] {
 }
 
 // Named by its content, so a browser keeps it (`api/site_config.py`).
-const SERVED_PHOTO = /^\/v1\/agent\/site-config\/photos\/[0-9a-f]{64}$/;
+const SERVED_PHOTO = /^\/v1\/site-config\/photos\/[0-9a-f]{64}$/;
 
 /** Never the image itself: this configuration is in every document. */
 function optionalPhotoUrl(value: unknown): string {

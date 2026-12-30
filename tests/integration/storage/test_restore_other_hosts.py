@@ -8,10 +8,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.db import settle_task, waiting_on
 from tests.support.follow_ups import append_follow_up
-from tests.support.host_pool import archive_settings
 from tests.support.sandbox_restores import (
     RESTORE_HOST,
     age_restore_failure,
@@ -55,7 +54,7 @@ async def _moving(pool: Any, store: Storage, *hosts: str, user_id: str = "user-1
         pool, parent_job_id=job["id"], user_id=user_id, prompt="continue"
     )
     assert message is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     for host in hosts:
         await enrol_host(store, host, RESTORE_HOST)
     return message
@@ -96,6 +95,7 @@ async def _try_and_fail(
                 if checkpoint_valid is False
                 else "sandbox_restore_failed"
             ),
+            retry_after_seconds=0,
         )
     return True
 
@@ -201,6 +201,7 @@ async def test_one_hosts_word_does_not_lose_a_chat_another_host_can_still_try(
             attempt_id=taken[0]["attempt_id"],
             lease_generation=taken[0]["lease_generation"],
             reason="sandbox_checkpoint_invalid",
+            retry_after_seconds=0,
         )
 
     for failed in range(1, INVALID_REPORTS_OF_ONE_HOST + 2):
@@ -365,7 +366,14 @@ async def test_a_chat_whose_restores_keep_failing_is_shown_and_reported(
     await job_pool.execute(
         "UPDATE agent_jobs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1", message["id"]
     )
-    waiting = {"queued": 0, "unavailable": 0, "storage_low": 0, "restore_failing": 1, "running": 0}
+    waiting = {
+        "queued": 0,
+        "unavailable": 0,
+        "storage_low": 0,
+        "restore_failing": 1,
+        "host_removed": 0,
+        "running": 0,
+    }
     assert await _health(job_store) == waiting
     assert queue_alarm(waiting) == "sandbox_restore_failing"
 
@@ -409,7 +417,6 @@ async def _lost(pool: Any, store: Storage, **owner: str) -> dict:
         job_id=message["id"],
         attempt_id=attempt["id"],
         lease_generation=attempt["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     return message
@@ -553,7 +560,6 @@ async def test_a_sandbox_that_no_message_can_continue_is_not_restored(
 ):
     """It would stay in its checkpoint for good, so it neither offers a restore nor holds the bucket."""
     await _lost(job_pool, job_store, user_id=ACCOUNT)
-    settings = await job_store.host_pool.sandbox_archive_settings()
     seen = await job_store.admin_sandboxes.detail("asbx_restore")
     assert seen is not None and seen.sandbox.restorable
     await job_pool.execute(ended)
@@ -562,11 +568,8 @@ async def test_a_sandbox_that_no_message_can_continue_is_not_restored(
     assert seen is not None and not seen.sandbox.restorable
     assert await _return(job_pool, job_store) == "no_session"
     assert (await state(job_pool))["state"] == "lost"
-    assert await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=settings["revision"],
-        settings=archive_settings(s3_uri="s3://example-archives/cloud-agent/sandbox"),
-        **BY_ADMIN,
-    )
+    another = {"bucket": "example-archives"}
+    assert await save_settings(job_store, "sandbox-archive", another, reviewed=1) == 2
 
 
 @pytest.mark.parametrize("first", ["return", "delete"])

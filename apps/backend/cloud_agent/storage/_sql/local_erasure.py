@@ -149,6 +149,36 @@ async def owner_tables(conn: Any) -> set[str]:
     return {row["table_name"] for row in rows if not row["table_name"].startswith(_SKIP_PREFIX)}
 
 
+#: Tables whose rows an account has without having made anything: its name and picture, what its
+#: pages were told, and settings and requests that serve only its own next steps. A new account that
+#: may use Agent is sent on to set up models, so the model connection that leaves is none either: it
+#: can be made again, and one that was used has a conversation.
+_NO_WORK_TABLES = {
+    "agent_memory_settings",
+    "agent_model_account_handles",
+    "agent_model_connection_checks",
+    "agent_model_connections",
+    "agent_notification_change_floors",
+    "agent_notification_changes",
+    "agent_oauth_states",
+    "agent_user_profiles",
+}
+
+
+async def has_work(conn: Any, account_id: str) -> bool:
+    """Whether the account holds anything its owner would miss, as a conversation or a team.
+
+    A table added later counts until it is listed in :data:`_NO_WORK_TABLES`. Some of the tables have
+    no index by owner. An account without work reads those in full. That is rare and short, and
+    a caller's row locks keep only the owner waiting.
+    """
+    tables = sorted(await owner_tables(conn) - _NO_WORK_TABLES)
+    rows = " OR ".join(
+        f"EXISTS (SELECT 1 FROM {_quote(table)} WHERE user_id = $1)" for table in tables
+    )
+    return bool(await conn.fetchval(f"SELECT {rows}", account_id))
+
+
 async def _delete(
     conn: Any, walk: _Walk, table: str, where: str, args: list[Any], path: tuple[str, ...]
 ) -> None:
@@ -254,7 +284,7 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
     if shared:
         raise ErasureBlocked(
             f"The account owns teams other members still use: {listed(shared)}. Hand each "
-            "to one of its members first (Admin → Accounts → this account → Teams it owns).",
+            "to one of its members first (Admin → Users → this account → Teams it owns).",
             "agent_teams",
             code="team_transfer_required",
         )
@@ -386,11 +416,27 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
         "SELECT id FROM agent_projects WHERE user_id = $1 ORDER BY id FOR NO KEY UPDATE",
         account_id,
     )
+    # The Forks before their conversations, as their reaper takes them: closing the account leaves
+    # one that its host never answered in progress.
+    await conn.execute(
+        "SELECT id FROM agent_session_forks WHERE user_id = $1 ORDER BY id FOR NO KEY UPDATE",
+        account_id,
+    )
     # Deleting a turn writes its conversation's activity time, and the walk
     # reaches the turns before the conversations: take the conversations
     # first, in id order, as every writer of a turn does.
     await conn.execute(
         "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
+    )
+    # Then the memberships and the groups. The walk would lock both in the order of its plans, and
+    # some groups before their memberships.
+    await conn.execute(
+        "SELECT thread_id FROM agent_thread_sandbox_memberships WHERE user_id = $1 "
+        "ORDER BY thread_id FOR UPDATE",
+        account_id,
+    )
+    await conn.execute(
+        "SELECT id FROM agent_sandboxes WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
     )
     for table in THREAD_KEYED_TABLES:
         await _delete(

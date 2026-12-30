@@ -28,7 +28,7 @@ import { TimingStats } from './TimingStats';
 import { TokenStats } from './TokenStats';
 import { useComposition, useCompositionCache } from './useComposition';
 import { useCrossHighlight } from './useCrossHighlight';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 import { WindowCard } from './WindowCard';
 
 export const TWO_COLUMNS_PX = 760;
@@ -111,7 +111,7 @@ export function ContextDashboard({
   const highlight = useCrossHighlight(linked);
   const totals = (
     <div className={layout === 'narrow' ? 'grid gap-8' : `${PAIR} gap-y-8`}>
-      <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} footer={runUsage} />
+      <TokenStats recorded={view.recorded} stats={stats} status={statsStatus} footer={runUsage} />
       <TimingStats timing={timing} loading={loading} />
     </div>
   );
@@ -129,6 +129,7 @@ export function ContextDashboard({
     <div ref={trendRef} className="min-w-0 scroll-mt-3">
       <ContextTrend
         jobId={jobId}
+        generatedAt={view.generated_at}
         points={view.requests}
         keys={view.category_keys}
         selected={point?.index ?? null}

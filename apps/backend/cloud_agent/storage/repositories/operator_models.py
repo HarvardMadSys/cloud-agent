@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
@@ -12,8 +12,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionModelTaken,
     taken_model,
 )
-from cloud_agent.domain.operator_models import model_prices
-from cloud_agent.ports.operator_models import ChargeOutcomeUnknown, OperatorModelRepository
+from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, model_prices
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.fences import RESIDENCY_CALLER_FROM, live_residency_caller_sql
 from cloud_agent.storage._sql.rows import load_json
@@ -180,15 +179,20 @@ async def bind_operator_residency(
     return True
 
 
-class PostgresOperatorModelRepository(OperatorModelRepository):
-    """Provided connections, their models' prices, and what the model relay reads and records."""
+class PostgresOperatorModelRepository:
+    """Provided connections, their models' prices, and what the model relay reads and records.
+
+    Rows are plain dictionaries with the fields an owner's connection row has,
+    ``api_key_ciphertext`` included; encrypting and decrypting is the caller's
+    job, and a row is never answered to anyone as-is.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def list_operator_connections(self) -> list[dict[str, Any]]:
+        """Every live provided connection, oldest first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -198,13 +202,18 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return [_connection(row) for row in rows]
 
-    @override
     async def get_operator_connection(self, *, connection_id: str) -> dict[str, Any] | None:
+        """One provided connection, deleted ones included; ``None`` otherwise."""
         async with self._pool.acquire() as conn:
             return await read_operator_connection(conn, connection_id)
 
-    @override
     async def create_operator_connection(self, *, values: dict[str, Any]) -> dict[str, Any]:
+        """Insert a verified, disabled connection at its first revisions.
+
+        Raises ``ModelConnectionConflict`` on a taken name. ``ModelConnectionModelTaken`` refuses
+        a model that another provided connection has come to list since the save began, here and
+        in :meth:`commit_verified_operator_update`. The saves take turns for that.
+        """
         checks = {
             model: {**result, "revision": 1} for model, result in values["model_checks"].items()
         }
@@ -230,10 +239,17 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             await _refuse_taken_models(conn, row["id"], list(values["models"]))
         return _connection(row)
 
-    @override
     async def update_operator_connection(
         self, *, connection_id: str, changes: dict[str, Any]
     ) -> dict[str, Any] | None:
+        """Apply an edit that needs no verification; ``None`` when nothing live matched.
+
+        Renames, a model list that only shrinks, and enabling or disabling.
+        Disabling raises the credential revision, so the caller's release finds
+        every process started before it. A removed model takes its
+        verification, its note and its prices along. Raises ``ValueError`` for
+        a field that needs :meth:`commit_verified_operator_update`.
+        """
         unknown = set(changes) - _UNVERIFIED
         if unknown:
             raise ValueError(f"a provided connection cannot change {sorted(unknown)} unverified")
@@ -268,7 +284,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                 await _forget_removed_models(conn, connection_id, models)
         return None if row is None else _connection(row)
 
-    @override
     async def commit_verified_operator_update(
         self,
         *,
@@ -277,6 +292,16 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
         changes: dict[str, Any],
         model_checks: dict[str, dict[str, Any]],
     ) -> dict[str, Any] | None:
+        """Apply a verified edit only while the row is still ``expected``; ``None`` otherwise.
+
+        Lands only while the connection is live and still at ``expected``'s
+        revisions, model list and stored facts, as an owner connection's edit
+        does. A new key or Base URL replaces every model's facts and raises the
+        config revision. Only a new Base URL or disabling raises the credential
+        revision: a member's process holds a placeholder and the address it was
+        launched at, never the key, so a rotated key serves the very next
+        request and closes nothing.
+        """
         unknown = set(changes) - _VERIFIED
         if unknown:
             raise ValueError(f"a provided connection cannot change {sorted(unknown)}")
@@ -329,8 +354,11 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                     await _refuse_taken_models(conn, connection_id, added)
         return None if row is None else _connection(row)
 
-    @override
     async def delete_operator_connection(self, *, connection_id: str) -> dict[str, Any] | None:
+        """Tombstone a connection and erase its key; ``None`` when there was none.
+
+        The row stays as a tombstone for the turns that name it.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -347,10 +375,13 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return None if row is None else _connection(row)
 
-    @override
     async def set_operator_model_notes(
         self, *, connection_id: str, notes: Mapping[str, Mapping[str, Any]]
     ) -> dict[str, Any] | None:
+        """Replace every model's note, keeping those on listed models; ``None`` when none matched.
+
+        Nothing else changes: no revision moves, and no process is closed.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -364,18 +395,25 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return None if row is None else _connection(row)
 
-    @override
-    async def mark_operator_key_refused(self, *, connection_id: str, refused: bool) -> None:
+    async def mark_operator_key_refused(
+        self, *, connection_id: str, config_revision: int, refused: bool
+    ) -> None:
+        """Record that the provider refuses the stored key, or accepts it again.
+
+        Only while the connection is still at ``config_revision``, which the request was sent at:
+        an answer about a key that was replaced meanwhile says nothing of the new one.
+        """
         value = "COALESCE(key_refused_at, NOW())" if refused else "NULL"
         async with self._pool.acquire() as conn:
             await conn.execute(
                 f"UPDATE agent_operator_model_connections SET key_refused_at = {value} "
-                "WHERE id = $1 AND deleted_at IS NULL",
+                "WHERE id = $1 AND config_revision = $2 AND deleted_at IS NULL",
                 connection_id,
+                config_revision,
             )
 
-    @override
     async def model_relay_host_count(self) -> int:
+        """How many enrolled, enabled hosts advertise that their sandboxes reach the model relay."""
         async with self._pool.acquire() as conn:
             count = await conn.fetchval(
                 """
@@ -387,10 +425,10 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return int(count or 0)
 
-    @override
     async def operator_prices(
         self, *, connection_ids: list[str]
     ) -> dict[str, dict[str, ModelPrices]]:
+        """Each connection's models that have prices: ``{connection: {model: prices}}``."""
         result: dict[str, dict[str, ModelPrices]] = {cid: {} for cid in connection_ids}
         if not connection_ids:
             return result
@@ -409,10 +447,10 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                 result[str(row["operator_connection_id"])][str(row["model"])] = prices
         return result
 
-    @override
     async def operator_context_lengths(
         self, *, connection_ids: list[str]
     ) -> dict[str, dict[str, int]]:
+        """Each connection's models with a listed context size: ``{connection: {model: tokens}}``."""
         result: dict[str, dict[str, int]] = {cid: {} for cid in connection_ids}
         if not connection_ids:
             return result
@@ -431,7 +469,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return result
 
-    @override
     async def set_operator_prices(
         self,
         *,
@@ -439,6 +476,14 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
         prices: Mapping[str, ModelPrices | None],
         context_lengths: Mapping[str, int | None] | None = None,
     ) -> None:
+        """Store the listed prices and context size of each model in ``prices``.
+
+        ``None`` removes a model's prices, and its use is then recorded by
+        tokens alone. A model ``context_lengths`` does not give a size for has
+        its size removed: one listing's answer replaces the last one's whole. A
+        model left with neither has no row, and a model the connection does not
+        list is skipped.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             for model, price in prices.items():
                 context_length = (context_lengths or {}).get(model)
@@ -473,10 +518,13 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                     context_length,
                 )
 
-    @override
     async def operator_usage(
         self, *, connection_id: str, start: date, end: date, limit: int
     ) -> list[dict[str, Any]]:
+        """Requests, their tokens and their cost per day, account and model in ``[start, end]``.
+
+        Newest day first, and within a day the dearest first.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -494,8 +542,8 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def enabled_operator_connections(self) -> list[dict[str, Any]]:
+        """Every enabled provided connection, oldest first: what owners are offered."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -505,10 +553,24 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             )
         return [_connection(row) for row in rows]
 
-    @override
     async def resolve_model_relay_caller(
         self, *, thread_id: str, residency_generation: int
     ) -> dict[str, Any] | None:
+        """Name the running turn a model relay placeholder speaks for; ``None`` when it buys nothing.
+
+        Fenced like every relay's caller: the residency is the chat's hot,
+        unexpired one and is serving the job's current, running, leased
+        attempt on its own enrolled host, and the job has not been asked to
+        stop. Answers the job, its owner, its ``connection`` row with each
+        model's verification (``None`` when the turn names none, or one that is
+        gone), the revision this residency's process was bound to
+        (``bound_revision``, ``None`` when it was bound to none), and
+        ``prices``: each model of the connection that has prices, mapped to
+        them. The relay asks before it reads a request's body, which names the
+        model, so this is all it reads about the turn. The connection is a
+        provided one, or the owner's own read scoped to that owner, with
+        ``owned`` true and no prices: the owner's provider bills the owner.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -547,7 +609,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                 caller["prices"] = await _listed_prices(conn, str(connection_id))
         return caller
 
-    @override
     async def record_operator_request(
         self,
         *,
@@ -562,6 +623,17 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
         estimated: bool,
         day: date | None = None,
     ) -> None:
+        """Add one served request, its tokens and what they cost to the owner's use on ``day``.
+
+        ``day`` is the UTC day its answer ended on, today when ``None``.
+        ``input_tokens`` is every input token, the cached ones included.
+        ``estimated`` says the answer named no usage, or was cut short, and
+        the tokens are the relay's estimate. One statement, so requests of one
+        owner on one model that end together queue on their own row and none
+        is lost. Raises :class:`ChargeOutcomeUnknown`
+        when the statement was sent and its outcome is not known; any other
+        failure wrote nothing.
+        """
         async with self._pool.acquire() as conn:
             try:
                 await conn.execute(

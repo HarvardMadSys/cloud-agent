@@ -627,16 +627,14 @@ def test_a_host_setting_read_outside_its_bootstrap_fails() -> None:
     assert "control plane reads HOST_SETTINGS" in resolver_bypasses(_reads(control))[0]
     bootstrap = 'import os\ndef host_setting():\n    os.environ.get("AGENT_CHAT_IDLE_TIMEOUT_S")\n'
     assert (
-        resolver_bypasses(
-            _reads(bootstrap, "apps/backend/cloud_agent_host/service/local_settings.py")
-        )
+        resolver_bypasses(_reads(bootstrap, "apps/backend/cloud_agent_host/local_settings.py"))
         == []
     )
 
 
 def test_a_new_caller_of_the_host_setting_reader_fails() -> None:
     """The host's shared reader does not hide which function reads which variable."""
-    module = "apps/backend/cloud_agent_host/service/local_settings.py"
+    module = "apps/backend/cloud_agent_host/local_settings.py"
     source = (REPO / module).read_text(encoding="utf-8")
     assert resolver_bypasses(_reads(source, module)) == []
     assert unexplained_reads(_reads(source, module)) == []

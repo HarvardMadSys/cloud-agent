@@ -2,36 +2,34 @@
 
 // What the platform or the CLI put into the context, compacted, pruned or switched. Each event
 // comes from a record, and a size is shown only as recorded: the CLI's own count, or an estimate
-// from characters. Each compaction is joined to the view's record of it and selects its request on
-// the trend.
+// from characters. Each compaction selects its request on the trend.
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { Button } from '@/components/ui/Button';
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   CONTEXT_EVENT_KINDS,
-  type ContextCompactionApi,
   type ContextEventApi,
   type ContextEventKind,
   type ContextPointApi,
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { relativeTime } from '@/components/features/usage/usagePresent';
+import { relativeTime } from '@/lib/api/usagePresent';
 import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint } from './ContextSections';
 import {
   compactionRequest,
   eventSourceKey,
   filterEvents,
-  mergeCompactions,
   supportReasonKey,
 } from './contextEventsPresent';
 import { DashCard } from './dashboard/DashCard';
-import { PALETTE } from './dashboard/palette';
+import { EVENT_MARK, PALETTE } from '@/design/colors/context';
 
 /** Events drawn before "show all". */
 const FIRST_EVENTS = 40;
@@ -64,9 +62,7 @@ const TRIGGER: Record<string, TranslationKey> = {
 const KIND_MARK: Record<ContextEventKind, string> = {
   injection: PALETTE.inject.bg,
   compaction: PALETTE.summary.bg,
-  prune: 'bg-slate-700 dark:bg-slate-200',
-  model_switch: 'bg-slate-400 dark:bg-slate-500',
-  mode: 'border border-muted bg-transparent',
+  ...EVENT_MARK,
 };
 
 export function ContextEvents({
@@ -84,13 +80,8 @@ export function ContextEvents({
   const [kind, setKind] = useState<ContextEventKind | null>(null);
   const [all, setAll] = useState(false);
   const rows = useRef<HTMLOListElement>(null);
-  const merged = mergeCompactions(view.events, view.compactions);
-  const counts = {
-    ...view.event_counts,
-    // A compaction no listed event carries is counted too.
-    compaction: Math.max(view.event_counts.compaction, merged.compactions),
-  };
-  const shown = filterEvents(merged.items, kind);
+  const counts = view.event_counts;
+  const shown = filterEvents(view.events, kind);
   const drawn = all ? shown : shown.slice(-FIRST_EVENTS);
   const total = CONTEXT_EVENT_KINDS.reduce((sum, key) => sum + counts[key], 0);
   return (
@@ -134,11 +125,10 @@ export function ContextEvents({
               </ShowMore>
             </li>
           ) : null}
-          {drawn.map(({ event, compaction }) => (
+          {drawn.map((event) => (
             <EventRow
-              key={`${event.kind}:${event.job_id}:${event.attempt_id ?? '-'}:${event.seq ?? '-'}:${event.source}`}
+              key={event.span_id ?? event.job_id}
               event={event}
-              compaction={compaction}
               point={event.kind === 'compaction' ? compactionRequest(view.requests, event) : null}
               nowMs={nowMs}
               onOpenPoint={onOpenPoint}
@@ -159,14 +149,12 @@ export function ContextEvents({
 
 function EventRow({
   event,
-  compaction,
   point,
   nowMs,
   onOpenPoint,
   onSelect,
 }: {
   event: ContextEventApi;
-  compaction: ContextCompactionApi | null;
   point: ContextPointApi | null;
   nowMs: number;
   onOpenPoint: OpenPoint;
@@ -174,8 +162,8 @@ function EventRow({
 }) {
   const { t, locale } = useLocale();
   const source = eventSourceKey(event.source);
-  // What the platform added at claim is no step of the trajectory: its turn opens.
-  const step = event.source.startsWith('platform_') ? null : event.event_id;
+  // What the platform added to a prompt is no step of the trajectory: its turn opens.
+  const step = event.source.startsWith('platform_') ? null : event.span_id;
   return (
     <li className="flex flex-wrap items-start gap-2 px-3 py-2">
       <span
@@ -194,7 +182,7 @@ function EventRow({
             {event.at ? ` · ${relativeTime(event.at, nowMs, locale)}` : ''}
           </span>
         </p>
-        {[...eventDetail(event, t), ...observedDetail(compaction, t)].map((line) => (
+        {eventDetail(event, t).map((line) => (
           <p key={line} className="break-words tabular-nums text-foreground">
             {line}
           </p>
@@ -206,22 +194,21 @@ function EventRow({
       </div>
       <div className="flex shrink-0 flex-wrap gap-1">
         {point ? (
-          <button
-            type="button"
+          <Button
+            size="compact"
             onClick={() => onSelect(point.index)}
             title={t('context.events.showInTrendTip', { index: point.index + 1 })}
-            className="ui-button ui-button-secondary text-[13px]"
           >
             {t('context.events.showInTrend')}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
-          onClick={() => onOpenPoint({ jobId: event.job_id, turnNo: event.turn_no, eventId: step })}
-          className="ui-button ui-button-ghost text-[13px]"
+        <Button
+          look="ghost"
+          size="compact"
+          onClick={() => onOpenPoint({ jobId: event.job_id, turnNo: event.turn_no, spanId: step })}
         >
           {t(step === null ? 'context.openTurn' : 'context.openStep')}
-        </button>
+        </Button>
       </div>
     </li>
   );
@@ -240,7 +227,7 @@ function compactionDetail(event: ContextEventApi, t: Translator): string[] {
       ? t('context.events.trigger', { trigger: trigger ? t(trigger) : event.label })
       : t('context.trigger.unknown'),
   ];
-  const { before_tokens: before, after_tokens: after } = event;
+  const { before_tokens: before, after_tokens: after, observed_before, observed_after } = event;
   if (before !== null && after !== null) {
     lines.push(
       t('context.events.cliSizes', { before: formatTokens(before), after: formatTokens(after) }),
@@ -250,21 +237,14 @@ function compactionDetail(event: ContextEventApi, t: Translator): string[] {
   } else {
     lines.push(t('context.events.noSizes'));
   }
-  return lines;
-}
-
-function observedDetail(compaction: ContextCompactionApi | null, t: Translator): string[] {
-  if (!compaction) return [];
-  const lines: string[] = [];
-  if (compaction.observed_before !== null || compaction.observed_after !== null) {
+  if (observed_before !== null || observed_after !== null) {
     lines.push(
       t('context.compactionObserved', {
-        before: formatTokens(compaction.observed_before),
-        after: formatTokens(compaction.observed_after),
+        before: formatTokens(observed_before),
+        after: formatTokens(observed_after),
       }),
     );
   }
-  if (compaction.completed === null) lines.push(t('context.compactionUnknownOutcome'));
   return lines;
 }
 
@@ -284,7 +264,7 @@ function sizedDetail(event: ContextEventApi, t: Translator): string[] {
     Boolean(line),
   );
   if (event.items) lines.push(t('context.events.items', { count: event.items }));
-  if (event.tokens !== null && event.tokens_basis === 'estimate') {
+  if (event.tokens !== null) {
     const chars = (event.chars ?? 0).toLocaleString('en-US');
     lines.push(t('context.events.estimate', { tokens: formatTokens(event.tokens), chars }));
   } else if (event.chars !== null) {

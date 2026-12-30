@@ -7,13 +7,14 @@ import { Markdown } from '@/components/ui/Markdown';
 import { CopyMark, useCopy } from '@/components/ui/CopyFeedback';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { announce } from '@/lib/announce';
 import type { AttachedFile } from '../types';
-import { RewindIcon } from './messageIcons';
+import { RewindIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';
-import { TURN_ACTION } from './turnAction';
+import { SentText } from './SentText';
 import { useTextReveal } from './useTextReveal';
 import { IconButton } from '@/components/ui/IconButton';
 
@@ -52,20 +53,20 @@ function MessageActions({
   );
 }
 
-function MessageContent({ text }: { text: string }) {
+function MessageContent({ text, markdown }: { text: string; markdown: boolean }) {
   const t = useT();
   const { copied, press } = useCopyMessage(text);
   return (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
-        <Markdown text={text} />
+        {markdown ? <Markdown text={text} /> : <SentText text={text} />}
       </div>
       <IconButton
         label={t('transcript.copyMessage')}
         onClick={() => void press()}
         tip={t('transcript.copyMessage')}
         size="row"
-        className="md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100"
+        className="ready:hover:!bg-border md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100"
       >
         <CopyMark copied={copied} />
       </IconButton>
@@ -113,14 +114,14 @@ export function AssistantMessage({
       )}
     >
       <Tooltip content={t('transcript.copyMessage')}>
-        <button
-          type="button"
+        <Button
+          look="quiet"
           aria-label={t('transcript.copyMessage')}
           onClick={() => void press()}
-          className={`${TURN_ACTION} ui-button-quiet-icon`}
+          className="ui-button-quiet-icon"
         >
           <CopyMark copied={copied} />
-        </button>
+        </Button>
       </Tooltip>
       {extraActions}
     </ReplyActions>
@@ -128,7 +129,8 @@ export function AssistantMessage({
   return (
     <div
       data-block-key={blockKey}
-      className={`group relative text-gray-800 dark:text-gray-200 ${
+      data-answer={interim ? 'interim' : 'final'}
+      className={`group relative text-foreground ${
         // Nearer to the steps it leads to than to those before it.
         interim ? 'mb-1.5 mt-4' : 'mt-4 pb-3'
       }`}
@@ -149,8 +151,11 @@ export function UserMessage({
   badge,
   attachments,
   sending = false,
+  markdown = false,
 }: {
   text: string;
+  /** An agent wrote the text, in Markdown. What a person typed is shown as typed. */
+  markdown?: boolean;
   /** The server does not have it yet. */
   sending?: boolean;
   blockKey?: string;
@@ -171,9 +176,9 @@ export function UserMessage({
       {/* Copy rides inside the bubble as an icon, so the bubble is only as tall and as wide as
           what was sent. */}
       <div
-        className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-foreground ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:ring-white/[0.06]`}
+        className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-surface-hover py-2 pl-3.5 pr-2 text-sm leading-6 text-foreground ring-1 ring-inset ring-foreground/5`}
       >
-        <MessageContent text={text} />
+        <MessageContent text={text} markdown={markdown} />
       </div>
       {onRewind ? (
         <MessageActions align="end" className="mt-0">

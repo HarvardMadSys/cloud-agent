@@ -25,6 +25,8 @@ import {
 } from '@/lib/api/pendingMessages';
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
+import { stubMedia } from '@/lib/mediaTestSupport';
+import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { deferred } from '@/test/deferred';
 import { expectReady } from '@/test/heldRequest';
 
@@ -123,8 +125,10 @@ async function serverEdit(
   }
   const prompt = patch.prompt ?? row.prompt;
   const state = patch.state ?? row.state;
+  // Only a message that was refused stays refused.
+  const last_error = state === 'queued' || row.state === 'queued' ? null : row.last_error;
   return {
-    pending: stored({ ...row, ...patch, prompt, state, revision: row.revision + 1 }),
+    pending: stored({ ...row, ...patch, prompt, state, last_error, revision: row.revision + 1 }),
     job: null,
   };
 }
@@ -334,6 +338,32 @@ describe('PendingMessageQueue', () => {
         state: 'queued',
       }),
     );
+  });
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ])('closes the editor of a refused message with %s, and leaves it held', async (_, cancel) => {
+    vi.mocked(editPendingMessage).mockImplementation(serverEdit);
+    queueWith([message({ state: 'held', last_error: 'Model gone.' })]);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit queued message' }));
+    await screen.findByRole('textbox', { name: 'Edit queued message' });
+    cancel();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(editPendingMessage).not.toHaveBeenCalled();
+    expect(screen.getByText('Not sent · Model gone.')).toBeInTheDocument();
+  });
+
+  it('puts a message back in line on cancel after a "Send now" that failed', async () => {
+    vi.mocked(editPendingMessage).mockImplementation(serverEdit);
+    queueWith([message({ last_error: 'The host was unreachable.' })]);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit queued message' }));
+    await screen.findByRole('textbox', { name: 'Edit queued message' });
+    await waitFor(() => expect(server.pending_messages[0].state).toBe('held'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(server.pending_messages[0].state).toBe('queued'));
   });
 
   it('keeps an unsaved edit while the reader is on another page', async () => {
@@ -1054,5 +1084,69 @@ describe('the queue with the owner change stream', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('on a phone', () => {
+  beforeEach(() => stubMedia((query) => query === PHONE_QUERY));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('says of one message that it is next, and folds several under their number', async () => {
+    queueWith([message()]);
+    const { unmount } = render(<Harness />);
+    expect(await screen.findByText('A: add a regression test')).toHaveTextContent('Next:');
+    unmount();
+
+    queueWith([
+      message(),
+      message({ id: 'apmsg_b', position: 2, prompt: 'B: then the changelog' }),
+    ]);
+    render(<Harness />);
+    const heading = await screen.findByRole('button', { expanded: false });
+    expect(screen.queryByText('B: then the changelog')).toBeNull();
+    fireEvent.click(heading);
+    expect(screen.getByText('B: then the changelog')).toBeInTheDocument();
+  });
+
+  it('leaves a message open in its editor when another one comes', async () => {
+    // An id of its own: a left editor comes back with its message, in another test too.
+    const edited = { id: 'apmsg_edited' };
+    queueWith([message(edited)]);
+    vi.mocked(editPendingMessage).mockResolvedValueOnce({
+      pending: stored(message({ ...edited, state: 'held', revision: 2 })),
+      job: null,
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit queued message' }));
+    const editor = await screen.findByRole('textbox', { name: 'Edit queued message' });
+    queueWith([
+      message({ ...edited, state: 'held' }),
+      message({ id: 'apmsg_b', position: 2, prompt: 'B: then the changelog' }),
+    ]);
+    act(() => receiveHint('queue', 'athr_1'));
+    await screen.findByText('B: then the changelog', {}, { timeout: 3000 });
+    expect(editor).toBeInTheDocument();
+  });
+
+  it('keeps one message in view on the tabs where the queue is compact, and once others have gone', async () => {
+    queueWith([message()]);
+    render(<Harness compact />);
+    expect(await screen.findByText('A: add a regression test')).toBeInTheDocument();
+    cleanup();
+
+    queueWith([
+      message(),
+      message({ id: 'apmsg_b', position: 2, prompt: 'B: then the changelog' }),
+    ]);
+    render(<Harness />);
+    const heading = await screen.findByRole('button', { expanded: false });
+    fireEvent.click(heading);
+    fireEvent.click(heading);
+    expect(screen.queryByText('B: then the changelog')).toBeNull();
+    queueWith([message({ id: 'apmsg_b', position: 2, prompt: 'B: then the changelog' })]);
+    act(() => receiveHint('queue', 'athr_1'));
+    expect(
+      await screen.findByText('B: then the changelog', {}, { timeout: 3000 }),
+    ).toHaveTextContent('Next:');
   });
 });

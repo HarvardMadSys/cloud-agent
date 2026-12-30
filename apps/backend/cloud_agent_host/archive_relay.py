@@ -6,7 +6,7 @@ batch of archive operations, and nothing else the caller sent, under the host cr
 flaw in the sandbox manager cannot claim work or read anything else as the host.
 
 It is a service of its own because a deployment drains the runner before the sandbox manager,
-whose shutdown still stores each retained group's final archive.
+whose shutdown can still store the checkpoint of a sandbox it stops.
 """
 
 from __future__ import annotations
@@ -28,11 +28,12 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     ARCHIVE_RELAY_PATH,
     ARCHIVE_RELAY_PORT,
     MANAGER_TOKEN_HEADER,
-    MAX_SIGNED_OPERATIONS,
 )
 from cloud_agent_host.control_plane_answers import is_passing_refusal
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.service import enrollment
+from cloud_agent_shared.log_context import RequestLogContext
+from cloud_agent_shared.sandbox_archive_settings import MAX_SIGNED_OPERATIONS
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -123,6 +124,7 @@ def create_app(
             return _error(503, "host_not_enrolled", "this host has no credential yet")
         return await _forward(request.app.state.upstream, upstream_url, credential, batch)
 
+    app.add_middleware(RequestLogContext)
     return app
 
 
@@ -215,7 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=ARCHIVE_RELAY_PORT)
     args = parser.parse_args(argv)
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info", proxy_headers=False)
+    uvicorn.run(
+        create_app(),
+        host=args.host,
+        port=args.port,
+        log_config=None,  # Its lines keep this process's handler.
+        log_level="info",
+        proxy_headers=False,
+    )
     return 0
 
 

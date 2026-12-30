@@ -20,14 +20,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container.member_preparation import MemberStep
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.member_setup.member_preparation import MemberStep
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch_record import LaunchRecord
 
 #: In the Codex home, so that a Fork, a checkpoint and a move to another host carry it. It holds
-#: ``ResidentLaunch.inference_source``: the connection, at the revision of its key.
+#: ``LaunchRecord.inference_source``: the connection, at the revision of its key.
 _CONNECTION_FILE = ".cloud-agent-model-connection"
 #: Also there: the history files that could not be cleaned for that connection, each with its size
 #: at the first try. What was added since is the connection's own, and a new try leaves it alone.
@@ -267,7 +267,7 @@ _NAME_CONNECTION = (
 )
 
 
-def name_connection(launch: ResidentLaunch) -> str:
+def name_connection(launch: LaunchRecord) -> str:
     """Shell that names the connection of a home that holds no history of another one.
 
     ``$target`` is the home, and the fourth argument the connection. That is a new chat's home,

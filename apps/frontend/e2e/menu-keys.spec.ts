@@ -1,6 +1,7 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { box, configure, event, noUnknownCalls, view } from './fixture';
+import { box, configure, noUnknownCalls, view } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, setUp, text } from './turns';
 
 // Escape belongs to the menu on screen wherever focus is. A press beside a menu's rows leaves focus
 // on the page, where Escape stops the run.
@@ -12,16 +13,10 @@ async function openRunningTask(page: Page, request: APIRequestContext) {
     jobs: {
       source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 },
     },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 60),
-        event(2, 'lifecycle', { phase: 'turn_started' }, 57),
-        event(3, 'message', { text: LONG.join('\n\n') }, 40),
-      ],
-    },
+    attempts: [attempt([...setUp(), text(LONG.join('\n\n'), at(40))])],
   });
   const stops: string[] = [];
-  await page.route('**/api/v1/agent/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/turns/source/cancel', (route) => {
     stops.push(route.request().url());
     return route.fulfill({ status: 200, json: {} });
   });

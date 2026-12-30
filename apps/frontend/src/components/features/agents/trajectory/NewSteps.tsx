@@ -22,16 +22,13 @@ export function NewSteps({
 }) {
   const t = useT();
   return (
-    <div
-      className="pointer-events-none sticky z-10 !mt-0 h-0"
-      style={{ bottom: dockHeight + INSET }}
-    >
+    <div className="pointer-events-none sticky z-10 h-0" style={{ bottom: dockHeight + INSET }}>
       {count > 0 ? (
         <div className="ui-pop absolute inset-x-0 bottom-0 flex origin-bottom justify-center">
           <button
             type="button"
             onClick={onGo}
-            className="ui-focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 text-[12px] font-medium tabular-nums text-gray-700 shadow-card ui-press hover:bg-gray-50 dark:border-white/10 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            className="ui-focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 text-[12px] font-medium tabular-nums text-secondary shadow-card ui-press hover:bg-surface-hover"
           >
             <span aria-hidden="true">↓</span>
             {t(count === 1 ? 'trajectory.newSteps.one' : 'trajectory.newSteps.other', { count })}

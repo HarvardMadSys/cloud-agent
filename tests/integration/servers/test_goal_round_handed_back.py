@@ -17,7 +17,7 @@ from tests.integration.servers.test_goal_stop import (
 from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.goals.controller import consume_wakeup
+from cloud_agent.application.goals.controller import consume_wakeup
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:
@@ -89,7 +89,7 @@ async def test_a_worker_that_already_holds_the_writes_request_starts_no_second_r
     thread_id = await _round_handed_back(api, "new_bound", looked_at=False)
     (held,) = [
         wakeup
-        for wakeup in await api.store.goal_wakeups.claim_wakeups()
+        for wakeup in await api.store.goal_wakeups.claim_wakeups(thread_id=thread_id)
         if wakeup["trigger_ref"].startswith("set:") and wakeup["revision"] == 2
     ]
 

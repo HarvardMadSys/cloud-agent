@@ -1,5 +1,8 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
+import { amountInWords } from '@/lib/amounts';
 import { finiteMetric, formatBinaryBytes } from '@/lib/metricFormat';
+
+import { isIdle } from './sandboxKinds';
 
 export const STALE_RESOURCE_SECONDS = 90;
 
@@ -36,20 +39,29 @@ export function formatDiskLimit(value: number): string {
   if (value === 0) return 'No disk quota';
   const amount = finiteMetric(value);
   if (amount === null) return 'Unavailable disk quota';
-  return amount % 1024 === 0 ? `${amount / 1024} GiB disk` : `${amount} MiB disk`;
+  return `${amountInWords(amount, 'MiB')} disk`;
+}
+
+const DOCKER_UNITS: Record<string, string> = { k: 'KiB', m: 'MiB', g: 'GiB' };
+
+/** Docker's `4096m` as `4 GiB`. */
+export function formatMemoryLimit(limit: string): string {
+  const [, count, unit] = /^(\d+(?:\.\d+)?)([kmg])$/i.exec(limit) ?? [];
+  return unit ? amountInWords(Number(count), DOCKER_UNITS[unit.toLowerCase()]) : limit;
+}
+
+/** The CPU cores a sandbox may use; null where its limit is no number. */
+export function cpuLimit(limit: string): number | null {
+  return limit.trim() ? finiteMetric(Number(limit)) : null;
+}
+
+export function formatCpuLimit(limit: string): string {
+  const cores = cpuLimit(limit);
+  return cores === null ? limit : amountInWords(cores, 'cores');
 }
 
 export function formatRate(value: number | null | undefined): string {
   return finiteMetric(value) === null ? 'Unavailable' : `${formatBytes(value)}/s`;
-}
-
-export function formatDuration(seconds: number | null): string {
-  if (seconds === null || !Number.isFinite(seconds)) return 'Unavailable';
-  const value = Math.max(0, Math.floor(seconds));
-  if (value < 60) return `${value}s`;
-  if (value < 3600) return `${Math.floor(value / 60)}m ${value % 60}s`;
-  if (value < 86400) return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m`;
-  return `${Math.floor(value / 86400)}d ${Math.floor((value % 86400) / 3600)}h`;
 }
 
 export function sampleFreshness(sandbox: AdminSandbox, observedAtMs: number, nowMs: number) {
@@ -63,10 +75,15 @@ export function sampleFreshness(sandbox: AdminSandbox, observedAtMs: number, now
   };
 }
 
-export function summarizeSandboxes(observations: SandboxObservation[], nowMs: number) {
+export function summarizeSandboxes(
+  observations: SandboxObservation[],
+  nowMs: number,
+  /** The hosts that have stopped answering, whose sandboxes are not known to be idle. */
+  silent?: { has: (host: string) => boolean },
+) {
   const summary = {
     sandboxCount: observations.length,
-    activeTurns: 0,
+    idle: 0,
     sessions: 0,
     hosts: new Set<string>(),
     cpuCores: 0,
@@ -76,7 +93,7 @@ export function summarizeSandboxes(observations: SandboxObservation[], nowMs: nu
     sampleCoverage: 0,
   };
   for (const { sandbox, observedAtMs } of observations) {
-    summary.activeTurns += finiteMetric(sandbox.active_attempt_count) ?? 0;
+    if (isIdle(sandbox) && !silent?.has(sandbox.host)) summary.idle += 1;
     summary.sessions += finiteMetric(sandbox.member_count) ?? 0;
     summary.hosts.add(sandbox.host);
     if (sampleFreshness(sandbox, observedAtMs, nowMs).stale) continue;

@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.support.context_cuts import profile_at_every_cut
+from tests.support.usage import reported_requests, reported_tokens
 from tests.unit.test_acp_session import (
     _MODEL,
     _AcpProcess,
@@ -21,13 +21,12 @@ from tests.unit.test_acp_session import (
     _update,
 )
 
-from cloud_agent.domain.thread_stats import reduce_attempts, rollup_normalized_input_tokens
+from cloud_agent_host.cli_events.normalized_event import MESSAGE, TOOL_RESULT, TOOL_USE
 from cloud_agent_host.drivers import DriverError, TurnInput
-from cloud_agent_host.runtimes.events import MESSAGE, TOOL_RESULT, TOOL_USE, USAGE
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 
 if TYPE_CHECKING:
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 _FILE = "/workspace/a.txt"
 
@@ -314,15 +313,10 @@ def _prompt_ended(session_id: str = "sess-1", **fields: Any) -> dict:
 def test_the_tokens_of_each_prompt_are_counted_once(tmp_path, agent, lines, prompts) -> None:
     events = _events(tmp_path, *lines, agent=agent)
 
-    stored = [
-        {"id": seq, "attempt_id": 1, "seq": seq, "event_type": USAGE, "payload": event.payload}
-        for seq, event in enumerate(events, start=1)
-        if event.event_type == USAGE
-    ]
-    rollups = reduce_attempts(stored)
-    whole_input = rollup_normalized_input_tokens(runtime=agent, rollups=rollups)
-    assert whole_input == (1000 * prompts or None)
-    assert [rollup.output_tokens for rollup in rollups] == ([50 * prompts] if prompts else [])
+    tokens = reported_tokens(agent, events)
+    assert (tokens.prompt_tokens, tokens.output_tokens) == (
+        1000 * prompts or None,
+        50 * prompts or None,
+    )
     # What a prompt spent over its calls is not the size of one request.
-    if stored:
-        assert not profile_at_every_cut(stored)["requests"]
+    assert reported_requests(agent, events) == []

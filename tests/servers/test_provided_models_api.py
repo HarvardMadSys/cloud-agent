@@ -17,7 +17,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODEL, connection_row
 
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.application.operator_models import provided_default, provided_sources
+from cloud_agent.application.models.operator_models import provided_default, provided_sources
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.usage.turn_report import usage_source
@@ -82,7 +82,7 @@ async def _config(store: _Store) -> dict[str, Any]:
     app = _build_app(store)
     app.dependency_overrides[get_owner_directory] = _FakeOwners
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        response = await client.get("/v1/agent/config")
+        response = await client.get("/v1/config")
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -99,7 +99,7 @@ async def _create(store: _Store, **body: Any):
         **body,
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        return await client.post("/v1/agent/jobs", json=job)
+        return await client.post("/v1/tasks", json=job)
 
 
 async def test_an_owner_with_no_connection_of_their_own_can_start_at_once() -> None:

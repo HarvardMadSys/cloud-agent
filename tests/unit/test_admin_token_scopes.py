@@ -102,9 +102,11 @@ def test_no_scope_reaches_account_administration_or_the_tokens(admin_routes) -> 
         "/v1/admin/accounts/{account_id}",
         "/v1/admin/accounts/{account_id}/erase",
         "/v1/admin/accounts/{account_id}/teams/{team_id}/transfer",
-        "/admin/agent/admin-tokens",
-        "/admin/agent/admin-tokens/{token_id}/revoke",
-        "/admin/agent/conversations/{thread_id}",
+        "/v1/admin/admin-tokens",
+        "/v1/admin/admin-tokens/{token_id}/revoke",
+        "/v1/admin/tasks/{thread_id}",
+        "/v1/admin/sandboxes/{sandbox_id}/history",
+        "/v1/admin/sandboxes/{sandbox_id}/trajectory",
     ):
         assert never_reached(path), path
 
@@ -115,17 +117,18 @@ def test_account_administration_is_among_the_served_routes_refused(admin_routes)
         ("PATCH", "/v1/admin/accounts/{account_id}"),
         ("POST", "/v1/admin/accounts/{account_id}/erase"),
         ("POST", "/v1/admin/accounts/{account_id}/teams/{team_id}/transfer"),
-        ("PATCH", "/v1/admin/accounts/{account_id}/notes"),
+        ("PATCH", "/v1/admin/accounts/{account_id}/values"),
         ("GET", "/v1/admin/accounts"),
         ("GET", "/v1/admin/accounts/{account_id}/impact"),
         ("GET", "/v1/admin/accounts/provider-links"),
-        ("GET", "/admin/agent/teams"),
-        ("GET", "/admin/agent/teams/{team_id}"),
-        ("GET", "/admin/agent/teams/{team_id}/audit-events"),
-        ("GET", "/admin/agent/operator-model-connections/{connection_id}/usage"),
-        ("POST", "/admin/agent/admin-tokens"),
-        ("POST", "/admin/agent/admin-tokens/{token_id}/revoke"),
-        ("GET", "/admin/agent/admin-tokens"),
+        ("GET", "/v1/admin/accounts/github-tokens"),
+        ("GET", "/v1/admin/teams"),
+        ("GET", "/v1/admin/teams/{team_id}"),
+        ("GET", "/v1/admin/teams/{team_id}/audit-events"),
+        ("GET", "/v1/admin/operator-model-connections/{connection_id}/usage"),
+        ("POST", "/v1/admin/admin-tokens"),
+        ("POST", "/v1/admin/admin-tokens/{token_id}/revoke"),
+        ("GET", "/v1/admin/admin-tokens"),
     ):
         assert route in admin_routes, route
         assert not any(allows(scope, *route) for scope in WRITES), route
@@ -139,6 +142,7 @@ _ACCOUNT_NAME_FIELDS = frozenset(
         "phone",
         "user_name",
         "display_name",
+        "names",
         "actor_label",
         "subject_label",
         "target_label",
@@ -146,19 +150,26 @@ _ACCOUNT_NAME_FIELDS = frozenset(
     }
 )
 
-#: Reads open to a token although they name an account: the audit trail's rows, and the
-#: administrator who added a cloud account or SSH key, which the ``servers`` scope lists to use.
+#: Reads open to a token although they name an account: the audit trail's rows, also as the history
+#: of the configuration, and the administrator who added a cloud account or SSH key, which the
+#: ``servers`` scope lists to use.
+#: The Overview names who waits for approval, but not to a token (``test_admin_overview.py``).
 _READS_THAT_NAME_ACCOUNTS = frozenset(
-    {"/admin/agent/audit-log", "/admin/agent/overview", "/admin/agent/compute-connections"}
+    {
+        "/v1/admin/audit-log",
+        "/v1/admin/configuration/history",
+        "/v1/admin/overview",
+        "/v1/admin/compute-connections",
+    }
 )
 
 #: Reads whose response model declares no fields, looked through by hand: none looks an account up.
 #: The settings show only the addresses an administrator saved there.
 _READS_WITHOUT_DECLARED_FIELDS = frozenset(
     {
-        "/admin/agent/compute-autoscaling/cloudlab",
-        "/admin/agent/compute-deployment-profiles",
-        "/admin/agent/settings",
+        "/v1/admin/compute-autoscaling/cloudlab",
+        "/v1/admin/compute-deployment-profiles",
+        "/v1/admin/settings",
     }
 )
 
@@ -199,39 +210,37 @@ def test_a_read_that_names_accounts_is_out_of_reach_or_listed(served, admin_rout
 
 def test_every_scope_reads_outside_the_families_out_of_reach(admin_routes) -> None:
     reads = [(m, p) for m, p in admin_routes if m in READS and not never_reached(p)]
-    assert ("GET", "/admin/agent/runner-hosts") in reads
+    assert ("GET", "/v1/admin/hosts") in reads
     for scope in WRITES:
         assert all(allows(scope, method, path) for method, path in reads), scope
 
 
 def test_deploy_holds_the_fence_and_nothing_else() -> None:
-    drain = ("POST", "/admin/agent/runner-hosts/{host}/drain")
-    undrain = ("POST", "/admin/agent/runner-hosts/{host}/undrain")
+    drain = ("POST", "/v1/admin/hosts/{host}/drain")
+    undrain = ("POST", "/v1/admin/hosts/{host}/undrain")
     assert allows("deploy", *drain)
     assert allows("deploy", *undrain)
     assert not allows("read", *drain)
-    assert not allows("deploy", "POST", "/admin/agent/servers")
-    assert not allows("deploy", "PUT", "/admin/agent/runner-hosts/active")
+    assert not allows("deploy", "POST", "/v1/admin/servers")
+    assert not allows("deploy", "PUT", "/v1/admin/hosts/active")
     assert WRITES["deploy"] == {drain, undrain}
 
 
 def test_servers_manages_servers_but_not_settings_or_credentials() -> None:
     for route in (
-        ("POST", "/admin/agent/runner-hosts/{host}/drain"),
-        ("POST", "/admin/agent/servers"),
-        ("DELETE", "/admin/agent/runner-hosts/{host}"),
-        ("POST", "/admin/agent/compute-allocations/{allocation_id}/retire"),
+        ("POST", "/v1/admin/hosts/{host}/drain"),
+        ("POST", "/v1/admin/servers"),
+        ("DELETE", "/v1/admin/hosts/{host}"),
+        ("POST", "/v1/admin/compute-allocations/{allocation_id}/retire"),
     ):
         assert allows("servers", *route), route
     for route in (
-        ("PUT", "/admin/agent/settings"),
-        ("PUT", "/admin/agent/host-settings"),
-        ("PUT", "/admin/agent/runner-hosts/{host}/settings"),
-        ("POST", "/admin/agent/compute-connections"),
-        ("PUT", "/admin/agent/compute-ssh-key"),
-        ("POST", "/admin/agent/database/query"),
-        ("POST", "/admin/agent/database-backup"),
-        ("POST", "/admin/agent/sandboxes/{sandbox_id}/delete"),
+        ("PUT", "/v1/admin/settings"),
+        ("PUT", "/v1/admin/configuration"),
+        ("POST", "/v1/admin/compute-connections"),
+        ("POST", "/v1/admin/database/query"),
+        ("POST", "/v1/admin/database-backup"),
+        ("POST", "/v1/admin/sandboxes/{sandbox_id}/delete"),
     ):
         assert not allows("servers", *route), route
 
@@ -245,15 +254,15 @@ def test_a_write_the_rule_does_not_name_is_refused_to_every_scope(admin_routes) 
 
 
 def test_an_unknown_scope_only_reads() -> None:
-    assert allows("everything", "GET", "/admin/agent/runner-hosts")
-    assert not allows("everything", "POST", "/admin/agent/runner-hosts/{host}/drain")
+    assert allows("everything", "GET", "/v1/admin/hosts")
+    assert not allows("everything", "POST", "/v1/admin/hosts/{host}/drain")
 
 
 def test_a_prefix_is_matched_as_a_path_segment() -> None:
-    assert never_reached("/admin/agent/admin-tokens")
-    assert never_reached("/admin/agent/pgadmin/{path:path}")
-    assert not never_reached("/admin/agent/admin-tokens-report")
-    assert not never_reached("/admin/agent/pgadmin-status")
+    assert never_reached("/v1/admin/admin-tokens")
+    assert never_reached("/v1/admin/pgadmin/{path:path}")
+    assert not never_reached("/v1/admin/admin-tokens-report")
+    assert not never_reached("/v1/admin/pgadmin-status")
 
 
 def test_a_name_the_audit_log_can_show_as_it_is() -> None:

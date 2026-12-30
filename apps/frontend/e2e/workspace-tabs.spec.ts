@@ -145,7 +145,7 @@ test.describe('with forced colours', () => {
   test('the current tab of Git and of Files is outlined in the highlight colour', async ({
     page,
   }) => {
-    await page.route('**/api/v1/agent/jobs/source/files**', (route) =>
+    await page.route('**/api/v1/tasks/source/files**', (route) =>
       route.fulfill({
         json: {
           source: 'workspace',

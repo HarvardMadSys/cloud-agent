@@ -21,8 +21,8 @@ import {
   memoryMethod,
   reasonSentence,
   reasonSentences,
+  runResourceBrief,
   runResourceCells,
-  runStateLabel,
   turnSummaryRows,
   UNKNOWN_REASON_SENTENCE,
 } from './presentTurnResources';
@@ -35,7 +35,6 @@ function summary(overrides: Partial<TurnResourceSummaryApi> = {}): TurnResourceS
     measurement_id: '00000000-0000-4000-8000-000000000001',
     state: 'final',
     source: 'kata-guest-member-window-v1',
-    received_at: '2026-09-10T08:02:00Z',
     window: {
       duration_ms: 130_000,
       observed_through_ms: 130_000,
@@ -163,17 +162,6 @@ describe('per-metric status is independent', () => {
     expect(memoryCell(null, brief('unavailable', ['not_a_kata_guest']), 'final').text).toBe(
       'Unavailable',
     );
-    expect(
-      runStateLabel({ state: 'final', cpu: AVAILABLE, memory: AVAILABLE, storage_io: AVAILABLE }),
-    ).toBe('complete');
-    expect(
-      runStateLabel({
-        state: 'final',
-        cpu: AVAILABLE,
-        memory: AVAILABLE,
-        storage_io: brief('unavailable', ['filesystem_attribution_unverified']),
-      }),
-    ).toBe('partial');
   });
 });
 
@@ -192,6 +180,8 @@ describe('turn states that are not a final total', () => {
     expect(interruptedSentence(130_000)).toBe(
       'Collection interrupted: data reached 2m 10s of the turn, and this is not the turn\u2019s total.',
     );
+    // To the second, since nothing else on the page says it.
+    expect(interruptedSentence(6_490_000)).toContain('data reached 1h 48m 10s of the turn');
     expect(interruptedSentence(null)).toContain('cut-off is not reported');
     // No cut-off is ever rendered as a zero.
     expect(interruptedSentence(null)).not.toContain('0ms');
@@ -206,6 +196,7 @@ describe('turn states that are not a final total', () => {
     expect(collectingSentence(90_000)).toBe(
       'Collection is still running: data has reached 1m 30s, and this is a snapshot, not the turn\u2019s total.',
     );
+    expect(collectingSentence(6_490_000)).toContain('data has reached 1h 48m 10s,');
   });
 
   it('says a finished window is over without calling it complete on its own', () => {
@@ -213,13 +204,44 @@ describe('turn states that are not a final total', () => {
     expect(cells.state.text).toBe('Complete');
     expect(cells.state.title).toBe('Collection finished with the turn.');
   });
+});
 
-  it('still reads a finished window with an unsupported metric as partial', () => {
-    const cells = runResourceCells(
-      runSummary({ storage_io: brief('unavailable', ['filesystem_attribution_unverified']) }),
-    );
-    expect(cells.state.text).toBe('Complete');
-    expect(cells.completeness).toBe('partial');
+describe('what a turn used, in a list', () => {
+  const said = (over: Parameters<typeof runSummary>[0]) => {
+    const { cpu, memory, short } = runResourceBrief(runSummary(over));
+    return [cpu, memory, short];
+  };
+
+  it('is its CPU time and its peak of memory, and the rest on hover', () => {
+    const { title, ...brief } = runResourceBrief(runSummary());
+    expect(brief).toEqual({ cpu: '80 CPU-s', memory: '1.2 GiB', short: null });
+    expect(title.split('\n')).toEqual([
+      expect.stringMatching(/^CPU time: 80 CPU-s/),
+      expect.stringMatching(/^Peak memory: 1\.2 GiB · sampled/),
+      expect.stringMatching(/^Measured: Complete\. Collection finished with the turn\./),
+    ]);
+  });
+
+  it('says when that is not the whole turn', () => {
+    expect(said({ state: 'collecting' })[2]).toBe('Collecting');
+    expect(said({ state: 'interrupted' })[2]).toBe('Interrupted');
+    expect(said({ memory: brief('partial', ['pss_unreadable']) })[2]).toBe('Partial');
+    expect(said({ attempts_measured: 3, attempts_total: 5 })[2]).toBe('Partial');
+    // Storage is not among the figures of the list.
+    expect(said({ storage_io: brief('unavailable') })[2]).toBeNull();
+  });
+
+  it('never reads what was not measured as nothing used', () => {
+    expect(said({ cpu: brief('unavailable'), cpu_usec: null })).toEqual([
+      null,
+      '1.2 GiB',
+      'Partial',
+    ]);
+    const neither = { cpu: brief('unavailable'), memory: brief('unavailable') };
+    expect(said(neither)).toEqual([null, null, 'Unavailable']);
+    expect(runResourceBrief(runSummary(neither)).title).not.toMatch(/Measured|Complete/);
+    expect(said({ ...neither, state: 'collecting' })).toEqual([null, null, 'Collecting']);
+    expect(runResourceBrief(null)).toMatchObject({ cpu: null, short: 'Not collected' });
   });
 });
 
@@ -387,7 +409,6 @@ describe('not collected', () => {
     expect(cells.memory.text).toBe('Not collected');
     expect(cells.state.text).toBe('Not collected');
     expect(cells.state.text).not.toBe('0');
-    expect(cells.completeness).toBe('unavailable');
   });
 });
 

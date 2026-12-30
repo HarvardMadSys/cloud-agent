@@ -10,24 +10,28 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.bounded_output import ReadyThread
+from cloud_agent_host.container.environment_process import tool_environment
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec, TerminalNotSupportedError
-from cloud_agent_host.environment_process import tool_environment
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.loops import HostLoops
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.subscription_sign_in import sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
+from cloud_agent_shared.contract.call import CONFLICT, INVALID, NOT_FOUND, UNAVAILABLE
+from cloud_agent_shared.contract.manager_workspaces import FAILED, TERMINAL_MISSING
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.container.sandbox import SandboxBackend, TerminalProcess
-    from cloud_agent_host.manager_api.models import TerminalSignIn
+    from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
     from cloud_agent_shared.environment import BoundEnvironment, EnvironmentAction
+    from cloud_agent_shared.log_context import LogIds
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -68,8 +72,10 @@ class _TerminalManager:
         max_sessions_per_workspace: int = MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
         limits: _TerminalLimits | None = None,
         action_receipts: ActionReceipts | None = None,
+        loops: HostLoops | None = None,
     ) -> None:
         self._action_receipts = action_receipts or ActionReceipts()
+        self._loops = loops or HostLoops()
         self._idle_ttl_s = idle_ttl_s
         self._hard_ttl_s = hard_ttl_s
         self._max_sessions = max_sessions
@@ -78,6 +84,8 @@ class _TerminalManager:
         self._sessions: dict[str, dict[str, _TerminalSession]] = {}
         self._suspended_workspaces: set[str] = set()
         self._workspace_suspensions: dict[str, set[str]] = {}
+        #: Suspended workspaces that nothing at work needs, whose resume ended before it was done.
+        self._partly_resumed: set[str] = set()
         self._lock = threading.RLock()
         # One workspace's suspensions, resumptions and creations run one at a time, under a
         # lock kept only while a caller holds or waits for it: all three wait on Docker, and
@@ -145,6 +153,7 @@ class _TerminalManager:
             self._sessions.clear()
             self._suspended_workspaces.clear()
             self._workspace_suspensions.clear()
+            self._partly_resumed.clear()
         closes = ThreadPoolExecutor(
             max_workers=MAX_CLOSES_AT_ONCE, thread_name_prefix="workspace-terminal-close"
         )
@@ -197,12 +206,14 @@ class _TerminalManager:
         run_id: str | None = None,
         sign_in: TerminalSignIn | None = None,
         on_sign_in_end: Callable[[dict[str, Any]], None] | None = None,
+        log_ids: LogIds | None = None,
     ) -> dict[str, Any]:
         """Create one PTY while atomically enforcing the per-workspace cap.
 
         ``sign_in`` runs a member's own agent CLI login instead of a shell, and
-        ``on_sign_in_end`` is given its result. The Docker calls run under this workspace's
-        own lock; ``_lock`` covers only admission and listing.
+        ``on_sign_in_end`` is given its result. ``log_ids`` are for the log lines of the
+        terminal's own thread. The Docker calls run under this workspace's own lock; ``_lock``
+        covers only admission and listing.
         """
         self.reap(workspace_id)
         terminal_id = "term_" + (run_id or secrets.token_urlsafe(18))
@@ -212,9 +223,7 @@ class _TerminalManager:
             with self._serialized(workspace_id):
                 with self._lock:
                     if workspace_id in self._suspended_workspaces:
-                        raise HTTPException(
-                            status_code=409, detail="terminal workspace is not ready"
-                        )
+                        raise Refused(CONFLICT, "terminal workspace is not ready")
                     group = self._sessions.setdefault(workspace_id, {})
                     if terminal_id in group:
                         if on_closed is not None:
@@ -227,7 +236,7 @@ class _TerminalManager:
                         else None
                     )
                     if action_id and action is None:
-                        raise HTTPException(404, "Action not found in workspace binding")
+                        raise Refused(NOT_FOUND, "Action not found in workspace binding")
                     operation_uids = {session.operation_uid for session in group.values()}
                     self._spawning += 1
                 spawning = True
@@ -293,6 +302,7 @@ class _TerminalManager:
                             )
                             if action
                             else on_sign_in_end,
+                            log_ids=log_ids,
                         )
                         session.operation_uid = (
                             int(spec.env["AGENT_ACTION_UID"]) if action else None
@@ -331,10 +341,10 @@ class _TerminalManager:
         if global_active >= self._max_sessions:
             if not group:
                 self._sessions.pop(workspace_id, None)
-            raise HTTPException(status_code=503, detail="sandbox manager terminal limit reached")
+            raise Refused(UNAVAILABLE, "sandbox manager terminal limit reached")
         active = sum(session.holds_process for session in group.values())
         if active >= self._max_sessions_per_workspace:
-            raise HTTPException(status_code=409, detail="workspace terminal limit reached")
+            raise Refused(CONFLICT, "workspace terminal limit reached")
 
     @staticmethod
     def _action_workdir(backend: SandboxBackend, action: EnvironmentAction) -> str:
@@ -349,12 +359,12 @@ class _TerminalManager:
                 timeout_s=10,
             )
             if resolved.returncode:
-                raise HTTPException(
-                    422, f"The action's folder {action.cwd!r} cannot be opened in the workspace"
+                raise Refused(
+                    INVALID, f"The action's folder {action.cwd!r} cannot be opened in the workspace"
                 )
             normalized = resolved.stdout.decode().strip()
             if not (normalized == "/workspace" or normalized.startswith("/workspace/")):
-                raise HTTPException(422, "Action directory escapes workspace")
+                raise Refused(INVALID, "Action directory escapes workspace")
             workdir = normalized
         return workdir
 
@@ -385,7 +395,7 @@ class _TerminalManager:
         try:
             return ReadyThread(f"workspace-terminal-{terminal_id[-8:]}")
         except RuntimeError as exc:
-            raise HTTPException(status_code=502, detail="terminal could not be started") from exc
+            raise Refused(FAILED, "terminal could not be started") from exc
 
     @staticmethod
     def _spawn_terminal_process(
@@ -395,12 +405,11 @@ class _TerminalManager:
         try:
             return backend.spawn_terminal(spec, rows=rows, cols=cols)
         except TerminalNotSupportedError as exc:
-            raise HTTPException(
-                status_code=409,
-                detail="Interactive terminals require the container or kata sandbox backend.",
+            raise Refused(
+                CONFLICT, "Interactive terminals require the container or kata sandbox backend."
             ) from exc
         except (OSError, SandboxError) as exc:
-            raise HTTPException(status_code=502, detail="terminal could not be started") from exc
+            raise Refused(FAILED, "terminal could not be started") from exc
 
     def _unlist_exited_locked(self, workspace_id: str) -> list[_TerminalSession]:
         """Unlist the oldest exited shells so one more terminal fits both limits.
@@ -448,20 +457,28 @@ class _TerminalManager:
             with self._lock:
                 self._workspace_suspensions.setdefault(workspace_id, set()).add(job_id)
                 self._suspended_workspaces.add(workspace_id)
+                self._partly_resumed.discard(workspace_id)
                 sessions = list(self._sessions.get(workspace_id, {}).values())
             try:
                 with _input_hurried(sessions):
                     for session in sessions:
                         session.suspend()
             except (SandboxError, OSError) as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail="terminal suspension could not be confirmed; retry suspension",
+                raise Refused(
+                    UNAVAILABLE, "terminal suspension could not be confirmed; retry suspension"
                 ) from exc
         return {"ok": True, "suspended": len(sessions)}
 
-    def resume(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
-        """Release one turn token and resume PTYs only after the last release."""
+    def resume(
+        self, workspace_id: str, *, job_id: str, go_on: Callable[[], bool] | None = None
+    ) -> dict[str, Any]:
+        """Release one turn token and resume PTYs only after the last release.
+
+        ``go_on`` comes from a caller that knows of no work the suspension still protects. It is
+        asked before each PTY. Once it says no, or a PTY fails, those already resumed stay so and take input,
+        the token stays, and a repeated request does the rest. Suspending them again would take an
+        exec for each while somebody waits for the workspace.
+        """
         with self._serialized(workspace_id):
             with self._lock:
                 suspensions = self._workspace_suspensions.get(workspace_id)
@@ -470,24 +487,33 @@ class _TerminalManager:
                 suspensions.remove(job_id)
                 if suspensions:
                     return {"ok": True, "resumed": 0}
+                self._partly_resumed.discard(workspace_id)
                 sessions = list(self._sessions.get(workspace_id, {}).values())
             attempted: list[_TerminalSession] = []
             try:
                 for session in sessions:
+                    if go_on is not None and not go_on():
+                        with self._lock:
+                            suspensions.add(job_id)
+                            self._partly_resumed.add(workspace_id)
+                        return {"ok": False, "resumed": len(attempted)}
                     attempted.append(session)
                     session.resume()
             except (SandboxError, OSError) as exc:
-                # Suspend every PTY already resumed: one shell could otherwise mutate the
-                # shared tree inside a quiescent capture.
-                with _input_hurried(attempted):
-                    for session in attempted:
+                # Suspend every PTY already resumed, and the one that failed, whose CONT may have
+                # worked: one shell could otherwise mutate the shared tree inside a quiescent
+                # capture.
+                again = attempted if go_on is None else []
+                with _input_hurried(again):
+                    for session in again:
                         with contextlib.suppress(SandboxError, OSError):
                             session.suspend()
                 with self._lock:
                     suspensions.add(job_id)
-                raise HTTPException(
-                    status_code=503,
-                    detail="terminal resume could not be confirmed; retry resume",
+                    if go_on is not None:
+                        self._partly_resumed.add(workspace_id)
+                raise Refused(
+                    UNAVAILABLE, "terminal resume could not be confirmed; retry resume"
                 ) from exc
             with self._lock:
                 self._workspace_suspensions.pop(workspace_id, None)
@@ -514,7 +540,7 @@ class _TerminalManager:
         """The open terminal a request names; closing a lapsed one is the reaper's."""
         session = self._sessions.get(workspace_id, {}).get(terminal_id)
         if session is None or session.is_closed or self._lapsed_locked(session, time.monotonic()):
-            raise HTTPException(status_code=404, detail="terminal does not exist")
+            raise Refused(TERMINAL_MISSING, "terminal does not exist")
         return session
 
     def _lapsed_locked(self, session: _TerminalSession, now: float) -> bool:
@@ -526,15 +552,15 @@ class _TerminalManager:
         self.reap(workspace_id)
         try:
             session = self.get(workspace_id, terminal_id)
-        except HTTPException as exc:
-            if exc.status_code != 404:
+        except Refused as exc:
+            if exc.refusal is not TERMINAL_MISSING:
                 raise
             receipt = self._action_receipts.read(workspace_id, terminal_id)
             if receipt is None:
                 raise
             return receipt
         output = session.safe_output()
-        if session._suspended:
+        if session.suspended:
             output["state"] = "paused"
         return output
 
@@ -542,8 +568,9 @@ class _TerminalManager:
         """Resolve a terminal only while its workspace-level fence is open."""
         with self._lock:
             session = self._find_locked(workspace_id, terminal_id)
-            if workspace_id in self._suspended_workspaces:
-                raise HTTPException(status_code=409, detail="terminal workspace is not ready")
+            runs = workspace_id in self._partly_resumed and not session.suspended
+            if workspace_id in self._suspended_workspaces and not runs:
+                raise Refused(CONFLICT, "terminal workspace is not ready")
             return session
 
     def delete(
@@ -587,9 +614,8 @@ class _TerminalManager:
         try:
             descriptor = session.close()
         except (SandboxError, OSError) as exc:
-            raise HTTPException(
-                status_code=503,
-                detail="terminal cleanup could not be confirmed; retry kill",
+            raise Refused(
+                UNAVAILABLE, "terminal cleanup could not be confirmed; retry kill"
             ) from exc
         with self._lock:
             remaining = self._sessions.get(workspace_id)
@@ -618,13 +644,14 @@ class _TerminalManager:
                 )
             ]
         for workspace_id, terminal_id, session in expired:
-            try:
-                session.close(mark_activity=False)
-            except (SandboxError, OSError):
-                logger.exception("workspace_terminal_reap_cleanup_failed")
-                # The sandbox can then go idle, and stopping it ends what this close could not.
-                session.release_activity()
-                continue
+            with bind(**session.log_ids):
+                try:
+                    session.close(mark_activity=False)
+                except (SandboxError, OSError):
+                    logger.exception("workspace_terminal_reap_cleanup_failed")
+                    # The sandbox can then go idle, and stopping it ends what this close could not.
+                    session.release_activity()
+                    continue
             with self._lock:
                 group = self._sessions.get(workspace_id)
                 if group is not None and group.get(terminal_id) is session:
@@ -636,7 +663,8 @@ class _TerminalManager:
         # Recomputed each pass: the lifetimes can change at runtime, and an
         # interval fixed at start would sweep a shortened one late.
         while not self._stop.wait(self._reap_interval()):
-            self.reap()
+            with self._loops.run("terminal_reaper"):
+                self.reap()
 
     def _reap_interval(self) -> float:
         with self._lock:

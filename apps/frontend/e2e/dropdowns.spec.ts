@@ -1,5 +1,6 @@
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const tableNames = [
   'agent_admin_audit_log',
@@ -24,17 +25,7 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
 });
 
 test.afterEach(noUnknownCalls);
@@ -48,13 +39,14 @@ for (const variant of [
   }, testInfo) => {
     await page.setViewportSize({ width: variant.width, height: variant.height });
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
-    await page.route('**/api/admin/agent/database-tools', (route) =>
+    await new SettingsServer().route(page);
+    await page.route('**/api/v1/admin/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
     );
-    await page.route('**/api/admin/agent/database-backup', (route) =>
+    await page.route('**/api/v1/admin/database-backup', (route) =>
       route.fulfill({ json: { enabled: false, available: true } }),
     );
-    await page.route('**/api/admin/agent/database/tables', (route) =>
+    await page.route('**/api/v1/admin/database/tables', (route) =>
       route.fulfill({
         json: {
           tables: tableNames.map((name) => ({
@@ -69,7 +61,7 @@ for (const variant of [
       }),
     );
     let submitted: unknown;
-    await page.route('**/api/admin/agent/database/query', async (route) => {
+    await page.route('**/api/v1/admin/database/query', async (route) => {
       submitted = route.request().postDataJSON();
       await route.fulfill({
         json: {
@@ -103,14 +95,19 @@ for (const variant of [
     await expect(page.getByRole('option')).toHaveCount(1);
     await page.getByRole('option', { name: 'agent_jobs', exact: true }).click();
     await expect(table).toContainText('agent_jobs');
-    await expect(
-      page.getByRole('combobox', { name: 'Sort direction', exact: true }),
-    ).toBeDisabled();
+    await expect(page.getByRole('combobox', { name: 'Sort direction', exact: true })).toHaveCount(
+      0,
+    );
 
     await page.getByRole('button', { name: 'Add filter', exact: true }).click();
     await page.getByRole('combobox', { name: 'Column 1', exact: true }).click();
     await page.getByRole('option', { name: 'title', exact: true }).click();
     await page.getByLabel('Value 1').fill('worker%_one');
+    await page.getByRole('button', { name: 'Sort', exact: true }).press('Enter');
+    await expect(page.getByRole('combobox', { name: 'Sort by', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Remove sorting', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Sort', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
     await page.getByRole('combobox', { name: 'Sort by', exact: true }).click();
     await page.getByRole('option', { name: 'id', exact: true }).click();
     await page.getByRole('combobox', { name: 'Sort direction', exact: true }).click();
@@ -120,7 +117,7 @@ for (const variant of [
       'Descending',
     );
     await page.getByRole('combobox', { name: 'Rows per page', exact: true }).click();
-    await page.getByRole('option', { name: '100', exact: true }).click();
+    await page.getByRole('option', { name: '100 rows', exact: true }).click();
     const rows = page.getByRole('combobox', { name: 'Rows per page', exact: true });
     await rows.click();
     await page.keyboard.press('Tab');
@@ -131,7 +128,7 @@ for (const variant of [
     await expect(page.getByRole('listbox')).toBeVisible();
     await page.keyboard.press('Shift+Tab');
     await expect(page.getByRole('listbox')).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: 'Sort direction', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Columns 2', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Run query', exact: true }).click();
     await expect
       .poll(() => submitted)
@@ -150,7 +147,7 @@ for (const variant of [
 test('a dropdown in an environment dialog owns Escape and releases Tab to the dialog', async ({
   page,
 }) => {
-  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.route('**/api/v1/teams', (route) => route.fulfill({ json: { teams: [] } }));
   await page.goto('/settings/environments');
   await page.getByRole('button', { name: 'New environment', exact: true }).click();
   const dialog = page.getByRole('dialog');

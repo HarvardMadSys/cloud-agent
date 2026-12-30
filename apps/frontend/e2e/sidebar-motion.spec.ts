@@ -14,9 +14,10 @@ const SECOND = 'fixture/second';
 async function twoProjects(page: Page) {
   const archived = new Set<string>();
   let version = 0;
-  await page.route('**/api/v1/agent/jobs/*/archive', (route) => {
-    const id = route.request().url().split('/').at(-2)!;
-    const off = route.request().method() === 'DELETE';
+  await page.route('**/api/v1/tasks/*', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const id = route.request().url().split('/').at(-1)!;
+    const off = !route.request().postDataJSON().archived;
     if (off) archived.delete(id);
     else archived.add(id);
     version += 1;
@@ -24,7 +25,7 @@ async function twoProjects(page: Page) {
       json: { thread_id: `thread-${id}`, archived: !off, archived_at: off ? null : 'now' },
     });
   });
-  await page.route('**/api/v1/agent/projects*', async (route) => {
+  await page.route('**/api/v1/task-groups*', async (route) => {
     const response = await route.fetch();
     const { projects } = await response.json();
     const token = `${projects[0].refresh_token} ${version}`;
@@ -34,7 +35,7 @@ async function twoProjects(page: Page) {
       json: { projects: [first, { ...first, repo: SECOND, task_count: 3 }] },
     });
   });
-  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+  await page.route('**/api/v1/search/tasks?*', async (route) => {
     const params = new URL(route.request().url()).searchParams;
     const response = await route.fetch();
     const { conversations } = await response.json();
@@ -443,6 +444,35 @@ test('from the keyboard, Undo has focus after an archive, and Escape goes back t
   expect(
     await page.evaluate(() => Boolean(document.activeElement?.closest('#agents-sidebar'))),
   ).toBe(true);
+});
+
+test('an archive that is refused is tried again from its notice, and focus stays with its row', async ({
+  page,
+}) => {
+  await twoProjects(page);
+  let refusals = 0;
+  await page.route('**/api/v1/tasks/other', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    refusals += 1;
+    if (refusals > 1) return route.fallback();
+    return route.fulfill({ status: 409, json: { detail: 'The task is still being saved.' } });
+  });
+  const sidebar = await openTask(page);
+  const more = sidebar.getByRole('button', { name: 'More actions for Other conversation' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Archive task' }).focus();
+  await page.keyboard.press('Enter');
+
+  const notice = page.locator('[data-toasts]').getByRole('alert');
+  await expect(notice).toHaveText(/The task is still being saved\..*Other conversation.*Retry$/);
+  await expect(more).toBeFocused();
+  const retry = notice.getByRole('button', { name: 'Retry' });
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  // Focus went back to the row, and the archive took it from there to Undo.
+  await expect(more).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeFocused();
 });
 
 test('the open task’s bar slides from one row to the next', async ({ page }) => {

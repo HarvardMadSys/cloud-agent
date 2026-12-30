@@ -12,10 +12,18 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.process_state import (
     flush_profiling_sink,
     forget_measured_interactions,
     forget_profiling,
+)
+
+from cloud_agent_shared.contract.manager_files import OPEN_PATH, WorkspacePathRequest
+from cloud_agent_shared.contract.manager_terminals import (
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    OPEN_TERMINAL,
 )
 
 if TYPE_CHECKING:
@@ -38,7 +46,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
     SandboxManagerStream,
 )
-from cloud_agent_host import operation_call
+from cloud_agent_host.manager_api import operation_call
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
@@ -208,7 +216,7 @@ def test_candidate_operations_survive_the_real_header_parser(monkeypatch):
     assert call.call_id == "c1"
 
 
-class _RecordingClient:
+class _RecordingClient(AnswersCalls):
     """A sandbox manager that answers a fragment exactly the way the real sandbox manager does."""
 
     def __init__(
@@ -261,18 +269,15 @@ class _RecordingClient:
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
-        """Accept the manifest re-registration a workspace request performs."""
-        return None
-
-    async def files(
-        self, workspace_id: str, path: str, *, profiling: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked) -> dict[str, Any]:
         """Answer a file or directory read."""
-        self.calls.append({"op": "files", "workspace_id": workspace_id, "path": path})
+        path = asked.request.path
+        self.calls.append({"op": "files", "workspace_id": asked.workspace_id, "path": path})
         if self.delay_s:
             await asyncio.sleep(self.delay_s)
-        call = self._open(profiling, *(["files.list", "files.open"] if path else ["files.list"]))
+        candidates = ["files.list", "files.open"] if path else ["files.list"]
+        call = self._open(asked.profiling, *candidates)
         if self.fail is not None:
             raise self.fail
         with call.stage("exec"):
@@ -292,17 +297,11 @@ class _RecordingClient:
             answer["profiling_truncated"] = True
         return answer
 
-    async def create_terminal(
-        self,
-        workspace_id: str,
-        *,
-        rows: int,
-        cols: int,
-        profiling: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    @answers(OPEN_TERMINAL)
+    async def create_terminal(self, asked: Asked) -> dict[str, Any]:
         """Answer one PTY create."""
-        self.calls.append({"op": "create_terminal", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "create_terminal", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         if self.fail is not None:
             raise self.fail
         call.set_operation("terminal.open")
@@ -310,12 +309,11 @@ class _RecordingClient:
             pass
         return call.answer(dict(self._descriptor))
 
-    async def list_terminals(
-        self, workspace_id: str, *, profiling: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    @answers(LIST_TERMINALS)
+    async def list_terminals(self, asked: Asked) -> dict[str, Any]:
         """Answer one terminal list."""
-        self.calls.append({"op": "list_terminals", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "list_terminals", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         if self.fail is not None:
             raise self.fail
         call.set_operation("terminal.open")
@@ -325,17 +323,11 @@ class _RecordingClient:
             {"terminals": [dict(self._descriptor)], "max_sessions": 4, "max_input_bytes": 65536}
         )
 
-    async def stream_terminal(
-        self,
-        workspace_id: str,
-        terminal_id: str,
-        *,
-        after: int,
-        profiling: dict[str, Any] | None = None,
-    ) -> Any:
+    @answers(FOLLOW_TERMINAL)
+    async def stream_terminal(self, asked: Asked) -> Any:
         """Answer a stream in headers, the way the sandbox manager's SSE route does."""
-        self.calls.append({"op": "stream_terminal", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "stream_terminal", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         call.set_operation("terminal.open")
         with call.stage("stream_attach"):
             pass
@@ -389,7 +381,7 @@ async def test_profiling_off_leaves_the_payload_and_the_call_untouched(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    listing = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    listing = await client.get(f"/v1/tasks/{job_id}/files")
 
     assert listing.status_code == 200
     # Byte-for-byte the shape the parent commit served: no `profiling` key, and
@@ -427,7 +419,7 @@ async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragmen
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files", params={"path": "README.md"})
+    response = await client.get(f"/v1/tasks/{job_id}/files", params={"path": "README.md"})
 
     assert response.status_code == 200
     block = response.json()["profiling"]
@@ -490,9 +482,9 @@ async def test_the_budget_is_only_spent_by_a_request_that_matches(
     _attach_shared_workspace(store, other)
 
     for _ in range(3):
-        assert (await client.get(f"/v1/agent/jobs/{other}/files")).status_code == 200
-    selected = await client.get(f"/v1/agent/jobs/{measured}/files")
-    refused = await client.get(f"/v1/agent/jobs/{measured}/files")
+        assert (await client.get(f"/v1/tasks/{other}/files")).status_code == 200
+    selected = await client.get(f"/v1/tasks/{measured}/files")
+    refused = await client.get(f"/v1/tasks/{measured}/files")
 
     assert selected.status_code == 200 and refused.status_code == 200
     assert "profiling" in selected.json()
@@ -514,16 +506,16 @@ async def test_one_interaction_correlates_its_requests_under_one_id(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    listing = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+    listing = await client.get(f"/v1/tasks/{job_id}/terminals")
     interaction_id = listing.json()["profiling"]["interaction_id"]
     first_measurement = listing.json()["profiling"]["measurement_id"]
     created = await client.post(
-        f"/v1/agent/jobs/{job_id}/terminals",
+        f"/v1/tasks/{job_id}/terminals",
         json={"rows": 24, "cols": 80},
         headers={INTERACTION_HEADER: interaction_id},
     )
     streamed = await client.get(
-        f"/v1/agent/jobs/{job_id}/terminals/term_measured/stream",
+        f"/v1/tasks/{job_id}/terminals/term_measured/stream",
         headers={INTERACTION_HEADER: interaction_id},
     )
 
@@ -581,12 +573,12 @@ async def test_an_open_records_its_create_and_its_attach_in_one_interaction(
     echoed: dict[str, str] = {}
     kinds = {"terminal.create", "terminal.stream_attach"}
     if listed_first:
-        listing = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+        listing = await client.get(f"/v1/tasks/{job_id}/terminals")
         echoed = {INTERACTION_HEADER: listing.json()["profiling"]["interaction_id"]}
         kinds.add("terminal.list")
 
     opened = await client.post(
-        f"/v1/agent/jobs/{job_id}/terminals/open", json={"rows": 24, "cols": 80}, headers=echoed
+        f"/v1/tasks/{job_id}/terminals/open", json={"rows": 24, "cols": 80}, headers=echoed
     )
 
     assert opened.status_code == 200
@@ -630,10 +622,10 @@ async def test_a_continuation_from_another_chat_is_refused(
     owner = await _ready_job(client, store)
     other = await _ready_job(client, store)
 
-    first = await client.get(f"/v1/agent/jobs/{owner}/files")
+    first = await client.get(f"/v1/tasks/{owner}/files")
     interaction_id = first.json()["profiling"]["interaction_id"]
     foreign = await client.get(
-        f"/v1/agent/jobs/{other}/files",
+        f"/v1/tasks/{other}/files",
         headers={INTERACTION_HEADER: interaction_id},
     )
 
@@ -663,7 +655,7 @@ async def test_a_sandbox_manager_that_never_answered_is_named_as_a_missing_fragm
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    response = await client.get(f"/v1/tasks/{job_id}/files")
 
     assert response.status_code == 503
     record = records()[0]
@@ -740,9 +732,11 @@ async def test_the_sandbox_manager_client_sends_the_selection_and_preserves_the_
     client = SandboxManagerClient(SANDBOX_MANAGER_URL, "token")
     monkeypatch.setattr(client, "_http", _http_for(_Http()))
 
-    body = await client.files("athr_1", "", profiling=_context())
+    body = await client.send(
+        OPEN_PATH, WorkspacePathRequest(path=""), profiling=_context(), workspace_id="athr_1"
+    )
 
-    assert body == {"path": "", "kind": "directory", "entries": []}
+    assert body.model_dump(exclude_unset=True) == {"path": "", "kind": "directory", "entries": []}
     assert seen[0]["headers"]["X-Agent-Operation-Profiling"]
     assert seen[0]["headers"]["X-Agent-Workspace-Token"] == "token"
 
@@ -814,18 +808,18 @@ async def test_overlapping_requests_each_get_their_own_measurement(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    first = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+    first = await client.get(f"/v1/tasks/{job_id}/terminals")
     interaction_id = first.json()["profiling"]["interaction_id"]
 
     # Both requests are in flight at once, as a browser's overlapping fetches
     # are. Neither sees the other's collector.
     listing, created = await asyncio.gather(
         client.get(
-            f"/v1/agent/jobs/{job_id}/terminals",
+            f"/v1/tasks/{job_id}/terminals",
             headers={INTERACTION_HEADER: interaction_id},
         ),
         client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
+            f"/v1/tasks/{job_id}/terminals",
             json={"rows": 24, "cols": 80},
             headers={INTERACTION_HEADER: interaction_id},
         ),
@@ -923,13 +917,13 @@ async def test_a_continuation_whose_host_changed_is_not_measured(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    first = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    first = await client.get(f"/v1/tasks/{job_id}/files")
     interaction_id = first.json()["profiling"]["interaction_id"]
     # The chat's workspace moved to another machine between the two requests.
     store.jobs[job_id]["thread_sandbox"]["host"] = "another-host"
 
     second = await client.get(
-        f"/v1/agent/jobs/{job_id}/files",
+        f"/v1/tasks/{job_id}/files",
         headers={INTERACTION_HEADER: interaction_id},
     )
 
@@ -955,7 +949,7 @@ async def test_a_truncated_fragment_is_reported_to_the_client(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    response = await client.get(f"/v1/tasks/{job_id}/files")
 
     assert response.status_code == 200
     block = response.json()["profiling"]
@@ -979,7 +973,7 @@ async def test_a_streamed_truncation_reaches_the_client_headers(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    streamed = await client.get(f"/v1/agent/jobs/{job_id}/terminals/term_measured/stream")
+    streamed = await client.get(f"/v1/tasks/{job_id}/terminals/term_measured/stream")
 
     assert streamed.status_code == 200
     assert streamed.headers["x-agent-profiling-fragment-truncated"] == "1"
@@ -1021,7 +1015,7 @@ async def test_a_request_that_outlived_its_run_reports_incomplete(
 
     monkeypatch.setattr(sandbox_manager, "files", _outlive_the_run)
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    response = await client.get(f"/v1/tasks/{job_id}/files")
 
     assert response.status_code == 200
     emitted = records()
@@ -1055,7 +1049,7 @@ async def test_a_disable_does_not_truncate_an_in_flight_request(
 
     monkeypatch.setattr(sandbox_manager, "files", _disable_then_read)
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    response = await client.get(f"/v1/tasks/{job_id}/files")
 
     assert response.status_code == 200
     block = response.json()["profiling"]
@@ -1066,7 +1060,7 @@ async def test_a_disable_does_not_truncate_an_in_flight_request(
     # And a request arriving after the Disable is not selected at all.
     forget_profiling()
     sandbox_manager.files = original
-    after = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    after = await client.get(f"/v1/tasks/{job_id}/files")
     assert "profiling" not in after.json()
 
 
@@ -1107,7 +1101,7 @@ async def test_a_subdirectory_is_a_listing_and_a_file_is_an_open(
     job_id = await _ready_job(client, store)
 
     response = await client.get(
-        f"/v1/agent/jobs/{job_id}/files", params={"path": path} if path else None
+        f"/v1/tasks/{job_id}/files", params={"path": path} if path else None
     )
 
     assert response.status_code == 200
@@ -1144,7 +1138,7 @@ async def test_a_slow_read_is_charged_to_the_stage_that_encloses_it(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/files", params={"path": "README.md"})
+    response = await client.get(f"/v1/tasks/{job_id}/files", params={"path": "README.md"})
 
     assert response.status_code == 200
     record = records()[0]
@@ -1184,14 +1178,14 @@ async def test_an_evicted_reference_is_not_replaced_by_a_fresh_interaction(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    first = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    first = await client.get(f"/v1/tasks/{job_id}/files")
     interaction_id = first.json()["profiling"]["interaction_id"]
     # The selection table is bounded and TTL'd; an eviction is what a browser
     # sees when it keeps a tab open past either bound.
     forget_measured_interactions()
 
     second = await client.get(
-        f"/v1/agent/jobs/{job_id}/files",
+        f"/v1/tasks/{job_id}/files",
         headers={INTERACTION_HEADER: interaction_id},
     )
 
@@ -1211,12 +1205,12 @@ async def test_a_continuation_whose_host_moved_is_refused_without_a_target(
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
 
-    first = await client.get(f"/v1/agent/jobs/{job_id}/files")
+    first = await client.get(f"/v1/tasks/{job_id}/files")
     interaction_id = first.json()["profiling"]["interaction_id"]
     store.jobs[job_id]["thread_sandbox"].update({"host": "moved-host", "sandbox_id": "asbx_moved"})
 
     second = await client.get(
-        f"/v1/agent/jobs/{job_id}/files",
+        f"/v1/tasks/{job_id}/files",
         headers={INTERACTION_HEADER: interaction_id},
     )
 
@@ -1239,11 +1233,11 @@ async def test_a_job_scoped_run_continues_the_interaction_it_started(
     # used to be rejected: the id lives on the scope, not in its facts.
     _enable(monkeypatch, target={"job_id": job_id})
 
-    first = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+    first = await client.get(f"/v1/tasks/{job_id}/terminals")
     assert first.status_code == 200
     interaction_id = first.json()["profiling"]["interaction_id"]
     second = await client.get(
-        f"/v1/agent/jobs/{job_id}/terminals",
+        f"/v1/tasks/{job_id}/terminals",
         headers={INTERACTION_HEADER: interaction_id},
     )
 
@@ -1293,17 +1287,10 @@ async def test_a_terminal_attach_is_stored_while_its_stream_is_still_open(
             """Release no external resource."""
 
     class _HeldSandboxManager(_RecordingClient):
-        async def stream_terminal(
-            self,
-            workspace_id: str,
-            terminal_id: str,
-            *,
-            after: int,
-            profiling: dict[str, Any] | None = None,
-        ) -> Any:
-            del terminal_id, after
-            self.calls.append({"op": "stream_terminal", "workspace_id": workspace_id})
-            call = self._open(profiling, "terminal.open")
+        @answers(FOLLOW_TERMINAL)
+        async def stream_terminal(self, asked: Asked) -> Any:
+            self.calls.append({"op": "stream_terminal", "workspace_id": asked.workspace_id})
+            call = self._open(asked.profiling, "terminal.open")
             call.set_operation("terminal.open")
             with call.stage("stream_attach"):
                 pass
@@ -1321,9 +1308,7 @@ async def test_a_terminal_attach_is_stored_while_its_stream_is_still_open(
     _enable(monkeypatch)
     _use_sandbox_manager(monkeypatch, _HeldSandboxManager())
     job_id = await _ready_job(client, store)
-    request = asyncio.create_task(
-        client.get(f"/v1/agent/jobs/{job_id}/terminals/term_measured/stream")
-    )
+    request = asyncio.create_task(client.get(f"/v1/tasks/{job_id}/terminals/term_measured/stream"))
     try:
         await _drain(_running_writer, 1)
         assert [row["request_kind"] for row in store.rows] == ["terminal.stream_attach"]
@@ -1346,7 +1331,7 @@ async def test_a_failed_non_root_read_is_not_misfiled_as_list_or_open(
     job_id = await _ready_job(client, store)
 
     response = await client.get(
-        f"/v1/agent/jobs/{job_id}/files",
+        f"/v1/tasks/{job_id}/files",
         params={"path": "unknown"},
     )
 
@@ -1362,16 +1347,9 @@ async def test_response_validation_failure_cannot_be_stored_as_success(
     """A malformed sandbox manager answer is a failed operation, not a percentile sample."""
 
     class _InvalidTerminal(_RecordingClient):
-        async def create_terminal(
-            self,
-            workspace_id: str,
-            *,
-            rows: int,
-            cols: int,
-            profiling: dict[str, Any] | None = None,
-        ) -> dict[str, Any]:
-            del workspace_id, rows, cols
-            call = self._open(profiling, "terminal.open")
+        @answers(OPEN_TERMINAL)
+        async def create_terminal(self, asked: Asked) -> dict[str, Any]:
+            call = self._open(asked.profiling, "terminal.open")
             call.set_operation("terminal.open")
             return call.answer(
                 {
@@ -1388,7 +1366,7 @@ async def test_response_validation_failure_cannot_be_stored_as_success(
     ) as client:
         job_id = await _ready_job(client, store)
         response = await client.post(
-            f"/v1/agent/jobs/{job_id}/terminals",
+            f"/v1/tasks/{job_id}/terminals",
             json={"rows": 24, "cols": 80},
         )
 
@@ -1412,7 +1390,7 @@ async def test_a_queue_with_no_room_drops_the_record_and_keeps_answering(
     _running_writer.counts.dropped_full = 0
 
     for _ in range(4):
-        response = await client.get(f"/v1/agent/jobs/{job_id}/files")
+        response = await client.get(f"/v1/tasks/{job_id}/files")
         assert response.status_code == 200
         assert response.json()["profiling"]["measurement_id"]
 

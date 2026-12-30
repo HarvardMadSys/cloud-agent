@@ -1,9 +1,10 @@
 """The sandbox manager's whole-workspace download.
 
 ``GET /workspaces/{id}/archive`` copies ``/workspace`` out through Docker's
-archive boundary, excludes Git metadata, and answers only once the archive is complete,
-so a workspace over the host's download limit is refused instead of arriving
-truncated. The open workspace operation brackets the copy either way.
+archive boundary, excludes Git metadata and the platform's tool folder, and
+answers only once the archive is complete, so a workspace over the host's
+download limit is refused instead of arriving truncated. The open workspace
+operation brackets the copy either way.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
-from cloud_agent_host.workspace_download import write_workspace_download
+from cloud_agent_host.workspace.workspace_download import write_workspace_download
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -76,7 +77,7 @@ async def test_the_workspace_is_sent_as_one_gzipped_tar():
         destination.write(_workspace_tar())
         return 0
 
-    supervisor.workspace_backend.manager.export_archive = export_archive
+    supervisor.workspace_backend.manager.files.export_archive = export_archive
     async with AsyncClient(
         transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
@@ -153,6 +154,45 @@ def test_the_download_keeps_no_entry_it_has_copied(monkeypatch: pytest.MonkeyPat
     assert len(again) == 2
     assert all(archive.members == [] for archive in (original, *again))
     assert len(download.members) <= 1
+
+
+def test_the_platforms_tool_folder_is_left_out(tmp_path: Path) -> None:
+    """Only the one at the root is the platform's, and what is linked from it stays whole."""
+    workspace = tmp_path / "workspace"
+    cached = workspace / ".cloud-agent-tools" / "uv" / "cache" / "module.py"
+    own = workspace / "project" / ".cloud-agent-tools" / "notes.txt"
+    # As uv installs a package: hard-linked from its cache.
+    installed = workspace / ".venv" / "module.py"
+    for path, text in [(cached, "cached"), (own, "mine"), (workspace / "main.py", "main")]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    (workspace / ".cloud-agent-tools-notes").write_text("mine too")
+    installed.parent.mkdir()
+    os.link(cached, installed)
+    exported, download = tmp_path / "export.tar", io.BytesIO()
+    subprocess.run(
+        ["tar", "-cf", exported, "--sort=name", "-C", tmp_path, "workspace"],
+        check=True,
+        timeout=30,
+    )
+
+    with exported.open("rb") as source:
+        write_workspace_download(source, download)
+
+    download.seek(0)
+    with tarfile.open(fileobj=download, mode="r:gz") as archive:
+        assert archive.getnames() == [
+            "workspace",
+            "workspace/.cloud-agent-tools-notes",
+            "workspace/.venv",
+            "workspace/.venv/module.py",
+            "workspace/main.py",
+            "workspace/project",
+            "workspace/project/.cloud-agent-tools",
+            "workspace/project/.cloud-agent-tools/notes.txt",
+        ]
+        module = archive.extractfile("workspace/.venv/module.py")
+        assert module is not None and module.read() == b"cached"
 
 
 @pytest.mark.parametrize("form", ["gnu", "pax"])

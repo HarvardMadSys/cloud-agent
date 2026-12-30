@@ -1,34 +1,31 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
-import {
-  getAgentAdminSettings,
-  setAgentAdminSettings,
-  type AgentAdminSettings,
-} from '@/lib/api/adminSettings';
+import { getConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { configurationOf } from '@/test/settings';
 
+import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
 import { AdminNavigation } from './AdminNavigation';
 import {
   ADMIN_QUEUE_REFRESH_MS,
   ADMIN_READ_LIMIT_MS,
   ADMIN_SETTINGS_REFRESH_MS,
-  ADMIN_UNANSWERED_CHANGE_MS,
   adminSettingsQuery,
   readAdminSettings,
   settingsChanged,
+  settingsChangeFailed,
+  useSettingsRevision,
 } from './adminReads';
 import AdminLayout from './layout';
-import ApplicationSettings from './settings/ApplicationSettings';
-import { applicationSnapshot } from './settings/settingsTestFixtures';
+import { configuration } from './reads/settings';
 
 const ADMIN = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 const auth = vi.hoisted(() => ({ user: { id: 'admin-a', agent_access: {} as unknown } }));
@@ -42,36 +39,43 @@ vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => auth.user.id,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(),
-  setAgentAdminSettings: vi.fn(),
-}));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 
-const readSettings = vi.mocked(getAgentAdminSettings);
+const readSettings = vi.mocked(getConfiguration);
 const readQueue = vi.mocked(getAdminQueueStatus);
 const CHECKED = '2026-01-01T00:00:00Z';
-const saveSettings = vi.mocked(setAgentAdminSettings);
 
-function settings(missing: string | null, over: Partial<AgentAdminSettings> = {}) {
-  return applicationSnapshot({
+const groupOf = (label: string) => ({
+  key: label,
+  label,
+  required: true,
+  configured: false,
+  needs_setup: true,
+  missing: [],
+});
+
+function settings(
+  missing: string | null,
+  { revision = 1, ...over }: Partial<Configuration> & { revision?: number } = {},
+): Configuration {
+  return {
+    ...configurationOf(),
+    documents: { application: { revision, settings: {} } },
     setup: {
       required: missing !== null,
       bootstrap_missing: [],
-      groups: missing
-        ? [{ key: missing, label: missing, required: true, needs_setup: true, missing: [] }]
-        : [],
+      groups: missing === null ? [] : [groupOf(missing)],
     },
     ...over,
-  });
+  };
 }
 
 /** One admin page after another under the layout, as moving between them mounts them. */
 function admin(page: React.ReactNode) {
   return <AdminLayout>{page}</AdminLayout>;
 }
-const overview = <AdminNavigation key="overview" current="overview" />;
+const activity = <AdminNavigation key="activity" current="activity" />;
 const users = <AdminNavigation key="users" current="users" />;
-const settingsPage = <ApplicationSettings key="settings" />;
 
 const setupNotice = () => screen.findByText(/Administrator setup required/);
 // The cache tells its views of an answer one timer later, which takes a millisecond here.
@@ -83,20 +87,6 @@ function showTab(hidden: boolean) {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 
-const settingsShown = () => screen.findByDisplayValue('Cloud Agent');
-
-async function reviewName(value: string) {
-  fireEvent.change(await settingsShown(), { target: { value } });
-  return openReview();
-}
-/** For the tests with a clock of their own, in which nothing can be waited for. */
-async function saveName(value: string) {
-  fireEvent.change(screen.getByLabelText('Application name'), { target: { value } });
-  fireEvent.click(within(saveBar()).getByRole('button', { name: 'Review' }));
-  await settle();
-  saveIn(screen.getByRole('dialog', { name: 'Review 1 change' }));
-}
-
 beforeEach(() => {
   auth.user = { id: 'admin-a', agent_access: ADMIN };
   readSettings.mockReset().mockResolvedValue(settings('Sign-in'));
@@ -104,9 +94,9 @@ beforeEach(() => {
     alarm: 'queue_not_starting',
     queue: { queued: 1 },
     servers_to_update: [],
+    removed_servers: [],
     checked_at: CHECKED,
   });
-  saveSettings.mockReset();
 });
 
 afterEach(() => {
@@ -117,7 +107,7 @@ afterEach(() => {
 
 describe('the reads every admin page shares', () => {
   it('sends each once, and the next page shows the answers at once', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     expect(await setupNotice()).toHaveTextContent('Sign-in');
     expect(await screen.findByText(/1 turn waiting/)).toBeVisible();
 
@@ -130,9 +120,9 @@ describe('the reads every admin page shares', () => {
   });
 
   it('goes on with a read when its page is left before the answer', async () => {
-    const answer = deferred<AgentAdminSettings>();
+    const answer = deferred<Configuration>();
     readSettings.mockReturnValue(answer.promise);
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     rerender(admin(users));
     expect(readSettings.mock.calls[0][0]?.aborted).toBe(false);
     answer.resolve(settings('Compute'));
@@ -140,15 +130,28 @@ describe('the reads every admin page shares', () => {
     expect(readSettings).toHaveBeenCalledOnce();
   });
 
+  it('sends one request for the settings with the pages that open with them', async () => {
+    const answer = deferred<Configuration>();
+    readSettings.mockReturnValue(answer.promise);
+    const page = configuration.read('admin-a');
+    render(admin(activity));
+    answer.resolve(settings('Compute'));
+    expect(await setupNotice()).toHaveTextContent('Compute');
+    await expect(page).resolves.toEqual(settings('Compute'));
+    await configuration.preload('admin-a');
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
   it("reads again in the background, so another administrator's change shows", async () => {
     vi.useFakeTimers();
-    render(admin(overview));
+    render(admin(activity));
     await settle();
     readSettings.mockResolvedValue(settings(null, { revision: 2 }));
     readQueue.mockResolvedValue({
       alarm: '',
       queue: {},
       servers_to_update: [],
+      removed_servers: [],
       checked_at: CHECKED,
     });
 
@@ -164,7 +167,7 @@ describe('the reads every admin page shares', () => {
 
   it('reads nothing while the tab is hidden, and at once when it is shown again', async () => {
     vi.useFakeTimers();
-    render(admin(overview));
+    render(admin(activity));
     await settle();
     showTab(true);
     await pass(ADMIN_SETTINGS_REFRESH_MS);
@@ -177,7 +180,7 @@ describe('the reads every admin page shares', () => {
 
   it('keeps an answer when a later read fails, and empties it when one is refused', async () => {
     vi.useFakeTimers();
-    render(admin(overview));
+    render(admin(activity));
     await settle();
     readSettings.mockRejectedValueOnce(new APIError('INTERNAL_ERROR', 'Unavailable', 503));
     await pass(ADMIN_SETTINGS_REFRESH_MS);
@@ -192,7 +195,7 @@ describe('the reads every admin page shares', () => {
   it('gives up a read that never ends, and reads again in its turn', async () => {
     vi.useFakeTimers();
     readQueue.mockReturnValueOnce(new Promise(() => {}));
-    render(admin(overview));
+    render(admin(activity));
     await pass(ADMIN_READ_LIMIT_MS);
     expect(readQueue).toHaveBeenCalledOnce();
     expect(readQueue.mock.calls[0][0]?.aborted).toBe(true);
@@ -202,19 +205,20 @@ describe('the reads every admin page shares', () => {
   });
 
   it('empties both when the account may no longer administer', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     auth.user = {
       id: 'admin-a',
       agent_access: { allowed: true, permissions: ['agent.use'] },
     };
-    rerender(admin(overview));
+    rerender(admin(activity));
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
-    expect(appQueryClient.getQueryCache().getAll()).toEqual([]);
+    const left = appQueryClient.getQueryCache().getAll();
+    expect(left.filter(({ state }) => state.data !== undefined)).toEqual([]);
   });
 
   it("never shows one account the other's answer", async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     readSettings.mockReturnValue(new Promise(() => {}));
     clearAccountResources();
@@ -225,7 +229,7 @@ describe('the reads every admin page shares', () => {
   });
 
   it('reads again at once after this tab changed the settings by another route', async () => {
-    render(admin(overview));
+    render(admin(activity));
     await setupNotice();
     readSettings.mockResolvedValue(settings(null, { revision: 2 }));
     act(() => settingsChanged('admin-a'));
@@ -236,59 +240,85 @@ describe('the reads every admin page shares', () => {
   });
 });
 
-describe('the settings editor beside them', () => {
-  it('shows the shared answer at once, reads its own, and shares that', async () => {
-    const { rerender } = render(admin(overview));
+/** As the settings pages do, under the notices. */
+function ReadsRevision({ revision }: { revision?: number }) {
+  useSettingsRevision(revision);
+  return users;
+}
+
+describe('a change of the settings', () => {
+  it('is read when a page has read a later revision, and no other', async () => {
+    const { rerender } = render(admin(activity));
     await setupNotice();
-    const own = deferred<AgentAdminSettings>();
-    readSettings.mockReturnValue(own.promise);
-
-    rerender(admin(settingsPage));
-    expect(screen.getByDisplayValue('Cloud Agent')).toBeVisible();
-    expect(screen.queryByText('Loading application settings…')).not.toBeInTheDocument();
-    expect(readSettings).toHaveBeenCalledTimes(2);
-    await act(async () => own.resolve(settings('Compute', { revision: 2 })));
-
-    rerender(admin(users));
-    expect(screen.getByText(/Administrator setup required/)).toHaveTextContent('Compute');
-    expect(readSettings).toHaveBeenCalledTimes(2);
-  });
-
-  it('asks in the review when its own read shows another value than the shared answer', async () => {
-    const { rerender } = render(admin(overview));
-    await setupNotice();
-    const own = deferred<AgentAdminSettings>();
-    readSettings.mockReturnValue(own.promise);
-    rerender(admin(settingsPage));
-
-    const review = await reviewName('New name');
-    await act(async () =>
-      own.resolve(settings('Sign-in', { revision: 2, values: { 'site.app_name': 'Theirs' } })),
+    readSettings.mockResolvedValue(settings(null, { revision: 2 }));
+    rerender(admin(<ReadsRevision revision={1} />));
+    expect(readSettings).toHaveBeenCalledOnce();
+    rerender(admin(<ReadsRevision revision={2} />));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
     );
-    expect(await within(review).findByText('This was changed to Theirs meanwhile.')).toBeVisible();
-    expect(saveSettings).not.toHaveBeenCalled();
+    expect(readSettings).toHaveBeenCalledTimes(2);
   });
 
-  it('saves on the shared answer only what the server accepts at its revision', async () => {
-    const { rerender } = render(admin(overview));
+  it('is taken from the page that has read it, without another request', async () => {
+    const { rerender } = render(admin(activity));
     await setupNotice();
-    readSettings.mockRejectedValue(new APIError('INTERNAL_ERROR', 'Settings unavailable', 503));
-    rerender(admin(settingsPage));
-    await screen.findByText(/Could not refresh/);
-    saveSettings.mockRejectedValue(new APIError('UNKNOWN_ERROR', 'Settings changed.', 409));
-    const review = await reviewName('New name');
-    saveIn(review);
-    expect(await within(review).findByRole('alert')).toHaveTextContent('Settings unavailable');
+    configuration.keep('admin-a', settings(null, { revision: 3 }));
+    rerender(admin(<ReadsRevision revision={3} />));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
+    );
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
 
-    const now = settings('Sign-in', { revision: 2 });
-    readSettings.mockResolvedValue(now);
-    saveSettings.mockImplementation(async (_values, revision) => {
-      if (revision !== 2) throw new APIError('UNKNOWN_ERROR', 'Settings changed.', 409);
-      return { ...now, revision: 3 };
-    });
-    saveIn(review);
-    await waitFor(() => expect(review).not.toBeInTheDocument());
-    expect(screen.queryByText(/Could not refresh/)).not.toBeInTheDocument();
+  it('is not taken from a page that shows an earlier revision', async () => {
+    readSettings.mockResolvedValue(settings('Sign-in', { revision: 3 }));
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    configuration.keep('admin-a', settings(null, { revision: 2 }));
+    rerender(admin(<ReadsRevision revision={2} />));
+    await act(async () => {});
+    expect(await setupNotice()).toBeInTheDocument();
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
+  it('is read where the kept answer is older than the revision that the page has', async () => {
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    readSettings.mockResolvedValue(settings(null, { revision: 5 }));
+    configuration.keep('admin-a', settings('Email', { revision: 4 }));
+    rerender(admin(<ReadsRevision revision={5} />));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
+    );
+    expect(readSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('is read again later after a request whose outcome is not known', async () => {
+    vi.useFakeTimers();
+    render(admin(activity));
+    await settle();
+    // The server is still saving, so a read now would return the values from before.
+    act(() => settingsChangeFailed('admin-a', new APIError('NETWORK_ERROR', 'Connection lost')));
+    await settle();
+    expect(readSettings).toHaveBeenCalledTimes(1);
+
+    readSettings.mockResolvedValue(settings(null, { revision: 2 }));
+    await pass(ADMIN_UNANSWERED_CHANGE_MS);
+    expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument();
+    expect(readSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('empties both answers when it is refused', async () => {
+    render(admin(activity));
+    await setupNotice();
+    readSettings.mockReturnValue(new Promise(() => {}));
+    readQueue.mockReturnValue(new Promise(() => {}));
+    act(() => settingsChangeFailed('admin-a', new APIError('FORBIDDEN', 'Admins only', 403)));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/1 turn waiting/)).not.toBeInTheDocument();
   });
 
   it('reads its own settings also after the clock was set back', async () => {
@@ -301,124 +331,5 @@ describe('the settings editor beside them', () => {
       readAdminSettings(appQueryClient, 'admin-a', new AbortController().signal),
     ).resolves.toEqual(answer);
     expect(readSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it('reads again when a change made elsewhere drops its own read', async () => {
-    const { rerender } = render(admin(overview));
-    await setupNotice();
-    readSettings.mockReturnValue(new Promise(() => {}));
-    rerender(admin(settingsPage));
-    const after = deferred<AgentAdminSettings>();
-    readSettings.mockReturnValue(after.promise);
-    // As when a pgAdmin setup ends that its page has left.
-    await act(async () => settingsChanged('admin-a'));
-
-    await act(async () =>
-      after.resolve(settings('Sign-in', { values: { 'site.app_name': 'Newer name' } })),
-    );
-    expect(await screen.findByDisplayValue('Newer name')).toBeVisible();
-    expect(readSettings).toHaveBeenCalledTimes(3);
-  });
-
-  it('shares a save at once, and no read from before it lands after it', async () => {
-    const { rerender } = render(admin(settingsPage));
-    await settingsShown();
-    const before = deferred<AgentAdminSettings>();
-    readSettings.mockReturnValue(before.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
-    saveSettings.mockResolvedValue(settings(null, { revision: 2 }));
-    const review = await reviewName('New name');
-    saveIn(review);
-    await waitFor(() => expect(review).not.toBeInTheDocument());
-
-    rerender(admin(users));
-    await act(async () => before.resolve(settings('Sign-in')));
-    expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument();
-    expect(readSettings).toHaveBeenCalledTimes(2);
-  });
-
-  it('goes on with a save whose page is left, and shares its answer', async () => {
-    const { rerender } = render(admin(settingsPage));
-    const review = await reviewName('New name');
-    const save = deferred<AgentAdminSettings>();
-    saveSettings.mockReturnValue(save.promise);
-    saveIn(review);
-    rerender(admin(users));
-    expect(screen.getByText(/Administrator setup required/)).toBeVisible();
-    await act(async () => save.resolve(settings(null, { revision: 2 })));
-    await waitFor(() =>
-      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
-    );
-  });
-
-  it('reads again later after a save that lost its connection, whose outcome it does not know', async () => {
-    vi.useFakeTimers();
-    render(admin(settingsPage));
-    await settle();
-    // The server is still saving, so a read now would return the values from before.
-    saveSettings.mockRejectedValue(new APIError('NETWORK_ERROR', 'Connection lost'));
-    await saveName('New name');
-    await settle();
-    expect(readSettings).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Administrator setup required/)).toBeVisible();
-
-    readSettings.mockResolvedValue(settings(null, { revision: 2 }));
-    await pass(ADMIN_UNANSWERED_CHANGE_MS);
-    expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument();
-    expect(readSettings).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not keep a read answered during a save that then fails', async () => {
-    render(admin(settingsPage));
-    const review = await reviewName('New name');
-    const save = deferred<AgentAdminSettings>();
-    saveSettings.mockReturnValue(save.promise);
-    saveIn(review);
-    await waitFor(() => expect(saveSettings).toHaveBeenCalled());
-    const query = adminSettingsQuery('admin-a');
-    await act(async () => {
-      await appQueryClient.query({ ...query, staleTime: 0 });
-    });
-    expect(appQueryClient.getQueryState(query.queryKey)?.isInvalidated).toBe(false);
-
-    readSettings.mockResolvedValue(settings(null, { revision: 2 }));
-    await act(async () => save.reject(new APIError('INTERNAL_ERROR', 'Not saved', 500)));
-    await waitFor(() =>
-      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
-    );
-  });
-
-  it('keeps nothing of a save that ends after its session did', async () => {
-    render(admin(settingsPage));
-    const review = await reviewName('New name');
-    const save = deferred<AgentAdminSettings>();
-    saveSettings.mockReturnValue(save.promise);
-    saveIn(review);
-    cleanup();
-    clearAccountResources();
-    await act(async () => save.resolve(settings(null, { revision: 2 })));
-    expect(appQueryClient.getQueryCache().getAll()).toEqual([]);
-  });
-
-  it('empties both answers when a save is refused', async () => {
-    const { rerender } = render(admin(settingsPage));
-    const review = await reviewName('New name');
-    expect(screen.getByText(/Sign-in/)).toBeVisible();
-    saveSettings.mockRejectedValue(new APIError('FORBIDDEN', 'Admins only', 403));
-    saveIn(review);
-    expect(await screen.findByText('Admin access required.')).toBeVisible();
-
-    readSettings.mockReturnValue(new Promise(() => {}));
-    readQueue.mockReturnValue(new Promise(() => {}));
-    rerender(admin(users));
-    expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/1 turn waiting/)).not.toBeInTheDocument();
-  });
-
-  it('keeps what a recovery token read out of the shared answers', async () => {
-    render(<ApplicationSettings recoveryToken="recovery" />);
-    expect(await settingsShown()).toBeVisible();
-    expect(readSettings).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), 'recovery');
-    expect(appQueryClient.getQueryCache().getAll()).toEqual([]);
   });
 });

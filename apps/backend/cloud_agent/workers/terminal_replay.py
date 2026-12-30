@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -30,7 +31,7 @@ class ReplayCursor:
 
 
 async def _resume(store: Storage, job: dict[str, Any]) -> None:
-    from cloud_agent.application.terminal_coordination import resume_settled_terminal
+    from cloud_agent.application.workspace.terminal_coordination import resume_settled_terminal
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         hydrate_shared_sandbox_manager,
@@ -76,7 +77,8 @@ async def _run_page(store: Storage, rows: list[dict[str, Any]], cursor: ReplayCu
                 if len(running) >= REPLAY_CONCURRENCY or hosts[host] >= REPLAY_HOST_CONCURRENCY:
                     pending.append((index, row))
                     continue
-                running[asyncio.create_task(_resume(store, row))] = host
+                with bind(job_id=row.get("id"), thread_id=row.get("thread_id")):
+                    running[asyncio.create_task(_resume(store, row))] = host
                 hosts[host] += 1
                 started.add(index)
                 # Only across a contiguous dispatched prefix, so that a deadline

@@ -1,0 +1,120 @@
+Each repository of the project is closed to the owner.
+
+== list the files, open a file, open a file to edit it, save a file, show an image, download a file, list the screenshots, summarize the changes, show the changes, download a file as it was
+store conversation_queries.get_job
+github owner/api: refused
+github owner/web: refused
+answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there."}}}
+
+== download the workspace, preview a restore, restore the files
+store conversation_queries.get_job
+github owner/api: refused
+github owner/web: refused
+answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there."}}}
+
+== list the terminals, open a terminal, open a terminal with its stream, sign in in a terminal, keep a sign-in
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: refused
+github owner/web: refused
+answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there."}}}
+
+== attach to a terminal
+store conversation_queries.get_job
+store environments.require_binding_access
+github owner/api: refused
+github owner/web: refused
+answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there."}}}
+
+== type, resize a terminal
+store sandbox.terminal_control_route
+store conversation_queries.get_job
+github owner/api: refused
+github owner/web: refused
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host GET /workspaces/{chat}/terminals, for 30 s
+host DELETE /workspaces/{chat}/terminals/term_1, for 30 s, in a place of close {chat}
+answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there."}}}
+
+== close a terminal
+store sandbox.terminal_control_route
+host DELETE /workspaces/{chat}/terminals/term_1, for 30 s, in a place of close {chat}
+answer 200 {"id":"term_1","shell":"/bin/bash","state":"running","cwd":"/workspace","rows":24,"cols":80,"last_seq":2}
+  with {"cache-control": "no-store"}
+
+== start an action
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: refused
+github owner/web: refused
+store environments.update_environment_action_run: {"state": "failed", "output": "Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there."}
+answer 200 {"id":"run","binding_id":"bind","terminal_id":null,"output":"Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.","state":"failed"}
+  with {"cache-control": "no-store"}
+
+== start an action again
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: refused
+github owner/web: refused
+answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/api' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there."}}}
+  with {"cache-control": "no-store"}
+
+== look at an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host GET /workspaces/{chat}/terminals/term_run/output, for 30 s, in a place of {chat}
+store environments.update_environment_action_run: {"state": "running", "exit_code": null, "output": "so far"}
+answer 200 {"id":"run","binding_id":"bind","terminal_id":null,"output":"so far","state":"running","exit_code":null,"job_id":"{job}"}
+  with {"cache-control": "no-store"}
+
+== stop an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host GET /workspaces/{chat}/terminals/term_run/output, for 30 s, in a place of {chat}
+host DELETE /workspaces/{chat}/terminals/term_run, for 30 s, in a place of close {chat}
+store environments.update_environment_action_run: {"state": "stopped", "output": "so far", "exit_code": null}
+answer 200 {"id":"run","binding_id":"bind","terminal_id":null,"output":"so far","state":"stopped","exit_code":null}
+  with {"cache-control": "no-store"}
+
+== prepare the environment, skip the start script
+store conversation_queries.get_job
+github owner/api: refused
+github owner/web: refused
+answer 403 {"detail":"Repository is not available to this owner"}
+  with {"cache-control": "no-store"}
+
+== show the environment
+store conversation_queries.get_job
+store environments.workspace_environment_view
+store host_pool.host_for_job
+host GET /workspaces/{chat}/environment/status, for 5 s
+  asks {"binding_id": "bind"}
+store environments.redact_environment_steps
+answer 200 {"binding_id":"bind","required":true,"steps":[{"phase":"start","state":"failed"}]}
+  with {"cache-control": "no-store"}
+
+== stop the turn
+store conversation_queries.get_job
+store attempt_commands.request_cancel
+store goal_wakeups.claim_wakeups
+store pending_messages.settle_queue
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+host POST /workspaces/{chat}/terminals/resume, for 60 s
+store sandbox.mark_terminal_resume_complete
+store conversation_queries.get_job
+answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}
+  with {"cache-control": "no-store"}

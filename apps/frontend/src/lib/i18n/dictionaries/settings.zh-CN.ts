@@ -5,7 +5,8 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.shortcuts.navigation': '导航',
   'settings.shortcuts.recordingHelp':
     '点击快捷键，再按下 {modifier} 加字母，可同时按 Shift。按 Esc 取消。',
-  'settings.shortcuts.search': '搜索任务',
+  'settings.shortcuts.search': '搜索',
+  'settings.shortcuts.searchAbout': '搜索你的任务。在管理后台中，搜索的是管理后台的内容。',
   'settings.shortcuts.sidebar': '展开或收起任务列表',
   'settings.shortcuts.workspace': '打开或关闭工作区',
   'settings.shortcuts.change': '修改“{action}”的快捷键',
@@ -32,6 +33,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.profile.image': '头像',
   'settings.profile.upload': '上传图片',
   'settings.profile.remove': '移除头像',
+  'settings.profile.companion': '宝可梦',
   'settings.profile.imageHelp': '支持 PNG、JPEG 或 WebP，最大 2 MB',
   'settings.profile.firstName': '名',
   'settings.profile.lastName': '姓',
@@ -127,6 +129,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.gettingStarted.act.model': '连接',
   'settings.gettingStarted.act.enable': '启用',
   'settings.gettingStarted.act.connect': '连接',
-  'settings.gettingStarted.act.repository': '授权',
+  'settings.gettingStarted.act.repository': '选择',
   'settings.gettingStarted.act.task': '开始',
 };

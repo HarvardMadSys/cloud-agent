@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { latestJob } from '../conversationJob';
@@ -80,10 +80,13 @@ export function useWorkspaceTabs(
   const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId)}`;
   const fallback = defaultWorkspaceTab(source.repo);
   const [state, setState] = useState(() => read(key, fallback));
-  function update(next: TabsState) {
-    setState(next);
+  // One event may add a tab and then select it, before the page is drawn again.
+  const now = useRef(state);
+  function update(change: Partial<TabsState>) {
+    now.current = { ...now.current, ...change };
+    setState(now.current);
     try {
-      sessionStorage.setItem(key, JSON.stringify(next));
+      sessionStorage.setItem(key, JSON.stringify(now.current));
     } catch {
       // The mounted workspace still works when tab preferences cannot be saved.
     }
@@ -92,53 +95,60 @@ export function useWorkspaceTabs(
     selected: state.selected,
     chats: state.chats,
     select(selected: WorkspaceTab) {
-      update({ ...state, selected });
+      update({ selected });
     },
-    add() {
+    /** Opens a new side chat, or the one that `kept` names. */
+    add(kept?: Omit<SideChatTab, 'number'>) {
+      if (kept && now.current.chats.some((chat) => chat.id === kept.id)) {
+        update({ selected: kept.id });
+        return kept.id;
+      }
       const chat: SideChatTab = {
-        id: `side-chat-${crypto.randomUUID()}`,
-        number: state.nextNumber,
-        anchor: sideChatAnchor(source, jobs),
+        ...(kept ?? {
+          id: `side-chat-${crypto.randomUUID()}`,
+          anchor: sideChatAnchor(source, jobs),
+        }),
+        number: now.current.nextNumber,
       };
       update({
         selected: chat.id,
-        chats: [...state.chats, chat],
-        nextNumber: state.nextNumber + 1,
+        chats: [...now.current.chats, chat],
+        nextNumber: now.current.nextNumber + 1,
       });
       return chat.id;
     },
     /** Shows the review of this turn. Without one, `prompt` starts it. */
     review(prompt?: string) {
-      const existing = state.chats.find(
+      const existing = now.current.chats.find(
         (chat) => chat.reviewPrompt && chat.anchor?.jobId === source.id,
       );
       if (existing) {
-        update({ ...state, selected: existing.id });
+        update({ selected: existing.id });
         return existing.id;
       }
       if (!prompt) return null;
       const chat: SideChatTab = {
         id: `side-chat-${crypto.randomUUID()}`,
-        number: state.nextNumber,
+        number: now.current.nextNumber,
         anchor: { jobId: source.id, sandboxId: source.sandboxId ?? '' },
         reviewPrompt: prompt,
       };
       update({
         selected: chat.id,
-        chats: [...state.chats, chat],
-        nextNumber: state.nextNumber + 1,
+        chats: [...now.current.chats, chat],
+        nextNumber: now.current.nextNumber + 1,
       });
       return chat.id;
     },
     close(id: SideChatTab['id']) {
-      const index = state.chats.findIndex((chat) => chat.id === id);
-      const chats = state.chats.filter((chat) => chat.id !== id);
+      const index = now.current.chats.findIndex((chat) => chat.id === id);
+      const chats = now.current.chats.filter((chat) => chat.id !== id);
       const selected =
-        state.selected === id
+        now.current.selected === id
           ? (chats[Math.min(index, chats.length - 1)]?.id ?? fallback)
-          : state.selected;
+          : now.current.selected;
       // Closing is only a workspace action: it stops no job and deletes no receipt.
-      update({ ...state, selected, chats });
+      update({ selected, chats });
       return selected;
     },
   };

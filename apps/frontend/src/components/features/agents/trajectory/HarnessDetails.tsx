@@ -13,12 +13,12 @@ import type { HarnessInventory, TrajectoryStep } from './trajectorySteps';
 import type { HarnessTab } from './trajectoryInspectorTabs';
 
 /** A value the runtime reported, or the fact that it reported none. */
-function Reported({ value, mono = true }: { value: string | null; mono?: boolean }) {
+function Reported({ value }: { value: string | null }) {
   const t = useT();
   if (value === null) {
     return <span className="text-muted">{t('stepDetails.notRecorded')}</span>;
   }
-  return <span className={mono ? 'font-mono' : undefined}>{value}</span>;
+  return <span className="font-mono">{value}</span>;
 }
 
 function ToolNames({ harness }: { harness: HarnessInventory }) {
@@ -31,7 +31,7 @@ function ToolNames({ harness }: { harness: HarnessInventory }) {
       {harness.tools.map((name) => (
         <li
           key={name}
-          className="rounded border border-gray-200 px-1.5 py-0.5 font-mono text-[12px] text-gray-700 dark:border-white/10 dark:text-gray-300"
+          className="rounded border border-border px-1.5 py-0.5 font-mono text-[12px] text-foreground"
         >
           {name}
         </li>
@@ -44,7 +44,6 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
   const t = useT();
   const idPrefix = `step-${step.key}`;
   const harness = step.harness;
-  const payload = step.sourceEvents[0]?.payload ?? {};
   if (!harness) {
     return (
       <TabPanel idPrefix={idPrefix} tab={tab}>
@@ -56,7 +55,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
   if (tab === 'tools') {
     return (
       <TabPanel idPrefix={idPrefix} tab="tools">
-        <TruncationNote payload={payload} />
+        <TruncationNote cut={step.truncated} />
         <DetailSection
           title={t('stepDetails.toolsReported', { count: harness.tools.length })}
           about={t('stepDetails.toolsNote')}
@@ -90,7 +89,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
 
   return (
     <TabPanel idPrefix={idPrefix} tab="systemPrompt">
-      <TruncationNote payload={payload} />
+      <TruncationNote cut={step.truncated} />
       <EmptyNote>{t('stepDetails.noSystemPrompt')}</EmptyNote>
       <Facts look="small">
         <Fact label={t('stepDetails.runtimeVersion')}>

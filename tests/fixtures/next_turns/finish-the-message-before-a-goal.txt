@@ -1,0 +1,53 @@
+The owner's message, which went before the goal's next round, succeeds as a turn.
+
+starts turn-4
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-3: no key update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_goal_wakeups #2: update
+  - agent_jobs turn-3: no key update
+  - advisory lock: exclusive
+  - agent_environment_bindings #1: key share
+
+rows
+agent_goal_wakeups #2: updated
+  state: "pending" -> "processed"
+  waiting_job_id: "turn-3" -> null
+  attempts: 0 -> 1
+  renewed updated_at
+agent_jobs turn-3: updated
+  state: "running" -> "succeeded"
+  detail: null -> "ended succeeded"
+  renewed updated_at, revision
+agent_jobs turn-4: inserted
+  id: "turn-4"
+  thread_id: "chat-1"
+  user_id: "01KA0000000000000000000001"
+  parent_job_id: "turn-3"
+  turn_no: 4
+  base_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  task_prompt: "<goal_round kind=\"work\" round=\"2\"> ..."
+  runtime: "claude-code"
+  model: "glm-5.1"
+  state: "queued"
+  cancel_requested: false
+  terminal_resume_pending: false
+  metadata: {}
+  client_request_id: "goal:chat-1:goal-1:work:job:turn-2"
+  client_request_fingerprint: "goal-round:work:2"
+  turn_source: "goal"
+  goal_round: 2
+  goal_revision: 1
+  goal_id: "goal-1"
+  goal_round_kind: "work"
+  input_seq_at_create: 2
+  revision: 0
+  model_connection_id: "model_connections #1"
+  now: created_at, updated_at
+agent_threads chat-1: updated
+  queue_settled_job_id: "turn-2" -> "turn-3"
+  renewed updated_at, revision, last_activity_at

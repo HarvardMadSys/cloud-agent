@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     CHAT_CHECKPOINT_LABEL,
@@ -16,10 +15,11 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
     ChatSandboxSpec,
+    checkpoint_image_reference,
 )
+from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
-from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.network.chat_sandbox_network import CHAT_BOOTSTRAP_NETWORK, CHAT_OFFLINE_DNS
 from cloud_agent_host.observe import guest_observer
 from cloud_agent_shared.environment_snapshots import snapshot_image_reference

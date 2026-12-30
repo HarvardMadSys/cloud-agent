@@ -23,32 +23,35 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_connection import (
+    EMPTY_RUNTIME_MCP_CONFIG,
+    ExactBaseUrl,
+    RuntimeMCPConfig,
+    SubscriptionBaseUrl,
+)
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.line_guard import events_or_raw_line
+from cloud_agent_host.cli_events.normalized_event import (
+    ERROR,
+    LIFECYCLE,
+    MESSAGE,
+    RAW,
+    NormalizedEvent,
+    one_of,
+)
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
+from cloud_agent_host.cli_events.request_meter import MeterRecord, TurnMeter
+from cloud_agent_host.cli_events.stream_deltas import DeltaBatcher, StreamDelta
+from cloud_agent_host.cli_events.unreadable_fields import unreadable_text
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import (
     DriverError,
     QuestionWriteRefused,
     StaleActivationWrite,
 )
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.native_process_input import NativeProcessInput
-from cloud_agent_host.request_meter import MeterRecord, TurnMeter
-from cloud_agent_host.runtimes import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    ERROR,
-    LIFECYCLE,
-    MESSAGE,
-    RAW,
-    ExactBaseUrl,
-    NormalizedEvent,
-    ReplyPreview,
-    RuntimeMCPConfig,
-    SubscriptionBaseUrl,
-    one_of,
-)
-from cloud_agent_host.runtimes.unreadable import unreadable_text
-from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
+from cloud_agent_shared.log_context import LogIds
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -353,6 +356,9 @@ class LaunchContext:
     provided: bool = False
     #: Every value this launch brings into the sandbox, masked in quoted diagnostics.
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
+    #: The conversation and the sandbox, for the log lines of threads that last as long as the
+    #: process. Never a turn's ids: the process serves many.
+    log_ids: LogIds = field(default_factory=LogIds)
 
 
 class CommandsLeft(Enum):

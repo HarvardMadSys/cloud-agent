@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/mcp';
 import { useAction } from '@/lib/useAction';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { serviceText } from '@/lib/i18n/mcpServiceText';
 import { noAnswer, ownWords, Refusal } from '@/lib/utils/errors';
@@ -186,9 +187,9 @@ export function McpImportStep({
 
   return (
     <div>
-      <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
-        <div className="flex items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-white/10 dark:bg-white/5">
-          <label htmlFor={inputId} className="font-mono text-xs text-gray-600 dark:text-gray-300">
+      <div className="overflow-hidden rounded-xl border border-border">
+        <div className="flex items-center justify-between gap-3 border-b border-border bg-surface-hover/60 px-3 py-2">
+          <label htmlFor={inputId} className="font-mono text-xs text-secondary">
             mcp.json
           </label>
           <div className="flex gap-3 text-xs text-secondary">
@@ -239,10 +240,7 @@ export function McpImportStep({
             {t(one ? 'mcpAdd.json.foundOne' : 'mcpAdd.json.found', { count })}
           </p>
           {preview.drafts.map((draft) => (
-            <div
-              key={draft.label}
-              className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10"
-            >
+            <div key={draft.label} className="mt-3 rounded-xl border border-border p-3">
               <p className="break-words text-sm font-medium text-foreground">
                 {shownName(t, draft.label)}
               </p>
@@ -286,21 +284,20 @@ export function McpImportStep({
               ))}
             </Callout>
           ) : null}
-          <button
-            type="button"
+          <Button
+            look="primary"
             disabled={
               !preview.drafts.length ||
               missingSecrets.some(({ server, name }) => !secrets[server]?.[name]?.trim())
             }
-            aria-disabled={saving}
-            aria-busy={saving}
+            busy={saving}
             onClick={() => void run(save)}
-            className="ui-button ui-button-primary ui-button-held mt-4"
+            className="mt-4"
           >
             {saving
               ? t('mcpAdd.json.adding')
               : t(one ? 'mcpAdd.json.addOne' : 'mcpAdd.json.add', { count })}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>

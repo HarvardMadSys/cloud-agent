@@ -4,12 +4,10 @@ import '@testing-library/jest-dom/vitest';
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -19,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { listAdminTeams, type AdminTeamSummary } from '@/lib/api/adminTeams';
 import { APIError } from '@/lib/utils/errors';
 
@@ -56,7 +57,13 @@ function account(id: string, name: string | null, email: string | null): Account
     id,
     email,
     status: 'active',
-    identity: { email, login_name: null, phone: null, user_name: name, label: email ?? id },
+    identity: {
+      email,
+      login_name: null,
+      phone: null,
+      user_name: name,
+      label: email ?? id,
+    },
   } as AccountEntry;
 }
 
@@ -74,11 +81,17 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/admin/users/teams');
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('Admin → Teams', () => {
   it('lists each team with its owner, counts and a link to it', async () => {
-    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [team()], next_before: null });
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [team()],
+      next_before: null,
+    });
 
     render(<AdminTeamsPage />);
 
@@ -92,7 +105,9 @@ describe('Admin → Teams', () => {
     const row = link.closest('tr')!;
     // The owner is named as every admin page names an account, linking to its page.
     expect(
-      await within(row).findByRole('link', { name: 'Alice Liddell alice@example.com' }),
+      await within(within(row).getAllByRole('cell')[0]).findByRole('link', {
+        name: 'Alice Liddell alice@example.com',
+      }),
     ).toHaveAttribute('href', '/admin/users/alice');
     expect(
       within(row)
@@ -104,6 +119,7 @@ describe('Admin → Teams', () => {
       expect.any(AbortSignal),
     );
     expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('aria-current', 'page');
+    expect(document.title).toMatch(/^Teams · Users · Admin/);
   });
 
   it('names an owner without a profile name by the email, else as Unnamed user and the end of the id', async () => {
@@ -129,28 +145,39 @@ describe('Admin → Teams', () => {
     });
     render(<AdminTeamsPage />);
     const ownerCell = async (name: string) =>
-      within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[1];
+      within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[0];
     expect(
-      await within(await ownerCell('Platform')).findByRole('link', { name: 'bob@example.com' }),
+      await within(await ownerCell('Platform')).findByRole('link', {
+        name: 'bob@example.com',
+      }),
     ).toHaveAttribute('href', '/admin/users/bob');
     expect(
-      await within(await ownerCell('Data')).findByRole('link', { name: 'Unnamed user …5G8W9Y' }),
+      await within(await ownerCell('Data')).findByRole('link', {
+        name: 'Unnamed user …5G8W9Y',
+      }),
     ).toHaveAttribute('href', `/admin/users/${CAROL}`);
   });
 
   it('shows the name the team list has until the owner’s account is read', async () => {
     vi.mocked(lookupAccounts).mockReturnValue(new Promise(() => {}));
-    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [team()], next_before: null });
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [team()],
+      next_before: null,
+    });
     render(<AdminTeamsPage />);
     const row = (await screen.findByRole('link', { name: 'Platform' })).closest('tr')!;
-    expect(within(row).getAllByRole('cell')[1]).toHaveTextContent(/^Alice Liddell alice$/);
+    expect(within(row).getAllByRole('cell')[0]).toHaveTextContent(/^Alice Liddell alice$/);
   });
 
   it('says beside the owner of an active team when the owner cannot use Agent', async () => {
     vi.mocked(listAdminTeams).mockResolvedValue({
       teams: [
         team({ owner_standing: 'suspended' }),
-        team({ id: 'ateam_2', name: 'Data', owner_standing: 'access_withdrawn' }),
+        team({
+          id: 'ateam_2',
+          name: 'Data',
+          owner_standing: 'access_withdrawn',
+        }),
         // An owner whose account could not be read is not flagged.
         team({ id: 'ateam_3', name: 'Ops', owner_standing: null }),
         // A deleted team needs no owner.
@@ -166,7 +193,7 @@ describe('Admin → Teams', () => {
     });
     render(<AdminTeamsPage />);
     const ownerCell = async (name: string) =>
-      within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[1];
+      within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[0];
 
     // The standing is words with a dot; the hover text is on what holds both.
     expect(
@@ -203,12 +230,14 @@ describe('Admin → Teams', () => {
       next_before: 'ateam_1',
     });
     render(<AdminTeamsPage />);
-    await screen.findByText('Deleted');
+    await screen.findByText('Deleted', { selector: 'th *' });
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search teams' }), {
       target: { value: '  bob  ' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search teams' }), {
+      key: 'Enter',
+    });
     await waitFor(() =>
       expect(listAdminTeams).toHaveBeenLastCalledWith(
         { q: 'bob', state: 'active', before: null },
@@ -234,24 +263,32 @@ describe('Admin → Teams', () => {
   });
 
   it('keeps the search and the state shown in the address bar', async () => {
-    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [team()], next_before: null });
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [team()],
+      next_before: null,
+    });
     render(<AdminTeamsPage />);
     await screen.findByRole('link', { name: 'Platform' });
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search teams' }), {
       target: { value: '  bob  ' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search teams' }), {
+      key: 'Enter',
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Deleted' }));
     await waitFor(() => expect(window.location.search).toBe('?q=bob&state=deleted'));
   });
 
   it('opens with the search and state the address bar holds, as on Back from a team', async () => {
     window.history.replaceState(null, '', '/admin/users/teams?q=bob&state=all');
-    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [],
+      next_before: null,
+    });
     render(<AdminTeamsPage />);
 
-    expect(await screen.findByText('No team matches “bob”.')).toBeInTheDocument();
+    expect(await screen.findByText('No teams match')).toBeInTheDocument();
     expect(listAdminTeams).toHaveBeenCalledExactlyOnceWith(
       { q: 'bob', state: 'all', before: null },
       expect.any(AbortSignal),
@@ -261,28 +298,65 @@ describe('Admin → Teams', () => {
   });
 
   it('names the filter that found nothing', async () => {
-    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [],
+      next_before: null,
+    });
     render(<AdminTeamsPage />);
-    expect(await screen.findByText('No active teams.')).toBeInTheDocument();
+    expect(await screen.findByText('No active teams')).toBeInTheDocument();
 
     // Active teams may well exist; none of them is deleted.
     fireEvent.click(screen.getByRole('button', { name: 'Deleted' }));
-    expect(await screen.findByText('No deleted teams.')).toBeInTheDocument();
+    expect(await screen.findByText('No deleted teams')).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search teams' }), {
       target: { value: 'bob' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    expect(await screen.findByText('No deleted team matches “bob”.')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search teams' }), {
+      key: 'Enter',
+    });
+    expect(await screen.findByText('No deleted teams match')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    expect(await screen.findByText('No team matches “bob”.')).toBeInTheDocument();
+    expect(await screen.findByText('No teams match')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search teams' }), {
-      target: { value: '' },
+    // The way back from a search that found nothing keeps the state shown.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('No teams yet')).toBeInTheDocument();
+  });
+
+  it('keeps the rows when Refresh fails, and says from when they are', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 20, 9, 12) });
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [team()],
+      next_before: null,
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    expect(await screen.findByText('No teams yet.')).toBeInTheDocument();
+    render(<AdminTeamsPage />);
+    await screen.findByRole('link', { name: 'Platform' });
+    vi.setSystemTime(new Date(2026, 11, 20, 9, 30));
+    vi.mocked(listAdminTeams).mockRejectedValueOnce(new Error('Out of reach'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Could not refresh. Showing 09:12.')).toBeInTheDocument();
+    expect(screen.getByText('Out of reach')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Platform' })).toBeInTheDocument();
+  });
+
+  it('is in the administrator’s language', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [team({ owner_standing: 'access_withdrawn' })],
+      next_before: 'ateam_1',
+    });
+    render(
+      <LocaleProvider>
+        <AdminTeamsPage />
+      </LocaleProvider>,
+    );
+    expect(await screen.findByRole('link', { name: 'Platform 的 3 名成员' })).toBeInTheDocument();
+    expect(screen.getAllByText('已撤销权限').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '显示更多有效的团队' })).toBeInTheDocument();
+    localStorage.clear();
   });
 
   it('shows the admin notice when access is refused', async () => {

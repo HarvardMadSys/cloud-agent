@@ -15,20 +15,18 @@ import pytest
 from tests.support.member_loopback import HELPER_IN_PLACE
 from tests.support.owners import launch_connection
 
+from cloud_agent.sandbox_manager.sandbox_commands import prepare_environment
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlaneClient,
 )
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_members import (
     MEMBER_REAPER_TARGET,
     member_inference_env_path,
 )
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.sandbox_browser import LAUNCHER
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
@@ -309,12 +307,13 @@ async def test_preparation_sends_the_whole_binding(client_kind):
         requests.append(request)
         if request.url.path == "/health":
             return httpx.Response(200, json={"ok": True})
-        return httpx.Response(200, json={"status": "ready"})
+        prepared = {"binding_id": "bind", "container_id": "c1", "boot_id": "b1", "steps": []}
+        return httpx.Response(200, json=prepared)
 
     if client_kind == "control-plane":
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             broker = ControlPlaneClient("http://broker", "credential", client=client)
-            await broker.prepare_environment("workspace", bound)
+            await prepare_environment(broker, "workspace", bound)
     else:
         supervisor = SandboxManagerClient("http://broker", "credential")
         supervisor._client.close()

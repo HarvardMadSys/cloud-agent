@@ -75,8 +75,10 @@ CONTROL PLANE  one main process, three relay processes
                integrations  goals  deployment
  adapters      storage (repositories and shared SQL)   providers   host_client
  capabilities  mcp  source_control  context  usage  memory  skills  account rules  sandbox_archive ...
- core          domain   schemas   ports with several implementations
- foundation    outbound   settings   tokens   crypto   logging
+ core          schemas   ports with several implementations
+ settings      the declarations, the saved values and what is read of them, tokens
+ domain        rules and vocabulary, without I/O; reads no setting
+ foundation    outbound   crypto   logging
 
 SHARED         contract, trajectory model, agent CLI catalog, egress rules, masking
 
@@ -100,7 +102,7 @@ Most are one type or one function in the wrong place.
 | Where | What | Change |
 |---|---|---|
 | `ports`, `schemas` to a capability (18) | A port or a wire model names a capability's type | The type moves to `domain/` or `schemas/` |
-| `settings` to `domain`, `accounts`, `ports` (6), and to `source_control` (1) | The registry imports each owner's list of settings | Owners hand their lists to the registry at assembly |
+| `settings` to `domain`, `accounts`, `ports` (6), and to `source_control` (1) | The registry imports each owner's list of settings | The registry gets a layer of its own above `domain`, which reads no setting. A registration at assembly would leave the registry empty in a program that skips it |
 | `accounts` to `application`, `storage` (4) | Two command-line programs | They move to `deployment/` |
 | Three single ones (3) | `storage` to `goals`, `mcp` to `application`, `schemas` to `ports` | One type or function moves down |
 | Host, `container` upward (27) | The container manager installs CLIs, names checkpoints and builds the network guard | See [The container](#the-host) |
@@ -111,7 +113,7 @@ Most are one type or one function in the wrong place.
 
 | State or decision | Owner |
 |---|---|
-| Turn, attempt, host slot | **Turn ledger** in storage: `enqueue`, `copy_ended` for a Fork, `claim`, `admit`, `end_turns`, `requeue_turn`, `request_stop`. Nothing else writes the state of a turn |
+| Turn, attempt, host slot | **Turn ledger** in storage: `enqueue`, `copy_ended` for a Fork, `claim`, `admit`, `end_turns`, `end_attempt`, `request_stop`. Nothing else writes the state of a turn |
 | How a turn ends and whether it is tried again | **Turn rules** in `domain/`: functions over facts, without I/O |
 | What a conversation does next | **Conversation advancer** in `application/turns` |
 | Sandbox group and member state | `sandbox_transitions`, as today |
@@ -126,7 +128,7 @@ Most are one type or one function in the wrong place.
 
 ### The end of a turn
 
-`end_turns` and `requeue_turn` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for a withdrawn goal round. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member, group and residency. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
+`end_turns` and `end_attempt` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for the queued turns of a group that a claim may still take. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member, group and residency. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
 
 | Cause | The turn becomes | Its attempt | Its sandbox member | Its goal |
 |---|---|---|---|---|
@@ -134,7 +136,7 @@ Most are one type or one function in the wrong place.
 | Handed back before it began | Queued. Cancelled if a Stop waits. Failed once the checkpoint is given up as invalid, which takes more than one report | `aborted` | Released, and the restore with it | Pauses if the turn ended and was its round |
 | Lease expired, and at most a restore had begun | Queued, or failed after the last try. Cancelled if a Stop waits | `superseded` | A group that was being restored goes back to its checkpoint | As above |
 | Lease expired after the member was reserved or the prompt admitted | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Its context is lost | As above |
-| Lease expired after the turn settled | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Released, context kept | As above |
+| Lease expired after the turn settled | What the settlement said. Without that, failed. **Never run again.** Cancelled if a Stop waits | `superseded` | Released, context kept | As above |
 | Lease expired on an attempt that is no longer the turn's, or whose turn has ended | Unchanged | `superseded` | As its own rows say | Not touched |
 | Stopped in the queue | Cancelled | | | Is woken, and pauses if the turn was its round |
 | Chat deleted, access ended | Cancelled. A running turn is asked to stop | | Its residency ends | Pauses |
@@ -142,15 +144,19 @@ Most are one type or one function in the wrong place.
 | Context lost, sandbox lost | Failed, for every queued turn of the chat | | | Pauses |
 
 
-The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
+The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again.
 
-**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Today it fails a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
+**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Before, it failed a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
 ### What a conversation does next
 
-`advance(thread_id)` runs after the commit, sends a waiting message or judges the goal, and returns the turn it started. A mark for each conversation says only when to look. The transaction that creates the work writes it, only when a message waits or a goal is active. It has a counter, and is cleared only if the counter has not moved. Goal wakeups keep their rows, because an owner's edit and the end of a round can both be pending and decide differently.
+`advance(thread_id)` runs after the commit, sends a waiting message or judges the goal, and returns the turn it started. Goal wakeups keep their rows, because an owner's edit and the end of a round can both be pending and decide differently.
 
-One sweep reads turns, messages and goals, never only the marks, so a missing mark delays work and loses none. It replaces four loops.
+One sweep finds the conversations that no request advanced, by reading their turns, messages and goals. It replaces the three loops for waiting messages and goals. It looks at four conversations at a time, since GitHub can be slow to answer for one. Its cursor moves before it looks, and begins at a random place in a new process, so that no conversation is always first and none is always last.
+
+The sweep runs every 30 seconds. The reaper wakes it when it has ended a turn, and so does the recovery of a "Send now" when it gives a message back to its queue. Neither calls `advance` itself: GitHub can be slow to answer for one conversation, and the leases of the others must not wait for that. A wake during a sweep starts another one after it, and several wakes start one.
+
+The first design had a mark for each conversation that says when to look at it. It is left out. With 400,000 conversations, 4 million turns and 20,000 due wakeups, the sweep reads its first page in 0.56 seconds while 20,000 queues are paused, and in 2.6 seconds while 100,000 are. A mark would be written by each transaction that ends a turn or adds work, and the sweep would still have to find the marks that are missing. The question comes back near 100,000 paused queues: whether a queue has seen the end of its newest turn compares a conversation with another table's row, which no index can hold.
 
 A failure of `advance` is logged and left to the sweep. It never becomes the answer to a request whose turn has ended.
 
@@ -159,18 +165,38 @@ A failure of `advance` is logged and left to the sweep. It never becomes the ans
 ```python
 SETTLE = Call(
     "POST", "/v1/agent/worker/jobs/{job_id}/sandbox/settle",
-    request=SettleRequest, answer=ThreadSandbox, refusal=Refusal,
+    request=SettleRequest, answer=ThreadSandbox, refusals=(...),
     timeout_s=10, repeatable=True,
 )
 ```
 
-A call also says the largest answer to read and whether it may start the container. The rules:
+A call also says three things that the control plane acts on: whether it may start the container of the chat's sandbox, which places it waits for, and the largest answer to read if that is more than the usual limit. The control plane counts a start for exactly the calls that may start a container. The rules:
 
 - The caller says how long to repeat it. A settlement is repeated while the lease holds. A repeatable route answers a repeat with what the first try stored. A test sends each one twice.
 - The host's client masks secrets in what it sends to the control plane. A call that must not be masked says so with the reason. Calls to the Sandbox Manager are never masked, since that would corrupt prompts and launch credentials.
 - A refusal has a code and an optional sentence, and never repeats a value of the request.
 - The receiver validates and the sender does not.
 - Between the control plane and hosts, a change is additive for one release in both directions, because hosts finish their turns and roll forward after the control plane. A receiver ignores unknown fields, and an unknown code is read as `unknown`. The runner and the Sandbox Manager are replaced together and need no such care.
+
+Of the runner's 28 requests to the Sandbox Manager, 25 are declared, in `cloud_agent_shared/contract/`:
+
+| Declared | Module |
+|---|---|
+| The turn, the acquire of a member, the start of its agent's CLI | `manager_start` |
+| A member's eleven other steps: settle, abandon, interrupt, wait for a sign-in, kept login, native memories, point before the run, forgotten installation, lost residency, idle stop, whether its sandbox was made | `manager_members` |
+| The host's settings, archive policy and profiling policy, stored incidents, inventory | `manager_host` |
+| Installation snapshots: capture, list, delete | `manager_snapshots` |
+| The preparation of an environment and its cancellation, the owner's SSH servers | `manager_environment` |
+
+The turn is answered with a stream. Its lines have no shared type: both sides are tested with the same recorded ones, and a check on reading would change what becomes of an incomplete line. It is never repeatable.
+
+One is not declared:
+
+| Request | Why not |
+|---|---|
+| `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
+
+The control plane's own requests are calls as well. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. `manager_terminals` has those about a chat's terminals and the sign-ins that have a sandbox of their own. `manager_environment` has the preparation of an environment and its state, and the owner's SSH servers. `manager_deletion` has the steps that delete a stopped sandbox, with an archive and without, and the state of a chat's sandbox. `manager_sessions` has what is asked about a chat's agent session: its registration, its Forks, and Stop, messages and answers for the turn that runs. The control plane sends the preparation, the servers, the inventory and the end of a residency as the runner does. The download and the output of a terminal are answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
 
 ### Opening a chat's workspace
 
@@ -209,6 +235,12 @@ The runner and the Sandbox Manager stay two programs. The program that runs Git 
 
 The suspension of terminals goes from the runner to the Sandbox Manager directly, keyed by the turn and its activation. The marker, the replay and the control plane's own suspension stay until the Sandbox Manager is shown to end the suspension of a dead attempt by itself.
 
+The Sandbox Manager notes each turn's suspension with the lease under which the turn asked. It ends the suspension when the turn resumes the terminals, or when the turn settles or abandons its lease, also if the Supervisor had already ended that lease. While a step that the Sandbox Manager runs still holds the workspace, the suspension stays. If the turn is done by then, it ends when the workspace is released. A later turn of the chat ends what an older one left behind, once it has prepared the workspace.
+
+The first design also had the runner report a turn whose process died, so that its terminals go on at once. This was built and taken out again, because the process's commands go on without it. Docker unpacks a checkout whose copy has begun, and no process in the container shows that. A `docker exec` whose client was killed leaves its command running. A test with stand-ins for Docker, killed in the middle of each, showed all remaining files written afterwards. Ending the clients stopped only the copy, and only after what Docker had already received. The terminals must not run beside such a command, so they wait for the control plane's replay, as before: the rest of the lease, the reaper and the replay, which was 149 to 172 seconds in measurements.
+
+This is what still needs the control plane's own suspension, the marker and the replay. `cloud_agent_host/turn/terminal_suspension.py` lists the conditions for removing them.
+
 ### An agent CLI
 
 One entry in the shared catalog and one package under `runtimes/`. The catalog holds every fact that both sides and the web app need. A test adds a made-up CLI and fails if any other file has to name it.
@@ -225,9 +257,10 @@ No program reads these, so they go: unused functions and constants, resets of go
 
 Each removes data, a feature or a public route, or changes a security boundary written in `AGENTS.md`, so the owner decides. Until then each stays as it is.
 
+The owner decided one on 2026-12-30: no more initial and final archives of a sandbox are taken. Nothing read them back, and the first prompt waited for the initial one. Objects that are stored stay in the bucket.
+
 | Decision | For | Against |
 |---|---|---|
-| Stop taking the initial and final archives of a sandbox | Nothing reads them back, and the first prompt waits for the initial one | They are kept for export and forensics |
 | Remove the move of a whole server | Moving chats out through checkpoints does the same job in about a fifth of the code | Groups without a checkpoint cannot move |
 | Remove operation profiling | About 7,000 lines and five tables, off by default | Stage times for each sample |
 | Replace the admin's sandbox change feed and the copy of recent requests with plain queries | Fewer triggers on every heartbeat | A page reads more at a time |
@@ -252,7 +285,7 @@ Pieces of one step can be built at the same time unless the text says otherwise.
 | Splits on the host | Commands, labels and paths byte for byte the same |
 | Turn ledger | The recorded endings are identical, `test_lock_order.py` is unchanged, and finish, reaper and Stop are raced on PostgreSQL |
 | Stored outcome | A lost finish and a runner lost during the upload both end as decided. A message that the turn took is not sent again. An older runner and an older control plane each still work |
-| Advancer | No goal gets two rounds while old and new loops run together. Waiting messages and goals are backfilled first |
+| Advancer | No goal gets two rounds while old and new loops run together. The sweep finds what the old loops found |
 | `ChatWorkspace` | The order of registration, fence and request. A run on a real host |
 | `ModelConnections` | Both sets of API tests unchanged. No claim carries a key of the deployment |
 | Ports | The SQL text is unchanged |

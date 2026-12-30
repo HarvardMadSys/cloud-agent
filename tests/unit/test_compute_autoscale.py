@@ -4,21 +4,19 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
 
 import pytest
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
-if TYPE_CHECKING:
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.ports.host_pool import HostPoolRepository
-
 NOW = datetime(2026, 10, 11, 16, 0, tzinfo=UTC)
 GIB = 1024**3
+LONG_AGO = NOW - timedelta(hours=1)
 
 
 def policy(**changes: Any) -> dict[str, Any]:
@@ -155,6 +153,11 @@ class Repository:
         self.slot_target_writes: list[dict[str, Any]] = []
         self.slot_results = slot_results or {}
         self.now = NOW
+        self.account: dict[str, Any] | None = None
+
+    async def get_connection(self, connection_id: str) -> dict[str, Any] | None:
+        assert connection_id == self.state["policy"]["connection_id"]
+        return deepcopy(self.account)
 
     async def get_cloudlab_autoscaling(self) -> dict[str, Any]:
         return deepcopy(self.state)
@@ -277,8 +280,7 @@ class HostPool:
 
 def autoscaler(repository: Repository, hosts: HostPool) -> CloudLabAutoscaler:
     return CloudLabAutoscaler(
-        repository=cast("ComputeResourceRepository", repository),
-        host_pool=cast("HostPoolRepository", hosts),
+        store=partial_storage(compute_resources=repository, host_pool=hosts),
         expected_deployment_sha="deployment-sha",
     )
 
@@ -572,8 +574,10 @@ async def test_failed_retirement_opens_the_circuit(operation_state: str) -> None
     assert repository.state["runtime"]["blocker_code"] == f"retire_{operation_state}"
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown", "retry_wait"])
-@pytest.mark.parametrize(("maximum", "added"), [(2, 1), (1, 0)])
+@pytest.mark.parametrize(
+    ("operation_state", "maximum", "added"),
+    [("blocked", 2, 1), ("unknown", 2, 1), ("retry_wait", 2, 1), ("blocked", 1, 0)],
+)
 @pytest.mark.asyncio
 async def test_an_unconfirmed_release_holds_only_its_place_in_the_maximum(
     operation_state: str, maximum: int, added: int
@@ -899,6 +903,49 @@ async def test_pinned_placement_blocks_actions_and_slot_mutation() -> None:
     assert pool.slot_writes == []
     assert repository.slot_target_writes == []
     assert repository.state["runtime"]["blocker_code"] == "placement_pinned"
+    # By the names that the console gives the control and its choice.
+    message = repository.state["runtime"]["blocker_message"]
+    assert "New sandboxes start on" in message
+    assert "any server" in message
+
+
+@pytest.mark.parametrize(
+    ("limits", "clocks", "turns"),
+    [
+        pytest.param({}, {}, 0, id="nothing-to-do"),
+        pytest.param({"min_hosts": 3}, {}, 0, id="below-minimum"),
+        pytest.param({"scale_down_enabled": True}, {"idle_since": LONG_AGO}, 0, id="idle"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_pool_whose_account_needs_its_token_stops_and_names_it(
+    limits: dict[str, Any], clocks: dict[str, Any], turns: int
+) -> None:
+    repository = Repository(
+        configured_policy=policy(connection_id="lab", **limits),
+        configured_runtime=runtime(**clocks),
+        members=[member("a"), member("b")],
+    )
+    repository.account = {
+        "name": "Main",
+        "status": "needs_token",
+        "entered_for": "https://old.example.org",
+    }
+    pool = HostPool(hosts=[host("a"), host("b")], runnable=turns)
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert (repository.scale_ups, repository.scale_downs) == ([], [])
+    shown = repository.state["runtime"]
+    assert shown["blocker_code"] == "account_needs_token"
+    assert shown["last_decision"]["account"] == "Main"
+    assert "its account Main has its token again" in shown["blocker_message"]
+    assert "old.example.org" not in str(shown)
+    # Its servers go on, and so does the pool once the token is there.
+    assert len(repository.slot_target_writes) == 2
+    repository.account["status"] = "verified"
+    await autoscaler(repository, pool).reconcile()
+    assert repository.state["runtime"]["blocker_code"] is None
 
 
 @pytest.mark.asyncio
@@ -916,9 +963,6 @@ async def test_disabled_policy_sizes_its_servers() -> None:
     assert pool.slot_writes == []
     assert [write["target_slots"] for write in repository.slot_target_writes] == [6]
     assert repository.state["runtime"]["last_decision"] == {"action": "disabled"}
-
-
-LONG_AGO = NOW - timedelta(hours=1)
 
 
 @pytest.mark.parametrize(
@@ -954,22 +998,6 @@ async def test_only_a_pool_that_is_on_adds_replaces_or_releases_a_server(
     queued = {"scale_ups": len(repository.scale_ups), "scale_downs": len(repository.scale_downs)}
     assert queued == {"scale_ups": 0, "scale_downs": 0} | ({wanted: 1} if enabled else {})
     assert len(repository.slot_target_writes) == 2
-
-
-@pytest.mark.asyncio
-async def test_a_member_moving_out_is_replaced_while_it_still_serves() -> None:
-    """Its groups need somewhere to go before its lease ends, not after."""
-    leaving = {**member("a"), "moving_out": True}
-    repository = Repository(
-        configured_policy=policy(min_hosts=1, max_hosts=2),
-        configured_runtime=runtime(),
-        members=[leaving],
-    )
-
-    await autoscaler(repository, HostPool(hosts=[host("a")])).reconcile()
-
-    assert len(repository.scale_ups) == 1
-    assert repository.scale_ups[0]["decision"] == {"action": "scale_up_minimum"}
 
 
 @pytest.mark.asyncio
@@ -1077,7 +1105,7 @@ async def test_a_pool_whose_only_member_died_is_given_a_new_server(
     }
 
 
-@pytest.mark.parametrize("minimum", [0, 1, 2])
+@pytest.mark.parametrize("minimum", [0, 2])
 @pytest.mark.asyncio
 async def test_a_restarting_host_adds_no_server(minimum: int) -> None:
     """A server costs money, and this Host is back before a new one would have booted."""

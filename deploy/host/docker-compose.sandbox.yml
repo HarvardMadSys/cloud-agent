@@ -162,7 +162,7 @@ services:
   # credential and not this host's; this relay adds the host's credential to
   # each batch, and the control plane signs only objects the host may touch.
   # Separate from the runner because the runner drains first, and the sandbox
-  # manager still stores final archives while it shuts down. No Docker socket,
+  # manager may still be storing a checkpoint while it shuts down. No Docker socket,
   # no published port and not on the relay network.
   archive-relay:
     build:
@@ -287,7 +287,7 @@ services:
     networks:
       - internal
     depends_on:
-      # Stopped after the sandbox manager, whose shutdown stores final archives
+      # Stopped after the sandbox manager, which may still be storing a checkpoint
       # through it.
       archive-relay:
         condition: service_started
@@ -311,8 +311,6 @@ services:
     environment:
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
-      AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
-      AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
       AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}
       # Through its own tunnel; the MCP listener serves none of this.
       AGENT_CONTROL_PLANE_URL: ${AGENT_CONTROL_PLANE_URL:-http://${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}:${AGENT_CONTROL_PLANE_TUNNEL_LISTEN_PORT:-8000}}

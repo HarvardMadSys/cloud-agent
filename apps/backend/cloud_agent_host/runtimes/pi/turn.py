@@ -5,11 +5,18 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
+    ERROR,
+    LIFECYCLE,
+    RAW,
+    cut_by_runner,
+    one_of,
+    raw_payload,
+)
+from cloud_agent_host.cli_events.unreadable_fields import OPTIONAL_FLAG, OPTIONAL_TEXT, require
 from cloud_agent_host.drivers import JsonResidentTurn
-from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
-from cloud_agent_host.runtimes.events import RAW, raw_payload
-from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, OPTIONAL_TEXT, require
+from cloud_agent_host.runtimes import PiRuntime
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxProcess
@@ -71,6 +78,10 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
         self._compacted = False
         #: Whether pi has said that the turn is over.
         self.over = False
+        #: The request that tells the model of a Stop, or the question before it whether pi
+        #: can. The turn is over once pi has answered, so a process that is ended right after
+        #: the turn has saved the note.
+        self._note_request: str | None = None
         #: The question that waits for its answer; pi's next news makes it void.
         self._state_request: str | None = None
         self._state_no = 0
@@ -114,8 +125,13 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
             self.ask(after_silence=True)
 
     def is_state(self, value: dict[str, Any]) -> bool:
-        """Whether ``value`` answers a question of this turn; an earlier turn's do not."""
-        return str(value.get("id")).startswith(f"idle-{self.protocol_turn_id}-")
+        """Whether ``value`` answers a question of this turn; an earlier turn's do not.
+
+        So does the answer to the note of a Stop, with which a stopped turn ends.
+        """
+        request_id = str(value.get("id"))
+        asked = request_id.startswith(f"idle-{self.protocol_turn_id}-")
+        return asked or request_id == self._note_request
 
     def _news(self, silence: float | None = None) -> None:
         """Note what pi does next, which can take ``silence`` seconds without a word."""
@@ -199,13 +215,31 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
             else:
                 self.ask()
             return False
+        if self._note_request is not None:
+            return self._read_note(value)
         if self._state_request is None or value.get("id") != self._state_request:
             return False
         if value.get("success") is not True:
             return False
         require(value, "data", dict)
-        self.over = self._read_state(value["data"])
-        return self.over
+        over = self._read_state(value["data"])
+        # Without a run, a plugin took the prompt, and the model never sees it.
+        asked = self._ran or self._running
+        if over and self._cancelled and asked:
+            self._note_request = self._pi.ask_commands(self)
+            return False
+        self.over = over
+        return over
+
+    def _read_note(self, value: dict[str, Any]) -> bool:
+        """Follow the note of a Stop; whether nothing is left to do."""
+        if value.get("id") != self._note_request:
+            return False
+        if value.get("command") == "get_commands" and self._pi.has_bridge_command(value):
+            self._note_request = self._pi.note_stop(self)
+            return False
+        self.over = True
+        return True
 
     def _read_state(self, state: dict[str, Any]) -> bool:
         """Whether pi's state, with nothing announced since the question, ends the turn."""

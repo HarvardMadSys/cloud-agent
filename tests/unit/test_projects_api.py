@@ -105,14 +105,14 @@ def test_named_projects_crud_entitlement_and_frozen_job_snapshot(
 
     # Forbidden repository is rejected on project creation.
     denied = client.post(
-        "/v1/agent/named-projects",
+        "/v1/projects",
         json={"name": "Denied", "repositories": [{"repo": "secret-org/private"}]},
     )
     assert denied.status_code == 403
 
     # Create project with colliding basenames -> auto-disambiguated.
     created = client.post(
-        "/v1/agent/named-projects",
+        "/v1/projects",
         json={
             "name": "Checkout Stack",
             "repositories": [{"repo": "org-a/api"}, {"repo": "org-b/api"}],
@@ -126,14 +126,14 @@ def test_named_projects_crud_entitlement_and_frozen_job_snapshot(
 
     # Duplicate project name (case-insensitive) is refused with 409.
     dup = client.post(
-        "/v1/agent/named-projects",
+        "/v1/projects",
         json={"name": "checkout stack", "repositories": [{"repo": "org-a/web"}]},
     )
     assert dup.status_code == 409
 
     # Create a job in the named project -> freezes repository snapshot.
     job_res = client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "project_id": project_id,
@@ -150,11 +150,11 @@ def test_named_projects_crud_entitlement_and_frozen_job_snapshot(
     assert [r["repo"] for r in job["repositories"]] == ["org-a/api", "org-b/api"]
 
     # Filter jobs and project rollup by project_id.
-    filtered = client.get(f"/v1/agent/jobs?project_id={project_id}")
+    filtered = client.get(f"/v1/turns?project_id={project_id}")
     assert filtered.status_code == 200
     assert [item["id"] for item in filtered.json()["jobs"]] == [job["id"]]
 
-    rollup = client.get("/v1/agent/projects")
+    rollup = client.get("/v1/task-groups")
     assert rollup.status_code == 200
     assert any(
         item["project_id"] == project_id and item["project_name"] == "Checkout Stack"
@@ -162,19 +162,19 @@ def test_named_projects_crud_entitlement_and_frozen_job_snapshot(
     )
 
     # Combining project_id with repo or temporary filter is refused with 422.
-    bad_filter = client.get(f"/v1/agent/jobs?project_id={project_id}&temporary=true")
+    bad_filter = client.get(f"/v1/turns?project_id={project_id}&temporary=true")
     assert bad_filter.status_code == 422
 
     # Updating the project with stale revision fails with 409; current revision succeeds
     # without mutating the already-created job's frozen snapshot!
     conflict = client.patch(
-        f"/v1/agent/named-projects/{project_id}",
+        f"/v1/projects/{project_id}",
         json={"revision": 99, "name": "Checkout v2", "repositories": [{"repo": "org-a/web"}]},
     )
     assert conflict.status_code == 409
 
     updated = client.patch(
-        f"/v1/agent/named-projects/{project_id}",
+        f"/v1/projects/{project_id}",
         json={
             "revision": 1,
             "name": "Checkout v2",
@@ -188,18 +188,18 @@ def test_named_projects_crud_entitlement_and_frozen_job_snapshot(
     ]
 
     # Existing job still retains its frozen 2-repo snapshot.
-    reread = client.get(f"/v1/agent/jobs/{job['id']}")
+    reread = client.get(f"/v1/turns/{job['id']}")
     assert reread.status_code == 200
     assert [r["repo"] for r in reread.json()["repositories"]] == ["org-a/api", "org-b/api"]
 
     # Built-in 1:1 Project Environment lazy-loads at revision 0 and publishes masked secrets.
-    env_get = client.get(f"/v1/agent/named-projects/{project_id}/environment")
+    env_get = client.get(f"/v1/projects/{project_id}/environment")
     assert env_get.status_code == 200, env_get.text
     assert env_get.json()["environment"]["revision"] == 0
     assert env_get.json()["environment"]["project_id"] == project_id
 
     env_put = client.put(
-        f"/v1/agent/named-projects/{project_id}/environment",
+        f"/v1/projects/{project_id}/environment",
         json={
             "revision": 0,
             "setup_script": "cd /workspace/frontend && npm ci",
@@ -236,13 +236,13 @@ def test_named_projects_crud_entitlement_and_frozen_job_snapshot(
 
     # Stale environment revision fails with 409.
     stale_env = client.put(
-        f"/v1/agent/named-projects/{project_id}/environment",
+        f"/v1/projects/{project_id}/environment",
         json={"revision": 0, "variables": []},
     )
     assert stale_env.status_code == 409
 
     # Soft-deleting with conversations=archive archives the project's conversation.
-    deleted = client.delete(f"/v1/agent/named-projects/{project_id}?conversations=archive")
+    deleted = client.delete(f"/v1/projects/{project_id}?conversations=archive")
     assert deleted.status_code == 200
-    assert deleted.json()["affected_conversations"] == 1
-    assert client.get(f"/v1/agent/named-projects/{project_id}").status_code == 404
+    assert client.get("/v1/turns").json()["jobs"] == []
+    assert client.get(f"/v1/projects/{project_id}").status_code == 404

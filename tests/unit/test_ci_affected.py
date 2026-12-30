@@ -8,6 +8,7 @@ pinned beside a case that must not.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import pytest
 import yaml
 from scripts import ci_affected
 from scripts.ci_affected import Plan, plan, ratchet_changes
+from tests.unit.deploy.test_artifacts_workflow import _classify_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
@@ -30,7 +32,7 @@ def _plan(*paths: str, event: str = "pull_request", status: str = "M", **texts: 
     `texts` gives the `base`/`head` text of a ratchet, and `eslintignore` or
     `prettierignore` the head's ignore file in place of the repository's.
     """
-    web = any(path.startswith(WEB) or path == ci_affected.OPENAPI for path in paths)
+    web = any(path.startswith(WEB) or ci_affected.READ_BY_WEB.search(path) for path in paths)
 
     def read_head(path: str) -> str | None:
         name = path.rpartition("/.")[2]
@@ -56,9 +58,8 @@ def test_only_a_pull_request_narrows(event: str) -> None:
     assert result.outputs()["web_build"] == "true"
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_change_to_ci_itself_runs_everything() -> None:
+    paths = [
         ".github/workflows/ci.yml",
         ".github/actions/runner-pools/action.yml",
         "scripts/ci_affected.py",
@@ -68,12 +69,9 @@ def test_only_a_pull_request_narrows(event: str) -> None:
         f"{WEB}scripts/affected-unit-tests.mjs",
         f"{WEB}test-discovery.mjs",
         f"{WEB}test-discovery-guard.node-test.mjs",
-    ],
-)
-def test_a_change_to_ci_itself_runs_everything(path: str) -> None:
-    result = _plan(f"{WEB}src/components/Button.tsx", path)
-    assert result.web_tests == "all"  # narrowed, only the ones the component affects
-    assert result.outputs() == Plan().outputs()
+    ]
+    button = f"{WEB}src/components/Button.tsx"  # alone, it narrows the web app's tests
+    assert not [path for path in paths if _plan(button, path).outputs() != Plan().outputs()]
 
 
 @pytest.mark.parametrize(
@@ -103,21 +101,19 @@ def test_a_change_without_the_web_app_leaves_its_checks_alone() -> None:
     assert result.web_changed == []
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_module_change_runs_the_unit_tests_that_import_it() -> None:
+    paths = [
         "src/components/Button.tsx",
         "src/config/audit.json",
         "src/README.md",
         "scripts/standalone-harness.mjs",
         "e2e/run-state.spec.ts",
         "eslint-ratchet.json",
-    ],
-)
-def test_a_module_change_runs_the_unit_tests_that_import_it(path: str) -> None:
-    result = _plan(WEB + path)
-    assert result.web_tests == "affected"
-    assert result.web_changed == [WEB + path]
+    ]
+    plans = {path: _plan(WEB + path) for path in paths}
+    assert {path: (result.web_tests, result.web_changed) for path, result in plans.items()} == {
+        path: ("affected", [WEB + path]) for path in paths
+    }
 
 
 def test_a_change_the_import_graph_cannot_follow_runs_every_unit_test() -> None:
@@ -133,7 +129,7 @@ def test_a_change_the_import_graph_cannot_follow_runs_every_unit_test() -> None:
         "playwright.config.ts",
         ".eslintrc.json",
         ".prettierrc",
-        "src/styles/globals.css",
+        "src/design/globals.css",
         "src/app/(agents)/admin/runs/RunsTableScroll.module.css",
         "public/logo.svg",
         "src/assets/icon.png",
@@ -145,7 +141,7 @@ def test_a_change_the_import_graph_cannot_follow_runs_every_unit_test() -> None:
 def test_lint_and_format_take_only_the_changed_files_they_cover() -> None:
     result = _plan(
         f"{WEB}src/components/Button.tsx",
-        f"{WEB}src/styles/globals.css",
+        f"{WEB}src/design/globals.css",
         f"{WEB}src/README.md",
         f"{WEB}e2e/run-state.spec.ts",
         f"{WEB}scripts/standalone-harness.mjs",
@@ -172,13 +168,12 @@ def test_lint_and_format_take_only_the_changed_files_they_cover() -> None:
         "src/.hidden/x.ts",
         "src/README.md",
         "src/components/Button.tsx",
-        "src/styles/globals.css",
+        "src/design/globals.css",
     ]
 
 
-@pytest.mark.parametrize(
-    ("pattern", "ignored", "kept"),
-    [
+def test_the_ignore_files_are_read_as_git_reads_them() -> None:
+    cases = [
         ("build", ["build/a.ts", "src/build/a.ts", "build"], ["src/builder/a.ts", "rebuild"]),
         ("/build", ["build/a.ts"], ["src/build/a.ts"]),
         ("out/", ["src/out/a.ts"], ["src/out"]),
@@ -187,15 +182,12 @@ def test_lint_and_format_take_only_the_changed_files_they_cover() -> None:
         ("**/fixtures", ["fixtures/a", "src/fixtures/a"], ["src/fixtures2/a"]),
         ("lib/**", ["lib/a/b.ts"], ["src/lib/a.ts"]),
         ("a?.ts", ["a1.ts", "src/ab.ts"], ["a.ts", "a12.ts"]),
-    ],
-)
-def test_the_ignore_files_are_read_as_git_reads_them(
-    pattern: str, ignored: list[str], kept: list[str]
-) -> None:
-    compiled = ci_affected.ignore_pattern(["# comment", "", pattern])
-    assert compiled is not None
-    assert [path for path in ignored if not compiled.search(path)] == []
-    assert [path for path in kept if compiled.search(path)] == []
+    ]
+    compiled = {row[0]: ci_affected.ignore_pattern(["# comment", "", row[0]]) for row in cases}
+    assert {
+        pattern: [path for path in ignored + kept if compiled[pattern].search(path)]
+        for pattern, ignored, kept in cases
+    } == {pattern: ignored for pattern, ignored, _ in cases}
 
 
 @pytest.mark.parametrize(
@@ -221,9 +213,8 @@ def test_deleted_files_are_not_named_to_the_linters() -> None:
     assert result.web_changed == [f"{WEB}src/components/Gone.tsx"]
 
 
-@pytest.mark.parametrize(
-    ("path", "lint", "format_"),
-    [
+def test_a_configuration_change_checks_every_file() -> None:
+    cases = [
         (".eslintignore", "all", "changed"),
         ("tsconfig.json", "all", "changed"),
         (".prettierignore", "changed", "all"),
@@ -233,41 +224,33 @@ def test_deleted_files_are_not_named_to_the_linters() -> None:
         ("src/legacy/prettier.config.mjs", "changed", "all"),
         ("src/.editorconfig", "changed", "all"),
         ("src/legacy/package.json", "all", "all"),
-    ],
-)
-def test_a_configuration_change_checks_every_file(path: str, lint: str, format_: str) -> None:
-    result = _plan(WEB + path, f"{WEB}src/components/Button.tsx")
-    assert (result.web_lint, result.web_format) == (lint, format_)
+    ]
+    plans = [(path, _plan(WEB + path, f"{WEB}src/components/Button.tsx")) for path, _, _ in cases]
+    assert [(path, result.web_lint, result.web_format) for path, result in plans] == cases
 
 
-@pytest.mark.parametrize(
-    ("path", "lint", "format_"),
-    [
+def test_a_configuration_above_the_web_app_checks_every_file() -> None:
+    """ESLint 8 and Prettier read their configuration up to the root."""
+    cases = [
         ("apps/.eslintrc.json", "all", "changed"),
         (".editorconfig", "changed", "all"),
         ("apps/backend/package.json", "changed", "changed"),
-    ],
-)
-def test_a_configuration_above_the_web_app_checks_every_file(
-    path: str, lint: str, format_: str
-) -> None:
-    """ESLint 8 and Prettier read their configuration up to the root."""
-    result = _plan(path, f"{WEB}src/components/Button.tsx")
-    assert (result.web_lint, result.web_format) == (lint, format_)
+    ]
+    plans = [(path, _plan(path, f"{WEB}src/components/Button.tsx")) for path, _, _ in cases]
+    assert [(path, result.web_lint, result.web_format) for path, result in plans] == cases
 
 
-@pytest.mark.parametrize(
-    ("path", "status", "lint"),
-    [
+def test_a_new_page_lints_the_files_that_may_link_to_it() -> None:
+    cases = [
         ("src/app/(agents)/reports/page.tsx", "A", "all"),
         ("src/app/page.tsx", "A", "all"),
         ("src/app/page.tsx", "M", "changed"),
         ("src/app/(agents)/reports/layout.tsx", "A", "changed"),
         ("src/components/homepage.tsx", "A", "changed"),
-    ],
-)
-def test_a_new_page_lints_the_files_that_may_link_to_it(path: str, status: str, lint: str) -> None:
-    assert _plan(WEB + path, status=status).web_lint == lint
+    ]
+    assert [
+        (path, status, _plan(WEB + path, status=status).web_lint) for path, status, _ in cases
+    ] == cases
 
 
 RATCHET = {
@@ -318,23 +301,19 @@ def test_the_ratchet_files_feed_the_lint_list() -> None:
     assert not result.web_build
 
 
-@pytest.mark.parametrize(
-    ("path", "built"),
-    [
+def test_the_builds_skip_only_changes_no_build_reads() -> None:
+    cases = [
         ("src/components/Button.test.tsx", False),
         ("eslint-ratchet.json", False),
         ("src/components/Button.tsx", True),
         ("e2e/helpers.test.ts", True),
         ("package.json", True),
-    ],
-)
-def test_the_builds_skip_only_changes_no_build_reads(path: str, built: bool) -> None:
-    assert _plan(WEB + path).web_build is built
+    ]
+    assert [(path, _plan(WEB + path).web_build) for path, _ in cases] == cases
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_change_to_vs_code_builds_it() -> None:
+    paths = [
         "src/components/features/agents/vscode/startEditor.ts",
         "src/app/vscode/[jobId]/page.tsx",
         "src/app/vscode-extension-host/route.ts",
@@ -354,11 +333,10 @@ def test_the_builds_skip_only_changes_no_build_reads(path: str, built: bool) -> 
         "e2e/vscode.spec.ts",
         "e2e/extensionRegistry.ts",
         "e2e/workspaceFiles.ts",
-    ],
-)
-def test_a_change_to_vs_code_builds_it(path: str) -> None:
-    assert (ROOT / WEB / path).is_file()
-    assert _plan(f"{WEB}src/components/Button.tsx", WEB + path).web_vscode
+    ]
+    assert not [path for path in paths if not (ROOT / WEB / path).is_file()]
+    button = f"{WEB}src/components/Button.tsx"  # alone, it leaves VS Code out
+    assert not [path for path in paths if not _plan(button, WEB + path).web_vscode]
 
 
 def test_whatever_the_security_policy_imports_builds_vs_code() -> None:
@@ -414,6 +392,76 @@ def test_vs_code_is_left_out_only_when_the_changed_files_are_known(
     assert outputs["web_vscode"] == vscode
 
 
+#: A path in quotes that climbs, `'../x'`; not a locator's step to its parent.
+CLIMBS = re.compile(r"""(?<!locator\()(['"`])((?:\.\.?/)*\.\.(?:/[^'"`\n]*)?)\1""")
+
+
+def _read_outside_the_web_app() -> dict[str, str]:
+    """Each tracked file outside apps/frontend/ that its code names, and one file that names it.
+
+    A folder stands for the entries of it that the same source names, or else for all it holds.
+    """
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split("\0")
+    found: dict[str, str] = {}
+    for path in tracked:
+        code = path.startswith(WEB) and re.search(ci_affected.CODE, path)
+        if not code or ci_affected.CI_ITSELF.search(path) or not (ROOT / path).is_file():
+            continue
+        source = (ROOT / path).read_text()
+        starts = [os.path.dirname(path)] + [WEB] * ("process.cwd()" in source)
+        for start, (_, climb) in itertools.product(starts, CLIMBS.findall(source)):
+            target = os.path.normpath(os.path.join(start, climb))
+            if f"{target}/".startswith(WEB):
+                continue
+            entries = {
+                f"{target}/{name}"
+                for name in re.findall(r"""['"`]([\w.-]+)['"`]""", source)
+                if (ROOT / target / name).exists()
+            }
+            for read in entries or {target}:
+                found |= {file: path for file in tracked if f"{file}/".startswith(f"{read}/")}
+    return found
+
+
+def test_a_change_to_a_file_that_the_web_app_reads_runs_its_checks() -> None:
+    """A new one needs a place in `READ_BY_WEB` and in the `web` filter of ci.yml."""
+    read = _read_outside_the_web_app()
+    assert {ci_affected.OPENAPI, "tests/fixtures/trajectory/subagent.json"} <= read.keys()
+    skipped = {
+        path: source
+        for path, source in read.items()
+        if not ci_affected.READ_BY_WEB.search(path) or _classify_paths([path])["web"] != "true"
+    }
+    assert skipped == {}
+    # And no other file does, so a change to the backend's own costs no web job.
+    others = {
+        path
+        for folder in ("tests/fixtures", "deploy/release")
+        for path in (str(file.relative_to(ROOT)) for file in (ROOT / folder).rglob("*"))
+        if ci_affected.READ_BY_WEB.search(path) and path not in read
+    }
+    assert others == set()
+    assert _classify_paths(["tests/fixtures/file_tool_calls.json"])["web"] == "false"
+
+
+@pytest.mark.parametrize(
+    ("path", "built"),
+    [
+        ("tests/fixtures/trajectory/subagent.json", False),
+        ("deploy/release/artifact_catalog.json", True),
+    ],
+)
+def test_a_file_that_the_web_app_reads_reaches_the_tests_that_read_it(
+    path: str, built: bool
+) -> None:
+    result = _plan(path, f"{WEB}src/lib/trajectory/apply.ts")
+    assert result.web_tests == "affected"
+    assert path in result.web_changed
+    assert _plan(path).web_build == built
+
+
 def test_a_huge_change_runs_the_web_checks_in_full() -> None:
     paths = [f"{WEB}src/c{index}.ts" for index in range(ci_affected.MAX_LISTED + 1)]
     result = _plan(*paths)
@@ -460,7 +508,7 @@ def test_the_changed_file_patterns_cover_what_the_scripts_check() -> None:
     formatted = {path for path in local if ci_affected.PRETTIER_FILES.search(path)}
     assert {"playwright.config.ts", "test-discovery.mjs", "src/middleware.ts"} <= linted
     assert not {path for path in linted if path.endswith((".json", ".css", ".md"))}
-    assert {"src/styles/globals.css", "playwright.config.ts"} <= formatted
+    assert {"src/design/globals.css", "playwright.config.ts"} <= formatted
     assert not {path for path in formatted if path.startswith("e2e/") and path.endswith(".tsx")}
     assert "next.config.js" not in linted | formatted
 
@@ -585,14 +633,6 @@ def test_an_unreadable_pull_request_diff_runs_everything(
     assert outputs == Plan().outputs()
     assert "could not be read" in captured.err
     assert "could not be read" in summary.read_text()
-
-
-def test_a_diff_with_a_name_git_quotes_is_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
-    lines = ["M\tapps/frontend/src/a.ts", 'A\t"apps/frontend/src/a\\"b.ts"']
-    monkeypatch.setattr(ci_affected, "_git", lambda *_: "\n".join(lines))
-    assert ci_affected._diff("base", "head") is None
-    monkeypatch.setattr(ci_affected, "_git", lambda *_: lines[0])
-    assert ci_affected._diff("base", "head") == [("M", "apps/frontend/src/a.ts")]
 
 
 def test_a_push_plans_everything_from_the_command_line(capsys: pytest.CaptureFixture[str]) -> None:

@@ -7,12 +7,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAccessApi } from '@/lib/api/session';
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
+vi.mock('@/lib/api/accountSelf', () => ({ saveAccountLocale: async () => ({ chosen_at: null }) }));
 
+import { Providers } from '@/app/Providers';
 import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
 import { sideChatKeys } from '@/components/features/agents/conversation/sideChatStorage';
 import { peekComposerDraft, rememberReturn } from '@/components/features/agents/githubReturn';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
+import { keepAnnouncementDraft, readAnnouncementDraft } from '@/lib/announcementDraft';
 import { endSession, getSessionUser } from '@/lib/api/session';
-import { fetchWithAuth, pinAccount } from '@/lib/api/client';
+import { AUTH_EXPIRED_EVENT, fetchWithAuth, pinAccount } from '@/lib/api/client';
+import { keepSetupDraft, readSetupDraft } from '@/lib/serverSetupDraft';
 import { APIError } from '@/lib/utils/errors';
 import { AuthProvider, hasAgentPermission, RETRY_TIMEOUT_MS, useAuth } from './AuthProvider';
 import { held } from '@/test/heldRequest';
@@ -247,9 +252,9 @@ it('clears only the signing-out user’s unsent side and composer drafts', async
   rememberReturn('/', trip, 'draft-owner');
   rememberReturn('/', trip, 'other-owner');
   render(
-    <AuthProvider>
+    <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
       <Consumer />
-    </AuthProvider>,
+    </Providers>,
   );
   await waitFor(() => expect(current().loading).toBe(false));
   fireEvent.click(screen.getByText('Sign out'));
@@ -263,6 +268,133 @@ it('clears only the signing-out user’s unsent side and composer drafts', async
   expect(peekComposerDraft('other-owner')?.task).toBe('private draft');
   localStorage.clear();
   sessionStorage.clear();
+});
+
+it('clears the side and announcement drafts of an account whose session expired, and keeps what it may still send', async () => {
+  getMe.mockResolvedValue({ id: 'draft-owner' });
+  const side = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
+  sessionStorage.setItem(side, 'private draft');
+  keepAnnouncementDraft('draft-owner', { subject: 'private draft' });
+  const composer = composerDraftStorageKey('draft-owner', 'new-task');
+  localStorage.setItem(composer, 'private draft');
+  keepSetupDraft('draft-owner', { slots: 2 });
+  render(
+    <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
+      <Consumer />
+    </Providers>,
+  );
+  await waitFor(() => expect(current().loading).toBe(false));
+
+  act(() => window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT)));
+
+  expect(current().isAuthenticated).toBe(false);
+  expect(sessionStorage.getItem(side)).toBeNull();
+  expect(readAnnouncementDraft('draft-owner')).toBeNull();
+  expect(localStorage.getItem(composer)).toBe('private draft');
+  expect(readSetupDraft('draft-owner')).toEqual({ slots: 2 });
+  localStorage.removeItem(composer);
+  sessionStorage.clear();
+});
+
+describe('what a tab holds of an account that signs out in another', () => {
+  const side = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
+  const inBrowser = composerDraftStorageKey('draft-owner', 'new-task');
+  const trip = { repo: 'o/n', runtime: '', chosenModel: '', chosenModelConnectionId: '' };
+
+  function typeAs(id: string) {
+    sessionStorage.setItem(sideChatKeys(id, 'main', 'side-chat-1').draft, 'private draft');
+    keepAnnouncementDraft(id, { subject: 'private draft' });
+    rememberReturn('/', { task: 'private draft', ...trip }, id);
+  }
+
+  /** What this tab still holds that was typed. */
+  const typed = (id: string) => [
+    sessionStorage.getItem(sideChatKeys(id, 'main', 'side-chat-1').draft),
+    readAnnouncementDraft(id),
+    peekComposerDraft(id),
+  ];
+
+  async function openAs(id: string) {
+    getMe.mockResolvedValue({ id });
+    render(
+      <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
+        <Consumer />
+      </Providers>,
+    );
+    await waitFor(() => expect(current().user?.id).toBe(id));
+  }
+
+  /** What the tab in which `draft-owner` signs out tells the others. */
+  async function signOutMessages(): Promise<unknown[]> {
+    await openAs('draft-owner');
+    vi.mocked(endSession).mockResolvedValue(undefined);
+    const other = new BroadcastChannel('cloud-agent:session');
+    const heard: unknown[] = [];
+    const last = new Promise<void>((resolve) => {
+      other.onmessage = ({ data }) => {
+        if (data.userId !== 'draft-owner') heard.push(data);
+        if (data.userId === null) resolve();
+      };
+    });
+    fireEvent.click(screen.getByText('Sign out'));
+    await last;
+    other.close();
+    cleanup();
+    return heard;
+  }
+
+  function hear(messages: unknown[]) {
+    const other = new BroadcastChannel('cloud-agent:session');
+    for (const message of messages) other.postMessage(message);
+    other.close();
+  }
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('is gone before the tab shows signed out, and before the session is read', async () => {
+    const messages = await signOutMessages();
+    await openAs('draft-owner');
+    typeAs('draft-owner');
+    // Typed in the tab that signed out, once it had signed in again before this tab heard of it.
+    localStorage.setItem(inBrowser, 'later draft');
+    getMe.mockReturnValue(new Promise(() => {}));
+
+    hear(messages);
+
+    await waitFor(() => expect(sessionStorage.getItem(side)).toBeNull());
+    expect(typed('draft-owner')).toEqual([null, null, null]);
+    // The page is gone too, so nothing more can be typed in it.
+    expect(current().loading).toBe(true);
+    expect(localStorage.getItem(inBrowser)).toBe('later draft');
+  });
+
+  it('is gone where another account is signed in by then, which keeps its own', async () => {
+    const messages = await signOutMessages();
+    await openAs('second');
+    typeAs('draft-owner');
+    typeAs('second');
+
+    hear(messages);
+
+    await waitFor(() => expect(sessionStorage.getItem(side)).toBeNull());
+    expect(typed('draft-owner')).toEqual([null, null, null]);
+    expect(typed('second')).not.toContain(null);
+    expect(current().user.id).toBe('second');
+  });
+
+  it('stays when the session ended in another way, as by a new password', async () => {
+    await openAs('draft-owner');
+    typeAs('draft-owner');
+    getMe.mockResolvedValue(null);
+
+    hear([{ userId: null }]);
+
+    await waitFor(() => expect(current().isAuthenticated).toBe(false));
+    expect(typed('draft-owner')).not.toContain(null);
+  });
 });
 
 // Only the server's answer deletes the session cookie: showing a signed-out app after a failed
@@ -283,9 +415,9 @@ it('stays signed in, drafts kept, when the server did not end the session', asyn
     return <output data-testid="auth">{JSON.stringify(auth.state)}</output>;
   }
   render(
-    <AuthProvider>
+    <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
       <Capture />
-    </AuthProvider>,
+    </Providers>,
   );
   await waitFor(() => expect(current().loading).toBe(false));
 
@@ -637,7 +769,7 @@ describe('a page the server found signed in', () => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
     vi.stubGlobal('fetch', fetch);
     function Reader() {
-      useEffect(() => void fetchWithAuth('/v1/agent/projects'), []);
+      useEffect(() => void fetchWithAuth('/v1/task-groups'), []);
       return null;
     }
     render(

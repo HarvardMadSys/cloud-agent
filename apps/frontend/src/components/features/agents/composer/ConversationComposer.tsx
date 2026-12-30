@@ -1,13 +1,14 @@
 'use client';
-import { Spinner } from '@/components/ui/Spinner';
 import { useRef, type Ref, type TextareaHTMLAttributes } from 'react';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
+import { Button } from '@/components/ui/Button';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { chordAriaLabel } from '@/lib/keyboardShortcuts';
 import { isComposerSubmit } from './composerKeys';
-import { effortOverride } from './effort';
+import { effortOverride } from '@/components/features/agents/models/effort';
 import { modelOverride, type ModelChoice } from './modelSource';
+import { SendMark } from './SendMark';
 
 /** The model, source, effort and skills a follow-up inherits; without a source it cannot run. */
 export interface InheritedModel {
@@ -52,22 +53,6 @@ export function ComposerTextarea({
     />
   );
 }
-function SendMark({ busy }: { busy: boolean }) {
-  return busy ? (
-    <Spinner />
-  ) : (
-    <svg
-      aria-hidden="true"
-      className="h-4 w-4"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 0-6 6m6-6 6 6" />
-    </svg>
-  );
-}
 
 export function ComposerSendButton({
   label,
@@ -97,7 +82,7 @@ export function ComposerSendButton({
 
 function KeyHint({ keys }: { keys: string }) {
   return (
-    // A touch screen has no Enter key, and a narrow composer gives the hint way first.
+    // Enter breaks the line on a touch screen, and a narrow composer gives the hint way first.
     <span
       aria-hidden="true"
       data-composer-optional
@@ -138,16 +123,15 @@ export function ComposerMessageActions({
       <div ref={buttons} className="flex items-center gap-1.5">
         {onSteer ? (
           <Tooltip content={steerTitle}>
-            <button
-              type="button"
+            <Button
               onClick={onSteer}
               disabled={disabled || busy}
               aria-keyshortcuts={chordAriaLabel('Enter', apple)}
-              className="ui-button ui-button-secondary rounded-full border-border px-3 py-1 text-xs"
+              className="rounded-full border-border px-3 py-1 text-xs"
             >
               {steerLabel}
               {labelled ? <KeyHint keys={apple ? '⌘⏎' : 'Ctrl ⏎'} /> : null}
-            </button>
+            </Button>
           </Tooltip>
         ) : null}
         <Tooltip content={title}>

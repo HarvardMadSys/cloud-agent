@@ -8,7 +8,7 @@ computes that in ``agent_local_account_access``, never derive it again here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal, TypedDict, get_args
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -107,6 +107,21 @@ class IdentifierTaken(Exception):
     """An email, login name or phone number already signs in to another account."""
 
 
+#: ``until_deleted``: its owner frees it by deleting the account. ``in_use``: by unlinking it there.
+#: ``not_accepted``: its last review turned it down, so its owner cannot unlink it there either.
+#: ``out_of_use``: the account is closed or suspended, and only an administrator can help.
+ProviderLinkKept = Literal["until_deleted", "in_use", "not_accepted", "out_of_use"]
+
+
+class ProviderLinkTaken(IdentifierTaken):
+    """The provider account is linked to another account, which keeps it for ``reason``."""
+
+    def __init__(self, reason: ProviderLinkKept) -> None:
+        """Keep the reason, which says how the person gets the link free."""
+        super().__init__(reason)
+        self.reason = reason
+
+
 class SelfDeleteRefused(Exception):
     """The account may not delete itself (an administrator), or changed meanwhile."""
 
@@ -148,6 +163,8 @@ class AccountRecord:
     #: The verified email the provider named at the last successful sign-in. Shown to
     #: administrators; it proves nothing here, and nothing is matched by it.
     provider_email: str | None = None
+    #: Its owner signed in with it. Not so for one a model setup made, until they first do.
+    provider_proven: bool = True
     #: ``None`` applies the deployment's cap; ``0`` is no limit.
     max_running_turns: int | None = None
 
@@ -162,6 +179,16 @@ class AccountRecord:
         if self.label == self.id and self.provider_email:
             return f"{self.provider_email} (via sign-in provider)"
         return self.label
+
+
+class AccountValues(TypedDict, total=False):
+    """What administrators set on an account besides its access. In a change, one left out stays."""
+
+    admin_note: str | None
+    #: Shown to a suspended account at sign-in.
+    suspension_message: str | None
+    #: As ``AccountRecord.max_running_turns``.
+    max_running_turns: int | None
 
 
 @dataclass(frozen=True)
@@ -211,8 +238,42 @@ def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider
     ):
         return True
     if without == "phone":
-        return record.provider_key is not None
+        return record.provider_key is not None and record.provider_proven
     return record.phone is not None
+
+
+def accepted_at_review(record: AccountRecord) -> bool:
+    """Whether no administrator turned the account down, or withdrew it, at its last review.
+
+    One that was keeps its phone number and its provider link: freed, either could open a new
+    account, which the deployment may approve on its own.
+    """
+    # A review outlasts applying again. Closing an approved account writes one in its owner's name.
+    return record.admission_status == "approved" or record.reviewed_by in (
+        None,
+        f"self:{record.id}",
+    )
+
+
+def keeps_provider_link(
+    record: AccountRecord, *, self_closed: bool, has_work: bool
+) -> ProviderLinkKept | None:
+    """Why the account keeps its provider link when another account of the same person asks for it.
+
+    ``None`` lets the link move: the owner closed the account, only the link can sign in to it, and
+    it holds no work that would be out of reach afterwards. An account an administrator closed, or
+    did not accept at its last review (:func:`accepted_at_review`), keeps its link, so that its
+    owner cannot start over with it.
+    """
+    accepted = accepted_at_review(record)
+    only_the_link = not (record.email or record.login_name or record.phone)
+    can_go = accepted and only_the_link and not has_work
+    if record.status == "active":
+        if not accepted:
+            return "not_accepted"
+        # An administrator cannot delete their own account.
+        return "until_deleted" if can_go and not record.is_admin else "in_use"
+    return None if can_go and self_closed and record.status == "deleted" else "out_of_use"
 
 
 def _refuse(message: str, code: str = "invalid_transition") -> AccountTransitionRefused:
@@ -299,6 +360,11 @@ def _resume(record: AccountRecord, _reason: str | None) -> AdmissionEdit:
         raise _refuse("Only a closed account can be reopened.")
     if record.erased_at is not None:
         raise _refuse("An erased account cannot be reopened. Create a new account instead.")
+    if not (record.email or record.login_name or record.phone or record.provider_key):
+        raise _refuse(
+            "This account has no way to sign in any more: its owner linked its sign-in "
+            "provider to another account."
+        )
     return AdmissionEdit("active", False, record.admission_status, None, False, False)
 
 
@@ -365,17 +431,17 @@ def plan_waitlist_submission(record: AccountRecord) -> bool:
 UNDONE_BY_ADMIN_LIST = frozenset({"revoke_admin", "revoke", "reject"})
 
 
+def kept_admin_by_list(record: AccountRecord, listed: set[str]) -> bool:
+    """Whether the administrator address list makes the account one at each sign-in."""
+    return bool(record.email_proven and record.email and record.email.lower() in listed)
+
+
 def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[str]) -> None:
     """Refuse withdrawing what the administrator address list would grant back at sign-in."""
-    if (
-        action in UNDONE_BY_ADMIN_LIST
-        and record.email_proven
-        and record.email
-        and record.email.lower() in listed
-    ):
+    if action in UNDONE_BY_ADMIN_LIST and kept_admin_by_list(record, listed):
         raise AccountTransitionRefused(
-            "This account's email is in Administrator email addresses (Admin → Settings → "
-            "Accounts), which makes it an administrator again when it signs in. Remove the "
+            "This account's email is under Always administrators (Admin → Settings → "
+            "Sign-in), which makes it an administrator again when it signs in. Remove the "
             "address from that list first, or suspend the account.",
             code="listed_admin_address",
         )

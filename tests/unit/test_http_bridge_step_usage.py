@@ -8,12 +8,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tests.unit.test_http_bridge_turn_errors import BOTH, Server, _message, _of
+from tests.unit.test_http_bridge_turn_errors import Server, _message, _of
 from tests.unit.test_live_sessions import _turn_lines
 from tests.unit.test_runtime_context_events import _bridge_turn, _event
 
-from cloud_agent_shared.step_usage import stored_step_usage
+from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
 
+BOTH = pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 COUNTED = {"input": 2900, "output": 50, "reasoning": 10, "cache": {"read": 100, "write": 7}}
 NOTHING = {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}
 TASK = {
@@ -110,17 +111,3 @@ def test_the_bridge_forwards_the_requests_of_the_turns_own_subagents(runtime):
         for event in forwarded
         if event["sessionID"] != "session-a"
     ] == [("session-child", "p-child")]
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "",
-        '{"event":{"type":"message.part.updated","properties":{"part":{"type":"step-finish"',
-        '{"event":{"type":"message.part.updated","properties":{"part":[]}}}',
-        '{"event":{"type":"message.part.updated","properties":{"part":{"type":"step-finish"}}}}',
-        '{"event":{"type":"message.updated","properties":{"part":{"type":"step-finish"}}}}',
-    ],
-)
-def test_a_stored_line_without_a_steps_counts_has_no_usage(text):
-    assert stored_step_usage(text) is None

@@ -18,7 +18,12 @@ import {
   useAccountLink,
   useAccountRole,
 } from './accountLeader';
-import { onAgentRecordsChanged, isAgentPushLive, PUSH_FALLBACK_POLL_MS } from './agentPush';
+import {
+  isAgentPushLive,
+  onAgentRecordsChanged,
+  PUSH_FALLBACK_POLL_MS,
+  QUESTION_BACKGROUND_POLL_MS,
+} from './pushedRecords';
 import {
   NOTIFICATION_PERMISSION_EVENT,
   useNotificationPreferences,
@@ -26,7 +31,6 @@ import {
 } from './notificationPreferences';
 import { isActiveJobState } from './conversationJob';
 import { useGoToTask } from './taskMove';
-import { QUESTION_BACKGROUND_POLL_MS } from './conversation/useNativeQuestions';
 import { APIError } from '@/lib/utils/errors';
 
 /**

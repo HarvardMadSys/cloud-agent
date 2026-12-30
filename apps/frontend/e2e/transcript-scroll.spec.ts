@@ -2,68 +2,52 @@ import { type APIRequestContext, type Locator, type Page } from '@playwright/tes
 import { chooseLevel, stepRow } from './chatLevels';
 import { STANDARD_ACTIVITY, box, configure, fromEnd, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
+import { answer, attempt, call, text } from './turns';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 const PARAGRAPH =
   'The writer quoted every field, which broke the importer that reads the logic and the display of each record.';
 
-function event(
-  id: number,
-  job: string,
-  turn: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-) {
-  return {
-    id,
-    seq: id,
-    attempt_id: turn,
-    job_id: job,
-    turn_no: turn,
-    event_type,
-    payload,
-    created_at: new Date(T0 + id * 1000).toISOString(),
+/** A turn that looks at `count` parts, a second at a time, and then answers. */
+function turn(job_id: string, turn_no: number, count: number, from: number) {
+  let seconds = from - 1;
+  const next = () => {
+    seconds += 1;
+    return { started_at: new Date(T0 + seconds * 1000).toISOString() };
   };
-}
-
-function turn(job: string, turnNo: number, count: number, from: number) {
-  const events = [];
-  let id = from;
-  for (let index = 0; index < count; index += 1) {
-    const usage_id = `msg-${turnNo}-${index}`;
-    const call = `call-${turnNo}-${index}`;
-    const output = Array.from({ length: 12 }, (_, line) => `part${index + 1} line ${line + 1}`);
-    events.push(
-      event(id, job, turnNo, 'message', { text: `I will look at part ${index + 1}.`, usage_id }),
-      event(id + 1, job, turnNo, 'tool_use', {
-        id: call,
-        name: 'commandExecution',
-        input: `ls part${index + 1}`,
-        usage_id,
+  const looks = Array.from({ length: count }, (_, index) => {
+    const output = Array.from({ length: 12 }, (__, line) => `part${index + 1} line ${line + 1}`);
+    return [
+      answer({}, next()),
+      text(`I will look at part ${index + 1}.`),
+      call('commandExecution', `ls part${index + 1}`, output.join('\n'), {
+        ...next(),
+        duration_ms: 1000,
       }),
-      event(id + 2, job, turnNo, 'tool_result', { tool_use_id: call, content: output.join('\n') }),
-    );
-    id += 3;
-  }
-  const answer = Array.from({ length: 2 }, (_, index) => `Answer ${index + 1}: ${PARAGRAPH}`);
-  events.push(event(id, job, turnNo, 'message', { text: answer.join('\n\n') }));
-  return events;
+    ];
+  });
+  const said = [1, 2].map((part) => `Answer ${part}: ${PARAGRAPH}`).join('\n\n');
+  return attempt([...looks.flat(), answer({}, next()), text(said)], {
+    attempt_id: turn_no,
+    job_id,
+    turn_no,
+  });
 }
 
 async function oneTurn(page: Page, request: APIRequestContext) {
-  await configure(request, { threadEvents: { source: turn('source', 1, 6, 1) } });
+  await configure(request, { attempts: [turn('source', 1, 6, 1)] });
   return open(page, '/source');
 }
 
 async function twoTurns(page: Page, request: APIRequestContext) {
-  const sent = await request.post('/api/v1/agent/threads/thread-source/messages', {
+  const sent = await request.post('/api/v1/tasks/thread-source/messages', {
     data: { prompt: 'Now accept quoted numbers too.' },
     headers: { 'Idempotency-Key': 'second-turn' },
   });
   expect(sent.ok()).toBe(true);
   await configure(request, {
     jobs: { 'followup-1': { state: 'succeeded', conversation_state: 'idle' } },
-    threadEvents: { 'followup-1': [...turn('source', 1, 3, 1), ...turn('followup-1', 2, 6, 100)] },
+    attempts: [turn('source', 1, 3, 1), turn('followup-1', 2, 6, 100)],
   });
   const opened = await open(page, '/followup-1');
   await expect(rail(page)).toBeVisible();
@@ -285,15 +269,15 @@ test.describe('at 1084x685', () => {
     const resting = page.getByRole('button', { name: 'Go to run 1' }).locator('span');
     const current = page.getByRole('button', { name: 'Go to run 2' });
     await expect(current).toHaveAttribute('aria-current', 'true');
-    // zinc-300 at rest, zinc-500 while the pointer is on the rail.
+    // `border-control` at rest, `border-strong` while the pointer is on the rail.
     await expect(resting).toHaveCSS('background-color', 'rgb(212, 212, 216)');
     await current.hover();
-    await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
+    await expect(resting).toHaveCSS('background-color', 'rgb(161, 161, 170)');
     const preview = page.getByRole('tooltip');
     await expect(preview).toBeVisible();
-    // A previewed mark is zinc-600; the current mark is zinc-900.
+    // A previewed mark is `secondary`; the current mark is `foreground`.
     await page.getByRole('button', { name: 'Go to run 1' }).hover();
-    await expect(resting).toHaveCSS('background-color', 'rgb(82, 82, 91)');
+    await expect(resting).toHaveCSS('background-color', 'rgb(48, 48, 53)');
     await expect(current.locator('span')).toHaveCSS('background-color', 'rgb(24, 24, 27)');
 
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
@@ -304,7 +288,7 @@ test.describe('at 1084x685', () => {
     await expect(resting).toHaveCSS('background-color', 'rgb(212, 212, 216)');
 
     await current.focus();
-    await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
+    await expect(resting).toHaveCSS('background-color', 'rgb(161, 161, 170)');
   });
 });
 

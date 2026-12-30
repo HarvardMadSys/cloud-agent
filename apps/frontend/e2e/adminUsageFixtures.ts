@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { SettingsServer } from './settingsServer';
 
 const DAY_MS = 86_400_000;
 const iso = (time: number) => new Date(time).toISOString();
@@ -66,13 +67,33 @@ function usage(since: string, until: string, previous: boolean) {
       cost_microusd: previous ? 120_000 : 48_315_250,
       requests: previous ? 3 : 2_210,
       estimated_requests: 0,
+      unpriced_requests: 0,
       by_user: previous
         ? {}
         : { [USAGE_USERS[0]]: 21_400_000, [USAGE_USERS[1]]: 12_915_250, [USAGE_USERS[2]]: 4_000 },
       by_model: previous ? {} : { [USAGE_MODELS[0]]: 48_315_250 },
-      previous: { ...daysBefore(since, until), cost_microusd: 120_000, requests: 3 },
+      by_day: costOfDays(since, until),
+      previous: {
+        ...daysBefore(since, until),
+        cost_microusd: 120_000,
+        requests: 3,
+        unpriced_requests: 0,
+      },
     },
   };
+}
+
+/** 48,315,250 in all, from a day that starts before the window to today. */
+function costOfDays(since: string, until: string) {
+  const first = Date.parse(since.slice(0, 10));
+  const amounts = [7_133_250, 0, 4_000, 9_820_000, 12_458_000, 11_400_000, 7_500_000];
+  const count = (Date.parse(until.slice(0, 10)) - first) / DAY_MS + 1;
+  return Array.from({ length: count }, (_, index) => ({
+    date: iso(first + index * DAY_MS).slice(0, 10),
+    cost_microusd: amounts[index] ?? 0,
+    requests: amounts[index] ? 88 * (index + 1) : 0,
+    unpriced_requests: 0,
+  }));
 }
 
 function daysBefore(since: string, until: string) {
@@ -99,7 +120,7 @@ export async function routeAdminUsage(
   page: Page,
   edit?: (answer: UsageAnswer, previous: boolean) => void,
 ) {
-  await page.route('**/api/admin/agent/usage?*', (route) => {
+  await page.route('**/api/v1/admin/usage?*', (route) => {
     const { answer, previous } = usageAnswer(new URL(route.request().url()).searchParams);
     edit?.(answer, previous);
     return route.fulfill({ json: answer });
@@ -107,7 +128,7 @@ export async function routeAdminUsage(
 }
 
 export async function asUsageAdministrator(page: Page) {
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/admin/**', (route) =>
@@ -121,16 +142,6 @@ export async function asUsageAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await routeAdminUsage(page);
 }

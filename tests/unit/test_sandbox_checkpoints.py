@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from cloud_agent_host.archive import sandbox_archives
+from cloud_agent_host.archive.bounded_digest_writer import BoundedDigestWriter
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
 from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES, ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_checkpoint_oci import (
@@ -30,7 +31,6 @@ from cloud_agent_host.archive.sandbox_checkpoint_oci import (
     read_base_layers,
 )
 from cloud_agent_host.archive.sandbox_checkpoints import (
-    CHECKPOINT_IMAGE_REPOSITORY,
     ContainerdContentStore,
     SandboxCheckpointCapture,
     SandboxCheckpointError,
@@ -39,6 +39,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
 )
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
+    CHECKPOINT_IMAGE_REPOSITORY,
     ArchiveExportTooLarge,
 )
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
@@ -486,7 +487,6 @@ def test_capture_commits_exports_uploads_and_records_the_receipt(tmp_path) -> No
         assert _digest(body) == kwargs["sha256"]
         uploads.append(kwargs | {"bytes": body})
         return SandboxArchiveReceipt(
-            phase="checkpoint",
             bucket="freeinference",
             key=checkpoint_object_key(
                 sandbox_id=kwargs["sandbox_id"],
@@ -884,6 +884,56 @@ def test_content_store_export_copies_only_the_new_layer_in_docker_save_layout(tm
     ).new_layers == (_digest(NEW),)
 
 
+@pytest.mark.parametrize("source", ["image save", "content store"])
+def test_an_export_writes_large_blocks_and_the_same_archive(tmp_path, monkeypatch, source) -> None:
+    large = bytes(range(256)) * (8 * 4096)
+    base, committed = _Image(list(BASE)), _Image([*BASE, large])
+    store = ContainerdContentStore(_content_store(tmp_path, base, committed))
+
+    def exported() -> tuple[str, int]:
+        """The archive's digest, and how often its writer looked for room."""
+        checks: list[None] = []
+        output = BoundedDigestWriter(
+            io.BytesIO(),
+            limits=(),
+            what="a checkpoint",
+            source="export",
+            check=lambda: checks.append(None),
+        )
+        if source == "image save":
+            export_checkpoint_archive(
+                committed.stream(),
+                output,  # type: ignore[arg-type]
+                base_layers=frozenset(_digest(layer) for layer in BASE),
+                max_bytes=10**8,
+            )
+        else:
+            export_from_content_store(
+                store,
+                output,  # type: ignore[arg-type]
+                image=_descriptor(committed.manifest(), _MANIFEST),
+                base=_descriptor(base.manifest(), _MANIFEST),
+                reference="checkpoint/abc:def",
+                max_bytes=10**8,
+            )
+        return output.sha256, len(checks)
+
+    digest, checks = exported()
+    opened = tarfile.open
+
+    def with_default_blocks(**options: Any) -> tarfile.TarFile:
+        options.pop("bufsize", None)
+        options.pop("copybufsize", None)
+        return opened(**options)
+
+    monkeypatch.setattr(tarfile, "open", with_default_blocks)
+    default_digest, default_checks = exported()
+
+    assert digest == default_digest
+    # Two for each 256 KiB of the 8 MiB, and a few for the rest and the end.
+    assert checks <= 2 * 32 + 8 < default_checks
+
+
 def test_a_layer_the_image_lists_twice_is_stored_once_and_restores(tmp_path) -> None:
     """As ``docker image save`` writes it: a restore refuses an archive that repeats a blob."""
     base, committed = _Image(list(BASE)), _Image([*BASE, NEW, NEW])
@@ -1001,7 +1051,6 @@ def _recording_upload(uploads: list[bytes]) -> Any:
     def upload(**kwargs: Any) -> SandboxArchiveReceipt:
         uploads.append(kwargs["body"].read())
         return SandboxArchiveReceipt(
-            phase="checkpoint",
             bucket="freeinference",
             key=checkpoint_object_key(
                 sandbox_id=kwargs["sandbox_id"],

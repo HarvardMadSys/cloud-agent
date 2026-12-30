@@ -4,11 +4,9 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-import { RUNNING_JOB } from '@/test/agentJobs';
-import { toDisplayJob } from '../../adapt/jobAdapter';
-import type { LiveTool } from '../../trajectory/agentLiveStatus';
-import type { AgentEvent, ToolUseEvent } from '../../types';
+import { attemptLog, call } from '@/test/trajectories';
+import { turnRows } from '../../adapt/turnRows';
+import type { AgentEvent, LiveTool, ToolUseEvent } from '../../types';
 import { subagentLaunches } from '../activityOverview';
 import { eventBlockKey } from '../conversationTurnNavigation';
 import { SubagentLinks } from '../SubagentSwitch';
@@ -37,7 +35,6 @@ function launch(change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
     kind: 'tool_use',
     tool: 'Agent',
-    id: 'be',
     detail: 'Review the backend',
     input: {
       description: 'Review the backend',
@@ -48,22 +45,21 @@ function launch(change: Partial<ToolUseEvent> = {}): ToolUseEvent {
     resultState: 'received',
     output: ['## Review\n\n- No issues.'],
     durationMs: 125_000,
-    sourceEventId: 1,
+    spanId: '1:1',
     ...change,
   };
 }
 
-function child(file: string, sourceEventId: number, change: Partial<ToolUseEvent> = {}) {
+function child(file: string, no: number, change: Partial<ToolUseEvent> = {}) {
   return {
     kind: 'tool_use',
     tool: 'Read',
-    id: file,
     detail: file,
     input: { file_path: file },
     output: ['contents'],
     resultState: 'received',
-    parentToolUseId: 'be',
-    sourceEventId,
+    starter: '1:1',
+    spanId: `1:${no}`,
     ...change,
   } satisfies ToolUseEvent;
 }
@@ -75,14 +71,15 @@ function rowOf(events: AgentEvent[]): SubagentChatRow {
     event: events[at] as ToolUseEvent,
     blockKey: eventBlockKey(jobId, events[at], at),
   });
-  const call = callAt(index);
+  const start = callAt(index);
   const steps = calls.map(callAt).map((step) => ({
     kind: 'step' as const,
     key: step.blockKey,
     anchors: [step.blockKey],
     calls: [step],
   }));
-  return { kind: 'subagent', key: call.blockKey, anchors: [call.blockKey], call, agent, steps };
+  const { blockKey } = start;
+  return { kind: 'subagent', key: blockKey, anchors: [blockKey], call: start, agent, steps };
 }
 
 function draw(events: AgentEvent[], props: Partial<SubagentStepProps> = {}) {
@@ -105,28 +102,9 @@ function icon(): Element | null {
   return toggle().querySelector('[data-tool-kind="subagent"]');
 }
 
-let nextEvent = 0;
-function record(event_type: string, payload: Record<string, unknown>): AgentThreadEventApi {
-  nextEvent += 1;
-  return {
-    id: nextEvent,
-    job_id: jobId,
-    attempt_id: 1,
-    seq: nextEvent,
-    event_type,
-    payload,
-    created_at: null,
-  } as AgentThreadEventApi;
-}
+const recorded = (...calls: ReturnType<typeof call>[]) => turnRows([attemptLog(calls)]);
 
-function recorded(events: AgentThreadEventApi[]): AgentEvent[] {
-  return toDisplayJob({ ...RUNNING_JOB, id: jobId, state: 'succeeded' }, { events }).events;
-}
-
-afterEach(() => {
-  cleanup();
-  nextEvent = 0;
-});
+afterEach(cleanup);
 
 describe("a Claude Code subagent's row", () => {
   it('says its task, type, calls, state and time on one closed row', () => {
@@ -138,7 +116,7 @@ describe("a Claude Code subagent's row", () => {
       'Review the backend code-reviewer 2 calls Completed 2m 5s',
     );
     expect(toggle()).toHaveAttribute('title', 'Agent: Review the backend · Result received');
-    expect(icon()!.getAttribute('class')).toContain('text-violet-600');
+    expect(icon()!.getAttribute('class')).toContain('text-hue-plum');
     expect(toggle().querySelector('[data-running]')).toBeNull();
     // Nothing of what it opens is drawn yet.
     expect(document.getElementById(toggle().getAttribute('aria-controls')!)).toBeEmptyDOMElement();
@@ -169,13 +147,13 @@ describe("a Claude Code subagent's row", () => {
     const events = [launch(), child('catalog.py', 2), child('queries.py', 3)];
     const row = rowOf(events);
     // Whether or not the row's own list names its subagent's calls.
-    for (const listed of [row.anchors, [...row.anchors, 'ajob_1:e2', 'ajob_1:e3']]) {
+    for (const listed of [row.anchors, [...row.anchors, 'ajob_1:e1:2', 'ajob_1:e1:3']]) {
       render(
         <SubagentStep row={{ ...row, anchors: listed }} openByDefault={false} jobId={jobId} />,
       );
-      expect(anchors()).toEqual(['ajob_1:e1', 'ajob_1:e2', 'ajob_1:e3']);
+      expect(anchors()).toEqual(['ajob_1:e1:1', 'ajob_1:e1:2', 'ajob_1:e1:3']);
       fireEvent.click(toggle());
-      expect(anchors()).toEqual(['ajob_1:e1', 'ajob_1:e2', 'ajob_1:e3']);
+      expect(anchors()).toEqual(['ajob_1:e1:1', 'ajob_1:e1:2', 'ajob_1:e1:3']);
       cleanup();
     }
   });
@@ -237,7 +215,6 @@ describe("a Claude Code subagent's row", () => {
   it('is red with its reason only when it failed', () => {
     const failed = launch({
       resultState: 'failed',
-      outputIsError: true,
       output: ['Agent type code-reviewer is not available.\nUse another.'],
       durationMs: undefined,
     });
@@ -258,7 +235,6 @@ describe("a Claude Code subagent's row", () => {
     [{ resultState: 'cancelled', outputIsError: true, stoppedByOwner: true }, 'Stopped by you'],
     [{ resultState: 'cancelled', outputIsError: true }, 'Cancelled'],
     [{ resultState: 'skipped' }, 'Skipped'],
-    [{ resultState: 'unknown' }, 'Pairing unknown'],
   ] satisfies [Partial<ToolUseEvent>, string][])(
     'says %o as “%s”, without red',
     (change, words) => {
@@ -304,7 +280,7 @@ describe("a Claude Code subagent's row", () => {
           open,
         })}
       >
-        <SubagentStep row={rowOf([event])} openByDefault jobId={jobId} onInspectEvent={inspect} />
+        <SubagentStep row={rowOf([event])} openByDefault jobId={jobId} onInspectCall={inspect} />
       </SubagentLinks.Provider>,
     );
 
@@ -314,7 +290,7 @@ describe("a Claude Code subagent's row", () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Open in Trajectory' }));
-    expect(inspect).toHaveBeenCalledWith(event, jobId);
+    expect(inspect).toHaveBeenCalledWith(event);
   });
 
   it('follows the state a later event records, though its own call is unchanged', () => {
@@ -327,7 +303,7 @@ describe("a Claude Code subagent's row", () => {
       input: { ids: ['be'] },
       output: ['{"status":{"be":{"completed":"Done."}}}'],
       resultState: 'received',
-      sourceEventId: 2,
+      spanId: '1:2',
     };
     expect(within(toggle()).queryByText('Completed')).not.toBeInTheDocument();
     rerender(<SubagentStep row={rowOf([event, wait])} openByDefault={false} jobId={jobId} />);
@@ -336,42 +312,24 @@ describe("a Claude Code subagent's row", () => {
 });
 
 describe("a Codex subagent's row", () => {
-  function collab(method: string, item: Record<string, unknown>) {
-    return record('raw', {
-      protocol: 'codex-app-server',
-      notification: {
-        method,
-        params: {
-          threadId: 'main',
-          turnId: 'turn',
-          item: { type: 'collabAgentToolCall', ...item },
-        },
-      },
-    });
-  }
-  const spawn = {
-    id: 'call-spawn',
-    tool: 'spawnAgent',
-    prompt: 'Review the change.',
-    receiverThreadIds: ['worker'],
-  };
-  const wait = { id: 'call-wait', tool: 'wait', receiverThreadIds: ['worker'] };
-  const started = () => [
-    collab('item/started', { ...spawn, status: 'inProgress' }),
-    collab('item/completed', {
-      ...spawn,
-      status: 'completed',
-      agentsStates: { worker: { status: 'running', message: null } },
-    }),
-  ];
-  const waited = (state: Record<string, unknown>) => [
-    ...started(),
-    collab('item/started', { ...wait, status: 'inProgress' }),
-    collab('item/completed', { ...wait, status: 'completed', agentsStates: { worker: state } }),
-  ];
+  const receiverThreadIds = ['worker'];
+  const spawn = call(
+    'spawn_agent',
+    { tool: 'spawnAgent', prompt: 'Review the change.', receiverThreadIds },
+    { receiverThreadIds, agentsStates: { worker: { status: 'running', message: null } } },
+  );
+  const waited = (worker: Record<string, unknown>) =>
+    recorded(
+      spawn,
+      call(
+        'wait',
+        { tool: 'wait', receiverThreadIds },
+        { receiverThreadIds, agentsStates: { worker } },
+      ),
+    );
 
   it('shows the state and the answer its wait call returned, once', () => {
-    draw(recorded(waited({ status: 'completed', message: '**No issues** found.' })), {
+    draw(waited({ status: 'completed', message: '**No issues** found.' }), {
       openByDefault: true,
     });
 
@@ -383,14 +341,14 @@ describe("a Codex subagent's row", () => {
   });
 
   it('is red with the error its wait call returned', () => {
-    draw(recorded(waited({ status: 'errored', message: 'Out of context.' })));
+    draw(waited({ status: 'errored', message: 'Out of context.' }));
 
     expect(within(toggle()).getByText('Errored')).toBeVisible();
     expect(within(toggle()).getByText('Out of context.')).toHaveClass('text-status-error');
   });
 
   it('says a state recorded as running without claiming to follow it', () => {
-    draw(recorded(started()));
+    draw(recorded(spawn));
 
     expect(within(toggle()).getByText('Running')).toBeVisible();
     expect(toggle().querySelector('[data-running]')).toBeNull();
@@ -398,18 +356,14 @@ describe("a Codex subagent's row", () => {
 
   it('gives the error of a start that failed', () => {
     draw(
-      recorded([
-        record('tool_use', {
-          id: 'spawn',
-          name: 'spawn_agent',
-          input: { task_name: 'Review', message: 'Review the change.' },
-        }),
-        record('tool_result', {
-          tool_use_id: 'spawn',
-          is_error: true,
-          content: 'agent thread limit reached',
-        }),
-      ]),
+      recorded(
+        call(
+          'spawn_agent',
+          { task_name: 'Review', message: 'Review the change.' },
+          'agent thread limit reached',
+          { state: 'failed' },
+        ),
+      ),
     );
 
     expect(toggle()).toHaveAccessibleName('Review Failed agent thread limit reached');
@@ -421,16 +375,14 @@ describe("a Codex subagent's row", () => {
 });
 
 describe("an OpenCode subagent's row", () => {
-  function task(content: string) {
-    return recorded([
-      record('tool_use', {
-        id: 'call-task',
-        name: 'task',
-        input: { description: 'Review the change', prompt: 'Review.', subagent_type: 'general' },
-      }),
-      record('tool_result', { tool_use_id: 'call-task', is_error: false, content }),
-    ]);
-  }
+  const task = (output: string) =>
+    recorded(
+      call(
+        'task',
+        { description: 'Review the change', prompt: 'Review.', subagent_type: 'general' },
+        output,
+      ),
+    );
 
   it('reads the answer out of its envelope', () => {
     draw(

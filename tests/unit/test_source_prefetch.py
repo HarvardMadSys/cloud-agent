@@ -13,13 +13,13 @@ from unittest.mock import Mock
 import pytest
 from tests.unit.test_runner_host_settings import _JOB, _stamp
 
-from cloud_agent_host import control_plane_client
+from cloud_agent_host import control_plane_client, source_preparation
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import get_runtime
-from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
-from cloud_agent_host.turn.source_prefetch import SourcePrefetch
-from cloud_agent_host.turn.source_preparation import WorktreeError
+from cloud_agent_host.source_prefetch import SourcePrefetch
+from cloud_agent_host.source_preparation import WorktreeError
+from cloud_agent_host.turn import group_reservation, shared_live_attempt
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import (
     EnvironmentSnapshotRef,
@@ -105,11 +105,11 @@ class _Scripted(SourcePrefetch):
 
 def _imported(prefetch: SourcePrefetch) -> tuple[str, list[bytes]]:
     imported: list[bytes] = []
-    manager = Mock()
-    manager.import_archive.side_effect = lambda _spec, path, archive: imported.append(
+    files = Mock()
+    files.import_archive.side_effect = lambda _spec, path, archive: imported.append(
         archive.read() if path == CHAT_WORKDIR else b"elsewhere"
     )
-    return prefetch.import_into(manager, Mock()), imported
+    return prefetch.import_into(files, Mock()), imported
 
 
 def test_the_manifests_are_answered_before_the_archive_is_built():
@@ -205,7 +205,7 @@ def test_a_new_group_offered_a_snapshot_starts_while_its_archive_is_built(monkey
     imported: list[tuple[str, bytes]] = []
     manager = Mock()
     manager.backend = backend
-    manager.import_archive.side_effect = lambda _spec, path, out: imported.append(
+    manager.files.import_archive.side_effect = lambda _spec, path, out: imported.append(
         (path, out.read())
     )
     retained = Mock()
@@ -241,18 +241,12 @@ def test_a_new_group_offered_a_snapshot_starts_while_its_archive_is_built(monkey
 
     supervisor = Mock()
     supervisor.acquire_shared.side_effect = acquire
-    supervisor.initial_archive_status.return_value = {
-        "enabled": False,
-        "prepared": False,
-        "stored": False,
-    }
-    supervisor.capture_initial_archive.return_value = {"enabled": False, "stored": False}
     supervisor.prepare_environment.return_value = {}
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
+    supervisor.send_step.return_value = {"native_session_id": "native-1"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
         shared_live_attempt,

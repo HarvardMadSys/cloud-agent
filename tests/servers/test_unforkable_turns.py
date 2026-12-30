@@ -46,8 +46,8 @@ async def test_a_turn_on_its_owners_own_subscription_offers_no_fork_and_refuses_
         },
     )
 
-    detail = await client.get(f"/v1/agent/jobs/{job_id}")
-    fork = await client.post(f"/v1/agent/jobs/{job_id}/fork")
+    detail = await client.get(f"/v1/turns/{job_id}")
+    fork = await client.post(f"/v1/turns/{job_id}/fork")
 
     assert detail.json()["native_fork_available"] is False
     assert detail.json()["native_fork_unavailable"] == "subscription"
@@ -77,8 +77,8 @@ async def test_a_grok_build_chat_offers_no_fork_and_refuses_one(
         },
     )
 
-    detail = await client.get(f"/v1/agent/jobs/{job_id}")
-    fork = await client.post(f"/v1/agent/jobs/{job_id}/fork")
+    detail = await client.get(f"/v1/turns/{job_id}")
+    fork = await client.post(f"/v1/turns/{job_id}/fork")
 
     assert detail.json()["native_fork_available"] is False
     assert detail.json()["native_fork_unavailable"] == "runtime"

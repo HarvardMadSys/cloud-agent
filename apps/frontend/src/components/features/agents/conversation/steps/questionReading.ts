@@ -1,7 +1,7 @@
 // A call by which the agent asks the owner: its questions, and what the record says was answered.
 
 import { asRecord } from '@/lib/record';
-import { asParsedRecord, firstText } from '../../trajectory/payload';
+import { asParsedRecord, firstText } from '@/lib/payload';
 import type { ToolUseEvent } from '../../types';
 import { toolKey } from '../toolActivity';
 
@@ -72,7 +72,7 @@ function answerTo(
   asked: readonly string[],
   event: ToolUseEvent,
 ): string | undefined {
-  if (event.resultState !== undefined && event.resultState !== 'received') return undefined;
+  if (event.resultState !== 'received') return undefined;
   const recorded = asRecord(asRecord(event.structuredOutput).answers)[question];
   if (typeof recorded === 'string') return firstText(recorded);
   return firstText(writtenAnswer(event.output?.join('\n') ?? '', question, asked));

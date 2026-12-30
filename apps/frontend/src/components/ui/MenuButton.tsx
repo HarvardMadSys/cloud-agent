@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from './Button';
+import { MoreIcon } from './icons';
 import { MENU_ACTIONS, MENU_LABEL, MENU_POSITIONED } from './menuStyles';
 import { PopupChevron } from './PopupChevron';
 import { MenuItems, type RowMenuItem } from './RowMenu';
@@ -12,33 +13,44 @@ export function MenuButton({
   label,
   items,
   note,
-  width = 208,
   busy = false,
+  held,
+  iconOnPhone = false,
 }: {
   label: string;
   items: RowMenuItem[];
   /** A line over the actions that holds for each of them, such as a limit. */
   note?: string;
-  width?: number;
   /** Ignores presses, but keeps the focus. An open menu closes. */
   busy?: boolean;
+  /** The same, while something else has to end first. */
+  held?: boolean;
+  /** Three dots in place of the words, beside a title that needs the room. */
+  iconOnPhone?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const waiting = busy || held;
   const popup = usePopupMenu({
     open,
     onOpenChange: setOpen,
     triggerRef: trigger,
     menuRef: menu,
-    placement: { width },
+    placement: { width: 208 },
   });
   useLayoutEffect(() => {
-    if (!busy || !open) return;
+    if (!waiting || !open) return;
     if (menu.current?.contains(document.activeElement)) trigger.current?.focus();
     setOpen(false);
-  }, [busy, open]);
+  }, [waiting, open]);
+  const words = (
+    <>
+      {label}
+      <PopupChevron open={open} />
+    </>
+  );
   return (
     <>
       <Button
@@ -47,14 +59,21 @@ export function MenuButton({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         busy={busy}
+        held={held}
         onClick={() => setOpen(!open)}
         onKeyDown={(event) => {
-          if (!busy) popup.triggerKeyDown(event);
+          if (!waiting) popup.triggerKeyDown(event);
         }}
-        className="shrink-0"
+        className={`shrink-0 ${iconOnPhone ? 'max-[480px]:min-w-11 max-[480px]:px-0' : ''}`}
       >
-        {label}
-        <PopupChevron open={open} />
+        {iconOnPhone ? (
+          <>
+            <MoreIcon className="min-[481px]:hidden" />
+            <span className="inline-flex items-center gap-1.5 max-[480px]:sr-only">{words}</span>
+          </>
+        ) : (
+          words
+        )}
       </Button>
       {open ? (
         <div

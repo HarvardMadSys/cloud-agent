@@ -7,6 +7,7 @@ here reads. ``PiProcess`` answers ``get_state`` after them, as both do.
 from __future__ import annotations
 
 import json
+import queue
 import threading
 import time
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ from tests.unit.test_live_sessions import _protocol_context
 from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.runtimes.pi import session as pi_session, turn as pi_turn
+from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND
 
 _START = {"type": "agent_start"}
 
@@ -66,11 +68,20 @@ _COMPACTS = {"type": "compaction_start", "reason": "threshold"}
 _SETTLED = {"type": "agent_settled", "aborted": False}
 
 
+def _turned_clock(monkeypatch: Any) -> SimpleNamespace:
+    """The clock of the host's turns from here on: ``now`` moves only when it is moved."""
+    clock = SimpleNamespace(now=time.monotonic())
+    clock.monotonic = lambda: clock.now
+    monkeypatch.setattr(pi_turn, "time", clock)
+    monkeypatch.setattr(pi_session, "time", clock)
+    return clock
+
+
 class _Pi:
     """A pi session with one turn at a time, read on a thread of its own."""
 
-    def __init__(self, tmp_path: Any) -> None:
-        self.process = PiProcess()
+    def __init__(self, tmp_path: Any, process: PiProcess | None = None) -> None:
+        self.process = process or PiProcess()
         context, _spawned = _protocol_context(self.process, tmp_path)
         self.session = get_driver("pi").launch_live(context)
         self.start()
@@ -108,6 +119,28 @@ class _Pi:
         """The turn has not ended by the lines written so far."""
         self._reader.join(0.1)
         assert self._reader.is_alive()
+
+    def let_silence_pass(self, monkeypatch: Any) -> None:
+        """From here on, time passes only while the turn waits for a pi that has written no more.
+
+        Such a wait is over at once. What pi has written is never late, however slow the machine.
+        """
+        clock = _turned_clock(monkeypatch)
+        stdout = self.session._stdout
+        read = stdout.get
+
+        def next_line(timeout: float) -> str | None:
+            while True:
+                delivered = self.process.delivered  # Before the look, or a line could slip past.
+                try:
+                    return read(0 if delivered else 0.01)
+                except queue.Empty:
+                    if delivered:
+                        clock.now += timeout
+                        raise
+
+        monkeypatch.setattr(stdout, "get", next_line)
+        monkeypatch.setattr(pi_session, "_POLL_S", 0.5)
 
     def ended(self) -> Any:
         """The result of the turn, once it is over."""
@@ -188,6 +221,31 @@ def test_the_next_message_waits_for_the_compaction_after_an_answer(pi):
     assert pi.ended().final_output == "second"
 
 
+@pytest.mark.parametrize("other", ["idle-prompt-1-1", "idle-prompt-21-1"])
+def test_another_turns_answer_is_not_shown_as_the_end(tmp_path, other):
+    """Also when the turn has ended by the time that its lines are made into events."""
+    process = PiProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    session = get_driver("pi").launch_live(context)
+    turn = session.start_turn(TurnInput(prompt="go", model="m"))
+    assert turn.protocol_turn_id == "prompt-2"
+    process.say(
+        pi_answer("prompt", "prompt-2", disposition="started"),
+        _START,
+        *_said("the answer"),
+        pi_answer("get_state", other, **process.state),
+        _end(_ANSWERED),
+    )
+
+    lines = list(turn.raw_lines())
+    shown = [(event, line) for line in lines for event in turn.events_for_line(line)]
+    session.close()
+
+    assert any(json.loads(line).get("id") == other for line in lines)
+    ends = [line for event, line in shown if event.payload.get("phase") == "result"]
+    assert [json.loads(line)["id"] for line in ends] == ["idle-prompt-2-1"]
+
+
 def test_a_run_pi_reports_as_going_on_is_waited_for(pi):
     """1.2.0 stays busy after ``agent_end`` until ``agent_settled``."""
     pi.process.state["isStreaming"] = True
@@ -259,14 +317,12 @@ def test_a_next_try_too_far_away_fails_the_turn_with_the_providers_message(pi, d
 
 
 def test_a_provider_that_failed_for_five_minutes_fails_the_turn(pi, monkeypatch):
-    now = [1000.0]
-    clock = SimpleNamespace(monotonic=lambda: now[0])
-    monkeypatch.setattr(pi_turn, "time", clock)
-    monkeypatch.setattr(pi_session, "time", clock)
+    clock = _turned_clock(monkeypatch)
+    began = clock.now
     failure = [_end(_failed("503: down"), willRetry=True), _retry(delay_ms=60_000)]
 
     def fails_at(seconds: float) -> int:
-        now[0] = 1000.0 + seconds
+        clock.now = began + seconds
         before = len(pi.of_type("lifecycle"))
         pi.process.say(_START, *failure)
         pi.until(lambda: len(pi.of_type("lifecycle")) > before)
@@ -308,6 +364,65 @@ def test_stop_ends_a_turn_that_waits_before_a_retry(pi, after):
     result = pi.ended()
     assert (result.status, result.native_turn_settled) == ("cancelled", True)
     assert not pi.session.retire_after_turn
+
+
+def test_a_stopped_turn_ends_once_pi_has_saved_the_note_for_the_model(pi):
+    """The host may end the process right after the turn."""
+    pi.process.holds_note = True
+    pi.accept(_START, _end(_failed("500: busy"), willRetry=True), _retry())
+    pi.goes_on()
+    pi.turn.interrupt()
+    pi.process.say({"type": "auto_retry_end", "success": False})
+    pi.until(lambda: len(pi.process.sent_of("prompt")) == 2)
+    note = pi.process.sent_of("prompt")[-1]
+    assert note["message"] == f"/{TURNS_COMMAND} stopped"
+    pi.process.say(pi_answer("get_state", "idle-prompt-2-99", **pi.process.state))
+    pi.goes_on()
+    pi.process.say(pi_answer("prompt", note["id"]))
+    result = pi.ended()
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    assert not pi.session.retire_after_turn
+
+    # The next turn, which nobody stops, has no such command.
+    pi.start()
+    pi.accept(_START, *_said("two"), _end(_ANSWERED))
+    assert pi.ended().final_output == "two"
+    assert len(pi.process.sent_of("prompt")) == 3
+
+
+def test_a_stop_is_not_noted_with_a_bridge_that_lacks_the_command(tmp_path):
+    """The model would be sent the text."""
+    process = PiProcess()
+    process.command = {**(process.command or {}), "name": "other"}
+    pi = _Pi(tmp_path, process)
+    pi.accept(_START, *_said("one"))
+    pi.goes_on()
+    pi.turn.interrupt()
+    pi.process.say(_end({"role": "assistant", "stopReason": "aborted"}))
+    result = pi.ended()
+    pi.session.close()
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    assert len(process.sent_of("prompt")) == 1
+
+
+def test_a_stopped_command_of_a_plugin_is_not_noted(pi):
+    """It gave the model no message, so the note would stand behind an earlier one."""
+    pi.turn.interrupt()
+    pi.accept()
+    assert pi.ended().status == "cancelled"
+    assert len(pi.process.sent_of("prompt")) == 1
+
+
+def test_a_note_that_pi_does_not_confirm_replaces_the_process(pi, monkeypatch):
+    pi.process.holds_note = True
+    pi.accept(_START, *_said("one"))
+    pi.goes_on()
+    pi.turn.interrupt()
+    pi.process.say(_end({"role": "assistant", "stopReason": "aborted"}))
+    pi.let_silence_pass(monkeypatch)
+    result = pi.ended()
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    assert pi.session.retire_after_turn
 
 
 def test_a_run_that_ends_while_its_interrupt_is_written_waits_for_the_interrupt(pi):
@@ -423,20 +538,21 @@ def test_a_command_that_ends_soon_after_stop_keeps_the_process(pi):
 
 
 def test_a_state_pi_never_reports_does_not_hold_the_finished_turn(pi, monkeypatch):
-    monkeypatch.setattr(pi_turn, "PI_ANSWER_S", 0.2)
     pi.process.mute = True
     pi.accept(_START, *_said("the answer"), _end(_ANSWERED))
+    pi.let_silence_pass(monkeypatch)
     result = pi.ended()
     assert (result.status, result.final_output) == ("completed", "the answer")
     assert result.native_turn_settled and pi.session.retire_after_turn
 
 
 def test_a_late_answer_does_not_end_a_run_that_goes_on(pi, monkeypatch):
-    monkeypatch.setattr(pi_turn, "PI_ANSWER_S", 0.2)
+    clock = _turned_clock(monkeypatch)
     pi.process.mute = True
     pi.accept(_START)
     pi.goes_on()
-    time.sleep(0.3)
+    clock.now += pi_turn.PI_ANSWER_S + 1
+    pi.goes_on()
     pi.process.say(pi_answer("get_state", "idle-prompt-2-1", **pi.process.state))
     pi.goes_on()
     pi.process.mute = False
@@ -562,18 +678,11 @@ _LOST = "pi ended its run without saying how"
 def test_no_state_waits_for_ever_for_a_pi_that_says_nothing_more(
     pi, monkeypatch, lines, idle_error, mute_error, mute
 ):
-    for limit, seconds in {
-        "PI_SILENCE_S": 0.1,
-        "PI_RESUME_S": 0.1,
-        "PI_HELD_BACK_S": 0.1,
-        "PI_ANSWER_S": 0.2,
-        "PI_BUSY_S": 0.5,
-    }.items():
-        monkeypatch.setattr(pi_turn, limit, seconds)
     pi.process.state["pendingMessageCount"] = 1
     pi.process.mute = mute
     # What a plugin shows is no news of the turn.
     pi.accept(*lines, {"type": "extension_ui_request", "id": "u", "method": "setStatus"})
+    pi.let_silence_pass(monkeypatch)
 
     result = pi.ended()
 
@@ -586,11 +695,10 @@ def test_no_state_waits_for_ever_for_a_pi_that_says_nothing_more(
 
 def test_a_command_that_goes_on_is_asked_about_and_left_alone(pi, monkeypatch):
     """pi does not count it as work: only that it answers shows that it is alive."""
-    monkeypatch.setattr(pi_turn, "PI_SILENCE_S", 0.02)
-    monkeypatch.setattr(pi_turn, "PI_BUSY_S", 0.1)
     pi.accept()
     pi.ended()
     pi.start()
+    pi.let_silence_pass(monkeypatch)
     pi.asked(12)
     pi.goes_on()
     pi.process.mute = True
@@ -600,12 +708,13 @@ def test_a_command_that_goes_on_is_asked_about_and_left_alone(pi, monkeypatch):
 
 
 def test_an_answer_that_was_there_in_time_counts_though_it_is_read_late(pi, monkeypatch):
-    monkeypatch.setattr(pi_turn, "PI_ANSWER_S", 0.1)
+    clock = _turned_clock(monkeypatch)
     write_line = pi.process.write_line
 
     def keep_the_reader(text: str) -> None:
         write_line(text)
-        time.sleep(0.3)
+        pi.until(lambda: pi.process.delivered)
+        clock.now += pi_turn.PI_ANSWER_S + 1
 
     monkeypatch.setattr(pi.session, "_write_from", lambda _turn, x: keep_the_reader(json.dumps(x)))
     pi.accept(*_COMPLETE, disposition="started")

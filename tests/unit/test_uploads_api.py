@@ -12,11 +12,13 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
 from cloud_agent.api import uploads
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.attachments.models import MAX_ATTACHMENT_FILE_BYTES, AttachmentError
+from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.domain.attachments import MAX_ATTACHMENT_FILE_BYTES, AttachmentError
 
 ROW = {
     "id": 7,
@@ -36,7 +38,9 @@ def api():
         delete_attachment=AsyncMock(return_value=True),
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(uploads.router)
+    install_domain_errors(app)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(attachments=repository)
     with TestClient(app) as client:
@@ -54,7 +58,7 @@ def _body(content: bytes = b"hello world!", path: str = "specs/api.md") -> dict:
 def test_a_staged_upload_answers_with_its_id_and_size(api) -> None:
     """The id is what the create request will name; the bytes never come back."""
     client, repository = api
-    response = client.post("/v1/agent/uploads", json=_body(path="specs/diagrams/flow.svg"))
+    response = client.post("/v1/uploads", json=_body(path="specs/diagrams/flow.svg"))
     assert response.status_code == 201
     assert response.json() == {
         "id": 7,
@@ -72,7 +76,7 @@ def test_a_staged_upload_answers_with_its_id_and_size(api) -> None:
 def test_an_unsafe_path_is_refused_before_anything_is_stored(api, path: str) -> None:
     """The browser checks this too; this is the one that counts."""
     client, repository = api
-    response = client.post("/v1/agent/uploads", json=_body(path=path))
+    response = client.post("/v1/uploads", json=_body(path=path))
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["type"] == "invalid_upload"
     repository.create_attachment.assert_not_awaited()
@@ -83,7 +87,7 @@ def test_an_oversized_body_is_refused_by_the_schema_before_it_is_decoded(api) ->
     client, repository = api
     oversized = "A" * ((MAX_ATTACHMENT_FILE_BYTES // 3 + 1) * 4 + 64)
     response = client.post(
-        "/v1/agent/uploads",
+        "/v1/uploads",
         json={"path": "big.bin", "content_base64": oversized, "content_type": "text/plain"},
     )
     assert response.status_code == 422
@@ -94,7 +98,7 @@ def test_a_quota_refusal_reaches_the_owner_as_a_correctable_error(api) -> None:
     """The owner can remove a file and try again; a 500 would not say so."""
     client, repository = api
     repository.create_attachment.side_effect = AttachmentError("Each file must be 5 MB or smaller.")
-    response = client.post("/v1/agent/uploads", json=_body())
+    response = client.post("/v1/uploads", json=_body())
     assert response.status_code == 400
     assert "5 MB" in response.json()["detail"]["error"]["message"]
 
@@ -102,7 +106,7 @@ def test_a_quota_refusal_reaches_the_owner_as_a_correctable_error(api) -> None:
 def test_a_staged_upload_can_be_removed_before_the_task_runs(api) -> None:
     """Removing a chip has to remove the bytes it stood for."""
     client, repository = api
-    assert client.delete("/v1/agent/uploads/7").status_code == 204
+    assert client.delete("/v1/uploads/7").status_code == 204
     assert repository.delete_attachment.await_args.kwargs == {
         "user_id": "owner",
         "attachment_id": 7,
@@ -113,7 +117,7 @@ def test_an_upload_a_task_already_took_is_no_longer_the_owners_to_delete(api) ->
     """Once a turn accepted it, the turn owns it; deleting the chat removes it."""
     client, repository = api
     repository.delete_attachment.return_value = False
-    response = client.delete("/v1/agent/uploads/7")
+    response = client.delete("/v1/uploads/7")
     assert response.status_code == 404
     assert response.json()["detail"]["error"]["type"] == "upload_not_found"
 
@@ -125,7 +129,7 @@ _NOT_BASE64 = "Upload content is not valid base64."
 def test_a_large_upload_is_stored_byte_for_byte(api) -> None:
     client, repository = api
     content = random.Random(5).randbytes(4 * 1024 * 1024 + 1)
-    response = client.post("/v1/agent/uploads", json=_body(content, path="big.bin"))
+    response = client.post("/v1/uploads", json=_body(content, path="big.bin"))
     assert response.status_code == 201
     assert repository.create_attachment.await_args.kwargs["content"] == content
 
@@ -142,7 +146,7 @@ def test_a_corrupt_large_upload_is_refused_with_the_same_message(api, corrupt) -
     client, repository = api
     body = _body(random.Random(6).randbytes(_SLICE * 3), path="big.bin")
     body["content_base64"] = corrupt(body["content_base64"])
-    response = client.post("/v1/agent/uploads", json=body)
+    response = client.post("/v1/uploads", json=body)
     assert response.status_code == 400
     assert response.json()["detail"]["error"] == {"type": "invalid_upload", "message": _NOT_BASE64}
     repository.create_attachment.assert_not_awaited()
@@ -165,7 +169,7 @@ def test_the_upload_is_decoded_off_the_event_loop(api, monkeypatch) -> None:
 
     monkeypatch.setattr(binascii, "a2b_base64", recording)
     for size in (12, _SLICE * 2):
-        response = client.post("/v1/agent/uploads", json=_body(bytes(size)))
+        response = client.post("/v1/uploads", json=_body(bytes(size)))
         assert response.status_code == 201
     assert on_loop
     assert not any(on_loop)

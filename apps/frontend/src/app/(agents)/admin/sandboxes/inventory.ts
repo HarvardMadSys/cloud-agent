@@ -2,7 +2,9 @@ import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
 import { finiteMetric } from '@/lib/metricFormat';
 
+import { taskName } from '../taskTitle';
 import type { SandboxObservation } from './present';
+import { doesActivity, type SandboxActivityFilter } from './sandboxKinds';
 
 export type SandboxSortKey =
   | 'id'
@@ -24,21 +26,19 @@ export interface SandboxSort {
   direction: 'asc' | 'desc';
 }
 
-export type SandboxActivityFilter = 'all' | 'executing' | 'idle';
-
 export const SORT_OPTIONS: { key: SandboxSortKey; label: string }[] = [
   { key: 'id', label: 'Sandbox ID' },
-  { key: 'name', label: 'Sandbox / session' },
+  { key: 'name', label: 'Task' },
   { key: 'owner', label: 'Owner' },
-  { key: 'host', label: 'Host' },
+  { key: 'host', label: 'Server' },
   { key: 'state', label: 'State' },
   { key: 'runtime', label: 'Agent' },
-  { key: 'activity', label: 'Active turns' },
+  { key: 'activity', label: 'Turns running' },
   { key: 'cpu', label: 'CPU' },
   { key: 'memory', label: 'Memory' },
-  { key: 'sessions', label: 'Sessions' },
-  { key: 'last_activity', label: 'Last activity' },
-  { key: 'heartbeat', label: 'Host heartbeat' },
+  { key: 'sessions', label: 'Tasks' },
+  { key: 'last_activity', label: 'Last active' },
+  { key: 'heartbeat', label: 'Server last answered' },
   { key: 'created', label: 'Created' },
 ];
 
@@ -63,7 +63,7 @@ function dateValue(value: string | null): number | null {
 
 const sortValues: Record<SandboxSortKey, (sandbox: AdminSandbox) => string | number | null> = {
   id: (sandbox) => sandbox.id,
-  name: (sandbox) => sandbox.title ?? sandbox.origin_thread_id,
+  name: (sandbox) => taskName({ title: sandbox.title, id: sandbox.origin_thread_id }),
   owner: (sandbox) => sandbox.user_id,
   host: (sandbox) => sandbox.host,
   state: (sandbox) => sandbox.state,
@@ -93,26 +93,20 @@ export function selectSandboxes(
     host?: (host: string) => string | null | undefined;
     owner?: (id: string) => string[];
   } = {},
+  /** The hosts that have stopped answering. */
+  silent?: { has: (host: string) => boolean },
 ): SandboxObservation[] {
   const terms = filters.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const filtered = observations.filter(({ sandbox }) => {
     if (filters.host && sandbox.host !== filters.host) return false;
-    if (filters.activity === 'executing' && sandbox.active_attempt_count === 0) return false;
-    if (
-      filters.activity === 'idle' &&
-      (sandbox.state !== 'running' ||
-        sandbox.active_attempt_count > 0 ||
-        sandbox.active_operation_count > 0)
-    )
-      return false;
+    if (!doesActivity(sandbox, filters.activity, silent?.has(sandbox.host) ?? false)) return false;
     const searchable = [
       sandbox.id,
       sandbox.origin_thread_id,
       sandbox.title,
       sandbox.repo,
       sandbox.project_name,
-      // Missing from an API that is older than this page, during a deployment.
-      ...(sandbox.project_repositories ?? []),
+      ...sandbox.project_repositories,
       sandbox.user_id,
       ...(names.owner?.(sandbox.user_id) ?? []),
       sandbox.host,

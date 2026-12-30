@@ -136,7 +136,7 @@ export function FileGlyph({ name }: { name: string }) {
       strokeWidth={1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+      className="h-4 w-4 shrink-0 text-muted"
     >
       {glyph.paths.map((d) => (
         <path key={d} d={d} />

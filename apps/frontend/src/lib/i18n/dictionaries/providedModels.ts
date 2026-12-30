@@ -14,10 +14,6 @@ export const providedModelsEn = english({
     'No server can run provided models yet: tasks on them wait until a server that reaches the model relay is enrolled.',
   'adminModels.add': 'Add connection',
   'adminModels.empty': 'No model connections yet.',
-  'adminModels.search.label': 'Provided models',
-  'adminModels.search.description':
-    'Connections this deployment offers to every account, with the models their keys list.',
-  'adminModels.search.open': 'Open {label} in {section}',
   'adminModels.error.nameTaken': 'Another connection already has this name.',
   'adminModels.error.modelTaken':
     'This key lists {model}, which {name} already provides. A model can be provided by only one connection: limit one of the keys at the provider so they do not overlap.',

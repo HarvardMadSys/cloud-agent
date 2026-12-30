@@ -3,12 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_SELECTION,
-  MEASUREMENTS_PATH,
-  filterChips,
+  linkedFilters,
   namesRecords,
   parseAttemptId,
   selectionFromQuery,
-  selectionHref,
   selectionQuery,
 } from './selection';
 
@@ -62,10 +60,6 @@ describe('selection and links', () => {
         run: 'run-1',
       }),
     ).toBe('run=run-1&collection_complete=false&operation=files.list&operation=files.open');
-    expect(selectionHref(MEASUREMENTS_PATH, EMPTY_SELECTION)).toBe(MEASUREMENTS_PATH);
-    expect(selectionHref('/agents/admin/measurements', { ...EMPTY_SELECTION, job_id: 'j' })).toBe(
-      '/agents/admin/measurements?job_id=j',
-    );
   });
 
   it('knows a link that names records from one that names a run', () => {
@@ -77,8 +71,8 @@ describe('selection and links', () => {
     expect(namesRecords({ ...EMPTY_SELECTION, interaction_id: 'aint_1' })).toBe(true);
   });
 
-  it('keeps every filter the menu does not show visible as a removable chip', () => {
-    const chips = filterChips({
+  it('keeps every filter that no view stands for visible, to be removed', () => {
+    const filters = linkedFilters({
       ...EMPTY_SELECTION,
       operation: ['files.list'],
       job_id: 'ajob_1',
@@ -86,14 +80,14 @@ describe('selection and links', () => {
       outcome: 'failed',
       collection_complete: false,
     });
-    expect(chips.map((chip) => chip.label)).toEqual([
+    expect(filters.map(({ label, value }) => `${label} ${value}`)).toEqual([
       'Turn ajob_1',
       'Startup #42',
       'Result Failed',
-      'Partly measured only',
+      'Samples Partly measured only',
     ]);
-    expect(chips[1].clear).toEqual({ attempt_id: null });
-    expect(filterChips({ ...EMPTY_SELECTION, operation: ['files.list'] })).toEqual([]);
+    expect(filters[1].clear).toEqual({ attempt_id: null });
+    expect(linkedFilters({ ...EMPTY_SELECTION, operation: ['files.list'] })).toEqual([]);
   });
 });
 
@@ -148,8 +142,8 @@ describe('selection edge cases', () => {
     expect(namesRecords({ ...EMPTY_SELECTION, thread_id: 'athr_1' })).toBe(true);
   });
 
-  it('gives every other filter a chip, in a fixed order, each clearing only itself', () => {
-    const chips = filterChips({
+  it('names every other filter, in a fixed order, each clearing only itself', () => {
+    const filters = linkedFilters({
       ...EMPTY_SELECTION,
       interaction_id: 'aint_1',
       thread_id: 'athr_1',
@@ -157,18 +151,32 @@ describe('selection edge cases', () => {
       coverage_scope: ['server_request'],
       collection_complete: true,
     });
-    expect(chips).toEqual([
-      { clear: { thread_id: null }, label: 'Session athr_1' },
-      { clear: { interaction_id: null }, label: 'Interaction aint_1' },
-      { clear: { request_kind: [] }, label: 'Request terminal.list, terminal.create' },
-      { clear: { coverage_scope: [] }, label: 'Scope server_request' },
-      { clear: { collection_complete: null }, label: 'Fully measured only' },
+    expect(filters.map(({ label, value, clear }) => [label, value, clear])).toEqual([
+      ['Task', 'athr_1', { thread_id: null }],
+      ['Interaction', 'aint_1', { interaction_id: null }],
+      ['Request', 'terminal.list, terminal.create', { request_kind: [] }],
+      ['Scope', 'server_request', { coverage_scope: [] }],
+      ['Samples', 'Fully measured only', { collection_complete: null }],
+    ]);
+  });
+
+  it.each([
+    ['several operations', ['files.list', 'files.open'], 'File listing, File opening'],
+    ['one that is not listed', ['files.delete'], 'files.delete'],
+  ])('names %s, for which there is no view', (_what, operation, value) => {
+    expect(linkedFilters({ ...EMPTY_SELECTION, operation })).toEqual([
+      { key: 'operation', label: 'Operation', value, clear: { operation: [] } },
     ]);
   });
 
   it('labels an outcome this page does not know as unrecognised', () => {
-    expect(filterChips({ ...EMPTY_SELECTION, outcome: 'paused' })).toEqual([
-      { clear: { outcome: null }, label: 'Result paused (unrecognised outcome)' },
+    expect(linkedFilters({ ...EMPTY_SELECTION, outcome: 'paused' })).toEqual([
+      {
+        key: 'outcome',
+        label: 'Result',
+        value: 'paused (unrecognised outcome)',
+        clear: { outcome: null },
+      },
     ]);
   });
 });

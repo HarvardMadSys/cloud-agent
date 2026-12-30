@@ -59,7 +59,7 @@ describe('rankingRows', () => {
 });
 
 describe('accountStatus', () => {
-  it('says what People says about an account that cannot run agents now', () => {
+  it('says why an account cannot run agents now', () => {
     expect(accountStatus({ status: 'suspended', admission: 'revoked' })).toEqual({
       label: 'Suspended',
       tone: 'warning',
@@ -70,15 +70,16 @@ describe('accountStatus', () => {
       tone: 'error',
     });
     expect(accountStatus({ status: 'active', admission: 'pending' })?.label).toBe(
-      'Waiting for review',
+      'Waiting for approval',
     );
     expect(accountStatus({ status: 'active', admission: 'rejected' })?.label).toBe('Declined');
   });
 
-  it('uses the words of the People page', () => {
-    expect(accountStatus({ status: 'active', admission: 'revoked' })?.label).toBe(
-      accountAdminEn['adminAccounts.filter.revoked'],
-    );
+  it('uses the words of the account’s own page', () => {
+    for (const admission of ['pending', 'rejected', 'revoked'] as const)
+      expect(accountStatus({ status: 'active', admission })?.label).toBe(
+        accountAdminEn[`adminAccounts.access.${admission}`],
+      );
     expect(accountStatus({ status: 'suspended', admission: 'revoked' })?.label).toBe(
       accountAdminEn['adminAccounts.state.suspended'],
     );
@@ -98,9 +99,17 @@ describe('rankingCsv', () => {
     cost_microusd: 3_250_000,
     requests: 4,
     estimated_requests: 0,
+    unpriced_requests: 0,
     by_user: { 'owner-one': 1_250_000 },
     by_model: { 'model-a': 2_000_000 },
-    previous: { first_day: '2026-08-26', last_day: '2026-09-02', cost_microusd: 0, requests: 0 },
+    by_day: [],
+    previous: {
+      first_day: '2026-08-26',
+      last_day: '2026-09-02',
+      cost_microusd: 0,
+      requests: 0,
+      unpriced_requests: 0,
+    },
   };
 
   it('has a header row and the numbers each row shows, Other included', () => {
@@ -111,7 +120,8 @@ describe('rankingCsv', () => {
       accounts: { 'owner-one': { status: 'suspended', admission: 'revoked' } },
     });
     expect(csv.split('\r\n')).toEqual([
-      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)',
+      // The mark a spreadsheet needs to read non-English names as UTF-8.
+      '\uFEFFUser,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)',
       'owner-one,Suspended,3,609000,600000,9000,61',
       // A name a spreadsheet would run as a formula is kept as text.
       '"\'=HYPERLINK(""x"")",,1,,,,0',
@@ -131,7 +141,7 @@ describe('rankingCsv', () => {
     const [header, first, second] = csv.split('\r\n');
     // The other columns count the window; the cost, every UTC day it touches.
     expect(header).toBe(
-      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
+      '\uFEFFUser,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
         'Estimated cost of provided models (USD) over the whole UTC days 2026-09-03 to 2026-09-10',
     );
     expect(first).toBe('owner-one,Active,3,609000,600000,9000,61,1.250000');
@@ -150,7 +160,7 @@ describe('rankingCsv', () => {
       costs: rankedCosts({ ...cost, last_day: cost.first_day }, 'model'),
     });
     expect(csv).toBe(
-      'Model,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
+      '\uFEFFModel,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
         'Estimated cost of provided models (USD) over the whole UTC day 2026-09-03\r\n' +
         'model-a,6,1000000,981000,19000,100,2.000000\r\n',
     );
@@ -167,7 +177,7 @@ describe('rankingCsv', () => {
       costs: null,
     });
     expect(csv).toBe(
-      'Model,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)\r\n' +
+      '\uFEFFModel,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)\r\n' +
         'model-a,6,1000000,981000,19000,100\r\n',
     );
   });

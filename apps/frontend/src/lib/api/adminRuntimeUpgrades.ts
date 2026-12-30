@@ -4,7 +4,7 @@ import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson } from './request';
 import type { Sent } from './sent';
 
-const RUNTIME_UPGRADES = '/admin/agent/runtime-upgrades';
+const RUNTIME_UPGRADES = '/v1/admin/runtime-upgrades';
 
 export type RuntimeUpgradeItem = Sent<ApiSchemas['RuntimeUpgradeItem']>;
 

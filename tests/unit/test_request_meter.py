@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host import request_meter
+from cloud_agent_host.cli_events import request_meter
+from cloud_agent_host.cli_events.request_meter import MAX_PENDING_PREFIXES, MeterRecords, TurnMeter
 from cloud_agent_host.drivers import HarnessTurn
-from cloud_agent_host.model_request_log import RequestLog
-from cloud_agent_host.protocol_translator import PrefixMeter
-from cloud_agent_host.request_meter import MAX_PENDING_PREFIXES, MeterRecords, TurnMeter
+from cloud_agent_host.loopback.loopback_service import PrefixMeter
+from cloud_agent_host.loopback.model_request_log import RequestLog
 from cloud_agent_shared.request_prefix import RECORD_MARKER, measure, record_line
 
 _BODY = {"system": "be brief", "tools": [{"name": "Read"}], "messages": []}
@@ -86,7 +86,7 @@ def test_a_turn_reports_each_prefix_once():
 
 
 def test_the_reported_event_type_is_the_runtimes_lifecycle():
-    from cloud_agent_host.runtimes.events import LIFECYCLE
+    from cloud_agent_host.cli_events.normalized_event import LIFECYCLE
 
     assert request_meter.LIFECYCLE == LIFECYCLE
 

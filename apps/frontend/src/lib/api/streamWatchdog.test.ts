@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CHANGES_RECONNECT_MIN_MS, streamAgentChanges } from './agentChanges';
-import { streamAgentJob } from './agents/events';
 import { streamAgentTerminal } from './agents/terminals';
+import { streamTurn } from './agents/trajectory';
 import * as client from './client';
 import { drawReconnectsAt } from './reconnectTestSupport';
+import { recordFrame } from './responseTestSupport';
 import { STREAM_IDLE_TIMEOUT_MS, StreamIdleError, watchConnection } from './streamWatchdog';
 
 const HELLO = 'event: hello\ndata: {"live":true}\n\n';
@@ -219,33 +220,23 @@ describe('the change stream', () => {
   });
 });
 
-function eventFrame(id: number): string {
-  const data = JSON.stringify({
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: 'message',
-    payload: {},
-    created_at: null,
-  });
-  return `id: ${id}\nevent: message\ndata: ${data}\n\n`;
-}
-
-describe("a turn's event stream", () => {
-  it('gives up a quiet connection, reports it and resumes after the last event', async () => {
+describe("a turn's stream", () => {
+  it('gives up a quiet connection, reports it and resumes after the last record', async () => {
     // The first wait after a drop: half of its 100 ms ceiling.
     drawReconnectsAt(0);
     const controller = new AbortController();
-    const onEvent = vi.fn();
+    const onRecord = vi.fn();
     const onError = vi.fn();
-    const done = streamAgentJob('ajob_1', {
+    const done = streamTurn('ajob_1', {
       signal: controller.signal,
-      lastEventId: 4,
-      onEvent,
+      after: '1.4',
+      onAttempt: vi.fn(),
+      onRecord,
+      onTurn: vi.fn(),
       onError,
     });
     await vi.advanceTimersByTimeAsync(0);
-    connections[0].send(eventFrame(5));
+    connections[0].send(recordFrame(5));
 
     await vi.advanceTimersByTimeAsync(STREAM_IDLE_TIMEOUT_MS - 1);
     expect(onError).not.toHaveBeenCalled();
@@ -256,10 +247,10 @@ describe("a turn's event stream", () => {
 
     await vi.advanceTimersByTimeAsync(50);
     expect(connections.map((connection) => connection.path)).toEqual([
-      '/v1/agent/jobs/ajob_1/stream?after=4',
-      '/v1/agent/jobs/ajob_1/stream?after=5',
+      '/v1/turns/ajob_1/trajectory/stream?after=1.4',
+      '/v1/turns/ajob_1/trajectory/stream?after=1.5',
     ]);
-    expect(onEvent.mock.calls.map(([event]) => event.id)).toEqual([5]);
+    expect(onRecord.mock.calls.map(([record]) => record.seq)).toEqual([5]);
 
     controller.abort();
     await expect(done).resolves.toBeUndefined();
@@ -270,7 +261,14 @@ describe("a turn's event stream", () => {
   it('keeps a connection whose keepalives come as far apart as a job stream writes them', async () => {
     const controller = new AbortController();
     const onError = vi.fn();
-    const done = streamAgentJob('ajob_1', { signal: controller.signal, onEvent: vi.fn(), onError });
+    const done = streamTurn('ajob_1', {
+      signal: controller.signal,
+      after: '0.0',
+      onAttempt: vi.fn(),
+      onRecord: vi.fn(),
+      onTurn: vi.fn(),
+      onError,
+    });
     await vi.advanceTimersByTimeAsync(0);
 
     // Due 15 s after the last frame, but written at a read, and reads are up
@@ -314,8 +312,8 @@ describe("a terminal's stream", () => {
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(100);
     expect(connections.map((connection) => connection.path)).toEqual([
-      '/v1/agent/jobs/ajob_1/terminals/term_1/stream?after=7',
-      '/v1/agent/jobs/ajob_1/terminals/term_1/stream?after=8',
+      '/v1/tasks/ajob_1/terminals/term_1/stream?after=7',
+      '/v1/tasks/ajob_1/terminals/term_1/stream?after=8',
     ]);
 
     controller.abort();

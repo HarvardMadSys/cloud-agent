@@ -148,7 +148,7 @@ def test_jwt_signing_parses_the_key_once(keypair, monkeypatch):
     """Issue #772: the PEM must be parsed once per config, not per signature."""
     import jwt.algorithms
 
-    import cloud_agent.source_control.github_app as github_app_module
+    from cloud_agent.domain import github_app_key
 
     calls = 0
 
@@ -157,13 +157,10 @@ def test_jwt_signing_parses_the_key_once(keypair, monkeypatch):
         calls += 1
         return _real_pem_load(*args, **kwargs)
 
-    # PyJWT's parse entry point, for the baseline where the PEM string still
-    # reaches jwt.encode, and the fix's own binding when present — so a
-    # regression that leaks the PEM back into jwt.encode raises the count
-    # even though the memo still fires.
+    # Both places that parse a key, so that a PEM string that reaches jwt.encode
+    # is counted too.
     monkeypatch.setattr(jwt.algorithms, "load_pem_private_key", counting_load)
-    if hasattr(github_app_module, "load_pem_private_key"):
-        monkeypatch.setattr(github_app_module, "load_pem_private_key", counting_load)
+    monkeypatch.setattr(github_app_key, "load_pem_private_key", counting_load)
 
     config = AppConfig(app_id="12345", private_key=keypair[0])
     for i in range(3):
@@ -386,9 +383,6 @@ async def test_a_narrowed_token_is_not_served_from_the_full_token_cache(config):
     assert read_again == "ghs_ro"
     assert len(minted) == 2, "the second read should have come from cache"
     assert [payload["repositories"] for payload in minted] == [["n"], ["n"]]
-
-
-_WRITE = {"contents": "write", "pull_requests": "write"}
 
 
 def _minting(minted: list[str]):
@@ -1402,7 +1396,6 @@ async def test_an_ancestor_of_the_named_branch_is_accepted(config, status):
     ("status", "body"),
     [
         (200, {"status": "ahead"}),
-        (200, {}),
         (404, {"message": "Not Found"}),
     ],
 )

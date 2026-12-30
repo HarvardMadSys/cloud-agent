@@ -22,6 +22,11 @@ export interface ConversationScrollOptions {
   conversationKey: string;
   /** False while another view occupies the transcript region. */
   active?: boolean;
+  /**
+   * The answer is there and its reader has not seen it: the conversation opens at the answer's
+   * first line in place of its end. Until it is true the conversation is at its end.
+   */
+  startAtAnswer?: boolean;
   /** False once no run adds to the transcript: a disclosure pressed there always holds still. */
   live?: boolean;
 }

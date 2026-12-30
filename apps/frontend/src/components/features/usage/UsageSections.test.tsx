@@ -60,7 +60,6 @@ function insights(overrides: Partial<ContextInsightsPage> = {}): ContextInsights
       deleted_conversation_runs: 0,
       turns: 0,
     },
-    profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [],
     next_cursor: null,
     activity: null,
@@ -505,7 +504,6 @@ function conversation(overrides: Partial<ConversationContext> = {}): Conversatio
     runtimes: ['codex'],
     models: ['glm-5.1'],
     attempts: 4,
-    attempts_profiled: 4,
     main_requests: 12,
     subagent_requests: 0,
     peak_prompt_tokens: 90_000,
@@ -557,7 +555,6 @@ function richInsights(period: UsageRange = WEEK): ContextInsightsPage {
         ],
         total_tokens: 4_000,
         turns: 4,
-        turns_profiled: 4,
         turns_truncated: 0,
       },
     },
@@ -797,14 +794,14 @@ describe('UsageSections through a change of language', () => {
     const { APIError } = await import('@/lib/utils/errors');
     vi.mocked(getOwnerContainers).mockRejectedValue(new Error('offline'));
     vi.mocked(getOwnerTokens).mockRejectedValue(
-      new APIError('usage_query_too_large', 'Server prose.', 422),
+      new APIError('usage_response_too_large', 'Server prose.', 422),
     );
     vi.mocked(getContextInsights).mockRejectedValue(new APIError('something_new', 'Prose.', 503));
     switchable();
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(3));
     expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
       'Could not load usage.Retry',
-      'This usage is too large to sum. Choose a shorter range.Retry',
+      'This usage is too large to send. Choose a shorter range.Retry',
       'Usage could not be read right now. Try again.Retry',
     ]);
 
@@ -813,7 +810,7 @@ describe('UsageSections through a change of language', () => {
     expect(readsSoFar()).toEqual([1, 1, 1, 1]);
     expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
       '无法加载用量。重试',
-      '这段用量太大，无法汇总。请选择更短的范围。重试',
+      '这段用量太大，无法返回。请选择更短的范围。重试',
       '暂时无法读取用量，请重试。重试',
     ]);
   });

@@ -9,7 +9,6 @@ export type FileActivitySort = 'active' | 'lines' | 'latest' | 'path' | 'name';
 export type FileActivityFilter = 'all' | 'read' | 'written' | 'searched' | 'images';
 export type FileOperationKind = ApiSchemas['FileOperation']['kind'];
 export type FileOperationStatus = ApiSchemas['FileOperation']['status'];
-export type FilePathBasis = NonNullable<ApiSchemas['FileOperation']['path_basis']>;
 
 export const FILE_ACTIVITY_SORTS: readonly FileActivitySort[] = [
   'active',
@@ -29,10 +28,6 @@ export const FILE_ACTIVITY_FILTERS: readonly FileActivityFilter[] = [
 
 export type FileActivityRowApi = Sent<ApiSchemas['FileActivityRow']>;
 
-/**
- * `coverage.events_capped`: the scan stopped at its bound, so older operations are not in this
- * view.
- */
 export type FileActivityApi = Sent<ApiSchemas['FileActivityView']>;
 
 export type FileOperationApi = Sent<ApiSchemas['FileOperation']>;
@@ -53,7 +48,7 @@ export async function getAgentFileActivity(
   query: FileActivityQuery = {},
   signal?: AbortSignal,
 ): Promise<FileActivityApi | null> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/files`;
+  const path = `/v1/tasks/${encodeURIComponent(jobId)}/file-activity`;
   return getJsonOrNull(
     withQuery(path, {
       sort: query.sort ?? 'active',
@@ -72,6 +67,6 @@ export async function getAgentFileOperations(
   query: { cursor?: string | null; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<FileOperationsPageApi | null> {
-  const operations = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/files/operations`;
+  const operations = `/v1/tasks/${encodeURIComponent(jobId)}/file-activity/operations`;
   return getJsonOrNull(withQuery(operations, { path, ...query }), signal);
 }

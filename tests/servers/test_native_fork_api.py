@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _build_app,
@@ -15,33 +16,16 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _send,
     store,
 )
+from tests.support.session_requests import fork_receipt
 
 from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent.sandbox_manager.sandbox_commands import fork_timeout_s
+from cloud_agent_shared.contract.manager_sessions import FORK_SESSION, SharedForkCopy
 
 if TYPE_CHECKING:
     from tests.support.fake_storage import FakeStorage
 
 pytestmark = pytest.mark.asyncio
-
-
-class _RegisteringManager:
-    """Knows every group it is told of, as a host does before it is asked to fork."""
-
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> dict[str, Any]:
-        return {"ok": True}
-
-
-def _made_copy(request: dict[str, Any]) -> dict[str, Any] | None:
-    """The host's word on the sandbox a Fork asked it to make."""
-    wanted = request["copy_to"]
-    if wanted is None:
-        return None
-    return {
-        "sandbox_id": wanted["sandbox_id"],
-        "container_id": "container-own",
-        "container_name": "own",
-        "files": "point" if wanted["point"] else "now",
-    }
 
 
 @pytest.mark.parametrize("with_plugins, lease_seconds", [(False, 210), (True, 990)])
@@ -50,38 +34,26 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
 ):
     """Clicking Fork immediately materializes a sibling process, not a clone."""
 
-    class SandboxManager(_RegisteringManager):
+    class SandboxManager(AnswersCalls):
         def __init__(self) -> None:
-            self.calls: list[tuple[str, dict[str, Any]]] = []
+            self.calls: list[Any] = []
 
-        async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
-            self.calls.append((source_thread_id, kwargs))
-            assert kwargs["identity"]["expected_container_id"] == "container-shared"
-            assert kwargs["identity"]["disk_limit_mib"] == 16384
-            assert kwargs["identity"]["origin_thread_id"] == source_thread_id
-            assert kwargs["source_native_session_id"] == "native-session-source"
-            assert kwargs["source_native_turn_no"] == 1
-            assert kwargs["target_thread_id"] != source_thread_id
-            assert kwargs["source_launch"]["plugins"] == plugins
-            assert kwargs["target_launch"]["plugins"] == plugins
-            return {
-                "operation_id": kwargs["operation_id"],
-                "sandbox_id": kwargs["identity"]["sandbox_id"],
-                "sandbox_generation": kwargs["identity"]["generation"],
-                "container_id": kwargs["identity"]["expected_container_id"],
-                "runtime_id": kwargs["identity"]["runtime_id"],
-                "runtime_version": kwargs["identity"]["runtime_version"],
-                "source_thread_id": source_thread_id,
-                "source_native_session_id": kwargs["source_native_session_id"],
-                "target_thread_id": kwargs["target_thread_id"],
-                "target_native_session_id": "native-session-child",
-                "target_resident_slot_id": kwargs["target_slot_id"],
-                "source_residency_generation": kwargs["source_launch"]["residency_generation"],
-                "target_residency_generation": kwargs["target_launch"]["residency_generation"],
-                "source_process_generation": 7,
-                "target_process_generation": 1,
-                "copy": _made_copy(kwargs),
-            }
+        @answers(FORK_SESSION)
+        async def fork(self, asked: Asked) -> dict[str, Any]:
+            fork, source_thread_id = asked.request, asked.path["thread_id"]
+            self.calls.append(fork)
+            assert fork.expected_container_id == "container-shared"
+            assert fork.disk_limit_mib == 16384
+            assert fork.origin_thread_id == source_thread_id
+            assert fork.source_native_session_id == "native-session-source"
+            assert fork.source_native_turn_no == 1
+            assert fork.target_thread_id != source_thread_id
+            assert fork.source_launch["plugins"] == plugins
+            assert fork.target_launch["plugins"] == plugins
+            assert fork.source_launch["native_session_id"] == "native-session-source"
+            assert fork.target_launch["native_session_id"] is None
+            assert asked.timeout == lease_seconds - 30
+            return fork_receipt(asked.path["thread_id"], FORK_SESSION.body(asked.request))
 
     sandbox_manager = SandboxManager()
     plugins = (
@@ -115,13 +87,13 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
         }
 
         response = await client.post(
-            f"/v1/agent/jobs/{job_id}/fork",
+            f"/v1/turns/{job_id}/fork",
             headers={"Idempotency-Key": "fork-on-click"},
         )
         # A lost success response remains idempotent after the host disappears.
         monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: None)
         retried = await client.post(
-            f"/v1/agent/jobs/{job_id}/fork",
+            f"/v1/turns/{job_id}/fork",
             headers={"Idempotency-Key": "fork-on-click"},
         )
 
@@ -135,7 +107,7 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
     assert forked["thread_sandbox"]["native_session_id"] == "native-session-child"
     assert response.json()["plugins"] == plugins
     assert response.json()["fork_files"] is None
-    assert sandbox_manager.calls[0][1]["copy_to"] is None
+    assert sandbox_manager.calls[0].copy_to is None
     assert next(iter(store.session_forks.values()))["coordinator_lease_seconds"] == lease_seconds
     assert len(sandbox_manager.calls) == 1
 
@@ -148,32 +120,19 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
 ):
     """The host receives the selected prefix, not an implicit latest fork."""
 
-    class SandboxManager(_RegisteringManager):
+    class SandboxManager(AnswersCalls):
         def __init__(self) -> None:
             self.native_turns: list[tuple[int, Any]] = []
-            self.copies: list[dict[str, Any] | None] = []
+            self.copies: list[Any] = []
+            self.timeout: float | None = None
 
-        async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
-            self.copies.append(kwargs["copy_to"])
-            self.native_turns.append((kwargs["source_native_turn_no"], kwargs["numbered"]))
-            return {
-                "operation_id": kwargs["operation_id"],
-                "sandbox_id": kwargs["identity"]["sandbox_id"],
-                "sandbox_generation": kwargs["identity"]["generation"],
-                "container_id": kwargs["identity"]["expected_container_id"],
-                "runtime_id": kwargs["identity"]["runtime_id"],
-                "runtime_version": kwargs["identity"]["runtime_version"],
-                "source_thread_id": source_thread_id,
-                "source_native_session_id": kwargs["source_native_session_id"],
-                "target_thread_id": kwargs["target_thread_id"],
-                "target_native_session_id": "native-session-at-turn-one",
-                "target_resident_slot_id": kwargs["target_slot_id"],
-                "source_residency_generation": kwargs["source_launch"]["residency_generation"],
-                "target_residency_generation": kwargs["target_launch"]["residency_generation"],
-                "source_process_generation": 3,
-                "target_process_generation": 1,
-                "copy": _made_copy(kwargs),
-            }
+        @answers(FORK_SESSION)
+        async def fork(self, asked: Asked) -> dict[str, Any]:
+            fork = asked.request
+            self.copies.append(fork.copy_to)
+            self.timeout = asked.timeout
+            self.native_turns.append((fork.source_native_turn_no, fork.latest_native_turn_no))
+            return fork_receipt(asked.path["thread_id"], FORK_SESSION.body(asked.request))
 
     sandbox_manager = SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -209,7 +168,7 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
         second["files_point"] = point
 
         response = await client.post(
-            f"/v1/agent/jobs/{first_id}/fork",
+            f"/v1/turns/{first_id}/fork",
             json={"workspace": "own"},
             headers={"Idempotency-Key": "fork-historical-turn-one"},
         )
@@ -220,7 +179,13 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
     assert forked["fork_source_job_id"] == first_id
     # No run was cut short, so the agent's history is taken as it is.
     assert sandbox_manager.native_turns == [(1, None)]
-    assert sandbox_manager.copies == [{"sandbox_id": "asbx_own", "start_seq": 1, "point": point}]
+    assert sandbox_manager.copies == [
+        SharedForkCopy(sandbox_id="asbx_own", start_seq=1, point=point)
+    ]
+    # The time to copy the files comes on top, and the operation is held for all of it.
+    assert sandbox_manager.timeout == fork_timeout_s(plugins=False, own_files=True)
+    (operation,) = store.session_forks.values()
+    assert operation["coordinator_lease_seconds"] == sandbox_manager.timeout + 30
     assert response.json()["fork_files"] == files
     assert second["thread_id"] == first["thread_id"]
 
@@ -233,31 +198,15 @@ async def test_same_native_fork_request_has_one_external_coordinator(
     started = asyncio.Event()
     finish = asyncio.Event()
 
-    class SandboxManager(_RegisteringManager):
+    class SandboxManager(AnswersCalls):
         calls = 0
 
-        async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
+        @answers(FORK_SESSION)
+        async def fork(self, asked: Asked) -> dict[str, Any]:
             self.calls += 1
             started.set()
             await finish.wait()
-            return {
-                "operation_id": kwargs["operation_id"],
-                "sandbox_id": kwargs["identity"]["sandbox_id"],
-                "sandbox_generation": kwargs["identity"]["generation"],
-                "container_id": kwargs["identity"]["expected_container_id"],
-                "runtime_id": kwargs["identity"]["runtime_id"],
-                "runtime_version": kwargs["identity"]["runtime_version"],
-                "source_thread_id": source_thread_id,
-                "source_native_session_id": kwargs["source_native_session_id"],
-                "target_thread_id": kwargs["target_thread_id"],
-                "target_native_session_id": "native-session-child",
-                "target_resident_slot_id": kwargs["target_slot_id"],
-                "source_residency_generation": kwargs["source_launch"]["residency_generation"],
-                "target_residency_generation": kwargs["target_launch"]["residency_generation"],
-                "source_process_generation": 2,
-                "target_process_generation": 1,
-                "copy": _made_copy(kwargs),
-            }
+            return fork_receipt(asked.path["thread_id"], FORK_SESSION.body(asked.request))
 
     sandbox_manager = SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -280,7 +229,7 @@ async def test_same_native_fork_request_has_one_external_coordinator(
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
         }
-        path = f"/v1/agent/jobs/{job_id}/fork"
+        path = f"/v1/turns/{job_id}/fork"
         headers = {"Idempotency-Key": "same-click"}
         first = asyncio.create_task(client.post(path, headers=headers))
         await asyncio.wait_for(started.wait(), timeout=30)

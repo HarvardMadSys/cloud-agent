@@ -1,4 +1,4 @@
-"""An environment script's own failure reaches the run's record; no other failure does."""
+"""What a run records of its environment: the receipt, or the script's own failure and no other."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from tests.support.sandbox_manager_stand_ins import (
 )
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
-from cloud_agent_host import environment_preparation
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import (
+from cloud_agent_host.environment import environment_preparation
+from cloud_agent_host.environment.environment_preparation import (
     SCRIPT_ERROR_OUTPUT_CHARS,
     EnvironmentPreparation,
     EnvironmentScriptFailed,
@@ -73,7 +73,9 @@ def _backend(script: Any) -> Any:
         manager=SimpleNamespace(
             inspect=lambda _name: inspection,
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
-            read_environment_setup_marker=lambda *_args, **_kwargs: None,
+            markers=SimpleNamespace(
+                read_environment_setup_marker=lambda *_args, **_kwargs: None,
+            ),
             backend=SimpleNamespace(gid=10001),
         ),
         spawn_environment_script=lambda **_kwargs: script,
@@ -116,6 +118,23 @@ def test_what_docker_said_is_never_part_of_a_scripts_failure(tmp_path):
         tmp_path / "exec", _Script(b"half\n", 137, receipt=False, stderr=_DOCKER)
     )
     assert not isinstance(exec_failed, EnvironmentScriptFailed)
+
+
+def test_a_step_whose_exec_failed_shows_nothing_docker_said(tmp_path, caplog):
+    steps: list[dict[str, Any]] = []
+    script = _Script(b"half\n", 137, receipt=False, stderr=_DOCKER)
+    with pytest.raises(SandboxError) as raised:
+        EnvironmentPreparation(tmp_path).prepare(
+            _backend(script),
+            BoundEnvironment(binding_id="bound", setup_script="./install"),
+            callback=steps.append,
+        )
+
+    said = "The script could not be run to its end."
+    assert (steps[-1]["output"], steps[-1]["detail"]) == ("half\n", said)
+    assert str(raised.value) == f"Environment setup failed (137): {said}"
+    # The log quotes the cause as Python would.
+    assert repr(_DOCKER)[1:-1] in caplog.text
 
 
 def test_a_script_out_of_time_says_so_over_its_output(tmp_path, monkeypatch):
@@ -306,3 +325,29 @@ def test_the_runner_records_the_script_failure_as_the_runs_reason(monkeypatch):
     ]
     assert errors == [{"text": said}]
     control.admit_chat_turn.assert_not_called()
+
+
+def test_the_receipt_of_a_prepared_environment_goes_beside_the_log(monkeypatch):
+    """The control plane acts on what the host says of it, and on no record."""
+    receipt = {"binding_id": "b", "status": "ready"}
+
+    def configure(_control, supervisor, _finish):
+        supervisor.prepare_environment.side_effect = lambda *_args, **_kwargs: receipt
+
+    result, control, _supervisor, _finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        None,
+        "claude-code",
+        configure=configure,
+        job_changes={"environment": BoundEnvironment(binding_id="b", setup_script="npm ci")},
+    )
+
+    assert result == 0
+    (told,) = [
+        call
+        for call in control.append_event.call_args_list
+        if call.args[0].payload.get("phase") == "environment_prepared"
+    ]
+    assert told.args[0].payload == {"phase": "environment_prepared", **receipt}
+    assert told.kwargs["news"] == {"environment": receipt}

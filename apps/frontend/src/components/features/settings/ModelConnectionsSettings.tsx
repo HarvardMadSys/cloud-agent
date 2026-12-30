@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { Button } from '@/components/ui/Button';
 import type {
   KeptModelOffer,
   ModelConnection,
@@ -13,27 +14,35 @@ import type {
 import { useRefocus } from '@/lib/useRefocus';
 import { ModelConnectionCard, cardFocus } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
-import { ModelSignInCard } from './ModelSignInButton';
+import { ModelSignInCard } from '@/components/features/agents/models/ModelSignInButton';
+import { PageAction } from '@/components/ui/PageAction';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { SettingsGroup, SettingsLoading, SettingsRow, SettingsSection } from './layout';
+import {
+  SettingsGroup,
+  SettingsLoading,
+  SettingsRow,
+  SettingsSection,
+} from '@/components/ui/SettingsRows';
 import {
   MODEL_CONNECTIONS_ANCHOR,
   MODEL_CONNECTIONS_REQUESTED,
   NEW_MODELS_ANCHOR,
-} from './navigation';
-import { setAsideModels, useNewModelsLanding } from './newModels';
-import { useConnectionList, withAnswer, type ConnectionList } from './useConnectionList';
-import { useKeptModels } from './useKeptModels';
+} from '@/lib/appPaths';
+import { setAsideModels, useNewModelsLanding } from '@/components/features/agents/models/newModels';
+import {
+  useConnectionList,
+  withAnswer,
+  type ConnectionList,
+} from '@/components/features/agents/models/useConnectionList';
+import { useKeptModels } from '@/components/features/agents/models/useKeptModels';
 import { useLostCard } from './useLostCard';
 import '@/lib/i18n/dictionaries/modelConnections';
 
 const SECTION_ID = 'settings-connections';
 const BODY_ID = 'settings-connections-body';
-
-const ADD_CLASS = 'ui-button ui-button-secondary';
 
 /**
  * What `connection` is offered. A model any connection lists is left out, so one just added goes
@@ -202,12 +211,12 @@ function Connections({
     setEditing((current) => current ?? 'new');
     onAdding(false);
   }, [adding, available, onAdding]);
+  // Its words stand in the page where there is no header to be in.
+  const Add = actionSlot === undefined ? Button : PageAction;
   const add =
     available && !editing ? (
-      <button
+      <Add
         ref={addButton}
-        type="button"
-        className={ADD_CLASS}
         onClick={() => {
           // The section may be folded shut: the form opens inside it.
           onAdding(true);
@@ -215,7 +224,7 @@ function Connections({
         }}
       >
         {t('connections.add')}
-      </button>
+      </Add>
     ) : null;
   return (
     <>
@@ -406,9 +415,7 @@ function ConnectionsSection({
       </Disclosing>
       {drawn ? null : (
         <AddPlace slot={actionSlot ?? null}>
-          <button type="button" className={ADD_CLASS} onClick={() => onAdding(true)}>
-            {t('connections.add')}
-          </button>
+          <PageAction onClick={() => onAdding(true)}>{t('connections.add')}</PageAction>
         </AddPlace>
       )}
     </>

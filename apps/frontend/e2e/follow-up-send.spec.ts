@@ -85,3 +85,67 @@ test('a follow-up that fails goes back to the box and is sent once on retry', as
   await expect(box).toHaveValue('');
   expect((await state(request)).messages).toHaveLength(1);
 });
+
+test('the message box has the focus once Send, or the card with Retry, has gone', async ({
+  page,
+  request,
+}) => {
+  await configure(request, { jobs: { source: { state: 'cancelled' } }, delayMessage: true });
+  await page.goto('/source');
+  const box = page.getByRole('textbox', { name: 'Add a follow-up' });
+  await box.fill(PROMPT);
+  const refusal = page.getByRole('alert').filter({ hasText: 'Delayed operation failed' });
+  // The second time with the first refusal on the page, which goes as Send is pressed.
+  for (const time of [1, 2]) {
+    await page.getByRole('button', { name: 'Send', exact: true }).press('Enter');
+    await held(request, 'message');
+    await expect(box, `sent ${time}`).toBeFocused();
+    await release(request, 'message', true);
+    await expect(refusal).toBeVisible();
+    await expect(box).toHaveValue(PROMPT);
+    await expect(box).toBeFocused();
+    await configure(request, { delayMessage: true });
+  }
+
+  const transcript = page.getByRole('region', { name: 'Task progress' });
+  const retry = transcript.getByRole('button', { name: 'Retry', exact: true });
+  await retry.press('Enter');
+  await held(request, 'message');
+  await expect(transcript.getByRole('button', { name: 'Retrying…' })).toBeFocused();
+  await expect(transcript.getByRole('status').filter({ hasText: 'Sending…' })).toHaveCount(1);
+  await release(request, 'message');
+  await expect(retry).toHaveCount(0);
+  await expect(box).toBeFocused();
+});
+
+test('Watch PR keeps the focus while its message is sent, and after a refusal', async ({
+  page,
+  request,
+}) => {
+  await configure(request, {
+    jobs: { source: { published_pr_url: 'https://github.com/fixture/repository/pull/1' } },
+    delayMessage: true,
+  });
+  await page.goto('/source');
+  const watch = page.getByRole('button', { name: 'Watch PR and merge' });
+  await expect(watch).toBeEnabled();
+  await watch.press('Enter');
+  await held(request, 'message');
+  await expect(watch).toBeDisabled();
+  await expect(watch).toBeFocused();
+  // Nothing more is sent while it waits.
+  await page.keyboard.press('Enter');
+
+  await release(request, 'message', true);
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Delayed operation failed' }),
+  ).toBeVisible();
+  await expect(watch).toBeEnabled();
+  await expect(watch).toBeFocused();
+  expect((await state(request)).messages).toEqual([]);
+
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/followup-1$/);
+  await expect(page.getByRole('textbox', { name: 'Add a follow-up' })).toBeFocused();
+  expect((await state(request)).messages).toHaveLength(1);
+});

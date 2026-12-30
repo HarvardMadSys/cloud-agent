@@ -22,7 +22,7 @@ export function sidebarFolders(
     }
   };
   for (const repo of added) {
-    // Active Named Projects are always returned by `/v1/agent/projects`, so a `:project:*` entry
+    // Active Named Projects are always returned by `/v1/task-groups`, so a `:project:*` entry
     // missing from `projects` was deleted and should not resurrect an empty ghost folder.
     if (!isNamedProject(repo)) add(repo);
   }

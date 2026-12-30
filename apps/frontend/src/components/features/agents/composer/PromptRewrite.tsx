@@ -4,6 +4,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useId, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { say, type TranslationKey } from '@/lib/i18n/translate';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import { usePromptRewrite, type RewriteSource } from './usePromptRewrite';
@@ -82,7 +83,7 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
         onClick={() => {
           if (!rewrite.active) void rewrite.rewrite();
         }}
-        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-secondary ui-press-wide hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11 ui-button-held"
+        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-secondary ui-press-wide ready:hover:bg-surface-hover ready:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11 ui-button-held"
       >
         <Faces
           shown={asking ? working : 'rewrite.button'}
@@ -115,14 +116,14 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
       ) : null}
       {/* Always in the row, only invisible until a request runs, so the row never changes
           width. */}
-      <button
-        type="button"
+      <Button
+        look="ghost"
         aria-hidden={asking ? undefined : true}
         onClick={rewrite.cancel}
-        className={`ui-button ui-button-ghost min-h-7 py-0 text-xs [@media(pointer:coarse)]:min-h-11 ${asking ? '' : 'invisible'}`}
+        className={`min-h-7 py-0 text-xs [@media(pointer:coarse)]:min-h-11 ${asking ? '' : 'invisible'}`}
       >
         {t('rewrite.cancel')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -210,20 +211,15 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         </FormField>
       ))}
       <div className="flex items-center justify-end gap-3">
-        <button
-          type="button"
-          onClick={rewrite.cancel}
-          className="ui-button ui-button-ghost text-xs"
-        >
+        <Button look="ghost" onClick={rewrite.cancel} className="text-xs">
           {t('rewrite.cancel')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="sm"
           disabled={disabled || !complete}
-          aria-disabled={rewrite.pending}
-          aria-busy={rewrite.pending || undefined}
+          busy={rewrite.pending || undefined}
           onClick={() => void rewrite.generate()}
-          className="ui-button ui-button-secondary ui-button-held text-[13px] aria-busy:cursor-wait aria-busy:opacity-100"
+          className="aria-busy:cursor-wait aria-busy:opacity-100"
         >
           <Faces
             shown={rewrite.pending ? 'rewrite.generating' : 'rewrite.generate'}
@@ -232,7 +228,7 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
               { key: 'rewrite.generating', mark: <Spinner className="text-muted" /> },
             ]}
           />
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -266,20 +262,12 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
         {rewrite.proposal}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <button
-          type="button"
-          onClick={rewrite.keepMine}
-          className="ui-button ui-button-ghost text-xs"
-        >
+        <Button look="ghost" onClick={rewrite.keepMine} className="text-xs">
           {t('rewrite.keep')}
-        </button>
-        <button
-          type="button"
-          onClick={rewrite.accept}
-          className="ui-button ui-button-secondary text-[13px]"
-        >
+        </Button>
+        <Button size="sm" onClick={rewrite.accept}>
           {t('rewrite.use')}
-        </button>
+        </Button>
       </div>
     </div>
   );

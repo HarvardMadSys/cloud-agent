@@ -5,6 +5,6 @@ export type WeatherApi = ApiSchemas['Weather'];
 
 /** The weather near the reader now, or null when there is none to show. */
 export async function readWeather(signal?: AbortSignal): Promise<WeatherApi | null> {
-  const { weather } = await getJson<ApiSchemas['WeatherResponse']>('/v1/agent/weather', signal);
+  const { weather } = await getJson<ApiSchemas['WeatherResponse']>('/v1/weather', signal);
   return weather;
 }

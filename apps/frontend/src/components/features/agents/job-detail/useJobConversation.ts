@@ -13,7 +13,34 @@ import { offersFork } from '../fork/forkAvailability';
 import type { AgentJob } from '../types';
 import { shouldHoldReading } from '../conversation/readingPosition';
 import { useConversationScroll } from '../conversation/useConversationScroll';
+import { endFirstLook, isFirstLook } from '../conversationReceipts';
+import { usePhone } from '@/lib/phoneScreen';
 import type { JobDetailPanels } from './useJobDetailPanels';
+
+/**
+ * Whether a phone opened the task on an answer its reader has not seen, once the answer is there.
+ * Asked until the task is read, since a kept copy can be of the turn before. A run that ends on the
+ * page is followed to its end, and a failed one says why there.
+ */
+function useFirstLook(
+  job: AgentJob,
+  { userId, loading }: { userId?: string; loading: boolean },
+): boolean {
+  const phone = usePhone();
+  const asked = useRef({ over: false, jobId: '' });
+  const { id, threadId, state } = job;
+  if (!asked.current.over && phone && (state === 'done' || state === 'needs_review')) {
+    if (isFirstLook({ key: threadId, job }, userId)) asked.current.jobId = id;
+  }
+  useEffect(() => {
+    if (loading) return;
+    asked.current.over = true;
+    endFirstLook(threadId);
+  }, [loading, threadId]);
+  // The turn's own rows are there once all that was done in it is read. Earlier turns can follow.
+  const answered = job.events.some(({ kind }) => kind === 'message');
+  return asked.current.jobId === id && (answered || !loading);
+}
 
 /** Shared turn descriptions, navigation announcements, and reader-controlled scrolling. */
 export function useJobConversation({
@@ -22,14 +49,19 @@ export function useJobConversation({
   attemptNo,
   liveAttempt,
   setAttemptNo,
+  userId,
+  loading,
 }: {
   job: AgentJob;
   panels: JobDetailPanels;
   attemptNo: number;
   liveAttempt: number;
   setAttemptNo: (attemptNo: number) => void;
+  userId?: string;
+  loading: boolean;
 }) {
   const t = useT();
+  const firstLook = useFirstLook(job, { userId, loading });
   const { tab, subagent, wideLayout, workspaceOpen, inspector } = panels;
   const currentAttemptNo = job.currentAttemptNo;
   const historicalRows = job.historyTurns;
@@ -74,6 +106,7 @@ export function useJobConversation({
     turnKeys,
     conversationKey: job.threadId,
     live: job.state === 'running' || job.state === 'queued',
+    startAtAnswer: firstLook,
     active:
       tab === 'chat' && subagent === null && (wideLayout || !(workspaceOpen || inspector !== null)),
   });

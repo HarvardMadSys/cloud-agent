@@ -2,7 +2,7 @@
 
 The six defaults are a source-level shared-protocol contract, and the image
 carries exactly them: another version of an agent is downloaded at runtime
-from Admin → Settings → Agent versions, never baked in by one host's build.
+from Admin → Agents, never baked in by one host's build.
 Three things have to stay true, and each otherwise fails silently:
 
 * **Not overridable.** `sandbox_host.sh` passes no runtime build argument and
@@ -31,6 +31,8 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
@@ -61,6 +63,23 @@ def test_every_pin_is_verified_against_the_installed_binary() -> None:
         f"the image build verifies {sorted(verified)} but pins {sorted(_pins())}; "
         "an unverified pin can be a range or a dist-tag, and its label would "
         "then describe a binary the image does not contain"
+    )
+
+
+def test_the_host_refuses_an_override_of_every_pin() -> None:
+    """The script holds the names itself: a release's recipe has no Dockerfile and no catalog."""
+    listed = re.search(r"for default_pin in ([A-Z0-9_ ]+); do", SANDBOX_HOST.read_text())
+    assert listed is not None
+    names = listed[1].split()
+    assert len(names) == len(set(names))
+    catalog = {
+        f"{entry.name.upper().replace('-', '_')}_VERSION": entry.image_version
+        for entry in RUNTIME_CATALOG
+        if entry.image_version
+    }
+    assert catalog == _pins()
+    assert set(names) == set(catalog), (
+        "sandbox_host.sh must refuse a host's override of each version the image pins"
     )
 
 
@@ -217,7 +236,7 @@ def test_a_per_host_default_override_is_refused_before_build(tmp_path: Path) -> 
     # The refusal names both ways forward: the reviewed source change, and the
     # runtime update that needs no rebuild at all.
     assert "update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together" in result.stderr
-    assert "Admin -> Settings -> Agent versions" in result.stderr
+    assert "Admin -> Agents" in result.stderr
     assert "EXTRA_VERSIONS" not in result.stderr
     assert not any(line.startswith("build ") for line in docker_log.read_text().splitlines())
 
@@ -313,9 +332,13 @@ def _image_version_check() -> str:
     return "\n".join(line.removesuffix(" \\") for line in dockerfile[start:end].splitlines())
 
 
-@pytest.mark.parametrize(
-    ("reported", "version", "matches"),
-    [
+def test_a_binary_must_report_its_version_as_a_whole_token(tmp_path: Path) -> None:
+    """A substring match took `2.1` from `2.1.220` and labelled a range exact."""
+    binary = tmp_path / "cli"
+    by_install = _install_version_match() + 'reports_version "$1" "$2"'
+    by_image = _image_version_check() + '\ncheck "$1" "$2"'
+    wrong = []
+    for reported, version, matches in [
         ("2.1.220 (Claude Code)", "2.1.220", True),
         ("v1.18.9", "1.18.9", True),
         ("grok 1.0.92 (5d1c0ae)", "1.0.92", True),
@@ -323,38 +346,17 @@ def _image_version_check() -> str:
         ("codex-cli 10.145.0", "0.145.0", False),
         ("codex-cli 0.145.0-alpha.1", "0.145.0", False),
         ("1.18.90", "1.18.9", False),
-    ],
-)
-def test_a_binary_must_report_its_version_as_a_whole_token(
-    tmp_path: Path, reported: str, version: str, matches: bool
-) -> None:
-    """A substring match took `2.1` from `2.1.220` and labelled a range exact."""
-    binary = tmp_path / "cli"
-    binary.write_text(f"#!/bin/sh\necho 'a banner line'\necho {shlex.quote(reported)}\n")
-    binary.chmod(0o755)
-
-    by_install = subprocess.run(
-        [
-            "bash",
-            "-c",
-            _install_version_match() + 'reports_version "$1" "$2"',
-            "-",
-            reported,
-            version,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    by_image = subprocess.run(
-        ["sh", "-c", _image_version_check() + '\ncheck "$1" "$2"', "-", str(binary), version],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert (by_install.returncode == 0) is matches, by_install.stderr
-    assert (by_image.returncode == 0) is matches, by_image.stderr
+    ]:
+        binary.write_text(f"#!/bin/sh\necho 'a banner line'\necho {shlex.quote(reported)}\n")
+        binary.chmod(0o755)
+        for command in (
+            ["bash", "-c", by_install, "-", reported, version],
+            ["sh", "-c", by_image, "-", str(binary), version],
+        ):
+            ran = subprocess.run(command, capture_output=True, text=True, check=False)
+            if (ran.returncode == 0) is not matches:
+                wrong.append((command[0], reported, version, ran.stderr))
+    assert not wrong
 
 
 # ── The menu ─────────────────────────────────────────────────────────────

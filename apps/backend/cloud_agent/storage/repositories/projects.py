@@ -1,9 +1,9 @@
-"""Postgres implementation of the named multi-repository projects port."""
+"""Named multi-repository projects and frozen thread repository snapshots."""
 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
@@ -15,8 +15,7 @@ from cloud_agent.domain.projects import (
     ResolvedProjectRepository,
     trimmed_project_name,
 )
-from cloud_agent.ports.projects import ProjectConversationsAction, ProjectRepository
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent.storage._sql.conversation_ends import (
     delete_conversations,
     lock_with_side_chats,
@@ -27,6 +26,8 @@ from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from cloud_agent.domain.projects import ProjectConversationsAction
 
 _PROJECT_SELECT = """
 SELECT p.id, p.user_id, p.name, p.revision, p.created_at, p.updated_at, p.deleted_at,
@@ -118,8 +119,8 @@ async def _project_conversations(
 
 async def _lock_project_conversations(
     conn: asyncpg.Connection, *, user_id: str, project_id: str, archived_too: bool
-) -> tuple[list[str], list[str]]:
-    """Lock the project's conversations; their ids, and those with their side chats after them.
+) -> list[str]:
+    """Lock the project's conversations; their ids, with those of their side chats after them.
 
     Another request may delete one meanwhile, or a Fork that held its source add its target. So
     they are read again under the locks, and on either everything is given back to a savepoint
@@ -140,14 +141,15 @@ async def _lock_project_conversations(
             current = await _project_conversations(conn, **selection)
             if set(current).issubset(selected):
                 await savepoint.commit()
-                return selected, locked
+                return locked
         await savepoint.rollback()
 
 
 async def _mark_admin_sandboxes(conn: asyncpg.Connection, project_id: str) -> None:
     """Have an open admin list read the project's sandboxes again, which show its name.
 
-    The last thing a rename does, in id order, since it locks each sandbox's marker.
+    The last thing a rename does. It locks each sandbox before its marker, in id order: a write of
+    several sandboxes holds them all, but writes their markers in the order of its plan.
     """
     await conn.execute(
         """
@@ -155,21 +157,21 @@ async def _mark_admin_sandboxes(conn: asyncpg.Connection, project_id: str) -> No
         FROM (
             SELECT g.id FROM agent_threads t JOIN agent_sandboxes g ON g.origin_thread_id = t.id
             WHERE t.project_id = $1
-            ORDER BY g.id
+            ORDER BY g.id FOR NO KEY UPDATE OF g
         ) shown
         """,
         project_id,
     )
 
 
-class PostgresProjectRepository(ProjectRepository):
+class PostgresProjectRepository:
     """Named project CRUD and frozen per-thread repository snapshots."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    @override
     async def list_named_projects(self, *, user_id: str) -> list[dict[str, Any]]:
+        """List the owner's active named projects with their repositories and conversation counts."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"{_PROJECT_SELECT} WHERE p.user_id = $1 AND p.deleted_at IS NULL "
@@ -178,8 +180,8 @@ class PostgresProjectRepository(ProjectRepository):
             )
         return [_decode_project(row) for row in rows]
 
-    @override
     async def get_named_project(self, *, user_id: str, project_id: str) -> dict[str, Any] | None:
+        """Read one named project owned by ``user_id``, or ``None`` if absent or deleted."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"{_PROJECT_SELECT} WHERE p.user_id = $1 AND p.id = $2 AND p.deleted_at IS NULL",
@@ -188,7 +190,6 @@ class PostgresProjectRepository(ProjectRepository):
             )
         return _decode_project(row) if row is not None else None
 
-    @override
     async def create_named_project(
         self,
         *,
@@ -196,6 +197,7 @@ class PostgresProjectRepository(ProjectRepository):
         name: str,
         repositories: Sequence[ResolvedProjectRepository],
     ) -> dict[str, Any]:
+        """Create a named project and its ordered repository rows atomically."""
         trimmed = trimmed_project_name(name)
         project_id = new_project_id()
         try:
@@ -222,7 +224,6 @@ class PostgresProjectRepository(ProjectRepository):
         assert row is not None
         return _decode_project(row)
 
-    @override
     async def update_named_project(
         self,
         *,
@@ -232,6 +233,7 @@ class PostgresProjectRepository(ProjectRepository):
         name: str,
         repositories: Sequence[ResolvedProjectRepository],
     ) -> dict[str, Any]:
+        """Replace a named project's name and repositories under optimistic revision check."""
         trimmed = trimmed_project_name(name)
         try:
             async with self._pool.acquire() as conn, conn.transaction():
@@ -275,7 +277,6 @@ class PostgresProjectRepository(ProjectRepository):
         assert row is not None
         return _decode_project(row)
 
-    @override
     async def delete_named_project(
         self,
         *,
@@ -283,6 +284,12 @@ class PostgresProjectRepository(ProjectRepository):
         project_id: str,
         conversations_action: ProjectConversationsAction = "keep",
     ) -> dict[str, Any]:
+        """Soft-delete a named project and optionally archive or delete its conversations.
+
+        Raises:
+            ProjectNotFound: The owner has no active project of this id.
+            SelectedSessionForking: A conversation to delete is in an unfinished Fork.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Not ``FOR UPDATE``: a Fork and an agent saving a memory hold a conversation or a
             # turn of the project while their foreign keys read its row, and would deadlock.
@@ -312,10 +319,9 @@ class PostgresProjectRepository(ProjectRepository):
                 user_id,
                 project_id,
             )
-            selected: list[str] = []
             ended = EndedResidencies()
             if conversations_action != "keep":
-                selected, locked = await _lock_project_conversations(
+                locked = await _lock_project_conversations(
                     conn,
                     user_id=user_id,
                     project_id=project_id,
@@ -327,13 +333,10 @@ class PostgresProjectRepository(ProjectRepository):
                     ended = await delete_conversations(conn, locked, user_id)
         return {
             "project_id": project_id,
-            "conversations_action": conversations_action,
-            "affected_conversations": len(selected),
             "released_residencies": ended.released,
             "stopping_turns": ended.stopping,
         }
 
-    @override
     async def record_thread_repository_bases(
         self,
         *,
@@ -342,6 +345,7 @@ class PostgresProjectRepository(ProjectRepository):
         lease_generation: int,
         repository_bases: Sequence[tuple[str, str]],
     ) -> bool:
+        """Fill unset ``base_sha`` values on ``agent_thread_repositories`` under the live attempt fence."""
         if not repository_bases:
             return True
         payload = json.dumps([{"repo": repo, "base_sha": sha} for repo, sha in repository_bases])

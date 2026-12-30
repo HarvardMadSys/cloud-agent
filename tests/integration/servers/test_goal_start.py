@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.due_chats import advance_due
 
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.goals import controller
-from cloud_agent.goals.controller import run_goal_wakeups
+from cloud_agent.application.goals import controller
+from cloud_agent.application.turns import goal_start as start
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -25,7 +26,7 @@ def write(request: pytest.FixtureRequest) -> str:
 
 
 async def _write(api: Api, thread_id: str, write: str) -> dict[str, Any]:
-    url = f"/v1/agent/threads/{thread_id}/goal"
+    url = f"/v1/tasks/{thread_id}/goal"
     if write == "resume":
         response = await api.client.post(f"{url}/resume")
     else:
@@ -46,7 +47,7 @@ async def _idle_chat(api: Api, write: str) -> str:
     thread_id: str = job["thread_id"]
     if write == "resume":
         await _ask(api, thread_id, "set")
-        paused = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/pause")
+        paused = await api.client.post(f"/v1/tasks/{thread_id}/goal/pause")
         assert paused.status_code == 200, paused.text
     return thread_id
 
@@ -72,7 +73,7 @@ async def test_a_pass_at_the_same_moment_adds_no_second_round(api: Api, write: s
 
     async def passes() -> None:
         for _ in range(20):
-            await run_goal_wakeups(store=api.store, owners=api.owners)
+            await advance_due(api.store, owners=api.owners)
 
     await asyncio.gather(_ask(api, thread_id, write), passes(), passes())
 
@@ -84,15 +85,15 @@ async def test_a_start_that_fails_is_left_to_the_pass(
 ) -> None:
     thread_id = await _idle_chat(api, write)
 
-    async def broken(**_kwargs: object) -> int:
+    async def broken(**_kwargs: object) -> list[object]:
         raise ConnectionError("no database")
 
     with monkeypatch.context() as failing:
-        failing.setattr(controller, "run_goal_wakeups", broken)
+        failing.setattr(api.store.goal_wakeups, "claim_wakeups", broken)
         await _ask(api, thread_id, write)
     assert await _waiting_rounds(api, thread_id) == 0
 
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
 
     assert await _waiting_rounds(api, thread_id) == 1
 
@@ -108,7 +109,7 @@ async def test_a_slow_access_check_does_not_hold_the_answer(
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(controller, "_check_access", slow)
-    monkeypatch.setattr(controller, "START_WAIT_S", 0.05)
+    monkeypatch.setattr(start, "START_WAIT_S", 0.05)
 
     try:
         await asyncio.wait_for(_ask(api, thread_id, write), timeout=10)
@@ -124,7 +125,7 @@ async def test_the_answer_says_that_the_goal_cannot_start(api: Api, write: str) 
     """The page shows the goal as this answer and its next read have it."""
     thread_id = await _idle_chat(api, write)
     archived = await api.client.post(
-        "/v1/agent/sessions/archive", json={"thread_ids": [thread_id], "archived": True}
+        "/v1/tasks/archive", json={"thread_ids": [thread_id], "archived": True}
     )
     assert archived.status_code == 200, archived.text
 
@@ -138,26 +139,26 @@ async def test_writes_in_quick_succession_share_one_start(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     thread_id = await _idle_chat(api, "resume")
-    may_look, real = asyncio.Event(), controller.run_goal_wakeups
+    may_look, real = asyncio.Event(), start.advance
     at_once: list[int] = []
     looking = 0
 
-    async def look(**kwargs: object) -> int:
+    async def look(*args: Any, **kwargs: Any) -> object:
         nonlocal looking
         looking += 1
         at_once.append(looking)
         try:
             await may_look.wait()
-            return await real(**kwargs)  # type: ignore[arg-type]
+            return await real(*args, **kwargs)
         finally:
             looking -= 1
 
-    monkeypatch.setattr(controller, "run_goal_wakeups", look)
-    monkeypatch.setattr(controller, "START_WAIT_S", 0.05)
+    monkeypatch.setattr(start, "advance", look)
+    monkeypatch.setattr(start, "START_WAIT_S", 0.05)
     try:
         for _ in range(3):
             await _write(api, thread_id, "resume")
-            paused = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/pause")
+            paused = await api.client.post(f"/v1/tasks/{thread_id}/goal/pause")
             assert paused.status_code == 200, paused.text
         await _write(api, thread_id, "resume")
     finally:
@@ -176,7 +177,7 @@ async def test_setting_the_same_goal_again_keeps_the_round_that_waits(api: Api) 
     assert await _write(api, thread_id, "set") == first
 
     assert await _states(api, thread_id) == [("human", "succeeded"), ("goal", "queued")]
-    url = f"/v1/agent/threads/{thread_id}/goal"
+    url = f"/v1/tasks/{thread_id}/goal"
     goal = {"objective": "the tests pass", "max_rounds": 3}
     bounded = await api.client.put(url, json={"goal": goal})
     assert bounded.json()["goal"]["max_rounds"] == 3
@@ -187,16 +188,16 @@ async def test_a_goal_that_was_saved_is_the_answer_when_it_cannot_be_read_again(
     api: Api, write: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     thread_id = await _idle_chat(api, write)
-    real = controller.start_goal
+    real = start.start_goal
 
-    async def start(**kwargs: Any) -> None:
-        await real(**kwargs)
+    async def started(*args: Any, **kwargs: Any) -> None:
+        await real(*args, **kwargs)
 
         async def broken(**_kwargs: object) -> None:
             raise ConnectionError("no database")
 
         monkeypatch.setattr(api.store.goals, "get_goal", broken)
 
-    monkeypatch.setattr("cloud_agent.api.jobs.start_goal", start)
+    monkeypatch.setattr("cloud_agent.api.jobs.start_goal", started)
 
     await _ask(api, thread_id, write)

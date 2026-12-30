@@ -18,8 +18,9 @@ from tests.unit.test_live_stream_deltas import _codex_turn, _turn_completed
 
 from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import MAX_HELD_OUTPUT_BYTES, HeldOutput
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
 from cloud_agent_host.drivers import DriverError, TurnInput
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, ReplyPreview
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.codex.app_server import CodexTurnUsage
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.live import driver_for, get_driver
@@ -220,6 +221,17 @@ def _claude_notice(task_id: str) -> dict[str, Any]:
     return {"type": "user", "isReplay": True, "origin": origin, "message": {"content": content}}
 
 
+def _claude_refusal(agent: str, status: int = 401) -> dict[str, Any]:
+    retry = {"agent_id": agent, "attempt": 1, "error_status": status}
+    return {"type": "system", "subtype": "task_progress", "subagent_retry": retry}
+
+
+def _grok_note(happened: str, agent: str, **fields: Any) -> dict[str, Any]:
+    update = {"sessionUpdate": f"subagent_{happened}", "subagent_id": agent, **fields}
+    params = {"sessionId": SESSION_ID, "update": update}
+    return {"method": "_x.ai/session_notification", "params": params}
+
+
 def _pi_update(kind: str, **update: Any) -> dict[str, Any]:
     return {"type": "message_update", "assistantMessageEvent": {"type": kind, **update}}
 
@@ -308,6 +320,14 @@ _KEPT: dict[str, tuple[str, str, int, Callable[[str], list[dict[str, Any]]]]] = 
         1,
         lambda text: [_claude_notice(text)],
     ),
+    "claude-refused-agent": ("claude-code", "tool calls", 1, lambda text: [_claude_refusal(text)]),
+    "grok-subagent": ("grok", "subagents", 1, lambda text: [_grok_note("spawned", text)]),
+    "grok-result-to-take": (
+        "grok",
+        "subagents",
+        1,
+        lambda text: [_grok_note("spawned", text), _grok_note("finished", text, will_wake=True)],
+    ),
     "claude-new-kind": ("claude-code", "unknown records", 1, lambda text: [{"type": text}]),
     "pi-block": (
         "pi",
@@ -379,6 +399,27 @@ _ID = "i" * 10_000
         ),
         ("claude-code", lambda number: [_claude_call(_ID, agent=_ID)]),
         (
+            "claude-code",
+            lambda number: [_claude_refusal(_ID), _claude_refusal(_ID, status=529)],
+        ),
+        (
+            "grok",
+            lambda number: [
+                _grok_note("spawned", _ID),
+                _grok_note("finished", _ID, will_wake=True),
+                {
+                    "method": "_x.ai/session_notification",
+                    "params": {
+                        "sessionId": SESSION_ID,
+                        "update": {
+                            "sessionUpdate": "turn_completed",
+                            "prompt_id": f"subagent-completed-{_ID}",
+                        },
+                    },
+                },
+            ],
+        ),
+        (
             "pi",
             lambda number: [
                 _pi_update("thinking_end", contentIndex=0, content=_ID),
@@ -394,6 +435,8 @@ _ID = "i" * 10_000
         "tasks",
         "started-task",
         "subagent-call",
+        "refused-agent",
+        "grok-subagent",
         "messages",
     ],
 )
@@ -402,6 +445,41 @@ def test_what_a_cli_repeats_is_counted_once(tmp_path, runtime, lines):
     repeated = [line for number in range(120) for line in lines(number)]
     process.feed = _turn_lines(*repeated, *closing_lines(runtime))
     assert turn.wait().status == "completed"
+
+
+def _listed_turns(process: Any, session: Any, count: int, **turn: Any) -> None:
+    """Have Codex list ``count`` turns, one for each page."""
+    first = session._request_sequence + 1
+    process.feed = _turn_lines(
+        *(
+            {
+                "id": f"fork-list-fork-{first + number}",
+                "result": {
+                    "data": [{"id": f"t{number}", "items": [{"type": "userMessage"}], **turn}],
+                    "nextCursor": f"{number}" if number < count - 1 else None,
+                },
+            }
+            for number in range(count)
+        )
+    )
+
+
+@pytest.mark.usefixtures("one_mib")
+def test_the_turns_listed_for_a_fork_are_counted(tmp_path):
+    process, session = opened_session("codex", str(tmp_path))
+    _listed_turns(process, session, 120, items=[{"type": "x" * 10_000}])
+    with pytest.raises(DriverError, match=f"list of turns {_PASSED}"):
+        session._list_turns(SESSION_ID, "fork", 1000)
+
+
+@pytest.mark.usefixtures("one_mib")
+def test_the_errors_of_the_turns_listed_for_a_fork_are_not_kept(tmp_path):
+    process, session = opened_session("codex", str(tmp_path))
+    error = {"message": "x" * 10_000, "codexErrorInfo": "contextWindowExceeded"}
+    _listed_turns(process, session, 120, error=error)
+    turns = session._list_turns(SESSION_ID, "fork", 1000)
+    assert len(turns) == 120
+    assert turns[0]["error"] == {"codexErrorInfo": "contextWindowExceeded"}
 
 
 @pytest.mark.usefixtures("one_mib")

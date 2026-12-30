@@ -8,13 +8,15 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import source_control
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.source_control.github_app import (
     AppNotInstalled,
+    ReachedInstallations,
     RepositoryCreationError,
     UserAuthorizationRevoked,
 )
@@ -45,8 +47,14 @@ class _Store:
     def __init__(self, app: _App) -> None:
         self.source_control = self
         self.accounts = {
-            _OWNER: {"access_token_ciphertext": app.cipher.encrypt("ghu_owner_secret")},
-            _OTHER: {"access_token_ciphertext": app.cipher.encrypt("ghu_other_secret")},
+            _OWNER: {
+                "access_token_ciphertext": app.cipher.encrypt("ghu_owner_secret"),
+                "connected_to": app.api_address,
+            },
+            _OTHER: {
+                "access_token_ciphertext": app.cipher.encrypt("ghu_other_secret"),
+                "connected_to": app.api_address,
+            },
         }
         self.grants = {_OWNER: [{"installation_id": 11}], _OTHER: [{"installation_id": 22}]}
         self.reads: list[str] = []
@@ -71,6 +79,7 @@ class _Store:
 
 class _App:
     user_authorization_configured = True
+    api_address = "https://api.github.com"
 
     def __init__(self) -> None:
         self.cipher = SourceControlCipher("repository-creation-test-key")
@@ -114,8 +123,18 @@ class _App:
     ) -> list[str] | None:
         return self.cache.get(user_id)
 
+    def cached_user_listing(
+        self, user_id: str, installation_ids: tuple[int, ...]
+    ) -> tuple[list[str], tuple[()]] | None:
+        repos = self.cache.get(user_id)
+        return (repos, ()) if repos is not None else None
+
     def remember_user_repositories(
-        self, user_id: str, installation_ids: tuple[int, ...], repos: list[str]
+        self,
+        user_id: str,
+        installation_ids: tuple[int, ...],
+        repos: list[str],
+        withheld: tuple[()] = (),
     ) -> None:
         self.cache[user_id] = repos
 
@@ -152,6 +171,9 @@ class _App:
         self.listed.append((token, installation_id))
         return ["octocat/new-repo"] if self.accessible and installation_id == 11 else []
 
+    async def reached_installations(self, token: str) -> ReachedInstallations:
+        return ReachedInstallations({}, None)
+
     async def user_can_push_repository(self, token: str, repo: str) -> bool:
         return repo in await self.writable_repositories_for_user(
             token, await self.installation_id_for(repo)
@@ -185,9 +207,7 @@ def setup(monkeypatch):
 
 async def _post(app: FastAPI, body: dict[str, Any] | None = None, **kwargs: Any) -> httpx.Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
-        return await client.post(
-            "/v1/agent/repositories", json=body or {"name": "new-repo"}, **kwargs
-        )
+        return await client.post("/v1/repositories", json=body or {"name": "new-repo"}, **kwargs)
 
 
 async def test_creation_uses_current_owners_encrypted_user_token_and_preserves_grants(setup):
@@ -200,7 +220,6 @@ async def test_creation_uses_current_owners_encrypted_user_token_and_preserves_g
     assert response.json() == {
         "repo": "octocat/new-repo",
         "web_url": "https://github.com/octocat/new-repo",
-        "default_branch": "trunk",
         "accessible": False,
     }
     assert credentials.created == [
@@ -323,9 +342,12 @@ async def test_provider_unavailable_and_unconfigured_are_actionable(
         # Exercise the real strict dependency: a configured App that could not
         # load must fail before reading this user's token or invoking the POST.
         app.dependency_overrides.pop(get_agent_app_credentials)
-        app.state.source_control = SourceControlRuntime(
-            github=GitHubAppProvider({"AGENT_GITHUB_APP_ID": "1"}),
-            gitlab=GitLabOAuthLoad({}),
+        use_services(
+            app,
+            source_control=SourceControlRuntime(
+                github=GitHubAppProvider({"AGENT_GITHUB_APP_ID": "1"}),
+                gitlab=GitLabOAuthLoad({}),
+            ),
         )
     else:
         app.dependency_overrides[get_agent_app_credentials] = lambda: None

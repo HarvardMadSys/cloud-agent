@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A later visit to Measurements opens with what the last one read, while it reads again.
+// A later visit to Measurements’ samples opens with what the last one read, while it reads again.
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -8,8 +8,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin-1' } } }),
@@ -36,11 +36,13 @@ import {
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
 import { deferred } from '@/test/deferred';
+import { search } from '../searchParamsTestFixtures';
 import { catalogue, group, page, row, run, summary } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  search.value = 'view=samples';
   vi.mocked(listProfilingRuns).mockResolvedValue(catalogue([run()]));
   vi.mocked(listMeasurements).mockResolvedValue(page());
   vi.mocked(summarizeProfilingRun).mockResolvedValue(summary([group()]));
@@ -57,7 +59,7 @@ function timings(): HTMLElement {
 
 async function sampleButton(label: string): Promise<HTMLElement> {
   await screen.findByRole('heading', { name: 'Samples' });
-  return within(samples()).findByRole('button', { name: label });
+  return within(await within(samples()).findByRole('table')).findByRole('button', { name: label });
 }
 
 type Runs = Awaited<ReturnType<typeof listProfilingRuns>>;
@@ -73,7 +75,9 @@ async function laterVisit() {
   const record = () => {
     for (const name of ['Timings', 'Samples'] as const) {
       const heading = screen.queryByRole('heading', { name });
-      if (heading) drawn[name].push(heading.closest('section')!.textContent!);
+      // The views of the samples name every operation.
+      const views = heading?.closest('section')!.querySelector('[role="group"]')?.textContent ?? '';
+      if (heading) drawn[name].push(heading.closest('section')!.textContent!.replace(views, ''));
     }
   };
   const visit = () =>
@@ -94,7 +98,9 @@ it('shows the timings and samples of the last visit at once, and reads them and 
     .mockClear()
     .mockReturnValue(new Promise(() => {}));
   visit();
-  expect(within(samples()).getByRole('button', { name: 'File listing' })).toBeVisible();
+  expect(
+    within(within(samples()).getByRole('table')).getByRole('button', { name: 'File listing' }),
+  ).toBeVisible();
   expect(within(timings()).getByRole('table')).toBeVisible();
   await act(async () => {});
   expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-1' });
@@ -129,7 +135,9 @@ it('goes on showing the run when the list cannot be read, and says so', async ()
       'The list of runs could not be read again. No list today. The runs below are from the previous read.',
     ),
   ).toBeVisible();
-  expect(within(samples()).getByRole('button', { name: 'File listing' })).toBeVisible();
+  expect(
+    within(within(samples()).getByRole('table')).getByRole('button', { name: 'File listing' }),
+  ).toBeVisible();
 });
 
 it('draws no error about a run in any commit once it has been deleted', async () => {

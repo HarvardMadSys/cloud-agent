@@ -18,19 +18,15 @@ import pytest
 
 from cloud_agent_host.container import (
     chat_sandbox as chat_sandbox_mod,
-    chat_sandbox_markers,
     chat_sandbox_writers as writers,
     retained_backend,
 )
 from cloud_agent_host.container.chat_sandbox import (
-    ACTIVATION_TMPFS,
     CHAT_BOOTSTRAP_NETWORK,
     CHAT_NAMESPACE_LABEL,
     CHAT_SANDBOX_ID_LABEL,
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
     ChatSandboxInspection,
     ChatSandboxManager,
     ChatSandboxSpec,
@@ -40,14 +36,15 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
 from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
     CHAT_DISK_LIMIT_LABEL,
     CHAT_IMAGE_DIGEST_LABEL,
     CHAT_SANDBOX_LABEL,
     CHAT_THREAD_LABEL,
+    MEMBER_TMPFS_ROOT,
+    MEMBER_UID_BASE,
     claude_member_config_dir,
 )
-from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
-from cloud_agent_host.container.chat_sandbox_workspace import ARCHIVE_TIMEOUT_PER_GIB_S
 from cloud_agent_host.container.retained_backend import TURN_NETWORK_PROOF_S, RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
@@ -55,6 +52,8 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     SandboxSpec,
 )
+from cloud_agent_host.container.sandbox_files import ARCHIVE_TIMEOUT_PER_GIB_S
+from cloud_agent_host.container.sandbox_terminals import _RetainedTerminalProcess
 from cloud_agent_host.network.chat_sandbox_network import CHAT_OFFLINE_DNS, ChatSandboxNetwork
 from cloud_agent_host.observe import guest_observer
 
@@ -1045,66 +1044,28 @@ def _archive_export_failure(monkeypatch, detail: str) -> tuple[ChatSandboxManage
 
 
 @pytest.mark.parametrize("prefix", ["", "Error response from daemon: "])
-def test_optional_stopped_final_marker_accepts_exact_docker_path_absence(monkeypatch, prefix):
-    path = f"{chat_sandbox_markers.INITIAL_ARCHIVE_MARKER_ROOT}/{chat_sandbox_markers.FINAL_ARCHIVE_MARKER_NAME}"
-    detail = f"{prefix}Could not find the file {path} in container sha256:container-one"
+def test_an_export_of_a_path_that_docker_does_not_find_says_so(monkeypatch, prefix):
+    detail = f"{prefix}Could not find the file /state in container sha256:container-one"
     manager, spec = _archive_export_failure(monkeypatch, detail)
 
-    assert (
-        manager.read_stopped_final_archive_marker_optional(
-            spec,
-            expected_container_id="sha256:container-one",
-        )
-        is None
-    )
     with pytest.raises(FileNotFoundError):
-        manager.read_final_archive_marker(spec, expected_container_id="sha256:container-one")
+        manager.files.export_archive(spec, "/state", io.BytesIO(), max_bytes=1024)
 
 
 @pytest.mark.parametrize(
     "detail",
     [
-        (
-            "Error response from daemon: Could not find the file /workspace in container "
-            "sha256:container-one"
-        ),
-        (
-            "Error response from daemon: Could not find the file "
-            f"{chat_sandbox_markers.INITIAL_ARCHIVE_MARKER_ROOT}/{chat_sandbox_markers.FINAL_ARCHIVE_MARKER_NAME} "
-            "in container sha256:another-container"
-        ),
+        "Error response from daemon: Could not find the file /workspace in container "
+        "sha256:container-one",
+        "Error response from daemon: Could not find the file /state in container "
+        "sha256:another-container",
     ],
 )
-def test_optional_stopped_final_marker_keeps_near_miss_daemon_errors_fatal(monkeypatch, detail):
+def test_a_near_miss_of_that_answer_is_a_failed_export(monkeypatch, detail):
     manager, spec = _archive_export_failure(monkeypatch, detail)
 
     with pytest.raises(SandboxError, match="archive export failed"):
-        manager.read_stopped_final_archive_marker_optional(
-            spec,
-            expected_container_id="sha256:container-one",
-        )
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [
-        FileNotFoundError("docker"),
-    ],
-)
-def test_optional_stopped_final_marker_preserves_unrelated_missing_files(monkeypatch, failure):
-    manager, spec = _archive_export_failure(monkeypatch, "")
-
-    def export(*_args, **_kwargs):
-        raise failure
-
-    monkeypatch.setattr(manager, "export_archive", export)
-
-    with pytest.raises(FileNotFoundError) as caught:
-        manager.read_stopped_final_archive_marker_optional(
-            spec,
-            expected_container_id="sha256:container-one",
-        )
-    assert caught.value is failure
+        manager.files.export_archive(spec, "/state", io.BytesIO(), max_bytes=1024)
 
 
 def test_member_process_wrapper_preserves_the_cli_argv(monkeypatch):
@@ -1176,7 +1137,7 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
 
     monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
-    manager.normalize_member_files(
+    manager.files.normalize_member_files(
         spec,
         slot_id=0,
         user_uid=MEMBER_UID_BASE,
@@ -1292,7 +1253,7 @@ def test_unsettled_reset_has_each_member_clear_its_private_homes_first(monkeypat
 
     monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
-    manager.reset_unsettled_state(spec)
+    manager.files.reset_unsettled_state(spec)
 
     assert [kwargs.get("user_uid") for _argv, kwargs in calls] == [None, 11001, 11003, None]
     assert calls[0][0] == calls[3][0], "the roots are cleared only once no member home is left"
@@ -1311,7 +1272,7 @@ def test_private_member_collections_are_secured_as_the_sandbox_user(monkeypatch)
 
     monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
-    manager.ensure_private_member_collections(spec)
+    manager.files.ensure_private_member_collections(spec)
 
     ((argv, kwargs),) = calls
     # No user override: the sandbox user owns /agent-state and is no member.
@@ -1338,7 +1299,7 @@ def test_unsettled_reset_refuses_a_home_no_member_slot_owns(monkeypatch, owners)
     monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
 
     with pytest.raises(SandboxError, match="private member home"):
-        manager.reset_unsettled_state(spec)
+        manager.files.reset_unsettled_state(spec)
     assert len(calls) == 1
 
 
@@ -2089,7 +2050,7 @@ def test_retained_terminal_keeps_the_shell_in_the_docker_tty_process_group(
 
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.Popen", fake_popen)
 
-    terminal = manager.spawn_terminal(spec, rows=31, cols=101)
+    terminal = manager.terminals.spawn(spec, rows=31, cols=101)
     assert terminal.wait() == 0
     assert terminal.shell == "bash"
 
@@ -2126,14 +2087,14 @@ def test_retained_terminal_signal_must_be_confirmed_while_client_is_live():
         def poll(self):
             return None
 
-    class Manager:
+    class Commands:
         def exec_capture(self, _spec, argv, **_kwargs):
             calls.append(list(argv))
             return SimpleNamespace(returncode=3)
 
     terminal = _RetainedTerminalProcess(
         Process(),  # type: ignore[arg-type]
-        manager=Manager(),  # type: ignore[arg-type]
+        commands=Commands(),  # type: ignore[arg-type]
         spec=spec,
         pidfile=f"{ACTIVATION_TMPFS}/terminal-test.pid",
         input_fd=os.open(os.devnull, os.O_WRONLY),
@@ -2166,7 +2127,7 @@ def test_unsettled_retry_reset_targets_only_the_two_container_owned_roots(monkey
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
     monkeypatch.setattr(_CAPTURE, fake_run)
 
-    manager.reset_unsettled_state(spec)
+    manager.files.reset_unsettled_state(spec)
 
     command = calls[-1]
     assert command[command.index("--workdir") + 1] == "/"
@@ -2195,7 +2156,7 @@ def test_base_bundle_import_uses_activation_tmpfs_and_preserves_git_state(monkey
     commit = "a" * 40
 
     bundle = io.BytesIO(b"bundle bytes")
-    manager.import_base_bundle(spec, bundle, commit=commit, env={"SAFE": "1"})
+    manager.files.import_base_bundle(spec, bundle, commit=commit, env={"SAFE": "1"})
 
     command, kwargs = calls[-1]
     assert kwargs["stdin"] is bundle
@@ -2230,7 +2191,7 @@ def test_archive_import_streams_a_file_to_docker_cp(monkeypatch, tmp_path):
     # writing one.
     with archive_path.open("r+b") as archive:
         archive.truncate(3 << 30)
-        manager.import_archive(spec, CHAT_WORKDIR, archive)
+        manager.files.import_archive(spec, CHAT_WORKDIR, archive)
 
         command, kwargs = calls[-1]
         assert command[-2:] == ["-", f"{spec.container_name}:{CHAT_WORKDIR}"]
@@ -2238,7 +2199,7 @@ def test_archive_import_streams_a_file_to_docker_cp(monkeypatch, tmp_path):
         assert kwargs["input"] is None
         assert kwargs["timeout"] == 3 * ARCHIVE_TIMEOUT_PER_GIB_S
 
-    manager.import_archive(spec, CHAT_WORKDIR, b"small tar")
+    manager.files.import_archive(spec, CHAT_WORKDIR, b"small tar")
 
     _command, kwargs = calls[-1]
     assert kwargs["input"] == b"small tar"
@@ -2479,7 +2440,7 @@ class TestSandboxActionFacts:
         that, because it supplies the spelling the classifier wants, so this one
         drives the real ``create`` and hands the result to the real classifier.
         """
-        from cloud_agent_host.turn.shared_live_attempt import _classify_startup_path
+        from cloud_agent_host.turn.startup_stages import startup_path
 
         spec = _spec()
         manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -2519,4 +2480,4 @@ class TestSandboxActionFacts:
             "a container this attempt created must say so in the word the "
             "classifier recognises, not a near-miss spelling"
         )
-        assert _classify_startup_path(facts.container_action, "unknown") == "new_group"
+        assert startup_path(facts.container_action, "unknown") == "new_group"

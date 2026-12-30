@@ -11,9 +11,9 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import CONNECTION_ID, connection_row
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities, EmptyAttachments
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import routes as agent_jobs_router, worker as agent_worker
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
@@ -23,7 +23,10 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application import turn_claim
+from cloud_agent.application import conversation_access
+from cloud_agent.application.turns import turn_claim
+from cloud_agent.domain.agent_access import AgentAccess
+from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 
 pytestmark = pytest.mark.asyncio
 
@@ -62,6 +65,7 @@ class _ClaimStore(EmptyAttachments, AllCapabilities):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        writes_records: bool = False,
     ) -> dict[str, Any] | None:
         if not self.queued:
             return None
@@ -96,11 +100,12 @@ class _ClaimStore(EmptyAttachments, AllCapabilities):
         attempt_id: int,
         lease_generation: int | None = None,
         reason: str = "credential_unavailable",
-        retry_after_seconds: float = 0,
+        retry_after_seconds: float | None = None,
     ) -> bool:
         self.released.append((job_id, attempt_id))
         self.release_reasons.append(reason)
-        self.retry_delays.append(retry_after_seconds)
+        assert retry_after_seconds is None, "the rules say how long the turn waits"
+        self.retry_delays.append(wait_before_retry(reason, Tries(attempt_no=1)))
         return True
 
     async def transition(self, *, job_id: str, to_state: str, **kwargs: Any) -> bool:
@@ -132,6 +137,7 @@ class _Owners:
 
 def _app(store: _ClaimStore, owners: _Owners | None = None) -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(agent_jobs_router.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
@@ -209,7 +215,7 @@ async def test_a_deployment_that_cannot_read_the_key_hands_the_claim_back(claim,
         raise CredentialCipherError("no key")
 
     monkeypatch.setattr(
-        "cloud_agent.application.model_connections.model_connection_cipher", unreadable
+        "cloud_agent.application.models.model_connections.model_connection_cipher", unreadable
     )
     response = await claim(store)
 
@@ -253,6 +259,13 @@ async def test_a_claim_says_that_the_owner_is_shown_a_wait_for_their_sign_in(cla
     assert response.json()["waits_for_sign_in"] is True
 
 
+async def test_a_claim_says_that_the_stages_of_a_startup_are_read(claim):
+    """A host sends no ``stage`` event without it (``turn/startup_stages.py``)."""
+    response = await claim(_ClaimStore())
+    assert response.status_code == 200, response.text
+    assert response.json()["reads_stages"] is True
+
+
 async def test_an_owner_whose_agent_access_was_withdrawn_is_not_run(claim):
     """Queued work does not outlive its owner's access."""
     store, owners = _ClaimStore(), _Owners(permissions=())
@@ -292,7 +305,7 @@ async def test_a_repository_refusal_is_decided_before_any_credential(claim, monk
             raise RepoNotAllowed("owner/name is no longer reachable by its owner")
         raise RepoAccessUnavailable("GitHub is temporarily unavailable")
 
-    monkeypatch.setattr(turn_claim, "require_entitled_repo", refused)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", refused)
     store = _ClaimStore()
 
     response = await claim(store)
@@ -608,7 +621,7 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
 
     from tests.support.ssh_keys import host_key as fresh_host_key
 
-    from cloud_agent.application.ssh_servers import generate_key_pair, ssh_key_cipher
+    from cloud_agent.application.integrations.ssh_servers import generate_key_pair, ssh_key_cipher
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "ssh-claim-encryption-key")
     _public, private = generate_key_pair("cloud-agent:gpu-3f9c2a1e")

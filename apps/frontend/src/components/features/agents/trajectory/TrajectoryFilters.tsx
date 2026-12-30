@@ -6,9 +6,9 @@
 import { useT } from '@/components/providers';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { LANE_TONE } from './OverviewStrip';
-import type { TrajectoryLane } from './trajectory';
+import { LANE_TONE } from '@/design/colors/trajectory';
 import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
+import type { TrajectoryLane } from './trajectorySteps';
 
 /** One line of chips, which scrolls sideways where the column is too narrow for them. */
 export function StepFilterChips({
@@ -75,7 +75,7 @@ export function ShowKeysButton({
         aria-label={keysLabel}
         aria-keyshortcuts={singleKeys ? '?' : undefined}
         aria-haspopup="dialog"
-        className="ui-focus-ring ui-press inline-flex h-6 shrink-0 items-center rounded-md px-2 font-mono text-[12px] text-muted hover:bg-surface-hover hover:text-foreground"
+        className="ui-focus-ring ui-press inline-flex h-6 shrink-0 items-center justify-center rounded-md px-2 font-mono text-[12px] text-muted [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 hover:bg-surface-hover hover:text-foreground"
       >
         ?
       </button>
@@ -103,7 +103,7 @@ export function LaneLabel({
   const content = (
     <>
       <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-[2px] ${tone}`} />
-      <span className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
+      <span className="text-[12px] font-medium text-secondary">
         {t(`trajectory.lane.${lane}`)}
       </span>{' '}
       <span className="ml-auto text-[12px] tabular-nums text-muted">{count}</span>

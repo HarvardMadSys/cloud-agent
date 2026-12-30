@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 // `pageTitles.test.ts` checks every page.
 
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,15 +21,15 @@ vi.mock('@/components/providers', async (original) => ({
   ...(await original<typeof import('@/components/providers')>()),
   useAuth: () => ({ state: { user: null, loading: false } }),
 }));
-vi.mock('@/components/features/agents/useAgentJob', () => ({
+vi.mock('@/components/features/agents/reading/useAgentJob', () => ({
   useAgentJob: () => ({ ...chat, error: null, events: [], reload: vi.fn() }),
 }));
-vi.mock('@/components/features/agents/JobDetail', () => ({ JobDetail: () => null }));
+vi.mock('@/components/features/agents/job-detail/JobDetail', () => ({ JobDetail: () => null }));
 vi.mock('@/components/features/agents/composer/TaskComposer', () => ({
   TaskComposer: () => null,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(() => new Promise(() => {})),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('@/lib/api/accounts', () => ({
   getAuthOptions: vi.fn(() => new Promise(() => {})),
@@ -88,8 +88,9 @@ describe('page titles', () => {
     expect(document.title).toBe('Sign in · Example Agents');
   });
 
-  it('name the pages for an address that is not one, and for a page that failed', () => {
+  it('name the pages for an address that is not one, and for a page that failed', async () => {
     const view = render(inSite(<NotFound />));
+    await screen.findByRole('heading', { name: 'Page not found' });
     expect(document.title).toBe('Page not found · Example Agents');
 
     view.rerender(inSite(<RootError error={new Error('boom')} reset={() => {}} />));

@@ -2,31 +2,35 @@ import { type APIRequestContext, type Page, type Request } from '@playwright/tes
 import {
   configure,
   emit,
-  event,
+  emitRecords,
   hold,
   noUnknownCalls,
   readNothingAhead,
   recordApi,
 } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, happened, tells, text } from './turns';
 
 // Opening a task again: its content is there with the click, and what changed is read behind it.
 
 type Task = 'source' | 'other';
+/** The newest attempt of the task's one turn. */
+const NEWEST = { source: 2, other: 3 } as const;
 const NAMES = { source: 'Source conversation', other: 'Other conversation' } as const;
 const SAID = { source: 'Said in the source task.', other: 'Said in the other task.' } as const;
 
-function said(task: Task, id: number, text: string) {
-  return { ...event(id, 'message', { text }), job_id: task };
-}
+const said = (task: Task) =>
+  attempt([text(SAID[task])], { attempt_id: NEWEST[task], job_id: task });
 
 async function write(request: APIRequestContext, jobs: Record<string, unknown> = {}) {
   await configure(request, {
-    jobs,
-    threadEvents: {
-      source: [said('source', 1, SAID.source)],
-      other: [said('other', 1, SAID.other)],
-    },
+    jobs: { source: { current_attempt_id: NEWEST.source }, ...jobs },
+    // The first attempt of `source` came to nothing.
+    attempts: [
+      attempt([happened('started')], { status: 'superseded' }),
+      said('source'),
+      said('other'),
+    ],
   });
 }
 
@@ -90,6 +94,7 @@ test('a task seen before shows with everything from the server held back: by its
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await page.goBack();
   await shows(page, 'other');
+  const api = recordApi(page);
   await page.goForward();
   await shows(page, 'source');
 
@@ -102,14 +107,13 @@ test('a task seen before shows with everything from the server held back: by its
   }
   expect(server.held.filter((url) => url.includes('_rsc'))).toEqual([]);
 
-  // Read again behind it, and only what came after the events at hand.
-  const api = recordApi(page);
-  await emit(request, { job: 'source', events: [said('source', 2, 'Added since.')] });
+  // Read again behind it, and only the newest attempt of those at hand.
+  await emit(request, { job: 'source', records: [tells(2, text('Added since.'))] });
   server.release();
   await expect(reply(page, 'Added since.')).toBeVisible();
   await expect(reply(page, SAID.source)).toHaveCount(1);
-  expect(api.filter((line) => line.includes('/jobs/source/thread/events'))).toEqual([
-    'GET /api/v1/agent/jobs/source/thread/events?after=1&limit=1000&replaced_pieces=false',
+  expect(api.filter((line) => line.includes('/tasks/source/trajectory'))).toEqual([
+    'GET /api/v1/tasks/source/trajectory?after=1',
   ]);
 });
 
@@ -118,42 +122,41 @@ test('a running task goes on where it was left, with no line missing or twice', 
   request,
 }) => {
   await write(request, {
-    source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 },
+    source: {
+      state: 'running',
+      conversation_state: 'running',
+      current_attempt_id: NEWEST.source,
+    },
   });
   const streams: (string | null)[] = [];
   page.on('request', (sent) => {
     const url = new URL(sent.url());
-    if (url.pathname.endsWith('/jobs/source/stream')) streams.push(url.searchParams.get('after'));
+    if (url.pathname.endsWith('/turns/source/trajectory/stream'))
+      streams.push(url.searchParams.get('after'));
   });
   await page.goto('/source');
   await shows(page, 'source');
-  await expect
-    .poll(async () => (await emit(request, { job: 'source' })).streams)
-    .toBeGreaterThan(0);
-  await emit(request, { job: 'source', events: [said('source', 2, 'While watched.')] });
+  await emitRecords(request, [tells(2, text('While watched.'))]);
   await expect(reply(page, 'While watched.')).toBeVisible();
 
   await row(page, 'other').click();
   await shows(page, 'other');
   await expect.poll(async () => (await emit(request, { job: 'source' })).streams).toBe(0);
-  await emit(request, { job: 'source', events: [said('source', 3, 'While away.')] });
+  await emit(request, { job: 'source', records: [tells(3, text('While away.'))] });
 
-  const events = hold(page, (url) => url.pathname.endsWith('/jobs/source/thread/events'));
+  const steps = hold(page, (url) => url.pathname.endsWith('/tasks/source/trajectory'));
   await row(page, 'source').click();
   await shows(page, 'source');
   await expect(reply(page, 'While watched.')).toBeVisible();
-  await expect.poll(() => events.held.length).toBeGreaterThan(0);
+  await expect.poll(() => steps.held.length).toBeGreaterThan(0);
   expect(streams).toHaveLength(1);
-  events.release();
+  steps.release();
   await expect(reply(page, 'While away.')).toBeVisible();
-  await expect
-    .poll(async () => (await emit(request, { job: 'source' })).streams)
-    .toBeGreaterThan(0);
-  await emit(request, { job: 'source', events: [said('source', 4, 'On its stream again.')] });
+  await emitRecords(request, [tells(4, text('On its stream again.'))]);
   await expect(reply(page, 'On its stream again.')).toBeVisible();
   for (const line of [SAID.source, 'While watched.', 'While away.'])
     await expect(reply(page, line)).toHaveCount(1);
-  expect(streams).toEqual(['1', '3']);
+  expect(streams).toEqual(['2.1', '2.3']);
 });
 
 test('a task that started another turn while away shows what it had, then goes on to that turn', async ({
@@ -168,7 +171,7 @@ test('a task that started another turn while away shows what it had, then goes o
   await row(page, 'other').click();
   await shows(page, 'other');
 
-  const sent = await request.post('/api/v1/agent/threads/thread-source/messages', {
+  const sent = await request.post('/api/v1/tasks/thread-source/messages', {
     data: { prompt: 'Asked while away.' },
     headers: { 'Idempotency-Key': 'while-away' },
   });
@@ -181,7 +184,7 @@ test('a task that started another turn while away shows what it had, then goes o
   page.on('request', (made) => {
     if (new URL(made.url()).searchParams.has('_rsc')) routes.push(made.url());
   });
-  const thread = hold(page, (url) => url.pathname.endsWith(`/jobs/${job.id}/thread`));
+  const thread = hold(page, (url) => url.pathname.endsWith(`/tasks/${job.id}`));
   await row(page, 'source').click();
   await expect(page).toHaveURL(new RegExp(`/${job.id}$`));
   await expect(reply(page, SAID.source)).toBeVisible();
@@ -199,7 +202,7 @@ test('a task that started another turn while away shows what it had, then goes o
 
 test('a link between tasks moves the page as a row does', async ({ page, request }) => {
   await write(request);
-  await page.route('**/api/v1/agent/jobs/other/thread?*', async (route) => {
+  await page.route('**/api/v1/tasks/other?*', async (route) => {
     const response = await route.fetch();
     const forked_from = { job_id: 'source', title: NAMES.source };
     await route.fulfill({ response, json: { ...(await response.json()), forked_from } });
@@ -225,8 +228,7 @@ test('a section on its way and a task give way to each other, whichever is click
 }) => {
   await write(request);
   await page.route(
-    (url) =>
-      url.pathname === '/api/v1/agent/sessions' && url.searchParams.get('archived') === 'true',
+    (url) => url.pathname === '/api/v1/tasks' && url.searchParams.get('archived') === 'true',
     (route) => route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } }),
   );
   const section = hold(page, (url) => url.pathname === '/archived' && url.searchParams.has('_rsc'));
@@ -295,9 +297,8 @@ for (const [answer, status, heading] of [
     const id = 'ajob_c3';
     const words = 'Said in the third task.';
     await write(request, { [id]: { title: 'Third conversation' } });
-    await emit(request, {
-      job: id,
-      events: [{ ...event(1, 'message', { text: words }), job_id: id }],
+    await configure(request, {
+      attempts: [attempt([text(words)], { attempt_id: 4, job_id: id })],
     });
     await page.goto(`/${id}`);
     await expect(reply(page, words)).toBeVisible();
@@ -306,7 +307,7 @@ for (const [answer, status, heading] of [
 
     let refuse!: () => void;
     const refused = new Promise<void>((resolve) => (refuse = resolve));
-    await page.route(new RegExp(`/jobs/${id}`), async (route) => {
+    await page.route(new RegExp(`/(tasks|turns)/${id}`), async (route) => {
       await refused;
       await route.fulfill({ status, json: { detail: 'No such task' } });
     });
@@ -400,9 +401,9 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   await page.goto('/source');
   await shows(page, 'source');
   // The page's own read, and the one after the change stream's first word, which may come first.
-  const read = 'GET /api/v1/agent/jobs/source?include_resources=false';
+  const read = 'GET /api/v1/turns/source';
   await expect.poll(() => api.filter((line) => line === read).length).toBeGreaterThan(1);
-  const reads = () => api.filter((line) => line.includes('/jobs/other')).sort();
+  const reads = () => api.filter((line) => /\/(tasks|turns)\/other/.test(line)).sort();
 
   const bounds = (await row(page, 'other').boundingBox())!;
   const x = bounds.x + bounds.width / 2;
@@ -412,14 +413,14 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   expect(reads()).toEqual([]);
 
   const ahead = [
-    'GET /api/v1/agent/jobs/other/thread/events?after=0&limit=1000&replaced_pieces=false',
-    'GET /api/v1/agent/jobs/other/thread?anchor=true',
-    'GET /api/v1/agent/jobs/other?include_resources=false',
+    'GET /api/v1/tasks/other/trajectory',
+    'GET /api/v1/tasks/other?anchor=true',
+    'GET /api/v1/turns/other',
   ];
   await row(page, 'other').hover();
   await expect.poll(reads).toEqual(ahead);
 
-  const again = hold(page, (url) => /\/jobs\/other(\?|\/thread$|\/thread\/)/.test(url.href));
+  const again = hold(page, (url) => /\/(tasks|turns)\/other($|\/trajectory$)/.test(url.href));
   await row(page, 'other').click();
   await shows(page, 'other');
   await expect(page.locator('[data-task-opening]')).toHaveCount(0);

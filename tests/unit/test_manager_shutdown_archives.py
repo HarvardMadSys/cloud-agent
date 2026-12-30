@@ -1,4 +1,4 @@
-"""The end of a Sandbox Manager that has archives and checkpoints queued, and the manager after it."""
+"""The end of a Sandbox Manager that has stops and checkpoints queued, and the manager after it."""
 
 from __future__ import annotations
 
@@ -35,14 +35,12 @@ from tests.unit.test_superseded_archive_lifecycle import (
 
 from cloud_agent_host import sandbox_manager
 from cloud_agent_host.archive import sandbox_checkpoint_store
-from cloud_agent_host.archive.sandbox_archive_runtime import (
-    SandboxArchiveController,
-    _FinalArchiveMarker,
-)
+from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import terminal_manager
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
+from cloud_agent_host.supervisor.group_lifecycle_state import StopCheckpoint
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -60,11 +58,10 @@ class _KilledError(BaseException):
 
 
 class _Containers(_Docker):
-    """Several groups' containers, each with a final marker of its own."""
+    """Several groups' containers."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.markers: dict[str, bytes] = {}
         #: Set, the manager that asks is dead: nothing it does reaches Docker.
         self.client_killed = False
         #: Kill the manager when Docker has stopped this many more containers.
@@ -86,26 +83,6 @@ class _Containers(_Docker):
             self.silent[container_name] -= 1
             raise SandboxError("docker inspect failed")
         return super().inspect(container_name)
-
-    def read_running_final_archive_marker(self, spec: ChatSandboxSpec, **_kwargs: Any):
-        self._asked()
-        return self.markers.get(spec.container_name)
-
-    read_stopped_final_archive_marker_optional = read_running_final_archive_marker
-
-    def read_final_archive_marker(self, spec: ChatSandboxSpec, **_kwargs: Any) -> bytes:
-        self._asked()
-        return self.markers[spec.container_name]
-
-    def write_final_archive_marker(self, spec: ChatSandboxSpec, payload: bytes, **_kwargs: Any):
-        self._asked()
-        self.markers[spec.container_name] = payload
-
-    write_stopped_final_archive_marker = write_final_archive_marker
-
-    def clear_final_archive_marker(self, spec: ChatSandboxSpec, **_kwargs: Any) -> None:
-        self._asked()
-        self.markers.pop(spec.container_name, None)
 
     def stop(self, spec: ChatSandboxSpec, **kwargs: Any) -> Any:
         self._asked()
@@ -138,19 +115,17 @@ class _Storage(_Bucket):
         self.open = threading.Event()
         self.open.set()
         self.uploading = threading.Event()
-        self.finals: Counter[str] = Counter()
         self.checkpoints: Counter[str] = Counter()
-        #: Kill the manager at its next upload of this phase.
-        self.kill_at: str | None = None
-        self.refuses_finals = False
+        #: Kill the manager at its next upload.
+        self.kills = False
         #: What still ran when each upload began.
         self.running_meanwhile: list[set[str]] = []
 
     def uploader(self, config: SandboxArchivePolicy) -> _BucketUploader:
         return _StorageUploader(config, self)
 
-    def began(self, phase: str) -> None:
-        if self.containers.client_killed or self.kill_at == phase:
+    def began(self) -> None:
+        if self.containers.client_killed or self.kills:
             self.containers.client_killed = True
             raise _KilledError
         self.running_meanwhile.append(self.containers.running())
@@ -161,15 +136,8 @@ class _Storage(_Bucket):
 class _StorageUploader(_BucketUploader):
     bucket: _Storage
 
-    def upload(self, **kwargs: Any) -> Any:
-        self.bucket.began("final")
-        self.bucket.finals[kwargs["sandbox_id"]] += 1
-        if self.bucket.refuses_finals:
-            raise SandboxError("access denied")
-        return super().upload(**kwargs)
-
     def upload_checkpoint(self, **kwargs: Any) -> Any:
-        self.bucket.began("checkpoint")
+        self.bucket.began()
         self.bucket.checkpoints[kwargs["sandbox_id"]] += 1
         return super().upload_checkpoint(**kwargs)
 
@@ -208,7 +176,7 @@ class _Machine:
     def manager(self) -> _Host:
         self.containers.client_killed = False
         self.containers.kill_after_stops = None
-        self.storage.kill_at = None
+        self.storage.kills = False
         host = _host(
             self.tmp_path,
             self.containers,
@@ -246,7 +214,7 @@ class _Machine:
             host.supervisor.operation_closed(spec.thread_id, token)
 
     def owing_checkpoints(self, *specs: ChatSandboxSpec) -> None:
-        """Stop each group under a manager killed between its final archive and its checkpoint."""
+        """Stop each group under a manager killed before it took the checkpoint."""
         host = self.manager()
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(SandboxArchiveController, "_capture_checkpoint", lambda *_args: None)
@@ -255,8 +223,8 @@ class _Machine:
             host.supervisor.sweep()
         assert all(self.owed(host, spec) is not None for spec in specs)
 
-    def queued_finals(self, host: _Host, *specs: ChatSandboxSpec) -> None:
-        """Let the idle sweep stop each group and queue its final archive."""
+    def queued_stops(self, host: _Host, *specs: ChatSandboxSpec) -> None:
+        """Let the idle sweep stop each group and queue its checkpoint."""
         self.used(host, *specs)
         host.now[0] += 61
         host.supervisor.sweep(background=True)
@@ -264,14 +232,16 @@ class _Machine:
     def owed(self, host: _Host, spec: ChatSandboxSpec) -> Any:
         return host.checkpoints.owed(spec, self.containers.items[spec.container_name])
 
-    def state(self, spec: ChatSandboxSpec) -> str:
-        return _FinalArchiveMarker.decode(self.containers.markers[spec.container_name]).state
+    def assert_left(self, host: _Host, *specs: ChatSandboxSpec) -> None:
+        """No group runs, and each of ``specs`` has its checkpoint left to the next manager."""
+        assert self.containers.running() == set()
+        for spec in specs:
+            owed = self.owed(host, spec)
+            assert owed is not None
+            assert (owed.start_seq, owed.recoveries) == (_START_SEQ, 0)
 
     def assert_everything_is_stored(self, host: _Host, *specs: ChatSandboxSpec) -> None:
-        """Each group's last stop has its archive and one checkpoint, which covers its chat."""
-        assert {spec.sandbox_id: self.state(spec) for spec in specs} == {
-            spec.sandbox_id: "uploaded" for spec in specs
-        }
+        """Each group's last stop is finished and has one checkpoint, which covers its chat."""
         assert self.storage.checkpoints == Counter(spec.sandbox_id for spec in specs)
         for spec in specs:
             receipt = host.checkpoints.latest(spec.sandbox_id)
@@ -281,6 +251,7 @@ class _Machine:
                 (spec.thread_id, "ajob_source")
             ]
             assert self.owed(host, spec) is None
+            assert self.containers.items[spec.container_name].networks == ()
             # The chat can go on.
             token, _ = host.supervisor.operation_opened(spec.thread_id, start_seq=_START_SEQ + 1)
             host.supervisor.operation_closed(spec.thread_id, token)
@@ -325,18 +296,22 @@ def _shutting_down(host: _Host) -> Iterator[threading.Thread]:
     assert errors == []
 
 
-def _refuse_marker(*_args: Any) -> None:
-    raise SandboxError("the marker could not be cleared")
-
-
-def _used_without_accepting_its_start(
+def _started_by_a_start_that_failed(
     machine: _Machine, host: _Host, spec: ChatSandboxSpec, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The container runs, and the marker its start wrote could not be cleared."""
+    """Docker started the container and the start failed. Nobody saw the container run."""
+    start = machine.containers.start
+
+    def start_and_fail(*args: Any, **kwargs: Any) -> None:
+        start(*args, **kwargs)
+        machine.containers.silent[spec.container_name] = 1
+        raise SandboxError("the network could not be proved")
+
     with monkeypatch.context() as patch:
-        patch.setattr(host.controller, "complete_start", _refuse_marker)
-        with pytest.raises(SandboxError, match="marker"):
+        patch.setattr(machine.containers, "start", start_and_fail)
+        with pytest.raises(SandboxError, match="docker inspect failed"):
             machine.used(host, spec)
+    assert machine.containers.running() == {spec.container_name}
 
 
 def _wait_until(condition: Any) -> None:
@@ -354,19 +329,19 @@ def test_a_shutdown_stops_every_running_group_before_it_waits_for_an_upload(mach
     running = machine.groups("running-1", "running-2", "running-3")
     host = machine.started()
     machine.storage.open.clear()
-    machine.queued_finals(host, *expired)
+    machine.queued_stops(host, *expired)
     machine.used(host, *running)
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
 
     with _shutting_down(host) as ending:
         _wait_until(lambda: not machine.containers.running())
         assert ending.is_alive()
-        assert machine.storage.keys("final") == []
-        assert {machine.state(spec) for spec in running} == {"pending"}
-        assert all(machine.owed(host, spec) is not None for spec in running)
+        assert machine.storage.objects == {}
         machine.storage.open.set()
 
-    assert machine.storage.finals == Counter(spec.sandbox_id for spec in expired + running)
+    # The one that had begun is finished, and the next manager takes the others.
+    assert machine.storage.checkpoints == {expired[0].sandbox_id: 1}
+    machine.assert_left(host, expired[1], *running)
 
 
 def _open_terminal(host: _Host, spec: ChatSandboxSpec, kill: Callable[[], None]) -> None:
@@ -421,12 +396,34 @@ def test_a_terminal_that_does_not_close_holds_up_no_stop(machine, monkeypatch, c
     _shut_down(host, terminals_started=True)
 
     assert stopped.wait(timeout=_WAIT_S)
-    assert {machine.state(spec) for spec in specs} == {"uploaded"}
+    machine.assert_left(host, *specs)
     events = [(getattr(row, "event", ""), getattr(row, "count", 0)) for row in caplog.records]
     assert ("workspace_terminals_left_open", 1) in events
 
 
-def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(machine) -> None:
+@pytest.mark.parametrize("begun", [False, True], ids=["none-begun", "one-begun"])
+def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(
+    machine, monkeypatch, begun: bool
+) -> None:
+    """A stop's checkpoint that waits for the upload before it, as the shutdown begins, has begun."""
+    reached, ends = threading.Event(), threading.Event()
+    capture = SandboxArchiveController._capture_checkpoint
+    leave = SandboxArchiveController.leave_checkpoints
+    take = SandboxArchiveController.take_checkpoint
+
+    def captured(*args: Any, **kwargs: Any) -> bool:
+        if kwargs.get("retry") is None:
+            reached.set()
+        return capture(*args, **kwargs)
+
+    def left(controller: SandboxArchiveController) -> None:
+        leave(controller)
+        ends.set()
+
+    def taken(*args: Any, **kwargs: Any) -> None:
+        assert begun or ends.wait(timeout=_WAIT_S)
+        take(*args, **kwargs)
+
     recovering = machine.groups("recovering-1", "recovering-2", "recovering-3")
     expired = machine.groups("expired-1", "expired-2")
     running = machine.groups("running-1", "running-2")
@@ -434,60 +431,53 @@ def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(machine) -> Non
     machine.owing_checkpoints(*recovering)
     machine.storage.open.clear()
     machine.storage.uploading.clear()
+    monkeypatch.setattr(SandboxArchiveController, "_capture_checkpoint", staticmethod(captured))
+    monkeypatch.setattr(SandboxArchiveController, "leave_checkpoints", left)
+    monkeypatch.setattr(SandboxArchiveController, "take_checkpoint", taken)
     host = machine.started()
     # The first recovery is uploading its checkpoint, and the others wait behind it.
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
-    machine.queued_finals(host, *expired)
+    machine.queued_stops(host, *expired)
     machine.used(host, *running)
+    assert not begun or reached.wait(timeout=_WAIT_S)
 
     with _shutting_down(host):
         _wait_until(lambda: not machine.containers.running())
         machine.storage.open.set()
 
-    # What had begun is finished, and so is every final archive.
-    assert machine.storage.checkpoints == {recovering[0].sandbox_id: 1}
-    assert machine.storage.finals == Counter(spec.sandbox_id for spec in everything)
-    assert {machine.state(spec) for spec in everything} == {"uploaded"}
-    left = {spec.sandbox_id: machine.owed(host, spec) for spec in everything[1:]}
-    assert [owed.recoveries for owed in left.values()] == [0] * 6
-    assert machine.owed(host, recovering[0]) is None
+    # What had begun is finished.
+    finished = [recovering[0], *(expired[:1] if begun else [])]
+    assert machine.storage.checkpoints == Counter(spec.sandbox_id for spec in finished)
+    machine.assert_left(host, *(spec for spec in everything if spec not in finished))
+    assert [machine.owed(host, spec) for spec in finished] == [None] * len(finished)
 
     following = machine.taken_over()
 
     machine.assert_everything_is_stored(following, *everything)
-    assert machine.storage.finals == Counter(spec.sandbox_id for spec in everything)
     following.close()
 
 
-@pytest.mark.parametrize("moment", ["final", "released"])
-def test_the_next_manager_finishes_a_shutdown_killed_after_its_stops(machine, moment: str) -> None:
+def test_the_next_manager_finishes_a_shutdown_killed_after_its_stops(machine) -> None:
     """As by the deadline of a direct Compose operation."""
     running = machine.groups("running-1", "running-2", "running-3")
     host = machine.started()
     machine.used(host, *running)
-    if moment == "final":
-        machine.storage.kill_at = "final"
-    else:
-        # After the first final was uploaded and its checkpoint left, before its bridge went.
-        machine.containers.release_outcomes = [_KilledError()]
+    # After the first checkpoint was left, before its bridge went.
+    machine.containers.release_outcomes = [_KilledError()]
 
     with pytest.raises(_KilledError):
         _shut_down(host)
 
-    assert machine.containers.running() == set()
-    assert sorted(machine.state(spec) for spec in running) == (
-        ["pending"] * 3 if moment == "final" else ["pending", "pending", "uploaded"]
-    )
+    machine.assert_left(host, *running)
     assert machine.storage.checkpoints == {}
 
     following = machine.taken_over()
 
     machine.assert_everything_is_stored(following, *running)
-    assert machine.storage.finals == Counter(spec.sandbox_id for spec in running)
     following.close()
 
 
-def test_a_shutdown_killed_during_its_stops_loses_nothing_of_those_it_had_prepared(
+def test_a_shutdown_killed_during_its_stops_loses_nothing_of_those_it_had_recorded(
     machine, monkeypatch
 ) -> None:
     monkeypatch.setattr(
@@ -496,24 +486,19 @@ def test_a_shutdown_killed_during_its_stops_loses_nothing_of_those_it_had_prepar
     running = machine.groups("running-1", "running-2", "running-3")
     host = machine.started()
     machine.used(host, *running)
-    # The second one has its marker and its record, and Docker never hears of its stop.
+    # The second one has its record, and Docker never hears of its stop.
     machine.containers.kill_after_stops = 1
 
     with pytest.raises(_KilledError):
         _shut_down(host)
 
     assert machine.containers.running() == {spec.container_name for spec in running[1:]}
-    assert [spec.container_name in machine.containers.markers for spec in running] == [
-        True,
-        True,
-        False,
-    ]
+    assert [machine.owed(host, spec) is not None for spec in running] == [True, True, False]
 
     following = machine.taken_over()
 
-    # The third was never closed cleanly, so nothing says that its history is whole.
+    # Nothing was on record of the third's run yet.
     assert machine.containers.running() == set()
-    assert machine.state(running[2]) == "skipped"
     machine.assert_everything_is_stored(following, *running[:2])
     following.close()
 
@@ -571,65 +556,40 @@ def test_a_shutdown_stops_several_groups_at_once(machine) -> None:
 
     _shut_down(host)
 
-    assert machine.containers.running() == set()
-    assert machine.storage.finals == Counter(spec.sandbox_id for spec in running)
+    machine.assert_left(host, *running)
 
 
-def test_a_refused_stop_is_tried_again_while_an_earlier_archive_uploads(machine) -> None:
+def test_a_refused_stop_is_tried_again_while_an_earlier_checkpoint_uploads(machine) -> None:
     expired = machine.groups("expired")
     running = machine.groups("running-1", "running-2", "running-3")
     host = machine.started()
     machine.storage.open.clear()
-    machine.queued_finals(host, *expired)
+    machine.queued_stops(host, *expired)
     machine.used(host, *running)
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
     machine.containers.refused_stops = 1
 
     with _shutting_down(host):
         _wait_until(lambda: not machine.containers.running())
-        assert machine.storage.keys("final") == []
+        assert machine.storage.objects == {}
         machine.storage.open.set()
 
-    assert machine.storage.finals == Counter(spec.sandbox_id for spec in expired + running)
-    assert {machine.state(spec) for spec in running} == {"uploaded"}
+    assert machine.storage.checkpoints == {expired[0].sandbox_id: 1}
+    machine.assert_left(host, *running)
 
 
-def test_a_stop_refused_twice_is_tried_again_before_the_archives_of_the_others(machine) -> None:
+def test_a_stop_refused_twice_is_tried_again_before_the_checkpoints_of_the_others(machine) -> None:
     running = machine.groups("running-1", "running-2", "running-3")
     host = machine.started()
     machine.used(host, *running)
     refused = running[1]
     machine.containers.refuses = Counter({refused.container_name: 2})
 
-    _shut_down(host)
+    host.supervisor.stop_running_for_shutdown()
+    host.supervisor.stop_all_for_shutdown()
 
-    assert machine.storage.finals == Counter(spec.sandbox_id for spec in running)
-    assert {machine.state(spec) for spec in running} == {"uploaded"}
+    machine.assert_everything_is_stored(host, *running)
     assert machine.storage.running_meanwhile == [set()] * len(running)
-
-
-def test_a_stop_whose_marker_could_not_be_written_twice_keeps_its_archive(
-    machine, monkeypatch
-) -> None:
-    (spec,) = machine.groups("running")
-    host = machine.started()
-    machine.used(host, spec)
-    prepare = host.controller.prepare_final
-    refusals = iter([True, True])
-
-    def refuse_twice(*args: Any, **kwargs: Any) -> None:
-        if next(refusals, False):
-            raise SandboxError("the marker could not be written")
-        prepare(*args, **kwargs)
-
-    monkeypatch.setattr(host.controller, "prepare_final", refuse_twice)
-
-    _shut_down(host)
-
-    assert next(refusals, None) is None
-    assert machine.containers.running() == set()
-    assert machine.state(spec) == "uploaded"
-    assert machine.storage.finals == {spec.sandbox_id: 1}
 
 
 def test_a_stop_that_docker_let_time_out_is_not_waited_for_again_at_once(
@@ -651,48 +611,37 @@ def test_a_stop_that_docker_let_time_out_is_not_waited_for_again_at_once(
 
     _shut_down(host)
 
-    assert machine.state(spec) == "uploaded"
-    assert machine.storage.finals == {spec.sandbox_id: 1}
+    machine.assert_left(host, spec)
 
 
-@pytest.mark.parametrize("owed_since", ["a refused stop", "its start"])
-def test_a_running_group_that_owes_an_archive_is_stopped_before_it_is_uploaded(
-    machine, monkeypatch, owed_since: str
-) -> None:
+def test_a_group_whose_stop_docker_refused_is_stopped_before_any_checkpoint(machine) -> None:
     owing, other = machine.groups("owing", "other")
     host = machine.started()
-    if owed_since == "a refused stop":
-        machine.used(host, owing)
-        host.now[0] += 61
-        machine.containers.refused_stops = 1
-        host.supervisor.sweep()
-    else:
-        _used_without_accepting_its_start(machine, host, owing, monkeypatch)
+    machine.used(host, owing)
+    host.now[0] += 61
+    machine.containers.refused_stops = 1
+    host.supervisor.sweep()
     machine.used(host, other)
     life = host.supervisor.state.groups[owing.sandbox_id].life
-    assert (life.final_archive_pending, life.start_completion_pending) == (
-        owed_since == "a refused stop",
-        owed_since == "its start",
-    )
+    assert life.unfinished_stop is StopCheckpoint.TAKE
     assert machine.containers.running() == {owing.container_name, other.container_name}
 
     host.supervisor.stop_running_for_shutdown()
 
     assert machine.containers.running() == set()
-    assert machine.storage.finals == {}
+    assert machine.storage.objects == {}
 
-    _shut_down(host)
+    host.supervisor.stop_all_for_shutdown()
 
-    assert machine.storage.finals == {owing.sandbox_id: 1, other.sandbox_id: 1}
-    assert {machine.state(spec) for spec in (owing, other)} == {"uploaded"}
+    machine.assert_everything_is_stored(host, owing, other)
 
 
-def test_a_group_stopped_after_an_unaccepted_start_is_archived_after_what_still_runs(
+def test_a_group_stopped_after_a_failed_start_is_finished_after_what_still_runs(
     machine, monkeypatch
 ) -> None:
     started, refused = machine.groups("started", "refused")
     host = machine.started()
-    _used_without_accepting_its_start(machine, host, started, monkeypatch)
+    _started_by_a_start_that_failed(machine, host, started, monkeypatch)
     machine.used(host, refused)
     machine.containers.refuses = Counter({refused.container_name: 2})
     host.supervisor.stop_running_for_shutdown()
@@ -701,17 +650,17 @@ def test_a_group_stopped_after_an_unaccepted_start_is_archived_after_what_still_
     host.supervisor.stop_all_for_shutdown()
 
     assert set().union(*machine.storage.running_meanwhile) == set()
-    assert machine.storage.finals == {started.sandbox_id: 1, refused.sandbox_id: 1}
+    machine.assert_everything_is_stored(host, started, refused)
 
 
 @pytest.mark.parametrize("silent_for", [2, 3])
-def test_a_group_with_an_unaccepted_start_is_stopped_first_when_docker_answers_again(
+def test_a_group_that_a_failed_start_left_running_is_stopped_first_when_docker_answers_again(
     machine, monkeypatch, silent_for: int
 ) -> None:
     """Docker does not say that it runs in either of the first stops, nor in one case after."""
     started, other = machine.groups("started", "other")
     host = machine.started()
-    _used_without_accepting_its_start(machine, host, started, monkeypatch)
+    _started_by_a_start_that_failed(machine, host, started, monkeypatch)
     machine.used(host, other)
     machine.containers.silent = Counter({started.container_name: silent_for})
     host.supervisor.stop_running_for_shutdown()
@@ -721,11 +670,11 @@ def test_a_group_with_an_unaccepted_start_is_stopped_first_when_docker_answers_a
 
     assert machine.containers.silent[started.container_name] == 0
     assert set().union(*machine.storage.running_meanwhile) == set()
-    assert machine.storage.finals == {started.sandbox_id: 1, other.sandbox_id: 1}
+    machine.assert_everything_is_stored(host, started, other)
 
 
 def test_a_sweep_finishes_the_stop_of_a_container_that_had_exited_by_itself(machine) -> None:
-    """Only a shutdown leaves an owed archive for later. Here the chat goes on."""
+    """Only a shutdown leaves a stop unfinished. Here the chat goes on."""
     (spec,) = machine.groups("exited")
     host = machine.started()
     machine.used(host, spec)
@@ -736,67 +685,38 @@ def test_a_sweep_finishes_the_stop_of_a_container_that_had_exited_by_itself(mach
 
     host.supervisor.sweep(background=True)
 
-    assert not host.supervisor.state.groups[spec.sandbox_id].life.final_archive_pending
-    assert machine.state(spec) == "skipped"
+    assert host.supervisor.state.groups[spec.sandbox_id].life.unfinished_stop is None
     assert items[spec.container_name].networks == ()
     token, _ = host.supervisor.operation_opened(spec.thread_id, start_seq=_START_SEQ + 1)
     host.supervisor.operation_closed(spec.thread_id, token)
     host.close()
 
 
-def test_a_shutdown_tries_the_archive_of_its_own_stop_once_and_reports_the_failure(machine) -> None:
+def test_a_shutdown_tries_to_release_a_bridge_once_and_reports_the_failure(machine) -> None:
     (spec,) = machine.groups("running")
     host = machine.started()
     machine.used(host, spec)
-    machine.storage.refuses_finals = True
+    machine.containers.release_outcomes = [SandboxError("bridge release failed")]
 
     with pytest.raises(RuntimeError, match="shutdown cleanup failed") as raised:
         _shut_down(host)
 
     assert "shared_sandbox_stop_all" in str(raised.value.__cause__)
-    tries_of_one_operation = 3
-    assert machine.storage.finals == {spec.sandbox_id: tries_of_one_operation}
-    assert machine.state(spec) == "pending"
+    assert machine.containers.releases == 1
+    machine.assert_left(host, spec)
 
-    machine.storage.refuses_finals = False
     following = machine.taken_over()
     machine.assert_everything_is_stored(following, spec)
     following.close()
 
 
-def test_the_finals_a_killed_manager_left_do_not_hold_up_the_next_ones_start(machine) -> None:
-    machine.policy = replace(_POLICY, checkpoints_enabled=False)
-    running = machine.groups("running-1", "running-2")
-    host = machine.started()
-    machine.used(host, *running)
-    machine.storage.kill_at = "final"
-    with pytest.raises(_KilledError):
-        _shut_down(host)
-    following = machine.manager()
-    machine.storage.open.clear()
-    machine.storage.uploading.clear()
-
-    starting = threading.Thread(target=following.supervisor.start, daemon=True)
-    starting.start()
-    assert machine.storage.uploading.wait(timeout=_WAIT_S)
-    starting.join(timeout=_WAIT_S)
-
-    assert not starting.is_alive()
-    machine.storage.open.set()
-    following.drain_recovery()
-    assert {machine.state(spec) for spec in running} == {"uploaded"}
-    following.close()
-
-
-def test_a_group_left_running_does_not_wait_for_the_finals_a_killed_manager_left(machine) -> None:
+def test_a_group_left_running_does_not_wait_for_the_checkpoints_a_killed_manager_left(
+    machine,
+) -> None:
     owing, running = machine.groups("owing", "running")
-    host = machine.started()
-    machine.used(host, owing)
-    machine.storage.kill_at = "final"
-    with pytest.raises(_KilledError):
-        _shut_down(host)
+    machine.owing_checkpoints(owing)
     following = machine.manager()
-    # The killed manager had started it and written nothing of a stop.
+    # The killed manager had started it, and nothing is on record of a stop.
     machine.containers.start(running)
     machine.storage.open.clear()
     machine.storage.uploading.clear()
@@ -805,13 +725,11 @@ def test_a_group_left_running_does_not_wait_for_the_finals_a_killed_manager_left
 
     # The upload of the one goes on, and the chat of the other can too.
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
-    assert machine.state(owing) == "pending"
     assert machine.containers.running() == set()
-    assert machine.state(running) == "skipped"
     machine.used(following, running)
     machine.storage.open.set()
-    following.drain_recovery()
-    assert machine.state(owing) == "uploaded"
+    _wait_until(lambda: machine.owed(following, owing) is None)
+    assert machine.storage.checkpoints == {owing.sandbox_id: 1}
     following.close()
 
 
@@ -884,7 +802,7 @@ def _served(host: _Host) -> Iterator[tuple[httpx.Client, uvicorn.Server]]:
 
 
 @pytest.mark.parametrize("aborted_by", ["its stream", "the stop"])
-def test_a_shutdown_archives_the_sandbox_of_a_turn_whose_stream_it_cuts(
+def test_a_shutdown_flushes_the_chat_of_a_turn_whose_stream_it_cuts(
     machine, monkeypatch, aborted_by: str
 ) -> None:
     """While another call is still in progress, the cut stream aborts its turn during the stop."""
@@ -933,8 +851,7 @@ def test_a_shutdown_archives_the_sandbox_of_a_turn_whose_stream_it_cuts(
             list(frames)
 
     assert process.closes == 1
-    assert machine.containers.running() == set()
-    assert machine.state(spec) == "uploaded"
+    machine.assert_left(host, spec)
 
     following = machine.taken_over()
     machine.assert_everything_is_stored(following, spec)

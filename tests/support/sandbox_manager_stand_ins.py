@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 from contextlib import nullcontext
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tests.support.archive_policy import archives_turned_off
 from tests.support.process_backend import ProcessBackend
@@ -108,7 +108,7 @@ class _WorkspaceBackend(RetainedChatBackend):
         self.spec = SimpleNamespace(thread_id="athr_source")
         self.manager = SimpleNamespace(
             require_network=lambda _spec: None,
-            import_base_bundle=self._import_base_bundle,
+            files=SimpleNamespace(import_base_bundle=self._import_base_bundle),
         )
         self.processes: list[RecordingTerminalProcess] = []
         self.imports: list[tuple[bytes, str, dict[str, str]]] = []
@@ -208,8 +208,20 @@ class ArchiveController:
     def close(self) -> None:
         self.events.append("archive.close")
 
-    def queue_final(self, *_args, **_kwargs) -> None:
-        self.events.append("archive.final")
+    def take_checkpoint(self, *_args, **_kwargs) -> None:
+        self.events.append("archive.checkpoint")
+
+    def owe_checkpoint(self, *_args, **_kwargs) -> None:
+        return
+
+    def leave_checkpoint(self, *_args, **_kwargs) -> None:
+        return
+
+    def drop_checkpoint(self, *_args, **_kwargs) -> None:
+        return
+
+    def started(self, _sandbox_id: str) -> None:
+        return
 
     def apply(self, settings):
         self.enabled = bool(settings["enabled"])
@@ -223,21 +235,6 @@ class ArchiveController:
             "running": True,
             "applied_revision": self.revision,
         }
-
-    def prepare_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def invalidate_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def complete_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_markerless_final(self, *_args, **_kwargs) -> bool:
-        return self.revision is not None and not self.enabled
 
 
 class SharedSupervisor:
@@ -293,10 +290,6 @@ class SharedSupervisor:
         self.closed = True
         self.events.append("supervisor.close")
 
-    @property
-    def archive_markerless_prepare_hook(self):
-        return self.archive_policy.markerless_final
-
     def owns(self, thread_id: str) -> bool:
         return thread_id in self.threads
 
@@ -324,8 +317,8 @@ class SharedSupervisor:
         self.threads.update(member.thread_id for member in members)
         return []
 
-    def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
-        self.calls.append(("resident", thread_id, profiling))
+    def ensure_resident(self, thread_id, token, launch, *, borrow_only=False, stages=None):
+        self.calls.append(("resident", thread_id))
         return session_descriptor(thread_id)
 
     def borrowed_secrets(self, _thread_id, _token):
@@ -341,13 +334,13 @@ class SharedSupervisor:
         has_settled_context,
         manifest,
         expected_container_id=None,
-        profiling=None,
         start_seq=None,
         restore=None,
         environment_snapshot=None,
         wait_until=None,
+        stages=None,
     ):
-        self.calls.append(("acquire", thread_id, profiling))
+        self.calls.append(("acquire", thread_id))
         self.start_seqs.append(start_seq)
         self.restores.append(restore)
         return SharedSessionLease(
@@ -363,7 +356,6 @@ class SharedSupervisor:
             resident_state="live",
             resident_slot_id=0,
             container_action="reuse",
-            stages=[],
         )
 
     def operation_opened(
@@ -417,10 +409,11 @@ class SharedSupervisor:
         )
 
 
-def manager_app(supervisor: SharedSupervisor):
+def manager_app(supervisor: SharedSupervisor, **options: Any):
     """The sandbox manager's app over ``supervisor``, behind ``sandbox-manager-secret``."""
     return create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
+        **options,
     )

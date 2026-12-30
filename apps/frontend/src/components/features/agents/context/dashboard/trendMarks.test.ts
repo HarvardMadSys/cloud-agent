@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE } from './palette';
+import { PALETTE } from '@/design/colors/context';
 import { runMarks } from './TrendMarks';
 import { axisTicks, gapRuns, windowRuns, withWindows, type TrendColumn } from './trendModel';
 
-const column = (observed: number, cats: number[] | null, window: number | null = null) =>
+const column = (observed: number | null, cats: number[], window: number | null = null) =>
   ({ observed, cats, window }) as TrendColumn;
 
 const same = (value: number) => value;
@@ -17,13 +17,13 @@ describe('the trend’s axis and window', () => {
   });
 
   it('makes room for a reported window, unless it would flatten the plot', () => {
-    expect(withWindows(20_000, [column(20_000, null, 200_000)])).toBe(200_000);
-    expect(withWindows(19_999, [column(19_999, null, 200_000)])).toBe(19_999);
-    expect(withWindows(19_999, [column(19_999, null)])).toBe(19_999);
+    expect(withWindows(20_000, [column(20_000, [], 200_000)])).toBe(200_000);
+    expect(withWindows(19_999, [column(19_999, [], 200_000)])).toBe(19_999);
+    expect(withWindows(19_999, [column(19_999, [])])).toBe(19_999);
   });
 
   it('draws one line per run of requests with the same window, and none without one', () => {
-    const windows = [200, 200, null, 200, 400].map((window) => column(1, null, window));
+    const windows = [200, 200, null, 200, 400].map((window) => column(1, [], window));
     expect(windowRuns(windows)).toEqual([
       { from: 0, to: 1, window: 200 },
       { from: 3, to: 3, window: 200 },
@@ -41,12 +41,12 @@ describe('the gap between the areas and the reported line', () => {
     ]);
   });
 
-  it('is nothing where the estimate is higher, and breaks at a column without areas', () => {
+  it('is nothing where the estimate is higher, and breaks at a request of no reported size', () => {
     expect(gapRuns([column(5, [6]), column(5, [7])], same, same)).toEqual([]);
     const broken = [
       column(5, [1]),
       column(5, [1]),
-      column(5, null),
+      column(null, [1]),
       column(5, [1]),
       column(5, [1]),
     ];

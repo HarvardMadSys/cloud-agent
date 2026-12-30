@@ -17,6 +17,7 @@ import {
   duration,
   isCompleteOutcome,
   measuredBetween,
+  milliseconds,
   operationLabel,
   operationName,
   outcomeLabel,
@@ -149,9 +150,9 @@ describe('names', () => {
   it('names a run by when it began producing and where', () => {
     expect(
       runLabel({ created_at: '2026-09-22T08:00:35Z', target: { host: 'rtx6000b-kata' } }),
-    ).toBe('Sep 22, 4:00 AM EDT · rtx6000b-kata');
-    expect(runLabel({ created_at: '2026-09-22T08:00:35Z', target: {} })).toBe(
-      'Sep 22, 4:00 AM EDT · all hosts',
+    ).toMatch(/^22 Sep( 2026)?, 04:00 · rtx6000b-kata$/);
+    expect(runLabel({ created_at: '2026-09-22T08:00:35Z', target: {} })).toMatch(
+      /^22 Sep( 2026)?, 04:00 · all servers$/,
     );
   });
 });
@@ -170,20 +171,20 @@ describe('outcome and completeness', () => {
     expect(outcomeLabel(null)).toBe('Outcome not reported');
   });
 
-  it('says OK quietly and tells a failure from a partly measured success', () => {
+  it('says Done quietly and tells a failure from a partly measured success', () => {
     expect(sampleResult({ outcome: 'dispatched', collection_complete: true })).toMatchObject({
-      label: 'OK',
+      label: 'Done',
       tone: 'ok',
     });
     expect(sampleResult({ outcome: 'failed', collection_complete: true })).toMatchObject({
       label: 'Failed',
       tone: 'bad',
     });
-    // The operation worked, but its duration may stop short.
+    // The operation worked, but its duration may be too short.
     const partial = sampleResult({ outcome: 'completed', collection_complete: false });
     expect(partial).toMatchObject({ label: 'Partly measured', tone: 'warn' });
-    expect(partial.title).toMatch(/may stop short/);
-    // A failed sample that also did not close is reported by its failure.
+    expect(partial.title).toMatch(/may be too short/);
+    // A failed sample that was also partly measured is reported by its failure.
     expect(sampleResult({ outcome: 'cancelled', collection_complete: false }).label).toBe(
       'Cancelled',
     );
@@ -191,37 +192,59 @@ describe('outcome and completeness', () => {
 
   it('lists each reason a record is not whole, and nothing when it is', () => {
     expect(partialReasons(record())).toEqual([]);
-    const reasons = partialReasons(
-      record({
-        collection_complete: false,
-        outcome: 'failed',
-        failure_stage: 'sandbox.start',
-        truncated: true,
-        truncated_fragments: ['sandbox_manager:call-1'],
-        missing_fragments: ['sandbox_manager:call-2:sandbox.start'],
-        missing_producers: ['sandbox_manager'],
-        dropped_spans: 2,
-      }),
-    );
-    expect(reasons.join('\n')).toMatch(/Collection did not close/);
-    expect(reasons.join('\n')).toMatch(/Failed at stage “sandbox.start”/);
-    expect(reasons.join('\n')).toMatch(/floors/);
-    expect(reasons.join('\n')).toMatch(/sandbox_manager:call-1/);
-    expect(reasons.join('\n')).toMatch(/sandbox_manager:call-2:sandbox.start/);
-    expect(reasons.join('\n')).toMatch(/never reported: Sandbox Manager/);
-    expect(reasons).toContain('Producer that never reported: Sandbox Manager.');
-    expect(reasons.join('\n')).toMatch(/2 spans were dropped/);
-    expect(partialReasons(record({ missing_producers: ['sandbox_manager', 'runner'] }))).toContain(
-      'Producers that never reported: Sandbox Manager, runner.',
-    );
+    expect(
+      partialReasons(
+        record({
+          collection_complete: false,
+          outcome: 'failed',
+          failure_stage: 'sandbox.start',
+          truncated: true,
+          truncated_fragments: ['sandbox_manager:call-1'],
+          missing_fragments: [
+            'sandbox_manager:call-2:sandbox.start',
+            'sandbox_manager:call-3:read',
+          ],
+          missing_producers: ['sandbox_manager'],
+          dropped_spans: 2,
+        }),
+      ),
+    ).toEqual([
+      'The operation did not complete: Failed at the stage “Sandbox start”.',
+      'Not all of it was measured, so a time can be missing here or be too short.',
+      'Sandbox Manager sent no times for Sandbox start (call-2), Read (call-3).',
+      'Sandbox Manager reached its time limit in call-1: what it timed took at least as long as is shown.',
+      '2 steps are missing here: a sample keeps only so many.',
+    ]);
+  });
+
+  it('names whoever sent nothing, once, and a limit that nobody is named for', () => {
+    expect(
+      partialReasons(
+        record({
+          missing_fragments: ['sandbox_manager:c1:read'],
+          missing_producers: ['runner', 'sandbox_manager'],
+          truncated: true,
+          dropped_spans: 1,
+        }),
+      ),
+    ).toEqual([
+      'Sandbox Manager sent no times for Read (c1).',
+      'Runner sent no times.',
+      'A time limit was reached: what was timed until then took at least as long as is shown.',
+      '1 step is missing here: a sample keeps only so many.',
+    ]);
+    // A name in another form is said as it came.
+    expect(partialReasons(record({ missing_fragments: ['whole'] }))).toEqual([
+      'whole sent no times.',
+    ]);
   });
 });
 
 describe('coverage', () => {
   it('states what each known scope covers and what it leaves out', () => {
     expect(coverageScope('server_request').label).toBe('Server request');
-    expect(coverageScope('host_startup').basis).toMatch(/Runner-rooted/);
-    expect(coverageLine('server_request')).toMatch(/^Server request — /);
+    expect(coverageScope('host_startup').basis).toMatch(/^Timed by the runner, from claiming/);
+    expect(coverageLine('server_request')).toMatch(/^Server request\. /);
   });
 
   it('keeps an unknown or absent scope visibly unknown', () => {
@@ -303,7 +326,7 @@ describe('timeline', () => {
     expect(attached[0]).toMatchObject({ depth: 1, source: 'sandbox_manager', problem: null });
     expect(attached[1]).toMatchObject({ problem: 'Failed', truncated: true });
     expect(ATTACHED_STAGE_NOTE).toMatch(/not added to the total/);
-    expect(TRUNCATED_STAGE_NOTE).toMatch(/floor/);
+    expect(TRUNCATED_STAGE_NOTE).toMatch(/at least this long/);
   });
 
   it('adds a trailing gap, and none for boundary noise', () => {
@@ -427,7 +450,7 @@ describe('timings', () => {
         group({ sample_count: 1, eligible_count: 0, failed_count: 1, incomplete_count: 0 }),
       ]),
     );
-    expect(failed.excluded?.label).toBe('1 failed');
+    expect(failed.excluded).toMatchObject({ label: '1 failed', failed: true });
     const [incomplete] = timingRows(
       response([
         group({ sample_count: 4, eligible_count: 3, failed_count: 0, incomplete_count: 1 }),
@@ -439,8 +462,8 @@ describe('timings', () => {
   it('counts what was kept out of the percentiles instead of hiding it', () => {
     const [row] = timingRows(response([group()]));
     expect(row).toMatchObject({ label: 'File listing', detail: null, samples: 30 });
-    expect(row.excluded?.label).toBe('5 not counted');
-    expect(row.excluded?.title).toMatch(/3 with collection incomplete, 2 not successful/);
+    expect(row.excluded).toMatchObject({ label: '5 not counted', failed: false });
+    expect(row.excluded?.title).toMatch(/3 partly measured, 2 not successful/);
     expect(row.excluded?.title).toMatch(/one sample can be both/);
     expect([row.min.display, row.p50.display, row.p95.display, row.max.display]).toEqual([
       '500 µs',
@@ -489,6 +512,29 @@ describe('timings', () => {
     ]);
   });
 
+  it('says which samples a row is of, as far as they can be asked for', () => {
+    const narrows = (dims: Record<string, string | null>) =>
+      timingRows({
+        run_id: 'run-1',
+        groups: [group({ ...dims, group: { ...group().group, ...dims } })],
+      })[0].narrows;
+    expect(
+      narrows({ operation: 'files.list', request_kind: 'files.list', coverage_scope: null }),
+    ).toEqual({ operation: ['files.list'], request_kind: [], coverage_scope: [] });
+    expect(
+      narrows({
+        operation: 'terminal.open',
+        request_kind: 'terminal.create',
+        coverage_scope: 'browser_wait',
+      }),
+    ).toEqual({
+      operation: ['terminal.open'],
+      request_kind: ['terminal.create'],
+      coverage_scope: ['browser_wait'],
+    });
+    expect(narrows({ operation: null })).toBeNull();
+  });
+
   it('adds only the dimensions that actually tell an operation’s rows apart', () => {
     const rows = timingRows(
       response([
@@ -514,5 +560,23 @@ describe('timings', () => {
       ]),
     );
     expect(rows.map((row) => row.detail)).toEqual(['region eu', 'region us']);
+  });
+});
+
+describe('milliseconds', () => {
+  it.each([
+    [0, '0 ms', '0 ms'],
+    [0.4, '0.4 ms', '0.4 ms'],
+    [31, '31 ms', '31 ms'],
+    [438.5, '439 ms', '438.5 ms'],
+    [6_930, '6.93 s', '6,930 ms'],
+    [125_000, '2 min 5 s', '125,000 ms'],
+  ])('writes %s as %s, with its exact length', (ms, display, exact) => {
+    expect(milliseconds(ms)).toEqual({ display, exact });
+  });
+
+  it('shows a length that is not known as missing, never as 0', () => {
+    for (const none of [null, undefined, Number.NaN])
+      expect(milliseconds(none)).toEqual({ display: '—', exact: null });
   });
 });

@@ -11,21 +11,40 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import HTTPException
+from tests.support.host_calls import AnswersCalls, Asked, answers
+from tests.support.session_requests import REGISTERED, group_row
 
-from cloud_agent.api import _workspace_access
-from cloud_agent.api._workspace_access import (
-    _registered_sandbox_manager,
-    _sandbox_manager_for_job,
-    _terminal_control_manager,
+from cloud_agent.api.errors import as_http_exception
+from cloud_agent.application.workspace import chat_workspace
+from cloud_agent.application.workspace.chat_terminals import attached_terminal_host
+from cloud_agent.application.workspace.chat_workspace import (
+    ChatWorkspace,
+    NoWorkspaceHost,
     fence_workspace_start,
+    registered_host,
 )
-from cloud_agent.ports.sandbox import TerminalControlRoute
+from cloud_agent.application.workspace.workspace_repositories import every_repository
+from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+
+    from fastapi import HTTPException
+
+_REFUSED = (Refused, Unavailable)
+
+
+def _answer(refused: pytest.ExceptionInfo[Any]) -> HTTPException:
+    """What the owner is answered."""
+    return as_http_exception(refused.value)
+
+
+async def _opened(store: Any, job: Any) -> ChatWorkspace:
+    return await ChatWorkspace.at_host(job, every_repository(job), store)
 
 
 class _Sandbox:
@@ -51,13 +70,9 @@ _JOB: Any = {
     "id": "ajob_one",
     "user_id": "owner",
     "thread_id": "athr_one",
-    "thread_sandbox": {
-        "sandbox_id": "asbx_one",
-        "state": "stopped",
-        "host": "runner-a",
-        "generation": 3,
-        "start_seq": 26,
-    },
+    "thread_sandbox": group_row(
+        "athr_one", sandbox_id="asbx_one", state="stopped", host="runner-a", start_seq=26
+    ),
 }
 
 
@@ -76,11 +91,11 @@ async def test_a_request_fences_the_group_before_it_reaches_the_host(state):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["restoring"])
 async def test_a_moved_group_answers_that_a_message_restores_it(state):
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(_REFUSED) as refused:
         await fence_workspace_start(_store(state), _JOB)
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == "workspace_restoring"
+    assert _answer(refused).status_code == 409
+    assert _answer(refused).detail["error"]["type"] == "workspace_restoring"
 
 
 @pytest.mark.asyncio
@@ -95,20 +110,20 @@ async def test_a_job_without_a_conversation_fences_nothing():
 @pytest.mark.asyncio
 async def test_a_group_another_host_just_took_is_refused_until_it_is_read_again():
     """The request would reach the host it left, and start the container it left there."""
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(_REFUSED) as refused:
         await fence_workspace_start(_store("moved"), _JOB)
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == "workspace_not_ready"
+    assert _answer(refused).status_code == 409
+    assert _answer(refused).detail["error"]["type"] == "workspace_not_ready"
 
 
 @pytest.mark.asyncio
 async def test_a_group_on_a_removed_host_is_refused():
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(_REFUSED) as refused:
         await fence_workspace_start(_store("host_revoked"), _JOB)
 
-    assert refused.value.status_code == 409
-    error = refused.value.detail["error"]
+    assert _answer(refused).status_code == 409
+    error = _answer(refused).detail["error"]
     assert error["type"] == "workspace_unavailable"
     assert "server that has been removed" in error["message"]
 
@@ -125,18 +140,19 @@ def _route(**changes: Any) -> TerminalControlRoute:
     return TerminalControlRoute(**{**values, **changes})
 
 
-class _Manager:
+class _Manager(AnswersCalls):
     """A sandbox manager that records what reaches it, and may refuse the registration."""
 
     def __init__(self, happened: list[Any], refusal: SandboxManagerError | None = None) -> None:
         self._happened = happened
         self._refusal = refusal
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> dict[str, Any]:
+    @answers(REGISTER_GROUP)
+    async def registered(self, _asked: Asked) -> dict[str, Any]:
         self._happened.append("registered")
         if self._refusal is not None:
             raise self._refusal
-        return {}
+        return REGISTERED
 
     def with_start_fence(self, count_start: Callable[[], Awaitable[int | None]]) -> Any:
         self._count_start = count_start
@@ -181,11 +197,11 @@ async def test_a_start_is_counted_by_the_request_that_names_it(monkeypatch):
     """
     workspace = _Workspace(monkeypatch, group_state="stopped")
 
-    manager = await _sandbox_manager_for_job(workspace, _JOB)
-    assert manager is workspace.manager
+    opened = await _opened(workspace, _JOB)
+    assert (opened.id, opened.host) == ("athr_one", workspace.manager)
     assert workspace.happened == ["registered"]
 
-    await manager.files()
+    await workspace.manager.files()
     assert workspace.happened == ["registered", ("counted", "athr_one"), ("names", 27)]
 
 
@@ -202,10 +218,10 @@ async def test_a_request_its_manager_does_not_take_counts_no_start(monkeypatch, 
     """Nothing started, so the group's checkpoint still covers it and another host can take it."""
     workspace = _Workspace(monkeypatch, group_state="stopped", refusal=refusal)
 
-    with pytest.raises(HTTPException) as refused:
-        await _sandbox_manager_for_job(workspace, _JOB)
+    with pytest.raises(_REFUSED) as refused:
+        await _opened(workspace, _JOB)
 
-    assert refused.value.status_code == refusal.status_code
+    assert _answer(refused).status_code == refusal.status_code
     assert workspace.happened == ["registered"]
 
 
@@ -215,23 +231,23 @@ async def test_a_chats_registrations_are_under_way_a_few_at_a_time(monkeypatch):
     workspace = _Workspace(monkeypatch)
     answer = asyncio.Event()
 
-    async def held(sandbox: dict[str, Any]) -> None:
-        workspace.happened.append(sandbox["sandbox_id"])
+    async def held(asked: Asked) -> dict[str, Any]:
+        workspace.happened.append(asked.request.sandbox_id)
         await answer.wait()
+        return REGISTERED
 
-    monkeypatch.setattr(workspace.manager, "register_shared_sandbox", held)
+    monkeypatch.setattr(workspace.manager, "registered", held)
     another = {**_JOB, "thread_sandbox": {**_JOB["thread_sandbox"], "sandbox_id": "asbx_two"}}
     requests = [
-        asyncio.create_task(_registered_sandbox_manager(workspace, job))
-        for job in [_JOB] * 20 + [another]
+        asyncio.create_task(registered_host(workspace, job)) for job in [_JOB] * 20 + [another]
     ]
     await asyncio.sleep(0.01)
     assert sorted(workspace.happened) == ["asbx_one"] * 4 + ["asbx_two"]
 
-    monkeypatch.setattr(_workspace_access, "SHARED_SANDBOX_TIMEOUT_S", 0.01)
-    with pytest.raises(HTTPException) as refused:
-        await _registered_sandbox_manager(workspace, _JOB)
-    assert refused.value.status_code == 503
+    monkeypatch.setattr(chat_workspace, "REGISTRATION_S", 0.01)
+    with pytest.raises(_REFUSED) as refused:
+        await registered_host(workspace, _JOB)
+    assert _answer(refused).status_code == 503
 
     answer.set()
     assert await asyncio.gather(*requests) == [workspace.manager] * 21
@@ -241,12 +257,14 @@ async def test_a_chats_registrations_are_under_way_a_few_at_a_time(monkeypatch):
 async def test_a_request_with_no_manager_to_ask_counts_no_start(monkeypatch):
     workspace = _Workspace(monkeypatch, group_state="stopped", host=None)
 
-    assert await _sandbox_manager_for_job(workspace, _JOB) is None
+    assert await registered_host(workspace, _JOB) is None
+    with pytest.raises(NoWorkspaceHost):
+        await _opened(workspace, _JOB)
     assert workspace.happened == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prepare", [_sandbox_manager_for_job, _registered_sandbox_manager])
+@pytest.mark.parametrize("prepare", [_opened, registered_host])
 @pytest.mark.parametrize("state", ["cold", "restoring"])
 async def test_a_group_a_checkpoint_holds_is_refused_before_a_host_hears_of_it(
     monkeypatch, prepare, state
@@ -254,42 +272,42 @@ async def test_a_group_a_checkpoint_holds_is_refused_before_a_host_hears_of_it(
     """A manager told of it could register it as new. The job's own state may be older."""
     workspace = _Workspace(monkeypatch, group_state=state)
 
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(_REFUSED) as refused:
         await prepare(workspace, _JOB)
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == "workspace_restoring"
+    assert _answer(refused).status_code == 409
+    assert _answer(refused).detail["error"]["type"] == "workspace_restoring"
     assert workspace.happened == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prepare", [_sandbox_manager_for_job, _registered_sandbox_manager])
+@pytest.mark.parametrize("prepare", [_opened, registered_host])
 async def test_a_group_taken_since_the_job_was_read_is_told_to_neither_host(monkeypatch, prepare):
     """The new host would be told the old host's container, and the old one has lost the chat."""
     taken = {"host": "runner-b", "sandbox_manager_url": "http://runner-b.test:8092"}
     workspace = _Workspace(monkeypatch, group_state="running", host=taken)
 
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(_REFUSED) as refused:
         await prepare(workspace, _JOB)
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == "workspace_not_ready"
+    assert _answer(refused).status_code == 409
+    assert _answer(refused).detail["error"]["type"] == "workspace_not_ready"
     assert workspace.happened == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prepare", [_sandbox_manager_for_job, _registered_sandbox_manager])
+@pytest.mark.parametrize("prepare", [_opened, registered_host])
 async def test_a_group_on_a_removed_host_is_refused_by_the_fence_that_may_hand_it_on(
     monkeypatch, prepare
 ):
     """The fence counts no start there; it moves a group that a late checkpoint covers."""
     workspace = _Workspace(monkeypatch, group_state="stopped", host_revoked=True)
 
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(_REFUSED) as refused:
         await prepare(workspace, _JOB)
 
-    assert refused.value.status_code == 409
-    assert "server that has been removed" in refused.value.detail["error"]["message"]
+    assert _answer(refused).status_code == 409
+    assert "server that has been removed" in _answer(refused).detail["error"]["message"]
     assert workspace.happened == [("counted", "athr_one")]
 
 
@@ -305,7 +323,7 @@ def test_a_terminal_control_call_reaches_its_manager_unfenced(monkeypatch, state
 
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", client_for)
 
-    assert _terminal_control_manager(_route(group_state=state)) is manager
+    assert attached_terminal_host(_route(group_state=state)) is manager
     assert reached == [_route().host]
 
 
@@ -330,4 +348,4 @@ def test_a_terminal_control_call_the_general_path_answers(monkeypatch, changes):
 
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", client_for)
 
-    assert _terminal_control_manager(_route(**changes)) is None
+    assert attached_terminal_host(_route(**changes)) is None

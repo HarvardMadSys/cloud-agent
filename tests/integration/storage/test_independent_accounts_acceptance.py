@@ -15,9 +15,10 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.independent_accounts import ADMIN as _ADMIN, mail_token as _mail_token
+from tests.support.services import use_services
 
 from cloud_agent.app import create_app
-from cloud_agent.bootstrap.identity import attach_owner_directory, bind_identity_source
+from cloud_agent.bootstrap.identity import bind_identity_source
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -49,10 +50,12 @@ async def acceptance(monkeypatch, pool):
         return True
 
     app = create_app()
-    app.state.storage = Storage(pool)
-    app.state.account_mailer = SimpleNamespace(configured=True, send=record_mail)
+    use_services(
+        app,
+        storage=Storage(pool),
+        account_mailer=SimpleNamespace(configured=True, send=record_mail),
+    )
     await bind_identity_source(pool)
-    attach_owner_directory(app, app.state.storage)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="https://agents.example"
     ) as client:
@@ -101,7 +104,7 @@ async def test_signup_waitlist_review_revocation_and_restore_are_independent(acc
     assert "auth_mode" not in user
     assert user["waitlist"]["status"] == "not_applied"
     assert user["agent_access"]["allowed"] is False
-    assert (await client.get("/v1/agent/jobs")).status_code == 403
+    assert (await client.get("/v1/turns")).status_code == 403
     assert (await client.get("/v1/admin/accounts")).status_code == 403
 
     applied = await client.post("/v1/waitlist", json={"purpose": "Run my coding tasks"})
@@ -121,14 +124,14 @@ async def test_signup_waitlist_review_revocation_and_restore_are_independent(acc
     assert stale.status_code == 409
     current = await client.get("/v1/session/me")
     assert current.json()["agent_access"]["allowed"] is True
-    assert (await client.get("/v1/agent/jobs")).status_code == 200
+    assert (await client.get("/v1/turns")).status_code == 200
     assert (await client.get("/v1/admin/accounts")).status_code == 403
     assert (await client.post("/v1/waitlist", json={"purpose": "again"})).status_code == 409
 
     revoked = await _admin_action(
         state, user["id"], "revoke", approved["waitlist"]["version"], reason="Access review"
     )
-    assert (await client.get("/v1/agent/jobs")).status_code == 403
+    assert (await client.get("/v1/turns")).status_code == 403
     current = await client.get("/v1/session/me")
     assert current.status_code == 200
     assert current.json()["waitlist"]["status"] == "revoked"
@@ -143,7 +146,7 @@ async def test_signup_waitlist_review_revocation_and_restore_are_independent(acc
     assert signed_in.status_code == 200, signed_in.text
     assert signed_in.json()["agent_access"]["allowed"] is False
     assert signed_in.json()["waitlist"]["status"] == "revoked"
-    assert (await client.get("/v1/agent/jobs")).status_code == 403
+    assert (await client.get("/v1/turns")).status_code == 403
 
 
 async def test_password_reset_ends_every_browser_session_and_cannot_be_replayed(acceptance):

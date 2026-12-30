@@ -17,14 +17,14 @@ from tests.unit.test_live_sessions import (
 )
 from tests.unit.test_runtime_context_events import _bridge_turn
 
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, KiloRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.runtimes.pi import turn as pi_turn
-from cloud_agent_host.runtimes.preview import ReplyPreview
 
 if TYPE_CHECKING:
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 _NEXT = TurnInput(prompt="next", model="m")
 

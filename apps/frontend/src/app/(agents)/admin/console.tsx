@@ -2,16 +2,16 @@ import type { InputHTMLAttributes, ReactNode } from 'react';
 
 import { About } from '@/components/ui/About';
 import { StatusLine } from '@/components/ui/ErrorText';
+import { RESOURCE_FILL, type Resource } from '@/design/colors/charts';
 
 import { CopyableId } from './CopyableId';
+
+export * from './links';
 
 // What the admin pages are drawn with: flat tables (`components/ui/dataTable.ts`), a strip
 // of headline figures, underlined view tabs and one row of filters. A page
 // takes these in place of a card frame around each block, so every admin page
 // reads the same way.
-
-/** A page's blocks, one under another. */
-export const PAGE_STACK = 'flex flex-col gap-6';
 
 /** One row of filters: a search field, selects, and a count at the far end. */
 export const FILTER_ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2';
@@ -24,14 +24,25 @@ export const FINE_PRINT = 'text-xs leading-5 text-secondary';
  * the figure beside it, which the caller writes out, so it is hidden from a
  * screen reader.
  */
-export function Meter({ share, className = 'w-14' }: { share: number; className?: string }) {
+export function Meter({
+  share,
+  of = 'turns',
+  className = 'w-14',
+}: {
+  share: number;
+  of?: Resource;
+  className?: string;
+}) {
   const percent = Math.max(0, Math.min(100, Math.round(share * 100)));
   return (
     <span
       aria-hidden="true"
       className={`inline-block h-1 overflow-hidden rounded-full bg-border align-middle ${className}`}
     >
-      <span className="block h-full rounded-full bg-muted" style={{ width: `${percent}%` }} />
+      <span
+        className={`block h-full rounded-full ${RESOURCE_FILL[of]}`}
+        style={{ width: `${percent}%` }}
+      />
     </span>
   );
 }
@@ -71,11 +82,6 @@ export function DetailLines({
     </>
   );
 }
-
-/** A link in a fact's value, a table cell or a line of text, to the page of what it names. */
-export const DETAIL_LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
-/** The same, for an ID. */
-export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
 
 /** A line a page, a form or a panel says about itself, in the warning ink. */
 export const WARNING_TEXT = 'text-sm leading-6 text-status-warning';
@@ -158,7 +164,8 @@ export function CheckRow({
     <div
       className={`flex items-start gap-1 border-t border-border/60 py-3.5 text-sm leading-6 text-foreground first:border-t-0 ${className}`}
     >
-      <label className="flex min-w-0 items-start gap-3">
+      {/* On touch its target takes the row's own space above and below. */}
+      <label className="flex min-w-0 items-start gap-3 [@media(pointer:coarse)]:-my-2.5 [@media(pointer:coarse)]:py-2.5">
         <input aria-label={label} {...input} type="checkbox" className="mt-1 h-4 w-4 shrink-0" />
         <span className="min-w-0 font-medium">
           {label}

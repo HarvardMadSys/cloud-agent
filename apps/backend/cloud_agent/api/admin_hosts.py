@@ -7,9 +7,10 @@ claimable only on its owning host.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
 from fastapi import Depends, HTTPException, Query, Request
+from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves the annotation.
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
@@ -20,21 +21,25 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.host_commands import HostCommandError, HostCommands, SandboxPlacement
-from cloud_agent.application.host_pool_view import pool_snapshot
-from cloud_agent.domain.host_pool import ENROLL_TOKEN_TTL_S, HOST_DRAINING, HOST_ONLINE
+from cloud_agent.application.compute.host_commands import (
+    HostCommandError,
+    HostCommands,
+    SandboxPlacement,
+)
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
+from cloud_agent.domain.host_pool import (
+    ENROLL_TOKEN_TTL_S,
+    HOST_DRAINING,
+    HOST_ONLINE,
+    ForceReason,
+)
 from cloud_agent.schemas.admin_hosts import (
     AcquireHostDrainFenceRequest,
     ListAgentRunnerHostsResponse,
     ReleaseHostDrainFenceRequest,
     SetActiveAgentRunnerHostRequest,
-    SetHostSettingsRequest,
     SetHostSlotsRequest,
     SetRuntimeVersionRequest,
-)
-from cloud_agent.schemas.archive_settings import (
-    SandboxArchiveSettingsResponse,
-    SetSandboxArchiveSettingsRequest,
 )
 from cloud_agent.schemas.capacity_protocol import (
     DEFAULT_HISTORY_RANGE,
@@ -43,31 +48,13 @@ from cloud_agent.schemas.capacity_protocol import (
     history_point_grid,
 )
 from cloud_agent.schemas.hosts import IssueHostEnrollTokenRequest, IssueHostEnrollTokenResponse
-from cloud_agent_shared.sandbox_archive_settings import (
-    SandboxArchivePolicy,
-    SandboxArchivePolicyError,
-    archive_bucket,
-)
+from cloud_agent.storage.assembly import Storage  # noqa: TC001 — FastAPI resolves _PoolChange's.
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
-    from cloud_agent.ports import (
-        AuditRepository,
-        HostCapacityRepository,
-        HostPoolRepository,
-    )
 
-
-class _AdminHostsStorage(Protocol):
-    """The capabilities this module's handlers reach the store for."""
-
-    audit: AuditRepository
-    host_capacity: HostCapacityRepository
-    host_pool: HostPoolRepository
-
-
-router = admin_router("/admin")
+router = admin_router("/v1/admin")
 
 _Result = TypeVar("_Result")
 
@@ -89,20 +76,20 @@ class _PoolChange:
         self,
         request: Request,
         actor: str = Depends(verify_admin_access),
-        store: _AdminHostsStorage | None = Depends(get_storage),
+        store: Storage | None = Depends(get_storage),
     ) -> None:
         self._request = request
         self._store = store
         self.actor = actor
 
     @property
-    def pool(self) -> HostPoolRepository:
+    def store(self) -> Storage:
         """Read on use: a dependency's own 503 would come before the body's 422."""
-        return require_store(self._store).host_pool
+        return require_store(self._store)
 
     @property
     def commands(self) -> HostCommands:
-        return HostCommands(self.pool)
+        return HostCommands(self.store)
 
     @property
     def admin_ip(self) -> str:
@@ -112,15 +99,15 @@ class _PoolChange:
         await log_admin_action(self._store, self.admin_ip, action, details, actor_id=self.actor)
 
 
-@router.get("/agent/runner-hosts", response_model=ListAgentRunnerHostsResponse)
+@router.get("/hosts", response_model=ListAgentRunnerHostsResponse)
 async def list_agent_runner_hosts(
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ListAgentRunnerHostsResponse:
     """List every machine in the agent runner pool, and the pinned one."""
-    return await pool_snapshot(require_store(store).host_pool)
+    return await pool_snapshot(require_store(store))
 
 
-@router.put("/agent/runner-hosts/active", response_model=ListAgentRunnerHostsResponse)
+@router.put("/hosts/active", response_model=ListAgentRunnerHostsResponse)
 async def set_active_agent_runner_host(
     payload: SetActiveAgentRunnerHostRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -129,14 +116,14 @@ async def set_active_agent_runner_host(
     Running jobs finish where they are, and existing chats stay on their owning host.
     """
     await _apply(
-        SandboxPlacement(change.pool).set_active(
+        SandboxPlacement(change.store).set_active(
             payload.host, actor_id=change.actor, admin_ip=change.admin_ip
         )
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
-@router.put("/agent/runtime-versions", response_model=ListAgentRunnerHostsResponse)
+@router.put("/runtime-versions", response_model=ListAgentRunnerHostsResponse)
 async def set_agent_runtime_version(
     payload: SetRuntimeVersionRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -152,88 +139,10 @@ async def set_agent_runtime_version(
             admin_ip=change.admin_ip,
         )
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
-@router.put("/agent/host-settings", response_model=ListAgentRunnerHostsResponse)
-async def set_agent_host_settings(
-    payload: SetHostSettingsRequest, change: _PoolChange = Depends()
-) -> ListAgentRunnerHostsResponse:
-    """Set or clear runtime settings for every server; each applies them from its next heartbeat."""
-    await change.pool.set_host_settings(
-        changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
-    )
-    return await pool_snapshot(change.pool)
-
-
-@router.get("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
-async def get_sandbox_archive_settings(
-    store: _AdminHostsStorage | None = Depends(get_storage),
-) -> SandboxArchiveSettingsResponse:
-    """Read the one database-backed archive policy shared by every host."""
-    values = await require_store(store).host_pool.sandbox_archive_settings()
-    return SandboxArchiveSettingsResponse.model_validate(values)
-
-
-@router.put("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
-async def set_sandbox_archive_settings(
-    payload: SetSandboxArchiveSettingsRequest, change: _PoolChange = Depends()
-) -> SandboxArchiveSettingsResponse:
-    """Atomically replace the archive policy; hosts apply it on their next beat.
-
-    The bucket is set once: a change is refused (409, ``archive_bucket_locked``) while it
-    holds a checkpoint or snapshot that may still be read. An omitted ``s3_uri`` keeps it.
-    """
-    previous = await change.pool.sandbox_archive_settings()
-    settings = payload.model_dump(exclude={"revision"})
-    if settings["s3_uri"] is None:
-        settings["s3_uri"] = previous["s3_uri"]
-    if (
-        settings["aws_access_key_id"]
-        and not settings["aws_secret_access_key"]
-        and previous.get("aws_access_key_id") == settings["aws_access_key_id"]
-        and previous.get("aws_secret_access_key")
-    ):
-        settings["aws_secret_access_key"] = previous["aws_secret_access_key"]
-    try:
-        checked = SandboxArchivePolicy(
-            bucket=archive_bucket(settings["s3_uri"]),
-            revision=payload.revision,
-            **{key: value for key, value in settings.items() if key != "s3_uri"},
-        )
-        # Store the resolved switch, never "on" beside disabled archives.
-        settings["checkpoints_enabled"] = checked.checkpoints_enabled
-        updated = await change.pool.set_sandbox_archive_settings(
-            expected_revision=payload.revision,
-            settings=settings,
-            actor_id=change.actor,
-            admin_ip=change.admin_ip,
-        )
-    except SandboxArchivePolicyError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if updated is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Sandbox archive settings changed since this page loaded; reload and retry.",
-        )
-    updated.pop("aws_secret_access_key", None)
-    return SandboxArchiveSettingsResponse.model_validate(updated)
-
-
-@router.put("/agent/runner-hosts/{host}/settings", response_model=ListAgentRunnerHostsResponse)
-async def set_agent_runner_host_settings(
-    host: str, payload: SetHostSettingsRequest, change: _PoolChange = Depends()
-) -> ListAgentRunnerHostsResponse:
-    """Set or clear runtime settings for one server, over the global values."""
-    await _apply(
-        change.commands.settings(
-            host=host, changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
-        )
-    )
-    return await pool_snapshot(change.pool)
-
-
-@router.delete("/agent/runner-hosts/{host}", response_model=ListAgentRunnerHostsResponse)
+@router.delete("/hosts/{host}", response_model=ListAgentRunnerHostsResponse)
 async def forget_agent_runner_host(
     host: str, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -243,10 +152,10 @@ async def forget_agent_runner_host(
     """
     await _apply(change.commands.forget(host))
     await change.record_change("agent.runner_host.forget", {"host": host})
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
-@router.post("/agent/runner-hosts/enroll-token", response_model=IssueHostEnrollTokenResponse)
+@router.post("/hosts/enroll-token", response_model=IssueHostEnrollTokenResponse)
 async def issue_host_enroll_token(
     payload: IssueHostEnrollTokenRequest, change: _PoolChange = Depends()
 ) -> IssueHostEnrollTokenResponse:
@@ -269,7 +178,7 @@ async def issue_host_enroll_token(
     )
 
 
-@router.post("/agent/runner-hosts/{host}/drain", response_model=ListAgentRunnerHostsResponse)
+@router.post("/hosts/{host}/drain", response_model=ListAgentRunnerHostsResponse)
 async def drain_agent_runner_host(
     host: str,
     payload: AcquireHostDrainFenceRequest | None = None,
@@ -290,10 +199,10 @@ async def drain_agent_runner_host(
         )
     )
     await change.record_change("agent.runner_host.drain", {"host": host})
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
-@router.post("/agent/runner-hosts/{host}/undrain", response_model=ListAgentRunnerHostsResponse)
+@router.post("/hosts/{host}/undrain", response_model=ListAgentRunnerHostsResponse)
 async def undrain_agent_runner_host(
     host: str,
     payload: ReleaseHostDrainFenceRequest | None = None,
@@ -311,10 +220,10 @@ async def undrain_agent_runner_host(
         else change.commands.release_drain_fence(host=host, fence_token=payload.fence_token)
     )
     await change.record_change("agent.runner_host.undrain", {"host": host, "force": force})
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
-@router.post("/agent/runner-hosts/{host}/remove", response_model=ListAgentRunnerHostsResponse)
+@router.post("/hosts/{host}/remove", response_model=ListAgentRunnerHostsResponse)
 async def remove_agent_runner_host(
     host: str,
     force: bool = Query(
@@ -322,6 +231,15 @@ async def remove_agent_runner_host(
         description=(
             "End the host's running attempts at once, and let its environment runs fail, "
             "instead of waiting for them."
+        ),
+    ),
+    reason: ForceReason | None = Query(
+        None,
+        description=(
+            "Why `force` ends them: `gone` for a host that has neither registered nor reported "
+            "for 10 minutes, `now` while its removal is under way, `deployment` while a "
+            "deployment holds it. 409 refuses it when that does not hold. Without a reason, one "
+            "of the first two must."
         ),
     ),
     allow_unmoved: bool = Query(
@@ -340,16 +258,22 @@ async def remove_agent_runner_host(
     LOST, not replayed. The row survives, disabled, for the attempts that name it.
     """
     deferred = await _apply(
-        change.commands.remove(host=host, force=force, allow_unmoved=allow_unmoved)
+        change.commands.remove(host=host, force=force, reason=reason, allow_unmoved=allow_unmoved)
     )
     await change.record_change(
         "agent.runner_host.remove",
-        {"host": host, "force": force, "allow_unmoved": allow_unmoved, "deferred": deferred},
+        {
+            "host": host,
+            "force": force,
+            "reason": reason if force else None,
+            "allow_unmoved": allow_unmoved,
+            "deferred": deferred,
+        },
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
-@router.put("/agent/runner-hosts/{host}/slots", response_model=ListAgentRunnerHostsResponse)
+@router.put("/hosts/{host}/slots", response_model=ListAgentRunnerHostsResponse)
 async def set_agent_runner_host_slots(
     host: str, payload: SetHostSlotsRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -363,11 +287,11 @@ async def set_agent_runner_host_slots(
             host=host, slots=payload.slots, actor_id=change.actor, admin_ip=change.admin_ip
         )
     )
-    return await pool_snapshot(change.pool)
+    return await pool_snapshot(change.store)
 
 
 @router.get(
-    "/agent/runner-hosts/{host}/capacity-history",
+    "/hosts/{host}/capacity-history",
     response_model=AgentHostCapacityHistoryResponse,
 )
 async def get_agent_runner_host_capacity_history(
@@ -377,7 +301,16 @@ async def get_agent_runner_host_capacity_history(
         alias="range",
         description="How far back to read: 1h, 6h or 24h.",
     ),
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    points_since: Annotated[
+        AwareDatetime | None,
+        Query(
+            description=(
+                "Answer only the points from this minute on, for a client that holds the ones"
+                " before it. `since` and `until` stay those of the whole range."
+            )
+        ),
+    ] = None,
+    store: Storage | None = Depends(get_storage),
 ) -> AgentHostCapacityHistoryResponse:
     """Read one host's stored CPU and memory history, of its current epoch only.
 
@@ -392,7 +325,7 @@ async def get_agent_runner_host_capacity_history(
             ),
         )
     history = await require_store(store).host_capacity.host_capacity_history(
-        host=host, range_seconds=seconds
+        host=host, range_seconds=seconds, points_since=points_since
     )
     if history is None:
         raise HTTPException(status_code=404, detail=f"Unknown runner host: {host}")
@@ -404,6 +337,6 @@ async def get_agent_runner_host_capacity_history(
         until=history["until"],
         observed_at=history["observed_at"],
         points=history_point_grid(
-            rows=history["rows"], since=history["since"], until=history["until"]
+            rows=history["rows"], since=history["points_from"], until=history["until"]
         ),
     )

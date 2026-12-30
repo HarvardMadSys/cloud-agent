@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import pickle
 
-import pytest
-
 from cloud_agent.domain.model_request import ModelRequest, read_model_request
 from cloud_agent.domain.model_usage import estimated_prompt_tokens
 
@@ -37,9 +35,12 @@ _SCHEMA = {
 _FUNCTION = {"type": "function", "name": "spawn", "parameters": _SCHEMA, "output_schema": _SCHEMA}
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
+def _names_one_model(fields: dict) -> bool:
+    return read_model_request(json.dumps({"model": "m1", **fields}).encode()).names_one_model
+
+
+def test_nothing_the_provider_runs_may_name_another_model() -> None:
+    bodies = [
         {"tools": [{"type": "image_generation", "svg": {"model": "m2"}}]},
         {"tools": [_ADVISOR]},
         {"tools": [{"type": "openrouter:fusion", "parameters": {"analysis_models": ["m1", "m2"]}}]},
@@ -55,23 +56,9 @@ _FUNCTION = {"type": "function", "name": "spawn", "parameters": _SCHEMA, "output
         {"input": [{"type": "additional_tools", "tools": [_IMAGE]}]},
         {"input": [{"type": "configuration_update", "tools": {"add": [_IMAGE]}}]},
         {"extra_body": {"model": "m2"}},
-    ],
-    ids=[
-        "tool-setting",
-        "tool-parameter",
-        "list-of-models",
-        "tool-of-a-tool",
-        "type-in-two-cases",
-        "function-of-another-type",
-        "model-in-an-object",
-        "plugin",
-        "input-item",
-        "input-change-of-tools",
-        "extra-body",
-    ],
-)
-def test_nothing_the_provider_runs_may_name_another_model(fields) -> None:
-    assert not read_model_request(json.dumps({"model": "m1", **fields}).encode()).names_one_model
+    ]
+    allowed = [fields for fields in bodies if _names_one_model(fields)]
+    assert not allowed
 
 
 def test_an_input_item_that_declares_its_tools_twice_is_refused() -> None:
@@ -81,30 +68,28 @@ def test_an_input_item_that_declares_its_tools_twice_is_refused() -> None:
     assert not read_model_request(body).names_one_model
 
 
-@pytest.mark.parametrize(
-    "tools",
-    [
-        [_FUNCTION],
-        [{"type": "function", "function": _FUNCTION}],
-        [{"name": "Task", "input_schema": _SCHEMA, "input_examples": [{"model": "m2"}]}],
-        [{"type": "namespace", "name": "mcp__agents", "tools": [_FUNCTION]}],
-        [{"type": "image_generation", "model": "m1", "svg": {"model": "m1"}}],
-        [{"type": ["function"], "name": "odd"}, 7],
-    ],
-    ids=["responses", "chat", "messages", "namespace", "own-model", "odd"],
-)
-def test_a_function_may_describe_a_model_of_its_own(tools) -> None:
-    for fields in (
-        {"tools": tools},
-        {"input": [{"type": "tool_search_output", "tools": tools}]},
-        {"input": [{"type": "configuration_update", "tools": {"add": tools}}]},
-    ):
-        assert read_model_request(json.dumps({"model": "m1", **fields}).encode()).names_one_model
+def test_a_function_may_describe_a_model_of_its_own() -> None:
+    bodies = [
+        fields
+        for tools in (
+            [_FUNCTION],
+            [{"type": "function", "function": _FUNCTION}],
+            [{"name": "Task", "input_schema": _SCHEMA, "input_examples": [{"model": "m2"}]}],
+            [{"type": "namespace", "name": "mcp__agents", "tools": [_FUNCTION]}],
+            [{"type": "image_generation", "model": "m1", "svg": {"model": "m1"}}],
+            [{"type": ["function"], "name": "odd"}, 7],
+        )
+        for fields in (
+            {"tools": tools},
+            {"input": [{"type": "tool_search_output", "tools": tools}]},
+            {"input": [{"type": "configuration_update", "tools": {"add": tools}}]},
+        )
+    ]
+    assert not [fields for fields in bodies if not _names_one_model(fields)]
 
 
-@pytest.mark.parametrize(
-    ("body", "model", "repeats", "one_model"),
-    [
+def test_what_a_body_names() -> None:
+    cases = [
         # Python keeps the last of a repeated field; a gateway may keep the first.
         (b'{"model": "m1", "model": "m2"}', "m2", True, False),
         # Go reads ``Model`` as ``model``.
@@ -129,22 +114,6 @@ def test_a_function_may_describe_a_model_of_its_own(tools) -> None:
         (b'{"model": 7}', None, False, True),
         (b"not json", None, False, False),
         (b"[" * 50_000 + b"]" * 50_000, None, False, False),
-    ],
-    ids=[
-        "repeated",
-        "other-case",
-        "fallbacks",
-        "nested",
-        "tool-other-model",
-        "tool-other-case",
-        "tool-names-two",
-        "tool-same-model",
-        "tool-parameter",
-        "model-not-text",
-        "not-json",
-        "nested-too-deep",
-    ],
-)
-def test_what_a_body_names(body, model, repeats, one_model) -> None:
-    read = read_model_request(body)
-    assert (read.model, read.repeats_a_field, read.names_one_model) == (model, repeats, one_model)
+    ]
+    read = [(body, read_model_request(body)) for body, *_ in cases]
+    assert [(body, r.model, r.repeats_a_field, r.names_one_model) for body, r in read] == cases

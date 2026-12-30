@@ -39,6 +39,8 @@ vi.mock('@/lib/api/accountSelf', () => ({
   deleteOwnAccount: vi.fn(),
   startProviderLink: vi.fn(),
   unlinkProvider: vi.fn(),
+  getProviderModels: vi.fn(() => Promise.resolve('off')),
+  openProviderAccount: vi.fn(),
   removePhone: vi.fn(),
 }));
 
@@ -259,8 +261,8 @@ describe('the provider on the Account page', () => {
     vi.mocked(self.startProviderLink).mockResolvedValue('https://provider.example/authorize?s=2');
     render(<AccountSecurity />);
     expect(await screen.findByText('Not linked')).toBeVisible();
-    await open('Link a Example Inference account');
-    const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
+    await open('Link an account at Example Inference');
+    const form = screen.getByRole('group', { name: 'Link an account at Example Inference' });
     expect(form).toHaveTextContent(
       'Confirm it is you, then sign in at Example Inference with the account to link.',
     );
@@ -284,8 +286,8 @@ describe('the provider on the Account page', () => {
       'https://provider.example/authorize?redirect_uri=https%3A%2F%2Fapp.example%2Fsign-in%2Fprovider',
     );
     render(<AccountSecurity />);
-    await open('Link a Example Inference account');
-    const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
+    await open('Link an account at Example Inference');
+    const form = screen.getByRole('group', { name: 'Link an account at Example Inference' });
     fireEvent.change(within(form).getByLabelText('Current password'), {
       target: { value: 'Oldpass123' },
     });
@@ -308,8 +310,8 @@ describe('the provider on the Account page', () => {
     vi.mocked(api.sendPhoneCode).mockResolvedValue({ ok: true, retry_after: 60 });
     vi.mocked(self.startProviderLink).mockResolvedValue('https://provider.example/authorize?s=3');
     render(<AccountSecurity />);
-    await open('Link a Example Inference account');
-    const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
+    await open('Link an account at Example Inference');
+    const form = screen.getByRole('group', { name: 'Link an account at Example Inference' });
     expect(within(form).queryByLabelText('Current password')).toBeNull();
     fireEvent.click(within(form).getByRole('button', { name: 'Send code' }));
     await waitFor(() =>
@@ -338,7 +340,7 @@ describe('the provider on the Account page', () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
     vi.mocked(self.startProviderLink).mockRejectedValue(new APIError(code, words, status));
     render(<AccountSecurity />);
-    await open('Link a Example Inference account');
+    await open('Link an account at Example Inference');
     fireEvent.change(screen.getByLabelText('Current password'), {
       target: { value: 'Oldpass123' },
     });
@@ -421,9 +423,66 @@ describe('the provider on the Account page', () => {
     await open('Unlink Example Inference');
     fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Add a phone number, or an email address and a password, first',
+      'Add an email address and a password first, or a phone number where phone sign-in is offered',
     );
     expectReady(screen.getByRole('button', { name: 'Unlink' }));
+  });
+
+  it.each([
+    ['Unlink Example Inference', 'Unlink', 'unlinkProvider'],
+    ['Remove phone number', 'Remove phone number', 'removePhone'],
+  ] as const)('says why an account not accepted cannot %s', async (row, button, call) => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue({
+      ...IDENTITY,
+      phone: '+8613800000000',
+      provider_linked: true,
+    });
+    vi.mocked(self[call]).mockRejectedValue(
+      new APIError('sign_in_method_kept', 'Server words.', 409),
+    );
+    render(<AccountSecurity />);
+    await open(row);
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('turned down or withdrawn');
+  });
+
+  it('opens the account the models use once the owner proves it', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue({ ...IDENTITY, provider_linked: true });
+    vi.mocked(self.getProviderModels).mockResolvedValueOnce('given');
+    vi.mocked(self.openProviderAccount).mockResolvedValue('https://provider.example/open?token=1');
+    render(<AccountSecurity />);
+    await open('Open your Example Inference account');
+    expect(screen.getByText('Use the linked account')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Example Inference' }));
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://provider.example/open?token=1'),
+    );
+    expect(self.openProviderAccount).toHaveBeenCalledWith({ password: 'Oldpass123' });
+  });
+
+  it('asks for the models of an account that was linked without them', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue({ ...IDENTITY, provider_linked: true });
+    vi.mocked(self.getProviderModels).mockResolvedValueOnce('needed');
+    vi.mocked(self.startProviderLink).mockResolvedValue('https://provider.example/authorize?s=4');
+    render(<AccountSecurity />);
+    await open('Allow models from Example Inference');
+    expect(screen.getByText(/allow it to run your models here/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Example Inference' }));
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://provider.example/authorize?s=4'),
+    );
   });
 
   it('says once that a link was just made, and takes that out of the address', async () => {

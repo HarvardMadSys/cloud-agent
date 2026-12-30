@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.runtimes import LIFECYCLE, NormalizedEvent
+from cloud_agent_host.cli_events.normalized_event import LIFECYCLE, NormalizedEvent
+from cloud_agent_shared.contract.manager_start import ModelsListed
 from cloud_agent_shared.subscription_models import MODELS_LISTED
 
 if TYPE_CHECKING:
@@ -22,14 +23,10 @@ def report_refused_start_models(
     offered the same refused defaults again.
     """
     subscription = job.model_connection is not None and job.model_connection.subscription
-    if subscription and error.listed_models:
+    listed = error.facts.listed_models if isinstance(error.facts, ModelsListed) else ()
+    if subscription and listed:
+        models = {"runtime": job.runtime, "models": list(listed)}
         control.append_event(
-            NormalizedEvent(
-                LIFECYCLE,
-                {
-                    "phase": MODELS_LISTED,
-                    "runtime": job.runtime,
-                    "models": list(error.listed_models),
-                },
-            )
+            NormalizedEvent(LIFECYCLE, {"phase": MODELS_LISTED, **models}),
+            news={"listed_models": models},
         )

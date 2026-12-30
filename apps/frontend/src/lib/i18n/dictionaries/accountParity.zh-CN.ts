@@ -66,6 +66,10 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'setup.siteSkip': '暂时跳过',
   'setup.siteRetry': '重新读取已保存的设置',
   'setup.siteLoading': '正在读取已保存的设置…',
+  'setup.siteChanged': '{who}已在此期间保存了 {address}。再次保存即可替换为你填写的地址。',
+  'setup.siteRemoved': '{who}已在此期间移除了保存的地址。再次保存即可使用你填写的地址。',
+  'setup.siteSomebody': '其他管理员',
+  'setup.siteUseSaved': '使用已保存的地址',
 
   'security.back': '返回',
   'security.administrator': '管理员',
@@ -106,6 +110,8 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'security.removePhoneExplain':
     '此手机号将不能再登录此账号，账号的其他登录会话也会退出。之后可以重新添加手机号。',
   'security.phoneRemoved': '手机号已移除，此账号的其他登录会话已退出。',
+  'security.signInMethodKept':
+    '此账号的申请已被拒绝或权限已被撤销，因此其手机号和登录服务关联会保留。请联系管理员。',
   'security.dangerZone': '删除账号',
   'security.deleteExplanation':
     '删除后将在所有设备上退出登录，并停止你的 Agent 工作。管理员可以恢复账号，但不会恢复 Agent 权限。',

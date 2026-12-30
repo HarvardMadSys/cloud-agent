@@ -1,6 +1,7 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { configure, emit, event, hold, noUnknownCalls, recordApi } from './fixture';
+import { configure, emit, emitRecords, hold, noUnknownCalls, recordApi } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, tells, text } from './turns';
 
 // Clicking through the task list: a task shows its conversation with the click, also one that has
 // never been opened, because the list reads the newest ones ahead (`tasksAhead.ts`). Everything
@@ -13,26 +14,26 @@ const saying = (task: Task) => `Said in ${task}.`;
 /** Two turns with far more text than fits on the page, and then a short one. */
 const TURNS = 9;
 const LONG = Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of a long reply.`);
-const RUNNING = { state: 'running', conversation_state: 'running', current_attempt_id: 1 };
+/** The attempt of the task's one turn. */
+const attemptOf = (task: Task) => NAMES.indexOf(task) + 2;
 
-const said = (job: string, id: number, text: string, turn = 1) => ({
-  ...event(id, 'message', { text }),
-  job_id: job,
-  turn_no: turn,
-});
+const said = (job_id: string, attempt_id: number, words: string, turn_no = 1) =>
+  attempt([text(words)], { attempt_id, job_id, turn_no });
+const SOURCE = said('source', 1, 'Said in the first task.');
 
 async function write(request: APIRequestContext, running: Task[] = []) {
   const tasks = NAMES.map((task) => {
     const fields = { title: titled(task), thread_id: `thread-${task}`, task_prompt: task };
-    return [task, { ...fields, ...(running.includes(task) ? RUNNING : {}) }];
+    const runs = {
+      state: 'running',
+      conversation_state: 'running',
+      current_attempt_id: attemptOf(task),
+    };
+    return [task, { ...fields, ...(running.includes(task) ? runs : {}) }];
   });
-  const events = NAMES.map((task) => [task, [said(task, 1, saying(task))]]);
   await configure(request, {
     jobs: Object.fromEntries(tasks),
-    threadEvents: {
-      source: [said('source', 1, 'Said in the first task.')],
-      ...Object.fromEntries(events),
-    },
+    attempts: [SOURCE, ...NAMES.map((task) => said(task, attemptOf(task), saying(task)))],
   });
 }
 
@@ -53,7 +54,7 @@ async function openFirst(page: Page) {
   await page.goto('/source');
   await expect(reply(page, 'Said in the first task.')).toBeVisible();
   await expect
-    .poll(() => tasksOf(answered, (task) => `/jobs/${task}/thread/events`))
+    .poll(() => tasksOf(answered, (task) => `/tasks/${task}/trajectory`))
     .toEqual([...NAMES]);
   return { asked, answered };
 }
@@ -139,7 +140,7 @@ test('quick clicks end on the last task, and none shows what belongs to another'
   expectWholeTasks(await frames());
   // The tasks clicked past sent little: what a page shows beside its conversation waits.
   await expect
-    .poll(() => tasksOf(asked.slice(before), (task) => `/jobs/${task}/usage`))
+    .poll(() => tasksOf(asked.slice(before), (task) => `/turns/${task}/usage`))
     .toContain('bravo');
   const usage = asked.slice(before).filter((line) => line.endsWith('/usage'));
   expect(usage.length).toBeLessThan(clicks.length);
@@ -156,22 +157,21 @@ test('reading ahead asks for conversations alone, and a running one goes on from
     if (sent.url().endsWith('/read-receipts')) receipts.push(sent.postData() ?? '');
   });
   const { asked } = await openFirst(page);
-  const ofTasks = asked.filter((line) => NAMES.some((task) => line.includes(`/jobs/${task}`)));
-  const reads = /^GET \/api\/v1\/agent\/jobs\/\w+(\/thread|\/thread\/events)?\?/;
+  const ofTasks = asked.filter((line) => NAMES.some((task) => line.includes(`/turns/${task}`)));
+  const reads = /^GET \/api\/v1\/(turns\/\w+$|tasks\/\w+(\?|\/trajectory$))/;
   expect(ofTasks.filter((line) => !reads.test(line))).toEqual([]);
-  expect(asked.filter((line) => line.includes('/threads/thread-alpha/messages'))).toEqual([]);
+  expect(asked.filter((line) => line.includes('/tasks/thread-alpha/messages'))).toEqual([]);
   expect(tasksOf(receipts, (task) => task)).toEqual([]);
 
   // More was said since it was read ahead.
-  await emit(request, { job: 'alpha', events: [said('alpha', 2, 'Said while away.')] });
-  const events = hold(page, (url) => url.pathname.endsWith('/jobs/alpha/thread/events'));
+  await emit(request, { job: 'alpha', records: [tells(2, text('Said while away.'))] });
+  const steps = hold(page, (url) => url.pathname.endsWith('/tasks/alpha/trajectory'));
   await row(page, titled('alpha')).click();
   await expect(reply(page, saying('alpha'))).toBeVisible();
   await expect(reply(page, 'Said while away.')).toHaveCount(0);
-  events.release();
+  steps.release();
   await expect(reply(page, 'Said while away.')).toBeVisible();
-  await expect.poll(async () => (await emit(request, { job: 'alpha' })).streams).toBeGreaterThan(0);
-  await emit(request, { job: 'alpha', events: [said('alpha', 3, 'Said on its stream.')] });
+  await emitRecords(request, [tells(3, text('Said on its stream.'))], 'alpha');
   await expect(reply(page, 'Said on its stream.')).toBeVisible();
   const lines = [saying('alpha'), 'Said while away.', 'Said on its stream.'];
   const shown = await page.locator('[data-conversation]').innerText();
@@ -188,7 +188,7 @@ test('a task that went on is read again in the list, and opens at its new turn',
   await write(request);
   await configure(request, { changesLive: true });
   const { answered } = await openFirst(page);
-  const sent = await request.post('/api/v1/agent/threads/thread-delta/messages', {
+  const sent = await request.post('/api/v1/tasks/thread-delta/messages', {
     data: { prompt: 'Asked elsewhere.' },
     headers: { 'Idempotency-Key': 'elsewhere' },
   });
@@ -196,7 +196,7 @@ test('a task that went on is read again in the list, and opens at its new turn',
   await emit(request, { job: job.id, changes: [{ event: 'job', data: job }] });
   await expect(row(page, titled('delta'))).toHaveAttribute('href', `/${job.id}`);
   await expect
-    .poll(() => answered.some((url) => url.includes(`/jobs/${job.id}/thread/events`)))
+    .poll(() => answered.some((url) => url.includes(`/tasks/${job.id}/trajectory`)))
     .toBe(true);
   const server = holdServer(page);
   await row(page, titled('delta')).click();
@@ -214,16 +214,12 @@ test('a long conversation shows its end at once, and its earlier turns join with
     const fields = { title: 'A long task', thread_id: 'thread-long', turn_no: turn };
     return [`long-${turn}`, { ...fields, task_prompt: `Question ${turn}` }];
   });
-  const log = turns.flatMap((turn) => {
-    const text = [...LONG, `Answer ${turn}.`].join('\n\n');
-    return [said(`long-${turn}`, turn, text, turn)];
-  });
+  const log = turns.map((turn) =>
+    said(`long-${turn}`, turn + 1, [...LONG, `Answer ${turn}.`].join('\n\n'), turn),
+  );
   await configure(request, {
     jobs: Object.fromEntries(jobs),
-    threadEvents: {
-      source: [said('source', 1, 'Said in the first task.')],
-      [`long-${TURNS}`]: log,
-    },
+    attempts: [SOURCE, ...log],
   });
   // Without the page's entrance, whose slide moves everything a little.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -261,4 +257,41 @@ test('a long conversation shows its end at once, and its earlier turns join with
   await reply(page, 'Question 1').scrollIntoViewIfNeeded();
   await expect(reply(page, 'Question 1')).toBeInViewport();
   holding.release();
+});
+
+test('after an answer that there were too many requests, nothing is read ahead', async ({
+  page,
+  request,
+}) => {
+  await write(request);
+  let refused = 0;
+  await page.route('**/api/v1/tasks/*?*', async (route) => {
+    // The first read of a task that is not on the page.
+    if (refused || route.request().url().includes('/tasks/source?')) return route.fallback();
+    refused += 1;
+    await route.fulfill({ status: 429, headers: { 'Retry-After': '60' } });
+  });
+  const api = recordApi(page);
+  const ahead = () =>
+    tasksOf(
+      api.filter((line) => /\/tasks\/\w+\?/.test(line)),
+      (task) => `/tasks/${task}?`,
+    );
+  await page.goto('/source');
+  await expect(reply(page, 'Said in the first task.')).toBeVisible();
+  await expect.poll(() => refused).toBe(1);
+  await page.waitForTimeout(3_000);
+  // The two read at once, one of them refused.
+  expect(ahead().length).toBeLessThan(4);
+
+  // Neither is anything after a reload, and a task that is pointed at is read all the same.
+  api.length = 0;
+  await page.reload();
+  await expect(reply(page, 'Said in the first task.')).toBeVisible();
+  await page.waitForTimeout(3_000);
+  expect(ahead()).toEqual([]);
+  await row(page, titled('foxtrot')).hover();
+  await expect.poll(ahead).toEqual(['foxtrot']);
+  await row(page, titled('foxtrot')).click();
+  await expect(reply(page, saying('foxtrot'))).toBeVisible();
 });

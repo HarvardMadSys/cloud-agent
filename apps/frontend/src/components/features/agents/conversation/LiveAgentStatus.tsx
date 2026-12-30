@@ -5,21 +5,25 @@ import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
 import { useNow } from '@/lib/useNow';
-import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
-import type { AgentJob } from '../types';
+import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
+import type { AgentJob, LiveNote, LiveTool } from '../types';
+import { runClock, wholeDuration } from '@/lib/metricFormat';
 import type { RunState } from '../runState';
-import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/agentLiveStatus';
 import { LatestOutputLine } from './LatestOutputLine';
 import { latestOutputLines } from './latestOutputLines';
 import { LiveMark } from './LiveMark';
 import { GROUND_END } from './steps/StepHeader';
 import { toolKind, toolSummary } from './toolSummary';
 
+/** The runtimes that tell a command's output before it ends. */
+const REPORTS_OUTPUT: ReadonlySet<string> = new Set(['codex', 'opencode', 'kilo']);
+
 const NOTES: Record<LiveNote, TranslationKey> = {
   'Starting agent': 'liveStatus.starting',
   'Waiting for first response': 'liveStatus.firstResponse',
   'Running tool call': 'liveStatus.runningTool',
   'Waiting for LLM response': 'liveStatus.waiting',
+  'Retrying the request': 'liveStatus.retrying',
   'Receiving LLM response': 'liveStatus.receiving',
   'Summarizing the conversation': 'liveStatus.summarizing',
 };
@@ -38,6 +42,7 @@ const NOTED: ReadonlySet<RunState> = new Set([
   'runningTool',
   'answerWait',
   'thinking',
+  'retrying',
 ]);
 
 export function ActivityTimer({ startedAt }: { startedAt?: string }) {
@@ -46,13 +51,6 @@ export function ActivityTimer({ startedAt }: { startedAt?: string }) {
   const now = useNow(true);
 
   const recordedAt = Date.parse(startedAt ?? '');
-  const seconds = Math.max(
-    0,
-    Math.floor((now - (Number.isFinite(recordedAt) ? recordedAt : observedAt)) / 1000),
-  );
-  const minutes = Math.floor(seconds / 60);
-  const elapsed = minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-
   return (
     <span
       role="timer"
@@ -60,7 +58,8 @@ export function ActivityTimer({ startedAt }: { startedAt?: string }) {
       aria-live="off"
       className="shrink-0 whitespace-nowrap tabular-nums"
     >
-      {elapsed}
+      {/* Whole: its step says no length before it ends. */}
+      {runClock(now - (Number.isFinite(recordedAt) ? recordedAt : observedAt), wholeDuration)}
     </span>
   );
 }
@@ -104,7 +103,7 @@ export function StatusWords({
         {call?.command ? (
           <>
             {t('liveStatus.running')}{' '}
-            <code className="rounded bg-gray-100 px-1 py-px font-mono text-[12px] leading-4 text-gray-800 dark:bg-white/10 dark:text-gray-200">
+            <code className="rounded bg-surface-hover px-1 py-px font-mono text-[12px] leading-4 text-foreground">
               {call.command}
             </code>
           </>
@@ -129,7 +128,7 @@ export function LatestOutput({ output }: { output: string }) {
     <div
       role="group"
       aria-label={t('liveStatus.output')}
-      className="ml-[18px] mt-1 h-14 overflow-hidden rounded-md bg-gray-50 px-2 py-1 font-mono text-[12px] leading-4 text-gray-600 dark:bg-white/5 dark:text-gray-300"
+      className="ml-[18px] mt-1 h-14 overflow-hidden rounded-md bg-surface-hover/60 px-2 py-1 font-mono text-[12px] leading-4 text-secondary"
     >
       {lines.map((line, index) => (
         <div key={index} className="overflow-hidden text-ellipsis whitespace-pre">
@@ -155,7 +154,7 @@ export function liveStatusOf(job: AgentJob, run: RunState | undefined): LiveStat
   if (job.liveNote && (run === undefined || NOTED.has(run))) {
     const tool = job.liveNote === 'Running tool call' ? job.liveTool : undefined;
     const startedAt = tool?.call.at ?? job.liveNoteStartedAt;
-    const activity = [job.liveNote, tool?.call.id, startedAt];
+    const activity = [job.liveNote, tool?.call.spanId, startedAt];
     return { said: NOTES[job.liveNote], agent, tool, startedAt, activity };
   }
   const said = run === undefined ? undefined : STATE_WORDS[run];
@@ -224,15 +223,13 @@ function StatusLine({
 }) {
   const { said, agent, tool, startedAt, doing }: Partial<NonNullable<typeof status>> = status ?? {};
   // In Chat it is a step's row (`steps/StepHeader.tsx`), whose place the running call's takes.
-  const room = inline ? 'text-[14px]' : 'mb-2 px-2 text-[13px]';
+  const room = inline ? 'text-[14px] phone:text-[15px]' : 'mb-2 px-2 text-[13px]';
   return (
     <div
       data-glide-row={shown ? '' : undefined}
       data-ground-end={shown && grounded ? '' : undefined}
       className={
-        shown
-          ? `leading-5 text-gray-600 dark:text-gray-300 ${room} ${grounded ? GROUND_END : ''}`
-          : 'sr-only'
+        shown ? `leading-5 text-secondary ${room} ${grounded ? GROUND_END : ''}` : 'sr-only'
       }
     >
       <div
@@ -259,7 +256,7 @@ function StatusLine({
           ) : null}
         </div>
       </div>
-      {shown && reportsOutput ? <LatestOutputLine key={tool?.call.id} tool={tool} /> : null}
+      {shown && reportsOutput ? <LatestOutputLine key={tool?.call.spanId} tool={tool} /> : null}
     </div>
   );
 }

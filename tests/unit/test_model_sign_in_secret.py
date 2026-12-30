@@ -6,11 +6,14 @@ import httpx
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.application import model_connection_check as check, model_sign_in_secret as secret
+from cloud_agent.application.models import (
+    model_connection_check as check,
+    model_sign_in_secret as secret,
+)
 from cloud_agent.domain.model_sign_in import (
     KEY_BASE_URL,
     KEY_SECRET,
-    MODEL_SIGN_IN_SETTINGS,
+    MODEL_SIGN_IN_GROUP,
 )
 from cloud_agent.setting_definition import SettingTooShort
 
@@ -130,7 +133,7 @@ def _setting():
 
 def test_the_secret_is_a_write_only_setting_with_no_environment_variable() -> None:
     setting = _setting()
-    assert setting in MODEL_SIGN_IN_SETTINGS
+    assert setting in MODEL_SIGN_IN_GROUP.settings
     assert setting.secret and setting.env is None and setting.default == ""
     assert setting.definition()["secret"] is True
 

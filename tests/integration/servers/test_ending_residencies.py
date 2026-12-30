@@ -8,18 +8,21 @@ import pytest
 import pytest_asyncio
 from tests.integration.servers.test_pending_message_queue import _OWNER, Api, api as api
 from tests.support.agent_jobs import expire_attempt
+from tests.support.host_calls import AnswersCalls, Asked, answers, member_state
 
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     connection_residency_credential,
     invalidate_connection,
 )
-from cloud_agent.application.operator_models import invalidate_operator_connection
+from cloud_agent.application.models.operator_models import invalidate_operator_connection
 from cloud_agent.application.residency import (
     close_released_residencies,
     finish_ended_residencies,
 )
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.storage._sql.residency_ends import ACCESS_ENDED, CONNECTION_CHANGED
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
+from cloud_agent_shared.contract.manager_sessions import STOP_TURN
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -29,7 +32,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _PROVIDED = "oconn_" + "a" * 32
 
 
-class _Host:
+class _Host(AnswersCalls):
     """The sandbox manager of the one host: it notes what it is asked, or is away."""
 
     def __init__(self) -> None:
@@ -37,15 +40,19 @@ class _Host:
         self.closed: list[tuple[str, int]] = []
         self.away = False
 
-    async def stop_shared_turn(self, thread_id: str, *, owner: str) -> None:
+    @answers(STOP_TURN)
+    async def stop(self, asked: Asked) -> dict[str, Any]:
         if self.away:
             raise ConnectionError("host away")
-        self.interrupted.append(owner)
+        self.interrupted.append(asked.request.owner)
+        return {"interrupted": True}
 
-    async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
+    @answers(RESIDENCY_LOST)
+    async def close(self, asked: Asked) -> dict[str, Any]:
         if self.away:
             raise ConnectionError("host away")
-        self.closed.append((thread_id, generation))
+        self.closed.append((asked.path["thread_id"], asked.request.generation))
+        return member_state()
 
 
 @pytest.fixture
@@ -94,7 +101,7 @@ async def _change(api: Api) -> None:
 async def _end_access(api: Api) -> None:
     ended = await api.store.owner_work.end_owner_work(_OWNER)
     await close_released_residencies(
-        api.store.host_pool, ended["released_residencies"], ended["stopping_turns"]
+        api.store, ended["released_residencies"], ended["stopping_turns"]
     )
 
 
@@ -290,7 +297,6 @@ async def test_the_owner_reads_that_the_chat_is_lost_too(api: Api, host: _Host, 
             job_id=turn["job_id"],
             attempt_id=turn["attempt_id"],
             lease_generation=turn["lease_generation"],
-            from_states=("running",),
             to_state="cancelled",
             detail="cancelled by owner",
         )
@@ -394,7 +400,7 @@ async def test_a_second_change_gives_the_turn_no_more_time(api: Api, host: _Host
 
 
 async def test_the_owners_own_stop_keeps_its_reason(api: Api, host: _Host, turn):
-    assert (await api.client.post(f"/v1/agent/jobs/{turn['job_id']}/cancel")).status_code == 200
+    assert (await api.client.post(f"/v1/turns/{turn['job_id']}/cancel")).status_code == 200
     await _change(api)
     await api.finish(turn, "cancelled")
     assert await _job(api, turn) == ("cancelled", True, "ended cancelled")

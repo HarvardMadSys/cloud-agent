@@ -92,7 +92,7 @@ test('a waiting message does not zoom the page when it is edited', async ({ page
     skill_ids: null,
     last_error: null,
   };
-  await page.route('**/api/v1/agent/threads/thread-source/messages', (route) =>
+  await page.route('**/api/v1/tasks/thread-source/messages', (route) =>
     route.fulfill({
       json: {
         thread_id: 'thread-source',
@@ -106,7 +106,7 @@ test('a waiting message does not zoom the page when it is edited', async ({ page
     }),
   );
   // Held while it is edited, so that it is not sent meanwhile.
-  await page.route('**/api/v1/agent/threads/thread-source/messages/apmsg_1', (route) =>
+  await page.route('**/api/v1/tasks/thread-source/messages/apmsg_1', (route) =>
     route.fulfill({ json: { pending: { ...waiting, state: 'held', revision: 2 }, job: null } }),
   );
   await page.goto('/source');

@@ -15,7 +15,7 @@ from tests.support import agent_jobs
 from tests.support.agent_jobs import claim_job, reserve_shared_chat, shared_claim_attestation
 from tests.support.follow_ups import append_follow_up
 
-from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
+from cloud_agent.domain.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent_shared.shared_protocol import WORKSPACE_COPY_CAPABILITY, chat_container_name
 
@@ -59,9 +59,22 @@ async def run_turn(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
+
+
+async def claim_shared(store: Storage) -> dict:
+    """The claim that the chat's host makes for the next queued turn."""
+    claim = await claim_job(
+        store,
+        worker_id="next-worker",
+        lease_ttl_seconds=60,
+        host="shared-runner",
+        host_credential_hash="test-credential-hash",
+        claim_attestation=shared_claim_attestation(),
+    )
+    assert claim is not None
+    return claim
 
 
 async def follow_up_turn(
@@ -71,15 +84,13 @@ async def follow_up_turn(
     job = await append_follow_up(
         pool, parent_job_id=previous["id"], user_id=previous["user_id"], prompt="and then"
     )
-    claim = await claim_job(
-        store,
-        worker_id="next-worker",
-        lease_ttl_seconds=60,
-        host="shared-runner",
-        host_credential_hash="test-credential-hash",
-        claim_attestation=shared_claim_attestation(),
-    )
-    assert claim is not None and claim["id"] == job["id"]
+    return job, *await reserve_follow_up(store, job, sandbox)
+
+
+async def reserve_follow_up(store: Storage, job: dict, sandbox: dict) -> tuple[dict, dict]:
+    """Claim the queued turn ``job`` and reserve the sandbox its chat has."""
+    claim = await claim_shared(store)
+    assert claim["id"] == job["id"]
     kept = (
         "sandbox_id",
         "container_name",
@@ -96,7 +107,7 @@ async def follow_up_turn(
         **{column: sandbox[column] for column in kept},
     )
     assert reserved is not None
-    return job, claim, reserved
+    return claim, reserved
 
 
 async def refused_fork(store: Storage, job: dict, idempotency_key: str) -> ForkRefusalCode:
@@ -176,7 +187,15 @@ def _copied(operation: dict, files: str) -> dict[str, str]:
 
 
 async def materialized(store: Storage, operation: dict, *, files: str | None = None) -> None:
-    """Record the host's receipt for the Fork, as its coordinator does.
+    """Record the host's receipt for the Fork, as its coordinator does."""
+    recorded = await record_receipt(store, operation, files=files)
+    assert recorded is not None and recorded["state"] == "materialized"
+
+
+async def record_receipt(
+    store: Storage, operation: dict, *, files: str | None = None
+) -> dict | None:
+    """The store's answer to the host's receipt for the Fork.
 
     ``files`` says which files a child with a sandbox of its own got: ``point`` or ``now``.
     """
@@ -195,7 +214,7 @@ async def materialized(store: Storage, operation: dict, *, files: str | None = N
             "target_resident_slot_id",
         )
     }
-    recorded = await store.session_fork.record_session_fork_materialized(
+    return await store.session_fork.record_session_fork_materialized(
         operation_id=operation["id"],
         coordinator_token="coordinator",
         receipt={
@@ -209,4 +228,3 @@ async def materialized(store: Storage, operation: dict, *, files: str | None = N
             **({} if files is None else {"copy": _copied(operation, files)}),
         },
     )
-    assert recorded is not None and recorded["state"] == "materialized"

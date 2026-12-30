@@ -1,9 +1,9 @@
-"""Admin endpoints for updating an agent CLI (:mod:`cloud_agent.application.runtime_upgrades`)."""
+"""Admin endpoints for updating an agent CLI (``application/compute/runtime_upgrades.py``)."""
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from fastapi import Depends, HTTPException, Request
 
@@ -15,7 +15,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.application.runtime_upgrades import (
+from cloud_agent.application.compute.runtime_upgrades import (
     RegistryClient,
     default_version,
     is_newer,
@@ -35,12 +35,7 @@ from cloud_agent.schemas.runtime_upgrades import (
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, HostPoolRepository
-
-
-class _UpgradeStorage(Protocol):
-    audit: AuditRepository
-    host_pool: HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 _REGISTRY = RegistryClient()
@@ -51,10 +46,10 @@ def get_registry() -> RegistryClient:
     return _REGISTRY
 
 
-router = admin_router("/admin")
+router = admin_router("/v1/admin")
 
 
-async def _snapshot(store: _UpgradeStorage, registry: RegistryClient) -> RuntimeUpgradesResponse:
+async def _snapshot(store: Storage, registry: RegistryClient) -> RuntimeUpgradesResponse:
     upgrades, selection, hosts = await store.host_pool.runtime_upgrade_snapshot()
     runtimes = update_runtimes()
     catalog = downloadable_runtimes()
@@ -96,16 +91,16 @@ async def _snapshot(store: _UpgradeStorage, registry: RegistryClient) -> Runtime
     )
 
 
-@router.get("/agent/runtime-upgrades", response_model=RuntimeUpgradesResponse)
+@router.get("/runtime-upgrades", response_model=RuntimeUpgradesResponse)
 async def list_runtime_upgrades(
-    store: _UpgradeStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     registry: RegistryClient = Depends(get_registry),
 ) -> RuntimeUpgradesResponse:
     """Each agent's version for new chats, npm's latest, and any update's progress."""
     return await _snapshot(require_store(store), registry)
 
 
-@router.get("/agent/runtime-upgrades/{runtime}/versions", response_model=RuntimeVersionsResponse)
+@router.get("/runtime-upgrades/{runtime}/versions", response_model=RuntimeVersionsResponse)
 async def list_runtime_versions(
     runtime: str,
     registry: RegistryClient = Depends(get_registry),
@@ -127,12 +122,12 @@ async def list_runtime_versions(
     )
 
 
-@router.post("/agent/runtime-upgrades", response_model=RuntimeUpgradesResponse)
+@router.post("/runtime-upgrades", response_model=RuntimeUpgradesResponse)
 async def request_runtime_upgrade(
     request: Request,
     payload: RequestRuntimeUpgradeRequest,
     _admin_id: str = Depends(verify_admin_access),
-    store: _UpgradeStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     registry: RegistryClient = Depends(get_registry),
 ) -> RuntimeUpgradesResponse:
     """Update one agent: every host downloads and checks the version, then new chats use it."""
@@ -173,7 +168,7 @@ async def request_runtime_upgrade(
 
 
 async def _require_npm_version(
-    job_store: _UpgradeStorage, registry: RegistryClient, package: str, version: str
+    job_store: Storage, registry: RegistryClient, package: str, version: str
 ) -> None:
     """Refuse an npm version that is not published, or that a server could not download."""
     lagging = registry_lagging_hosts(await job_store.host_pool.list_runner_hosts())

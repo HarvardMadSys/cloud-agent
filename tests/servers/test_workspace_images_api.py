@@ -11,6 +11,7 @@ from tests.support.fake_storage import (
     _OTHER,
     FakeStorage,
 )
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -21,6 +22,12 @@ from tests.support.start_fences import fenced
 
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_files import (
+    LIST_IMAGES,
+    OPEN_IMAGE,
+    READ_BASE_FILE,
+    READ_BYTES,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -34,7 +41,7 @@ def store() -> FakeStorage:
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     def __init__(self, image: dict[str, Any] | None = None) -> None:
         self.calls: list[tuple[str, str, Any]] = []
         self.image = image or {
@@ -52,25 +59,26 @@ class _SandboxManager:
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-        return None
-
-    async def file_image(self, workspace_id: str, path: str) -> dict[str, Any]:
-        self.calls.append(("image", workspace_id, path))
+    @answers(OPEN_IMAGE)
+    async def file_image(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("image", asked.workspace_id, asked.request.path))
         return self.image
 
-    async def file_bytes(self, workspace_id: str, path: str) -> dict[str, Any]:
-        self.calls.append(("bytes", workspace_id, path))
+    @answers(READ_BYTES)
+    async def file_bytes(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("bytes", asked.workspace_id, asked.request.path))
         return self.image
 
-    async def git_file(
-        self, workspace_id: str, path: str, base_sha: str | None = None
-    ) -> dict[str, Any]:
-        self.calls.append(("base", workspace_id, (path, base_sha)))
+    @answers(READ_BASE_FILE)
+    async def git_file(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(
+            ("base", asked.workspace_id, (asked.request.path, asked.request.base_sha))
+        )
         return self.image
 
-    async def artifact_images(self, workspace_id: str, since: float) -> dict[str, Any]:
-        self.calls.append(("list", workspace_id, since))
+    @answers(LIST_IMAGES)
+    async def artifact_images(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("list", asked.workspace_id, asked.request.since))
         return {
             "images": [
                 {
@@ -106,11 +114,9 @@ async def test_an_image_comes_back_as_its_own_bytes_for_its_owner_only(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
-        fetched = await c.get(f"/v1/agent/jobs/{job_id}/files/image", params={"path": "shot.png"})
-        refused = await c.get(f"/v1/agent/jobs/{foreign}/files/image", params={"path": "shot.png"})
-        traversal = await c.get(
-            f"/v1/agent/jobs/{job_id}/files/image", params={"path": "../shot.png"}
-        )
+        fetched = await c.get(f"/v1/tasks/{job_id}/files/image", params={"path": "shot.png"})
+        refused = await c.get(f"/v1/tasks/{foreign}/files/image", params={"path": "shot.png"})
+        traversal = await c.get(f"/v1/tasks/{job_id}/files/image", params={"path": "../shot.png"})
 
     assert fetched.status_code == 200
     assert fetched.content == _PNG
@@ -125,9 +131,9 @@ async def test_an_image_comes_back_as_its_own_bytes_for_its_owner_only(
 @pytest.mark.parametrize(
     ("answer", "status"),
     [
-        ({"kind": "file", "omitted_reason": "too_large", "size": 99_000_000}, 413),
-        ({"kind": "file", "omitted_reason": "not_an_image", "content": None}, 415),
-        ({"kind": "file", "media_type": "image/png", "content_base64": "%%%"}, 502),
+        ({"path": "x", "kind": "file", "omitted_reason": "too_large", "size": 99_000_000}, 413),
+        ({"path": "x", "kind": "file", "omitted_reason": "not_an_image", "content": None}, 415),
+        ({"path": "x", "kind": "file", "media_type": "image/png", "content_base64": "%%%"}, 502),
     ],
     ids=["too-large", "not-an-image", "unreadable"],
 )
@@ -140,7 +146,7 @@ async def test_a_file_the_image_read_cannot_show_says_why(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
-        response = await c.get(f"/v1/agent/jobs/{job_id}/files/image", params={"path": "x"})
+        response = await c.get(f"/v1/tasks/{job_id}/files/image", params={"path": "x"})
 
     assert response.status_code == status
 
@@ -150,7 +156,11 @@ async def test_a_download_is_an_inert_attachment_for_its_owner_only(
 ):
     page = b"<script>alert(1)</script>"
     sandbox_manager = _SandboxManager(
-        image={"kind": "file", "content_base64": base64.b64encode(page).decode("ascii")}
+        image={
+            "path": "x",
+            "kind": "file",
+            "content_base64": base64.b64encode(page).decode("ascii"),
+        }
     )
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
     async with AsyncClient(
@@ -158,11 +168,9 @@ async def test_a_download_is_an_inert_attachment_for_its_owner_only(
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
         params = {"path": 'out/résumé "1".html'}
-        fetched = await c.get(f"/v1/agent/jobs/{job_id}/files/download", params=params)
-        refused = await c.get(f"/v1/agent/jobs/{foreign}/files/download", params=params)
-        traversal = await c.get(
-            f"/v1/agent/jobs/{job_id}/files/download", params={"path": "../a.html"}
-        )
+        fetched = await c.get(f"/v1/tasks/{job_id}/files/download", params=params)
+        refused = await c.get(f"/v1/tasks/{foreign}/files/download", params=params)
+        traversal = await c.get(f"/v1/tasks/{job_id}/files/download", params={"path": "../a.html"})
 
     assert fetched.status_code == 200
     assert fetched.content == page
@@ -180,9 +188,9 @@ async def test_a_download_is_an_inert_attachment_for_its_owner_only(
 @pytest.mark.parametrize(
     ("answer", "status"),
     [
-        ({"kind": "file", "omitted_reason": "too_large", "size": 99_000_000}, 413),
-        ({"kind": "symlink", "omitted_reason": "symlink"}, 415),
-        ({"kind": "file", "content_base64": "%%%"}, 502),
+        ({"path": "x", "kind": "file", "omitted_reason": "too_large", "size": 99_000_000}, 413),
+        ({"path": "x", "kind": "symlink", "omitted_reason": "symlink"}, 415),
+        ({"path": "x", "kind": "file", "content_base64": "%%%"}, 502),
     ],
     ids=["too-large", "symlink", "unreadable"],
 )
@@ -195,7 +203,7 @@ async def test_a_file_that_cannot_be_downloaded_says_why(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
-        response = await c.get(f"/v1/agent/jobs/{job_id}/files/download", params={"path": "x"})
+        response = await c.get(f"/v1/tasks/{job_id}/files/download", params={"path": "x"})
 
     assert response.status_code == status
 
@@ -210,9 +218,9 @@ async def test_a_file_as_it_was_is_read_from_the_commit_the_diff_starts_at(
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
         store.jobs[job_id]["base_sha"] = "b" * 40
-        fetched = await c.get(f"/v1/agent/jobs/{job_id}/git/file", params={"path": "a/plot.png"})
-        refused = await c.get(f"/v1/agent/jobs/{foreign}/git/file", params={"path": "a/plot.png"})
-        traversal = await c.get(f"/v1/agent/jobs/{job_id}/git/file", params={"path": "../x"})
+        fetched = await c.get(f"/v1/tasks/{job_id}/git/file", params={"path": "a/plot.png"})
+        refused = await c.get(f"/v1/tasks/{foreign}/git/file", params={"path": "a/plot.png"})
+        traversal = await c.get(f"/v1/tasks/{job_id}/git/file", params={"path": "../x"})
 
     assert fetched.status_code == 200
     assert fetched.content == _PNG
@@ -229,11 +237,9 @@ async def test_the_artifacts_screenshots_are_listed_since_a_time(store: FakeStor
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
-        listed = await c.get(
-            f"/v1/agent/jobs/{job_id}/artifacts/images", params={"since": "1800000000"}
-        )
-        refused = await c.get(f"/v1/agent/jobs/{foreign}/artifacts/images")
-        negative = await c.get(f"/v1/agent/jobs/{job_id}/artifacts/images", params={"since": -1})
+        listed = await c.get(f"/v1/tasks/{job_id}/artifacts/images", params={"since": "1800000000"})
+        refused = await c.get(f"/v1/tasks/{foreign}/artifacts/images")
+        negative = await c.get(f"/v1/tasks/{job_id}/artifacts/images", params={"since": -1})
 
     assert listed.status_code == 200
     assert listed.json() == {
@@ -253,7 +259,7 @@ async def test_the_artifacts_screenshots_are_listed_since_a_time(store: FakeStor
 
 async def test_a_workspace_that_was_never_made_is_a_conflict(store: FakeStorage, monkeypatch):
     class Missing(_SandboxManager):
-        async def artifact_images(self, workspace_id: str, since: float) -> dict[str, Any]:
+        async def artifact_images(self, asked: Asked) -> dict[str, Any]:
             raise SandboxManagerError(404, "shared chat workspace is not materialized")
 
     sandbox_manager = Missing()
@@ -262,7 +268,7 @@ async def test_a_workspace_that_was_never_made_is_a_conflict(store: FakeStorage,
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
-        response = await c.get(f"/v1/agent/jobs/{job_id}/artifacts/images")
+        response = await c.get(f"/v1/tasks/{job_id}/artifacts/images")
 
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "workspace_unavailable"

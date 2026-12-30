@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import as_http_exception
+from cloud_agent.application.workspace.chat_workspace import host_failure
 
 if TYPE_CHECKING:
     from fastapi import HTTPException
@@ -23,12 +24,4 @@ def sandbox_manager_status(exc: SandboxManagerError) -> int:
 
 def _sandbox_manager_http_error(exc: SandboxManagerError) -> HTTPException:
     """Map private sandbox manager failures onto bounded owner-facing errors."""
-    missing_workspace = _workspace_not_materialized(exc)
-    status = 409 if missing_workspace else sandbox_manager_status(exc)
-    message = "This chat has no retained workspace." if missing_workspace else exc.message
-    return typed_error(status, "workspace_unavailable", message)
-
-
-def _workspace_not_materialized(exc: SandboxManagerError) -> bool:
-    """Recognize the shared-only sandbox manager's missing-workspace response."""
-    return exc.status_code == 404 and exc.message == "shared chat workspace is not materialized"
+    return as_http_exception(host_failure(exc))

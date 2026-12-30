@@ -11,8 +11,8 @@ from tests.unit.test_mcp_connections_api import _ENCRYPTION_KEY, FakeStore, _cli
 from cloud_agent.mcp.models import MAX_LABEL_CHARS
 from cloud_agent.mcp.registry import mcp_cipher
 
-_ADD = "/v1/agent/mcp/connections"
-_IMPORT = "/v1/agent/mcp/connections/import"
+_ADD = "/v1/mcp/connections"
+_IMPORT = "/v1/mcp/connections/import"
 
 
 @pytest.fixture(autouse=True)

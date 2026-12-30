@@ -1,0 +1,80 @@
+@import 'tailwindcss/base';
+@import 'tailwindcss/components';
+@import 'tailwindcss/utilities';
+
+/*
+ * The styles of every page: a file for each subject, in the order the browser gets them. Of two
+ * rules that weigh the same the later one wins, so a new file goes where its rules belong.
+ */
+
+/* The typefaces, but for the one the root layout preloads. */
+@import './styles/fonts.css';
+
+/* What the browser's top layer holds looks as its classes say. */
+@import './styles/top-layer.css';
+
+/* The values everything else is made of: colours and shadows, light and dark, motion, and the edges. */
+@import './tokens/colors.css';
+@import './tokens/shadows.css';
+@import './tokens/motion.css';
+@import './tokens/edges.css';
+
+/* HTML elements that carry no class: text, selection, scrollbars, tick boxes. */
+@import './styles/elements.css';
+
+/* The focus ring and the press, buttons, links, cards and tabs. */
+@import './styles/controls.css';
+
+/* Text fields and pickers. */
+@import './styles/fields.css';
+
+/* An answer on a phone. */
+@import './styles/reading.css';
+
+/* The message box and the row of controls in it. */
+@import './styles/composer.css';
+
+/* What moves as it opens: menus, dialogs, drawers, a label that changes. */
+@import './styles/motion.css';
+
+/* The New task page's light, column and avatar. */
+@import './styles/new-task.css';
+
+/* The mascot: its moods, its weather and its tricks. */
+@import './styles/nimbo.css';
+
+/* What arrives, runs or is done: setup steps, the pulse, reasoning, toasts, outlines. */
+@import './styles/progress.css';
+
+/* Sizes for a finger. */
+@import './styles/touch.css';
+
+/* What is left of the motion for a reader who asked for less. */
+@import './styles/reduced-motion.css';
+
+/* The admin console. */
+@import './styles/admin.css';
+
+/* A task's header: its two rows, and what gives way as it narrows. */
+@import './styles/task-header.css';
+
+/* What must still be seen in the system's own colours: marks, and the current tab. */
+@import './styles/forced-colors.css';
+
+/* The workspace beside a task: Changes and the pane's tabs. */
+@import './styles/workspace.css';
+
+/* The Trajectory's strip and toolbar. */
+@import './styles/trajectory.css';
+
+/* What is cut off, or not, while parts of a page glide. */
+@import './styles/gliding.css';
+
+/* Strips and cells of headline figures. */
+@import './styles/stats.css';
+
+/* A page of settings on a phone. */
+@import './styles/settings.css';
+
+/* The Context tab: the category pointed at. */
+@import './styles/context.css';

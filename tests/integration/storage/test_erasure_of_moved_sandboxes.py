@@ -8,14 +8,18 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from tests.support.deletions import discarded
+from tests.support.host_calls import AnswersCalls, Asked, answers, listed_sandbox
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.support.sandbox_restores import CONTAINER_NAME, RESTORE_HOST, covered, enrol_host
 
 from cloud_agent.accounts import config
-from cloud_agent.application import account_erasure
+from cloud_agent.application.accounts import account_erasure
 from cloud_agent.domain.accounts import AccountTransitionRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_deletion import DISCARD_SANDBOX
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -36,28 +40,26 @@ class _Servers:
     def manager(self, row: dict[str, Any]) -> Any:
         servers, host = self, row["host"]
 
-        class Manager:
-            async def list_sandboxes(self) -> list[dict[str, Any]]:
+        class Manager(AnswersCalls):
+            @answers(READ_INVENTORY)
+            async def listing(self, _asked: Asked) -> dict[str, Any]:
                 servers.asked.append(host)
                 if host in servers.silent:
                     raise SandboxManagerError(0, "no answer")
-                return list(servers.held.get(host, []))
+                return {"sandboxes": [listed_sandbox(**row) for row in servers.held.get(host, [])]}
 
-            async def discard_sandbox_deletion(self, thread_id: str, payload: dict) -> dict:
+            @answers(DISCARD_SANDBOX)
+            async def discard(self, asked: Asked) -> dict[str, Any]:
                 [container] = [
                     item
                     for item in servers.held[host]
-                    if item["container_id"] == payload["expected_container_id"]
+                    if item["container_id"] == asked.request.expected_container_id
                 ]
-                assert container["origin_thread_id"] == thread_id
+                assert container["origin_thread_id"] == asked.path["thread_id"]
                 servers.held[host].remove(container)
                 if servers.lose_answers:
                     raise SandboxManagerError(0, "no answer")
-                return {
-                    "deleted": True,
-                    "request_id": payload["request_id"],
-                    "container_id": payload["expected_container_id"],
-                }
+                return discarded(asked)
 
         return Manager()
 

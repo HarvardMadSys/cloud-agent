@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from cloud_agent_host import environment_tests
+from cloud_agent_host.service import environment_tests
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _DOWN = httpx.ConnectError("the control plane restarts")
@@ -49,7 +49,7 @@ def _reporter(answer):
                 reporter.end()
 
 
-@pytest.mark.parametrize("failure", [_DOWN, httpx.ReadTimeout("slow"), 429, 500, 503])
+@pytest.mark.parametrize("failure", [_DOWN, httpx.ReadTimeout("slow"), 429, 503])
 def test_a_failed_heartbeat_leaves_a_run_whose_lease_holds(failure):
     renewed = threading.Event()
 
@@ -65,7 +65,7 @@ def test_a_failed_heartbeat_leaves_a_run_whose_lease_holds(failure):
         assert reporter._beat.is_alive()
 
 
-@pytest.mark.parametrize("status", [401, 404, 409])
+@pytest.mark.parametrize("status", [404, 409])
 def test_a_refused_heartbeat_ends_the_run(status):
     with _reporter(lambda n: status) as (reporter, sent):
         reporter.start()

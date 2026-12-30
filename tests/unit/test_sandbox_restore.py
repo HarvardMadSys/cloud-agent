@@ -44,7 +44,6 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointError,
     SandboxCheckpointStore,
-    checkpoint_image_reference,
     export_checkpoint_archive,
     prepare_restore_archive,
 )
@@ -57,7 +56,10 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
+from cloud_agent_host.container.chat_sandbox_models import (
+    SandboxRestoreFailed,
+    checkpoint_image_reference,
+)
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
@@ -65,6 +67,7 @@ from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_shared.environment_snapshots import (
     EnvironmentSnapshotRef,
     owner_hash,
+    snapshot_image_reference,
     snapshot_object_key,
 )
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
@@ -410,7 +413,103 @@ class _RecordingGate(CaptureGate):
         return super().acquire(spool_bytes=spool_bytes, spool_dir=spool_dir, **kwargs)
 
 
-@pytest.mark.parametrize("stored", ["checkpoint", "environment snapshot"])
+_OWNER, _SNAPSHOT = owner_hash("alice"), "5" * 32
+#: What each kind of stored object is loaded as.
+_LOADED_AS = {
+    "checkpoint": _REFERENCE,
+    "environment snapshot": snapshot_image_reference(_OWNER, _SNAPSHOT),
+}
+
+
+def _load_stored(service: SandboxArchiveService, stored: str) -> str:
+    if stored == "checkpoint":
+        return service.restore_checkpoint("asbx_shared", _restore())
+    archive = _checkpoint_archive()
+    return service.load_environment_snapshot(
+        EnvironmentSnapshotRef(
+            snapshot_id=_SNAPSHOT,
+            owner=_OWNER,
+            object_key=snapshot_object_key(_OWNER, _SNAPSHOT),
+            sha256=hashlib.sha256(archive).hexdigest(),
+            size_bytes=len(archive),
+            base_image=_BASE_IMAGE,
+            source_sha="c" * 40,
+            lockfiles={},
+            built_at="2026-10-15T00:00:00Z",
+        )
+    )
+
+
+def _archive_service(tmp_path, docker: _Docker, gate: CaptureGate) -> SandboxArchiveService:
+    """A service whose store holds nothing that a load could use."""
+    return SandboxArchiveService(
+        _Manager(),  # type: ignore[arg-type]
+        uploader=_uploader(_S3(b"")),
+        capture_slots=gate,
+        checkpoint_capture=_capture(tmp_path, docker),
+        operation_timeout_s=0.3,
+    )
+
+
+@pytest.mark.parametrize("stored", _LOADED_AS)
+def test_an_image_already_here_takes_no_capture_slot(tmp_path, stored: str):
+    gate = CaptureGate(1)
+    given_way: list[str] = []
+    assert gate.acquire(gives_way=lambda: given_way.append("told")) is not None
+    docker = _Docker(present={_LOADED_AS[stored]})
+    service = _archive_service(tmp_path, docker, gate)
+    service.start()
+
+    assert _load_stored(service, stored) == _LOADED_AS[stored]
+
+    assert given_way == []
+    assert docker.loaded == []
+
+
+@pytest.mark.parametrize("stored", _LOADED_AS)
+def test_an_image_that_arrives_during_the_wait_for_a_slot_is_reused(tmp_path, stored: str):
+    docker = _Docker(present={_BASE_IMAGE})
+
+    class Gate(CaptureGate):
+        def acquire(self, **kwargs: Any) -> CaptureWaiter | None:
+            docker.present.add(_LOADED_AS[stored])
+            return super().acquire(**kwargs)
+
+    service = _archive_service(tmp_path, docker, Gate(1))
+    service.start()
+
+    assert _load_stored(service, stored) == _LOADED_AS[stored]
+    assert docker.loaded == []
+
+
+@pytest.mark.parametrize("stored", _LOADED_AS)
+def test_a_service_that_does_not_run_loads_nothing(tmp_path, stored: str):
+    docker = _Docker(present={_LOADED_AS[stored]})
+    service = _archive_service(tmp_path, docker, CaptureGate(1))
+
+    with pytest.raises(SandboxError, match="not running"):
+        _load_stored(service, stored)
+    service.start()
+    service.close()
+    with pytest.raises(SandboxError, match="not running"):
+        _load_stored(service, stored)
+
+    assert docker.commands == []
+
+
+def test_an_unsupported_checkpoint_is_refused_though_its_image_is_here(tmp_path):
+    docker = _Docker(present={_REFERENCE})
+    service = _archive_service(tmp_path, docker, CaptureGate(1))
+    service.start()
+    unsupported = _restore().model_copy(update={"base_image": "local@sha256:" + "a" * 64})
+
+    with pytest.raises(SandboxCheckpointError, match="pullable"):
+        service.restore_checkpoint("asbx_shared", unsupported)
+
+    assert docker.commands == []
+
+
+@pytest.mark.parametrize("stored", _LOADED_AS)
 def test_an_object_stored_before_the_size_limit_was_lowered_still_loads(tmp_path, stored: str):
     docker = _Docker(present={_BASE_IMAGE})
     archive = _checkpoint_archive()
@@ -419,30 +518,13 @@ def test_an_object_stored_before_the_size_limit_was_lowered_still_loads(tmp_path
     gate = _RecordingGate()
     service = SandboxArchiveService(
         _Manager(),  # type: ignore[arg-type]
-        namespace="host-a",
         uploader=_uploader(_S3(archive), policy),
         capture_slots=gate,
         checkpoint_capture=_capture(tmp_path, docker),
     )
     service.start()
 
-    if stored == "checkpoint":
-        service.restore_checkpoint("asbx_shared", _restore())
-    else:
-        owner, snapshot_id = owner_hash("alice"), "5" * 32
-        service.load_environment_snapshot(
-            EnvironmentSnapshotRef(
-                snapshot_id=snapshot_id,
-                owner=owner,
-                object_key=snapshot_object_key(owner, snapshot_id),
-                sha256=hashlib.sha256(archive).hexdigest(),
-                size_bytes=len(archive),
-                base_image=_BASE_IMAGE,
-                source_sha="c" * 40,
-                lockfiles={},
-                built_at="2026-10-15T00:00:00Z",
-            )
-        )
+    _load_stored(service, stored)
 
     assert len(docker.loaded) == 1
     # The object as downloaded and as checked, not what the policy lets a capture write.

@@ -16,9 +16,9 @@ afterEach(() => {
 });
 
 it.each([
-  '/api/v1/agent/jobs',
-  `${APP}/api/v1/agent/jobs`,
-  `${APP}/_next/static/../../api/v1/agent/jobs`,
+  '/api/v1/tasks',
+  `${APP}/api/v1/tasks`,
+  `${APP}/_next/static/../../api/v1/tasks`,
   `${APP}/vscode/ajob_2`,
   'http://open-vsx.org/x',
   'https://open-vsx.org.example.org/x',

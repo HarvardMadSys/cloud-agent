@@ -4,8 +4,8 @@ import type { Sent } from '../sent';
 
 /**
  * Across the job's retries; a counter that no call reported is null. `reasoning_tokens` is part of
- * `output_tokens`; `normalized_input_tokens` is cache-inclusive, null when the agent's
- * counters cannot establish it. `source` null reads as `personal`, the owner's own connection.
+ * `output_tokens`; `prompt_tokens` is all the input, cached or not, null when the agent's counters
+ * do not say it. `source` null reads as `personal`, the owner's own connection.
  */
 export type AgentJobUsageApi = Sent<ApiSchemas['JobUsageResponse']>;
 
@@ -14,5 +14,5 @@ export async function getAgentJobUsage(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<AgentJobUsageApi | null> {
-  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/usage`, signal);
+  return getJsonOrNull(`/v1/turns/${encodeURIComponent(jobId)}/usage`, signal);
 }

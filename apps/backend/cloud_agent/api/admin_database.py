@@ -23,7 +23,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 from cloud_agent import settings
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api._relay_response import RelayedAnswer
+from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -31,15 +31,19 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
+from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.deployment.pgadmin_setup import initialize_pgadmin
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.settings import setting_env
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-router = admin_router("/admin/agent", tags=["admin-database"])
+router = admin_router("/v1/admin", tags=["admin-database"])
 
-PGADMIN_PATH = "/admin/agent/pgadmin"
+PGADMIN_PATH = "/v1/admin/pgadmin"
+# COMPAT(remove-after=2027-03-31): the setup in the dashboard saved a public URL with this ending.
+_FORMER_PGADMIN_PATH = "/admin/agent/pgadmin"
 #: The service the ``pgadmin`` Compose profile runs; it needs no declaration.
 BUNDLED_PGADMIN_URL = "http://pgadmin:5050"
 #: Deployment variables that name another pgAdmin service. Saved settings never
@@ -110,7 +114,7 @@ class DatabaseTools(BaseModel):
     available: bool
     url: str | None = None
     setup_required: bool = False
-    #: The Private pgAdmin URL to save again: setup was done, and its setting cleared since.
+    #: The private pgAdmin address to save again: setup was done, and its setting cleared since.
     restore_url: str | None = None
 
 
@@ -156,7 +160,7 @@ def _service(url: httpx.URL) -> tuple[str, str, int | None]:
 def deployment_pgadmin_services() -> set[tuple[str, str, int | None]]:
     """Return the pgAdmin services the deployment itself names.
 
-    The Private pgAdmin URL is an admin-editable setting; unbounded, the proxy would forward
+    The private pgAdmin address is an admin-editable setting; unbounded, the proxy would forward
     from the control plane's network to any private service it can reach. The environment is
     read directly, never through saved settings, because only the operator sets it.
     """
@@ -188,6 +192,8 @@ def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
     if not public:
         web = (setting_env("AGENT_WEB_BASE_URL") or "").strip().rstrip("/")
         public = f"{web}/api{PGADMIN_PATH}" if web else ""
+    if public.endswith(_FORMER_PGADMIN_PATH):
+        public = public.removesuffix(_FORMER_PGADMIN_PATH) + PGADMIN_PATH
     try:
         origin = urlsplit(upstream)
         target = urlsplit(public)
@@ -226,7 +232,7 @@ def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
         raise HTTPException(
             status_code=503,
             detail=(
-                f"Set Private pgAdmin URL to {BUNDLED_PGADMIN_URL}, or to a pgAdmin address "
+                f'Set "pgAdmin, private address" to {BUNDLED_PGADMIN_URL}, or to a pgAdmin address '
                 "set in AGENT_PGADMIN_URL or AGENT_PGADMIN_BOOTSTRAP_URL for this deployment."
             ),
         )
@@ -235,9 +241,9 @@ def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
 
 def pgadmin_client() -> httpx.AsyncClient:
     """Use the deployment's private network and leave long queries streaming."""
-    return httpx.AsyncClient(
+    return outbound_client(
+        AddressPolicy.CODE_NAMED,
         trust_env=False,
-        follow_redirects=False,
         timeout=httpx.Timeout(3600, connect=5, pool=5),
     )
 
@@ -493,7 +499,7 @@ async def setup_pgadmin(
         revision, encoded = await storage.settings.update_settings(
             changes, actor_id=admin, admin_ip=get_client_ip(request)
         )
-        settings.apply_settings(revision, encoded)
+        use_saved_settings(revision, encoded)
     try:
         await run_in_threadpool(
             initialize_pgadmin, root, str(body.email), body.password.get_secret_value()

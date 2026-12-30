@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING
 import asyncpg
 
 from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
-from cloud_agent.domain.sandbox_group import GroupState
-from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 
@@ -86,9 +84,9 @@ def release_reason_sql(attempt: str) -> str:
 
     A control plane from before ``0193_release_reason`` left the reason only in the attempt's
     ``attempt_aborted`` event. That is the attempt's last event, so reading them from the end
-    finds it in one row. Step 6 of the trajectory's plan copies the reasons still missing, and
-    this fallback goes with it ("The count of returned turns" in
-    ``docs/agents/specs/2026-12-29-what-is-recorded.md``).
+    finds it in one row. Step 6 of the trajectory's plan
+    (``docs/agents/specs/2026-12-29-trajectory.md``) copies the reasons still missing, and this
+    fallback goes with it.
 
     Args:
         attempt: A trusted SQL alias of an ``agent_attempts`` row.
@@ -231,36 +229,6 @@ async def try_lock_queued_turns(conn: Any, thread_ids: Sequence[str]) -> bool:
     return True
 
 
-async def fail_unrunnable_follow_ups(
-    conn: Any,
-    *,
-    thread_id: str,
-    cause: str = "an earlier turn lost the retained sandbox context",
-) -> None:
-    """Fail a chat's queued turns once its context is LOST: no claim ever takes them.
-
-    ``cause`` completes a sentence: what lost the context. The chat's active goal
-    pauses with it, because a round that failed in the queue asks for no other
-    and the goal would stay active with nothing to run. Every LOST transition
-    calls this in the transaction that fences the sandbox row, holding the
-    conversation's lock.
-    """
-    failed = await conn.fetch(
-        """
-            UPDATE agent_jobs
-            SET state = 'failed', detail = $2, updated_at = NOW()
-            WHERE thread_id = $1 AND state = 'queued'
-            RETURNING id
-            """,
-        thread_id,
-        f"not run because {cause}",
-    )
-    if failed:
-        await conn.execute(
-            PAUSE_GOALS_SQL, [thread_id], "context_lost", f"no round can run because {cause}"
-        )
-
-
 #: Take the conversation's row before any of its jobs'. The order is **attempt
 #: -> conversation -> job** (:mod:`cloud_agent.storage` has the rest): the goal
 #: writers take the conversation before its jobs, and an event append takes the
@@ -279,73 +247,3 @@ async def lock_conversation_by_job(conn: Any, *, job_id: str) -> str | None:
     Called first in a transaction that may end a turn.
     """
     return await conn.fetchval(_LOCK_CONVERSATION_BY_JOB, job_id)
-
-
-#: The conversations with a queued turn that cannot keep its native session:
-#: the chat's context or its group is lost. ``$1`` narrows it to the children
-#: of one turn.
-_DISCONTINUOUS_THREADS_SQL = f"""
-    SELECT DISTINCT child.thread_id
-    FROM agent_jobs child
-    JOIN agent_jobs parent ON parent.id = child.parent_job_id
-    JOIN agent_thread_sandbox_memberships m ON m.thread_id = child.thread_id
-    JOIN agent_sandboxes g ON g.id = m.sandbox_id
-    WHERE child.state = 'queued'
-      AND ($1::text IS NULL OR parent.id = $1)
-      AND (
-            m.context_status = 'lost' OR m.native_state = 'lost'
-            OR g.state = {GroupState.LOST.sql}
-      )
-"""
-
-
-async def fail_discontinuous_follow_ups(
-    conn: Any,
-    *,
-    parent_job_id: str | None = None,
-) -> None:
-    """Fail queued descendants that cannot preserve native continuity.
-
-    A chat whose own context or whose group is lost is never claimed again.
-    Terminal writers scope this to the parent they just changed; the periodic
-    sweep handles the rest, such as a Fork sibling's queued turns.
-
-    Failing a turn writes its conversation's activity time, so the
-    conversations are taken first, in id order and ``SKIP LOCKED``: a terminal
-    writer holds its own already, and one somebody else holds is left to the
-    sweep's next pass.
-    """
-    candidates = await conn.fetch(_DISCONTINUOUS_THREADS_SQL, parent_job_id)
-    if not candidates:
-        return
-    held = await conn.fetch(
-        "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) "
-        "ORDER BY id FOR NO KEY UPDATE SKIP LOCKED",
-        [row["thread_id"] for row in candidates],
-    )
-    if not held:
-        return
-    invalid = await conn.fetch(
-        f"""
-            WITH invalid_threads AS ({_DISCONTINUOUS_THREADS_SQL})
-            UPDATE agent_jobs pending
-            SET state = 'failed',
-                detail = 'not run because the chat''s sandbox was lost',
-                updated_at = NOW()
-            FROM invalid_threads invalid
-            WHERE pending.thread_id = invalid.thread_id
-              AND pending.thread_id = ANY($2::text[])
-              AND pending.state = 'queued'
-            RETURNING pending.thread_id
-            """,
-        parent_job_id,
-        [row["id"] for row in held],
-    )
-    failed_threads = sorted({str(row["thread_id"]) for row in invalid})
-    if failed_threads:
-        await conn.execute(
-            PAUSE_GOALS_SQL,
-            failed_threads,
-            "context_lost",
-            "the conversation's session is gone; it cannot be resumed from a transcript",
-        )

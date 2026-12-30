@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AboutProvider } from '@/components/AboutDialog';
+import { AboutProvider } from '@/components/AboutProvider';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
@@ -21,10 +21,14 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { DARK_CLASS, THEME_STORAGE_KEY } from '@/lib/theme';
 import { AccountMenu } from './AccountMenu';
+import { DeferredAccountMenuPanel } from './DeferredAccountMenuPanel';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../../usage/usageReads';
 
-// Chinese loads on demand, and these tests read it synchronously.
+// Chinese and the menu's panel load on demand, and these tests read them synchronously.
 beforeAll(async () => {
   await loadDictionary('zh-CN');
+  await DeferredAccountMenuPanel.load();
 });
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
@@ -69,6 +73,8 @@ const PROFILE: UserProfile = {
   last_name: 'Lovelace',
   image_data_url: null,
   revision: 1,
+  companion: 'pikachu',
+  companion_chosen: false,
   companion_data_url: 'data:image/svg+xml,<svg id="ada-companion"></svg>',
 };
 

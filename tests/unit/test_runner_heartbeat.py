@@ -9,8 +9,8 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from cloud_agent_host import claimed_job, control_plane_client
-from cloud_agent_host.service import attempt_lease, local_settings
+from cloud_agent_host import claimed_job, control_plane_client, local_settings
+from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.turn import turn_stream
 
 
@@ -199,7 +199,7 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
     renewal_done = threading.Event()
     stopped = threading.Event()
     requests = []
-    dispatch_events = []
+    started = []
 
     class Stop:
         def set(self):
@@ -217,9 +217,9 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
 
     def endpoint(request):
         operation = request.url.path.rsplit("/", 1)[-1]
-        if operation == "events:batch":
+        if operation == "records":
             assert clock.now == 0
-            dispatch_events.extend(json.loads(request.content)["events"])
+            started.extend(record["name"] for record in json.loads(request.content)["records"])
             return httpx.Response(200, json={})
         requests.append((operation, clock.now))
         if clock.now >= clock.expires_at:
@@ -290,11 +290,7 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
         assert clock.now == 360
         assert not heart.lease_lost and not heart.cancel_requested
         assert clock.expires_at > clock.now
-        for event in dispatch_events:
-            event.pop("occurred_at")
-        assert dispatch_events == [
-            {"event_type": "lifecycle", "payload": {"phase": "turn_started"}, "event_seq": 1}
-        ]
+        assert started == ["turn_started"]
         control.finish("succeeded")
         assert requests[-1] == ("finish", 360)
         assert all(operation in {"heartbeat", "finish"} for operation, _ in requests)

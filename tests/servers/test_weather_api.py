@@ -9,17 +9,17 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, use_session_secret
 from tests.support.saved_settings import adopt_settings
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import weather
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application.weather import WEATHER_SETTING, WeatherReader
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.providers.weather import WeatherUnavailable
 from cloud_agent.schemas.weather import Weather
 
-PATH = "/v1/agent/weather"
+PATH = "/v1/weather"
 #: What Cloudflare adds to a request.
 BOSTON = {"cf-iplatitude": "42.36010", "cf-iplongitude": "-71.05890"}
 
@@ -43,7 +43,9 @@ def app(monkeypatch: pytest.MonkeyPatch, read: AsyncMock) -> FastAPI:
     )
     reader = WeatherReader(read)
     application.dependency_overrides[get_owner_directory] = lambda: directory
-    application.dependency_overrides[get_storage] = lambda: SimpleNamespace(local_accounts=SESSIONS)
+    application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+        local_accounts=DirectorySessions(directory)
+    )
     application.dependency_overrides[weather.get_weather_reader] = lambda: reader
     return application
 

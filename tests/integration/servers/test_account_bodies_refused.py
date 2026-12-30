@@ -16,9 +16,9 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
+from tests.support.services import use_services
 
 from cloud_agent.accounts import config, tokens
-from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.api._parameters import NO_NUL_PATTERN
 from cloud_agent.storage.assembly import Storage
 
@@ -100,10 +100,9 @@ async def env(application, pool, monkeypatch):
     config._derived.cache_clear()
     app = application
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
-    app.state.account_mailer = _Mailer()
-    app.state.sms_sender = _Texts()
+    use_services(
+        app, storage=storage, account_mailer=_Mailer(), sms_sender=lambda texts=_Texts(): texts
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
         base_url="https://test",
@@ -147,12 +146,12 @@ _Made = dict[str, str]
 
 
 async def _account(app: FastAPI, _pool: asyncpg.Pool, _http: AsyncClient, made: _Made) -> None:
-    made["account"] = await make_account(app.state.storage, _EMAIL)
+    made["account"] = await make_account(app.state.services.storage, _EMAIL)
 
 
 async def _unverified(app: FastAPI, _pool: asyncpg.Pool, _http: AsyncClient, made: _Made) -> None:
-    accounts = app.state.storage.local_accounts
-    made["account"] = await make_account(app.state.storage, _EMAIL, verified=False)
+    accounts = app.state.services.storage.local_accounts
+    made["account"] = await make_account(app.state.services.storage, _EMAIL, verified=False)
     made["verify"] = tokens.new_email_token()
     made["email_code"] = tokens.new_email_code()
     await accounts.issue_email_token(
@@ -167,17 +166,17 @@ async def _unverified(app: FastAPI, _pool: asyncpg.Pool, _http: AsyncClient, mad
 async def _reset_link(app: FastAPI, _pool: asyncpg.Pool, http: AsyncClient, made: _Made) -> None:
     asked = await http.post("/v1/auth/forgot-password", json={"email": _EMAIL})
     assert asked.status_code == 200, asked.text
-    made["reset"] = app.state.account_mailer.token("reset_password")
+    made["reset"] = app.state.services.account_mailer.token("reset_password")
 
 
 async def _setup_code(app: FastAPI, _pool: asyncpg.Pool, _http: AsyncClient, made: _Made) -> None:
-    made["setup"] = await app.state.storage.local_accounts.setup_code("AAAA-BBBB-CCCC")
+    made["setup"] = await app.state.services.storage.local_accounts.setup_code("AAAA-BBBB-CCCC")
 
 
 async def _phone_code(app: FastAPI, http: AsyncClient, purpose: str) -> str:
     sent = await http.post("/v1/auth/phone/code", json={"phone": _PHONE, "purpose": purpose})
     assert sent.status_code == 200, sent.text
-    number, code = app.state.sms_sender.sent[-1]
+    number, code = app.state.services.sms_sender().sent[-1]
     assert number == _PHONE
     return code
 
@@ -431,5 +430,5 @@ async def test_text_a_person_writes_is_kept_as_written(
 
     assert applied.status_code == 200, applied.text
     assert applied.json()["purpose"] == _TEXT
-    record = await app.state.storage.local_accounts.get_account(made["account"])
+    record = await app.state.services.storage.local_accounts.get_account(made["account"])
     assert record is not None and record.purpose == _TEXT

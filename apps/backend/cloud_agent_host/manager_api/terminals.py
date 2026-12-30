@@ -7,7 +7,7 @@ import binascii
 import contextlib
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -19,14 +19,34 @@ from cloud_agent_host.manager_api.context import (
     supervisor_error,
     terminal_error_detail,
 )
-from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
+from cloud_agent_host.manager_api.operation_call import open_call
+from cloud_agent_host.manager_api.routing import serves, streams
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_shared.contract.call import INVALID
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    OPEN_TERMINAL,
+    READ_TERMINAL_OUTPUT,
+    RESIZE_TERMINAL,
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+    TYPE_INTO_TERMINAL,
+    OpenedTerminal,
     TerminalCoordinationRequest,
     TerminalCreateRequest,
+    TerminalFollowRequest,
     TerminalInputRequest,
+    TerminalList,
+    TerminalOutput,
     TerminalResizeRequest,
+    TerminalsResumed,
+    TerminalsSuspended,
+    TerminalState,
 )
-from cloud_agent_host.manager_api.routing import route
-from cloud_agent_host.operation_call import open_call
+from cloud_agent_shared.contract.manager_workspaces import MALFORMED, TOO_LARGE
+from cloud_agent_shared.log_context import LogIds
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -81,14 +101,14 @@ class TerminalRoutes:
             workspace_id,
         )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals")
+    @serves(OPEN_TERMINAL)
     async def create_terminal(
         self,
         workspace_id: str,
         start_seq: StartSeq,
         profiling: ProfilingContext,
         body: TerminalCreateRequest,
-    ) -> dict[str, Any]:
+    ) -> OpenedTerminal:
         """Open one terminal, or run one environment action in it."""
         context = self._context
         endpoint_calls = context.endpoint_calls
@@ -100,10 +120,7 @@ class TerminalRoutes:
             if body.sign_in is not None and (
                 body.environment is not None or body.action_id or body.run_id
             ):
-                raise HTTPException(
-                    status_code=422,
-                    detail="a sign-in terminal runs no environment and no action",
-                )
+                raise Refused(INVALID, "a sign-in terminal runs no environment and no action")
             if body.environment is not None and body.environment.required:
                 # The second of two terminals finds what the first one prepared.
                 await context.ordered_step(
@@ -145,8 +162,10 @@ class TerminalRoutes:
                     run_id=body.run_id,
                     sign_in=body.sign_in,
                     on_sign_in_end=sign_in_ended,
+                    # The conversation that opens it: the group's origin can be another one.
+                    log_ids=LogIds(thread_id=workspace_id, sandbox_id=descriptor.sandbox_id),
                 )
-            return call.answer(body_out)
+            return OpenedTerminal.model_construct(**call.answer(body_out))
         except Exception as exc:
             # Whatever failed, no terminal is left to end the sign-in or to give the token back:
             # kept, it would hold the group awake until this process ends.
@@ -161,8 +180,8 @@ class TerminalRoutes:
                 raise supervisor_error(exc, safe_detail=detail) from exc
             raise
 
-    @route("GET", "/workspaces/{workspace_id}/terminals/{terminal_id}/output")
-    async def terminal_output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
+    @serves(READ_TERMINAL_OUTPUT)
+    async def terminal_output(self, workspace_id: str, terminal_id: str) -> TerminalOutput:
         """Summarize one terminal's output, or an action's durable result."""
         context = self._context
         scope = await self._scope(workspace_id)
@@ -175,34 +194,36 @@ class TerminalRoutes:
                 output["state"] = "paused"
             return output
 
-        return await context.owner_request(workspace_id, read_output)
+        return TerminalOutput.model_construct(
+            **await context.owner_request(workspace_id, read_output)
+        )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/suspend")
+    @serves(SUSPEND_TERMINALS)
     async def suspend_terminals(
         self, workspace_id: str, body: TerminalCoordinationRequest
-    ) -> dict[str, Any]:
+    ) -> TerminalsSuspended:
         """Freeze the group's terminals for one protected turn."""
         context = self._context
         scope = await self._scope(workspace_id)
-        return await context.ordered_step(
-            scope, context.terminals.suspend, scope, job_id=body.job_id
+        return TerminalsSuspended.model_construct(
+            **await context.ordered_step(
+                scope, context.terminals.suspend, scope, job_id=body.job_id
+            )
         )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/resume")
+    @serves(RESUME_TERMINALS)
     async def resume_terminals(
         self, workspace_id: str, body: TerminalCoordinationRequest
-    ) -> dict[str, Any]:
+    ) -> TerminalsResumed:
         """Release one turn's suspension, resuming the terminals after the last."""
         context = self._context
         scope = await self._scope(workspace_id)
-        return await context.ordered_step(
-            scope, context.terminals.resume, scope, job_id=body.job_id
+        return TerminalsResumed.model_construct(
+            **await context.ordered_step(scope, context.terminals.resume, scope, job_id=body.job_id)
         )
 
-    @route("GET", "/workspaces/{workspace_id}/terminals")
-    async def list_terminals(
-        self, workspace_id: str, profiling: ProfilingContext
-    ) -> dict[str, Any]:
+    @serves(LIST_TERMINALS)
+    async def list_terminals(self, workspace_id: str, profiling: ProfilingContext) -> TerminalList:
         """List the group's open terminals and the limits a new one meets."""
         context = self._context
         terminals = context.terminals
@@ -213,21 +234,21 @@ class TerminalRoutes:
                 lambda: (terminals.list(scope), terminals.max_sessions_per_workspace)
             )
             body = {
-                "terminals": listed,
+                "terminals": [TerminalState.model_construct(**terminal) for terminal in listed],
                 "max_sessions": max_sessions,
                 "max_input_bytes": int(context.settings.applied["terminal_input_max_kib"]) * 1024,
             }
-        return call.answer(body)
+        return TerminalList.model_construct(**call.answer(body))
 
-    @route("GET", "/workspaces/{workspace_id}/terminals/{terminal_id}/stream")
+    @streams(FOLLOW_TERMINAL)
     async def stream_terminal(
         self,
         workspace_id: str,
         terminal_id: str,
         profiling: ProfilingContext,
-        after: int = Query(0, ge=0),
+        query: Annotated[TerminalFollowRequest, Query()],
     ) -> StreamingResponse:
-        """Stream one terminal's output after ``after`` as server-sent events."""
+        """Stream one terminal's output after ``query.after`` as server-sent events."""
         context = self._context
         call = open_call(profiling, operations=("terminal.open",))
         scope = await self._scope(workspace_id)
@@ -236,7 +257,7 @@ class TerminalRoutes:
             session.open_stream()
 
         async def event_stream() -> AsyncIterator[str]:
-            cursor = after
+            cursor = query.after
             try:
                 yield _terminal_attached_frame(session.descriptor()["last_seq"])
                 while True:
@@ -261,51 +282,55 @@ class TerminalRoutes:
             headers=call.headers(extra={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}),
         )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/{terminal_id}/input")
+    @serves(TYPE_INTO_TERMINAL)
     async def terminal_input(
         self, workspace_id: str, terminal_id: str, body: TerminalInputRequest
-    ) -> dict[str, Any]:
+    ) -> TerminalState:
         """Write one keystroke chunk to an open terminal."""
         context = self._context
         scope = await context.endpoint_calls.run(context.keystroke_scope, workspace_id)
         try:
             data = base64.b64decode(body.data, validate=True)
         except (binascii.Error, ValueError) as exc:
-            raise HTTPException(
-                status_code=400, detail="terminal input is not valid base64"
-            ) from exc
+            raise Refused(MALFORMED, "terminal input is not valid base64") from exc
         if len(data) > int(context.settings.applied["terminal_input_max_kib"]) * 1024:
-            raise HTTPException(status_code=413, detail="terminal input is too large")
+            raise Refused(TOO_LARGE, "terminal input is too large")
         session = await context.endpoint_calls.run(
             context.terminals.get_for_control, scope, terminal_id
         )
-        return await context.owner_request(workspace_id, session.write, data, now=time.monotonic())
+        return TerminalState.model_construct(
+            **await context.owner_request(workspace_id, session.write, data, now=time.monotonic())
+        )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/{terminal_id}/resize")
+    @serves(RESIZE_TERMINAL)
     async def resize_terminal(
         self, workspace_id: str, terminal_id: str, body: TerminalResizeRequest
-    ) -> dict[str, Any]:
+    ) -> TerminalState:
         """Resize one open terminal's window."""
         context = self._context
         scope = await context.endpoint_calls.run(context.keystroke_scope, workspace_id)
         session = await context.endpoint_calls.run(
             context.terminals.get_for_control, scope, terminal_id
         )
-        return await context.owner_request(
-            workspace_id,
-            session.resize,
-            rows=body.rows,
-            cols=body.cols,
-            now=time.monotonic(),
+        return TerminalState.model_construct(
+            **await context.owner_request(
+                workspace_id,
+                session.resize,
+                rows=body.rows,
+                cols=body.cols,
+                now=time.monotonic(),
+            )
         )
 
-    @route("DELETE", "/workspaces/{workspace_id}/terminals/{terminal_id}")
-    async def delete_terminal(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
+    @serves(CLOSE_TERMINAL)
+    async def delete_terminal(self, workspace_id: str, terminal_id: str) -> TerminalState:
         """Close one terminal."""
         context = self._context
         scope = await self._scope(workspace_id)
         held = context.require_shared_supervisor().holding(scope)
         # Places of its own: a terminal can be closed while the chat's other requests wait.
-        return await context.owner_request(
-            f"close {scope}", context.terminals.delete, scope, terminal_id, sandbox_held=held
+        return TerminalState.model_construct(
+            **await context.owner_request(
+                f"close {scope}", context.terminals.delete, scope, terminal_id, sandbox_held=held
+            )
         )

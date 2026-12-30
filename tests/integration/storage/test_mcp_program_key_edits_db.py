@@ -17,7 +17,7 @@ from cloud_agent.mcp.registry import connection_from_row
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OWNER = "user-mcp-keys"
-_PATH = "/v1/agent/mcp/connections"
+_PATH = "/v1/mcp/connections"
 _KEY = "search-key-0001"
 _LAUNCH = {
     "command": "npx",
@@ -40,7 +40,7 @@ def _client(store) -> AsyncClient:
 
 
 async def _opened_keys(store, connection_id: int) -> dict[str, str] | None:
-    row = await store.mcp.get_mcp_connection(connection_id=connection_id, user_id=_OWNER)
+    row = await store.mcp.get_mcp_connection(connection_id=connection_id)
     server = sandbox_servers.sandbox_mcp_server(connection_from_row(row), "search")
     return None if server is None else dict(server.secret_env)
 
@@ -122,7 +122,7 @@ async def test_disconnecting_a_program_removes_its_stored_keys(job_store) -> Non
         gone = await client.delete(f"{_PATH}/{connection['id']}")
 
     assert gone.status_code == 204, gone.text
-    row = await job_store.mcp.get_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
+    row = await job_store.mcp.get_mcp_connection(connection_id=connection["id"])
     assert row["deleted_at"] is not None
     # Compared outside the assertion, so a failure does not print the value.
     still_stored = sealed in repr(row)

@@ -2,12 +2,13 @@
 
 import { useState } from 'react';
 
+import { Button } from '@/components/ui/Button';
+import { Disclosure } from '@/components/ui/Disclosure';
 import { confirmComputeOperationAbsent, type ComputeOperation } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
-import { SECTION_HEADING } from '@/components/ui/Section';
 
 import { Notice } from '../console';
-import { buttonClass, CHECK_ROW } from './compute-ui';
+import { CHECK_ROW } from './compute-ui';
 
 /**
  * Close an acquisition whose provider result is unknown or never arrived, once
@@ -25,42 +26,37 @@ export default function ConfirmNothingCreated({
   const { busy, error, run } = useAction();
 
   return (
-    <form
-      className="mt-6 space-y-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!checked) return;
-        void run(async () =>
-          onConfirmed((await confirmComputeOperationAbsent(operation.id)).operation),
-        );
-      }}
-    >
-      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Nothing was created?</h3>
-      <p className="text-sm leading-6 text-secondary">
-        Closes a request the provider portal shows no experiment for. It is never retried, and the
-        server can then be removed.
-      </p>
-      <label className={CHECK_ROW}>
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={checked}
-          disabled={busy}
-          onChange={(event) => setChecked(event.target.checked)}
-        />
-        I checked the provider portal, and it has no experiment for this request.
-      </label>
-      <Notice error className="my-3">
-        {error}
-      </Notice>
-      <button
-        className={`${buttonClass} ui-button-held`}
-        type="submit"
-        disabled={!checked}
-        aria-disabled={busy}
+    <Disclosure summary="Nothing was created" className="mt-1.5 text-[13px] leading-5">
+      <form
+        className="space-y-3 pb-2 pt-1"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!checked) return;
+          void run(async () =>
+            onConfirmed((await confirmComputeOperationAbsent(operation.id)).operation),
+          );
+        }}
       >
-        {busy ? 'Closing request…' : 'Nothing was created'}
-      </button>
-    </form>
+        <p className="text-secondary">
+          Closes the request. It is never tried again, and the server can then be removed.
+        </p>
+        <label className={CHECK_ROW}>
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={checked}
+            disabled={busy}
+            onChange={(event) => setChecked(event.target.checked)}
+          />
+          I checked the provider portal, and it has no experiment for this request.
+        </label>
+        <Notice error className="my-3">
+          {error}
+        </Notice>
+        <Button type="submit" disabled={!checked} busy={busy !== false}>
+          Close the request
+        </Button>
+      </form>
+    </Disclosure>
   );
 }

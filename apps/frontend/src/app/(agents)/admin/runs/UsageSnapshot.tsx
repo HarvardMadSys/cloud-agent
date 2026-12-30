@@ -1,45 +1,44 @@
 import type { AgentJobUsageApi } from '@/lib/api/agents';
 import { Section } from '@/components/ui/Section';
-import { DATA_ROW, DATA_TABLE, DATA_TD, NUMERIC } from '@/components/ui/dataTable';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import { number } from '../shared';
 import { SECTION_TEXT } from './detail';
+
+/** Nobody is named for a turn that named no connection. */
+const BILLED_BY = {
+  personal: 'Billed by the owner’s provider',
+  provided: 'Billed by this deployment’s provider',
+};
 
 /**
  * Pure presentation: what the turn's agent reported, and who bills it. When
  * the agent reported nothing, one line says so instead of a column of gaps.
  */
 export function UsageSnapshot({ usage }: { usage: AgentJobUsageApi }) {
-  const { runtime } = usage;
+  const { runtime, source } = usage;
   const reported = [runtime.input_tokens, runtime.output_tokens, runtime.cache_read_tokens].some(
     (value) => typeof value === 'number',
   );
   const rows = [
-    { label: 'Input tokens', value: number(runtime.input_tokens) },
-    { label: 'Output tokens', value: number(runtime.output_tokens) },
-    { label: 'Cache read tokens', value: number(runtime.cache_read_tokens) },
-    { label: 'Cost (USD)', value: 'Billed by the owner’s provider' },
+    { label: 'Input', value: number(runtime.input_tokens) },
+    { label: 'Output', value: number(runtime.output_tokens) },
+    { label: 'Read from cache', value: number(runtime.cache_read_tokens) },
+    ...(source ? [{ label: 'Cost', value: BILLED_BY[source] }] : []),
   ];
 
   return (
-    <Section id="token-usage-heading" title="Token usage">
+    <Section id="tokens-heading" title="Tokens">
       {reported ? (
-        <table aria-label="Token usage totals" className={DATA_TABLE}>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.label} className={DATA_ROW}>
-                <th scope="row" className={`${DATA_TD} pl-0 font-normal text-secondary`}>
-                  {row.label}
-                </th>
-                <td className={`${DATA_TD} pr-0 ${NUMERIC}`}>{row.value}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <Facts label="Tokens">
+          {rows.map((row) => (
+            <Fact key={row.label} label={row.label}>
+              {row.value}
+            </Fact>
+          ))}
+        </Facts>
       ) : (
-        <p className={SECTION_TEXT}>
-          Unavailable: the agent reported no token usage for this turn.
-        </p>
+        <p className={SECTION_TEXT}>The agent reported no token usage for this turn.</p>
       )}
     </Section>
   );

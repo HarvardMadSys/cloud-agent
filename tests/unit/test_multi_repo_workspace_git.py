@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import subprocess
 from typing import TYPE_CHECKING, Any
 
@@ -10,15 +11,17 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from tests.support.fake_storage import _MCP_ENCRYPTION_KEY, FakeStorage
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import _attach_shared_workspace, _build_app
 from tests.support.owners import on_connection, use_session_secret
 from tests.support.process_backend import ProcessBackend
 
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
 from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
 )
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace.workspace_git import (
     GitMount,
     prefix_patch_paths,
     read_multi_base_file,
@@ -27,6 +30,7 @@ from cloud_agent_host.workspace_git import (
     run_multi_git_metadata,
     validate_git_mount,
 )
+from cloud_agent_shared.contract.manager_files import READ_GIT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -235,28 +239,25 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
     client = TestClient(_build_app(store))
 
     proj = client.post(
-        "/v1/agent/named-projects",
+        "/v1/projects",
         json={"name": "Pair", "repositories": [{"repo": "org-a/api"}, {"repo": "org-b/web"}]},
     ).json()
     job = client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"project_id": proj["id"], "task_prompt": "Inspect diffs"}),
     ).json()
     _attach_shared_workspace(store, job["id"])
 
     captured_mounts: list[Any] = []
 
-    class _StubManager:
-        async def git_metadata(
-            self,
-            workspace_id: str,
-            base_sha: str | None = None,
-            changes_limit: int | None = None,
-            *,
-            mounts: Any = None,
-        ) -> dict[str, Any]:
-            del workspace_id, base_sha, changes_limit
-            captured_mounts.append(mounts)
+    class _StubManager(AnswersCalls):
+        @answers(READ_GIT)
+        async def view(self, asked: Asked) -> dict[str, Any]:
+            captured_mounts.append(json.loads(asked.request.mounts))
+            return self.metadata() if asked.request.metadata else self.git()
+
+        @staticmethod
+        def metadata() -> dict[str, Any]:
             return {
                 "available": True,
                 "revision": "a" * 64,
@@ -285,11 +286,8 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
                 ],
             }
 
-        async def git(
-            self, workspace_id: str, base_sha: str | None = None, *, mounts: Any = None
-        ) -> dict[str, Any]:
-            del workspace_id, base_sha
-            captured_mounts.append(mounts)
+        @staticmethod
+        def git() -> dict[str, Any]:
             return {
                 "available": True,
                 "revision": "a" * 64,
@@ -311,16 +309,16 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
                 ],
             }
 
-    async def _fake_manager(_store: Any, _job: Any) -> _StubManager:
-        return _StubManager()
+    async def opened(_job: Any, repositories: Any, _store: Any) -> ChatWorkspace:
+        return ChatWorkspace("athr", _StubManager(), repositories)  # type: ignore[arg-type]
 
-    monkeypatch.setattr("cloud_agent.api.workspace._sandbox_manager_for_job", _fake_manager)
+    monkeypatch.setattr(ChatWorkspace, "at_host", opened)
 
-    meta_res = client.get(f"/v1/agent/jobs/{job['id']}/git/metadata")
+    meta_res = client.get(f"/v1/tasks/{job['id']}/git/metadata")
     assert meta_res.status_code == 200, meta_res.text
     assert meta_res.json()["repositories"][0]["repo"] == "org-a/api"
 
-    diff_res = client.get(f"/v1/agent/jobs/{job['id']}/git")
+    diff_res = client.get(f"/v1/tasks/{job['id']}/git")
     assert diff_res.status_code == 200, diff_res.text
     assert diff_res.json()["repositories"][0]["patch"].startswith("diff --git a/api/main.py")
     assert len(captured_mounts) == 2
@@ -328,11 +326,11 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
 
     # One lost repository is left out by the host, for the reason it is told.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-a/api")
-    assert client.get(f"/v1/agent/jobs/{job['id']}/git").status_code == 200
+    assert client.get(f"/v1/tasks/{job['id']}/git").status_code == 200
     assert [m.get("closed") for m in captured_mounts[-1]] == [None, "no_access"]
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-c/other")
-    assert client.get(f"/v1/agent/jobs/{job['id']}/git").status_code == 403
+    assert client.get(f"/v1/tasks/{job['id']}/git").status_code == 403
     assert len(captured_mounts) == 3
 
     # Single-repo serialization keeps repositories/repo/mount_path omitted when None.

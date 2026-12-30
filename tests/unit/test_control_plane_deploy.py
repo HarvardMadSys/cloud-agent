@@ -420,9 +420,14 @@ def _run_control_deploy(
         ("model-relay", "AGENT_MODEL_RELAY_BIND=10.0.0.5\n", "http://10.0.0.5:8002/healthz"),
         ("github-relay", "", "https://127.0.0.1:8443/"),
         ("github-relay", "AGENT_GITHUB_RELAY_BIND=0.0.0.0\n", "https://127.0.0.1:8443/"),
+        ("control-plane", "AGENT_CONTROL_PLANE_BIND=10.0.0.5\n", "http://10.0.0.5:8000/healthz"),
+        ("mcp-relay", "AGENT_MCP_RELAY_BIND=10.0.0.5\n", "http://10.0.0.5:8001/healthz"),
+        ("web", "AGENT_WEB_BIND=10.0.0.5\n", "http://10.0.0.5:3002/"),
+        ("edge", "AGENT_EDGE_BIND=10.0.0.5\n", "http://10.0.0.5:3003/"),
+        ("edge", "AGENT_EDGE_BIND=10.0.0.5\n", "http://10.0.0.5:3003/api/healthz"),
     ],
 )
-def test_a_release_fails_when_a_relay_it_replaced_does_not_answer(
+def test_a_release_fails_when_a_service_it_replaced_does_not_answer(
     tmp_path: Path, service: str, dotenv: str, probe: str
 ) -> None:
     result, _ = _run_control_deploy(
@@ -434,7 +439,7 @@ def test_a_release_fails_when_a_relay_it_replaced_does_not_answer(
     )
 
     assert result.returncode != 0
-    assert "relay health check timed out" in result.stderr
+    assert "health check timed out" in result.stderr
     assert not (tmp_path / "deployed/.deployed-sha").exists()
 
 
@@ -502,8 +507,9 @@ def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     assert " up -d --remove-orphans" not in docker_calls
 
 
-@pytest.mark.parametrize("phase", ["prepare", ""])
-@pytest.mark.parametrize("running", [True, False], ids=["running", "cold"])
+@pytest.mark.parametrize(
+    ("phase", "running"), [("prepare", True), ("", False)], ids=["phase-running", "whole-cold"]
+)
 def test_protected_ranges_the_new_release_cannot_read_end_the_deployment_first(
     tmp_path: Path, phase: str, running: bool
 ) -> None:
@@ -795,3 +801,26 @@ def test_no_mcp_registry_is_configurable(compose: dict) -> None:
         for mount in service.get("volumes") or []:
             target = mount.get("target") if isinstance(mount, dict) else str(mount)
             assert "mcp" not in str(target).lower(), f"{name} still mounts {target}"
+
+
+@pytest.mark.parametrize(
+    ("missing", "dotenv", "probe"),
+    [
+        ("control", "AGENT_CONTROL_PLANE_BIND=10.0.0.5\n", "http://10.0.0.5:8000/healthz"),
+        ("mcp", "AGENT_MCP_RELAY_BIND=10.0.0.5\n", "http://10.0.0.5:8001/healthz"),
+    ],
+)
+def test_a_bootstrap_probe_asks_the_address_the_service_is_published_on(
+    tmp_path: Path, missing: str, dotenv: str, probe: str
+) -> None:
+    result, _ = _run_control_deploy(
+        tmp_path,
+        readiness_exit=0,
+        control_running=missing != "control",
+        mcp_running=missing != "mcp",
+        dotenv=dotenv,
+        failed_health_match=probe,
+    )
+
+    assert result.returncode != 0
+    assert "bootstrap" in result.stderr and "health check timed out" in result.stderr

@@ -27,21 +27,25 @@ export function sseResponse(chunks: string[]): Response {
   });
 }
 
-/** One stored event of a job, as its stream sends it. */
-export function frame(id: number, eventType: string, payload: Record<string, unknown>): string {
-  const data = JSON.stringify({
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: null,
-  });
-  return `id: ${id}\nevent: ${eventType}\ndata: ${data}\n\n`;
+/** One record of a turn's log, as its stream sends it: by default, text that a span gained. */
+export function recordFrame(seq: number, fields: Record<string, unknown> = {}): string {
+  const record = { record: 'grow', attempt_id: 1, seq, no: 1, text: 'more', ...fields };
+  return `id: ${record.attempt_id}.${seq}\nevent: record\ndata: ${JSON.stringify(record)}\n\n`;
 }
 
-export const FINISHED =
-  'event: job_finished\ndata: {"state":"succeeded","published_pr_url":"u"}\n\n';
+/** How the turn stands, as its stream sends it. */
+export function turnFrame(state: string, fields: Record<string, unknown> = {}): string {
+  const turn = {
+    state,
+    current_attempt_id: 1,
+    waiting_for_sign_in: false,
+    published_pr_url: null,
+    ...fields,
+  };
+  return `event: turn\ndata: ${JSON.stringify(turn)}\n\n`;
+}
+
+export const FINISHED = turnFrame('succeeded');
 
 /** The last request made through a mocked `fetchWithAuth`, its JSON body parsed. */
 export function lastCall() {

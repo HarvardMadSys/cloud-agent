@@ -16,9 +16,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.mcp_connections import router
+from cloud_agent.domain.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 from cloud_agent.mcp.catalog import (
     _RECOMMENDED_RANK,
     CatalogSnapshot,
@@ -27,7 +29,6 @@ from cloud_agent.mcp.catalog import (
     fetch_catalog,
 )
 from cloud_agent.mcp.config_import import parse_import
-from cloud_agent.ports.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 from cloud_agent.settings import number_setting
 
 _REGISTRY = "https://registry.modelcontextprotocol.io"
@@ -1084,18 +1085,19 @@ async def test_full_refresh_removes_deleted_entries_and_commits_before_serving()
 
 def test_catalog_route_requires_owner_and_validates_pagination():
     app = FastAPI()
+    use_services(app)
     app.include_router(router)
     app.dependency_overrides[require_agent_owner] = lambda: "owner"
     client = TestClient(app)
-    assert client.get("/v1/agent/mcp/catalog").json()["synced_at"] is None
-    assert client.get("/v1/agent/mcp/catalog?offset=-1").status_code == 422
-    assert client.get("/v1/agent/mcp/catalog?limit=101").status_code == 422
-    assert client.get("/v1/agent/mcp/catalog?recommended=unknown").status_code == 422
-    app.state.mcp_catalog = holding([catalog_entry(record())])
-    assert client.get("/v1/agent/mcp/catalog?recommended=true").json()["total"] == 0
-    assert client.get("/v1/agent/mcp/catalog?recommended=false").json()["total"] == 1
+    assert client.get("/v1/mcp/catalog").json()["synced_at"] is None
+    assert client.get("/v1/mcp/catalog?offset=-1").status_code == 422
+    assert client.get("/v1/mcp/catalog?limit=101").status_code == 422
+    assert client.get("/v1/mcp/catalog?recommended=unknown").status_code == 422
+    use_services(app, mcp_catalog=holding([catalog_entry(record())]))
+    assert client.get("/v1/mcp/catalog?recommended=true").json()["total"] == 0
+    assert client.get("/v1/mcp/catalog?recommended=false").json()["total"] == 1
     app.dependency_overrides.clear()
-    assert client.get("/v1/agent/mcp/catalog").status_code == 401
+    assert client.get("/v1/mcp/catalog").status_code == 401
 
 
 async def test_catalog_route_searches_in_a_thread_one_search_at_a_time():
@@ -1111,12 +1113,13 @@ async def test_catalog_route_searches_in_a_thread_one_search_at_a_time():
         return {"entries": [], "total": 0, "next_offset": None, "synced_at": None, "stale": True}
 
     app = FastAPI()
+    use_services(app)
     app.include_router(router)
     app.dependency_overrides[require_agent_owner] = lambda: "owner"
-    app.state.mcp_catalog = SimpleNamespace(search=search)
+    use_services(app, mcp_catalog=SimpleNamespace(search=search))
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        answers = await asyncio.gather(*(client.get("/v1/agent/mcp/catalog") for _ in range(4)))
+        answers = await asyncio.gather(*(client.get("/v1/mcp/catalog") for _ in range(4)))
     assert [answer.status_code for answer in answers] == [200] * 4
     assert threading.get_ident() not in threads, "a search kept the event loop from other requests"
     assert most == 1
@@ -1255,10 +1258,10 @@ def test_catalog_route_serves_byte_for_byte_what_decoded_entries_served(source):
     client = TestClient(app)
     listed = 0
     for params in _DIFFERENTIAL_QUERIES:
-        app.state.mcp_catalog = catalog
-        now = client.get("/v1/agent/mcp/catalog", params=params)
-        app.state.mcp_catalog = before
-        then = client.get("/v1/agent/mcp/catalog", params=params)
+        use_services(app, mcp_catalog=catalog)
+        now = client.get("/v1/mcp/catalog", params=params)
+        use_services(app, mcp_catalog=before)
+        then = client.get("/v1/mcp/catalog", params=params)
         assert now.status_code == then.status_code == 200
         assert now.content == then.content, params
         listed += len(json.loads(now.content)["entries"])
@@ -1304,24 +1307,30 @@ async def test_a_scan_in_progress_leaves_the_collector_almost_nothing_to_walk():
     from cloud_agent.mcp import catalog as catalog_module
 
     remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
+    scan = 0
 
     def handle(request):
         page = int(request.url.params.get("cursor") or 0)
         if page == 20:
             raise httpx.ReadTimeout("transient Registry timeout", request=request)
-        servers = [record(f"com.example/{page}-{index}", remotes=remotes) for index in range(100)]
+        servers = [
+            record(f"com.example/{scan}-{page}-{index}", remotes=remotes) for index in range(100)
+        ]
         return httpx.Response(
             200, json={"servers": servers, "metadata": {"nextCursor": str(page + 1)}}
         )
 
-    checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-        gc.collect()
-        before = len(gc.get_objects())
-        with pytest.raises(httpx.ReadTimeout):
-            await fetch_catalog(client, checkpoint=checkpoint)
-        gc.collect()
-        added = len(gc.get_objects()) - before
+        # Only the second scan counts: the first one of a process also fills caches that stay.
+        for _ in range(2):
+            scan += 1
+            checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
+            gc.collect()
+            before = len(gc.get_objects())
+            with pytest.raises(httpx.ReadTimeout):
+                await fetch_catalog(client, checkpoint=checkpoint)
+            gc.collect()
+            added = len(gc.get_objects()) - before
 
     assert (checkpoint.pages, len(checkpoint.entries)) == (20, 2_000)
     # As dictionaries, the retained entries alone would add two objects each.

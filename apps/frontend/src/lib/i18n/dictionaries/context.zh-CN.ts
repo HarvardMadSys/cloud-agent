@@ -17,7 +17,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'usage.chart.byWeek': '每周{metric}',
   'usage.chart.byMonth': '每月{metric}',
   'usage.chart.soFar': '截至目前',
-  'usage.error.tooLarge': '这段用量太大，无法汇总。请选择更短的范围。',
   'usage.error.unavailable': '暂时无法读取用量，请重试。',
   'usage.error.responseTooLarge': '这段用量太大，无法返回。请选择更短的范围。',
 
@@ -43,9 +42,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'contextInsights.notObserved': '没有记录请求大小',
   'contextInsights.turns': '范围内 {count} 次运行',
   'contextInsights.lastTurn': '最近一次运行 {when}',
-  'contextInsights.partlyProfiled': '已读取 {attempts} 次尝试中的 {profiled} 次',
-  'contextInsights.pending': '还有 {count} 次尝试没读完，数字和排序可能还会变。',
-  'contextInsights.pendingCapped': '还有超过 {count} 次尝试没读完，数字和排序可能还会变。',
   'contextInsights.empty': '这个范围内没有任务。',
   'contextInsights.deleted': '已删除任务中的 {count} 次运行计入了上面的用量，但不在这里列出。',
   'contextInsights.showMore': '显示更多',
@@ -60,7 +56,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'context.latestRequest': '最近的请求',
   'context.diagnostics': '诊断',
   'context.diagnostics.caption': '事件、文件活动和命令',
-  'context.commands.partial': '部分结果未读取。',
   'context.liveDetail': '这里的 Agent CLI 都不会实时报告窗口有多满。',
   'context.sizeNotReported': '未报告大小',
   'context.reportedWindow': '报告的窗口：{window}',
@@ -93,7 +88,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'context.trigger.overflow': '超出窗口',
   'context.trigger.unknown': '未报告触发原因',
   'context.compactionObserved': '前后观测到的请求：{before} → {after}',
-  'context.compactionUnknownOutcome': '这条记录早于结果的采集，不知道这次压缩有没有完成。',
   'context.change.afterCompaction': '发生在压缩之后',
   'context.empty': '这个任务没有记录任何模型请求的大小。',
 };

@@ -9,7 +9,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, MockTransport, Response
+from tests.support.refusals import raises_http
 
 from cloud_agent.api import (
     _stream_slots,
@@ -18,7 +19,6 @@ from cloud_agent.api import (
     admin_runtime_upgrades,
     host_archive_requests,
     mcp_connections,
-    mcp_relay,
     model_sign_in,
     turns,
 )
@@ -28,10 +28,14 @@ from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.model_connections import verification_failed
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
-from cloud_agent.application.model_connection_save import VerificationRefused
-from cloud_agent.application.model_sign_in import SignInLimitReached
+from cloud_agent.application.models.model_connection_save import VerificationRefused
+from cloud_agent.application.models.model_sign_in import SignInLimitReached
 from cloud_agent.domain import conversation_refusals as refusals
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.relays.mcp import relay as mcp_relay
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
 
 _NO_DATABASE = {
     "detail": {
@@ -152,7 +156,7 @@ def test_a_refused_stream_says_when_to_retry(monkeypatch: pytest.MonkeyPatch) ->
 
 async def test_a_limited_sign_in_says_when_to_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_sign_in, "start_sign_in", AsyncMock(side_effect=SignInLimitReached))
-    with pytest.raises(HTTPException) as refused:
+    with raises_http() as refused:
         await model_sign_in.start_model_sign_in(
             user={"user_id": "owner-1"}, store=SimpleNamespace()
         )
@@ -194,10 +198,12 @@ async def _send(app: FastAPI, method: str, path: str, **kwargs: Any) -> tuple[in
 
 
 async def test_an_unreadable_question_is_a_bad_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = SimpleNamespace(pending_shared_questions=AsyncMock(return_value={}))
-    answer = await _send(
-        _questions_app(monkeypatch, manager), "GET", "/v1/agent/threads/thread-1/questions"
-    )
+    transport = MockTransport(lambda _request: Response(200, json={}))
+    async with AsyncClient(transport=transport) as to_host:
+        manager = SandboxManagerClient("http://host", "token", client=to_host)
+        answer = await _send(
+            _questions_app(monkeypatch, manager), "GET", "/v1/tasks/thread-1/questions"
+        )
 
     assert answer == (
         502,
@@ -214,7 +220,7 @@ async def test_a_stale_answer_says_the_question_expired(monkeypatch: pytest.Monk
     answer = await _send(
         _questions_app(monkeypatch, None),
         "POST",
-        "/v1/agent/threads/thread-1/questions",
+        "/v1/tasks/thread-1/questions",
         json={
             "job_id": "job-2",
             "attempt_id": 41,
@@ -255,18 +261,18 @@ def _app_without_storage() -> FastAPI:
 @pytest.mark.parametrize(
     ("method", "path", "body", "expected"),
     [
-        ("GET", "/admin/agent/runner-hosts", None, _NO_DATABASE),
-        ("GET", "/admin/agent/runtime-upgrades", None, _NO_DATABASE),
+        ("GET", "/v1/admin/hosts", None, _NO_DATABASE),
+        ("GET", "/v1/admin/runtime-upgrades", None, _NO_DATABASE),
         (
             "POST",
             "/v1/agent/host/archive-requests",
             {"bucket": "archives", "operations": [{"action": "head_object", "key": "a"}]},
             _NO_DATABASE,
         ),
-        ("GET", "/admin/agent/profiling-control", None, _NO_DATABASE),
+        ("GET", "/v1/admin/profiling-control", None, _NO_DATABASE),
         (
             "GET",
-            "/v1/agent/mcp/connections",
+            "/v1/mcp/connections",
             None,
             {"detail": _envelope("server_error", "MCP needs a configured database.")},
         ),

@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { getThreadContextDna, type ContextPointApi } from '@/lib/api/agents';
+import { getThreadContextDna, type ContextPointApi, type DnaBandsApi } from '@/lib/api/agents';
+import { contextPoint } from '@/test/threadContext';
 import { ContextTrend } from './ContextTrend';
 import { swatchOf } from './palette';
 
@@ -23,37 +24,32 @@ afterEach(cleanup);
 
 const SIZES = [20_000, 40_000, 90_000, 30_000, 45_000];
 
-const POINTS = SIZES.map(
-  (size, index) =>
-    ({
-      index,
-      job_id: 'j',
-      turn_no: index < 3 ? 1 : 2,
-      attempt_id: 1,
-      seq: index + 1,
-      event_id: 100 + index,
-      at: null,
-      prompt_tokens: size,
-      cache_read_tokens: 0,
-      cache_write_tokens: 0,
-      uncached_input_tokens: size,
-      output_tokens: 10,
-      context_window: 200_000,
-      model: null,
-      delta_tokens: index > 0 ? size - SIZES[index - 1] : null,
-      after_compaction: index === 3,
-      // The step at the compaction is the longest.
-      step_ms: index === 3 ? 60_000 : 5_000,
-      categories: [size / 2],
-    }) as ContextPointApi,
+const POINTS = SIZES.map((size, index) =>
+  contextPoint(index, {
+    turn_no: index < 3 ? 1 : 2,
+    prompt_tokens: size,
+    context_window: 200_000,
+    delta_tokens: index > 0 ? size - SIZES[index - 1] : null,
+    after_compaction: index === 3,
+    // The step at the compaction is the longest.
+    step_ms: index === 3 ? 60_000 : 5_000,
+    categories: [size / 2],
+  }),
 );
 
-function Trend({ points = POINTS }: { points?: ContextPointApi[] }) {
+function Trend({
+  points = POINTS,
+  generatedAt = 'first',
+}: {
+  points?: ContextPointApi[];
+  generatedAt?: string;
+}) {
   const [selected, setSelected] = useState<number | null>(points.length - 1);
   return (
     <LocaleProvider>
       <ContextTrend
         jobId="j"
+        generatedAt={generatedAt}
         points={points}
         keys={['tool_results']}
         selected={selected}
@@ -144,10 +140,18 @@ it('names no gap for a request on its own whose parts are all of it', () => {
 });
 
 it('draws no band again as the pointer crosses the columns', async () => {
-  const items = Array.from({ length: 40 }, (_, item) => [`k${item}`, 'tool_results', 100]);
+  const items = Array.from(
+    { length: 40 },
+    (_, item): DnaBandsApi['requests'][number]['items'][number] => [
+      `1:${item}:output`,
+      'tool_results',
+      100,
+    ],
+  );
   vi.mocked(getThreadContextDna).mockResolvedValueOnce({
-    requests: POINTS.map(({ index }) => ({ index, folded_tokens: 0, items })),
-  } as never);
+    requests: POINTS.map(({ index, span_id }) => ({ index, span_id, folded_tokens: 0, items })),
+    texts_capped: false,
+  });
   render(<Trend />);
   fireEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
   fireEvent.click(screen.getByRole('button', { name: 'DNA' }));
@@ -160,4 +164,37 @@ it('draws no band again as the pointer crosses the columns', async () => {
   expect(card()).toBeInTheDocument();
   // The card and the legend name a few parts; the bands are 200.
   expect(vi.mocked(swatchOf).mock.calls.length).toBeLessThan(items.length);
+});
+
+it('reads the newest turn’s bands again with the view, whose texts can be stored after it', async () => {
+  const reply = (indexes: number[], texts: number): DnaBandsApi => ({
+    requests: indexes.map((index) => ({
+      index,
+      span_id: `1:${index}`,
+      folded_tokens: 0,
+      items: Array.from({ length: texts }, (_, item) => [`1:${item}:output`, 'assistant', 100]),
+    })),
+    texts_capped: false,
+  });
+  const read = vi.mocked(getThreadContextDna);
+  read.mockClear();
+  read.mockResolvedValueOnce(reply([0, 1, 2, 3, 4], 1));
+  const { rerender } = render(<Trend />);
+  fireEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'DNA' }));
+  await act(async () => undefined);
+  const bands = () => chart().querySelectorAll('svg rect[data-part]').length;
+  expect(bands()).toBe(5);
+
+  read.mockResolvedValueOnce(reply([3, 4], 2));
+  rerender(<Trend generatedAt="second" />);
+  // What is drawn stays until then, and nothing says that it loads.
+  expect(bands()).toBe(5);
+  expect(screen.queryByText('Reading items…')).not.toBeInTheDocument();
+  await act(async () => undefined);
+  expect(bands()).toBe(7);
+  expect(read.mock.calls.map(([, from, to]) => [from, to])).toEqual([
+    [0, 4],
+    [3, 4],
+  ]);
 });

@@ -14,7 +14,7 @@ from tests.unit.test_superseded_archive_lifecycle import _POLICY, _Host, _idle_a
 
 from cloud_agent_host.archive import sandbox_checkpoint_store
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
-from cloud_agent_host.session_lifecycle import SessionLeaseLost
+from cloud_agent_host.session_lifecycle import ActivationUnknown, SessionLeaseLost, StaleStartFence
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,18 +52,52 @@ def test_a_sandbox_that_ran_when_its_manager_was_killed_gets_its_checkpoint(tmp_
     host = node.restart()
 
     assert not _container(node).running
-    assert node.state() == "skipped"
-    assert (node.checkpoints(), len(node.bucket.keys("final"))) == (1, 0)
+    assert node.checkpoints() == len(node.bucket.objects) == 1
     assert _covers(host.checkpoints.latest(_spec().sandbox_id)) == (_START_SEQ, _BOTH)
     # It is owed once.
     node.restart()
     assert node.checkpoints() == 1
 
 
+def test_a_run_its_manager_ended_with_is_in_the_checkpoint_but_not_named(tmp_path: Path) -> None:
+    """The control plane then accepts the run before in its place, by the start fence.
+
+    So nothing may start under that fence again: its work would be in no checkpoint.
+    """
+    node = _Node(tmp_path)
+    host = _running(node)
+
+    def acquire(host: _Host) -> Any:
+        return host.supervisor.acquire(
+            _spec(),
+            thread_id="athr_source",
+            owner="attempt-2",
+            activation_generation=9,
+            has_settled_context=True,
+            manifest=_members(),
+            start_seq=_START_SEQ + 1,
+        )
+
+    lease = acquire(host)
+    host.supervisor._runs.record_changed()
+
+    host = node.restart()
+
+    with pytest.raises(ActivationUnknown):
+        host.supervisor.abandon(
+            "athr_source", lease.token, lost=False, interrupted_job_id="ajob_cut_short"
+        )
+    receipt = host.checkpoints.latest(_spec().sandbox_id)
+    assert _covers(receipt) == (_START_SEQ + 1, _BOTH)
+    with pytest.raises(StaleStartFence):
+        acquire(host)
+    assert not _container(node).running
+
+
 def test_it_is_still_taken_when_the_next_manager_is_killed_too(tmp_path: Path) -> None:
     node = _Node(tmp_path)
     _running(node)
-    node.bucket.kills = ["checkpoint"]
+    node.bucket.kills = 1
     node.restart()
     assert node.checkpoints() == 0
 
@@ -94,11 +128,9 @@ def test_a_kill_before_a_stop_recorded_its_checkpoint_leaves_what_the_run_record
     with monkeypatch.context() as patch, pytest.raises(_KilledError):
         patch.setattr(SandboxCheckpointStore, "owe", killed)
         host.supervisor.sweep()
-    assert node.state() == "pending"
 
     host = node.restart()
 
-    assert node.state() == "uploaded"
     assert _covers(host.checkpoints.latest(_spec().sandbox_id)) == (_START_SEQ, _BOTH)
 
 
@@ -230,6 +262,11 @@ def test_a_full_disk_is_tried_less_and_less_often_and_reported_once(
 
     # After 2, 4, 8, 16 and 32 seconds, and then once a minute.
     assert disk.writes == 9
+    # Still once a minute after thousands of failures, whose doubled wait overflows a float.
+    failures = host.supervisor._runs._failures
+    failures[_spec().sandbox_id] = (5000, 0.0)
+    host.supervisor._runs.record_changed()
+    assert failures[_spec().sandbox_id] == (5001, now[0] + 60)
     disk.full = False
     now[0] += 60
     host.supervisor._runs.record_changed()

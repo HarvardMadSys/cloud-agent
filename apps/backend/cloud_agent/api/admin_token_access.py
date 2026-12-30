@@ -20,6 +20,7 @@ from fastapi import HTTPException, Request
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, typed_error
+from cloud_agent.api.services import ApiServices
 from cloud_agent.application.detached_work import start_detached
 from cloud_agent.domain.admin_tokens import (
     READS,
@@ -28,9 +29,10 @@ from cloud_agent.domain.admin_tokens import (
     token_actor,
 )
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.workers.process_services import services_of
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.admin_tokens import AdminTokenRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -48,7 +50,7 @@ SETUP_QUESTION = "/compute-deployment-profiles/access"
 
 
 def matched_route(request: Request) -> str:
-    """The path template of the route that matched, such as ``/admin/agent/servers``."""
+    """The path template of the route that matched, such as ``/v1/admin/servers``."""
     route = request.scope.get("route")
     return getattr(route, "path", None) or request.url.path
 
@@ -61,14 +63,13 @@ def _refused(status: int, error_type: str, message: str, token_id: str | None) -
     return typed_error(status, error_type, message)
 
 
-def _token_store(storage: Any) -> AdminTokenRepository:
-    store = getattr(storage, "admin_tokens", None) if storage is not None else None
-    if store is None:
+def _token_store(storage: Storage | None) -> Storage:
+    if storage is None:
         raise typed_error(503, "unavailable", "Admin tokens require a configured database.")
-    return store
+    return storage
 
 
-async def _read_token(store: AdminTokenRepository, presented: str) -> dict[str, Any] | None:
+async def _read_token(store: Storage, presented: str) -> dict[str, Any] | None:
     from cloud_agent.accounts.config import LocalAuthNotConfigured
     from cloud_agent.accounts.tokens import admin_token_hash
 
@@ -79,7 +80,7 @@ async def _read_token(store: AdminTokenRepository, presented: str) -> dict[str, 
     if token_hash is None:
         return None
     try:
-        return await store.token_by_hash(token_hash)
+        return await store.admin_tokens.token_by_hash(token_hash)
     except Exception:
         logger.warning(
             "admin_token_unavailable", exc_info=True, extra={"event": "admin_token_unavailable"}
@@ -125,14 +126,14 @@ async def admit_named_token(request: Request, presented: str, owners: Any, stora
     return token_actor(token_id)
 
 
-async def _note_use(store: AdminTokenRepository, row: dict[str, Any], address: str) -> None:
+async def _note_use(store: Storage, row: dict[str, Any], address: str) -> None:
     """Note the token's last use when the one recorded is stale; never raises."""
     since = row["now"] - USE_NOTE_INTERVAL
     last = row.get("last_used_at")
     if last is not None and last >= since and row.get("last_used_ip") == address:
         return
     try:
-        await store.note_token_use(token_id=row["id"], address=address, since=since)
+        await store.admin_tokens.note_token_use(token_id=row["id"], address=address, since=since)
     except Exception:
         logger.warning(
             "admin_token_use_unrecorded",
@@ -151,11 +152,9 @@ def user_agent_hash(request: Request, address: str) -> str | None:
 
 def _due(request: Request, client: str) -> bool:
     """Whether this process should ask the database to record a use by ``client``."""
-    state = request.app.state
-    remembered: dict[str, float] | None = getattr(state, "shared_token_uses", None)
-    if remembered is None or len(remembered) >= _REMEMBERED_CLIENTS:
-        remembered = {}
-        state.shared_token_uses = remembered
+    remembered = services_of(request.app, ApiServices).shared_token_uses
+    if len(remembered) >= _REMEMBERED_CLIENTS:
+        remembered.clear()
     now = time.monotonic()
     last = remembered.get(client)
     if last is not None and now - last < SHARED_USE_WINDOW_S:
@@ -166,7 +165,7 @@ def _due(request: Request, client: str) -> bool:
 
 async def _record_shared_use(
     request: Request,
-    store: AdminTokenRepository,
+    store: Storage,
     address: str,
     agent_hash: str | None,
     details: dict[str, Any],
@@ -174,7 +173,7 @@ async def _record_shared_use(
     """Record one use; whether it wrote a new row. A failure is asked about again next time."""
     failure: Exception | None = None
     try:
-        outcome = await store.record_shared_token_use(
+        outcome = await store.admin_tokens.record_shared_token_use(
             admin_ip=address,
             user_agent_hash=agent_hash,
             details=details,
@@ -184,7 +183,8 @@ async def _record_shared_use(
         outcome, failure = None, exc
     if outcome is None:
         # No row was written: ask again on the next request, not an hour later.
-        request.app.state.shared_token_uses.pop(_client(address, agent_hash), None)
+        remembered = services_of(request.app, ApiServices).shared_token_uses
+        remembered.pop(_client(address, agent_hash), None)
         logger.warning(
             "admin_token_shared_use_unrecorded",
             exc_info=failure,
@@ -218,16 +218,15 @@ async def note_shared_token_use(request: Request, storage: Any) -> None:
         "window_s": SHARED_USE_WINDOW_S,
     }
     recorded = False
-    store = getattr(storage, "admin_tokens", None) if storage is not None else None
-    if store is not None and _due(request, _client(address, agent_hash)):
-        recorded = await _record_shared_use(request, store, address, agent_hash, details)
+    if storage is not None and _due(request, _client(address, agent_hash)):
+        recorded = await _record_shared_use(request, storage, address, agent_hash, details)
     if recorded or request.method not in READS:
         _alert(address, details)
 
 
 def _alert(address: str, details: dict[str, Any]) -> None:
     """Log a use of the shared token, and send it to the alert webhook if one is set."""
-    from cloud_agent.deployment.operational_health import ENV_ALERT_WEBHOOK
+    from cloud_agent.providers.alert_webhook import ENV_ALERT_WEBHOOK
     from cloud_agent.settings import setting_env
 
     event = {"address": address, "method": details["method"], "route": details["route"]}
@@ -238,7 +237,7 @@ def _alert(address: str, details: dict[str, Any]) -> None:
 
 
 async def _deliver(event: dict[str, str]) -> None:
-    from cloud_agent.deployment.operational_health import deliver_event
+    from cloud_agent.providers.alert_webhook import deliver_event
 
     try:
         await deliver_event("admin_token_shared_use", event)

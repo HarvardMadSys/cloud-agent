@@ -8,45 +8,55 @@ another run or restore came after it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
-from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
-from cloud_agent.api._workspace_repositories import require_every_repository
+from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import TurnOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.api.workspace import (
-    _owning_sandbox_manager,
-    _require_files_ready,
-    _whole_workspace_sandbox_manager,
-    _workspace_read_error,
+from cloud_agent.application.workspace.chat_workspace import (
+    ChatWorkspace,
+    WorkspaceNotReady,
+    host_failure,
+    require_files_ready,
+    require_workspace_sandbox,
 )
-from cloud_agent.application.file_restores import record_ended_restore
+from cloud_agent.application.workspace.file_restores import record_ended_restore
+from cloud_agent.application.workspace.workspace_repositories import (
+    every_repository_open,
+    require_every_repository,
+)
+from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.domain.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.file_restores import (
+    ChangedFiles,
     FileChanges,
     FileRestore,
     FileRestoreList,
     FileRestoreRequest,
 )
-from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY, RUNS_NOT_ENDED
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_files import (
+    COMPARE_FILES,
+    RESTORE_FILES,
+    RestoreRequest,
+)
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
+from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        ConversationQueries,
-        SandboxRepository,
-        SourceControlRepository as SourceControlPort,
-    )
-    from cloud_agent.ports.file_restores import FileRestoreRepository, FileRestoreRow
+    from cloud_agent.domain.file_restores import FileRestoreRow
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/agent", tags=["agent-jobs"])
+router = APIRouter(prefix="/v1", tags=["agent-jobs"], dependencies=[Depends(never_cached)])
 
 #: The restores a chat's page shows.
 MOST_LISTED = 50
@@ -68,15 +78,6 @@ _UNKNOWN_OUTCOME = "failed"
 _OUTDATED = "outdated"
 
 
-class _RestoreStorage(Protocol):
-    """What these routes reach for."""
-
-    conversation_queries: ConversationQueries
-    file_restores: FileRestoreRepository
-    sandbox: SandboxRepository
-    source_control: SourceControlPort
-
-
 class _Target(NamedTuple):
     """The saved state to go to, and the turn it is named after."""
 
@@ -89,7 +90,7 @@ def _sandbox_id(job: JobRow) -> str | None:
     return (job.get("thread_sandbox") or {}).get("sandbox_id")
 
 
-async def _target(store: _RestoreStorage, job: JobRow, reverses: str | None) -> _Target:
+async def _target(store: Storage, job: JobRow, reverses: str | None) -> _Target:
     """What the caller asks to go back to, or a refusal."""
     if reverses is None:
         point = job.get("files_point")
@@ -129,22 +130,22 @@ def _session_lost(job: JobRow) -> bool:
     return (job.get("thread_sandbox") or {}).get("context_status") == "lost"
 
 
-async def _require_restorable(job: JobRow, store: SandboxRepository) -> None:
+async def _require_restorable(job: JobRow, store: Storage) -> None:
     """Refuse a restore while the files are not ready, or that the chat's host would do unsafely."""
-    await _require_files_ready(job=job, store=store)
-    if _session_lost(job) and not await store.host_advertises(
+    await require_files_ready(job, store)
+    if _session_lost(job) and not await store.sandbox.host_advertises(
         host=str(job["thread_sandbox"]["host"]), capability=LOST_RUN_CLEANUP_CAPABILITY
     ):
-        raise _workspace_not_ready()
+        raise WorkspaceNotReady
 
 
-def _restore_error(job: JobRow, exc: SandboxManagerError) -> HTTPException:
+def _restore_error(job: JobRow, exc: SandboxManagerError) -> Refused | Unavailable:
     """A server's failure to restore, as the owner reads it."""
-    if exc.status_code != 409 or exc.message != RUNS_NOT_ENDED or not _session_lost(job):
-        return _workspace_read_error(exc)
+    if not exc.refused_with(RUNS_NOT_ENDED) or not _session_lost(job):
+        return host_failure(exc)
     # The page shows no run, and the server may not have heard yet that the lost one was given up.
-    return typed_error(
-        409,
+    return Refused(
+        "conflict",
         "files_in_use",
         "Nothing was restored: a run on these files has not ended on the server yet. "
         "Try again in a moment.",
@@ -177,45 +178,51 @@ def _view(row: FileRestoreRow) -> FileRestore:
     )
 
 
-@router.get("/jobs/{job_id}/files/restore", response_model=FileChanges)
+def _parts(changes: FileChanges) -> tuple[ChangedFiles, ...]:
+    return changes.returns, changes.changes, changes.goes, changes.left_alone
+
+
+@router.get("/tasks/{task_id}/files/restore", response_model=FileChanges)
 async def preview_file_restore(
-    job_id: str,
+    job_id: TurnOfTask,
     reverses: str | None = Query(None, max_length=64, description="A restore to undo instead."),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _RestoreStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> FileChanges:
     """What putting the files back to before this turn would change now."""
-    job_store: _RestoreStorage = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job_store: Storage = require_store(store)
+    job = await _owned_job(job_store, job_id, user)
     target = await _target(job_store, job, reverses)
-    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
+    workspace = await ChatWorkspace.open(
+        job, user, store=job_store, app_credentials=app_credentials, whole=True
+    )
     try:
-        answer = await sandbox_manager.compare_files(_workspace_id(job), target.point)
+        answer = await workspace.ask(COMPARE_FILES, NoFields(), point=target.point)
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc) from exc
+        raise host_failure(exc) from exc
     if answer.get("error"):
         raise _refusal(answer)
     return FileChanges.model_validate(answer)
 
 
-@router.post("/jobs/{job_id}/files/restore", response_model=FileRestore)
+@router.post("/tasks/{task_id}/files/restore", response_model=FileRestore)
 async def restore_files(
-    job_id: str,
+    job_id: TurnOfTask,
     body: FileRestoreRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _RestoreStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> FileRestore:
     """Put the files back to before this turn, once no agent works on them.
 
     It covers every change since, those of other chats in the workspace and of its owner included.
     """
-    job_store: _RestoreStorage = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job_store: Storage = require_store(store)
+    job = await _owned_job(job_store, job_id, user)
     target = await _target(job_store, job, body.reverses)
     # Before a repeat's answer as well: it names files, also of a repository closed since.
-    await require_every_repository(
+    repositories = await require_every_repository(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
     done = await job_store.file_restores.get(
@@ -224,8 +231,9 @@ async def restore_files(
     if done is not None and done["finished_at"] is not None and done["point"] == target.point:
         # Whatever uses the files now, and whether their server answers, does not matter to a repeat.
         return _repeated(done)
-    sandbox_manager = await _owning_sandbox_manager(job_store, job)
-    await _require_restorable(job, job_store.sandbox)
+    require_workspace_sandbox(job)
+    workspace = await ChatWorkspace.at_host(job, repositories, job_store)
+    await _require_restorable(job, job_store)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores
     begun = await restores.begin(
@@ -244,11 +252,10 @@ async def restore_files(
     if begun.outdated:
         raise _outdated()
     try:
-        answer = await sandbox_manager.restore_files(
-            _workspace_id(job),
-            target.point,
-            request_id=body.request_id,
-            asked_at=asked_at(asked),
+        answer = await workspace.ask(
+            RESTORE_FILES,
+            RestoreRequest.model_construct(request_id=body.request_id, asked_at=asked_at(asked)),
+            point=target.point,
         )
     except SandboxManagerError as exc:
         # A server that refuses did nothing. Any other failure may have come after its work.
@@ -268,8 +275,8 @@ async def restore_files(
     thread_id = str(job["thread_id"])
     # Those before it may have ended without an answer.
     for earlier in answer.get("ended_restores") or ():
-        await record_ended_restore(restores, earlier["id"], earlier, thread_id=thread_id)
-    finished = await record_ended_restore(restores, body.request_id, answer, thread_id=thread_id)
+        await record_ended_restore(job_store, earlier["id"], earlier, thread_id=thread_id)
+    finished = await record_ended_restore(job_store, body.request_id, answer, thread_id=thread_id)
     if heard := answer.get("heard"):
         await restores.close_unanswered(thread_id=thread_id, **heard)
     logger.info(
@@ -281,17 +288,29 @@ async def restore_files(
     return _view(finished)
 
 
-@router.get("/jobs/{job_id}/files/restores", response_model=FileRestoreList)
+@router.get("/tasks/{task_id}/files/restores", response_model=FileRestoreList)
 async def list_file_restores(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _RestoreStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> FileRestoreList:
-    """The restores of the files in this chat's workspace."""
-    job_store: _RestoreStorage = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    """The restores of the files in this chat's workspace.
+
+    They name no file, only how many, while a repository of the chat is closed to the owner.
+    """
+    job_store: Storage = require_store(store)
+    job = await _owned_job(job_store, job_id, user)
     sandbox_id = _sandbox_id(job)
     if sandbox_id is None:
         return FileRestoreList(restores=[])
     rows = await job_store.file_restores.newest(sandbox_id=sandbox_id, limit=MOST_LISTED)
-    return FileRestoreList(restores=[_view(row) for row in rows])
+    restores = [_view(row) for row in rows]
+    named = [part for one in restores for part in _parts(one.changes) if part.paths]
+    # GitHub is asked only where there is a file name to withhold: a page reads this on a clock.
+    if named and not await every_repository_open(
+        job=job, user=user, store=job_store, app_credentials=app_credentials
+    ):
+        for part in named:
+            part.paths = []
+    return FileRestoreList(restores=restores)

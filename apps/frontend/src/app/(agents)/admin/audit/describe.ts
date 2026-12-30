@@ -1,11 +1,22 @@
-import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { fullMoment } from '@/components/features/admin/dates';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import { formatDuration } from '@/lib/metricFormat';
 import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
 
-import { formatSettingValue } from '../hosts/settings';
-import { agentName } from '../settings/AgentVersions';
-import { countOf } from '../shared';
-import { auditChanges, settingChanges } from './changes';
+import { agentName } from '../agents/agentNames';
+import { countOf, number } from '../shared';
+import { accountName, since, type Since } from './actors';
+import {
+  auditChanges,
+  changeField,
+  changeValue,
+  SETTING_SAVES,
+  settingChanges,
+  type NamedSetting,
+} from './changes';
+import { fieldsOf } from './recordedFields';
+import type { RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
@@ -23,17 +34,13 @@ function count(value: unknown): number | null {
  */
 function hostSettingChanges(
   details: Details,
-  definitions: HostSettingDefinition[],
+  definitions: NamedSetting[],
   scope: { where: string; inherited: string },
 ): string[] {
   return settingChanges(details).map(({ field, before, after: value }) => {
-    const definition = definitions.find((item) => item.key === field);
-    const label = definition?.label ?? field;
-    const show = (raw: unknown) => {
-      const number = count(raw);
-      if (number === null) return scope.inherited;
-      return definition ? formatSettingValue(definition, number) : String(number);
-    };
+    const label = definitions.find((item) => item.key === field)?.label ?? field;
+    const show = (raw: unknown) =>
+      count(raw) === null ? scope.inherited : changeValue(raw, field, definitions);
     return count(value) === null
       ? `Reset ${label} ${scope.where} to ${scope.inherited} (was ${show(before)})`
       : `Set ${label} to ${show(value)} ${scope.where} (was ${show(before)})`;
@@ -49,13 +56,11 @@ const FIXED: Record<string, string> = {
   'agent.database.pgadmin.open': 'Opened pgAdmin',
   'agent.database.pgadmin.setup': 'Set up pgAdmin',
   'agent.settings.update': 'Changed application settings',
+  'agent.settings.test_alert': 'Sent a test alert',
   'agent.source_control.github_app_created': 'Created the GitHub App',
-  'agent.compute.connection.create': 'Added a server connection',
-  'agent.compute.connection.update': 'Updated a server connection',
-  'agent.compute.connection.remove': 'Removed a server connection',
   'agent.compute.profile.create': 'Added a server setup',
   'agent.compute.profile.remove': 'Removed a server setup',
-  'agent.compute.cloudlab_autoscaling.set': 'Changed autoscaling',
+  'agent.compute.cloudlab_autoscaling.set': 'Changed auto-scaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
   'agent.compute.server.force_remove':
     'Forced a server’s removal without the provider’s confirmation that its machine is gone',
@@ -65,7 +70,9 @@ const FIXED: Record<string, string> = {
   'agent.local_broadcast.cancel': 'Cancelled a scheduled mail to accounts',
   'agent.compute.profile.automatic_create': 'Prepared server setups automatically',
   'agent.compute.cloudlab_defaults.set': 'Changed CloudLab defaults',
+  'agent.compute.defaults.set': 'Changed the values new servers start from',
   'agent.compute.ssh_key.set': 'Changed the SSH key new servers sign in with',
+  'agent.compute.server_setup.set': 'Changed the Server setup values',
   'agent.compute.chameleon_defaults.set': 'Changed Chameleon defaults',
   'agent.compute.allocation.policy': 'Changed a server’s lease policy',
   'agent.compute.server.add': 'Requested a new server',
@@ -73,6 +80,7 @@ const FIXED: Record<string, string> = {
   'agent.compute.allocation.import': 'Requested importing an existing server',
   'agent.compute.allocation.extend': 'Requested a lease extension',
   'agent.compute.allocation.retire': 'Requested releasing a server',
+  'agent.compute.autoscaling.retry': 'Let auto-scaling try again after failed servers',
   'agent.compute.operation.retry': 'Requested a retry of a server operation',
   'agent.compute.operation.cancel': 'Requested cancelling a server operation',
   'agent.compute.operation.resolve': 'Requested resolving a server operation by hand',
@@ -91,12 +99,15 @@ export function auditOutcome(
   return entry.outcome === 'replayed' || recorded === 'replayed' ? 'replayed' : 'done';
 }
 
-/** What came of a request recorded before it ran; null for a row that recorded its own result. */
-export function describeResult(entry: AdminAuditLogEntry): string | null {
+/**
+ * What came of a request recorded before it ran; null for a row that recorded its own result. `say`
+ * words how long it took.
+ */
+export function describeResult(entry: AdminAuditLogEntry, say = formatDuration): string | null {
   if (entry.outcome !== 'requested') return null;
   if (entry.result === null) return 'Still in progress';
   if (entry.result === 'unrecorded') return 'Outcome no longer recorded';
-  const later = entry.result_at ? ` ${after(entry.created_at, entry.result_at)} later` : '';
+  const later = entry.result_at ? ` ${after(entry.created_at, entry.result_at, say)} later` : '';
   if (entry.result === 'applied') return `Completed${later}`;
   if (entry.result === 'failed') return `Failed${later}`;
   return 'Cancelled';
@@ -154,36 +165,14 @@ export function actionWords(action: string): string {
 type Sentence = (row: {
   details: Details;
   host: string;
-  definitions: HostSettingDefinition[];
+  definitions: NamedSetting[];
   entry: AdminAuditLogEntry;
+  names?: RecordNames;
 }) => string;
 
-/** "2 min" or "3 h". */
-function after(from: string, to: string): string {
-  const seconds = Math.max(0, (new Date(to).getTime() - new Date(from).getTime()) / 1000);
-  if (seconds < 60) return 'moments';
-  if (seconds < 3_600) return `${Math.floor(seconds / 60)} min`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)} h`;
-  return `${Math.floor(seconds / 86_400)} d`;
-}
-
-/** What became of an account after a row was written. */
-type Since = 'closed' | 'erased' | null;
-
-/**
- * The console calls the stored `deleted` state closed. An erased account keeps it, so erased is
- * read first.
- */
-export function since(deleted = false, erased = false): Since {
-  if (erased) return 'erased';
-  return deleted ? 'closed' : null;
-}
-
-/** With the end of the id, because an erased account's name can belong to a new account. */
-export function accountName(id: string | null, label: string | null, gone: Since = null): string {
-  if (id === null) return label ?? 'an account';
-  const name = `${label || 'Unnamed user'} (${shortId(id)})`;
-  return gone ? `${name}, since ${gone}` : name;
+function after(from: string, to: string, say = formatDuration): string {
+  const length = Date.parse(to) - Date.parse(from);
+  return (length >= 60_000 && say(length)) || 'moments';
 }
 
 function subject(entry: AdminAuditLogEntry): string {
@@ -202,7 +191,7 @@ function sandbox(entry: AdminAuditLogEntry, details: Details): string {
 /** The stored `delete` and `resume` read as the console names them. */
 const ACCOUNT: Record<string, (who: string) => string> = {
   approve: (who) => `Approved ${who}`,
-  reject: (who) => `Rejected ${who}’s application`,
+  reject: (who) => `Declined ${who}’s application`,
   revoke: (who) => `Revoked ${who}’s access to Agent`,
   suspend: (who) => `Suspended ${who}`,
   restore: (who) => `Lifted the suspension of ${who}`,
@@ -295,7 +284,7 @@ function tokenName(details: Details, entry: AdminAuditLogEntry): string {
 /** How long one shared-token entry stands for. */
 function windowLength(details: Details): string {
   const seconds = count(details.window_s) ?? 3_600;
-  return seconds === 3_600 ? 'hour' : `${Math.round(seconds / 60)} min`;
+  return seconds === 3_600 ? 'hour' : (formatDuration(seconds * 1000) ?? 'hour');
 }
 
 const TOKEN_SENTENCES: Record<string, Sentence> = {
@@ -315,13 +304,36 @@ const TOKEN_SENTENCES: Record<string, Sentence> = {
   },
 };
 
+/** The log has only the ID of an account or a key, on purpose. */
+function connection(
+  done: string,
+  { target_id: id }: AdminAuditLogEntry,
+  names?: RecordNames,
+): string {
+  const named = names?.known.get(id);
+  if (named)
+    return `${done} the ${named.kind === 'key' ? 'SSH key' : 'cloud account'} ${named.name}`;
+  const since = done !== 'Removed' && names?.gone.has(id) ? ' (removed)' : '';
+  return `${done} the cloud account or SSH key ${shortId(id)}${since}`;
+}
+
 const SENTENCES: Record<string, Sentence> = {
   ...ACCOUNT_SENTENCES,
   ...PROVIDED_SENTENCES,
   'agent.local_account.set_running_turns': ({ details, entry }) =>
     `Set ${subject(entry)}’s running turns limit to ${runningTurns(details.to)} (was ${runningTurns(details.from)})`,
   ...TOKEN_SENTENCES,
+  'agent.compute.connection.create': ({ entry, names }) => connection('Added', entry, names),
+  'agent.compute.connection.update': ({ entry, names }) => connection('Updated', entry, names),
+  'agent.compute.connection.remove': ({ entry, names }) => connection('Removed', entry, names),
   'agent.local_login_events.purge': ({ details, entry }) => {
+    const before = text(details.before);
+    if (before) {
+      const deleted = count(details.deleted);
+      const records = deleted === 1 ? 'sign-in record' : 'sign-in records';
+      return `Deleted ${number(deleted)} ${records} from before ${fullMoment(before)}`;
+    }
+    // One written before the moment was recorded.
     const days = count(details.older_than_days);
     const age = days === null ? '' : ` older than ${countOf(days, 'day', 'days')}`;
     return entry.target_user_id
@@ -372,7 +384,7 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.runner_host.set_settings': ({ details, host, definitions }) => {
     const lines = hostSettingChanges(details, definitions, {
       where: `on ${host}`,
-      inherited: 'the Settings value',
+      inherited: 'the value of every server',
     });
     return lines.length > 0 ? lines.join('; ') : `Changed sandbox settings on ${host}`;
   },
@@ -389,18 +401,22 @@ const SENTENCES: Record<string, Sentence> = {
     return next ? `Sent new sandboxes to ${next}` : 'Let new sandboxes go to any available server';
   },
   'agent.runner_host.set_slots': ({ details, host }) => {
-    const next = count(details.new_slots);
-    const previous = count(details.old_slots);
+    // Earlier rows name the two numbers instead.
+    const change = settingChanges(details).find(({ field }) => field === 'slots');
+    const next = count(change ? change.after : details.new_slots);
+    const previous = count(change ? change.before : details.old_slots);
     return next === null
-      ? `Put ${host} back on its own number of turns at once`
-      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'its own'})`;
+      ? `Put ${host} back on the number of turns at once from its installation`
+      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'the number from its installation'})`;
   },
   'agent.runner_host.drain': ({ host }) => `Paused new work on ${host}`,
   'agent.runner_host.undrain': ({ host }) => `Resumed new work on ${host}`,
   'agent.runner_host.remove': ({ details, host }) =>
-    details.force === true
-      ? `Removed ${host} from the pool while it was running work`
-      : `Removed ${host} from the pool`,
+    details.force === true && details.reason === 'gone'
+      ? `Removed ${host} from the pool after it went silent`
+      : details.force === true
+        ? `Removed ${host} from the pool while it was running work`
+        : `Removed ${host} from the pool`,
   'agent.runner_host.forget': ({ host }) => `Forgot ${host}`,
   'agent.runner_host.enroll_token_issued': ({ host }) => `Issued an enrollment token for ${host}`,
   'agent.sandbox.stop': ({ details, host, entry }) =>
@@ -409,100 +425,114 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.profiling.stop': ({ details }) => measurementChange('off', details),
 };
 
+const HOSTS = ['host', 'new_host'];
+
+/** The details with each server under the name the rest of the console gives it. */
+function withServerNames(details: Details, names?: RecordNames): Details {
+  const named = HOSTS.flatMap((key) => {
+    const name = names?.known.get(String(details[key]))?.name;
+    return name ? [[key, name]] : [];
+  });
+  return { ...details, ...Object.fromEntries(named) };
+}
+
 export function describeAuditEntry(
   entry: AdminAuditLogEntry,
-  definitions: HostSettingDefinition[] = [],
+  definitions: NamedSetting[] = [],
+  names?: RecordNames,
 ): string {
   const sentence = SENTENCES[entry.action];
   if (sentence) {
-    const details = asRecord(entry.details);
-    return sentence({ details, host: text(details.host) ?? 'a server', definitions, entry });
+    const details = withServerNames(asRecord(entry.details), names);
+    const host = text(details.host) ?? 'a server';
+    return sentence({ details, host, definitions: fieldsOf(entry, definitions), entry, names });
   }
   return FIXED[entry.action] ?? actionWords(entry.action);
 }
 
-/** The deployment's shared `ADMIN_TOKEN`: recovery access no person is attached to. */
-const SHARED_TOKEN = 'admin-token';
-
-const BREAK_GLASS: Record<string, string> = {
-  [SHARED_TOKEN]: 'Shared recovery token',
-  'deployment-bootstrap': 'Bootstrap command',
-  'first-run-setup': 'First-run setup',
-};
-
-const SYSTEM: Record<string, string> = {
-  'sandbox-deletion-worker': 'Sandbox cleanup',
-  'user-deletion-sweeper': 'Deleted-chat cleanup',
-  'signup-policy': 'Sign-up policy',
-  'admin-emails': 'Administrator email list',
-  // Approves the accounts it creates when "Approve new accounts" is on.
-  'sign-in-provider': 'Sign-in provider',
-};
-
-export interface AuditActor {
-  label: string;
-  /** A named admin token's name. */
-  token?: string;
-  /** No person is attached to the shared token. */
-  warning?: string;
-  title?: string;
-  /** `alert`: access that belongs to no account; `quiet`: automation. */
-  tone?: 'alert' | 'quiet';
-  owner?: { name: string; id: string | null };
+/** A setting's name, or the key of one that has none, read as words. */
+function fieldName(field: string, fields: NamedSetting[], definitions: NamedSetting[]): string {
+  const name = changeField(field, fields, definitions);
+  return name === field ? field.replace(/[._]/g, ' ') : name;
 }
 
-function namedToken(entry: AdminAuditActor, currentUserId: string | null | undefined): AuditActor {
-  const raw = entry.actor_id ?? '';
-  const token = entry.actor_token;
-  const name = token?.name ?? token?.id ?? raw.replace(/^token:/, '');
-  const ownerId = token?.owner_account_id ?? null;
-  const owner =
-    ownerId !== null && ownerId === currentUserId
-      ? 'you'
-      : accountName(ownerId, entry.actor_label, since(entry.actor_deleted, entry.actor_erased));
-  return {
-    label: `Admin token · ${name}`,
-    token: name,
-    title: raw,
-    owner: { name: owner, id: ownerId },
-  };
+interface RecordedChange {
+  key: string;
+  field: string;
+  before: string;
+  after: string;
+  /** What was added to a list and taken from it. */
+  moved?: string;
 }
 
-function noAccount(raw: string): AuditActor {
-  if (raw === SHARED_TOKEN) {
+/** The values an entry changed, each with its field, by its key and as it is called. */
+export function recordedChanges(
+  entry: AdminAuditLogEntry,
+  definitions: NamedSetting[],
+  names?: RecordNames,
+): RecordedChange[] {
+  const save = SETTING_SAVES[entry.action];
+  const fields = fieldsOf(entry, definitions);
+  const show = (value: unknown, field: string) =>
+    value === null && save?.cleared ? save.cleared : changeValue(value, field, fields, names);
+  return auditChanges(entry.details).map(({ field, before, after: value, moved }) => ({
+    key: field,
+    field: fieldName(field, fields, definitions),
+    before: show(before, field),
+    after: show(value, field),
+    moved,
+  }));
+}
+
+/** `4 GiB → 8 GiB`. Of a list, `Added lab.edu`. */
+const change = ({ before, after: value, moved }: Omit<RecordedChange, 'key' | 'field'>) =>
+  moved ?? `${before} → ${value}`;
+
+/** Each in a line, `Memory: 4 GiB → 8 GiB`, without the number of the document's revision. */
+export const changesInWords = (...entry: Parameters<typeof recordedChanges>): string[] =>
+  recordedChanges(...entry)
+    .filter(({ key }) => key !== 'revision')
+    .map((one) => `${one.field}: ${change(one)}`);
+
+/** An entry as a list has it. */
+export interface ListedEntry {
+  what: string;
+  /** The account it was about, or the servers whose setting it was, where `what` has neither. */
+  target: string | null;
+  /**
+   * `4 GiB → 8 GiB`, or `Memory: 4 GiB → 8 GiB` for each of several, where `what` has none. Of a
+   * list, `Added lab.edu`.
+   */
+  values: string[];
+}
+
+/**
+ * What an entry says in a list, the Audit log and any other, so that a change reads the same in
+ * all of them. `describeAuditEntry` says it in one sentence, for an export.
+ */
+export function describeRow(
+  entry: AdminAuditLogEntry,
+  definitions: NamedSetting[] = [],
+  names?: RecordNames,
+): ListedEntry {
+  const each = changesInWords(entry, definitions, names);
+  const save = SETTING_SAVES[entry.action];
+  if (save && each.length > 0) {
+    const { host } = withServerNames(asRecord(entry.details), names);
+    const [first] = recordedChanges(entry, definitions, names);
+    const one = each.length === 1;
     return {
-      label: BREAK_GLASS[raw],
-      warning: 'No person attached',
-      title: 'The deployment’s ADMIN_TOKEN, which belongs to no person',
-      tone: 'alert',
+      what: `Changed ${one ? first.field : `${each.length} settings`}`,
+      target: save.on(text(host) ?? 'One server'),
+      values: one ? [change(first)] : each,
     };
   }
-  const operator = raw.startsWith('operator:') ? `Operator ${raw.slice(9)}` : raw;
+  const what = describeAuditEntry(entry, definitions, names);
+  const target = entry.target_label;
+  const general = entry.action in FIXED || entry.action === 'agent.sandbox_archive_settings.set';
   return {
-    label: BREAK_GLASS[raw] ?? operator,
-    title: 'Access that belongs to no account',
-    tone: 'alert',
+    what,
+    target: target && !what.includes(target) ? target : null,
+    values: general ? each : [],
   };
-}
-
-/** Access that belongs to no account is always marked. */
-export function describeActor(
-  entry: AdminAuditActor,
-  currentUserId: string | null | undefined,
-): AuditActor {
-  const raw = entry.actor_id ?? '';
-  const type = entry.actor_type;
-  if (type === 'admin' || type === 'user') {
-    const id = entry.actor_account_id;
-    if (id && currentUserId && id === currentUserId) return { label: 'You', title: id };
-    const gone = since(entry.actor_deleted, entry.actor_erased);
-    return { label: accountName(id, entry.actor_label, gone), title: id ?? raw };
-  }
-  if (type === 'named_token') return namedToken(entry, currentUserId);
-  if (type === 'break_glass') return noAccount(raw);
-  if (type === 'service') {
-    return { label: raw.replace(/^(service|admin):/, ''), title: raw, tone: 'quiet' };
-  }
-  if (type === 'system') return { label: SYSTEM[raw] ?? 'System', title: raw, tone: 'quiet' };
-  return { label: 'Not signed in', title: raw, tone: 'quiet' };
 }

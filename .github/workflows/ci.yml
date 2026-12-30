@@ -37,7 +37,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PYTHON_VERSION: "3.12"
+  # The images' version. uv reads this name, and takes the runner's own newest
+  # Python without it, whatever `uv python install` installed.
+  UV_PYTHON: "3.12"
   UV_VERSION: "0.9.7"
   NODE_VERSION: "22"
   GITLEAKS_VERSION: "8.30.1"
@@ -159,8 +161,11 @@ jobs:
             backend=false
           fi
 
-          # The app, and the OpenAPI snapshot its client tests check against.
-          if matches '^(apps/frontend/|apps/backend/openapi.json$)'; then
+          # The app, and the files outside it that its tests and scripts read:
+          # the OpenAPI snapshot, the catalog, and examples the server is held to
+          # as well (READ_BY_WEB in scripts/ci_affected.py).
+          if matches '^(apps/frontend/|apps/backend/openapi.json$|deploy/release/artifact_catalog.json$)' \
+             || matches '^tests/fixtures/((edit_line_counts|goal_reports|side_chat_job_receipt)\.json$|trajectory(_events)?/)'; then
             web=true
           else
             web=false
@@ -305,7 +310,7 @@ jobs:
           save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
-        run: uv python install ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ env.UV_PYTHON }}
 
       # `--locked` in every job: the images install the committed lock, so a
       # stale one must fail here instead of being re-resolved.
@@ -395,7 +400,7 @@ jobs:
           save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
-        run: uv python install ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ env.UV_PYTHON }}
 
       - name: Sync dependencies
         run: uv sync --locked
@@ -427,7 +432,12 @@ jobs:
             mapfile -t paths <<< "${files}"
           fi
           export REPOSITORY_READS_DIR="${RUNNER_TEMP}/repository-reads"
-          uv run pytest "${record[@]}" -n 4 --dist loadfile -q -m "not external and not dbtest" --junitxml="${RUNNER_TEMP}/unit.xml" "${paths[@]}"
+          # The runners of a pool machine share /tmp, where pytest keeps the files of a
+          # killed run, about 3 GB, for three days. This folder is emptied for each job.
+          # Only alone in its folder may a run drop the files of passed tests: next to
+          # others, pytest can then delete those of a run still at work.
+          export PYTEST_DEBUG_TEMPROOT="${RUNNER_TEMP}"
+          uv run pytest "${record[@]}" -o tmp_path_retention_policy=failed -n 4 --dist loadfile -q -m "not external and not dbtest" --junitxml="${RUNNER_TEMP}/unit.xml" "${paths[@]}"
 
       # After the whole tier: every test file that read docs/ or
       # apps/frontend/ has to be among the ones the step above runs alone
@@ -476,7 +486,7 @@ jobs:
           prune-cache: false
 
       - name: Set up Python
-        run: uv python install ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ env.UV_PYTHON }}
 
       - name: Sync dependencies
         run: uv sync --locked
@@ -702,7 +712,7 @@ jobs:
           save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
-        run: uv python install ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ env.UV_PYTHON }}
 
       - name: Sync dependencies
         run: uv sync --locked
@@ -765,13 +775,14 @@ jobs:
           PY
 
       # loadfile is the load-bearing half: each worker has one database, and
-      # `reset_agent_tables` truncates a whole schema.
+      # `reset_agent_tables` truncates a whole schema. Only tests/integration is
+      # collected, and tests/conftest.py refuses a `dbtest` anywhere else.
       - name: Pytest (dbtest tier)
         run: |
           set -euo pipefail
-          paths=(tests)
+          paths=(tests/integration)
           if [ "${SHARD}" != "1/1" ]; then
-            files="$(uv run python scripts/ci_shard.py --shard "${SHARD}" -- -m "dbtest")"
+            files="$(uv run python scripts/ci_shard.py --shard "${SHARD}" -- -m "dbtest" "${paths[@]}")"
             mapfile -t paths <<< "${files}"
           fi
           uv run pytest -q -n 4 --dist loadfile -m "dbtest" --junitxml="${RUNNER_TEMP}/dbtest.xml" "${paths[@]}"
@@ -997,8 +1008,9 @@ jobs:
           echo "Web: green"
 
   # A pull request skips these when its web changes are only unit tests,
-  # Markdown, the ESLint ratchets or the OpenAPI snapshot (`changes`), which
-  # neither the builds nor the browser tests read.
+  # Markdown, the ESLint ratchets, the OpenAPI snapshot or the examples in
+  # tests/fixtures/ (`changes`), which neither the builds nor the browser tests
+  # read.
   #
   # Four runners, each with a quarter of the browser suite (Playwright's
   # --shard), because this job finished last in most web pull requests. The first
@@ -2022,7 +2034,7 @@ jobs:
           save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
-        run: uv python install ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ env.UV_PYTHON }}
 
       # The docs toolchain, without the application.
       - name: Sync dependencies

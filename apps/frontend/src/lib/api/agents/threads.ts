@@ -1,6 +1,7 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import type { ApiSchemas } from '../generated';
 import { getJsonOrNull, requestJson, withQuery } from '../request';
+import type { Sent } from '../sent';
 import { isNamedProject, isTemporaryWorkspace, namedProjectId } from '@/lib/temporaryWorkspace';
 import type { AgentJobApi } from './jobs';
 
@@ -14,12 +15,22 @@ export type AgentThreadApi = Omit<ApiSchemas['AgentThreadResponse'], 'jobs' | 'm
   messages: AgentThreadMessageApi[];
 };
 
-/** Every field is sent; one the runtime does not report is null, shown as a dash, never as zero. */
-export type AgentThreadStatsApi = Required<ApiSchemas['AgentThreadStatsResponse']>;
+/** A count that an agent did not report is null, shown as a dash, never as zero. */
+export type AgentThreadStatsApi = Sent<ApiSchemas['ThreadStats']>;
 
 export type AgentConversationApi = Omit<ApiSchemas['AgentConversation'], 'job'> & {
   job: AgentJobApi;
 };
+
+export type SideChatApi = ApiSchemas['AgentSideChat'];
+
+/** The side chats of a conversation, the one last active first. */
+export async function listSideChats(threadId: string): Promise<SideChatApi[]> {
+  const answer = await requestJson<ApiSchemas['AgentSideChatsResponse']>(
+    `/v1/tasks/${encodeURIComponent(threadId)}/side-chats`,
+  );
+  return answer.side_chats;
+}
 
 /** A longer `q` is refused (422). */
 export const CONVERSATION_SEARCH_MAX_CHARS = 200;
@@ -43,7 +54,7 @@ export async function listAgentConversations(
   } = {},
   signal?: AbortSignal,
 ): Promise<{ conversations: AgentConversationApi[]; next_cursor: string | null }> {
-  const path = withQuery('/v1/agent/conversations', {
+  const path = withQuery('/v1/search/tasks', {
     limit: options.limit ?? 50,
     q: options.q,
     ...repoQuery(options.repo),
@@ -57,9 +68,12 @@ export async function listAgentConversations(
 export type AgentProjectApi = ApiSchemas['AgentProject'];
 
 /** Separate from the job list, whose newest-first window leaves out dormant projects. */
-export async function listAgentProjects(archived = false): Promise<AgentProjectApi[]> {
-  const path = `/v1/agent/projects${archived ? '?archived=true' : ''}`;
-  return (await requestJson<{ projects: AgentProjectApi[] }>(path)).projects;
+export async function listAgentProjects(
+  archived = false,
+  signal?: AbortSignal,
+): Promise<AgentProjectApi[]> {
+  const path = `/v1/task-groups${archived ? '?archived=true' : ''}`;
+  return (await requestJson<{ projects: AgentProjectApi[] }>(path, { signal })).projects;
 }
 
 export interface ThreadHistoryOptions {
@@ -73,7 +87,7 @@ export async function getAgentJobThread(
   jobId: string,
   options: ThreadHistoryOptions = {},
 ): Promise<AgentThreadApi | null> {
-  const path = withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread`, { ...options });
+  const path = withQuery(`/v1/tasks/${encodeURIComponent(jobId)}`, { ...options });
   const resp = await fetchWithAuth(path);
   if (resp.status === 404) return null;
   return jsonOrThrow<AgentThreadApi>(resp);
@@ -83,7 +97,7 @@ export async function getAgentThreadStats(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<AgentThreadStatsApi | null> {
-  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/stats`, signal);
+  return getJsonOrNull(`/v1/tasks/${encodeURIComponent(jobId)}/stats`, signal);
 }
 
 export async function getAgentThreadMessage(
@@ -92,6 +106,6 @@ export async function getAgentThreadMessage(
   offset: number,
 ): Promise<AgentThreadMessageApi> {
   return requestJson(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/messages/${messageId}?offset=${offset}`,
+    `/v1/tasks/${encodeURIComponent(jobId)}/transcript/${messageId}?offset=${offset}`,
   );
 }

@@ -6,16 +6,14 @@ import asyncio
 import json
 import re
 from datetime import datetime  # noqa: TC003 - Pydantic resolves the view schema.
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.user_text import CREDENTIAL, holds_typed_credential, normalize_text
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.native_memories import keeps_native_memory
-
-if TYPE_CHECKING:
-    from cloud_agent.ports import AgentMemoryRepository
 
 #: The deployment's log selection is on ``cloud_agent.api.routes``.
 _claim_logger = get_logger("cloud_agent.api.routes")
@@ -71,20 +69,36 @@ class AgentMemoryScopeView(BaseModel):
     archived_next_cursor: str | None = None
 
 
-class AgentMemoryConflict(ValueError):
+class AgentMemoryConflict(Refused):
     """The memory changed after the version its owner examined."""
 
+    def __init__(self) -> None:
+        super().__init__("conflict", "memory_changed", "Memory changed. Refresh and try again.")
 
-class AgentMemoryNotFound(ValueError):
+
+class AgentMemoryNotFound(Refused):
     """The owner has no such memory."""
 
+    def __init__(self) -> None:
+        super().__init__("not_found", "memory_not_found", "Memory not found.")
 
-class AgentMemoryFull(ValueError):
+
+class AgentMemoryFull(Refused):
     """The scope already holds its limit of memories its owner wrote."""
 
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "memory_scope_full",
+            "This scope is full of memories you wrote. Remove one before adding another.",
+        )
 
-class AgentMemoryExists(ValueError):
+
+class AgentMemoryExists(Refused):
     """The scope already has an active memory with this text."""
+
+    def __init__(self) -> None:
+        super().__init__("conflict", "memory_exists", "This rule is already saved here.")
 
 
 class AgentMemoryDisabled(ValueError):
@@ -94,12 +108,14 @@ class AgentMemoryDisabled(ValueError):
 InvalidReason = Literal["empty", "length", "credential", "temporary"]
 
 
-class AgentMemoryInvalid(ValueError):
+class AgentMemoryInvalid(Refused):
     """The text is no memory; its message says which rule it broke, never the text."""
 
     def __init__(self, reason: InvalidReason) -> None:
         """Word the refusal for whoever wrote the text."""
-        super().__init__(_INVALID_MESSAGES[reason])
+        super().__init__(
+            "invalid", "memory_invalid", _INVALID_MESSAGES[reason], details={"reason": reason}
+        )
         self.reason = reason
 
 
@@ -191,22 +207,36 @@ def _task_memories(memories: dict[str, Any], *, project: list[Any], user: list[A
 def fit_task_memories(memories: dict[str, Any]) -> dict[str, Any]:
     """Keep the memories that fit the task's prompt, project ones first, in the order given."""
     kept: dict[str, list[dict[str, str]]] = {"project": [], "user": []}
-    for scope in ("project", "user"):
+    # The length of the whole document, kept up to date instead of encoding it again per entry.
+    size = len(_TASK_HEADER) + len(_task_memories(memories, **kept)) + len(_TASK_FOOTER)
+    for scope, taken in kept.items():
         for memory in memories.get(scope) or []:
-            candidate = {
-                **kept,
-                scope: [*kept[scope], {"id": memory["id"], "content": memory["content"]}],
-            }
-            encoded = _task_memories(memories, **candidate)
-            if len(_TASK_HEADER) + len(encoded) + len(_TASK_FOOTER) > TASK_CONTEXT_LIMIT:
+            entry = {"id": memory["id"], "content": memory["content"]}
+            added = len(json.dumps(entry, ensure_ascii=False)) + (len(", ") if taken else 0)
+            if size + added > TASK_CONTEXT_LIMIT:
                 break
-            kept = candidate
+            size += added
+            taken.append(entry)
     extra = {"project_id": memories["project_id"]} if memories.get("project_id") is not None else {}
     return {"repo": memories.get("repo"), **extra, **kept}
 
 
+class _TaskMemories(Protocol):
+    """What a claim asks of ``Storage.agent_memory``."""
+
+    async def task_memories(
+        self, user_id: str, repo: str | None, *, project_id: str | None = None
+    ) -> dict[str, Any]: ...
+
+    async def mark_memories_used(self, user_id: str, memory_ids: list[str]) -> None: ...
+
+    async def native_import_enabled(
+        self, user_id: str, repo: str | None, *, project_id: str | None = None
+    ) -> bool: ...
+
+
 async def claim_agent_memories(
-    repository: AgentMemoryRepository,
+    repository: _TaskMemories,
     user_id: str,
     repo: str | None,
     *,
@@ -235,7 +265,7 @@ async def claim_agent_memories(
 
 
 async def claim_native_import(
-    repository: AgentMemoryRepository,
+    repository: _TaskMemories,
     user_id: str,
     repo: str | None,
     runtime: str,

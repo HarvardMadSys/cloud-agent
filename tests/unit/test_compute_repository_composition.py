@@ -7,37 +7,23 @@ them into ``PostgresComputeResourceRepository``; no mixin may shadow another.
 from __future__ import annotations
 
 import inspect
-from typing import Generic
 
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase
 
 
 def _defined_methods(klass: type) -> set[str]:
-    """The functions ``klass`` defines itself, static methods included.
-
-    ``__subclasshook__`` is left out: ``typing.Protocol`` sets it on every
-    class derived from the port.
-    """
+    """The functions ``klass`` defines itself, static methods included."""
     return {
         name
         for name, value in vars(klass).items()
-        if (inspect.isfunction(value) or isinstance(value, staticmethod))
-        and name != "__subclasshook__"
+        if inspect.isfunction(value) or isinstance(value, staticmethod)
     }
 
 
 def _own_classes() -> list[type]:
-    """The repository's classes, from the composition down to the shared base.
-
-    The port's Protocol declares the contract rather than a body that could
-    run, so it is not one of them.
-    """
-    return [
-        klass
-        for klass in PostgresComputeResourceRepository.__mro__
-        if klass not in (object, Generic) and not getattr(klass, "_is_protocol", False)
-    ]
+    """The repository's classes, from the composition down to the shared base."""
+    return [klass for klass in PostgresComputeResourceRepository.__mro__ if klass is not object]
 
 
 def test_each_method_is_defined_by_exactly_one_class() -> None:

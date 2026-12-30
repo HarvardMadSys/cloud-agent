@@ -13,6 +13,7 @@ export type RunState =
   | 'starting'
   | 'awaitingFirst'
   | 'thinking'
+  | 'retrying'
   | 'runningTool'
   | 'answerWait'
   | 'finishing'
@@ -51,6 +52,7 @@ function runningState({ liveNote, liveStage }: RunStateJob, asking: boolean): Ru
   if (liveNote === 'Starting agent') return 'starting';
   if (liveNote === 'Waiting for first response') return 'awaitingFirst';
   if (liveNote === 'Running tool call') return 'runningTool';
+  if (liveNote === 'Retrying the request') return 'retrying';
   if (liveNote !== undefined || liveStage === 'agent') return 'thinking';
   return 'settingUp';
 }
@@ -90,6 +92,7 @@ export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   starting: 'runState.starting',
   awaitingFirst: 'runState.awaitingFirst',
   thinking: 'runState.thinking',
+  retrying: 'runState.retrying',
   runningTool: 'runState.runningTool',
   answerWait: 'sidebar.needsReview',
   finishing: 'runState.finishing',
@@ -99,14 +102,6 @@ export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   signIn: 'conversation.state.signIn',
   failed: 'runState.failed',
 };
-
-/** Whole seconds: "45s", "3m 5s", "1h 2m". */
-export function runClock(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-}
 
 /** The ms between two recorded times, when both parse and the second is not before the first. */
 export function recordedSpan(from?: string | null, to?: string | null): number | undefined {

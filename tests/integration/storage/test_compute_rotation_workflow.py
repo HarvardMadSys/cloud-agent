@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_rotation import (
     HOST_KEY,
     deployment_profile as _profile,
@@ -17,12 +18,13 @@ from tests.support.compute_rotation import (
 )
 
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
 )
-from cloud_agent.schemas.compute import RenewalPolicy, RotateComputeRequest, UpdateComputePolicy
+from cloud_agent.schemas.compute import RotateComputeRequest, UpdateComputePolicy
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -150,6 +152,7 @@ async def test_autoscaling_ownership_blocks_rotation_even_with_a_compatible_spar
         await r.commands.update_policy(
             r.allocation_id,
             UpdateComputePolicy(expected_revision=source["revision"], policy=RenewalPolicy()),
+            **BY_ADMIN,
         )
     assert refused.value.code == "autoscaling_managed"
 
@@ -178,6 +181,45 @@ async def test_autoscaling_ownership_blocks_rotation_even_with_a_compatible_spar
     assert rotation["result"]["blocked_reasons"][0]["code"] == "autoscaling_managed"
     assert await successor_of(host_pool_db, r.allocation_id) == []
     assert r.cloud.created == ["first"]
+
+
+@pytest.mark.parametrize("raced", [False, True])
+async def test_a_move_passes_over_a_setup_reserved_for_autoscaling(
+    host_pool_db, host_pool_store, hosts, monkeypatch, raced
+):
+    """The store refuses a reserved setup, so every retry of the move was blocked."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.commands.deployment_profiles.return_value = {
+        name: _profile(name) for name in ("slot-a", "slot-b", "slot-c")
+    }
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
+               (deployment_profile,profile_snapshot) VALUES ('slot-b',$1::jsonb)""",
+            json.dumps(_profile("slot-b").model_dump(mode="json")),
+        )
+    if raced:
+        # Reserved only after the move read the reservations.
+        read = r.repo.list_reserved_deployment_profiles
+        answers = [[]]
+
+        async def list_reserved():
+            return answers.pop() if answers else await read()
+
+        monkeypatch.setattr(r.repo, "list_reserved_deployment_profiles", list_reserved)
+    await r.commands.rotate(
+        r.allocation_id,
+        RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
+        actor="admin",
+    )
+    await run_all(r, host_pool_db)
+
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "succeeded", rotation
+    [replacement] = await successor_of(host_pool_db, r.allocation_id)
+    target = await r.repo.get_allocation(replacement["id"])
+    assert target["deployment_profile"]["id"] == "slot-c"
 
 
 async def test_failed_node_type_is_released_and_the_next_type_takes_over(

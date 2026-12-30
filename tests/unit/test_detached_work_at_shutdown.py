@@ -8,17 +8,15 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.requests import Request
 
 from cloud_agent.api import admin_token_access
 from cloud_agent.api._progress_answer import answer_with_progress
-from cloud_agent.application import send_now
 from cloud_agent.application.detached_work import start_detached
+from cloud_agent.application.messages import send_now
 from cloud_agent.bootstrap import lifespan as lifespan_module
-from cloud_agent.bootstrap.background_loops import BackgroundLoops
 from cloud_agent.workers.stop_notice import StopNotice
 
 if TYPE_CHECKING:
@@ -50,10 +48,7 @@ class _Shutdown:
         asyncio.get_running_loop().call_later(0.02, self.go_on.set)
         return await asyncio.wait_for(
             lifespan_module._shutdown_lifespan(
-                FastAPI(),
-                loops=BackgroundLoops(),
-                pool=SimpleNamespace(close=self._closes("pool")),
-                http=None,
+                lifespan_module._Opened(SimpleNamespace(close=self._closes("pool"))),
                 writer=None,
                 log_stopped=False,
                 close_host=self._closes("host"),
@@ -77,8 +72,8 @@ async def test_the_alert_about_the_shared_admin_token_is_sent(
         await shutdown.work()
 
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/alert")
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
-    admin_token_access._alert("203.0.113.9", {"method": "POST", "route": "/admin/agent/servers"})
+    monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
+    admin_token_access._alert("203.0.113.9", {"method": "POST", "route": "/v1/admin/servers"})
 
     assert await shutdown.run() == []
 

@@ -15,11 +15,13 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_shared.contract.call import CONFLICT
+from cloud_agent_shared.contract.manager_workspaces import TOO_MANY
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
+from cloud_agent_shared.log_context import LogIds, bind
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -40,6 +42,9 @@ MAX_TERMINAL_STREAMS_PER_SESSION = _DEFAULT_SETTINGS["terminal_max_streams_per_s
 CLOSE_WAIT_S = 5.0
 #: How long a pause waits for a close, which may give the program its grace and then kill it.
 CLOSING_WAIT_S = 20.0
+#: How long a close waits for the rest of the output. A program that outlives its terminal can
+#: hold it open for good.
+LAST_OUTPUT_WAIT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -89,8 +94,12 @@ class _TerminalSession:
         limits: _TerminalLimits | None = None,
         secrets: dict[str, str] | None = None,
         on_result: Callable[[dict[str, Any]], None] | None = None,
+        log_ids: LogIds | None = None,
     ) -> None:
         self.id = terminal_id
+        #: What the log lines of its thread and of the reaper name: both outlive the request that
+        #: opened it.
+        self.log_ids = log_ids or LogIds()
         self.shell = process.shell
         self.cwd = "/workspace"
         self.rows = rows
@@ -119,11 +128,14 @@ class _TerminalSession:
         self._close_lock = threading.Lock()
         self._closed = False
         self._suspended = False
+        #: A signal failed since the last confirmed resume. Its command may still run in the sandbox
+        #: and take effect late, so the next request is sent whatever ``_suspended`` says.
+        self._signal_in_doubt = False
         self._total_output_bytes = 0
         self._active_streams = 0
         self._async_waiters: set[asyncio.Future[None]] = set()
         self._pump_thread = threading.Thread(
-            target=self._pump,
+            target=self._run,
             daemon=True,
             name=f"workspace-terminal-{terminal_id[-8:]}",
         )
@@ -131,7 +143,7 @@ class _TerminalSession:
     def start(self, ready: ReadyThread | None = None) -> None:
         """Start draining output, on ``ready`` when given, so the PTY can never back up."""
         if ready is not None:
-            self._pump_thread = ready.give(self._pump)
+            self._pump_thread = ready.give(self._run)
         else:
             self._pump_thread.start()
 
@@ -152,6 +164,11 @@ class _TerminalSession:
         """Read an already masked bounded summary, separate from owner PTY replay."""
         with self._condition:
             return {**self.descriptor(), "output": self._safe_output, "exit_code": self._exit_code}
+
+    @property
+    def suspended(self) -> bool:
+        """Whether it was suspended, and no resume since is confirmed."""
+        return self._suspended
 
     @property
     def is_closed(self) -> bool:
@@ -200,12 +217,12 @@ class _TerminalSession:
         with self._control_lock:
             with self._condition:
                 if self.state != "running" or self._closed or self._suspended:
-                    raise HTTPException(status_code=409, detail="terminal is not running")
+                    raise Refused(CONFLICT, "terminal is not running")
                 self.last_active_at = now
             try:
                 self._process.write(data)
             except SandboxError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
+                raise Refused(CONFLICT, str(exc)) from exc
         return self.descriptor()
 
     def _process_ended(self) -> None:
@@ -249,43 +266,51 @@ class _TerminalSession:
             self._close_lock.release()
         with self._control_lock:
             with self._condition:
-                if self.state != "running" or self._closed or self._suspended:
+                if self.state != "running" or self._closed:
+                    return
+                before = self._suspended
+                if before and not self._signal_in_doubt:
                     return
                 self._suspended = True
             try:
                 self._process.suspend()
             except (SandboxError, OSError):
                 with self._condition:
-                    self._suspended = False
+                    self._suspended = before
+                    self._signal_in_doubt = True
                 raise
 
     def resume(self) -> None:
-        """Resume a process tree frozen for workspace preparation or capture."""
+        """Resume a process tree frozen for workspace preparation or capture.
+
+        One whose resume fails counts as suspended, but may run: the caller suspends it again if
+        something is still to be protected.
+        """
         with self._control_lock:
             with self._condition:
-                if self.state != "running" or self._closed or not self._suspended:
+                if self.state != "running" or self._closed:
+                    return
+                if not self._suspended and not self._signal_in_doubt:
                     return
             try:
                 self._process.resume()
             except (SandboxError, OSError):
-                # CONT may have partly worked: STOP again, because an uncertain resume must
-                # never be treated as an open preparation barrier.
-                with contextlib.suppress(SandboxError, OSError):
-                    self._process.suspend()
+                with self._condition:
+                    self._signal_in_doubt = True
                 raise
             with self._condition:
-                self._suspended = False
+                self._suspended = self._signal_in_doubt = False
 
     def resize(self, *, rows: int, cols: int, now: float) -> dict[str, Any]:
         """Resize a running terminal and persist the accepted dimensions."""
         with self._condition:
             if self.state != "running" or self._closed:
-                raise HTTPException(status_code=409, detail="terminal is not running")
+                raise Refused(CONFLICT, "terminal is not running")
             self.last_active_at = now
         try:
             self._process.resize(rows, cols)
         except SandboxError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise Refused(CONFLICT, str(exc)) from exc
         with self._condition:
             self.rows = rows
             self.cols = cols
@@ -319,7 +344,7 @@ class _TerminalSession:
                 self._wake_async_waiters_locked()
             self._process_ended()
             if threading.current_thread() is not self._pump_thread:
-                self._pump_thread.join(timeout=5)
+                self._pump_thread.join(timeout=LAST_OUTPUT_WAIT_S)
             return self.descriptor()
         finally:
             self._close_lock.release()
@@ -350,7 +375,7 @@ class _TerminalSession:
         """Bound duplicate viewers of one PTY before starting an SSE response."""
         with self._condition:
             if self._active_streams >= self._limits.streams:
-                raise HTTPException(status_code=429, detail="terminal stream limit reached")
+                raise Refused(TOO_MANY, "terminal stream limit reached")
             self._active_streams += 1
 
     def configure_limits(self, limits: _TerminalLimits) -> None:
@@ -437,6 +462,10 @@ class _TerminalSession:
             reset_seq = oldest.seq
         if reset_seq is not None:
             self._events.appendleft(_TerminalEvent(reset_seq, "reset", reason="output_truncated"))
+
+    def _run(self) -> None:
+        with bind(**self.log_ids):
+            self._pump()
 
     def _pump(self) -> None:
         """Continuously drain the PTY and publish one terminal exit event."""

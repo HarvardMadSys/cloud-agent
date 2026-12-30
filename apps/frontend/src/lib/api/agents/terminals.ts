@@ -5,6 +5,7 @@ import { pause, reconnectDelay, retryAfterMs } from '../reconnect';
 import type { Sent } from '../sent';
 import { splitFrames, type SseFrame } from '../sse';
 import { STREAM_IDLE_TIMEOUT_MS, watchConnection, type WatchedConnection } from '../streamWatchdog';
+import { toBase64 } from '@/lib/base64';
 import { APIError } from '@/lib/utils/errors';
 
 export type AgentTerminalApi = Sent<ApiSchemas['AgentTerminalSessionResponse']>;
@@ -15,7 +16,7 @@ export type AgentTerminalListApi = Sent<
 >;
 
 export async function listAgentTerminals(jobId: string): Promise<AgentTerminalListApi> {
-  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/terminals`);
+  return requestJson(`/v1/tasks/${encodeURIComponent(jobId)}/terminals`);
 }
 
 /** Read past its `session` frame. */
@@ -160,7 +161,7 @@ export async function openAgentTerminal(
   { signIn = false }: { signIn?: boolean } = {},
 ): Promise<OpenedAgentTerminal> {
   const request = new AbortController();
-  const resp = await fetchWithAuth(`/v1/agent/jobs/${encodeURIComponent(jobId)}/terminals/open`, {
+  const resp = await fetchWithAuth(`/v1/tasks/${encodeURIComponent(jobId)}/terminals/open`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(signIn ? { ...size, sign_in: true } : size),
@@ -188,16 +189,10 @@ export async function openAgentTerminal(
 }
 
 function terminalPath(jobId: string, terminalId: string): string {
-  return `/v1/agent/jobs/${encodeURIComponent(jobId)}/terminals/${encodeURIComponent(terminalId)}`;
+  return `/v1/tasks/${encodeURIComponent(jobId)}/terminals/${encodeURIComponent(terminalId)}`;
 }
 
 const MAX_TERMINAL_INPUT_BYTES = 64 * 1024;
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
 
 function byteChunks(encoded: Uint8Array, maximum: number): Uint8Array[] {
   if (encoded.byteLength === 0) return [];
@@ -240,7 +235,7 @@ export async function writeAgentTerminalInput(
   for (const chunk of byteChunks(encoded, maximum)) {
     await requestOk(
       `${terminalPath(jobId, terminalId)}/input`,
-      jsonRequest('POST', { data: bytesToBase64(chunk) }),
+      jsonRequest('POST', { data: toBase64(chunk) }),
     );
   }
 }
@@ -265,10 +260,9 @@ export async function deleteAgentTerminal(jobId: string, terminalId: string): Pr
  */
 export async function keepAgentSignIn(jobId: string): Promise<boolean> {
   return (
-    await requestJson<{ kept: boolean }>(
-      `/v1/agent/jobs/${encodeURIComponent(jobId)}/kept-sign-in`,
-      { method: 'POST' },
-    )
+    await requestJson<{ kept: boolean }>(`/v1/tasks/${encodeURIComponent(jobId)}/kept-sign-in`, {
+      method: 'POST',
+    })
   ).kept;
 }
 

@@ -59,16 +59,12 @@ function previewOf(text: string): string {
 function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
   const t = useT();
   const { open, setOpen, arrive } = useRowDisclosure(row.key, false);
-  const blocks = useMemo(
-    () =>
-      row.events
-        .flatMap((event) => event.reasoningBlocks ?? [{ text: event.text, channel: undefined }])
-        .filter((block) => block.text.trim()),
-    [row.events],
-  );
+  const { events } = row;
+  // A model that sends a summary can send the reasoning itself beside it.
+  const headed = events.length > 1 && events.some(({ summary }) => summary);
   const preview = useMemo(
-    () => blocks.map((block) => previewOf(block.text)).find(Boolean) ?? '',
-    [blocks],
+    () => events.map(({ text }) => previewOf(text)).find(Boolean) ?? '',
+    [events],
   );
   const closedWords = preview || t('transcript.reasoning');
   return (
@@ -109,23 +105,17 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
             arrive ? 'ui-arrive' : ''
           }`}
         >
-          {blocks.map((block, index) => (
-            <div key={`${block.channel ?? 'text'}:${index}`}>
-              {blocks.length > 1 && block.channel ? (
+          {events.map(({ text, summary }, index) => (
+            <div key={index}>
+              {headed ? (
                 <p className="mb-1 text-xs font-semibold text-reasoning-strong">
-                  {t(
-                    block.channel === 'summary'
-                      ? 'transcript.reasoningSummary'
-                      : 'transcript.reasoningDetailed',
-                  )}
+                  {t(summary ? 'transcript.reasoningSummary' : 'transcript.reasoningDetailed')}
                 </p>
               ) : null}
               {open ? (
-                <Markdown text={block.text} />
+                <Markdown text={text} />
               ) : (
-                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                  {block.text}
-                </p>
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p>
               )}
             </div>
           ))}

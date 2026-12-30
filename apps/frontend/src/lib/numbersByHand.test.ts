@@ -27,7 +27,6 @@ const ADDRESS = /\.(?:push|replace)State\(|\brouter\.replace\(|\brouter\.push\([
 const ALLOWED: Record<keyof typeof FORMATS, Record<string, string>> = {
   size: {
     'lib/metricFormat.ts': 'the functions',
-    'app/(agents)/admin/hosts/settings.ts': 'a setting, in the unit it is typed in',
   },
   count: {
     'lib/metricFormat.ts': 'the function',
@@ -70,9 +69,21 @@ describe('numbers written for a reader', () => {
       .filter(({ name, source }) => name.includes('admin/') && ADDRESS.test(source))
       .map(({ name }) => name);
     expect(writers).toEqual([
-      // The tab that is open, not a filter.
-      'app/(agents)/admin/settings/page.tsx',
+      // The old address of Servers, which only leads to the new one.
+      'app/(agents)/admin/hosts/page.tsx',
+      // Leaves the page of a server that is off the list.
+      'app/(agents)/admin/servers/[id]/ServerPage.tsx',
+      // Drops the word that opened Operations, once they are closed.
+      'app/(agents)/admin/servers/page.tsx',
+      // The subject that is open, not a filter.
+      'app/(agents)/admin/settings/SettingsPages.tsx',
+      // Takes away what a link opened, so that a reload does not open it again.
+      'app/(agents)/admin/settings/servers/cloud-accounts/page.tsx',
       'app/(agents)/admin/useQueryFilters.ts',
+      // The old address of the sign-up domains, which only leads to Settings.
+      'app/(agents)/admin/users/policy/page.tsx',
+      // The row to return to, in the state of the entry. The address stays as it is.
+      'components/features/admin/list/openedRow.ts',
     ]);
   });
 

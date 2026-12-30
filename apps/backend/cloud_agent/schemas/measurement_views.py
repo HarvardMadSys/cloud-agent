@@ -195,7 +195,6 @@ class ProfilingControlRun(BaseModel):
 class SelectableOperations(BaseModel):
     """The operations each checkbox selects; none is sent when the Admin API does not control."""
 
-    sandbox_startup: list[str] | Omitted = None
     terminal_open: list[str] | Omitted = None
     file_access: list[str] | Omitted = None
 

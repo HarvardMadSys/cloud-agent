@@ -9,6 +9,8 @@ import { getSessionUser } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
 import AgentsLayout from './layout';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './admin/AdminSessionOutage';
 
 const route = vi.hoisted(() => ({ pathname: '/' }));
 vi.mock('next/navigation', () => ({
@@ -17,7 +19,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 
 function renderAt(pathname: string) {
   route.pathname = pathname;

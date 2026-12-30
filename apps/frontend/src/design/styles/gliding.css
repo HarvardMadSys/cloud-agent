@@ -1,0 +1,31 @@
+/* While parts of the page glide to their new places (`lib/glide.ts`), one
+   sliding in from below does not make the page longer. Sideways nothing is
+   cut. */
+[data-gliding] {
+  overflow-y: clip;
+}
+
+/* While the conversation slides aside for a pane (`PaneMotion`), what it draws
+   past its scroller's edge is cut there and brings no scrollbar. */
+[data-gliding-x] {
+  overflow-x: hidden;
+}
+
+/* A bordered list whose rows are on their way up starts them below its edge, so
+   it stops cutting them off there until they are in place (`lib/glide.ts`).
+   Meanwhile its first and last rows follow the corners themselves. */
+.ui-rows[data-rows-rising] {
+  overflow: visible;
+}
+
+.ui-rows[data-rows-rising] > :first-child,
+.ui-rows[data-rows-rising] > :first-child > [data-disclosure] {
+  border-top-left-radius: var(--rows-radius, 0.75rem);
+  border-top-right-radius: var(--rows-radius, 0.75rem);
+}
+
+.ui-rows[data-rows-rising] > :last-child,
+.ui-rows[data-rows-rising] > :last-child > [data-disclosure] {
+  border-bottom-left-radius: var(--rows-radius, 0.75rem);
+  border-bottom-right-radius: var(--rows-radius, 0.75rem);
+}

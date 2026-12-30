@@ -4,6 +4,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { cachedDateTimeFormat } from '@/lib/intlCache';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { FolderIcon, TrashIcon } from '@/components/ui/icons';
@@ -21,6 +22,7 @@ import { isActiveConversationState } from '../conversationJob';
 import { projectLabel, projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { ARCHIVE_FOCUS, ArchiveProjectMenu } from './ArchiveControls';
+import { startArchiveRead, type ArchiveReads } from './archiveReads';
 import { ARCHIVE_LOAD, ArchiveRowsSkeleton, SKELETON_ROWS } from './ArchiveSkeleton';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { useSessionReview } from './useSessionReview';
@@ -81,10 +83,10 @@ function ArchivedRow({
         className={`group min-w-0 basis-full rounded sm:flex-1 sm:basis-auto ${ARCHIVE_FOCUS}`}
         title={session.title}
       >
-        <h3 className="break-words text-xs font-normal text-gray-800 group-hover:underline sm:truncate dark:text-gray-100">
+        <h3 className="break-words text-xs font-normal text-foreground group-hover:underline sm:truncate">
           {session.title}
         </h3>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
           <time dateTime={validDate ? session.archived_at! : undefined}>
             {validDate
               ? t('archive.archivedOn', { date: dates.format(date) })
@@ -92,7 +94,7 @@ function ArchivedRow({
           </time>
           {active ? (
             <span
-              className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300"
+              className="inline-flex items-center gap-1 text-status-info"
               title={t('archive.runningHint')}
             >
               <span className="h-1 w-1 rounded-full bg-current" />
@@ -121,18 +123,16 @@ function ArchivedRow({
         >
           <TrashIcon />
         </IconButton>
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-label={t('archive.unarchiveSession', { title: session.title })}
           data-focus={`unarchive:${session.thread_id}`}
-          aria-disabled={held}
-          onClick={() => {
-            if (!held) onUnarchive();
-          }}
-          className="ui-button ui-button-secondary ui-button-held shrink-0 text-[13px]"
+          held={held}
+          onClick={() => onUnarchive()}
+          className="shrink-0"
         >
           {unarchiving ? t('archive.unarchiving') : t('archive.unarchive')}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -203,7 +203,7 @@ function ArchivedRows({
       ) : null}
       {/* Reading further rows, which join under these. */}
       {loadingMore ? (
-        <p role="status" className="py-4 text-center text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="py-4 text-center text-xs text-muted">
           {t('archive.loading')}
         </p>
       ) : null}
@@ -228,6 +228,7 @@ export function ArchiveProjectSection({
   project,
   filters,
   revision,
+  reads,
   removed,
   held,
   busy,
@@ -241,6 +242,7 @@ export function ArchiveProjectSection({
   project: ArchiveProject;
   filters: AgentSessionListOptions;
   revision: number;
+  reads: ArchiveReads;
   removed: Set<string>;
   /** While the list is read or changed, its buttons wait. */
   held: boolean;
@@ -272,7 +274,7 @@ export function ArchiveProjectSection({
     });
   useEffect(() => {
     activeRequest.current?.abort();
-    const controller = new AbortController();
+    const controller = startArchiveRead(reads);
     activeRequest.current = controller;
     setLoading(true);
     setError(false);
@@ -310,9 +312,10 @@ export function ArchiveProjectSection({
         if (controller.signal.aborted) return;
         setError(true);
         setLoading(false);
-      });
+      })
+      .finally(() => reads.delete(controller));
     return () => activeRequest.current?.abort();
-  }, [filters, project.repo, revision, retry]);
+  }, [filters, project.repo, revision, reads, retry]);
 
   useEffect(() => {
     onShownCount(project.repo, collapsed ? 0 : visible.length);
@@ -325,7 +328,7 @@ export function ArchiveProjectSection({
 
   const loadMore = useCallback(async () => {
     if (!cursor || loading) return;
-    const controller = new AbortController();
+    const controller = startArchiveRead(reads);
     activeRequest.current?.abort();
     activeRequest.current = controller;
     setLoading(true);
@@ -347,10 +350,11 @@ export function ArchiveProjectSection({
     } catch {
       if (!controller.signal.aborted) setError(true);
     } finally {
+      reads.delete(controller);
       setLoadingMore(false);
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [cursor, loading, filters, project.repo]);
+  }, [cursor, loading, filters, project.repo, reads]);
 
   return (
     <Disclosing
@@ -367,14 +371,14 @@ export function ArchiveProjectSection({
             aria-controls={collapsed ? undefined : pageId}
             title={projectTitle(project.repo, t, project.project_name)}
             onClick={() => setCollapsed(!collapsed)}
-            className={`flex w-full min-w-0 items-center gap-2 ui-press-wide rounded py-1 text-left text-xs font-medium text-gray-700 hover:text-foreground dark:text-gray-200 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
+            className={`flex w-full min-w-0 items-center gap-2 ui-press-wide rounded py-1 text-left text-xs font-medium text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
           >
             <DisclosureChevron open={!collapsed} className="text-muted" />
-            <FolderIcon className="text-gray-500 dark:text-gray-400" />
+            <FolderIcon className="text-muted" />
             <span className="truncate">{projectLabel(project.repo, t, project.project_name)}</span>
           </button>
         </h2>
-        <span className="ml-auto shrink-0 text-[12px] text-gray-500 dark:text-gray-400">
+        <span className="ml-auto shrink-0 text-[12px] text-muted">
           {t(project.count === 1 ? 'archive.countOne' : 'archive.count', { count: project.count })}
         </span>
         <ArchiveProjectMenu
@@ -389,7 +393,7 @@ export function ArchiveProjectSection({
         <div
           id={pageId}
           data-disclosure-body=""
-          className="ui-card relative divide-y divide-gray-100 px-3 sm:px-4 dark:divide-white/5"
+          className="ui-card relative divide-y divide-border/60 px-3 sm:px-4"
         >
           <ArchivedRows
             sessions={visible}

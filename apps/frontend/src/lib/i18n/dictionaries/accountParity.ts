@@ -59,7 +59,7 @@ export const accountParityEn = english({
   'setup.stepServer': 'First server',
   'setup.siteTitle': 'Confirm the site address',
   'setup.siteDescription': 'Use the address people type to open this site.',
-  'setup.siteUrl': 'Web app URL',
+  'setup.siteUrl': 'Web address',
   'setup.siteAbout':
     'Links in account emails lead to this address, and sign-in and connection callbacks must come from it. You can change it later in Admin → Settings.',
   'setup.siteHint': 'For example https://agent.example.edu',
@@ -69,6 +69,10 @@ export const accountParityEn = english({
   'setup.siteSkip': 'Skip for now',
   'setup.siteRetry': 'Read the saved settings again',
   'setup.siteLoading': 'Reading the saved settings…',
+  'setup.siteChanged': '{who} saved {address} meanwhile. Save again to replace it with yours.',
+  'setup.siteRemoved': '{who} removed the saved address meanwhile. Save again to use yours.',
+  'setup.siteSomebody': 'Somebody else',
+  'setup.siteUseSaved': 'Use the saved address',
 
   'security.back': 'Back',
   'security.administrator': 'Administrator',
@@ -111,6 +115,8 @@ export const accountParityEn = english({
   'security.removePhoneExplain':
     'This number will no longer sign in to this account, and its other sessions are signed out. You can add a number again later.',
   'security.phoneRemoved': 'Phone number removed. This account’s other sessions were signed out.',
+  'security.signInMethodKept':
+    'This account’s access was turned down or withdrawn, so its phone number and its link to another service stay with it. Ask an administrator.',
   'security.dangerZone': 'Delete account',
   'security.deleteExplanation':
     'Deleting signs you out everywhere and stops your Agent work. An administrator can restore the account, but not its Agent access.',

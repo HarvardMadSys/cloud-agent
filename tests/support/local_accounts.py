@@ -19,7 +19,8 @@ from tests.support.db import db_config, migrate_to_head, reset_agent_tables
 
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.passwords import hash_password
-from cloud_agent.application.send_now import close_send_now_handovers
+from cloud_agent.application.detached_work import finish_detached_work
+from cloud_agent.application.messages.send_now import close_send_now_handovers
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -46,8 +47,9 @@ async def open_pool(max_size: int = 8) -> asyncpg.Pool:
 
 
 async def close_pool(pool: asyncpg.Pool) -> None:
-    """End the deliveries of a Send now that still run, empty the database again and close."""
+    """End what requests have left running, empty the database again and close."""
     await close_send_now_handovers()
+    await finish_detached_work(30)
     async with pool.acquire() as conn:
         await reset_agent_tables(conn)
     await pool.close()
@@ -127,7 +129,7 @@ async def act(storage: Storage, account_id: str, action: str, **kwargs: Any) -> 
 
 async def finish_termination(storage: Storage, account_id: str) -> None:
     """Run the real termination pass for the account's open record until it closes."""
-    from cloud_agent.application.owner_termination import terminate_owner_access
+    from cloud_agent.application.accounts.owner_termination import terminate_owner_access
 
     for account, generation in await storage.local_accounts.open_terminations(limit=50):
         if account == account_id:

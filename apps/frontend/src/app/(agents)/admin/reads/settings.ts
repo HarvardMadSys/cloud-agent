@@ -1,14 +1,22 @@
-import { getSandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
-import { getRuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
-import { listAdminTokens } from '@/lib/api/adminTokens';
+import { getGitHubTokens } from '@/lib/api/accountAdmin';
+import { getConfiguration, getRecentSaves, type Configuration } from '@/lib/api/adminConfiguration';
 
 import { adminKept } from '../adminKept';
 
-/** Null inside where the deployment keeps no archive settings. */
-export const archiveSettings = adminKept('archive-settings', async (signal) => ({
-  settings: await getSandboxArchiveSettings(signal),
-}));
-export const runtimeUpgrades = adminKept('runtime-upgrades', (signal) =>
-  getRuntimeUpgrades(signal),
+/** The settings pages with their values. */
+export const configuration = adminKept('configuration', (signal) => getConfiguration(signal));
+/** What is set on a server's own page. A control plane from before that page has none. */
+export const settingsOfOneServer = ({ server, lease }: Partial<Configuration>) =>
+  [...(server ?? []), ...(lease ?? [])].flatMap(({ settings }) => settings);
+/** How many saves All settings opens with. */
+export const RECENT_SAVES = 6;
+/** The records to read for them: a save has one for each document it changed, seldom over 3. */
+export const RECENT_RECORDS = 3 * RECENT_SAVES;
+/** The newest saves of one of their documents, or of all. */
+export const recentSaves = adminKept(
+  'recent-saves',
+  (signal, limit: number, document: string | null) =>
+    getRecentSaves(limit, document ?? undefined, signal),
 );
-export const adminTokens = adminKept('tokens', (signal) => listAdminTokens(signal));
+/** How many users have a GitHub token saved. */
+export const gitHubTokens = adminKept('github-tokens', (signal) => getGitHubTokens(signal));

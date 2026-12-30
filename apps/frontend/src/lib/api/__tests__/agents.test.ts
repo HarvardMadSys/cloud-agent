@@ -9,17 +9,15 @@ import {
   getAgentJobFiles,
   getAgentJobUsage,
   getAgentJobThread,
-  listAllAgentThreadEvents,
   listAgentConversations,
   renameAgentJob,
   streamAgentTerminal,
-  streamAgentJob,
   writeAgentTerminalInput,
 } from '../agents';
 import * as client from '../client';
 import { contractErrors } from './contract';
 import { drawReconnectsAt } from '../reconnectTestSupport';
-import { FINISHED, frame, jsonResponse, sseResponse } from '../responseTestSupport';
+import { jsonResponse, sseResponse } from '../responseTestSupport';
 
 const forkKey = (init?: RequestInit) => new Headers(init?.headers).get('Idempotency-Key');
 
@@ -40,7 +38,7 @@ describe('agents api', () => {
       thread_id: 'thread-1',
       title: 'New title',
     });
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/jobs/job%2F1/title', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/tasks/job%2F1', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: 'New title' }),
@@ -53,7 +51,7 @@ describe('agents api', () => {
       fetchWithAuth.mockResolvedValue(jsonResponse({ conversations: [], next_cursor: null }));
       await listAgentConversations({ pinned });
       expect(fetchWithAuth).toHaveBeenCalledWith(
-        `/v1/agent/conversations?limit=50${pinned === undefined ? '' : `&pinned=${pinned}`}`,
+        `/v1/search/tasks?limit=50${pinned === undefined ? '' : `&pinned=${pinned}`}`,
         { signal: undefined },
       );
     },
@@ -77,7 +75,7 @@ describe('agents api', () => {
     controller.abort();
     await cancellation;
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/conversations?limit=200&q=fix+bugs&repo=owner%2Frepo&include_archived=true&cursor=next',
+      '/v1/search/tasks?limit=200&q=fix+bugs&repo=owner%2Frepo&include_archived=true&cursor=next',
       { signal: controller.signal },
     );
   });
@@ -87,83 +85,6 @@ describe('agents api', () => {
     expect(await getAgentJobUsage('ajob_1')).toBeNull();
     fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'Unavailable' }, 503));
     await expect(getAgentJobUsage('ajob_1')).rejects.toMatchObject({ statusCode: 503 });
-  });
-
-  it('reads a conversation event log from a held position to its end', async () => {
-    fetchWithAuth.mockResolvedValueOnce(
-      jsonResponse({ events: [{ id: 43 }], next_cursor: 43, has_more: false }),
-    );
-
-    const events = await listAllAgentThreadEvents('job/one', { after: 42 });
-
-    expect(events).toEqual([{ id: 43 }]);
-    expect(fetchWithAuth).toHaveBeenCalledOnce();
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/jobs/job%2Fone/thread/events?after=42&limit=1000',
-      undefined,
-    );
-  });
-
-  it('publishes each page in turn and forwards cancellation to every page', async () => {
-    const first = Array.from({ length: 1000 }, (_, index) => ({ id: index + 1 }));
-    const last = { id: 1001 };
-    fetchWithAuth
-      .mockResolvedValueOnce(jsonResponse({ events: first, next_cursor: 1000, has_more: true }))
-      .mockResolvedValueOnce(jsonResponse({ events: [last], next_cursor: 1001, has_more: false }));
-    const controller = new AbortController();
-    const onPage = vi.fn();
-    const result = await listAllAgentThreadEvents('job/one', { signal: controller.signal, onPage });
-    expect(onPage).toHaveBeenCalledTimes(2);
-    expect(onPage.mock.calls[0][0]).toEqual(first);
-    expect(onPage.mock.calls[1][0]).toEqual([last]);
-    expect(result).toEqual([...first, last]);
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      1,
-      '/v1/agent/jobs/job%2Fone/thread/events?after=0&limit=1000',
-      { signal: controller.signal },
-    );
-    expect(fetchWithAuth).toHaveBeenNthCalledWith(
-      2,
-      '/v1/agent/jobs/job%2Fone/thread/events?after=1000&limit=1000',
-      { signal: controller.signal },
-    );
-  });
-
-  it('stops fetching further activity pages when the reader is cancelled', async () => {
-    const first = Array.from({ length: 1000 }, (_, index) => ({ id: index + 1 }));
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ events: first, next_cursor: 1000, has_more: true }),
-    );
-    const controller = new AbortController();
-    const onPage = vi.fn(() => controller.abort());
-    await expect(
-      listAllAgentThreadEvents('job', { signal: controller.signal, onPage }),
-    ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(fetchWithAuth).toHaveBeenCalledOnce();
-    expect(onPage).toHaveBeenCalledOnce();
-  });
-
-  it('does not publish an in-flight page after cancellation even if transport ignores abort', async () => {
-    let answer!: (response: Response) => void;
-    fetchWithAuth.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
-    const controller = new AbortController();
-    const onPage = vi.fn();
-    const pending = listAllAgentThreadEvents('job', { signal: controller.signal, onPage });
-    const outcome = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    controller.abort();
-    answer(jsonResponse({ events: [{ id: 1 }], next_cursor: 1, has_more: false }));
-    await outcome;
-    expect(onPage).not.toHaveBeenCalled();
-    expect(fetchWithAuth).toHaveBeenCalledOnce();
-  });
-
-  it('does not fetch history for an already cancelled reader', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    await expect(
-      listAllAgentThreadEvents('job', { signal: controller.signal }),
-    ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 
   it('keeps the fork idempotency key while an ambiguous request is retryable', async () => {
@@ -322,7 +243,7 @@ describe('agents api', () => {
     await connect('oauth-code', 'signed-state');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      `/v1/agent/integrations/${provider}/connect`,
+      `/v1/integrations/${provider}/connect`,
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ code: 'oauth-code', state: 'signed-state' }),
@@ -338,7 +259,7 @@ describe('agents api', () => {
     await getAgentJobFiles('job/one', 'src/a file.ts');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/jobs/job%2Fone/files?path=src%2Fa+file.ts',
+      '/v1/tasks/job%2Fone/files?path=src%2Fa+file.ts',
       undefined,
     );
   });
@@ -379,7 +300,7 @@ describe('agents api', () => {
     });
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/jobs/job%2Fone/terminals/term%2F1/stream?after=7',
+      '/v1/tasks/job%2Fone/terminals/term%2F1/stream?after=7',
       { headers: { Accept: 'text/event-stream' }, signal: expect.any(AbortSignal) },
     );
     expect(onReset).toHaveBeenCalledWith({ seq: 8, reason: 'output_truncated' });
@@ -415,7 +336,7 @@ describe('agents api', () => {
     expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      '/v1/agent/jobs/job-1/terminals/term-1/stream?after=8',
+      '/v1/tasks/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
   });
@@ -457,7 +378,7 @@ describe('agents api', () => {
 
         expect(fetchWithAuth).toHaveBeenCalledTimes(3);
         for (const request of fetchWithAuth.mock.calls.slice(1)) {
-          expect(request[0]).toBe('/v1/agent/jobs/job-1/terminals/term-1/stream?after=8');
+          expect(request[0]).toBe('/v1/tasks/job-1/terminals/term-1/stream?after=8');
         }
         expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
         expect(onExit).toHaveBeenCalledOnce();
@@ -569,7 +490,7 @@ describe('agents api', () => {
     expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      '/v1/agent/jobs/job-1/terminals/term-1/stream?after=8',
+      '/v1/tasks/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
   });
@@ -625,7 +546,7 @@ describe('agents api', () => {
     expect(onReset).toHaveBeenCalledOnce();
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      '/v1/agent/jobs/job-1/terminals/term-1/stream?after=8',
+      '/v1/tasks/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
   });
@@ -674,7 +595,7 @@ describe('agents api', () => {
 
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       1,
-      '/v1/agent/jobs',
+      '/v1/tasks',
       expect.objectContaining({
         body: JSON.stringify({
           repo: 'owner/name',
@@ -689,103 +610,17 @@ describe('agents api', () => {
     expect(second['Idempotency-Key']).not.toBe(first['Idempotency-Key']);
   });
 
-  it('delivers events and the terminal frame', async () => {
-    fetchWithAuth.mockResolvedValue(
-      sseResponse([frame(1, 'message', { text: 'a' }), frame(2, 'usage', { text: 'b' }), FINISHED]),
-    );
-    const events: string[] = [];
-    const onFinished = vi.fn();
-    await streamAgentJob('ajob_1', { onEvent: (e) => events.push(e.event_type), onFinished });
-    expect(events).toEqual(['message', 'usage']);
-    expect(onFinished).toHaveBeenCalledWith({ state: 'succeeded', published_pr_url: 'u' });
-  });
-
-  it('parses frames split across chunk boundaries', async () => {
-    const whole = frame(1, 'message', { text: 'split' }) + FINISHED;
-    const cut = Math.floor(whole.length / 3);
-    fetchWithAuth.mockResolvedValue(
-      sseResponse([whole.slice(0, cut), whole.slice(cut, cut * 2), whole.slice(cut * 2)]),
-    );
-    const events: number[] = [];
-    await streamAgentJob('ajob_1', { onEvent: (e) => events.push(e.id) });
-    expect(events).toEqual([1]);
-  });
-
-  it('resumes from the last id after a mid-stream drop, with no gap or duplicate', async () => {
-    // As the server's stream cap ends it.
-    fetchWithAuth
-      .mockResolvedValueOnce(sseResponse([frame(1, 'message', {}), frame(2, 'message', {})]))
-      .mockResolvedValueOnce(sseResponse([frame(3, 'message', {}), FINISHED]));
-
-    const seen: number[] = [];
-    await streamAgentJob('ajob_1', { onEvent: (e) => seen.push(e.id) });
-
-    expect(seen).toEqual([1, 2, 3]);
-    const secondUrl = fetchWithAuth.mock.calls[1][0] as string;
-    expect(secondUrl).toContain('after=2');
-  });
-
-  it('reports each connection the server accepts before its frames, and no refused one', async () => {
-    fetchWithAuth
-      .mockResolvedValueOnce(sseResponse([frame(1, 'message', {})]))
-      .mockResolvedValueOnce(sseResponse([frame(2, 'message', {}), FINISHED]))
-      .mockResolvedValueOnce(jsonResponse({ detail: 'unavailable' }, 503));
-    const seen: string[] = [];
-    const record = {
-      onOpen: () => seen.push('open'),
-      onEvent: (e: { id: number }) => seen.push(`${e.id}`),
-    };
-
-    await streamAgentJob('ajob_1', record);
-    expect(seen).toEqual(['open', '1', 'open', '2']);
-
-    seen.length = 0;
-    await streamAgentJob('ajob_1', { ...record, onError: () => seen.push('error') });
-    expect(seen).toEqual(['error']);
-  });
-
-  it('starts from an explicit resume point', async () => {
-    fetchWithAuth.mockResolvedValue(sseResponse([FINISHED]));
-    await streamAgentJob('ajob_1', { onEvent: () => {}, lastEventId: 42 });
-    expect(fetchWithAuth.mock.calls[0][0]).toContain('after=42');
-  });
-
-  it('ignores keepalive comment frames', async () => {
-    fetchWithAuth.mockResolvedValue(
-      sseResponse([': keepalive\n\n', frame(1, 'message', {}), FINISHED]),
-    );
-    const seen: number[] = [];
-    await streamAgentJob('ajob_1', { onEvent: (e) => seen.push(e.id) });
-    expect(seen).toEqual([1]);
-  });
-
-  it('drops an unparsable frame instead of ending the stream', async () => {
-    fetchWithAuth.mockResolvedValue(
-      sseResponse(['id: 1\nevent: message\ndata: {not json\n\n', frame(2, 'usage', {}), FINISHED]),
-    );
-    const seen: string[] = [];
-    await streamAgentJob('ajob_1', { onEvent: (e) => seen.push(e.event_type) });
-    expect(seen).toEqual(['usage']);
-  });
-
-  it('stops immediately when aborted', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    await streamAgentJob('ajob_1', { onEvent: () => {}, signal: controller.signal });
-    expect(fetchWithAuth).not.toHaveBeenCalled();
-  });
-
   it('clears only the goal revision its owner confirmed', async () => {
     fetchWithAuth.mockResolvedValue(
       jsonResponse({ thread_id: 'thread-1', cleared: true, revision: 8 }),
     );
     await clearAgentGoal('thread-1', 7);
     const body = JSON.stringify({ revision: 7 });
-    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/agent/threads/thread-1/goal', {
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/tasks/thread-1/goal', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body,
     });
-    expect(contractErrors('DELETE', '/v1/agent/threads/thread-1/goal', body)).toEqual([]);
+    expect(contractErrors('DELETE', '/v1/tasks/thread-1/goal', body)).toEqual([]);
   });
 });

@@ -16,15 +16,17 @@ import type {
   ThreadCommandsApi,
 } from '@/lib/api/agents';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { formatDuration } from '@/lib/metricFormat';
 import { useSearchText } from '@/lib/useSearchText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { Button } from '@/components/ui/Button';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
 import { CommandRow } from './CommandRow';
 import { Attention, Coverage, Programs, SummaryRail } from './CommandExecutionsRail';
-import { COMMAND_FILTERS, COMMAND_SORTS, cutoffLabel } from './commandsPresent';
+import { COMMAND_FILTERS, COMMAND_SORTS } from './commandsPresent';
 import { useCommandPages, type CommandQuery } from './useCommandPages';
 
 const FILTER_LABEL: Record<CommandFilter, TranslationKey> = {
@@ -70,7 +72,7 @@ export function CommandExecutions({
   );
   const page = pages[0] ?? null;
   const executions = dedupe(pages.flatMap((entry) => entry.executions));
-  const cutoff = cutoffLabel(page?.slow_cutoff_ms ?? 10_000);
+  const cutoff = formatDuration(page?.slow_cutoff_ms ?? 10_000) ?? '';
   const toggleProgram = (name: string) => update({ program: query.program === name ? null : name });
 
   return (
@@ -83,7 +85,6 @@ export function CommandExecutions({
         { term: t('executions.filter.slow'), text: t('executions.filter.slowTip', { cutoff }) },
         { text: t('executions.duration.eventsTip') },
         { text: t('executions.rail.programsScope') },
-        ...(page?.coverage.results_partial ? [{ text: t('executions.coveragePartial') }] : []),
       ]}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -104,15 +105,15 @@ export function CommandExecutions({
             </FilterChip>
           ))}
         </div>
-        <button
-          type="button"
+        <Button
+          size="compact"
           aria-expanded={railOpen}
           aria-controls="command-executions-rail"
           onClick={() => setRailOpen((open) => !open)}
-          className="ui-button ui-button-secondary ui-button-compact ml-auto shrink-0 lg:hidden"
+          className="ml-auto shrink-0 lg:hidden"
         >
           {railOpen ? t('executions.rail.hide') : t('executions.rail.show')}
-        </button>
+        </Button>
       </div>
       {/* A bounded body: the list scrolls inside it rather than growing the page. */}
       <div
@@ -160,13 +161,13 @@ export function CommandExecutions({
               />
             </div>
             {page && query.program ? (
-              <button
-                type="button"
+              <Button
+                look="link"
                 onClick={() => update({ program: null })}
-                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px] ui-link"
+                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px]"
               >
                 {t('executions.rail.programTipOn', { name: query.program })}
-              </button>
+              </Button>
             ) : null}
             <CommandList
               page={page}
@@ -175,7 +176,6 @@ export function CommandExecutions({
               more={more}
               moreError={moreError}
               loading={loading}
-              jobId={jobId}
               onRetry={() => update({})}
               onShowMore={showMore}
               onOpenPoint={onOpenPoint}
@@ -196,7 +196,6 @@ function CommandList({
   more,
   moreError,
   loading,
-  jobId,
   onRetry,
   onShowMore,
   onOpenPoint,
@@ -208,7 +207,6 @@ function CommandList({
   more: string | null;
   moreError: boolean;
   loading: boolean;
-  jobId: string;
   onRetry: () => void;
   onShowMore: () => void;
   onOpenPoint: OpenPoint;
@@ -254,9 +252,8 @@ function CommandList({
     >
       {executions.map((execution) => (
         <CommandRow
-          key={execution.id}
+          key={execution.span_id}
           execution={execution}
-          jobId={jobId}
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
         />
@@ -266,13 +263,7 @@ function CommandList({
           {moreError ? (
             <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
           ) : null}
-          <ShowMore
-            look="button"
-            busy={loading}
-            list={rows}
-            onClick={onShowMore}
-            className="ui-button-compact"
-          >
+          <ShowMore look="compact" busy={loading} list={rows} onClick={onShowMore}>
             {t(moreError ? 'common.retry' : 'executions.page.showMore')}
           </ShowMore>
         </li>
@@ -285,8 +276,8 @@ function CommandList({
 function dedupe(rows: CommandExecutionApi[]): CommandExecutionApi[] {
   const seen = new Set<string>();
   return rows.filter((row) => {
-    if (seen.has(row.id)) return false;
-    seen.add(row.id);
+    if (seen.has(row.span_id)) return false;
+    seen.add(row.span_id);
     return true;
   });
 }

@@ -29,7 +29,8 @@ from tests.integration.servers.test_pending_message_send_now import (
     _steerable,
 )
 
-from cloud_agent.application import follow_ups, job_admission, send_now
+from cloud_agent.application import conversation_access
+from cloud_agent.application.messages import send_now
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -46,10 +47,10 @@ async def _upload(api: Api) -> int:
 
 @asynccontextmanager
 async def _held_at_the_repository_check(
-    module: Any, monkeypatch: pytest.MonkeyPatch, send: Callable[[], Awaitable[Any]]
+    monkeypatch: pytest.MonkeyPatch, send: Callable[[], Awaitable[Any]]
 ) -> AsyncIterator[asyncio.Task[Any]]:
     """``send``, past its look for the key and waiting at the repository check until the exit."""
-    real = module.require_entitled_repo
+    real = conversation_access.require_entitled_repo
     arrived, released = asyncio.Event(), asyncio.Event()
 
     async def check(*args: Any, **kwargs: Any) -> Any:
@@ -58,7 +59,7 @@ async def _held_at_the_repository_check(
             await released.wait()
         return await real(*args, **kwargs)
 
-    monkeypatch.setattr(module, "require_entitled_repo", check)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", check)
     held = asyncio.ensure_future(send())
     try:
         await asyncio.wait_for(arrived.wait(), timeout=30)
@@ -70,7 +71,7 @@ async def _held_at_the_repository_check(
 
 async def _create_task(api: Api, prompt: str, *, upload: int) -> Any:
     return await api.client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         headers={"Idempotency-Key": "task-key"},
         json={
             "repo": _REPO,
@@ -91,7 +92,7 @@ async def test_a_task_sent_again_with_its_upload_is_answered_with_the_first_send
     def send() -> Awaitable[Any]:
         return _create_task(api, "read it", upload=upload)
 
-    async with _held_at_the_repository_check(job_admission, monkeypatch, send) as resend:
+    async with _held_at_the_repository_check(monkeypatch, send) as resend:
         first = await send()
         assert first.status_code == 201, first.text
 
@@ -110,7 +111,7 @@ async def test_another_task_under_the_same_key_is_told_so_when_the_upload_is_gon
     def send_other() -> Awaitable[Any]:
         return _create_task(api, "something else", upload=upload)
 
-    async with _held_at_the_repository_check(job_admission, monkeypatch, send_other) as other:
+    async with _held_at_the_repository_check(monkeypatch, send_other) as other:
         assert (await _create_task(api, "read it", upload=upload)).status_code == 201
 
     refused = await other
@@ -132,7 +133,7 @@ async def test_a_message_sent_again_with_its_upload_is_answered_with_the_first_s
         key = "message-key" if keyed else None
         return api.send(thread_id, "read it", key=key, attachment_ids=[upload])
 
-    async with _held_at_the_repository_check(follow_ups, monkeypatch, send) as resend:
+    async with _held_at_the_repository_check(monkeypatch, send) as resend:
         first = await send()
         assert first.status_code == 201, first.text
         assert first.json()["job"] is not None
@@ -160,7 +161,7 @@ async def test_a_message_sent_again_as_its_repository_is_withdrawn_is_answered_w
     def send() -> Awaitable[Any]:
         return api.send(thread_id, "read it", key="message-key")
 
-    async with _held_at_the_repository_check(follow_ups, monkeypatch, send) as resend:
+    async with _held_at_the_repository_check(monkeypatch, send) as resend:
         first = await send()
         assert first.status_code == 201, first.text
         monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "")

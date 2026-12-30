@@ -7,14 +7,13 @@ from typing import Any
 import pytest
 from tests.unit.test_runner_host_service import service as service
 
-from cloud_agent_host import environment_tests
 from cloud_agent_host.container import sandbox
-from cloud_agent_host.environment_tests import (
+from cloud_agent_host.service import environment_tests, host_service, runner_stop
+from cloud_agent_host.service.environment_tests import (
     BACKSTOP_INTERVAL_S,
     POLL_INTERVAL_S,
     EnvironmentClaimClock,
 )
-from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_host.service.host_control import WorkWait
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 
@@ -106,7 +105,7 @@ def test_an_idle_hosts_polls_claim_on_announcements_and_once_a_minute(monkeypatc
 def test_each_environment_poll_is_given_the_claim_loops_last_wait_answer(service, monkeypatch):
     _identity, _process_backend, _released = service
     backend = sandbox.ContainerBackend(image="img")
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
+    monkeypatch.setattr(host_service, "preflight", lambda _backend: None)
     monkeypatch.setattr(
         backend, "version_stamp", lambda **_: {"sandbox_image_digest": "sha256:" + "a" * 64}
     )

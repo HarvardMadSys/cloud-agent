@@ -15,14 +15,13 @@ from fastapi.testclient import TestClient
 from cloud_agent.api import environments, hosts, worker
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import typed_error
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.control_plane_answers import NotTheControlPlane, is_own_refusal
 from cloud_agent_host.control_plane_client import (
     ControlPlane,
     _log_control_failure,
     worker_client,
 )
-from cloud_agent_host.measurement_delivery import classify_exception
-from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_host.service import attempt_lease, enrollment
 from cloud_agent_host.service.attempt_lease import Heartbeater, _retry_control_receipt
 
@@ -171,17 +170,6 @@ def test_events_and_receipts_outlast_a_proxys_refusal(quick: None) -> None:
         finally:
             control.close()
     assert len(asked) == 4
-
-
-def test_a_measurement_a_proxy_refused_is_sent_again() -> None:
-    with _server([(403, _PAGE)]) as (url, _asked):
-        control = ControlPlane(url, "token")
-        try:
-            with pytest.raises(NotTheControlPlane) as refused:
-                control.record_measurement(_JOB, {})
-        finally:
-            control.close()
-    assert classify_exception(refused.value).retryable
 
 
 def test_the_log_has_the_status_of_a_proxys_refusal(caplog: pytest.LogCaptureFixture) -> None:

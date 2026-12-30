@@ -1,9 +1,9 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { cookies, headers } from 'next/headers';
 
-import '../styles/globals.css';
-import { Providers } from '@/components/providers';
+import '../design/globals.css';
+import { Providers } from './Providers';
 import { agentApiBase } from '@/config/env';
 import { readRequestSession } from '@/config/session.server';
 import { readRuntimeSiteConfig } from '@/config/site.server';
@@ -25,12 +25,19 @@ import { signedOutStrings } from '@/lib/i18n/signedOutStrings.server';
 
 // Its fallback is size-adjusted, so the text does not move when the font arrives.
 const inter = localFont({
-  src: '../styles/fonts/inter-latin-wght-normal.woff2',
+  src: '../design/fonts/inter-latin-wght-normal.woff2',
   weight: '100 900',
   style: 'normal',
   display: 'swap',
   variable: '--font-inter',
 });
+
+export const viewport: Viewport = {
+  // The page reaches the screen's edges, and keeps clear of what covers them (`--ui-safe-*`).
+  viewportFit: 'cover',
+  // A touch keyboard makes the window smaller. lib/windowEdges.ts is for a Safari before 27.3.
+  interactiveWidget: 'resizes-content',
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   const site = await readRuntimeSiteConfig();
@@ -65,7 +72,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             opens at its own width. */}
         <script dangerouslySetInnerHTML={{ __html: bootScript() }} />
       </head>
-      <body className="flex min-h-screen flex-col bg-surface-muted font-sans text-foreground antialiased">
+      <body className="flex min-h-dvh flex-col bg-surface-muted font-sans text-foreground antialiased">
         <Providers
           siteConfig={site}
           sessionCookie={session?.signedIn !== false}

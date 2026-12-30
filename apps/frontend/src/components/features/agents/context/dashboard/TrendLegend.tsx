@@ -6,7 +6,9 @@ import type { ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import { formatTokens } from '@/lib/metricFormat';
-import { HATCH, labelOf, partOf, swatchOf } from './palette';
+import { HATCH } from '@/design/colors/context';
+import { DURATION } from '@/design/colors/context';
+import { labelOf, partOf, swatchOf } from './palette';
 import type { Overlay } from './TrendControls';
 import { gapRuns, windowRuns, type TrendColumn } from './trendModel';
 import { FOLDED_KEY, type useDnaBands } from './useDnaBands';
@@ -55,8 +57,7 @@ export function TrendLegend({
   overlay: Overlay;
 }) {
   const { t } = useLocale();
-  const drawn = keys.filter((_, k) => columns.some((column) => Boolean(column.cats?.[k])));
-  const missing = visible.filter((column) => !column.cats).length;
+  const drawn = keys.filter((_, k) => columns.some((column) => column.cats[k] !== 0));
   // In Delta a gap is also the change to or from such a request.
   const unsized = delta ? 0 : visible.filter((column) => column.observed === null).length;
   const folded = dna !== null && [...dna.bands.values()].some((v) => v[0]?.[0] === FOLDED_KEY);
@@ -75,7 +76,7 @@ export function TrendLegend({
           {t('dashboard.cat.folded')}
         </Entry>
       ) : null}
-      <Entry mark="h-0.5 w-3 rounded-full bg-foreground">
+      <Entry mark="h-0.5 w-3 rounded-full bg-foreground forced-colors:bg-[CanvasText]">
         {t('dashboard.trend.observedLegend')}
       </Entry>
       {gap ? (
@@ -90,11 +91,10 @@ export function TrendLegend({
         </Entry>
       ))}
       {overlay === 'duration' ? (
-        <Entry mark="h-2 w-2 rounded-sm bg-slate-400 dark:bg-slate-500">
+        <Entry mark={`h-2 w-2 rounded-sm ${DURATION.bg}`}>
           {t('dashboard.trend.durationLegend')}
         </Entry>
       ) : null}
-      {missing > 0 ? <span>{t('dashboard.trend.missing', { count: missing })}</span> : null}
       {unsized > 0 ? <span>{t('dashboard.trend.unsized', { count: unsized })}</span> : null}
       {dna?.loading ? <span>{t('dashboard.trend.dnaLoading')}</span> : null}
     </div>

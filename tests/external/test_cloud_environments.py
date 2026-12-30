@@ -12,7 +12,7 @@ from tests.external.test_retained_command_limits import (
 )
 
 from cloud_agent_host.container.sandbox import SandboxSpec
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 
 pytestmark = [pytest.mark.external, pytest.mark.timeout(120)]
@@ -267,7 +267,7 @@ def test_fast_script_failures_are_never_success_in_real_container(
     retained_command_container, tmp_path
 ):
     from cloud_agent_host.container.sandbox import SandboxError
-    from cloud_agent_host.setup import run_setup
+    from cloud_agent_host.environment.setup import run_setup
 
     backend = retained_command_container
     backend.manager.exec_capture(
@@ -356,7 +356,7 @@ def test_service_output_stops_mutating_start_receipt(retained_command_container,
 
 
 def test_action_reuses_tools_created_by_another_operation_uid(retained_command_container, tmp_path):
-    from cloud_agent_host.environment_process import prepare_tool_home
+    from cloud_agent_host.container.environment_process import prepare_tool_home
 
     backend = retained_command_container
     backend.manager.exec_capture(

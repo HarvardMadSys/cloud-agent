@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   copyEnvironment,
+  getEnvironmentHistory,
+  retryWorkspaceEnvironment,
   saveEnvironment,
   saveGlobalVariables,
   startEnvironmentAction,
@@ -8,6 +10,7 @@ import {
 } from './environments';
 import { variableEdits } from '@/components/features/agents/environment/VariableEditor';
 import * as client from './client';
+import { sseResponse } from './responseTestSupport';
 
 afterEach(() => vi.restoreAllMocks());
 const variables = [
@@ -35,6 +38,19 @@ describe('environment credentials and commands', () => {
         original_value: 'east',
         operation: 'keep',
       },
+    ]);
+  });
+  it('asks for the versions before the one it names', async () => {
+    const fetch = vi
+      .spyOn(client, 'fetchWithAuth')
+      .mockImplementation(async () => Response.json({ versions: [] }));
+    await getEnvironmentHistory('env-1');
+    await getEnvironmentHistory('env-1', false, 5);
+    await getEnvironmentHistory('globals', true, 5);
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/environments/env-1/versions',
+      '/v1/environments/env-1/versions?before=5',
+      '/v1/environment-globals/versions?before=5',
     ]);
   });
   it('sends only explicit edit fields, without resending kept values or display metadata', async () => {
@@ -120,7 +136,7 @@ describe('environment credentials and commands', () => {
       team,
     };
     await saveEnvironment(draft);
-    expect(fetch.mock.lastCall?.[0]).toBe('/v1/agent/environments');
+    expect(fetch.mock.lastCall?.[0]).toBe('/v1/environments');
     expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string).team_id).toBe('team-1');
     await saveEnvironment({ ...draft, id: 'env-1', revision: 1 });
     expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string)).not.toHaveProperty('team_id');
@@ -142,7 +158,7 @@ describe('environment credentials and commands', () => {
       .spyOn(client, 'fetchWithAuth')
       .mockResolvedValue(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
     await startEnvironmentAction('job', 'build', 'request-key');
-    expect(fetch.mock.calls[0][0]).toBe('/v1/agent/jobs/job/thread/environment/actions/build/runs');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/tasks/job/environment/actions/build/runs');
     expect(fetch.mock.calls[0][1]?.body).toBeUndefined();
     expect(fetch.mock.calls[0][1]?.headers).toHaveProperty('Idempotency-Key');
   });
@@ -164,5 +180,25 @@ describe('environment credentials and commands', () => {
     );
     expect(keys[1]).toBe(keys[0]);
     expect(new Set(keys).size).toBe(3);
+  });
+});
+
+describe('retrying the preparation of a workspace', () => {
+  it('reads a stream, which a proxy does not give up while the scripts run', async () => {
+    const answer = (status: number, body: unknown) =>
+      sseResponse([
+        'event: progress\ndata: {"state":"preparing"}\n\n',
+        ': keepalive\n\n',
+        `event: answer\ndata: ${JSON.stringify({ status, body })}\n\n`,
+      ]);
+    const fetch = vi
+      .spyOn(client, 'fetchWithAuth')
+      .mockResolvedValueOnce(answer(200, { steps: [] }))
+      .mockResolvedValueOnce(answer(503, { detail: 'Host is unavailable' }));
+    expect(await retryWorkspaceEnvironment('job')).toEqual({ steps: [] });
+    const [path, init] = fetch.mock.calls[0];
+    expect(path).toBe('/v1/tasks/job/environment/retry');
+    expect(new Headers(init?.headers).get('Accept')).toBe('text/event-stream');
+    await expect(retryWorkspaceEnvironment('job')).rejects.toThrow('Host is unavailable');
   });
 });

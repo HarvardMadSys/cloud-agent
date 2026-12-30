@@ -1,8 +1,10 @@
 'use client';
 // Names accounts by id on admin pages. Ids asked for in one render are looked up together, once per
 // page load; an id with no account, or a failed lookup, shows the end of the id.
-import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { Bone } from '@/components/ui/Bone';
+import { EmailText } from '@/components/ui/UrlText';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
@@ -23,6 +25,10 @@ const queued = new Set<string>();
 const asking = new Set<string>();
 /** Those of `asking` that a view asked for meanwhile, to be asked for once more if that fails. */
 const owed = new Set<string>();
+/** Those whose last lookup failed, with when it did. Asked for again, one is not among them. */
+const failed = new Map<string, number>();
+/** Those that a page has waited for as long as it may. */
+const late = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
 let flushing = false;
@@ -42,31 +48,29 @@ async function flush() {
   const ids = [...queued];
   queued.clear();
   for (const id of ids) asking.add(id);
-  let learned = false;
   for (let start = 0; start < ids.length; start += BATCH) {
     const chunk = ids.slice(start, start + BATCH);
-    let failed = false;
     try {
       const { accounts } = await lookupAccounts(chunk);
       const found = new Map(accounts.map((account) => [account.id, account]));
       for (const id of chunk) known.set(id, found.get(id) ?? null);
-      learned = true;
     } catch {
-      // The ids stay as they were, and the next page that shows them asks again.
-      failed = true;
+      // The next page that shows them asks again.
+      for (const id of chunk) failed.set(id, performance.now());
     }
-    const again = failed ? chunk.filter((id) => owed.has(id)) : [];
+    const again = chunk.filter((id) => failed.has(id) && owed.has(id));
     for (const id of chunk) {
       asking.delete(id);
       owed.delete(id);
     }
     request(again);
   }
-  if (learned) changed();
+  if (ids.length) changed();
 }
 
 function request(ids: Iterable<string>) {
   let added = false;
+  let cleared = false;
   for (const id of ids) {
     if (!id || known.has(id) || queued.has(id)) continue;
     if (asking.has(id)) {
@@ -75,7 +79,9 @@ function request(ids: Iterable<string>) {
     }
     queued.add(id);
     added = true;
+    if (failed.delete(id)) cleared = true;
   }
+  if (cleared) changed();
   if (added && !flushing) {
     flushing = true;
     queueMicrotask(() => void flush());
@@ -87,12 +93,48 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** How long a page waits for the names in its facts. */
+const NAMES_WAIT_MS = 1_000;
+/** How long after a failure the reads behind a page, such as a poll, ask for no name again. */
+const NAMES_AGAIN_MS = 30_000;
+
+/**
+ * Asks for these names, and ends once each is read or has failed, or a second is over. The read
+ * behind a page whose facts name a person waits for it, so that the page appears with a long email
+ * and the account's state in place, and nothing moves for them. A page that shows a kept answer
+ * does so at once, and where the name did not come in time or at all, no later read waits for it.
+ */
+export async function namesRead(values: (string | null | undefined)[]): Promise<void> {
+  const ids = values.filter((value): value is string => !!value).map(accountIdOf);
+  const asked = ids.filter((id) => !failed.has(id) && !late.has(id));
+  const paused = (id: string) => performance.now() - (failed.get(id) ?? -Infinity) < NAMES_AGAIN_MS;
+  request(ids.filter((id) => !paused(id)));
+  const waiting = () => asked.some((id) => queued.has(id) || asking.has(id));
+  if (!waiting()) return;
+  await new Promise<void>((resolve) => {
+    const end = () => {
+      stop();
+      clearTimeout(timer);
+      resolve();
+    };
+    const stop = subscribe(() => {
+      if (!waiting()) end();
+    });
+    const timer = setTimeout(() => {
+      for (const id of asked) late.add(id);
+      end();
+    }, NAMES_WAIT_MS);
+  });
+}
+
 /** For the test setup. */
 export function resetAccountNames() {
   known.clear();
   queued.clear();
   asking.clear();
   owed.clear();
+  failed.clear();
+  late.clear();
   flushing = false;
   changed();
 }
@@ -111,7 +153,8 @@ export function useAccounts(values: (string | null | undefined)[]) {
   const seen = useVersion();
   const ids = values.filter((value): value is string => !!value).map(accountIdOf);
   const key = ids.join('\n');
-  useEffect(() => {
+  // Before the paint: where the last lookup failed, that is not said while a new one is out.
+  useLayoutEffect(() => {
     if (key) request(key.split('\n'));
   }, [key]);
   return useCallback(
@@ -232,6 +275,26 @@ export function useShownNames(values: (string | null | undefined)[]) {
   );
 }
 
+/** The same for one account, and whether it is still on its way. */
+export function useShownName(value: string | null): { names: string[]; coming: boolean } {
+  const nameOf = useShownNames([value]);
+  if (!value) return { names: [], coming: false };
+  const id = accountIdOf(value);
+  return { names: nameOf(id), coming: !known.has(id) && !failed.has(id) };
+}
+
+/** The line under a name that has no email or ID to put there. */
+function withoutEmail(
+  account: AccountEntry | null | undefined,
+  id: string,
+  t: Translator,
+): ReactNode {
+  if (account) return t('adminAccounts.unnamed');
+  if (account === null) return t('adminAccounts.missingTitle');
+  if (failed.has(id)) return t('adminAccounts.mail.unread');
+  return <Bone className="inline-block h-2 w-28 align-middle" />;
+}
+
 /** An erased account keeps the closed state, so erased is read first. */
 function stateOf(
   account: AccountEntry | null | undefined,
@@ -244,13 +307,52 @@ function stateOf(
   return null;
 }
 
-/** Where the two do not fit, the second gives way first, and goes once only a few letters fit. */
-function Words({ shown, label }: { shown: Shown; label?: string }) {
-  const secondary = label ? null : shown.secondary;
+/**
+ * Two are as high as a row's name and the line under it, so that no row grows as they arrive. The
+ * card has the whole of a longer one.
+ */
+const TWO_LINES = 'line-clamp-2 leading-[1.1875rem] [overflow-wrap:anywhere]';
+
+/**
+ * Where the two do not fit on one line, the second gives way first, and goes once only a few
+ * letters fit. Stacked, it has the lines under the name, so that two people with one name differ.
+ */
+function Words({
+  shown,
+  label,
+  alone,
+  stacked,
+  fit,
+}: {
+  shown: Shown;
+  label?: string;
+  alone: boolean;
+  stacked: boolean;
+  /** The class of a name that is too long for its line. */
+  fit: string;
+}) {
+  const secondary = label || alone ? null : shown.secondary;
   const idAlone = !label && shown.idOnly && !shown.secondary;
+  const mono = shown.idOnly ? 'font-mono' : '';
+  if (stacked) {
+    return (
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {/* Another font makes a line taller, unless its own line is lower. */}
+        <span className={idAlone ? 'font-mono leading-4' : ''}>
+          <EmailText>{label ?? shown.primary}</EmailText>
+        </span>
+        {secondary && ' '}
+        {secondary && (
+          <span className={`block text-xs text-secondary ${mono}`}>
+            <EmailText>{secondary}</EmailText>
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <>
-      <span className={`max-w-full shrink-0 truncate ${idAlone ? 'font-mono' : ''}`}>
+      <span className={`max-w-full shrink-0 ${fit} ${idAlone ? 'font-mono' : ''}`}>
         {label ?? shown.primary}
       </span>
       {secondary && ' '}
@@ -259,9 +361,7 @@ function Words({ shown, label }: { shown: Shown; label?: string }) {
         // wraps below the empty first item, out of sight; the account's card
         // and page still show it.
         <span className="flex h-4 min-w-0 flex-wrap overflow-hidden text-xs text-secondary before:content-['\200b']">
-          <span
-            className={`min-w-0 max-w-max shrink grow basis-20 truncate ${shown.idOnly ? 'font-mono' : ''}`}
-          >
+          <span className={`min-w-0 max-w-max shrink grow basis-20 truncate ${mono}`}>
             {secondary}
           </span>
         </span>
@@ -282,6 +382,10 @@ export function AccountName({
   label,
   localized = false,
   withState = true,
+  withContact = true,
+  stacked = false,
+  wraps = false,
+  reach,
   className = '',
 }: {
   id: string;
@@ -295,6 +399,14 @@ export function AccountName({
   localized?: boolean;
   /** Off where the page shows the account's status itself. */
   withState?: boolean;
+  /** Off in a line that goes on after the name: an email without room there leaves a gap. */
+  withContact?: boolean;
+  /** The email or ID whole, on lines of its own: for a fact that is this account alone. */
+  stacked?: boolean;
+  /** In a column of a list: a name too long for one line takes two, and is cut after them. */
+  wraps?: boolean;
+  /** Classes that make the name and its initial larger to press, where the place has the room. */
+  reach?: string;
   className?: string;
 }) {
   const accountOf = useAccounts([id]);
@@ -304,6 +416,9 @@ export function AccountName({
   const shown = describe(account, accountId, recorded, t);
   const state = stateOf(account, { deleted, erased }, t);
   const stateShown = withState && state;
+  const underlined = stacked
+    ? 'hover:[&>*>:first-child]:underline'
+    : 'hover:[&>:first-child]:underline';
   return (
     <AccountAnchor
       id={accountId}
@@ -314,17 +429,31 @@ export function AccountName({
       same={account ? sameNameAs(account, t) : null}
       t={t}
       lang={lang}
-      name={<Words shown={shown} label={label} />}
-      nameClassName={account ? 'hover:[&>:first-child]:underline' : ''}
+      name={
+        <Words
+          shown={shown}
+          label={label}
+          alone={!withContact}
+          stacked={stacked}
+          fit={wraps ? TWO_LINES : 'truncate'}
+        />
+      }
+      nameClassName={account ? underlined : ''}
+      stacked={stacked}
+      reach={reach}
       className={className}
     >
+      {/* Most often the account is read by now (`namesRead`). Else its line is kept for it. */}
+      {stacked && !label && !shown.secondary && !(account === null && state) && (
+        <span className="block text-xs text-muted">{withoutEmail(account, accountId, t)}</span>
+      )}
       {stateShown && ' '}
       {stateShown && <span className="shrink-0 text-xs text-muted">{state}</span>}
     </AccountAnchor>
   );
 }
 
-/** An account a page has read in full and names in its own columns, as People's rows do. */
+/** An account a page has read in full, as the name of its row in a `ListTable`. */
 export function ListedAccountName({
   account,
   href,
@@ -358,6 +487,7 @@ export function ListedAccountName({
       nameLabel={nameLabel}
       nameClassName={nameClassName}
       badge={badge}
+      opensRow
     >
       {children}
     </AccountAnchor>

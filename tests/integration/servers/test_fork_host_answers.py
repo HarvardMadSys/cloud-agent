@@ -30,7 +30,7 @@ from tests.support.archive_policy import hooked_supervisor
 from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -187,7 +187,7 @@ _GIVEN_UP = {"type": "native_fork_failed", "message": session_fork._GIVEN_UP}
 async def _forked(api: Api, job: dict[str, Any], key: str) -> str:
     """The new chat the owner is answered when forking ``job`` under ``key``."""
     response = await api.client.post(
-        f"/v1/agent/jobs/{job['id']}/fork", headers={"Idempotency-Key": key}
+        f"/v1/turns/{job['id']}/fork", headers={"Idempotency-Key": key}
     )
     assert response.status_code == 201, response.text
     return response.json()["thread_id"]
@@ -376,17 +376,17 @@ async def test_a_lost_answer_does_not_end_a_fork_that_another_request_took_over(
     job = await _settled_chat(api)
     host.lose = "answer"
     made: list[str] = []
-    fork = SandboxManagerClient.fork_shared_session
+    fork = session_fork.fork_session
 
-    async def stalled(self: SandboxManagerClient, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        monkeypatch.setattr(SandboxManagerClient, "fork_shared_session", fork)
+    async def stalled(*asked: Any, **said: Any) -> dict[str, Any]:
+        monkeypatch.setattr(session_fork, "fork_session", fork)
         try:
-            return await fork(self, *args, **kwargs)
+            return await fork(*asked, **said)
         finally:
             await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
             made.append(await _forked(api, job, "one"))
 
-    monkeypatch.setattr(SandboxManagerClient, "fork_shared_session", stalled)
+    monkeypatch.setattr(session_fork, "fork_session", stalled)
 
     assert (await _fork(api, job, "one"))["type"] == "fork_in_progress"
 

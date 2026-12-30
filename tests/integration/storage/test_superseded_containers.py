@@ -11,14 +11,15 @@ import pathlib
 import shlex
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.compute_workflow import rig, run_next
+from tests.support.deletions import OwningHost
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_calls import Asked, listed_sandbox
 from tests.support.host_docker import Docker, probe, service as host_service
 from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.support.sandbox_restores import (
@@ -47,12 +48,12 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointReceipt,
     SandboxCheckpointStore,
 )
-from cloud_agent_host.archive.sandbox_deletion_backup import (
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     ArchiveIdentity,
     SandboxDeletionBackupService,
 )
-from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.sandbox_restore import INVALID_REPORTS_OF_ONE_HOST, RESTORE_RETRY_DELAYS_S
 
 if TYPE_CHECKING:
@@ -90,7 +91,7 @@ async def _handed_over(pool, store: Storage) -> tuple[dict, dict]:
         pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(pool))["state"] == "cold"
     return job, follow_up
 
@@ -117,6 +118,7 @@ async def _fail_restore(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason=reason,
+        retry_after_seconds=0,
     )
 
 
@@ -298,7 +300,6 @@ async def test_a_group_deleted_after_its_restore_keeps_nothing(job_pool, job_sto
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     async with job_pool.acquire() as conn:
@@ -479,7 +480,7 @@ async def test_a_handed_over_group_without_a_restore_point_still_holds_its_machi
     job_pool, job_store: Storage, monkeypatch
 ):
     await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     r, allocation = await _machine_of_runner_a(job_pool, job_store, monkeypatch)
     async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_sandbox_checkpoints SET state = 'deleted'")
@@ -586,7 +587,7 @@ async def test_a_release_removes_what_a_group_never_resumed_left_behind(
     confirms the removal anyway.
     """
     job, _ = await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
     r, allocation = await _machine_of_runner_a(job_pool, job_store, monkeypatch)
     impact = await r.repo.retirement_impact(allocation["id"])
@@ -613,40 +614,41 @@ async def test_a_release_removes_what_a_group_never_resumed_left_behind(
     r.bootstrap.quiesce = machine.quiesce
     r.bootstrap.inventory = machine.inventory
 
-    def listed(host: str) -> list[dict]:
-        return list(held.get(host, []))
+    def listing(host: str) -> dict:
+        return {"sandboxes": [listed_sandbox(**row) for row in held.get(host, [])]}
 
     lost = [answer_lost]
 
-    async def discard(thread_id: str, payload: dict) -> dict:
+    async def discard(asked: Asked) -> dict:
+        discarding = asked.request
         receipt = service.discard(
             ArchiveIdentity(
-                thread_id,
-                payload["request_id"],
-                payload["generation"],
-                payload["expected_container_id"],
+                asked.path["thread_id"],
+                discarding.request_id,
+                discarding.generation,
+                discarding.expected_container_id,
                 "",
             ),
-            sandbox_id=payload["sandbox_id"],
+            sandbox_id=discarding.sandbox_id,
         )
         held["runner-a"] = []
         if lost and lost.pop():
             raise SandboxManagerError(0, "no answer")
         return receipt
 
-    managers = {}
+    managers: dict[str, OwningHost] = {}
 
-    def manager_for(host: dict) -> SimpleNamespace:
+    def manager_for(host: dict) -> OwningHost:
         return managers.setdefault(
             host["host"],
-            SimpleNamespace(
-                list_sandboxes=AsyncMock(side_effect=lambda: listed(host["host"])),
-                discard_sandbox_deletion=AsyncMock(side_effect=discard),
+            OwningHost(
+                listing=AsyncMock(side_effect=lambda _asked: listing(host["host"])),
+                discard=AsyncMock(side_effect=discard),
             ),
         )
 
     monkeypatch.setattr(
-        "cloud_agent.application.compute_retirement.sandbox_manager_for_host", manager_for
+        "cloud_agent.application.compute.compute_retirement.sandbox_manager_for_host", manager_for
     )
 
     async def release(ref, intent):
@@ -687,7 +689,9 @@ async def test_a_release_removes_what_a_group_never_resumed_left_behind(
     }
     assert (await r.repo.get_allocation(allocation["id"]))["release_committed_at"]
     r.provider.release.assert_awaited_once()
-    sent = [call.args[1] for call in managers["runner-a"].discard_sandbox_deletion.await_args_list]
+    sent = [
+        call.args[0].request.model_dump() for call in managers["runner-a"].discard.await_args_list
+    ]
     assert sent == [
         {
             "request_id": superseded_removal_request_id("runner-a", old),
@@ -720,7 +724,7 @@ async def test_a_release_refuses_a_node_whose_deploy_root_holds_something_else(
 ):
     """The node's own deploy root, not the test machine's, decides; and nothing is released."""
     await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     r, allocation = await _machine_of_runner_a(job_pool, job_store, monkeypatch)
     # The rig profile's deploy root, on the node, holds a file without the identity marker.
     stray = tmp_path / "machine/opt/cloud-agent/stray"

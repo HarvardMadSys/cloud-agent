@@ -14,12 +14,12 @@ import pytest
 from tests.support.local_sandbox import LocalProject, git, local_project
 
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
-from cloud_agent_host.turn.source_preparation import (
+from cloud_agent_host.source_preparation import (
     SourceRequest,
     _resident_base_ready,
     import_retained_base,
 )
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace.workspace_git import (
     GitMount,
     read_multi_base_file,
     run_multi_git,
@@ -51,7 +51,7 @@ def test_a_follow_up_imports_a_base_that_its_sandbox_lost(project):
     subprocess.run(["rm", "-rf", str(workspace / "web" / ".git")], check=True)
     assert not _resident_base_ready("/workspace", request, backend)
 
-    import_retained_base(request=request, manager=manager, spec=spec, backend=backend)
+    import_retained_base(request=request, files=manager.files, spec=spec, backend=backend)
 
     assert _resident_base_ready("/workspace", request, backend)
     assert git("status", "--short", cwd=workspace / "web") == ""

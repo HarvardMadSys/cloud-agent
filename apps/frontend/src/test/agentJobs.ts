@@ -1,15 +1,9 @@
-import type {
-  AgentAttemptSummaryApi,
-  AgentAttemptTelemetryApi,
-  AgentJobApi,
-  AgentThreadApi,
-  GoalApi,
-  GoalResponseApi,
-} from '@/lib/api/agents';
+import type { AgentJobApi, AgentThreadApi, GoalApi, GoalResponseApi } from '@/lib/api/agents';
 import type { ApiSchemas } from '@/lib/api/generated';
+import type { AttemptHead } from '@/lib/api/agents/spans';
 
 export function jobRow(fields: Partial<AgentJobApi>): AgentJobApi {
-  return { attempt_telemetry: [], ...fields } as AgentJobApi;
+  return fields as AgentJobApi;
 }
 
 /** What a thread read carries besides its jobs and messages: here, a temporary chat's. */
@@ -35,7 +29,6 @@ const running = {
   conversation_state: 'running',
   cancel_requested: false,
   current_attempt_id: 1,
-  attempt_telemetry: [],
   published_pr_url: null,
   detail: null,
   created_at: null,
@@ -47,25 +40,20 @@ const running = {
 
 export const RUNNING_JOB = jobRow(running);
 
-/** An attempt as a turn row lists it, with nothing known about its context or timing. */
-export function attemptSummary(
-  attemptId = 1,
-  fields: Partial<AgentAttemptSummaryApi> = {},
-): AgentAttemptSummaryApi {
+/** An attempt that is over, with nothing known about its context or timing. */
+export function attemptHead(attemptId: number): AttemptHead {
   return {
     attempt_id: attemptId,
     attempt_no: 1,
+    status: 'finished',
+    whole: true,
     continuity_mode: null,
     context_status: null,
     started_at: null,
     duration_ms: null,
-    ...fields,
+    tool_time_ms: null,
+    tool_timing_exact: false,
   };
-}
-
-/** An attempt's telemetry read before anything was measured. */
-export function attemptTelemetry(attemptId = 1): AgentAttemptTelemetryApi {
-  return { ...attemptSummary(attemptId), resources: null };
 }
 
 /** An active conversation goal, one round in. */

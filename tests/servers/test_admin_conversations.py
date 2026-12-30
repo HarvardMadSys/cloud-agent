@@ -7,19 +7,23 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_runs import ADMIN, _admin_run_row, setup as run_setup  # noqa: F401
 from tests.support.owners import SESSIONS
+from tests.support.storage import capability_mock, partial_storage
 from tests.support.usage import END, START
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_conversations
+from cloud_agent.api.deps import get_required_storage
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
+from cloud_agent.domain.turn_wait import EarlierTurn, TurnWait
 from cloud_agent.schemas.admin_conversations import (
+    AdminConversationDetail,
     ConversationCursor,
     ConversationTurnsCursor,
     turns_scope,
 )
 from cloud_agent.schemas.admin_observability import RunFilters
 
-PREFIX = "/admin/agent/conversations"
+PREFIX = "/v1/admin/tasks"
 
 
 def conversation():
@@ -57,14 +61,18 @@ def setup(run_setup):  # noqa: F811 — imported pytest fixture
             }
         ),
         detail=AsyncMock(
-            return_value={
-                "conversation": conversation(),
-                "turns": [{**_admin_run_row(), "matches_filters": True}],
-            }
+            return_value=AdminConversationDetail.model_validate(
+                {
+                    "conversation": conversation(),
+                    "turns": [{**_admin_run_row(), "matches_filters": True}],
+                }
+            )
         ),
     )
     app.include_router(admin_conversations.router)
-    app.dependency_overrides[admin_conversations.get_admin_conversation_queries] = lambda: queries
+    app.dependency_overrides[get_required_storage] = lambda: partial_storage(
+        admin_conversations=queries, host_pool=capability_mock("host_pool")
+    )
     return app, queries, gateway
 
 
@@ -167,6 +175,44 @@ async def test_turn_pagination_cannot_switch_conversations_or_filter_context(set
     assert other.status_code == changed.status_code == 422
     assert queries.detail.await_count == 1
     assert queries.detail.call_args.kwargs["since"] is None
+
+
+async def test_the_newest_turn_says_what_it_waits_for_on_the_first_page_only(setup, monkeypatch):
+    app, queries, _ = setup
+    newest = {**_admin_run_row(), "id": "ajob_new", "turn_no": 3, "state": "queued"}
+    queries.detail.return_value = AdminConversationDetail.model_validate(
+        {
+            "conversation": conversation(),
+            "turns": [{**row, "matches_filters": True} for row in (newest, _admin_run_row())],
+        }
+    )
+    answered = AsyncMock(
+        return_value=TurnWait("earlier_turn", earlier=EarlierTurn("ajob_other", 2, "running"))
+    )
+    monkeypatch.setattr(admin_conversations, "turn_wait", answered)
+    older = encode_cursor(
+        ConversationTurnsCursor(
+            scope=turns_scope("athr_other", RunFilters(), None, None), before_turn_no=4
+        )
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        first = await client.get(PREFIX + "/athr_other", headers=ADMIN)
+        answered.assert_awaited_once()
+        assert answered.await_args.kwargs == {"job_id": "ajob_new", "state": "queued"}
+        queries.detail.return_value.wait = None
+        more = await client.get(PREFIX + "/athr_other", headers=ADMIN, params={"cursor": older})
+    assert first.json()["wait"]["cause"] == "earlier_turn"
+    assert first.json()["wait"]["earlier"] == {"id": "ajob_other", "turn_no": 2, "state": "running"}
+    assert more.status_code == 200 and more.json()["wait"] is None
+    answered.assert_awaited_once()
+
+
+async def test_a_task_without_turns_waits_for_nothing(setup):
+    app, queries, _ = setup
+    queries.detail.return_value.turns = []
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(PREFIX + "/athr_other", headers=ADMIN)
+    assert response.status_code == 200 and response.json()["wait"] is None
 
 
 async def test_missing_conversation_is_404(setup):

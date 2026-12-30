@@ -9,6 +9,7 @@ import {
   type SectionSidebarProps,
 } from '@/components/features/agents/sidebar/SectionSidebar';
 import { ADMIN_SECTION_GROUPS, ADMIN_SECTIONS_LABEL, adminSectionAt } from './adminSections';
+import { PaletteButton } from './palette/PaletteButton';
 
 /** The admin sections in the sidebar. The console is in English only. */
 export function AdminSidebar({ collapsed, ...shell }: SectionSidebarProps) {
@@ -23,6 +24,7 @@ export function AdminSidebar({ collapsed, ...shell }: SectionSidebarProps) {
       navLang="en"
       resizeLabel={t('nav.resizeAdminSections')}
       current={current}
+      top={<PaletteButton />}
     >
       {ADMIN_SECTION_GROUPS.map((group) => (
         <SectionGroup key={group.sections[0].key} label={group.name}>

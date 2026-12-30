@@ -149,6 +149,7 @@ describe('withViewOption', () => {
     expect(withViewOption(DEFAULT_PREFERENCES, 'group', 'flat', known, folders)).toEqual({
       ...DEFAULT_PREFERENCES,
       group: 'flat',
+      groupChosen: true,
     });
     expect(withViewOption(manual, 'order', 'updated', known, folders)).toEqual({
       ...manual,

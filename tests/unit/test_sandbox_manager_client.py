@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
+from dataclasses import asdict
 from typing import Any
 from unittest import mock
 
 import httpx
 import pytest
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 
 from cloud_agent_host import sandbox_manager_client
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
@@ -17,10 +18,13 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
     sandbox_manager_from_env,
 )
+from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import (
     ARCHIVE_OPERATION_TIMEOUT_S,
     LOADING_ACQUIRE_TIMEOUT_S,
 )
+from cloud_agent_shared.contract.manager_members import SETTLE, SettledSession, SharedSettleRequest
+from cloud_agent_shared.ssh_access import SshAccess
 
 
 def _spec() -> ChatSandboxSpec:
@@ -77,7 +81,28 @@ def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(mon
     assert kwargs["headers"] == {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
 
 
-_SSH_ACCESS = SimpleNamespace(model_dump=lambda **_kwargs: {"revision": 7})
+_SSH_ACCESS = SshAccess(revision=7)
+
+#: What a sandbox manager answers to the requests that read more than an ``ok``.
+_ANSWERS: dict[str, dict[str, Any]] = {
+    "/profiling-policy": {
+        "revision": 7,
+        "run_id": None,
+        "applied_at": None,
+        "accepted": True,
+        "changed": True,
+    },
+    "/host-settings": {"applied": {}, "local": {}},
+    "/sandbox-archive-settings": {
+        "configured": True,
+        "enabled": False,
+        "running": False,
+        "applied_revision": 7,
+    },
+    "/sandboxes": {"sandboxes": []},
+    "/environment-snapshots/images": {"snapshot_ids": []},
+    "/workspaces/athr/request/ssh-access": {"newest": True, "running": True},
+}
 
 _ORDINARY_REQUESTS = [
     pytest.param(
@@ -86,7 +111,7 @@ _ORDINARY_REQUESTS = [
         "shared Session Supervisor returned invalid data",
         "POST",
         b"/shared-sandboxes/athr%2Frequest/interrupt",
-        5.0,
+        180,
         id="shared-lifecycle",
     ),
     pytest.param(
@@ -95,7 +120,7 @@ _ORDINARY_REQUESTS = [
         "sandbox manager returned invalid data",
         "POST",
         b"/profiling-policy",
-        5.0,
+        180,
         id="profiling-policy",
     ),
     pytest.param(
@@ -122,7 +147,7 @@ _ORDINARY_REQUESTS = [
         "chat Session Supervisor returned invalid data",
         "GET",
         b"/sandboxes",
-        5.0,
+        10,
         id="inventory",
     ),
     pytest.param(
@@ -177,7 +202,7 @@ def _refused_acquire(
 @pytest.mark.parametrize(
     ("loads", "waited"),
     [
-        ({}, 5.0),
+        ({}, 180.0),
         ({"restore": {"checkpoint_id": "c" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
         ({"environment_snapshot": {"snapshot_id": "s" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
     ],
@@ -190,158 +215,32 @@ def test_an_acquire_that_loads_an_archive_outwaits_the_hosts_own_deadline(loads,
 
 
 @pytest.mark.parametrize(
-    ("failure", "carried_out"),
+    ("failure", "carried_out", "not_begun"),
     [
-        (httpx.ReadTimeout("timed out"), True),
-        (httpx.WriteTimeout("timed out"), True),
-        (httpx.ConnectTimeout("timed out"), False),
-        (httpx.PoolTimeout("timed out"), False),
-        (httpx.ConnectError("refused"), False),
+        (httpx.ReadTimeout("timed out"), True, False),
+        (httpx.WriteTimeout("timed out"), True, False),
+        (httpx.RemoteProtocolError("disconnected"), False, False),
+        (httpx.ConnectTimeout("timed out"), False, True),
+        (httpx.PoolTimeout("timed out"), False, False),
+        (httpx.ConnectError("refused"), False, True),
     ],
 )
-def test_only_a_request_that_was_sent_may_have_been_carried_out(failure, carried_out):
+def test_only_a_request_that_was_sent_may_have_been_carried_out(failure, carried_out, not_begun):
     timeouts, raised = _refused_acquire(failure, restore={"checkpoint_id": "c" * 32})
 
     assert (raised.status_code, raised.timed_out) == (503, carried_out)
+    # Only where the manager was not reached is it certain that it did nothing.
+    assert raised.not_begun is not_begun
     # A sandbox manager that is not there is not waited for as long as its answer.
     assert timeouts["connect"] == timeouts["pool"] == 10.0
 
 
-def test_initial_archive_sends_the_exact_sandbox_identity_with_a_long_timeout():
+def test_clean_stop_allows_time_for_its_checkpoint():
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(200, json={"enabled": True, "stored": True})
-
-    members = [{"thread_id": "athr_origin", "resident_slot_id": 0}]
-    client = _client(handler)
-    try:
-        answer = client.capture_initial_archive(
-            _spec(),
-            thread_id="athr/current",
-            token="lease-token",
-            members=members,
-            expected_container_id="container-shared",
-            preparation_id="ajob_initial",
-            base_sha="b" * 40,
-        )
-    finally:
-        client.close()
-
-    [request] = seen
-    assert request.method == "POST"
-    assert request.url.raw_path == b"/shared-sandboxes/athr%2Fcurrent/archive-initial"
-    assert request.headers["X-Agent-Workspace-Token"] == "sandbox-manager-secret"
-    assert request.extensions["timeout"] == {
-        "connect": 900.0,
-        "read": 900.0,
-        "write": 900.0,
-        "pool": 900.0,
-    }
-    assert json.loads(request.content) == {
-        "sandbox_id": "asbx_shared",
-        "generation": 3,
-        "origin_thread_id": "athr_origin",
-        "runtime_id": "claude-code",
-        "runtime_version": "2.1.220",
-        "sandbox_image_digest": "sha256:image",
-        "expected_container_id": "container-shared",
-        "resident_slot_capacity": 8,
-        "memory_limit": "6g",
-        "cpu_limit": "3",
-        "disk_limit_mib": 16384,
-        "stop_timeout_s": 20,
-        "members": members,
-        "token": "lease-token",
-        "preparation_id": "ajob_initial",
-        "base_sha": "b" * 40,
-        # Asked for; a sandbox manager without deferral ignores the field.
-    }
-    assert answer == {"enabled": True, "stored": True}
-
-
-def test_initial_archive_preserves_a_sandbox_manager_refusal():
-    client = _client(
-        lambda _request: httpx.Response(409, json={"detail": "initial archive is too late"})
-    )
-    try:
-        with pytest.raises(SandboxManagerError) as raised:
-            client.capture_initial_archive(
-                _spec(),
-                thread_id="athr_origin",
-                token="lease-token",
-                members=[],
-                expected_container_id="container-shared",
-                preparation_id="ajob_initial",
-                base_sha="b" * 40,
-            )
-    finally:
-        client.close()
-
-    assert raised.value.status_code == 409
-    assert str(raised.value) == "initial archive is too late"
-
-
-def test_initial_archive_status_runs_before_reset_with_the_exact_identity():
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(
-            200,
-            json={
-                "enabled": True,
-                "prepared": True,
-                "stored": True,
-                "base_sha": "b" * 40,
-            },
-        )
-
-    members = [{"thread_id": "athr_origin", "resident_slot_id": 0}]
-    client = _client(handler)
-    try:
-        answer = client.initial_archive_status(
-            _spec(),
-            thread_id="athr/current",
-            token="lease-token",
-            members=members,
-            expected_container_id="container-shared",
-            preparation_id="ajob_initial",
-        )
-    finally:
-        client.close()
-
-    [request] = seen
-    assert request.url.raw_path == b"/shared-sandboxes/athr%2Fcurrent/archive-initial/status"
-    payload = json.loads(request.content)
-    assert payload == {
-        "sandbox_id": "asbx_shared",
-        "generation": 3,
-        "origin_thread_id": "athr_origin",
-        "runtime_id": "claude-code",
-        "runtime_version": "2.1.220",
-        "sandbox_image_digest": "sha256:image",
-        "expected_container_id": "container-shared",
-        "resident_slot_capacity": 8,
-        "memory_limit": "6g",
-        "cpu_limit": "3",
-        "disk_limit_mib": 16384,
-        "stop_timeout_s": 20,
-        "members": members,
-        "token": "lease-token",
-        "preparation_id": "ajob_initial",
-    }
-    assert request.extensions["timeout"]["read"] == 900.0
-    assert answer["base_sha"] == "b" * 40
-
-
-def test_clean_stop_allows_time_for_synchronous_final_archive():
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"running": False})
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
     client = _client(handler)
     try:
@@ -388,11 +287,7 @@ def test_ordinary_requests_preserve_method_path_and_timeout(
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        if request.url.raw_path == b"/sandboxes":
-            return httpx.Response(200, json={"sandboxes": []})
-        if request.url.raw_path == b"/environment-snapshots/images":
-            return httpx.Response(200, json={"snapshot_ids": []})
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_ANSWERS.get(request.url.path, {"ok": True}))
 
     client = _client(handler)
     try:
@@ -556,3 +451,57 @@ def test_endpoint_specific_fields_remain_validated_after_object_decoding(call, b
 
     assert raised.value.status_code == 502
     assert str(raised.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "settled"),
+    [
+        ({"native_session_id": "native-1", "generation": "wrong"}, True),
+        ({"native_session_id": None}, True),
+        ({"native_session_id": 5, "generation": 1}, False),
+        ({"generation": 1}, False),
+    ],
+)
+def test_a_settlement_needs_only_the_session_of_its_answer(monkeypatch, answer, settled):
+    """The manager settled the turn, so another field must not make it a failure."""
+    monkeypatch.setattr(attempt_lease.time, "sleep", lambda _seconds: None)
+    asked = []
+    client = _client(lambda request: asked.append(request) or httpx.Response(200, json=answer))
+
+    def settle() -> dict[str, Any]:
+        return attempt_lease._retry_lifecycle_receipt(
+            "settle",
+            "ajob_source",
+            client,
+            SETTLE,
+            "athr_source",
+            SharedSettleRequest(token="lease", job_id="ajob_source", context_status="new"),
+            heart=mock.Mock(lease_lost=False),
+            reading=SettledSession,
+        )
+
+    with client._client:
+        if settled:
+            assert settle() == {"native_session_id": answer["native_session_id"]}
+        else:
+            with pytest.raises(SandboxManagerError, match="invalid data"):
+                settle()
+
+    assert len(asked) == (1 if settled else 3)
+
+
+def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():
+    """A sandbox manager without the JSON answer, mid-rollout, still yields a findable error."""
+    client = _client(lambda _request: httpx.Response(500, text="Internal Server Error"))
+    settled = SharedSettleRequest(token="lease", job_id="ajob_source", context_status="new")
+    try:
+        with pytest.raises(SandboxManagerError) as raised:
+            client.send_step(SETTLE, "athr_source", settled)
+    finally:
+        client.close()
+
+    assert raised.value.status_code == 500
+    assert str(raised.value) == (
+        "shared Session Supervisor rejected the lifecycle transition (settle): "
+        "HTTP 500 Internal Server Error"
+    )

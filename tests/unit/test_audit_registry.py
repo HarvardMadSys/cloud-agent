@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 from typing import get_args
 
@@ -24,13 +25,13 @@ from cloud_agent.domain.audit import (
     actor_account_id,
     attribute,
 )
-from cloud_agent.schemas.compute import PROVIDER_DEFAULTS
+from cloud_agent.domain.compute_values import PROVIDER_DEFAULTS
+from cloud_agent.storage._sql.documents import DOCUMENTS
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "apps" / "backend" / "cloud_agent"
-PAGE_ACTIONS = (
-    ROOT / "apps" / "frontend" / "src" / "app" / "(agents)" / "admin" / "audit" / "actions.json"
-)
+PAGE = ROOT / "apps" / "frontend" / "src" / "app" / "(agents)" / "admin" / "audit"
+PAGE_ACTIONS = PAGE / "actions.json"
 
 #: The calls that write a row, and where the action is when passed positionally.
 _WRITERS = {
@@ -60,10 +61,9 @@ _COMPUTED = {
     ("storage/repositories/account_policy.py", "write_audit"),  # record_account_audit(action=...)
     ("storage/repositories/audit.py", "insert_audit_row"),  # record_admin_action(action=...)
     ("api/deps.py", "record_admin_action"),  # log_admin_action(action=...)
-    # f"agent.compute.{provider_id}_defaults.set", for each of PROVIDER_DEFAULTS
-    ("storage/repositories/compute/profiles.py", "insert_audit_row"),
     # _audit(request, store, actor, "<name>", ...), see _provided_model_actions
     ("api/admin_operator_models.py", "log_admin_action"),
+    ("storage/_sql/configuration.py", "insert_audit_row"),  # the ``actions`` of each document
 }
 
 
@@ -152,6 +152,8 @@ def test_every_action_a_writer_names_is_known_and_declared() -> None:
     provided = _provided_model_actions()
     assert len(provided) == 6, "admin_operator_models writes a different set of actions?"
     assert sorted(provided - set(ACTIONS)) == []
+    saves = {action for document in DOCUMENTS.values() for action in document.actions}
+    assert sorted(saves - set(ACTIONS)) == []
 
 
 def test_reads_and_checks_are_not_audited() -> None:
@@ -179,6 +181,18 @@ def test_the_audit_page_knows_every_declared_action() -> None:
 def write_page_list() -> None:
     """Rewrite the page's list from the registry."""
     PAGE_ACTIONS.write_text(json.dumps(_page_list(), indent=2) + "\n")
+
+
+def test_the_page_names_every_kind_of_object() -> None:
+    """The page says ``Server cedar`` for ``host cedar``, and leads there."""
+
+    def missing(names: set[str], module: str) -> list[str]:
+        source = (PAGE / module).read_text()
+        return sorted(name for name in names if not re.search(rf"^  {name}:", source, re.M))
+
+    assert missing({action.target_type for action in ACTIONS.values()}, "objects.ts") == []
+    stored = {a.fixed_target for a in ACTIONS.values() if a.target_type == "setting"}
+    assert missing({name for name in stored if name}, "savedSettings.ts") == []
 
 
 def test_every_category_shows_something() -> None:

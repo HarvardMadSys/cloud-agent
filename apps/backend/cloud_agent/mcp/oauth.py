@@ -8,14 +8,14 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from cloud_agent.mcp.net_policy import (
+from cloud_agent.mcp.transports import TransportError
+from cloud_agent.outbound.addresses import (
     EgressPolicy,
     EndpointRejected,
     normalize_url,
 )
-from cloud_agent.mcp.transports import TransportError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -31,6 +31,10 @@ FLOW_LIFETIME = timedelta(minutes=15)
 
 #: The answers that say that an address has no document. Any other refusal may pass.
 _NOT_HERE = frozenset({404, 410})
+
+#: What an issuer that keeps refresh tokens for those who ask gives one for (OpenID Connect
+#: Core, section 11).
+OFFLINE_ACCESS = "offline_access"
 
 RegistrationKind = Literal["preregistered", "dcr"]
 
@@ -63,6 +67,8 @@ class AuthorizationServerMetadata:
     scopes_supported: tuple[str, ...] = ()
     code_challenge_methods_supported: tuple[str, ...] = ("S256",)
     token_endpoint_auth_methods_supported: tuple[str, ...] = ("none",)
+    #: Empty when the server does not say.
+    prompt_values_supported: tuple[str, ...] = ()
 
     def allows_public_clients(self) -> bool:
         """Whether a client with no secret may use the token endpoint."""
@@ -153,6 +159,7 @@ def parse_authorization_server_metadata(
             payload.get("token_endpoint_auth_methods_supported")
         )
         or ("client_secret_basic",),
+        prompt_values_supported=_string_tuple(payload.get("prompt_values_supported")),
     )
 
 
@@ -276,14 +283,17 @@ def registration_request_body(
     auth_method: str,
 ) -> dict[str, Any]:
     """The body for a dynamic client registration request."""
-    return {
+    body: dict[str, Any] = {
         "client_name": client_name,
         "redirect_uris": list(redirect_uris),
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
         "token_endpoint_auth_method": auth_method,
-        "scope": " ".join(scopes),
     }
+    if scopes:
+        # An empty list registers a client that may ask for no scope at all.
+        body["scope"] = " ".join(scopes)
+    return body
 
 
 def parse_registration_response(payload: Mapping[str, Any], *, asked_for: str) -> ClientIdentity:
@@ -364,8 +374,17 @@ class OAuthFlow:
             # Google returns a refresh token only for offline access, and again only with consent.
             params["access_type"] = "offline"
             params["prompt"] = "consent"
+        elif OFFLINE_ACCESS in self.scopes and self._takes_consent_prompt():
+            # OpenID Connect ignores the scope without it.
+            params["prompt"] = "consent"
         separator = "&" if urlsplit(self.metadata.authorization_endpoint).query else "?"
         return f"{self.metadata.authorization_endpoint}{separator}{urlencode(params)}"
+
+    def _takes_consent_prompt(self) -> bool:
+        """Whether the issuer has not ruled out the prompt, or chosen one in its own address."""
+        known = self.metadata.prompt_values_supported
+        query = parse_qs(urlsplit(self.metadata.authorization_endpoint).query)
+        return (not known or "consent" in known) and "prompt" not in query
 
 
 @dataclass(frozen=True)
@@ -456,14 +475,89 @@ def apply_refresh(previous: str, response: TokenSet, *, rotates: bool) -> tuple[
 def default_scopes(
     resource_metadata: ProtectedResourceMetadata | None,
     server_metadata: AuthorizationServerMetadata,
-    requested: Sequence[str] = (),
 ) -> tuple[str, ...]:
-    """The scopes to ask for: the connection's own, or the resource's, or the server's."""
-    if requested:
-        return tuple(requested)
+    """The scopes to ask for: the resource's, or the server's."""
     if resource_metadata and resource_metadata.scopes_supported:
         return resource_metadata.scopes_supported
     return server_metadata.scopes_supported
+
+
+def scopes_to_ask_for(
+    resource_metadata: ProtectedResourceMetadata | None,
+    server_metadata: AuthorizationServerMetadata,
+    granted: Sequence[str] = (),
+) -> tuple[str, ...]:
+    """The scopes of a sign-in: what the server names now, not what an earlier one was granted.
+
+    A server may have added a scope since. ``granted`` counts only where it names none.
+    ``offline_access`` is added where the issuer lists it: such an issuer gives a refresh token
+    only for it (SEP-2207), and without one the connection ends with its first access token.
+    """
+    scopes = default_scopes(resource_metadata, server_metadata) or tuple(granted)
+    if scopes and OFFLINE_ACCESS in server_metadata.scopes_supported:
+        scopes = tuple(dict.fromkeys((*scopes, OFFLINE_ACCESS)))
+    return scopes
+
+
+def scopes_granted_before(granted: Sequence[str], named: Sequence[str]) -> tuple[str, ...]:
+    """``granted``, with ``offline_access`` where ``named`` holds it.
+
+    Many issuers leave that one out of the scopes they say they granted.
+    """
+    offline = [scope for scope in named if scope == OFFLINE_ACCESS]
+    return tuple(dict.fromkeys((*granted, *offline))) if granted else ()
+
+
+def registrable_scopes(
+    metadata: AuthorizationServerMetadata, scopes: Sequence[str], granted: Sequence[str]
+) -> tuple[tuple[str, ...], ...]:
+    """The scopes to register a client for, each tried once the issuer called the one before invalid.
+
+    A server may name a scope that its issuer does not allow. So after all of ``scopes`` come those
+    that the issuer lists too, or else the ones it granted before, and then none by name, for which
+    the issuer chooses the client's itself.
+    """
+    listed = tuple(scope for scope in scopes if scope in metadata.scopes_supported)
+    if not listed or len(listed) == len(scopes):
+        listed = scopes_granted_before(granted, scopes)
+    return tuple(dict.fromkeys((tuple(scopes), listed, ())))
+
+
+def fewer_scopes(
+    asked: Sequence[str],
+    *,
+    error: str,
+    named: Sequence[str],
+    granted: Sequence[str],
+    may_name_none: bool,
+) -> tuple[str, ...] | None:
+    """What to ask for once the issuer refused ``asked`` with ``error``; ``None`` for nothing else.
+
+    A client registered by hand may be allowed less than the server names. Tried in turn: what the
+    metadata names, the same without ``offline_access``, what was granted before, the same without
+    ``offline_access``, and, with ``may_name_none``, no scope by name, which leaves the choice to
+    the issuer. A refusal moves on in this order, so asking again comes to an end.
+    """
+
+    def online(scopes: Sequence[str]) -> tuple[str, ...]:
+        return tuple(scope for scope in scopes if scope != OFFLINE_ACCESS)
+
+    before = scopes_granted_before(granted, named)
+    steps = {
+        frozenset(step): tuple(step)
+        for step in (named, online(named), before, online(before), ())
+        if step or may_name_none
+    }
+    order, refused = list(steps), frozenset(asked)
+    if refused not in steps:
+        return None
+    later = order[order.index(refused) + 1 :]
+    if error == "invalid_request" and OFFLINE_ACCESS in refused:
+        # It may mean the prompt that goes with the scope.
+        later = [step for step in later if OFFLINE_ACCESS not in step]
+    elif error != "invalid_scope":
+        return None
+    return steps[later[0]] if later else None
 
 
 def same_issuer(left: str, right: str | None) -> bool:
@@ -567,4 +661,4 @@ async def discover_authorization_server(
 
 def redirect_uri(base_url: str, provider: str) -> str:
     """The exact callback one connection will use, which must equal the registered one."""
-    return f"{base_url.rstrip('/')}/v1/agent/mcp/oauth/callback/{provider}"
+    return f"{base_url.rstrip('/')}/v1/mcp/oauth/callback/{provider}"

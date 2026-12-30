@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_SECONDS
-from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.application.compute.compute_creation_progress import CREATION_PATIENCE_SECONDS
+from cloud_agent.application.compute.server_queries import ServerQueries
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.ports.external.compute_provider import ProviderCapabilities
 from cloud_agent.storage._sql.compute_admission import compute_admission
@@ -35,7 +36,9 @@ def test_only_a_missed_answer_is_transient(error, blocks):
     assert observation_error_blocks(error) is blocks
 
 
-def _admission(error: str | None, observed_at: datetime) -> tuple[bool, bool]:
+def _admission(
+    error: str | None = None, observed_at: datetime = FRESH, **read: object
+) -> tuple[bool, bool]:
     return compute_admission(
         {
             "id": "allocation-a",
@@ -52,6 +55,7 @@ def _admission(error: str | None, observed_at: datetime) -> tuple[bool, bool]:
             "expiration_known": True,
             "observed_at": observed_at,
             "expires_at": NOW + timedelta(days=7),
+            **read,
         }
     )
 
@@ -71,13 +75,27 @@ def test_any_other_read_failure_still_stops_new_sandboxes_at_once():
     assert _admission("result_unknown", FRESH) == (False, True)
 
 
+def test_a_server_read_in_part_or_with_no_known_end_takes_no_new_sandbox():
+    assert _admission(scope_complete=False) == (False, True)
+    unknown_end = {"expiration_known": False, "expires_at": None}
+    assert _admission(**unknown_end) == (False, True)
+    # Without a lease there is no end to know.
+    assert _admission(**unknown_end, lease_managed=False) == (True, True)
+
+
+def test_a_server_that_is_not_ready_keeps_its_chats_until_it_has_ended():
+    assert _admission(observed_state="provisioning") == (False, True)
+    for ended in ("failed", "terminated", "absent"):
+        assert _admission(observed_state=ended) == (False, False)
+
+
 def _card(provider_id: str = "cloudlab", **row: object) -> list[dict[str, str]]:
     capabilities = ProviderCapabilities(acquisition_modes=("attach",))
     entry = SimpleNamespace(
         label="CloudLab", provider=SimpleNamespace(capabilities=lambda: capabilities)
     )
     queries = ServerQueries(
-        repository=SimpleNamespace(),
+        store=partial_storage(compute_resources=SimpleNamespace()),
         registry=SimpleNamespace(entries={"cloudlab": entry, "existing_ssh": entry}),
         secrets=SimpleNamespace(configured=True),
         observation_seconds=lambda: 120,

@@ -5,32 +5,20 @@ from __future__ import annotations
 import json
 import logging
 import math
-import uuid
 from collections.abc import Mapping
-from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .clock import clock
-from .measurement import _bounded
-from .models import Measurement, ProfilingRun, RunManifest, _SpanRecord
 from .policy import _load, profile_mode
-from .runs import (
-    inherited_admissions as _inherited_admissions,
-    inherited_manifest as _inherited_manifest,
-)
+from .runs import inherited_manifest as _inherited_manifest
 from .schema import (
-    CLOCK_DOMAIN_ID,
-    COVERAGE_BY_OPERATION,
-    DEFAULT_PRODUCER,
     MAX_ATTRIBUTE_CHARS,
     MAX_CONTEXT_CHARS,
     MAX_REMOTE_STAGES,
     MAX_RUN_ID_CHARS,
-    MAX_SPANS,
     MODE_ADMIN,
     MODE_DISABLED,
-    PRODUCER_INSTANCE_ID,
     PROFILING_ANSWER_CALL_ID_HEADER,
     PROFILING_ANSWER_OPERATION_HEADER,
     PROFILING_ANSWER_RECORDED_HEADER,
@@ -38,6 +26,9 @@ from .schema import (
     PROFILING_ANSWER_TRUNCATED_HEADER,
 )
 from .stages import StageRecorder
+
+if TYPE_CHECKING:
+    from .models import Measurement, ProfilingRun, RunManifest
 
 logger = logging.getLogger("cloud_agent_shared.operation_profiling")
 
@@ -58,91 +49,16 @@ def measurement_context(
         "run_id": measurement.run_id,
         "measurement_id": measurement.measurement_id,
         "operation": measurement.operation,
-        "producer": measurement.producer,
-        "producer_instance_id": measurement.producer_instance_id,
-        "clock_domain_id": measurement.clock_domain_id,
-        "coverage_scope": measurement.coverage_scope,
-        "facts": dict(measurement.facts),
         "call_id": call_id or "",
         "expires_at": None
         if math.isinf(deadline)
         else clock().time() + max(0.0, deadline - clock().monotonic()),
-        "started_mono_ns": measurement.started_mono_ns,
         "operations": sorted(measurement.run_manifest.operations),
-        "run": measurement.run_manifest.to_handoff_payload(
+        "run": measurement.run_manifest.to_context_payload(
             control_revision=measurement.control_revision
         ),
     }
     return context
-
-
-def handoff_context(measurement: Measurement | None) -> dict[str, Any] | None:
-    """Return the richer same-host context used for a runner child process."""
-    context = measurement_context(measurement)
-    if context is None or measurement is None:
-        return None
-    context["admission_instances"] = [
-        item.to_payload() for item in measurement.run_manifest.admission_instances
-    ]
-    context["inherited_spans"] = [span.to_payload() for span in measurement.spans]
-    context["inherited_marks"] = [
-        {"name": name, "offset_us": offset} for name, offset in measurement.marks
-    ]
-    return context
-
-
-def _restore_handoff_spans(value: Any) -> list[_SpanRecord] | None:
-    """Validate and rebuild the bounded spans a parent already completed."""
-    if not isinstance(value, list) or len(value) > MAX_SPANS:
-        return None
-    restored: list[_SpanRecord] = []
-    for item in value:
-        if not isinstance(item, Mapping):
-            return None
-        try:
-            span_id = str(item["span_id"])
-            name = str(item["name"])
-            ordinal = int(item["ordinal"])
-            start = int(item["start_offset_us"])
-            duration = int(item["duration_us"])
-        except (KeyError, TypeError, ValueError):
-            return None
-        if not span_id or not name or min(ordinal, start, duration) < 0:
-            return None
-        restored.append(
-            _SpanRecord(
-                span_id=span_id,
-                name=name,
-                ordinal=ordinal,
-                start_offset_us=start,
-                parent_span_id=(
-                    str(item["parent_span_id"]) if item.get("parent_span_id") else None
-                ),
-                duration_us=duration,
-                outcome=str(item.get("outcome") or "ok"),
-                truncated=bool(item.get("truncated")),
-                attributes=(
-                    dict(item["attributes"]) if isinstance(item.get("attributes"), Mapping) else {}
-                ),
-            )
-        )
-    return restored
-
-
-def _restore_handoff_marks(value: Any) -> list[tuple[str, int]] | None:
-    """Validate the bounded milestones a parent already recorded."""
-    if not isinstance(value, list) or len(value) > MAX_SPANS:
-        return None
-    restored: list[tuple[str, int]] = []
-    for item in value:
-        if not isinstance(item, Mapping):
-            return None
-        name = str(item.get("name") or "")
-        offset = item.get("offset_us")
-        if not name or not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
-            return None
-        restored.append((name, offset))
-    return restored
 
 
 def _manifest_for_continuation(context: Mapping[str, Any]) -> RunManifest | None:
@@ -167,120 +83,6 @@ def _manifest_deadline(manifest: RunManifest) -> float | None:
     if remaining <= 0:
         return None
     return clock().monotonic() + remaining
-
-
-def _carried_control_revision(context: Mapping[str, Any]) -> int:
-    """The configuration version an inherited selection was made under; 0 when unreadable."""
-    raw = context.get("run")
-    if not isinstance(raw, Mapping):
-        return 0
-    try:
-        return max(0, int(raw.get("control_revision") or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
-def _continued_run_manifest(
-    context: Mapping[str, Any], manifest: RunManifest | None, local: ProfilingRun | None
-) -> RunManifest | None:
-    """The run a continuation reports under, or None when it names none here."""
-    if manifest is not None:
-        return manifest
-    if local is None or str(context.get("run_id") or "") != local.run_id:
-        return None
-    # A same-host handoff keeps the parent's admission owner; the local
-    # descriptor is authoritative for every other field.
-    admissions = _inherited_admissions(context, continuous=local.continuous)
-    if admissions is None:
-        return None
-    return replace(local.manifest, admission_instances=admissions) if admissions else local.manifest
-
-
-def _attached_deadline(
-    inherited: float,
-    manifest: RunManifest | None,
-    local: ProfilingRun | None,
-    run_manifest: RunManifest,
-) -> float | None:
-    """The earliest of every deadline that applies, or None when the manifest has none."""
-    deadline = inherited
-    if manifest is not None:
-        manifest_deadline = _manifest_deadline(manifest)
-        if manifest_deadline is None:
-            return None
-        deadline = min(deadline, manifest_deadline)
-    if local is not None and local.run_id == run_manifest.run_id:
-        deadline = min(deadline, local.deadline_mono)
-    return deadline
-
-
-def _handoff_started_mono_ns(context: Mapping[str, Any]) -> int:
-    """The parent's start when it was handed over, else now."""
-    started = context.get("started_mono_ns")
-    try:
-        return int(started) if started is not None else clock().monotonic_ns()
-    except (TypeError, ValueError):
-        return clock().monotonic_ns()
-
-
-def attach_selection(context: Any) -> Measurement | None:
-    """Continue a selection a parent process made, as the host's turn child does.
-
-    It claims no budget slot (the parent holds it) and binds to the context's
-    own manifest: under Admin control a new process has no local run. The
-    context is trusted because it arrives over the parent's own pipe.
-    """
-    if not isinstance(context, Mapping):
-        return None
-    mode = profile_mode()
-    if mode == MODE_DISABLED:
-        return None
-    manifest = _inherited_manifest(context) if mode == MODE_ADMIN else None
-    if mode == MODE_ADMIN and manifest is None:
-        return None
-    local = _load().run
-    run_manifest = _continued_run_manifest(context, manifest, local)
-    if run_manifest is None:
-        return None
-    operation = str(context.get("operation") or "").strip()
-    if not operation or operation not in run_manifest.operations:
-        return None
-    inherited = _context_deadline(context, manifest=manifest)
-    if inherited is None:
-        return None
-    deadline = _attached_deadline(inherited, manifest, local, run_manifest)
-    if deadline is None or clock().monotonic() > deadline:
-        return None
-    started_mono_ns = _handoff_started_mono_ns(context)
-    spans = _restore_handoff_spans(context.get("inherited_spans", []))
-    marks = _restore_handoff_marks(context.get("inherited_marks", []))
-    if spans is None or marks is None:
-        return None
-    measurement = Measurement(
-        operation=operation,
-        run_manifest=run_manifest,
-        measurement_id=str(context.get("measurement_id") or f"msm_{uuid.uuid4().hex[:16]}"),
-        started_mono_ns=started_mono_ns,
-        deadline_mono=deadline,
-        control_revision=_carried_control_revision(context),
-        producer=str(context.get("producer") or DEFAULT_PRODUCER),
-        producer_instance_id=str(context.get("producer_instance_id") or PRODUCER_INSTANCE_ID),
-        clock_domain_id=str(context.get("clock_domain_id") or CLOCK_DOMAIN_ID),
-        coverage_scope=str(
-            context.get("coverage_scope") or COVERAGE_BY_OPERATION.get(operation, "")
-        ),
-        facts={"operation": operation, "request_kind": operation},
-        spans=spans,
-        marks=marks,
-        reserved=False,
-    )
-    for key, value in (context.get("facts") or {}).items():
-        measurement.facts[str(key)] = _bounded(value)
-    measurement.span_counter = len(spans)
-    for span in spans:
-        measurement.ordinals[span.name] = max(measurement.ordinals.get(span.name, 0), span.ordinal)
-    measurement.bound = True
-    return measurement
 
 
 def _candidate_operations(context: Mapping[str, Any]) -> frozenset[str]:

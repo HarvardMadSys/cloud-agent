@@ -1,41 +1,45 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 
+import { ListStale } from '@/components/features/admin/list/ListHead';
+import { AppliedFilters } from '@/components/features/admin/list/FilterPanel';
+import { linkFilter } from '@/components/features/admin/list/listFilters';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { Select } from '@/components/ui/Select';
-import { AppliedFilter } from '@/components/ui/FilterChip';
-import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/api/adminUsage';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { ReadNotice } from '../ReadNotice';
-import { useAdminView, type AdminView } from '../adminKept';
-import { AdminPage } from '../AdminPage';
-import { usage } from '../reads/usage';
-import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
-import { AdminRequired, TOOLBAR_SELECT } from '../shared';
+import { buttonClass } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
-import { DailyChart } from './DailyChart';
-import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
-import { costHint, Headline, showsCost } from './Headline';
-import {
-  activityHref,
-  IDENTITY_KEYS,
-  PRESETS,
-  presetKey,
-  selectionFromQuery,
-  windowFor,
-  usageQuery,
-} from './present';
-import { ArrowIcon, Ranking, type RankedDimension } from './Ranking';
-import { rankedCosts } from './rows';
-import { UsageSkeleton } from './UsageSkeleton';
+import { RetryNotice } from '@/components/ui/RetryNotice';
+import type { AdminUsage, AdminUsageFilters } from '@/lib/api/adminUsage';
+
+import { useAccountNames } from '../accountNames';
+import { useAdminView, type AdminView } from '../adminKept';
+import { AdminPage } from '../AdminPage';
+import { FILTER_ROW, Notice } from '../console';
+import { selectionKey } from '../reads/selectionKey';
+import { usage } from '../reads/usage';
+import { AdminRequired } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { useQueryFilters } from '../useQueryFilters';
-
-const BASIS =
-  'Turns created in this window, with the tokens their agents reported. Days are UTC. A running turn may not be fully counted yet.';
+import { WindowFigures, NoTurns, type Whole } from './WindowFigures';
+import type { ChartMeasure } from './chartDays';
+import { IDENTITY_LABELS, previousWindow } from './dashboard';
+import { useHeldRow } from './heldRow';
+import { DATES, PERIOD, PeriodDays, PeriodSelect } from './Period';
+import {
+  activityHref,
+  daysOf,
+  daysWindow,
+  IDENTITY_KEYS,
+  openDays,
+  PERIODS,
+  presetKey,
+  selectionFromQuery,
+  usageQuery,
+  windowFor,
+} from './present';
+import type { RankedDimension } from './Ranking';
 
 const USAGE_ABOUT = (
   <>
@@ -52,13 +56,9 @@ const USAGE_ABOUT = (
 
 type IdentityKey = (typeof IDENTITY_KEYS)[number];
 
-const RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))]';
-// The cost column takes another 4rem.
-const WIDE_RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,30rem),1fr))]';
-
 interface UsageSelection {
-  /** The length of a window that ends now; null for one with its own ends. */
-  days: number | null;
+  /** Of a window that ends now, its length or its first day; null for one with its own ends. */
+  days: number | string | null;
   filters: AdminUsageFilters;
   refreshKey: number;
   enabled: boolean;
@@ -66,8 +66,14 @@ interface UsageSelection {
 
 type UsageRead = Awaited<ReturnType<typeof usage.read>>;
 
-function adjoin(before: UsageRead, after: UsageRead): boolean {
-  return Date.parse(before.filters.until ?? '') === Date.parse(after.filters.since ?? '');
+/** A kept answer about the window before can be of an earlier hour, and so of a shorter one. */
+function precedes(before: UsageRead, after: UsageRead): boolean {
+  const wanted = previousWindow(after.filters);
+  return (
+    wanted !== null &&
+    Date.parse(before.filters.since ?? '') === Date.parse(wanted.since ?? '') &&
+    Date.parse(before.filters.until ?? '') === Date.parse(wanted.until ?? '')
+  );
 }
 
 /**
@@ -80,13 +86,43 @@ function useWindowPair(
   before: UsageRead | null,
   reading: boolean,
 ) {
-  const next = { view, data, before: data && before && adjoin(before, data) ? before : null };
+  const next = { view, data, before: data && before && precedes(before, data) ? before : null };
   const [last, setLast] = useState(next);
   const waiting = reading && data !== null && last.view === view && last.before !== null;
   if (!waiting && (last.view !== view || last.data !== next.data || last.before !== next.before)) {
     setLast(next);
   }
   return { shown: waiting ? last : next, waiting };
+}
+
+/** Why the last read of a selection failed, also while it is read again. */
+function useFailure(selection: string, error: string | null, reading: boolean): string | null {
+  const [last, setLast] = useState({ selection, error });
+  const own = last.selection === selection;
+  if (!reading && !(own && last.error === error)) setLast({ selection, error });
+  return reading && own ? last.error : error;
+}
+
+/** All turns of the window, read while the page is held to one user or model: theirs is a part. */
+function useWhole({ days, filters, refreshKey, enabled }: UsageSelection, onDenied: () => void) {
+  const held = heldTo(filters);
+  const window = { since: filters.since, until: filters.until };
+  const view = useAdminView(usage, days, window, 'shown');
+  const read = useAdminRead(view, refreshKey, onDenied, enabled && held !== null);
+  const { error, loading } = read;
+  // This page has often just shown them itself, later than this read last looked.
+  const data = (held && enabled ? view.last() : null) ?? read.data;
+  const answered = read.answered || data !== null;
+  const failure = useFailure(JSON.stringify(selectionKey(days, window)), error, loading);
+  const whole: Whole | null = held && answered ? { ...held, usage: data?.usage ?? null } : null;
+  return {
+    whole,
+    settled: held === null || answered,
+    readAt: data?.read_at ?? null,
+    /** One that a Refresh could not renew. */
+    old: whole && data && failure !== null ? { readAt: data.read_at, reason: failure } : null,
+    loading,
+  };
 }
 
 function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDenied: () => void) {
@@ -101,6 +137,7 @@ function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDeni
     onDenied,
     enabled && earlier !== null,
   );
+  const all = useWhole({ days, filters, refreshKey, enabled }, onDenied);
   // The address bar names the window by its ends, and Back opens the page as a link to it.
   const account = useSignedInAccount();
   useEffect(() => {
@@ -108,19 +145,33 @@ function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDeni
   }, [account, data, days, filters, loading]);
   const { shown, waiting } = useWindowPair(view, data, before, loading || beforeLoading);
   return {
-    current: shown.data?.usage ?? null,
+    current: all.settled ? shown.data : null,
+    whole: all.whole,
+    oldWhole: all.old,
+    wholeReadAt: all.readAt,
     previous: shown.before?.usage ?? null,
     // Kept numbers are of the window they were read for, and so are the links beside them.
     shownFilters: shown.data?.filters ?? filters,
-    error,
-    loading: loading || waiting,
+    failure: useFailure(JSON.stringify(selectionKey(days, filters)), error, loading),
+    loading: loading || waiting || all.loading,
+    /** The changes from the window before can still come, and with them another line of words. */
+    settling: loading || beforeLoading || all.loading,
   };
+}
+
+/** The one user or model that the turns are held to, if they are held to nothing else. */
+function heldTo(filters: AdminUsageFilters): Pick<Whole, 'dimension' | 'key'> | null {
+  const [only, more] = IDENTITY_KEYS.filter((key) => filters[key]);
+  if (more || (only !== 'user_id' && only !== 'model')) return null;
+  return { dimension: only, key: filters[only]! };
 }
 
 interface UsageView {
   /** Absolute, resolved once, so a reload of the same address selects the same turns. */
   filters: AdminUsageFilters;
   windowKey: string;
+  /** Its days are on screen, to choose others. */
+  dates: boolean;
   /** A linked window stays exactly as linked. One chosen here re-anchors at now on Refresh. */
   linked: boolean;
   /** Why the link in the address bar cannot be read. */
@@ -129,245 +180,256 @@ interface UsageView {
 
 function viewFromQuery(query: string): UsageView {
   const { filters, linked, error } = selectionFromQuery(query);
-  if (!filters) return { filters: windowFor(7), windowKey: '7', linked, error };
-  return { filters, windowKey: presetKey(filters), linked, error };
+  if (!filters) return { filters: windowFor(7), windowKey: '7', dates: false, linked, error };
+  const windowKey = presetKey(filters, new Date(), PERIODS);
+  return { filters, windowKey, dates: windowKey === 'custom', linked, error };
 }
 
 const queryFromView = ({ filters, error }: UsageView) => (error ? null : usageQuery(filters));
 
+const lengthOf = (windowKey: string) => PERIODS.find(({ key }) => key === windowKey)?.days ?? null;
+
+/** Another window for the same identities. */
+function withWindow(view: UsageView, window: AdminUsageFilters, windowKey: string): UsageView {
+  const kept = Object.fromEntries(
+    IDENTITY_KEYS.filter((key) => view.filters[key]).map((key) => [key, view.filters[key]]),
+  );
+  return {
+    filters: { ...kept, ...window },
+    windowKey,
+    dates: windowKey === 'custom',
+    linked: false,
+    error: null,
+  };
+}
+
+function withPeriod(view: UsageView, period: string): UsageView {
+  // Its days are shown first, and the window stays until another day is chosen.
+  if (period === DATES)
+    return { ...view, dates: true, linked: view.linked && !view.error, error: null };
+  const length = lengthOf(period);
+  return length === null ? view : withWindow(view, windowFor(length), period);
+}
+
+/** The same window as of now, unless a link gave its ends. */
+function asOfNow(view: UsageView): UsageView {
+  if (view.linked) return view;
+  const length = lengthOf(view.windowKey);
+  const window = length === null ? daysWindow(...daysOf(view.filters)) : windowFor(length);
+  return { ...view, filters: { ...view.filters, ...window } };
+}
+
+/** What tells the window from others however late it ends: its length or its first day. */
+const movingWindow = ({ linked, windowKey, filters }: UsageView) =>
+  linked ? null : (lengthOf(windowKey) ?? openDays(filters));
+
+/** The field that is there whatever the page is held to. */
+const focusPeriod = () =>
+  document.querySelector<HTMLElement>(`[aria-label="${PERIOD}"]`)?.focus({ preventScroll: true });
+
 export default function AdminUsagePage() {
-  const [{ filters, windowKey, linked, error: linkError }, setView] = useQueryFilters(
-    viewFromQuery,
-    queryFromView,
-  );
-  const setFilters = useCallback(
-    (change: (filters: AdminUsageFilters) => AdminUsageFilters) =>
-      setView((view) => ({ ...view, filters: change(view.filters) })),
-    [setView],
-  );
+  const [view, setView] = useQueryFilters(viewFromQuery, queryFromView);
+  const { filters, error: linkError } = view;
   const [refreshKey, setRefreshKey] = useState(0);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-
-  const days = linked ? null : (PRESETS.find(({ key }) => key === windowKey)?.days ?? null);
-  const { current, previous, shownFilters, error, loading } = useUsage(
-    { days, filters, refreshKey, enabled: !linkError },
+  const read = useUsage(
+    { days: movingWindow(view), filters, refreshKey, enabled: !linkError },
     onDenied,
   );
 
-  function chooseWindow(key: string) {
-    const length = PRESETS.find((preset) => preset.key === key)?.days;
-    if (!length) return;
-    setView((view) => ({
-      filters: { ...identities(view.filters), ...windowFor(length) },
-      windowKey: key,
-      linked: false,
-      error: null,
-    }));
-  }
+  const change = useCallback(
+    (next: Partial<AdminUsageFilters>) =>
+      setView((last) => ({ ...last, filters: { ...last.filters, ...next } })),
+    [setView],
+  );
+  const { press, letGo } = useHeldRow(read.settling, focusPeriod);
+  const narrow = useCallback(
+    (dimension: RankedDimension, key: string | null) => {
+      const row = key ?? filters[dimension];
+      if (row) press(row);
+      change({ [dimension]: key ?? undefined });
+    },
+    [change, filters, press],
+  );
+  /** Ends some of what the page is held to, and goes back to the row it was chosen with, if any. */
+  const release = (keys: readonly IdentityKey[]) => {
+    const ranked = keys.find((key) => (key === 'user_id' || key === 'model') && filters[key]);
+    letGo((ranked && filters[ranked]) ?? null);
+    change(Object.fromEntries(keys.map((key) => [key, undefined])));
+  };
+  const narrowedBy = linkError ? [] : IDENTITY_KEYS.filter((key) => filters[key]);
+  const clearFilters = () => release(IDENTITY_KEYS);
+  const [measure, setMeasure] = useState<ChartMeasure>('turns');
 
   function refresh() {
-    if (days !== null) setFilters((selected) => ({ ...selected, ...windowFor(days) }));
+    setView(asOfNow);
     setRefreshKey((value) => value + 1);
-  }
-
-  const narrow = useCallback(
-    (dimension: RankedDimension, key: string) =>
-      setFilters((selected) => ({ ...selected, [dimension]: key })),
-    [setFilters],
-  );
-
-  function widen(key: IdentityKey) {
-    setFilters((selected) => {
-      const next = { ...selected };
-      delete next[key];
-      return next;
-    });
   }
 
   if (denied) return <AdminRequired />;
 
-  const shown = linkError ? null : current;
   return (
     <AdminPage section="usage">
       <PageHeader
         title="Usage"
         about={USAGE_ABOUT}
         actions={
-          <HeadActions
-            filters={shownFilters}
-            windowKey={windowKey}
-            broken={Boolean(linkError)}
-            loading={loading}
-            onWindow={chooseWindow}
-            onRefresh={refresh}
-          />
+          <>
+            {!linkError && (
+              <Link
+                href={activityHref(read.shownFilters)}
+                prefetch={false}
+                aria-label="Open in Activity"
+                title="Open in Activity"
+                className={`${buttonClass('ghost')} max-sm:-ml-3`}
+              >
+                Activity
+              </Link>
+            )}
+            <PeriodSelect
+              value={view.dates ? DATES : view.windowKey}
+              onChange={(period) => setView((last) => withPeriod(last, period))}
+            />
+            <RefreshButton busy={read.loading || Boolean(linkError)} onClick={refresh} />
+          </>
         }
       />
 
-      <h2 className="sr-only">Usage</h2>
-      <Filters
-        filters={linkError ? {} : filters}
-        summary={shown?.summary ?? null}
-        onRemove={widen}
-      />
+      {view.dates && (
+        <div className={FILTER_ROW}>
+          <PeriodDays
+            filters={filters}
+            onChange={(from, to) =>
+              setView((last) => withWindow(last, daysWindow(from, to), 'custom'))
+            }
+          />
+        </div>
+      )}
 
       {linkError ? (
         <Notice error>{linkError} Choose a window to read a selection instead.</Notice>
       ) : (
-        <ReadNotice error={error} stale={current !== null} what="numbers" onRetry={refresh} />
-      )}
-
-      {loading && !current ? (
-        <UsageSkeleton />
-      ) : (
-        current && (
-          <Dashboard usage={current} previous={previous} filters={shownFilters} onNarrow={narrow} />
-        )
+        <Figures
+          {...read}
+          applied={
+            narrowedBy.length > 0 ? (
+              <Identities
+                filters={filters}
+                keys={narrowedBy}
+                onRemove={(key) => release([key])}
+                onClear={clearFilters}
+              />
+            ) : null
+          }
+          measure={measure}
+          onMeasure={setMeasure}
+          onRefresh={refresh}
+          onNarrow={narrow}
+          onClearFilters={narrowedBy.length > 0 ? clearFilters : undefined}
+        />
       )}
     </AdminPage>
   );
 }
 
-function HeadActions({
-  filters,
-  windowKey,
-  broken,
-  loading,
-  onWindow,
-  onRefresh,
-}: {
-  filters: AdminUsageFilters;
-  windowKey: string;
-  broken: boolean;
-  loading: boolean;
-  onWindow: (key: string) => void;
-  onRefresh: () => void;
-}) {
-  return (
-    <>
-      {!broken && (
-        <Link href={activityHref(filters)} prefetch={false} className="ui-button ui-button-ghost">
-          Open in Activity
-          <ArrowIcon />
-        </Link>
-      )}
-      {windowKey === 'custom' && !broken && (
-        <span className="text-xs text-muted">
-          {shortDay(filters.since)} – {shortDay(filters.until)}
-        </span>
-      )}
-      <Select
-        aria-label="Turn created"
-        title={BASIS}
-        className={`${TOOLBAR_SELECT} shrink-0`}
-        value={windowKey}
-        onValueChange={onWindow}
-        options={[
-          ...PRESETS.map((preset) => ({ value: preset.key, label: preset.label })),
-          ...(windowKey === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
-        ]}
-      />
-      <RefreshButton busy={loading || broken} onClick={onRefresh} />
-    </>
-  );
+/** All turns, which stay while the part of the one just chosen is read, or else the selection. */
+function daysToDraw(usage: AdminUsage | null, all: AdminUsage | null, loading: boolean) {
+  if (!usage && !loading) return null;
+  // All turns can have been read before the first one was made.
+  if (all && all.summary.run_count > 0) return all;
+  return usage && usage.summary.run_count > 0 ? usage : null;
 }
 
-/** Left out while the selection has no identity filter and nothing is pending. */
-function Filters({
-  filters,
-  summary,
-  onRemove,
-}: {
-  filters: AdminUsageFilters;
-  summary: AdminUsageAggregate | null;
-  onRemove: (key: IdentityKey) => void;
-}) {
-  const narrowedBy = IDENTITY_KEYS.filter((key) => filters[key]);
-  const unfinished = summary && summary.run_count > 0 ? notFinal(summary) : null;
-  const pending = unfinished !== null && unfinished.clauses.length > 0;
-  if (narrowedBy.length === 0 && !pending) return null;
-  return (
-    <div className={FILTER_ROW}>
-      {narrowedBy.map((key) => (
-        <AppliedFilter
-          key={key}
-          label={IDENTITY_LABELS[key]}
-          title={filters[key]}
-          removeLabel={`Remove the ${IDENTITY_LABELS[key].toLowerCase()} filter`}
-          onRemove={() => onRemove(key)}
-        >
-          <span className="font-mono">{filters[key]}</span>
-        </AppliedFilter>
-      ))}
-      {summary && unfinished && pending && (
-        <p className={`${FINE_PRINT} ml-auto`} title={unfinished.detail.join('\n')}>
-          Not final: {unfinished.clauses.join(' · ')}.
-        </p>
-      )}
-    </div>
-  );
-}
-
-function Dashboard({
-  usage,
+/** The figures of the selection, or what stands in their place. */
+function Figures({
+  current,
   previous,
-  filters,
+  whole,
+  oldWhole,
+  wholeReadAt,
+  shownFilters,
+  failure,
+  loading,
+  applied,
+  measure,
+  onMeasure,
+  onRefresh,
   onNarrow,
-}: {
-  usage: AdminUsage;
-  previous: AdminUsage | null;
-  filters: AdminUsageFilters;
-  onNarrow: (dimension: RankedDimension, key: string) => void;
-}) {
-  const summary = usage.summary;
-  if (summary.run_count === 0) {
-    return <EmptyState>No turns were created in this window.</EmptyState>;
-  }
-  const cost = usage.provided_cost;
-  const priced = showsCost(cost);
+  onClearFilters,
+}: ReturnType<typeof useUsage> &
+  Pick<ComponentProps<typeof WindowFigures>, 'applied' | 'measure' | 'onMeasure' | 'onNarrow'> & {
+    onRefresh: () => void;
+    /** Where something besides the window holds them. */
+    onClearFilters?: () => void;
+  }) {
+  const usage = current?.usage ?? null;
+  const drawn = daysToDraw(usage, whole?.usage ?? null, loading);
+  let instead: ReactNode = null;
+  if (usage?.summary.run_count === 0) instead = <NoTurns onClearFilters={onClearFilters} />;
+  else if (!usage && !loading)
+    instead = (
+      <RetryNotice
+        layout="center"
+        message="Could not load usage."
+        detail={failure}
+        label="Try again"
+        onRetry={onRefresh}
+        className="py-10 text-sm"
+      />
+    );
+  const old = current && failure !== null ? { readAt: current.read_at, reason: failure } : oldWhole;
   return (
     <>
-      <Headline
-        summary={summary}
-        previous={previous?.summary ?? null}
-        cost={cost}
-        filters={filters}
+      {old && drawn && !instead && <ListStale {...old} busy={loading} onRetry={onRefresh} />}
+      <WindowFigures
+        usage={usage}
+        drawn={drawn}
+        instead={instead}
+        readAt={current?.read_at ?? wholeReadAt ?? 0}
+        previous={previous}
+        whole={whole}
+        applied={applied}
+        measure={measure}
+        onMeasure={onMeasure}
+        filters={shownFilters}
+        onNarrow={onNarrow}
       />
-      <DailyChart days={usage.days} filters={filters} />
-      <div className={`mt-2 grid ${priced ? WIDE_RANKINGS : RANKINGS} gap-x-8 gap-y-8`}>
-        <Ranking
-          title="Users"
-          noun="user"
-          dimension="user_id"
-          breakdown={usage.by_user}
-          whole={summary}
-          filters={filters}
-          accounts={usage.accounts}
-          costs={priced ? rankedCosts(cost, 'user') : null}
-          costHint={priced ? costHint(cost) : ''}
-          onNarrow={onNarrow}
-        />
-        <Ranking
-          title="Models"
-          noun="model"
-          dimension="model"
-          breakdown={usage.by_model}
-          whole={summary}
-          filters={filters}
-          costs={priced ? rankedCosts(cost, 'model') : null}
-          costHint={priced ? costHint(cost) : ''}
-          onNarrow={onNarrow}
-        />
-      </div>
     </>
   );
 }
 
-function identities(filters: AdminUsageFilters): AdminUsageFilters {
-  const kept: AdminUsageFilters = {};
-  for (const key of IDENTITY_KEYS) {
-    if (filters[key]) kept[key] = filters[key];
-  }
-  return kept;
+/** Whom and what the figures are held to, each with the button that ends it. */
+function Identities({
+  filters,
+  keys,
+  onRemove,
+  onClear,
+}: {
+  filters: AdminUsageFilters;
+  keys: IdentityKey[];
+  onRemove: (key: IdentityKey) => void;
+  onClear: () => void;
+}) {
+  const nameOf = useAccountNames([filters.user_id]);
+  return (
+    <AppliedFilters
+      filters={keys.map((key) => {
+        const value = filters[key] ?? '';
+        const name = key === 'user_id' ? nameOf(value) : null;
+        return linkFilter({
+          key,
+          label: IDENTITY_LABELS[key],
+          applied: (
+            <span title={value} className={name ? undefined : 'font-mono'}>
+              {name ?? value}
+            </span>
+          ),
+          onRemove: () => onRemove(key),
+        });
+      })}
+      onClear={onClear}
+      onEmptied={focusPeriod}
+    />
+  );
 }

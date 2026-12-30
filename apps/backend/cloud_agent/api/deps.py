@@ -1,4 +1,4 @@
-"""Dependencies the routers ask for: what the lifespan put on ``app.state``, and authentication.
+"""Dependencies the routers ask for: the services of their listener, and authentication.
 
 **Every decision below fails closed.** An unset secret, an unreadable account
 store, an unconfigured store: each is a refusal, never a pass.
@@ -8,22 +8,29 @@ from __future__ import annotations
 
 import hmac
 import os
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
 
-from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
+from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, error_detail, typed_error
 from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.addresses import look_up_for
 from cloud_agent.settings import boolean_setting, number_setting
 from cloud_agent.source_control.source_control_runtime import (
+    GitHubAppSource,
     GitHubAppState,
-    LoadStatus,
     SourceControlRuntime,
     SourceControlUnavailable,
+)
+from cloud_agent.workers.process_services import (
+    ListenerServices,
+    MainServices,
+    SourceControlServices,
+    services_of,
 )
 
 #: Whatever a surface narrowed the store to; this only removes the ``None``.
@@ -32,29 +39,24 @@ _StoreT = TypeVar("_StoreT")
 if TYPE_CHECKING:
     import httpx
 
-    from cloud_agent.accounts.agent_access import AgentAccess
-    from cloud_agent.ports import AuditRepository
-    from cloud_agent.ports.accounts import BrowserState, SessionOwner
+    from cloud_agent.accounts.directory import LocalOwnerDirectory
+    from cloud_agent.domain.account_records import BrowserState, SessionOwner
+    from cloud_agent.domain.agent_access import AgentAccess
+    from cloud_agent.domain.source_control import LoadStatus
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
     from cloud_agent.workers.work_signal import WorkSignal
 
 
-class _Audited(Protocol):
-    """What recording an admin action reaches the store for."""
-
-    audit: AuditRepository
-
-
-# The providers that only read ``app.state`` are ``async def``: FastAPI runs a plain
+# The providers that only read a service are ``async def``: FastAPI runs a plain
 # ``def`` dependency in its threadpool. Code that calls one instead of depending on
 # it uses the plain ``def`` beside it.
 
 
 def app_storage(request: Request) -> Storage | None:
     """What :func:`get_storage` provides, for a caller outside ``Depends``."""
-    return getattr(request.app.state, "storage", None)
+    return services_of(request.app, ListenerServices).storage
 
 
 async def get_storage(request: Request) -> Storage | None:
@@ -62,57 +64,39 @@ async def get_storage(request: Request) -> Storage | None:
     return app_storage(request)
 
 
-class _NoDirectory:
-    """The directory of an application with no store: every question is a 503."""
-
-    async def _unavailable(self, asked: object) -> Any:
-        raise OwnerDirectoryError("no account store is configured")
-
-    agent_access = user_email = accounts = _unavailable
-
-
-def app_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
+def app_owner_directory(request: Request) -> LocalOwnerDirectory:
     """What :func:`get_owner_directory` provides, for a caller outside ``Depends``."""
-    owners = getattr(request.app.state, "owners", None)
-    if owners is not None:
-        return owners
-    storage = app_storage(request)
-    accounts = getattr(storage, "local_accounts", None) if storage is not None else None
-    if accounts is None:
-        return _NoDirectory()
-    owners = LocalOwnerDirectory(accounts)
-    request.app.state.owners = owners
-    return owners
+    return services_of(request.app, ListenerServices).owners
 
 
-async def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
-    """The account directory every owner check reads: the lifespan's, or one over the store."""
+async def get_owner_directory(request: Request) -> LocalOwnerDirectory:
+    """The account directory every owner check reads."""
     return app_owner_directory(request)
 
 
-def app_http_client(request: Request) -> httpx.AsyncClient | None:
-    """The process's shared outbound connection pool, if the lifespan set one."""
-    return getattr(request.app.state, "http", None)
+def app_http_client(request: Request) -> httpx.AsyncClient:
+    """The process's shared outbound connection pool."""
+    return services_of(request.app, ListenerServices).http
 
 
-async def get_work_signal(request: Request) -> WorkSignal | None:
-    """The signal idle hosts wait on; ``None`` where nothing listens for work."""
-    return getattr(request.app.state, "work_signal", None)
+async def get_work_signal(request: Request) -> WorkSignal:
+    """The signal idle hosts wait on."""
+    return services_of(request.app, MainServices).work_signal
 
 
-async def get_job_event_signal(request: Request) -> JobEventSignal | None:
-    """The wake-ups owners' event streams wait on; without them, streams read on a clock."""
-    return getattr(request.app.state, "job_event_signal", None)
+async def get_job_event_signal(request: Request) -> JobEventSignal:
+    """The wake-ups owners' event streams wait on."""
+    return services_of(request.app, MainServices).job_event_signal
 
 
-async def get_owner_change_signal(request: Request) -> OwnerChangeSignal | None:
-    """The per-owner change sets tabs' change streams read; ``None`` where nothing listens."""
-    return getattr(request.app.state, "owner_change_signal", None)
+async def get_owner_change_signal(request: Request) -> OwnerChangeSignal:
+    """The per-owner change sets tabs' change streams read."""
+    return services_of(request.app, MainServices).owner_change_signal
 
 
-async def get_source_control(request: Request) -> SourceControlRuntime | None:
-    """The process's source-control runtime; ``None`` in the MCP relay."""
-    return getattr(request.app.state, "source_control", None)
+async def get_source_control(request: Request) -> SourceControlRuntime:
+    """The process's source-control runtime, in the listeners that act on GitHub or GitLab."""
+    return services_of(request.app, SourceControlServices).source_control
 
 
 def source_control_unavailable(provider: str) -> HTTPException:
@@ -133,6 +117,13 @@ def source_control_unavailable(provider: str) -> HTTPException:
 
 
 # Plain ``def``, on the threadpool: reading one can reload its provider under a lock.
+
+
+async def get_github_app(
+    source_control: SourceControlRuntime | None = Depends(get_source_control),
+) -> GitHubAppSource | None:
+    """Where a chat's next turn asks for the GitHub App, which may be unavailable just now."""
+    return None if source_control is None else source_control.github
 
 
 def get_agent_app_credentials(
@@ -208,8 +199,11 @@ async def require_agent_access(
     owners: Any, user_id: str, permission: str = "agent.use"
 ) -> AgentAccess:
     """Require an explicit current permission before accessing Agent data."""
-    decision = await resolve_agent_access(owners, user_id)
+    return require_permission(await resolve_agent_access(owners, user_id), permission)
 
+
+def require_permission(decision: AgentAccess, permission: str = "agent.use") -> AgentAccess:
+    """The decision, or a 403 when it does not grant ``permission``."""
     if not decision.permits(permission):
         raise HTTPException(
             status_code=403,
@@ -266,6 +260,7 @@ async def get_current_user(
     """Verify the account session a request presents."""
     owner = await local_session_owner(request, authorization, storage)
     if owner is not None:
+        look_up_for(owner.account.id)
         return {"user_id": owner.account.id, "authenticated": True}
     from cloud_agent.accounts.session_cookie import presented_local_token
 
@@ -283,7 +278,8 @@ async def verify_admin_access(
     """Admit ``ADMIN_TOKEN``, a named admin token its scope allows, or an ``agent.admin`` session.
 
     ``ADMIN_TOKEN`` is the operator's recovery door, and every use of it is recorded, once
-    per request: ``AdmittedBodyRoute`` asks before the body and the route asks again.
+    per request: ``AdmittedBodyRoute`` asks before the body and the route asks again, which
+    checks anyone else anew (:func:`check_caller_anew`).
     """
     admitted: str | None = getattr(request.state, "admitted_admin", None)
     if admitted is None:
@@ -328,9 +324,24 @@ def pinned_local_account(request: Request) -> str | None:
     return value.strip() or None
 
 
+def check_caller_anew(request: Request) -> None:
+    """Forget who was admitted, so that the next check reads the session and account again.
+
+    For whoever admitted the caller and then waited, during which either may have ended. The
+    session must still be of the same account: another tab can switch the browser's. The use of
+    ``ADMIN_TOKEN`` is recorded and nothing withdraws it meanwhile, so it stays admitted.
+    """
+    kept = getattr(request.state, "local_session", None)
+    if kept is not None and kept[1] is not None:
+        request.state.confirmed_account = kept[1].account.id
+    request.state.local_session = None
+    if getattr(request.state, "admitted_admin", None) != SHARED_ADMIN_TOKEN_ACTOR:
+        request.state.admitted_admin = None
+
+
 def refuse_switched_account(request: Request, browser: BrowserState) -> None:
-    """409 when the request pins an account that is not the browser's active one."""
-    pinned = pinned_local_account(request)
+    """409 when the request pins, or was first admitted as, an account that is not active now."""
+    pinned = pinned_local_account(request) or getattr(request.state, "confirmed_account", None)
     if pinned is not None and pinned != browser.active_account_id:
         raise typed_error(
             409,
@@ -344,8 +355,11 @@ async def local_session_owner(
 ) -> SessionOwner | None:
     """The live account session a request presents, by cookie or a bearer of its shape.
 
-    One read per request. 503 when the store cannot be read; 409 ``account_switched``
-    when the request pins an account that is not the browser's active one.
+    One read per request, kept in ``request.state.local_session``. Whoever waits on the caller
+    or the clock clears it before asking again (:func:`check_caller_anew`, ``owner_stream_guard``):
+    ``require_agent_owner`` takes the account's permissions from it. 503 when the store cannot
+    be read; 409 ``account_switched`` when the request pins an account that is not the browser's
+    active one.
     """
     from cloud_agent.accounts.session_cookie import presented_local_token
 
@@ -365,8 +379,8 @@ async def _read_local_session(
 ) -> SessionOwner | None:
     from cloud_agent.accounts.config import LocalAuthNotConfigured
     from cloud_agent.accounts.tokens import browser_hash, looks_like_session_token
+    from cloud_agent.domain.account_records import SessionOwner
     from cloud_agent.domain.accounts import may_sign_in
-    from cloud_agent.ports.accounts import SessionOwner
 
     if not looks_like_session_token(token):
         return None
@@ -438,7 +452,7 @@ def get_client_ip(request: Request) -> str:
 
 
 async def log_admin_action(
-    store: _Audited | None,
+    store: Storage | None,
     admin_ip: str,
     action: str,
     details: dict[str, Any] | None = None,
@@ -474,3 +488,8 @@ def require_store(store: _StoreT | None) -> _StoreT:
     if store is None:
         raise typed_error(503, "unavailable", "Agent jobs require a configured database.")
     return store
+
+
+async def get_required_storage(store: Storage | None = Depends(get_storage)) -> Storage:
+    """The storage layer, or a 503 before the request's body is checked."""
+    return require_store(store)

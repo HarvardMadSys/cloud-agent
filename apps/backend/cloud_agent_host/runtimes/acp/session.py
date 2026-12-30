@@ -15,10 +15,35 @@ import contextlib
 import json
 import queue
 import secrets
+import sys
 import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_events.error_pages import without_page
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
+    ERROR,
+    LIFECYCLE,
+    MESSAGE,
+    RAW,
+    THINKING,
+    TOOL_RESULT,
+    TOOL_USE,
+    USAGE,
+    _payload_text,
+    cut_by_runner,
+    one_of,
+    sent_whole_chars,
+    session_title_payload,
+)
+from cloud_agent_host.cli_events.unreadable_fields import (
+    OPTIONAL_OBJECT,
+    OPTIONAL_TEXT,
+    require,
+    unreadable,
+    unreadable_text,
+)
 from cloud_agent_host.driver_errors import (
     AgentChoiceRefused,
     QuestionWriteRefused,
@@ -34,33 +59,10 @@ from cloud_agent_host.drivers import (
     LiveDriver,
     TurnInput,
 )
-from cloud_agent_host.error_pages import without_page
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import (
-    ERROR,
-    LIFECYCLE,
-    MESSAGE,
-    RAW,
-    THINKING,
-    TOOL_RESULT,
-    TOOL_USE,
-    USAGE,
-    cut_by_runner,
-    one_of,
-    sent_whole_chars,
-)
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
 from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
 from cloud_agent_host.runtimes.acp.own_turns import GrokWork, OwnCalls, SharedOutput
 from cloud_agent_host.runtimes.acp.reports import exit_code
-from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
-from cloud_agent_host.runtimes.unreadable import (
-    OPTIONAL_OBJECT,
-    OPTIONAL_TEXT,
-    require,
-    unreadable,
-    unreadable_text,
-)
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.event_payloads import bound_event_payload
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -230,6 +232,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         #: The line by which the agent named its session between turns, for the next turn to tell.
         self._named = ""
         self._own_calls = OwnCalls()
+        #: Whether what the agent did between turns has ended the process.
+        self._given_up = False
 
     # -- the process ---------------------------------------------------------
 
@@ -461,8 +465,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 self._stop_own_work()
             self._take_output(max(began + OWN_TURN_END_S, time.monotonic() + CANCEL_TAKES_S))
         # What the turn before left was stopped with it.
-        self._work.agents.clear()
-        self._work.wakes.clear()
+        self._work.clear()
         return super().start_turn(turn_input)
 
     def _take_output(self, until: float) -> None:
@@ -510,10 +513,30 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     def _read_shared(self) -> SharedOutput:
         if self._output is None:
             assert self._lines is not None
-            self._lines = self._output = SharedOutput(self._lines, self._between_turns)
+            self._lines = self._output = SharedOutput(
+                self._lines, self._between_turns, log_ids=self._context.log_ids
+            )
         return self._output
 
     def _between_turns(self, line: str) -> None:
+        """Handle a line between turns, or give the process up: nobody would read on.
+
+        The next turn then begins in a new one, or fails with the error if it has begun here.
+        """
+        try:
+            self._follow_own_work(line)
+        except Exception as exc:
+            print(f"resident agent process given up between turns: {exc}", file=sys.stderr)
+            self._given_up = True
+            if self._process is not None:
+                self._process.abandon()
+            raise
+
+    def process_alive(self) -> bool:
+        """Whether the process still runs and takes another turn."""
+        return not self._given_up and super().process_alive()
+
+    def _follow_own_work(self, line: str) -> None:
         """Stop a turn that the agent starts by itself: nobody could see it or stop it.
 
         It works on the owner's plan. What it was about, such as a command that ended, stays in
@@ -633,7 +656,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         while answer is None or self._work.goes_on:
             line = next(lines) if answer is None else self._line_after_answer()
             if line is None:
-                self._work.wakes.clear()
+                # No agent is at work either, or the line would be waited for.
+                self._work.clear()
                 break
             value = self.read_line(line) or {}
             if self._work.note(value, self.runtime.session_id):

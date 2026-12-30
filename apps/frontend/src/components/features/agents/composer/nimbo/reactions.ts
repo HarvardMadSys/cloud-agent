@@ -48,10 +48,10 @@ import type { NimboMood } from './NimboArt';
  *    A line stays `lineMs` and waits while the pointer is over it, also after its source has
  *    dropped it. After a line ends or is sent away, `SILENCE_MS` pass before the next. A line
  *    that `informs` waits for neither the silence nor a line that does not inform, which it
- *    replaces, and is said with "Nimbo talks" off too.
- *  - The bubble is above the task box and beside Nimbo, where the heading is. Text it would lie
- *    on makes way for as long as it is open (`useSpeaksInPlace.ts`). A line has room for about 70
- *    characters, which are two lines.
+ *    replaces, and is said with "Nimbo talks" off too. One that `answers` a choice does not wait
+ *    for them either.
+ *  - The bubble is above the task box and beside Nimbo, and lies over the heading, which stays as
+ *    it is. A line has room for about 70 characters, which are two lines.
  */
 
 export interface NimboReaction {
@@ -91,6 +91,11 @@ export interface NimboReaction {
    * PLAY < AMBIENT < PROMPT < GREETING < SERVICE.
    */
   priority: number;
+  /**
+   * True when the line answers a choice the reader made just now, so that a newcomer hears it too
+   * (`hushed`). It is still not said with "Nimbo talks" off.
+   */
+  answers?: boolean;
   /** May be said again in the same visit. Default: each id is said once per page visit. */
   repeats?: boolean;
 }
@@ -174,13 +179,17 @@ function lookOf(lasting: NimboReaction[], line: NimboReaction | null) {
 }
 
 /**
- * Whether Nimbo is off its seat, in the reader's hand or in flight: a line would point at the
- * empty seat. Read off Nimbo itself (`data-mood`, `data-flying`), as its play sets them.
+ * Whether Nimbo is off its seat, in the reader's hand, in flight, still to land or at a panel it
+ * looks over: a line would point at the empty seat. Read off Nimbo itself, as its play, `Nimbo.tsx`
+ * and `peek.ts` set them.
  */
 const NIMBO = 'button.ui-nimbo';
+const OFF_SEAT = ['data-mood', 'data-flying', 'data-landing', 'data-away'];
+/** At a panel it looks over (`peek.ts`). */
+const isAway = () => document.querySelector(NIMBO)?.hasAttribute('data-away') === true;
 function offSeat(): boolean {
   const nimbo = document.querySelector(NIMBO);
-  return nimbo?.getAttribute('data-mood') === 'held' || nimbo?.hasAttribute('data-flying') === true;
+  return nimbo?.matches('[data-mood=held], [data-flying], [data-landing], [data-away]') === true;
 }
 function useOffSeat(): boolean {
   const [off, setOff] = useState(offSeat);
@@ -190,7 +199,7 @@ function useOffSeat(): boolean {
     const read = () => setOff(offSeat());
     read();
     const watch = new MutationObserver(read);
-    watch.observe(nimbo, { attributes: true, attributeFilter: ['data-mood', 'data-flying'] });
+    watch.observe(nimbo, { attributes: true, attributeFilter: OFF_SEAT });
     return () => watch.disconnect();
   }, []);
   return off;
@@ -220,12 +229,16 @@ export interface NimboShows {
 
 /**
  * Picks what Nimbo shows of `sources`, by the rules at the top of this file. With `talks` off it
- * says only what informs; while `quiet` (its weather bubble is open) it says nothing, nor while
- * it is off its seat, in the reader's hand or in flight.
+ * says only what informs, and while `hushed` that and what `answers` a choice. While `quiet` (its
+ * weather bubble is open) it says nothing, nor while it is off its seat (`offSeat`).
  */
 export function useNimboReactions(
   sources: (NimboReaction | null)[],
-  { talks = true, quiet: asked = false }: { talks?: boolean; quiet?: boolean } = {},
+  {
+    talks = true,
+    hushed = false,
+    quiet: asked = false,
+  }: { talks?: boolean; hushed?: boolean; quiet?: boolean } = {},
 ): NimboShows {
   const t = useT();
   const away = useOffSeat();
@@ -281,17 +294,24 @@ export function useNimboReactions(
     hold(false);
   }, []);
 
+  const allowed = ({ informs, answers }: NimboReaction) =>
+    informs || (talks && (answers || !hushed));
   const unsaid = present.filter(
-    (reaction) => reaction.says && (reaction.informs || talks) && !wasSaid(reaction),
+    (reaction) => reaction.says && allowed(reaction) && !wasSaid(reaction),
   );
   // What informs goes first, so that it never waits behind a line that does not.
-  const waits = first(unsaid.filter(({ informs }) => informs)) ?? first(unsaid);
+  const waits =
+    first(unsaid.filter(({ informs }) => informs)) ??
+    first(unsaid.filter(({ answers }) => answers)) ??
+    first(unsaid);
   // What waits may be said now, at the end of the silence (`drawn`), or after this line.
   useEffect(() => {
     if (!waits || quiet) return undefined;
     const saying = shown.current;
-    if (saying && !(waits.informs && !saying.informs)) return undefined;
-    const silent = waits.informs ? 0 : said.silentUntil - Date.now();
+    // What the reader needs, or has just asked for by a choice, waits for no small talk.
+    const matters = waits.informs || waits.answers;
+    if (saying && !(matters && !saying.informs)) return undefined;
+    const silent = matters ? 0 : said.silentUntil - Date.now();
     if (silent > 0) {
       const timer = window.setTimeout(again, silent);
       return () => window.clearTimeout(timer);
@@ -307,10 +327,16 @@ export function useNimboReactions(
     return undefined;
   }, [waits, quiet, line, drawn]);
 
-  const unwanted = line !== null && (quiet || !(line.informs || talks));
+  const unwanted = line !== null && (quiet || !allowed(line));
   useEffect(() => {
-    if (unwanted) dismiss();
-  }, [unwanted, dismiss]);
+    if (!unwanted) return;
+    // It went to look at something: what the reader needs to know is said once it is back.
+    if (line?.informs && isAway()) {
+      said.ids.delete(line.id);
+      said.happenings.delete(line);
+    }
+    dismiss();
+  }, [unwanted, line, dismiss]);
 
   const text = line?.says ? t(line.says, line.values) : '';
   /** How much longer the line stays. */

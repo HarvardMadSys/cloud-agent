@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/Button';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
 import { useAction } from '@/lib/useAction';
 import { DialogFrame } from '@/components/ui/DialogFrame';
-import { BUTTON, WAITING } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CopyButton } from '@/components/ui/CopyButton';
 
@@ -87,9 +86,9 @@ export function SshCheckDialog({
         footer={
           // The step pressed went with the check it passed. Close takes focus, not the x in the
           // corner.
-          <button type="button" autoFocus onClick={onClose} className={BUTTON}>
+          <Button autoFocus onClick={onClose}>
             {t('ssh.close')}
-          </button>
+          </Button>
         }
       >
         <p role="status" className="text-sm text-status-success">
@@ -100,12 +99,12 @@ export function SshCheckDialog({
   }
   return (
     <DialogFrame {...frame}>
-      <div className="space-y-5 text-sm text-gray-700 dark:text-gray-200">
+      <div className="space-y-5 text-sm text-secondary">
         <section>
           <h3 className="font-medium">{t('ssh.stepInstall', { user: server.username })}</h3>
           {rotating ? <p className="mt-1 text-xs text-secondary">{t('ssh.rotateHint')}</p> : null}
           <div className="mt-2 flex items-start gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800 dark:bg-white/5 dark:text-gray-200">
+            <code className="min-w-0 flex-1 break-all rounded-lg bg-surface-hover/60 px-3 py-2 font-mono text-xs text-foreground">
               {command}
             </code>
             <CopyButton
@@ -141,19 +140,18 @@ export function SshCheckDialog({
           <>
             <section>
               <h3 className="font-medium">{t('ssh.stepScan')}</h3>
-              <button
-                type="button"
-                aria-disabled={busy !== false}
+              <Button
+                held={busy !== false}
                 onClick={() => void take('scan', () => scanSshServer(server))}
-                className={`${BUTTON} ${WAITING} mt-2`}
+                className="mt-2"
               >
                 {busy === 'scan' ? t('ssh.scanning') : t('ssh.scan')}
-              </button>
+              </Button>
             </section>
             {server.scan ? (
               <section>
                 <h3 className="font-medium">{t('ssh.stepConfirm')}</h3>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs text-muted">
                   {t('ssh.addressFound', { address: server.scan.address })}
                 </p>
                 <fieldset className="mt-2 space-y-2" disabled={busy !== false}>

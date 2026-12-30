@@ -1,0 +1,153 @@
+The host refuses the connection.
+
+== list the files, open a file, open a file to edit it, show an image, download a file, list the screenshots, download the workspace, summarize the changes, show the changes, download a file as it was, preview a restore
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+
+== save a file
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.thread_files_ready
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+
+== restore the files
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store file_restores.get
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+
+== list the terminals, open a terminal, open a terminal with its stream, sign in in a terminal, keep a sign-in
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+
+== attach to a terminal
+store conversation_queries.get_job
+store environments.require_binding_access
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+
+== type
+store sandbox.terminal_control_route
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+host POST /workspaces/{chat}/terminals/term_1/input, for 75 s, in a place of {chat}
+  sends {"data": "bHMK"}
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The live workspace is temporarily unavailable."}}}
+
+== resize a terminal
+store sandbox.terminal_control_route
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+host POST /workspaces/{chat}/terminals/term_1/resize, for 30 s, in a place of {chat}
+  sends {"rows": 24, "cols": 80}
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The live workspace is temporarily unavailable."}}}
+
+== close a terminal
+store sandbox.terminal_control_route
+host DELETE /workspaces/{chat}/terminals/term_1, for 30 s, in a place of close {chat}
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The live workspace is temporarily unavailable."}}}
+
+== start an action
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+store environments.update_environment_action_run: {"state": "failed", "output": "The chat's sandbox is not answering. Try again in a moment."}
+answer 200 {"id":"run","binding_id":"bind","terminal_id":null,"output":"The chat's sandbox is not answering. Try again in a moment.","state":"failed"}
+  with {"cache-control": "no-store"}
+
+== start an action again
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.thread_workspace_ready
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+  with {"cache-control": "no-store"}
+
+== look at an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+  with {"cache-control": "no-store"}
+
+== stop an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+  with {"cache-control": "no-store"}
+
+== prepare the environment
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+answer 503 {"detail":{"error":{"type":"workspace_unavailable","message":"The chat's sandbox is not answering. Try again in a moment."}}}
+  with {"cache-control": "no-store"}
+
+== skip the start script
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store host_pool.host_for_job
+host GET /workspaces/{chat}/environment/status, for 5 s
+  asks {"binding_id": "bind"}
+answer 503 {"detail":"The live workspace is temporarily unavailable."}
+  with {"cache-control": "no-store"}
+
+== show the environment
+store conversation_queries.get_job
+store environments.workspace_environment_view
+store host_pool.host_for_job
+host GET /workspaces/{chat}/environment/status, for 5 s
+  asks {"binding_id": "bind"}
+answer 200 {"binding_id":"bind","required":true,"steps":[]}
+  with {"cache-control": "no-store"}
+
+== stop the turn
+store conversation_queries.get_job
+store attempt_commands.request_cancel
+store goal_wakeups.claim_wakeups
+store pending_messages.settle_queue
+store sandbox.terminal_control_route
+host POST /shared-sandboxes/{chat}/register, for 60 s
+log warning agent_terminal_settled_resume_failed
+store conversation_queries.get_job
+answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}
+  with {"cache-control": "no-store"}

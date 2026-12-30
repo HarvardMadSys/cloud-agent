@@ -17,24 +17,25 @@ import pytest
 import pytest_asyncio
 from tests.support.independent_accounts import ADMIN as ADMIN_TOKEN, mail_token as _mail_token
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, close_pool, open_pool
+from tests.support.services import use_services
 from tests.unit.test_model_connection_anthropic_check import _KEY as ROTATED_PROVIDER_KEY
 
 from cloud_agent.app import create_app
-from cloud_agent.application import model_connection_check
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models import model_connection_check
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     new_connection_id,
 )
-from cloud_agent.bootstrap.identity import attach_owner_directory, bind_identity_source
+from cloud_agent.bootstrap.identity import bind_identity_source
 from cloud_agent.settings import reset_settings
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _WEB = "https://agents.example"
-_CONNECTIONS = "/v1/agent/model-connections"
-_JOBS = "/v1/agent/jobs"
-_CONFIG = "/v1/agent/config"
+_CONNECTIONS = "/v1/model-connections"
+_JOBS = "/v1/tasks"
+_CONFIG = "/v1/config"
 _MODEL = "same-model"
 _BASE = "https://freeinference.example/v1"
 _OTHER_BASE = "https://models.example/v1"
@@ -126,7 +127,7 @@ async def byok(monkeypatch):
 
     monkeypatch.setattr(model_connection_check, "_system_resolve", public_dns)
     monkeypatch.setattr(
-        model_connection_check, "pinned_transport", lambda **_: httpx.MockTransport(provider)
+        "cloud_agent.outbound.clients.pinned_transport", lambda **_: httpx.MockTransport(provider)
     )
     mails = []
 
@@ -137,11 +138,12 @@ async def byok(monkeypatch):
     pool = await open_pool()
     try:
         app = create_app()
-        app.state.storage = Storage(pool)
-        app.state.source_control = None
-        app.state.account_mailer = SimpleNamespace(configured=True, send=capture_mail)
+        use_services(
+            app,
+            storage=Storage(pool),
+            account_mailer=SimpleNamespace(configured=True, send=capture_mail),
+        )
         await bind_identity_source(pool)
-        attach_owner_directory(app, app.state.storage)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=_WEB
         ) as client:

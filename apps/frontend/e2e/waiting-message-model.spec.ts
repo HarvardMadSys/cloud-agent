@@ -21,7 +21,7 @@ async function openTask(page: Page, request: APIRequestContext) {
       },
     },
   });
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],
@@ -55,7 +55,7 @@ async function openTask(page: Page, request: APIRequestContext) {
     last_error: null,
     ...taken.get(key),
   });
-  await page.route('**/api/v1/agent/threads/thread-source/messages', async (route) => {
+  await page.route('**/api/v1/tasks/thread-source/messages', async (route) => {
     if (route.request().method() === 'POST') {
       const key = (await route.request().headerValue('Idempotency-Key'))!;
       const body = route.request().postDataJSON();

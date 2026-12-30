@@ -55,10 +55,11 @@ The code behind §6 and §7 (paths under `apps/backend/`):
 
 | Module | What it owns |
 |---|---|
-| `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
-| `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
-| `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
-| `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
+| `cloud_agent/accounts/` (`agent_access.py`), `application/accounts/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
+| `cloud_agent/mcp/`, `api/mcp_connections.py`, `relays/mcp/` | Per-user MCP connections, hosting, authorization and the MCP relay |
+| `cloud_agent/source_control/`, `relays/github/` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
+| `cloud_agent/application/models/model_connection_service.py`, `owner_model_connections.py`, `operator_model_connections.py` | Checking, saving and ending the use of a model connection: the shared steps, and the saves of an owner's own and of the provided ones |
+| `cloud_agent/relays/model/`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
 | `cloud_agent/usage/` | What agents reported about their model calls, for the Usage pages; no quota, and cost only as the model relay recorded it for provided models ([usage](docs/developer/operations.md#usage)) |
 | `cloud_agent_shared/egress.py`, `cloud_agent_host/network/network_guard.py` | The sandbox network's host rules, and the helper that installs and verifies them |
 
@@ -110,6 +111,9 @@ Complexity and size limits only ratchet down (#771):
   `apps/backend/architecture.toml` lists. Delete an exception with its import
   and lower `max_exceptions`; add none. A new top-level package or module needs
   a layer in that file.
+- `tests/unit/test_outbound_connections.py` refuses an HTTP client or a socket
+  outside `cloud_agent/outbound/`, except in the modules that the same file
+  lists. Take a client from `outbound_client`, which asks who names the address.
 - `tests/unit/test_distribution_neutrality.py` keeps mentions of one
   particular deployment of this code from growing, per file, against
   `tests/unit/distribution_neutrality_allowlist.json`. After removing mentions,
@@ -131,6 +135,8 @@ Complexity and size limits only ratchet down (#771):
   that changes the architecture also gets another core developer's review.
   Address each finding; see
   [development-process.md](docs/developer/development-process.md).
+- Label every issue an agent files `agent`, in addition to any other label that
+  applies.
 - Never commit secrets. This repository is public.
 - Maintained guides go in `docs/developer/`. New designs and implementation
   plans go in `docs/agents/specs/` as `YYYY-MM-DD-<topic>.md`. Delete a record
@@ -177,20 +183,23 @@ move out of HybridInference and are retired.
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
    a change that breaks one of them changes this rule. The one secret a
    deployment may send that provider with its requests
-   (`application/model_sign_in_secret.py`) identifies no owner and is within
+   (`application/models/model_sign_in_secret.py`) identifies no owner and is within
    them ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
    A provider that makes the owner's account itself, in one click
    (`model_sign_in.account_url`), is also sent one random handle per owner,
    made for this alone and the same on every setup, so that it comes back to
-   the account it made. It is never matched to anything else there, and says
-   nothing about who the owner is here
+   the account it made. It says nothing about who the owner is here, and is
+   never matched to anything else there, except an account whose owner signed
+   in there and allowed it
    ([design](docs/agents/specs/2026-12-07-model-provider-accounts.md#agentsmd--5)).
    Signing in with the deployment's sign-in provider (`api/auth_provider.py`),
    which a Gateway's identity service may be, is allowed while it meets the
    three conditions in its
    [design](docs/agents/specs/2026-12-06-provider-sign-in.md#agentsmd--5): it
    only proves who is signing in, it links an account only through that
-   sign-in, and it is optional, configured by URL through a contract any
+   sign-in or to the account the same service made for the owner
+   ([design](docs/agents/specs/2026-12-29-separate-linked-accounts.md#agentsmd--5)),
+   and it is optional, configured by URL through a contract any
    service can implement. A change that breaks one of them changes this rule.
 
 ## 6. Key concepts
@@ -322,12 +331,13 @@ design change, not a configuration.
 No credential that GitHub accepts enters a sandbox. A member's `GH_TOKEN` is
 its residency's `agh.` placeholder, which only the GitHub relay accepts. While
 the residency serves a running turn, the relay sends requests about the
-conversation's repository, and reads of `/user` and `/rate_limit`, with the
+conversation's repository (in a named project's chat, each of the chat's
+repositories), and reads of `/user` and `/rate_limit`, with the
 owner's GitHub user token, and any other request with no credential. It
 refuses GraphQL, and a path GitHub could route differently from how the relay
 reads it: one with a dot segment, a fragment or a control character, or with
-an escaped character in the segments that name a repository. In the
-conversation's repository it also refuses branch deletion and tags; any other
+an escaped character in the segments that name a repository. In such a
+repository it also refuses branch deletion and tags; any other
 API write it does not list; a query string on a write whose JSON body it
 checks, and such a body in any other type or naming a key twice (GitHub is
 sent the checked document, written out again); reads of the repository's
@@ -342,8 +352,12 @@ Git LFS download, whose answer is withheld if it holds more than signed
 addresses, and the list of Git LFS locks. A chat may have 32 requests at GitHub
 at once, and requests without a placeholder 500 together; past either, the
 relay answers 429 at once. A request counts from before any of its body is
-read, and a body the relay holds to check must arrive within a minute. Commits are authored as the owner; the owner's token and refresh
-token, and the App's private key, stay in the control plane. Nothing on the
+read, and a body the relay holds to check must arrive within a minute. A body
+that goes on as it comes ends once its sandbox has sent nothing for a minute, or
+kept the relay waiting for an hour in all, and an answer once its sandbox has
+read nothing of it for five minutes. Commits are authored as the owner; the
+owner's token and refresh token, and the App's private key, stay in the control
+plane. Nothing on the
 platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply
 ([operations](docs/developer/operations.md#the-github-relay)).
@@ -359,7 +373,7 @@ writes with the repository's secrets.
 
 Accepted: reviewing a pull request is on the relay's allowlist, approving and
 dismissing reviews included, so an agent can approve, or dismiss a review of,
-any pull request in the conversation's repository as its owner, another
+any pull request in a repository of the conversation as its owner, another
 person's included. Where the owner's approval counts toward required reviews,
 an agent's approval satisfies them.
 
@@ -490,7 +504,7 @@ it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
 calls to that origin carry the secret too, all but one listing of the read
-below, and so does the request that has the provider make an owner's account
+below, and so do the requests about an owner's account there
 (`model_sign_in.account_url`, which must be on that origin). It goes to that
 origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
 The relay records nothing for it and passes the provider's answer through.
@@ -538,7 +552,10 @@ sixteen) to every admitted owner alike, with no setup on their part
   nothing to revoke at the provider. A rotated key closes no process.
 - The relay is not a proxy. It dials only the connection's Base URL, under the
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
-  proxy). It forwards only the inference and model-listing paths an agent CLI
+  proxy). The one exception is a provider for which the operator's environment
+  names an address inside the deployment's network
+  (`AGENT_MODEL_RELAY_DIRECT_ROUTE`): requests to that provider's exact origin
+  go there, pinned too, and no web session can set it. It forwards only the inference and model-listing paths an agent CLI
   calls, matched whole, with only the query parameters those CLIs send. A
   request whose body names a model, a token count included, goes on only for
   a model the connection lists and an agent can use there, and names no
@@ -646,12 +663,12 @@ decide whether a deployment may turn it on
 
 ### Memory imported from the sandbox
 
-- On for each repository until its owner turns it off (`native_import`, under
-  **Settings > Memory**). At the end of each settled turn of a Claude Code chat
-  with such a repository, the host reads Claude Code's own notes (its
-  auto memory) as the member, never following a link, and the control plane
-  imports them into that repository's memory alone: never the owner's user
-  memory, never from a chat without a repository
+- On for each repository and each named project until its owner turns it off
+  (`native_import`, under **Settings > Memory**). At the end of each settled
+  turn of a Claude Code chat with such a repository or project, the host reads
+  Claude Code's own notes (its auto memory) as the member, never following a
+  link, and the control plane imports them into that repository's or project's
+  memory alone: never the owner's user memory, never from a chat with neither
   ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). Each
   imported memory waits, `pending`, until the owner approves it: no task
   receives it before then. The claim tells the host whether to read the
@@ -661,8 +678,8 @@ decide whether a deployment may turn it on
   to a `*TOKEN`, `*KEY`, `*SECRET` or `*PASSWORD` name is not imported.
 - Accepted unless the owner turns it off: anything that runs as the member can
   write a note, and it is offered to the owner as a pending memory. Only once
-  the owner approves it do the owner's later tasks in that repository receive
-  it, as data without system authority. The owner sees each imported memory,
+  the owner approves it do the owner's later tasks in that repository or project
+  receive it, as data without system authority. The owner sees each imported memory,
   marked as imported, and can discard or later remove it.
 
 ### VS Code extensions
@@ -687,21 +704,22 @@ operation on one object and for at most 5 minutes
 ([operations](docs/developer/operations.md#archive-requests)), and only for
 what the host is entitled to now:
 
-- lifecycle archives of sandboxes it holds, at the generation it holds them;
-  the namespace in their keys is a digest of the host's Compose project name,
-  which is not secret, so it is the sandbox check that keeps hosts apart;
 - checkpoints: written for groups it holds, and read only to restore the group
   assigned to it, from that exact object and version, under the attempt's live
   lease;
 - environment snapshots: written by the build it runs, under the build's live
   lease, read by a live attempt whose job may start from one, and deleted under
-  its deletion lease.
+  its deletion lease;
+- for hosts of earlier releases, lifecycle archives of sandboxes they hold, at the
+  generation they hold them. No host of this release takes them. The namespace in
+  their keys is a digest of the host's Compose project name, which is not secret, so
+  it is the sandbox check that keeps hosts apart.
 
 It refuses and logs (`archive_request_refused`) everything else, and a removed
 or revoked host's `aht.` credential signs nothing. Within that, a host can still
 write any number of checkpoints for a sandbox it holds, complete a multipart
 upload larger than its metadata declares (up to about 51 GiB), replace a
-sandbox's final lifecycle archive (versioning keeps the older versions), have
+sandbox's old final lifecycle archive (versioning keeps the older versions), have
 writes signed for up to a minute after bucket versioning is suspended (the
 control plane reuses an `Enabled` answer for 60 seconds), and use the URLs it
 was given for up to 5 minutes after it is removed or revoked. The

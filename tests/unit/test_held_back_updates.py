@@ -24,11 +24,11 @@ from tests.unit.test_live_sessions import (
 )
 from tests.unit.test_runtime_context_events import _bridge_turn, _event
 
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.manager_api.turns import _TurnStream
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, KiloRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
-from cloud_agent_host.runtimes.preview import ReplyPreview
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

@@ -1,8 +1,10 @@
 // How the Usage page's numbers read: shortened, compared with the window before, and qualified when
 // they are not final.
 
+import { utcDayName } from '@/components/features/admin/dates';
 import type { AdminUsageAggregate, AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
+import { formatUsd } from '@/lib/money';
 
 const DAY_MS = 86_400_000;
 
@@ -33,6 +35,15 @@ export function metricDisplay(
   return { display, exact: whole !== display ? whole : null };
 }
 
+/** The least that `formatUsd` writes as `$100.00`. */
+const HUNDRED_DOLLARS = 99_995_000;
+
+/** `$1,235` or `$12.3K`, for a hundred dollars and more where the cents have no room. */
+export const shortUsd = (microusd: number): string =>
+  microusd < HUNDRED_DOLLARS
+    ? formatUsd(microusd)
+    : `$${compactCount(Math.round(microusd / 1_000_000))}`;
+
 /** Null while neither was reported. */
 export function reportedTokens(aggregate: AdminUsageAggregate): number | null {
   const totals = aggregate.totals;
@@ -60,9 +71,10 @@ export function previousLabel(filters: AdminUsageFilters): string {
   return days === 1 ? 'previous day' : `previous ${days} days`;
 }
 
-/** `Sep 3 – Sep 10`, or `Sep 3` alone. */
+/** `3 Sep to 10 Sep`, or `3 Sep` alone. */
 export function dayRange(firstDay: string, lastDay: string): string {
-  return firstDay === lastDay ? shortDay(firstDay) : `${shortDay(firstDay)} – ${shortDay(lastDay)}`;
+  const first = utcDayName(firstDay);
+  return firstDay === lastDay ? first : `${first} to ${utcDayName(lastDay)}`;
 }
 
 /** `previous 8 UTC days`: the relay records cost by whole UTC day. */
@@ -148,32 +160,12 @@ export function share(group: AdminUsageAggregate, whole: AdminUsageAggregate): n
   return 0;
 }
 
-/** `Sep 23`, in UTC. */
-export function shortDay(value: string | null | undefined): string {
-  const time = Date.parse(value ?? '');
-  if (!Number.isFinite(time)) return '—';
-  return new Date(time).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+/** None of the requests has a known price: recorded at no cost, but what they cost is unknown. */
+export function hasNoPrice(cost: { requests: number; unpriced_requests: number }): boolean {
+  return cost.requests > 0 && cost.unpriced_requests === cost.requests;
 }
 
 /** The window covers only part of this UTC day, as its first and last days can. */
 export function isPartialDay(day: AdminUsageDay): boolean {
   return Date.parse(day.until) - Date.parse(day.since) < DAY_MS;
-}
-
-/**
- * Both inks keep 3:1 contrast in both themes. A partly covered day is outlined rather than faded,
- * so its edge keeps that contrast, inside the bar so it adds no height.
- */
-export function dayBarClass(shown: boolean, partial: boolean, height: number): string {
-  if (height <= 0) return '';
-  if (partial) {
-    return shown
-      ? 'outline outline-2 -outline-offset-2 outline-foreground bg-foreground/25'
-      : 'outline outline-2 -outline-offset-2 outline-muted bg-muted/25 group-hover:outline-foreground group-hover:bg-foreground/25';
-  }
-  return shown ? 'bg-foreground' : 'bg-muted group-hover:bg-foreground';
 }

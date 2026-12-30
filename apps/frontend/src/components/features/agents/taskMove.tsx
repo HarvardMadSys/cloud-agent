@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, type ComponentProps, type MouseEvent } from 'react';
+import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { useAgentReads } from './AgentReadProvider';
-import { onTaskPage, showTask, showTurnOnPage, taskPath } from './conversation/turnAddress';
-import { returnToPage } from './sectionOpening';
+import { settleSectionOpening } from './sectionOpening';
 import { openTask, restLeft } from './taskOpening';
+import { onTaskPage, showTask, showTurnOnPage, taskPath } from './turnAddress';
 
 /** A task to go to, with what is known of it before its page has read it. */
 export interface TaskTarget {
@@ -41,12 +42,15 @@ export function useTaskMove(): (to: TaskTarget) => boolean {
   const reads = useAgentReads();
   return useCallback(
     ({ jobId, threadId, title = '', repo }) => {
-      returnToPage(taskPath(jobId));
       if (showTurnOnPage(jobId, threadId)) return true;
-      if (window.location.pathname !== taskPath(jobId)) {
+      // Back to the page still shown, from a section on its way.
+      if (window.location.pathname === taskPath(jobId)) settleSectionOpening();
+      else {
         if (threadId !== undefined) reads.shownTasks.addTurn(threadId, jobId);
         const shown = reads.shownTasks.get(jobId) !== undefined;
-        openTask({ jobId, title, repo, shown });
+        // In a narrow window the list has left a strip of the page, which comes back as the task.
+        const ahead = !onTaskPage() && window.matchMedia?.(COMPACT_QUERY).matches;
+        openTask({ jobId, title, repo, shown, ahead });
         // The page of one it has a copy of waits before it reads the task again.
         if (!shown || restLeft() === 0) reads.prefetch(jobId, { opening: true });
       }

@@ -23,8 +23,12 @@ import httpx
 from pydantic import Field, field_validator, model_validator
 
 from cloud_agent.domain.cloudlab import MAX_CLOUDLAB_NODE_TYPES
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
-from cloud_agent.mcp.network_failure import certificate_problem, failure_causes
+from cloud_agent.domain.compute import CREDENTIAL_ADDRESS_CHANGED
+from cloud_agent.outbound.http_body import IDENTITY_ENCODING_HEADERS
+from cloud_agent.outbound.network_failure import (
+    certificate_problem,
+    failure_causes,
+)
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
     AcquisitionResolution,
@@ -48,6 +52,7 @@ from cloud_agent.providers.compute.cloud_common import (
     observed_extension,
     validated_https_url,
 )
+from cloud_agent.providers.compute.compute_secrets import CredentialElsewhere
 from cloud_agent.providers.compute.ssh import server_public_key
 
 if TYPE_CHECKING:
@@ -88,7 +93,7 @@ class CloudLabConfig(CloudNodeConfig):
 
 
 #: Points a failure the administrator can correct at the setting that causes it.
-_CHECK_URL = "Check the CloudLab API URL setting."
+_CHECK_URL = "Check the CloudLab API address in Admin Settings."
 _SENSITIVE_LABEL = re.compile(
     r"token|secret|password|credential|bearer|api[_-]?key|jwt", re.IGNORECASE
 )
@@ -257,7 +262,7 @@ def _connection_failure(error: BaseException, url: SplitResult) -> tuple[Diagnos
         # leaves an SSLWantReadError behind, which is no certificate problem.
         return "connect_failed", (
             f"{unreachable} {endpoint} did not accept a connection within "
-            f"{cloud_common.STEP_TIMEOUT_S:g} seconds. Check the CloudLab API URL setting and "
+            f"{cloud_common.STEP_TIMEOUT_S:g} seconds. Check the CloudLab API address in Admin Settings and "
             "any firewall between this server and CloudLab."
         )
     if any(isinstance(cause, ConnectionResetError) for cause in causes):
@@ -272,7 +277,7 @@ def _connection_failure(error: BaseException, url: SplitResult) -> tuple[Diagnos
     ):
         return "tls_verification_failed", (
             f"{unreachable} the TLS handshake with {endpoint} failed. "
-            "Check that the CloudLab API URL setting names CloudLab's HTTPS port."
+            "Check that the CloudLab API address in Admin Settings names CloudLab's HTTPS port."
         )
     return "connect_failed", f"CloudLab could not be reached at {endpoint}."
 
@@ -566,7 +571,10 @@ class CloudLabProvider(ComputeProvider):
             raise ProviderError(
                 "provider_unavailable", "CloudLab API endpoint is not configured correctly"
             )
-        token = (await self._resolver.resolve(credential_ref)).strip()
+        try:
+            token = (await self._resolver.resolve(credential_ref, address=api_url)).strip()
+        except CredentialElsewhere as exc:
+            raise ProviderError(CREDENTIAL_ADDRESS_CHANGED, str(exc)) from None
         if not token or "\n" in token or "\r" in token:
             raise ProviderError("credential_invalid", "CloudLab credential is missing or malformed")
         labels = {"provider_operation": _operation_name(method, path), **labels}

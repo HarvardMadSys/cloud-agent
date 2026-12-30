@@ -121,15 +121,18 @@ def main() -> int:
     print("[3/5] The session is the administrator's", flush=True)
     status, me = client.request("/api/v1/session/me")
     require(status == 200 and me.get("id"), f"session read failed: {status} {me}")
-    status, _ = client.request("/api/admin/agent/settings")
-    require(status == 200, f"the administrator could not read settings: {status}")
+    status, configuration = client.request("/api/v1/admin/configuration")
+    require(
+        status == 200 and "application" in configuration.get("documents", {}),
+        f"the administrator could not read settings: {status}",
+    )
 
     print("[4/5] Nothing can run until the owner connects a model", flush=True)
-    status, agent = client.request("/api/v1/agent/config")
+    status, agent = client.request("/api/v1/config")
     require(status == 200 and agent.get("model_connection_required"), f"config: {agent}")
     require("local/demo" in (agent.get("repos") or []), f"config offers no repository: {agent}")
     status, refused = client.request(
-        "/api/v1/agent/jobs",
+        "/api/v1/tasks",
         method="POST",
         body={"repo": "local/demo", "task_prompt": "hello", "runtime": "codex", "model": "m"},
     )

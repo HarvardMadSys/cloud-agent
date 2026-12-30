@@ -10,13 +10,18 @@ from uuid import uuid4
 import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.compute_workflow import rig, run_next
+from tests.support.host_calls import listed_sandbox
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,
 )
-from cloud_agent.schemas.compute import RenewalPolicy, RetireComputeRequest
+from cloud_agent.ports.external.host_bootstrap import BootstrapResult
+from cloud_agent.schemas.compute import RetireComputeRequest
+from cloud_agent.schemas.compute_views import ComputeServerSnapshot
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -45,9 +50,8 @@ async def test_acquisition_to_global_placement_then_release_requires_empty_sandb
         return ProviderReceipt(outcome="confirmed", resource=ref, observation=gone)
 
     r.provider.release.side_effect = release
-    r.sandbox_manager.list_sandboxes.return_value = [
-        {"sandbox_id": "stopped-group", "status": "stopped"}
-    ]
+    stopped = listed_sandbox(sandbox_id="stopped-group")
+    r.sandbox_manager.listing.return_value = {"sandboxes": [stopped]}
     await r.repo.create_operation(
         request_id="retire",
         fingerprint="retire",
@@ -60,13 +64,49 @@ async def test_acquisition_to_global_placement_then_release_requires_empty_sandb
     assert blocked["state"] == "blocked", blocked
     r.provider.release.assert_not_awaited()
     assert (await hosts.get_host(host=host))["enrolled"]
-    r.sandbox_manager.list_sandboxes.return_value = []
+    r.sandbox_manager.listing.return_value = {"sandboxes": []}
     await r.repo.retry_operation(blocked["id"])
     retired = await run_next(r)
     assert retired["state"] == "succeeded", retired
     assert (await r.repo.get_allocation(allocation["id"]))["release_committed_at"]
     assert not (await hosts.get_host(host=host))["enrolled"]
     r.provider.release.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("stops", "status"), [("deploy", "enrolling"), ("readiness", "online")])
+async def test_a_setup_that_stopped_says_so_until_its_host_takes_sandboxes(
+    host_pool_store, hosts, monkeypatch, stops, status
+):
+    """Its host is written down before the install, and reports before the last check."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    step = getattr(r.bootstrap, stops)
+    works = step.side_effect
+    step.side_effect = lambda _node, profile, intent, *_: BootstrapResult(
+        ready=False,
+        host=intent.host,
+        deployment_sha=profile.deployment_sha,
+        blocked_reasons=("kvm",),
+    )
+    stopped = await run_next(r)
+    assert stopped["state"] == "blocked", stopped
+
+    listed = ComputeServerSnapshot.model_validate(await r.commands.queries.servers())
+    [server], [host] = listed.allocations, listed.hosts
+    assert (host.allocation_id, host.status) == (server.id, status)
+    assert (host.last_heartbeat_at is None) is (stops == "deploy")
+    assert not host.allows_new_groups
+    assert server.state == "ready"
+    assert server.creation is not None
+    assert (server.creation.id, server.creation.state) == (stopped["id"], "blocked")
+    assert server.creation.can_retry
+    assert [reason.code for reason in server.creation.blocked_reasons] == ["kvm"]
+
+    step.side_effect = works
+    await r.repo.retry_operation(stopped["id"])
+    assert (await run_next(r))["state"] == "succeeded"
+    listed = ComputeServerSnapshot.model_validate(await r.commands.queries.servers())
+    assert listed.allocations[0].creation is None
+    assert listed.hosts[0].allows_new_groups
 
 
 async def test_receipt_survives_failed_observation_and_retry_never_creates_twice(
@@ -197,10 +237,13 @@ async def test_a_pool_member_is_not_replaced_while_its_renewal_may_be_granted(
         extend=extend,
     )
     reconciler = ComputeReconciler(
-        commands=commands, host_pool=host_pool_store.host_pool, bootstrap=SimpleNamespace()
+        commands=commands,
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
+        bootstrap=SimpleNamespace(),
     )
     autoscaler = CloudLabAutoscaler(
-        repository=repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     )
     experiment = str(uuid4())
     # A lease just extended to the horizon runs down, one 30-second pass at a time.

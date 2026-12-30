@@ -18,10 +18,12 @@ from cloud_agent.api import (
     projects,
     prompt_rewrite,
     source_control,
+    tasks,
     threads,
     turns,
     worker,
     worker_events,
+    worker_records,
     workspace,
 )
 
@@ -29,10 +31,12 @@ router = APIRouter()
 
 #: Tests walk these, since ``router.routes`` holds lazy include wrappers.
 SURFACE_ROUTERS = (
+    worker_records.router,
     worker_events.router,
     worker.router,
     kept_logins.worker_router,
     native_memories.worker_router,
+    tasks.router,
     threads.router,
     changes.router,
     config.router,

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import uvicorn
 from fastapi import Depends, FastAPI
 
+from cloud_agent_host.archive.old_initial_uploads import remove_old_initial_uploads
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     PresignedS3ArchiveClient,
     RelayArchiveSigner,
@@ -28,20 +29,17 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointStore,
 )
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    DEFAULT_ARCHIVE_STATE_DIR,
-    SandboxDeletionBackupService,
-)
-from cloud_agent_host.archive.sandbox_initial_uploads import INITIAL_UPLOAD_DIRNAME
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
     build_backend_from_env,
 )
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.container.sandbox_preflight import preflight
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
+from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.manager_api.archives import ArchiveRoutes
 from cloud_agent_host.manager_api.calls import (
     _CommandSlots,
@@ -56,18 +54,26 @@ from cloud_agent_host.manager_api.context import (
 )
 from cloud_agent_host.manager_api.errors import install_error_handlers
 from cloud_agent_host.manager_api.routing import bind
+from cloud_agent_host.manager_api.sandbox_incident_routes import (
+    IncidentRoutes,
+    sandbox_incidents_for,
+)
 from cloud_agent_host.manager_api.settings import SettingsRoutes
 from cloud_agent_host.manager_api.shared_sessions import SharedSessionRoutes
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
 from cloud_agent_host.manager_api.subscription_sign_ins import SubscriptionSignInRoutes
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.manager_api.terminals import TerminalRoutes
+from cloud_agent_host.manager_api.turn_suspensions import TurnSuspensions
 from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
 from cloud_agent_host.memory_room import MemoryProbe
 from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
-from cloud_agent_host.sandbox_incident_routes import IncidentRoutes, sandbox_incidents_for
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    DEFAULT_ARCHIVE_STATE_DIR,
+    SandboxDeletionBackupService,
+)
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.terminal_session import _TerminalLimits
 from cloud_agent_shared.host_settings import (
@@ -76,6 +82,7 @@ from cloud_agent_shared.host_settings import (
     HostSetting,
     default_values,
 )
+from cloud_agent_shared.log_context import RequestLogContext
 from cloud_agent_shared.owner_requests import (
     MAX_OWNER_REQUESTS,
     MAX_OWNER_REQUESTS_PER_WORKSPACE,
@@ -107,7 +114,7 @@ MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
 MAX_ENVIRONMENT_PREPARATIONS = 64
 #: Turns' own steps and reads of containers at once, of which a turn has one at a time.
 MAX_CONTAINER_STEPS = 64
-#: Requested group stops at once. The host has one capture slot for the final archives they store.
+#: Requested group stops at once. The host has one capture slot for the checkpoints they take.
 MAX_REQUESTED_STOPS = 8
 #: How long an ending sandbox manager waits for open requests before it cuts them. A terminal's
 #: stream has no end of its own, and the running sandboxes are stopped only after this wait.
@@ -154,6 +161,11 @@ def _local_settings() -> dict[str, float]:
     return values
 
 
+def _archive_state_dir() -> Path:
+    """The archive state directory, the sandbox manager's alone: no sandbox mounts it."""
+    return Path(os.environ.get("AGENT_SANDBOX_ARCHIVE_STATE_DIR") or DEFAULT_ARCHIVE_STATE_DIR)
+
+
 def _archive_parts(
     retained_manager: ChatSandboxManager, *, token: str, incidents: SandboxIncidents
 ) -> tuple[SandboxArchiveController, SandboxCheckpointStore]:
@@ -162,8 +174,7 @@ def _archive_parts(
     The control plane signs its S3 requests, asked through this host's archive relay with the
     sandbox manager's own ``token``.
     """
-    # The archive state directory is the sandbox manager's alone; no sandbox mounts it.
-    state_dir = Path(os.environ.get("AGENT_SANDBOX_ARCHIVE_STATE_DIR") or DEFAULT_ARCHIVE_STATE_DIR)
+    state_dir = _archive_state_dir()
     checkpoint_store = SandboxCheckpointStore(state_dir / "checkpoints")
     checkpoint_capture = SandboxCheckpointCapture(
         docker_binary=retained_manager.backend.docker_binary,
@@ -180,7 +191,6 @@ def _archive_parts(
         namespace=retained_manager.backend.sandbox_namespace,
         s3_client=PresignedS3ArchiveClient(RelayArchiveSigner(token=token)),
         checkpoint_capture=checkpoint_capture,
-        initial_upload_dir=state_dir / INITIAL_UPLOAD_DIRNAME,
         on_unarchived=incidents.observe_unarchived,
     )
     return controller, checkpoint_store
@@ -192,6 +202,7 @@ def _shared_supervisor(
     *,
     idle_timeout_s: float,
     archive_controller: SandboxArchiveController | None,
+    loops: HostLoops,
 ) -> SharedChatSessionSupervisor:
     """The supervisor this app serves, holding the app's archive policy."""
     if injected is None:
@@ -202,6 +213,7 @@ def _shared_supervisor(
             idle_timeout_s=idle_timeout_s,
             archive_policy=ControllerArchivePolicy(archive_controller),
             memory=MemoryProbe(kata=retained_manager.backend.runtime == KATA_RUNTIME),
+            loops=loops,
         )
     if archive_controller is not None and injected.archive_policy != ControllerArchivePolicy(
         archive_controller
@@ -218,7 +230,7 @@ def _lifespan(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        sandbox.preflight()
+        preflight(sandbox)
         expected_docker_root = (os.environ.get("AGENT_RETAINED_DOCKER_DATA_ROOT") or "").strip()
         if expected_docker_root:
             if context.retained_manager is None:
@@ -234,11 +246,17 @@ def _lifespan(
             # A replacement sandbox manager cannot reattach a previous one's Docker execs:
             # reconciliation stops each running group it discovers for the first time.
             if archive_controller is not None:
+                if context.retained_manager is not None:
+                    remove_old_initial_uploads(
+                        _archive_state_dir(),
+                        namespace=context.retained_manager.backend.sandbox_namespace,
+                    )
                 archive_controller.start()
                 archive_started = True
             else:
                 # With archives, reconciliation, which can stop and release containers, waits
-                # until the runner delivers the database's archive policy.
+                # until the runner delivers the database's archive policy: it says whether a stop
+                # gets a checkpoint.
                 context.supervisor_start()
             context.terminals.start()
             context.ephemeral_sign_ins.start()
@@ -312,7 +330,7 @@ async def _shut_down(
     if context.supervisor_start.ready:
         supervisor = context.supervisor
         if context.archive_controller is not None:
-            # Before any upload: the time this process has can end during one.
+            # Before any checkpoint: the time this process has can end during one.
             cleanup("shared_sandbox_stop_running", supervisor.stop_running_for_shutdown)
             cleanup("shared_supervisor_quiesce", supervisor.quiesce)
             cleanup(
@@ -359,28 +377,34 @@ def create_app(
         archive_controller, checkpoint_store = _archive_parts(
             retained_manager, token=expected_token, incidents=incidents
         )
+    loops = HostLoops()
     shared_supervisor = _shared_supervisor(
         shared_session_supervisor,
         retained_manager,
         idle_timeout_s=local_settings["chat_idle_timeout_s"],
         archive_controller=archive_controller,
+        loops=loops,
     )
     terminals = _TerminalManager(
         idle_ttl_s=idle_ttl_s,
         hard_ttl_s=hard_ttl_s,
         max_sessions=max_sessions,
+        loops=loops,
     )
     ephemeral_sign_ins = EphemeralSignInManager(
         retained_manager=retained_manager,
         runner=ephemeral_sign_in_runner,
+        loops=loops,
     )
     endpoint_calls = _EndpointLifecycleCalls()
     context = ManagerContext(
         supervisor=shared_supervisor,
         supervisor_start=SupervisorStart(shared_supervisor),
+        loops=loops,
         archive_controller=archive_controller,
         retained_manager=retained_manager,
         terminals=terminals,
+        turn_suspensions=TurnSuspensions(terminals),
         ephemeral_sign_ins=ephemeral_sign_ins,
         endpoint_calls=endpoint_calls,
         command_pool=ThreadPoolExecutor(
@@ -452,6 +476,7 @@ def create_app(
         SubscriptionSignInRoutes(context),
     ):
         bind(app.router, routes)
+    app.add_middleware(RequestLogContext)
     return app
 
 
@@ -467,6 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         app,
         host=args.host,
         port=args.port,
+        log_config=None,  # Its lines keep this process's handler.
         log_level="info",
         proxy_headers=False,
         timeout_graceful_shutdown=OPEN_REQUESTS_TIMEOUT_S,

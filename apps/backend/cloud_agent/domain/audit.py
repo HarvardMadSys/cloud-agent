@@ -150,12 +150,15 @@ _DECLARED: tuple[AuditAction, ...] = (
     AuditAction("agent.local_signup_domain.add", "access_control", "signup_domain", "domain"),
     AuditAction("agent.local_signup_domain.remove", "access_control", "signup_domain", "domain"),
     _setting("agent.settings.update", "application"),
+    _setting("agent.settings.test_alert", "alert_webhook_url"),
     _setting("agent.host_settings.set", "host_defaults"),
     _setting("agent.sandbox_archive_settings.set", "sandbox_archive"),
     _setting("agent.compute.cloudlab_defaults.set", "cloudlab_defaults"),
     _setting("agent.compute.chameleon_defaults.set", "chameleon_defaults"),
     _setting("agent.compute.cloudlab_autoscaling.set", "cloudlab_autoscaling"),
+    _setting("agent.compute.defaults.set", "compute_defaults"),
     _setting("agent.compute.ssh_key.set", "compute_ssh_key"),
+    _setting("agent.compute.server_setup.set", "server_setup"),
     _setting("agent.database.pgadmin.setup", "pgadmin"),
     _setting("agent.source_control.github_app_created", "github_app"),
     AuditAction("agent.runtime_version.set", "settings", "runtime", "runtime"),
@@ -195,6 +198,10 @@ _DECLARED: tuple[AuditAction, ...] = (
     _compute("allocation.extend", "compute_server", "allocation_id", correlated=True),
     _compute("allocation.rotate", "compute_server", "allocation_id", correlated=True),
     _compute("allocation.retire", "compute_server", "allocation_id", correlated=True),
+    # The pool has no record of its own to name.
+    AuditAction(
+        "agent.compute.autoscaling.retry", "servers", "setting", fixed_target="cloudlab_autoscaling"
+    ),
     _compute("operation.retry", "compute_operation", "operation_id", correlated=True),
     _compute("operation.cancel", "compute_operation", "operation_id", correlated=True),
     _compute("operation.resolve", "compute_operation", "operation_id", correlated=True),
@@ -248,31 +255,43 @@ ACTIONS: dict[str, AuditAction] = {action.name: action for action in _DECLARED}
 if len(ACTIONS) != len(_DECLARED):  # pragma: no cover - a declaration typo
     raise RuntimeError("an audit action is declared twice")
 
-#: The actions the admin Overview lists as recent sensitive events; routine work stays on the Audit
-#: log only.
+#: The changes that the Overview lists: those of who may do what, of the settings, and of what is
+#: rented and what it costs. Every other change is in :data:`ROUTINE_ACTIONS`.
 SENSITIVE_ACTIONS: tuple[str, ...] = (
+    "agent.local_account.approve",
+    "agent.local_account.reject",
+    "agent.local_account.import",
     "agent.local_account.suspend",
     "agent.local_account.restore",
     "agent.local_account.revoke",
     "agent.local_account.resume",
     "agent.local_account.delete",
     "agent.local_account.erase",
-    "agent.local_login_events.purge",
+    "agent.local_account.set_running_turns",
     "agent.local_account.grant_admin",
     "agent.local_account.revoke_admin",
     "agent.local_account.setup_admin",
     "agent.local_account.transfer_team",
+    "agent.local_login_events.purge",
     "agent.local_signup_domain.add",
     "agent.local_signup_domain.remove",
-    # Settings: every action the Audit log files under Settings.
+    "agent.admin_token.create",
+    "agent.admin_token.revoke",
+    # Settings: every action the Audit log files under Settings, and two it files under Servers.
     "agent.settings.update",
+    "agent.settings.test_alert",
     "agent.host_settings.set",
     "agent.runner_host.set_settings",
+    # A save of only the server for new sandboxes, or of only a server's turns at once.
+    "agent.runner_host.set_active",
+    "agent.runner_host.set_slots",
     "agent.sandbox_archive_settings.set",
     "agent.compute.cloudlab_defaults.set",
     "agent.compute.chameleon_defaults.set",
     "agent.compute.cloudlab_autoscaling.set",
+    "agent.compute.defaults.set",
     "agent.compute.ssh_key.set",
+    "agent.compute.server_setup.set",
     "agent.database.pgadmin.setup",
     "agent.source_control.github_app_created",
     "agent.runtime_version.set",
@@ -283,12 +302,48 @@ SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.operator_model_connection.enable",
     "agent.operator_model_connection.disable",
     "agent.operator_model_connection.delete",
-    "agent.runner_host.remove",
-    "agent.runner_host.forget",
+    # Servers: the accounts and keys they are reached with, and each that comes, stays or goes.
+    "agent.compute.connection.create",
+    "agent.compute.connection.update",
+    "agent.compute.connection.remove",
+    "agent.compute.server.add",
     "agent.compute.server.remove",
     "agent.compute.server.force_remove",
-    "agent.compute.allocation.retire",
+    # The pool adds servers again after it stopped.
+    "agent.compute.autoscaling.retry",
+    "agent.compute.allocation.import",
     "agent.compute.allocation.policy",
+    "agent.compute.allocation.extend",
+    "agent.compute.allocation.rotate",
+    "agent.compute.allocation.retire",
+    "agent.runner_host.enroll_token_issued",
+    "agent.runner_host.remove",
+    "agent.runner_host.forget",
+)
+
+#: The changes that only the Audit log lists: daily work, and steps of a change listed above.
+ROUTINE_ACTIONS: tuple[str, ...] = (
+    "agent.local_account.annotate",
+    "agent.local_broadcast.create",
+    "agent.local_broadcast.cancel",
+    "agent.runner_host.drain",
+    "agent.runner_host.undrain",
+    "agent.compute.profile.create",
+    "agent.compute.profile.automatic_create",
+    "agent.compute.profile.remove",
+    "agent.compute.server.preflight",
+    "agent.compute.operation.retry",
+    "agent.compute.operation.cancel",
+    "agent.compute.operation.resolve",
+    "agent.compute.operation.confirm_absent",
+    "agent.sandbox.archive",
+    "agent.sandbox.restore",
+    "agent.sandbox.restore_checkpoint",
+    "agent.sandbox.stop",
+    "agent.sandbox.delete.requested",
+    "agent.sandbox.delete.retry_resumed",
+    "agent.profiling.start",
+    "agent.profiling.stop",
 )
 
 
@@ -297,9 +352,15 @@ def audit_action(name: str) -> AuditAction | None:
     return ACTIONS.get(name)
 
 
-def actions_in(category: AuditCategory) -> tuple[str, ...]:
-    """Every action the ``category`` filter shows."""
-    return tuple(action.name for action in _DECLARED if action.category == category)
+def actions_in(
+    category: AuditCategory | None = None, kind: AuditKind | None = None
+) -> tuple[str, ...]:
+    """Every action the ``category`` and ``kind`` filters show together."""
+    return tuple(
+        action.name
+        for action in _DECLARED
+        if category in (None, action.category) and kind in (None, action.kind)
+    )
 
 
 def actor_account_id(actor_id: str | None) -> str | None:

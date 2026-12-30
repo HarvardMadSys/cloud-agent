@@ -6,10 +6,23 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
+from cloud_agent.domain.errors import Refused
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from cloud_agent.domain.goals import GoalReportOutcome, GoalReportParse
+
+
+class LeaseLost(Refused):
+    """An attempt that no longer holds its job's lease, so a host may do nothing more for it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "lease_lost",
+            "This attempt no longer holds the job lease; stop all work immediately.",
+        )
 
 
 class ReportedEvent(NamedTuple):
@@ -29,18 +42,33 @@ class ReportedEvent(NamedTuple):
         return cls(event_type, payload, occurred_at=datetime.now(UTC))
 
 
-@dataclass(frozen=True, slots=True)
-class JobStreamState:
-    """The current turn state and pull-request URL an event stream needs."""
+@dataclass(frozen=True)
+class AppendedEvents:
+    """What ``Storage.attempt_commands.append_events`` stored, and whether to stop.
 
-    state: str
-    published_pr_url: str | None
+    ``event_ids`` are the stored events' ids in the order given.
+    ``cancel_requested`` is the job's flag as the append's own transaction
+    read it: a runner uploads its events every few hundred milliseconds
+    while a turn's output flows, so the answer brings an owner's Stop well
+    before the next heartbeat does.
+    """
+
+    event_ids: list[int]
+    cancel_requested: bool
 
 
 #: Where a conversation stands, read from its newest turns.
 ConversationState = Literal["queued", "running", "idle", "failed"]
 #: Who asked for a turn: a person, or the conversation's goal.
 TurnSource = Literal["human", "goal"]
+#: An attempt as its fence names it: its job, its id and its lease generation.
+AttemptFence = tuple[str, int, int]
+#: Every outcome of ``Storage.attempt_commands.record_attempt_turn_summary``.
+#: ``stored`` and ``duplicate`` are success -- a retried post is the same
+#: snapshot said twice. ``conflict`` is a protocol violation that retrying
+#: cannot fix, and ``lease_lost`` is the fence every worker write shares: stop
+#: immediately.
+TurnSummaryWrite = Literal["stored", "duplicate", "conflict", "lease_lost"]
 
 
 class JobRow(TypedDict):
@@ -143,8 +171,7 @@ JOB_STATE_TRANSITIONS: Mapping[str, frozenset[str]] = {
 }
 
 
-# Control events of attempts the platform ended.
-EVENT_ATTEMPT_SUPERSEDED = "attempt_superseded"
+# What tells why the platform gave up an attempt from before that was in its row.
 EVENT_ATTEMPT_ABORTED = "attempt_aborted"
 
 # The platform gave up before the agent started, so it does not count toward the retry budget.

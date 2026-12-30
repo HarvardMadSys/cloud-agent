@@ -15,7 +15,7 @@ from tests.support.environment_snapshots import claim, host as register_host
 from tests.support.environments import job as _job, save as _save
 from tests.support.follow_ups import append_follow_up
 
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentNotFound
 from cloud_agent.storage._sql.environment_runs import ENV_RUN_MAX_CLAIMS, env_run_holds_slot
 from cloud_agent.storage.assembly import Storage
@@ -288,7 +288,7 @@ async def test_the_host_pool_counts_a_run_until_its_cleanup_is_confirmed(job_sto
     await register_host(job_store)
 
     async def slots_used() -> int:
-        [pooled] = (await pool_snapshot(job_store.host_pool)).hosts
+        [pooled] = (await pool_snapshot(job_store)).hosts
         return pooled.slots_used
 
     await create_job(job_store)

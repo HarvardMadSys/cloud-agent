@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isLiveRunState, runClock, runElapsed, runState, type RunStateJob } from './runState';
+import { isLiveRunState, runElapsed, runState, type RunStateJob } from './runState';
 
 type Turn = Pick<RunStateJob, 'state'> & Partial<RunStateJob>;
 
@@ -34,6 +34,9 @@ describe('where a run stands', () => {
     expect(
       latestState({ ...running, liveStage: 'agent', liveNote: 'Receiving LLM response' }),
     ).toBe('thinking');
+    expect(latestState({ ...running, liveStage: 'agent', liveNote: 'Retrying the request' })).toBe(
+      'retrying',
+    );
     expect(latestState({ ...running, liveStage: 'agent', liveNote: 'Running tool call' })).toBe(
       'runningTool',
     );
@@ -109,6 +112,7 @@ describe('where a run stands', () => {
       'starting',
       'awaitingFirst',
       'thinking',
+      'retrying',
       'runningTool',
       'finishing',
       'stopping',
@@ -145,12 +149,5 @@ describe('how long a run has taken', () => {
     expect(runElapsed({ createdAt: '2026-12-21T12:00:00Z' }, 'stopped', now, observedAt)).toBe(
       undefined,
     );
-  });
-
-  it('writes the time in whole seconds', () => {
-    expect(runClock(0)).toBe('0s');
-    expect(runClock(45_900)).toBe('45s');
-    expect(runClock(123_000)).toBe('2m 3s');
-    expect(runClock(3_725_000)).toBe('1h 2m');
   });
 });

@@ -2,7 +2,6 @@
 
 import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import type { NimboSays } from './reactions';
-import { useSpeaksInPlace } from './useSpeaksInPlace';
 
 /**
  * Makes `bubble` as wide as the longest of its lines. Two balanced lines are shorter than the
@@ -53,7 +52,7 @@ function bound(part: string, key: string) {
 /**
  * The words of a line, so that they break well (`bound`). The title of a task, which is the
  * reader's and may have no place to break at, breaks as its language does (`.ui-nimbo-title` in
- * globals.css).
+ * nimbo.css).
  */
 function wordsOf(text: string, title: unknown) {
   const at = typeof title === 'string' && title ? text.indexOf(title) : -1;
@@ -71,8 +70,8 @@ function wordsOf(text: string, title: unknown) {
 const ONE_LINE = 30;
 
 /**
- * A line Nimbo says by itself, in a bubble beside it. It takes no focus and no room, and text it
- * would lie on makes way (`useSpeaksInPlace`). A press sends it away, after doing what the line
+ * A line Nimbo says by itself, in a bubble beside it. It takes no focus and no room, and lies
+ * over the text behind it, which stays as it is. A press sends it away, after doing what the line
  * offers, if it offers anything. The bubble is hidden from screen readers unless it is a button:
  * `NimboMind` reads out a line that `informs`.
  */
@@ -89,7 +88,6 @@ export function NimboLine({
   const words = useRef<HTMLDivElement>(null);
   const bubbleNow = reaction.onPress ? button : words;
   useHugsWords(bubbleNow, text);
-  useSpeaksInPlace(bubbleNow);
   // Sent away while the keyboard is on it, it hands the focus to Nimbo, which is next to it.
   const pressed = Boolean(reaction.onPress);
   useLayoutEffect(() => {

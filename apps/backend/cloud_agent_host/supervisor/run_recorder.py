@@ -13,18 +13,16 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
 from cloud_agent_host.archive.sandbox_checkpoint_store import checkpoint_members
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import (
-        SharedMemberManifest,
-        SharedSessionState,
-        _Group,
-    )
+    from cloud_agent_host.loops import HostLoops
+    from cloud_agent_host.member_manifest import SharedMemberManifest
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +51,14 @@ class RunRecorder:
     """Record each running group's members and start fence whenever one of them changes."""
 
     def __init__(
-        self, state: SharedSessionState, *, clock: Callable[[], float] = time.monotonic
+        self,
+        state: SharedSessionState,
+        *,
+        loops: HostLoops,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._state = state
+        self._loops = loops
         self._archive = state.archive
         #: What was recorded last of each sandbox.
         self._recorded: dict[str, tuple[Any, ...]] = {}
@@ -95,10 +98,16 @@ class RunRecorder:
                 if _runs_on_locked(group)
             }
         for sandbox_id, run in runs.items():
-            self._record(sandbox_id, run)
+            with bind(sandbox_id=sandbox_id):
+                self._record(sandbox_id, run)
         for kept in (self._recorded, self._failures):
             for sandbox_id in kept.keys() - runs.keys():
                 del kept[sandbox_id]
+
+    @property
+    def records_nothing(self) -> bool:
+        """Whether sandboxes run and none stands as recorded: then the whole host fails, not one."""
+        return bool(self._failures) and not self._recorded
 
     def _record(self, sandbox_id: str, run: _Run) -> None:
         """Record one run unless its record says the same, or could not be written just now."""
@@ -119,7 +128,7 @@ class RunRecorder:
             # Nothing is kept while checkpoints are off. The next pass asks again.
             self._failures.pop(sandbox_id, None)
             return
-        wait_s = min(RUN_RECORD_POLL_S * 2 ** (failures + 1), MAX_RETRY_WAIT_S)
+        wait_s = min(RUN_RECORD_POLL_S * 2 ** min(failures + 1, 16), MAX_RETRY_WAIT_S)
         self._failures[sandbox_id] = (failures + 1, self._clock() + wait_s)
         if not failures:
             _log(
@@ -131,13 +140,10 @@ class RunRecorder:
 
     def _run(self) -> None:
         while not self._closed.wait(RUN_RECORD_POLL_S):
-            try:
+            with self._loops.run("run_recorder") as this_pass:
                 self.record_changed()
-            except Exception as exc:
-                logger.warning(
-                    "running sandboxes could not be recorded",
-                    extra={"event": "sandbox_runs_unrecorded", "error_type": _safe_error_type(exc)},
-                )
+                if self.records_nothing:
+                    this_pass.failed("runs_unrecorded")
 
 
 def _runs_on_locked(group: _Group) -> bool:
@@ -147,10 +153,8 @@ def _runs_on_locked(group: _Group) -> bool:
         group.inspection.running
         and life.start is None
         and life.stop is None
-        and life.orphan is None
         and not life.container_lost
-        and not life.final_archive_pending
-        and not life.final_archive_blocked
+        and life.unfinished_stop is None
     )
 
 

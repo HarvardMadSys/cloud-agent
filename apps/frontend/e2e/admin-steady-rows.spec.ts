@@ -1,8 +1,17 @@
 // How Admin's Activity and Measurements fill: nothing on screen moves when an answer arrives, and a
 // long page of rows takes its full height with the first of them.
 import { type Page, type Route } from '@playwright/test';
+import { account } from './adminPages';
+import { ADMIN_DETAILS, NOTHING_LOST, routeAdmin } from './adminTabFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
+
+declare global {
+  interface Window {
+    factPlaces: string[];
+  }
+}
 
 const now = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -66,6 +75,11 @@ const turns = {
     tool_calls: index,
     resource_summary: null,
   })),
+};
+
+const oldTurns = {
+  ...turns,
+  runs: turns.runs.map((run) => ({ ...run, created_at: run.created_at.replace('2026', '2020') })),
 };
 
 const OPERATIONS = ['attempt.startup', 'terminal.open', 'files.list', 'files.open'];
@@ -154,11 +168,9 @@ const control = {
 type Reply = object | ((route: Route) => Promise<void>);
 
 async function asAdministrator(page: Page, replies: Record<string, Reply>) {
-  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**']) {
-    await page.route(pattern, (route) =>
-      route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
-    );
-  }
+  await page.route('**/api/v1/admin/**', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+  );
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -167,19 +179,17 @@ async function asAdministrator(page: Page, replies: Record<string, Reply>) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
+  await new SettingsServer().route(page);
+  await page.route('**/api/v1/admin/queue-status', (route) =>
     route.fulfill({
       json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
+        alarm: '',
+        queue: {},
+        servers_to_update: [],
+        removed_servers: [],
+        checked_at: iso(now),
       },
     }),
-  );
-  await page.route('**/api/admin/agent/queue-status', (route) =>
-    route.fulfill({ json: { alarm: '', queue: {}, servers_to_update: [], checked_at: iso(now) } }),
   );
   await page.route('**/api/v1/admin/accounts/lookup?*', (route) => {
     const ids = new URL(route.request().url()).searchParams.getAll('id');
@@ -222,12 +232,13 @@ const watched = (page: Page) =>
 
 test.afterEach(noUnknownCalls);
 
-for (const { level, path, row, width } of [
-  { level: 'Sessions', path: '/admin/activity', row: 'th a[title^="thread_"]', width: 1440 },
-  // The agent and model are a third line of the session's cell.
-  { level: 'Sessions', path: '/admin/activity', row: 'th a[title^="thread_"]', width: 1084 },
-  // Scrolls sideways, with its own scrollbar above the table.
-  { level: 'Turns', path: '/admin/activity?level=turns', row: 'th a[title^="ajob_"]', width: 1084 },
+const row = 'th a[data-row-opener]';
+for (const { level, path, width } of [
+  { level: 'Tasks', path: '/admin/activity', width: 1440 },
+  { level: 'Tasks', path: '/admin/activity', width: 1084 },
+  { level: 'Turns', path: '/admin/activity?level=turns', width: 1084 },
+  // Each with a day that takes two lines.
+  { level: 'Old turns', path: '/admin/activity?level=turns', width: 1084 },
 ]) {
   test(`${level} at ${width}px draws a screenful first, in a table of its final height`, async ({
     page,
@@ -235,8 +246,8 @@ for (const { level, path, row, width } of [
     await page.setViewportSize({ width, height: 685 });
     await watch(page, row);
     await asAdministrator(page, {
-      '**/api/admin/agent/conversations?*': sessions,
-      '**/api/admin/agent/runs?*': turns,
+      '**/api/v1/admin/tasks?*': sessions,
+      '**/api/v1/admin/turns?*': level === 'Old turns' ? oldTurns : turns,
     });
     await page.goto(path);
     await expect(page.locator(row)).toHaveCount(ROWS);
@@ -254,6 +265,11 @@ for (const { level, path, row, width } of [
   });
 }
 
+/** The rows of the samples. The views over them have the same words. */
+const samplesTable = (page: Page) => page.getByRole('table', { name: 'Samples' });
+const sampleNames = (page: Page, name: string) =>
+  samplesTable(page).getByRole('button', { name, exact: true });
+
 test('Measurements keeps its place as the runs, their timings and their samples arrive', async ({
   page,
 }) => {
@@ -268,39 +284,39 @@ test('Measurements keeps its place as the runs, their timings and their samples 
     summarize = resolve;
   });
   await asAdministrator(page, {
-    '**/api/admin/agent/profiling-control': control,
-    '**/api/admin/agent/measurement-writer': { counts: {} },
-    '**/api/admin/agent/measurements?*': measurements,
-    '**/api/admin/agent/profiling-runs?*': async (route) => {
+    '**/api/v1/admin/profiling-control': control,
+    '**/api/v1/admin/measurement-writer': NOTHING_LOST,
+    '**/api/v1/admin/measurements?*': measurements,
+    '**/api/v1/admin/profiling-runs?*': async (route) => {
       await runsNamed;
       await route.fulfill({ json: runs });
     },
-    '**/api/admin/agent/profiling-runs/*/summary': async (route) => {
+    '**/api/v1/admin/profiling-runs/*/summary': async (route) => {
       await summarized;
       await route.fulfill({ json: summary });
     },
   });
-  await page.goto('/admin/measurements');
+  await page.goto('/admin/measurements?view=samples');
   await expect(page.getByText('last run stopped')).toBeVisible();
   nameRuns();
   const samples = page.getByRole('heading', { name: 'Samples' });
-  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+  await expect(sampleNames(page, 'File listing').first()).toBeVisible();
   const before = await samples.boundingBox();
   summarize();
-  await expect(page.getByRole('rowheader', { name: 'Sandbox startup' })).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: 'Timings' }).getByText('Sandbox startup'),
+  ).toBeVisible();
   expect(await samples.boundingBox()).toEqual(before);
   expect((await watched(page)).shift).toBeLessThan(0.01);
 });
 
 const answerLast = (route: Route) =>
   route.fulfill({ json: route.request().url().includes('/summary') ? summary : measurements });
-/** Found while it is hidden, too. */
-const samplesSection = (page: Page) => page.locator('section[aria-labelledby="samples-heading"]');
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
 
 /**
- * Opens Measurements, leaves it, and opens it again with the list of runs held, up to when the run
- * it showed last has been read again. The function returned lets the list of runs answer.
+ * Opens Measurements’ samples, leaves them, and returns to them with the list of runs held, up to
+ * when the run shown last has been read again. The function returned lets the list of runs answer.
  */
 async function secondVisit(
   page: Page,
@@ -309,28 +325,30 @@ async function secondVisit(
   let hold: Promise<void> | null = null;
   let nameRuns = () => {};
   await asAdministrator(page, {
-    '**/api/admin/agent/profiling-control': control,
-    '**/api/admin/agent/measurement-writer': { counts: {} },
+    '**/api/v1/admin/profiling-control': control,
+    '**/api/v1/admin/measurement-writer': NOTHING_LOST,
     // Every run but the last visit's newest one has samples of another operation, and so does the
     // read across every run, whose address has no query.
-    '**/api/admin/agent/measurements*': (route) =>
+    '**/api/v1/admin/measurements*': (route) =>
       route.request().url().includes('run_id=prun-1')
         ? (hold ? last : answerLast)(route)
         : route.fulfill({ json: otherMeasurements }),
-    '**/api/admin/agent/profiling-runs/*/summary': (route) =>
+    '**/api/v1/admin/profiling-runs/*/summary': (route) =>
       route.request().url().includes('/prun-1/')
         ? (hold ? last : answerLast)(route)
         : route.fulfill({ json: summary }),
-    '**/api/admin/agent/profiling-runs?*': async (route) => {
+    '**/api/v1/admin/profiling-runs?*': async (route) => {
       if (!hold) return route.fulfill({ json: runs });
       await hold;
       await (typeof list === 'function' ? list(route) : route.fulfill({ json: list }));
     },
   });
-  await page.goto('/admin/measurements');
-  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+  await page.goto('/admin/measurements?view=samples');
+  await expect(sampleNames(page, 'File listing').first()).toBeVisible();
   await sections(page).getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
+  // The heading can be there before the address is, and Back would leave the site.
+  await expect(page).toHaveURL(/\/admin\/audit$/);
 
   hold = new Promise<void>((resolve) => {
     nameRuns = resolve;
@@ -339,7 +357,8 @@ async function secondVisit(
     page.waitForResponse((response) => response.url().includes('/profiling-runs/prun-1/summary')),
     page.waitForResponse((response) => response.url().includes('/measurements?run_id=prun-1')),
   ]);
-  await sections(page).getByRole('link', { name: 'Measurements' }).click();
+  // The section's own link opens the page's first view.
+  await page.goBack();
   await readAgain;
   await expect(page.getByRole('heading', { level: 1, name: 'Measurements' })).toBeVisible();
   return () => nameRuns();
@@ -350,7 +369,7 @@ test('Measurements shows the last run at once on a second visit, and it stays as
 }) => {
   await page.setViewportSize({ width: 1084, height: 685 });
   const nameRuns = await secondVisit(page, { list: runs, last: answerLast });
-  const sample = page.getByRole('button', { name: 'File listing' }).first();
+  const sample = sampleNames(page, 'File listing').first();
   await expect(sample).toBeVisible();
   const before = await sample.boundingBox();
   const named = page.waitForResponse((response) => response.url().includes('/profiling-runs?'));
@@ -379,7 +398,7 @@ for (const { when, list, last } of [
   test(`Measurements goes on to the newest run when ${when}`, async ({ page }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
     const nameRuns = await secondVisit(page, { list, last });
-    await expect(samplesSection(page)).toContainText('File listing');
+    await expect(samplesTable(page)).toContainText('File listing');
     await page.evaluate(() => {
       const seen: { text: string; top: number }[] = [];
       Object.assign(window, { seen });
@@ -397,8 +416,8 @@ for (const { when, list, last } of [
       });
     });
     nameRuns();
-    await expect(page.getByRole('button', { name: 'Terminal opening' }).first()).toBeVisible();
-    await expect(samplesSection(page)).not.toContainText('File listing');
+    await expect(sampleNames(page, 'Terminal opening').first()).toBeVisible();
+    await expect(samplesTable(page)).not.toContainText('File listing');
     const seen = await page.evaluate(
       () => (window as unknown as { seen: { text: string; top: number }[] }).seen,
     );
@@ -418,5 +437,60 @@ test('Measurements keeps the last run, and says so, when the list of runs cannot
   });
   nameRuns();
   await expect(page.getByText('The runs below are from the previous read.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+  await expect(sampleNames(page, 'File listing').first()).toBeVisible();
 });
+
+/** Each place that the facts with a person in them had, as they were drawn. */
+async function watchFacts(page: Page) {
+  await page.addInitScript(() => {
+    window.factPlaces = [];
+    const look = () => {
+      const person = document.querySelector('main dl [data-initial]');
+      const facts = [...(person?.closest('dl')?.querySelectorAll('dt') ?? [])];
+      const places = facts.map((fact) => Math.round(fact.getBoundingClientRect().top)).join(' ');
+      if (places && places !== window.factPlaces.at(-1)) window.factPlaces.push(places);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+}
+
+for (const width of [390, 1024])
+  for (const { name, path } of ADMIN_DETAILS.filter(({ name }) =>
+    ['Team', 'Session', 'Turn', 'Sandbox'].includes(name),
+  ))
+    test(`${name} at ${width} px has a long email and the state in place at once`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await routeAdmin(page);
+      const email = 'firstname.lastname@college.harvard.example';
+      const asked = page.waitForRequest('**/api/v1/admin/accounts/lookup?*');
+      await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
+        await held;
+        const ids = new URL(route.request().url()).searchParams.getAll('id');
+        const accounts = ids.map((id) => ({
+          ...account(0),
+          id,
+          email,
+          status: 'suspended',
+          identity: { ...account(0).identity, user_name: `Person ${id}`, email, label: email },
+        }));
+        await route.fulfill({ json: { accounts } });
+      });
+      // People is read ahead, and would bring the short address of the fixtures.
+      await page.route('**/api/v1/admin/accounts?*', (route) => route.abort());
+      await watchFacts(page);
+      await page.goto(path);
+      await asked;
+      const person = page.locator('main dl').filter({ has: page.locator('[data-initial]') });
+      await expect(person).toHaveCount(0);
+      answer();
+      await expect(person.first()).toContainText(email);
+      // The page of a team says beside its owner what a suspension means for it.
+      if (name !== 'Team') await expect(person.first()).toContainText('Suspended');
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => window.factPlaces)).toHaveLength(1);
+    });

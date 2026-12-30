@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.api import mcp_authorization, mcp_connections_shared
@@ -39,7 +40,9 @@ def test_oauth_callbacks_and_repository_access_use_current_settings(monkeypatch)
 async def test_capacity_retention_uses_the_current_limit(monkeypatch):
     monkeypatch.setattr(capacity_history, "number_setting", lambda key: 7200.0)
     capacity = SimpleNamespace(prune_capacity_history=AsyncMock(return_value=0))
-    await capacity_history._prune(capacity, limit=23, timeout_seconds=1)
+    await capacity_history._prune(
+        SimpleNamespace(host_capacity=capacity), limit=23, timeout_seconds=1
+    )
     capacity.prune_capacity_history.assert_awaited_once_with(older_than_seconds=7200.0, limit=23)
 
 
@@ -64,7 +67,7 @@ async def test_background_workers_pick_up_interval_changes_between_passes(monkey
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 0})
     )
     with pytest.raises(asyncio.CancelledError):
-        await operational_health.monitor_queue(queue)
+        await operational_health.monitor_queue(partial_storage(host_pool=queue))
     assert delays == [5.0, 12.0]
 
 

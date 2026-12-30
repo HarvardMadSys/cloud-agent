@@ -25,8 +25,8 @@ from cloud_agent.schemas.workers import WorkerSandboxAbandonRequest, WorkerSandb
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 
 if TYPE_CHECKING:
@@ -178,7 +178,6 @@ async def _end(store: Storage, turn: _Turn, state: str) -> None:
         job_id=turn.job["id"],
         attempt_id=turn.claim["attempt_id"],
         lease_generation=turn.claim["lease_generation"],
-        from_states=("running",),
         to_state=state,
     )
 

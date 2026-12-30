@@ -7,17 +7,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.driver_errors import ForkPointUnknown, session_gone
-from cloud_agent_host.drivers import (
-    DriverError,
-    JsonResidentSession,
-    JsonResidentTurn,
-    ResidentLiveRuntime,
-    TurnInput,
-    question_choices,
-)
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import (
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -29,20 +20,30 @@ from cloud_agent_host.runtimes import (
     cut_by_runner,
     one_of,
     raw_payload,
+    reported_compaction,
+)
+from cloud_agent_host.cli_events.stream_deltas import StreamDelta
+from cloud_agent_host.cli_events.unreadable_fields import OPTIONAL_FLAG, require, unreadable
+from cloud_agent_host.driver_errors import ForkPointUnknown, session_gone
+from cloud_agent_host.drivers import (
+    DriverError,
+    JsonResidentSession,
+    JsonResidentTurn,
+    ResidentLiveRuntime,
+    TurnInput,
+    question_choices,
 )
 from cloud_agent_host.runtimes.context_snapshot import bridge_report
-from cloud_agent_host.runtimes.events import reported_compaction
 from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
     RunningOutput,
+    TextPart,
     answer_preview,
     compaction_event,
     cut_off,
     retry_event,
     tool_call_event,
 )
-from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, require, unreadable
-from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_shared.step_usage import step_usage
 
 if TYPE_CHECKING:
@@ -97,7 +98,7 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
 
     def __init__(self, session: HttpAgentLiveSession, process: SandboxProcess) -> None:
         super().__init__(session, process)
-        self.text_parts: dict[str, tuple[str, str]] = {}
+        self.text_parts: dict[str, TextPart] = {}
         self.message_roles: dict[str, str] = {}
         #: Each part's kind, from its first update: a ``message.part.delta`` does not
         #: say whether it extends answer text or reasoning.
@@ -125,30 +126,34 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
 
     def set_text(self, part_id: str, message_id: str, text: str) -> None:
         """Keep a text part's whole text so far, and the message it belongs to."""
-        known_id, known = self.text_parts.get(part_id, ("", ""))
+        known = self.text_parts.get(part_id) or TextPart("", "")
         self._held.hold_new(part_id, self.text_parts)
-        self._held.change(added=message_id, dropped=known_id)
-        self._held.change(added=text, dropped=known)
-        self.text_parts[part_id] = (message_id, text)
+        self._held.change(added=message_id, dropped=known.message_id)
+        self._held.change(added=text, dropped=known.text)
+        self.text_parts[part_id] = TextPart(message_id, text)
 
     def extend_text(self, part_id: str, delta: str) -> None:
         """Extend a text part already kept."""
         self._held.change(added=delta)
-        message_id, text = self.text_parts[part_id]
-        self.text_parts[part_id] = (message_id, text + delta)
+        self.text_parts[part_id].extend(delta)
 
     def forget_message(self, message_id: str) -> None:
         """Drop the text parts of a message."""
-        for part_id in [key for key, (owner, _) in self.text_parts.items() if owner == message_id]:
-            _, text = self.text_parts.pop(part_id)
+        parts = self.text_parts.items()
+        for part_id in [key for key, part in parts if part.message_id == message_id]:
+            text = self.text_parts.pop(part_id).text
             self._held.change(added="", dropped=message_id + text)
             self._held.release(part_id)
 
     def take_summary(self) -> str:
         """The finished compaction's summary, which is then no longer kept."""
-        owners = [m for m, _ in self.text_parts.values() if self.message_roles.get(m) == _SUMMARY]
-        written = [text for owner, text in self.text_parts.values() if owner in owners]
-        for owner in set(owners):
+        parts = [
+            part
+            for part in self.text_parts.values()
+            if self.message_roles.get(part.message_id) == _SUMMARY
+        ]
+        written = [part.text for part in parts]
+        for owner in {part.message_id for part in parts}:
             self.forget_message(owner)
         return "\n\n".join(text for text in written if text.strip())
 
@@ -273,8 +278,9 @@ def _text_delta(properties: dict[str, Any], line: str, turn: HttpAgentLiveTurn) 
     part_id = str(properties["partID"])
     if part_id not in turn.text_parts:
         turn.set_text(part_id, str(properties.get("messageID") or ""), "")
-    turn.extend_text(part_id, str(properties.get("delta") or ""))
-    return answer_preview(turn, part_id, ended=False, line=line)
+    delta = str(properties.get("delta") or "")
+    turn.extend_text(part_id, delta)
+    return answer_preview(turn, part_id, ended=False, line=line, delta=delta)
 
 
 def _reasoning_part(part: dict[str, Any], line: str) -> HarnessEvent:
@@ -707,9 +713,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         injected = turn.context.pending(turn)
         answer = [
             HarnessEvent(MESSAGE, {"text": text, "preview_id": part_id}, raw_line=line)
-            for part_id, (message_id, text) in turn.text_parts.items()
-            if text.strip()
-            and turn.message_roles.get(message_id) == "assistant"
+            for part_id, part in turn.text_parts.items()
+            if turn.message_roles.get(part.message_id) == "assistant"
+            and (text := part.text).strip()
             and not turn.context.is_synthetic(part_id)
         ]
         ended = answer or [self.event_for_protocol_line(line, turn)]

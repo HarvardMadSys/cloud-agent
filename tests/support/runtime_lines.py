@@ -19,8 +19,8 @@ from unittest import mock
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import pi_answer
 
+from cloud_agent_host.cli_connection import SubscriptionBaseUrl
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.runtimes.pi import session as pi_session
 
@@ -81,8 +81,8 @@ class _ScriptedPi(ScriptedProcess):
 class _InlinePump:
     """pi's output read on the caller's thread, where an empty feed is its end."""
 
-    def __init__(self, _process: Any, lines: Iterator[str], *, name: str) -> None:
-        del name
+    def __init__(self, _process: Any, lines: Iterator[str], *, name: str, log_ids: Any) -> None:
+        del name, log_ids
         self._lines = lines
 
     def get(self, timeout: float | None) -> str | None:

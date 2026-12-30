@@ -19,19 +19,33 @@ from tests.support.fake_storage import (
     _TERM_LIMITS,
     FakeStorage,
 )
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.owners import (
     SessionAccounts,
     on_connection,
     use_session_secret,
 )
+from tests.support.services import use_services
+from tests.support.session_requests import group_row
 from tests.support.start_fences import fenced
 
-from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.api import routes as agent_jobs_router, worker
+from cloud_agent.api import routes as agent_jobs_router, trajectories, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.app import install_environment_errors
+from cloud_agent.domain.agent_access import AgentAccess
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    OPEN_TERMINAL,
+    RESIZE_TERMINAL,
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+    TYPE_INTO_TERMINAL,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -60,13 +74,9 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
     """Give a route test the retained group a real runner would reserve."""
     job = store.jobs[job_id]
     thread_id = str(job["thread_id"])
-    job["thread_sandbox"] = {
-        "sandbox_id": "asbx_test",
-        "thread_id": thread_id,
-        "origin_thread_id": thread_id,
-        "host": "runner-test",
-        "generation": 1,
-    }
+    job["thread_sandbox"] = group_row(
+        thread_id, sandbox_id="asbx_test", host="runner-test", generation=1
+    )
     return thread_id
 
 
@@ -78,14 +88,16 @@ class _FakeOwners:
 
 
 def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
-    """Build an app with the router mounted and auth stubbed to one identity.
+    """Build an app with the agent's routers mounted and auth stubbed to one identity.
 
     ``claim_auth`` controls whether ``/worker/claim`` gets an enrolled host.
     """
     from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 
     app = FastAPI()
+    use_services(app)
     app.include_router(agent_jobs_router.router)
+    app.include_router(trajectories.router)
     install_domain_errors(app)
     install_environment_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
@@ -128,7 +140,7 @@ def _claim_body(worker_id: str = "w1", **fields: Any) -> dict[str, Any]:
 async def _create_job_raw(client: AsyncClient, *, model: str = "glm-5.1"):
     """Post a job and hand back the raw response, refusals included."""
     return await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": model}),
     )
 
@@ -160,7 +172,7 @@ async def _send(
 ) -> Any:
     """Send a message to the conversation containing ``job_id``."""
     return await client.post(
-        f"/v1/agent/threads/{_thread_of(store, job_id)}/messages", json=body, headers=headers
+        f"/v1/tasks/{_thread_of(store, job_id)}/messages", json=body, headers=headers
     )
 
 
@@ -209,7 +221,7 @@ class _FiniteTerminalStream:
         self.closed = True
 
 
-class _TerminalSessionSandboxManager:
+class _TerminalSessionSandboxManager(AnswersCalls):
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
         self.suspended: set[str] = set()
@@ -224,57 +236,52 @@ class _TerminalSessionSandboxManager:
     async def health(self) -> None:
         """It takes the control plane's credential."""
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-        return None
-
-    async def create_terminal(self, workspace_id: str, *, rows: int, cols: int, profiling=None):
-        self.calls.append(("create", workspace_id, rows, cols))
+    @answers(OPEN_TERMINAL)
+    async def create_terminal(self, asked: Asked) -> dict[str, Any]:
+        size = asked.request
+        self.calls.append(("create", asked.workspace_id, size.rows, size.cols))
         return _terminal_session_descriptor()
 
-    async def list_terminals(self, workspace_id: str, *, profiling=None):
-        self.calls.append(("list", workspace_id))
+    @answers(LIST_TERMINALS)
+    async def list_terminals(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("list", asked.workspace_id))
         return {"terminals": [_terminal_session_descriptor()], **_TERM_LIMITS}
 
-    async def suspend_terminals(self, workspace_id: str, *, job_id: str | None = None):
-        self.calls.append(("suspend_all", workspace_id, job_id))
-        self.suspended.add(workspace_id)
-        return {"ok": True}
+    @answers(SUSPEND_TERMINALS)
+    async def suspend_terminals(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("suspend_all", asked.workspace_id, asked.request.job_id))
+        self.suspended.add(asked.workspace_id)
+        return {"ok": True, "suspended": 1}
 
-    async def resume_terminals(self, workspace_id: str, *, job_id: str | None = None):
-        self.calls.append(("resume_all", workspace_id, job_id))
-        self.suspended.discard(workspace_id)
-        return {"ok": True}
+    @answers(RESUME_TERMINALS)
+    async def resume_terminals(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("resume_all", asked.workspace_id, asked.request.job_id))
+        self.suspended.discard(asked.workspace_id)
+        return {"ok": True, "resumed": 1}
 
-    async def resume_settled_terminals(
-        self,
-        workspace_id: str,
-        *,
-        job_id: str | None = None,
-    ):
-        self.calls.append(("resume_settled", workspace_id, job_id))
-        self.suspended.discard(workspace_id)
-        return {"ok": True}
-
-    async def stream_terminal(
-        self, workspace_id: str, terminal_id: str, *, after: int, profiling=None
-    ):
-        self.calls.append(("stream", workspace_id, terminal_id, after))
+    @answers(FOLLOW_TERMINAL)
+    async def stream_terminal(self, asked: Asked) -> Any:
+        terminal_id = asked.path["terminal_id"]
+        self.calls.append(("stream", asked.workspace_id, terminal_id, asked.request.after))
         return self.stream
 
-    async def terminal_input(self, workspace_id: str, terminal_id: str, *, data: str):
-        self.calls.append(("input", workspace_id, terminal_id, data))
-        if workspace_id in self.suspended:
-            from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-
+    @answers(TYPE_INTO_TERMINAL)
+    async def terminal_input(self, asked: Asked) -> dict[str, Any]:
+        terminal_id = asked.path["terminal_id"]
+        self.calls.append(("input", asked.workspace_id, terminal_id, asked.request.data))
+        if asked.workspace_id in self.suspended:
             raise SandboxManagerError(409, "workspace terminals are suspended")
         return _terminal_session_descriptor()
 
-    async def resize_terminal(self, workspace_id: str, terminal_id: str, *, rows: int, cols: int):
-        self.calls.append(("resize", workspace_id, terminal_id, rows, cols))
-        return {**_terminal_session_descriptor(), "rows": rows, "cols": cols}
+    @answers(RESIZE_TERMINAL)
+    async def resize_terminal(self, asked: Asked) -> dict[str, Any]:
+        size = {"rows": asked.request.rows, "cols": asked.request.cols}
+        self.calls.append(("resize", asked.workspace_id, asked.path["terminal_id"], *size.values()))
+        return {**_terminal_session_descriptor(), **size}
 
-    async def delete_terminal(self, workspace_id: str, terminal_id: str):
-        self.calls.append(("delete", workspace_id, terminal_id))
+    @answers(CLOSE_TERMINAL)
+    async def delete_terminal(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("delete", asked.workspace_id, asked.path["terminal_id"]))
         return _terminal_session_descriptor(state="closed")
 
 

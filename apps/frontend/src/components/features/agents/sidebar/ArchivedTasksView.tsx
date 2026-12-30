@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   AGENT_SESSION_SELECTION_LIMIT as BULK_LIMIT,
   deleteAgentSessions,
@@ -25,6 +26,7 @@ import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { ArchiveEmpty, ArchiveLoadFailed, ArchiveNotice, type Notice } from './ArchiveMessages';
 import { ArchiveFilters, ArchivePage } from './ArchivePage';
 import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
+import { awaitsArchive, startArchiveRead, type ArchiveReads } from './archiveReads';
 import { ARCHIVE_LOAD, ArchiveListSkeleton } from './ArchiveSkeleton';
 import { projectTitle } from './conversations';
 import type { ConversationState } from '../types';
@@ -75,6 +77,7 @@ export function ArchivedTasksView() {
   const [pendingDelete, setPendingDelete] = useState<DeleteSnapshot | null>(null);
   const actionRequest = useRef<AbortController | null>(null);
   const loadedFilters = useRef<AgentSessionListOptions | null>(null);
+  const [reads] = useState<ArchiveReads>(() => new Set());
   const {
     busy,
     error: actionError,
@@ -122,13 +125,13 @@ export function ArchivedTasksView() {
   useEffect(() => {
     if (!hasLiveSessions || busy || pendingDelete) return;
     return pollWhileVisible(async () => {
-      setRevision((current) => current + 1);
+      if (!awaitsArchive(reads)) setRevision((current) => current + 1);
       return 10_000;
     }, 10_000);
-  }, [hasLiveSessions, busy, pendingDelete]);
+  }, [hasLiveSessions, busy, pendingDelete, reads]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = startArchiveRead(reads);
     if (loadedFilters.current !== filters) setLoading(true);
     setRefreshing(true);
     setError(false);
@@ -161,9 +164,10 @@ export function ArchivedTasksView() {
         setError(true);
         setLoading(false);
         setRefreshing(false);
-      });
+      })
+      .finally(() => reads.delete(controller));
     return () => controller.abort();
-  }, [filters, revision]);
+  }, [filters, revision, reads]);
 
   const filtered = isFiltered(filters);
   const hasCurrentIndex = loadedFilters.current === filters;
@@ -351,18 +355,16 @@ export function ArchivedTasksView() {
         // A new filter keeps the last count until its own read answers, so the button waits
         // disabled rather than flickering out and back.
         total > 0 ? (
-          <button
-            type="button"
+          <Button
+            size="sm"
             disabled={error}
-            aria-disabled={held}
-            onClick={() => {
-              if (!held) prepareDelete();
-            }}
-            className="ui-button ui-button-secondary ml-auto text-[13px] text-status-error ui-button-held"
+            held={held}
+            onClick={() => prepareDelete()}
+            className="ml-auto text-status-error"
           >
             <TrashIcon />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}
-          </button>
+          </Button>
         ) : null
       }
     >
@@ -426,6 +428,7 @@ export function ArchivedTasksView() {
                 project={project}
                 filters={listFilters}
                 revision={revision}
+                reads={reads}
                 removed={removed}
                 held={held}
                 busy={busy}
@@ -443,7 +446,7 @@ export function ArchivedTasksView() {
           ) : null}
           <div
             {...{ [FLIP_KEY]: 'summary' }}
-            className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] text-gray-500 dark:text-gray-400"
+            className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] text-muted"
           >
             <span>{t('archive.showing', { count: shownTotal, total })}</span>
             <span>{t('archive.order')}</span>

@@ -15,12 +15,19 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from dotenv import dotenv_values
 from pydantic import ValidationError
+from tests.support.audit import BY_ADMIN
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
-from cloud_agent.application import compute_setup
-from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.application.compute_setup import AutomaticComputeSetup, validate_host_bundle
+from cloud_agent.application.compute import compute_setup
+from cloud_agent.application.compute.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_setup import (
+    AutomaticComputeSetup,
+    validate_host_bundle,
+)
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
+from cloud_agent.domain.configuration import ConfigurationChanged
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
@@ -31,7 +38,6 @@ from cloud_agent.providers.compute.setup_tunnels import (
     generate_tunnel_key,
     tunnel_username,
 )
-from cloud_agent.schemas.compute import AutomaticDeploymentSetup
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -57,6 +63,9 @@ class MemoryRepository:
         self.defaults: dict[str, dict[str, Any]] = {}
         self.yield_on_insert = False
         self.activation_calls = 0
+        #: The revision of the values that each run was made from.
+        self.reviewed: list[int | None] = []
+        self.changed_meanwhile = False
         #: The one SSH key every machine signs in with.
         self.key: str | None = "control-key"
 
@@ -66,14 +75,29 @@ class MemoryRepository:
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
         return deepcopy(self.defaults.get(provider_id, {}))
 
+    async def compute_defaults_revision(self) -> int:
+        return 0
+
     async def sign_in_key(self) -> str | None:
         return self.key
 
-    async def save_setup_request(self, saved: dict[str, Any]) -> None:
+    async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
+        if self.changed_meanwhile:
+            raise ConfigurationChanged([])
+
+    async def save_setup_request(
+        self,
+        saved: dict[str, Any],
+        *,
+        reviewed_revision: int | None = None,
+        actor_id: str,
+        admin_ip: str,
+    ) -> None:
         # As the store does: only while its key exists.
         named = saved.get("request", {}).get("control", {}).get("connection_id")
         if named and named not in self.connections:
             raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+        self.reviewed.append(reviewed_revision)
         self.defaults["automatic_setup"] = deepcopy(saved)
 
     async def list_deployment_profiles(self) -> list[dict[str, Any]]:
@@ -200,7 +224,7 @@ class Harness:
 
     def restart(self) -> AutomaticComputeSetup:
         return AutomaticComputeSetup(
-            repository=self.repository,
+            store=partial_storage(compute_resources=self.repository),
             secrets=self.secrets,
             resolver=self.resolver,
             tunnels=self.tunnels,
@@ -210,7 +234,7 @@ class Harness:
 
     def commands(self) -> ComputeCommands:
         return ComputeCommands(
-            repository=self.repository,
+            store=partial_storage(compute_resources=self.repository),
             registry=ComputeProviderRegistry([]),
             secrets=self.secrets,
             automatic_setup=self.restart(),
@@ -302,7 +326,7 @@ async def test_initial_machine_defaults_use_the_service_node_without_provisionin
         "control": {"address": "service-node.example.org"},
     }
     assert "defaults" not in status
-    assert "pending_request_id" not in status
+    assert not {"pending_request_id", "finished_request_ids"} & set(status)
     assert harness.tunnels.calls == []
     assert harness.repository.profiles == {}
     assert harness.repository.defaults == {}
@@ -328,7 +352,7 @@ async def test_failed_provisioning_stays_unavailable_and_restart_reuses_persiste
     monkeypatch.setenv("AGENT_CONTROL_PLANE_SSH_HOST", "new-control.example.org")
     harness.tunnels.fail_control_once = True
     with pytest.raises(ProviderError, match="temporarily unavailable"):
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     assert len(harness.repository.profiles) == 2
     ciphertexts = {
         key: row["secret_ciphertext"] for key, row in harness.repository.profiles.items()
@@ -339,13 +363,14 @@ async def test_failed_provisioning_stays_unavailable_and_restart_reuses_persiste
     assert (await harness.commands().catalog())["deployment_profiles"] == []
     interrupted_status = await harness.commands().automatic_setup_status()
     assert interrupted_status["pending_request_id"] == "prepare-one"
+    assert interrupted_status["finished_request_ids"] == []
     # The saved request names the one key the machine signed in with.
     expected = request().model_dump(mode="json", exclude={"request_id"})
     expected["control"]["connection_id"] = "control-key"
     assert interrupted_status["defaults"] == expected
     assert "machine_defaults" not in interrupted_status
 
-    result = await harness.restart().create(request())
+    result = await harness.restart().create(request(), **BY_ADMIN)
     assert {profile["id"] for profile in result["profiles"]} == set(ciphertexts)
     assert {
         key: row["secret_ciphertext"] for key, row in harness.repository.profiles.items()
@@ -353,16 +378,18 @@ async def test_failed_provisioning_stays_unavailable_and_restart_reuses_persiste
     assert {key: harness.assets(key) for key in ciphertexts} == assets
     assert set(await harness.commands().deployment_profiles()) == set(ciphertexts)
     calls = list(harness.tunnels.calls)
-    assert await harness.restart().create(request()) == result
+    assert await harness.restart().create(request(), **BY_ADMIN) == result
     assert harness.tunnels.calls == calls
-    assert (await harness.commands().automatic_setup_status())["pending_request_id"] is None
+    finished_status = await harness.commands().automatic_setup_status()
+    assert finished_status["pending_request_id"] is None
+    assert finished_status["finished_request_ids"] == ["prepare-one"]
 
 
 @pytest.mark.asyncio
 async def test_responses_expose_only_profile_names_and_credentials_are_encrypted(
     harness: Harness,
 ) -> None:
-    result = await harness.commands().create_automatic_setup(request())
+    result = await harness.commands().create_automatic_setup(request(), **BY_ADMIN)
     responses = json.dumps(
         [
             result,
@@ -394,18 +421,18 @@ async def test_setup_signs_in_with_the_one_key_and_asks_for_it_when_none_is_name
 ) -> None:
     harness.repository.key = None
     with pytest.raises(ComputeRefusal) as refused:
-        await harness.commands().create_automatic_setup(request())
+        await harness.commands().create_automatic_setup(request(), **BY_ADMIN)
     assert refused.value.code == "ssh_connection_required"
-    assert "Settings → Compute" in str(refused.value)
+    assert "Settings → Servers" in str(refused.value)
     assert harness.repository.profiles == {}
 
 
 @pytest.mark.asyncio
 async def test_request_id_cannot_be_reused_for_different_configuration(harness: Harness) -> None:
-    await harness.restart().create(request())
+    await harness.restart().create(request(), **BY_ADMIN)
     calls = list(harness.tunnels.calls)
     with pytest.raises(ComputeRefusal) as exc:
-        await harness.restart().create(request(dns_server="9.9.9.9"))
+        await harness.restart().create(request(dns_server="9.9.9.9"), **BY_ADMIN)
     assert exc.value.code == "idempotency_conflict"
     assert harness.tunnels.calls == calls
     assert len(harness.repository.profiles) == 2
@@ -458,7 +485,7 @@ async def test_create_refuses_an_unusable_release_with_its_own_code(
         manifest = json.loads(manifest_path.read_text())
         manifest_path.write_text(json.dumps({**manifest, "source_commit": commit}))
     with pytest.raises(ComputeRefusal) as refused:
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     assert (refused.value.code, refused.value.status) == (code, 503)
     assert harness.tunnels.calls == []
 
@@ -474,7 +501,7 @@ async def test_create_reads_the_release_bundle_once_and_off_the_event_loop(
         validate_host_bundle(bundle)
 
     monkeypatch.setattr(compute_setup, "validate_host_bundle", observed)
-    await harness.restart().create(request())
+    await harness.restart().create(request(), **BY_ADMIN)
     assert on_loop == [False]
 
 
@@ -497,8 +524,9 @@ async def test_only_existing_verified_ssh_connections_with_host_keys_can_provisi
     else:
         del harness.repository.connections["control-key"]
     with pytest.raises(ComputeRefusal) as exc:
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     assert exc.value.code == "ssh_configuration"
+    assert ("under SSH keys" in str(exc.value)) is (defect == "no-host-keys")
     assert harness.tunnels.calls == []
     assert harness.repository.profiles == {}
 
@@ -515,7 +543,7 @@ async def test_a_key_removed_while_setup_starts_is_refused_before_anything_is_sa
 
     harness.tunnels.discover_control_plane = removed_meanwhile  # type: ignore[method-assign]
     with pytest.raises(ComputeRefusal) as exc:
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     assert exc.value.code == "ssh_configuration"
     assert "automatic_setup" not in harness.repository.defaults
     assert harness.repository.profiles == {}
@@ -527,11 +555,11 @@ async def test_changed_infrastructure_cannot_rewrite_pending_profile_inputs(
 ) -> None:
     harness.tunnels.fail_control_once = True
     with pytest.raises(ProviderError):
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     before = deepcopy(harness.repository.profiles)
     harness.tunnels.endpoint = ENDPOINT.model_copy(update={"machine_identity": "c" * 64})
     with pytest.raises(ComputeRefusal) as exc:
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     assert exc.value.code == "automatic_infrastructure_changed"
     assert harness.repository.profiles == before
 
@@ -543,7 +571,7 @@ async def test_concurrent_checkpoint_discovery_rejects_changed_endpoint_before_a
 ) -> None:
     harness.tunnels.fail_control_once = True
     with pytest.raises(ProviderError):
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     before = deepcopy(harness.repository.profiles)
     authorized = dict(harness.tunnels.authorizations)
     list_profiles = harness.repository.list_deployment_profiles
@@ -564,7 +592,7 @@ async def test_concurrent_checkpoint_discovery_rejects_changed_endpoint_before_a
     )
     calls = len(harness.tunnels.calls)
     with pytest.raises(ComputeRefusal) as exc:
-        await harness.restart().create(request())
+        await harness.restart().create(request(), **BY_ADMIN)
     assert exc.value.code == "automatic_infrastructure_changed"
     assert harness.repository.profiles == before
     assert harness.tunnels.authorizations == authorized
@@ -581,7 +609,7 @@ async def test_generated_sandbox_manager_route_skips_both_control_plane_listener
     harness.tunnels.endpoint = ENDPOINT.model_copy(
         update={"main_port": main_port, "mcp_port": mcp_port}
     )
-    result = await harness.restart().create(request(slots=1))
+    result = await harness.restart().create(request(slots=1), **BY_ADMIN)
     metadata = harness.repository.profiles[result["profiles"][0]["id"]]["configuration"][
         "automatic_setup"
     ]
@@ -593,7 +621,7 @@ async def test_every_route_is_a_port_the_control_plane_firewall_keeps_on_the_bri
     harness: Harness,
 ) -> None:
     """The machine's firewall drops traffic to these ports from off the bridge, and no other."""
-    result = await harness.restart().create(request())
+    result = await harness.restart().create(request(), **BY_ADMIN)
     ports = [
         harness.repository.profiles[profile["id"]]["configuration"]["automatic_setup"][
             "reverse_port"
@@ -608,10 +636,10 @@ async def test_every_route_is_a_port_the_control_plane_firewall_keeps_on_the_bri
 
 @pytest.mark.asyncio
 async def test_machine_aliases_share_route_reservations(harness: Harness) -> None:
-    first = await harness.restart().create(request(slots=1))
+    first = await harness.restart().create(request(slots=1), **BY_ADMIN)
     other = request(request_id="alias-request", slots=1)
     other.control.address = "control-alias.example.org"
-    second = await harness.restart().create(other)
+    second = await harness.restart().create(other, **BY_ADMIN)
     assert first["profiles"][0]["id"] != second["profiles"][0]["id"]
     ports = {
         row["configuration"]["automatic_setup"]["reverse_port"]
@@ -640,7 +668,7 @@ async def test_custom_routes_are_not_reused(harness: Harness) -> None:
             "profile:custom", "deployment_profile", json.dumps(custom_assets)
         ),
     }
-    result = await harness.restart().create(request(slots=1))
+    result = await harness.restart().create(request(slots=1), **BY_ADMIN)
     metadata = harness.repository.profiles[result["profiles"][0]["id"]]["configuration"][
         "automatic_setup"
     ]
@@ -651,7 +679,8 @@ async def test_custom_routes_are_not_reused(harness: Harness) -> None:
 async def test_concurrent_identical_requests_reuse_the_winners_saved_keys(harness: Harness) -> None:
     harness.repository.yield_on_insert = True
     first, second = await asyncio.gather(
-        harness.restart().create(request()), harness.restart().create(request())
+        harness.restart().create(request(), **BY_ADMIN),
+        harness.restart().create(request(), **BY_ADMIN),
     )
     assert first == second
     assert len(harness.repository.profiles) == 2
@@ -664,8 +693,8 @@ async def test_concurrent_different_inputs_for_one_request_admit_only_the_winner
 ) -> None:
     harness.repository.yield_on_insert = True
     outcomes = await asyncio.gather(
-        harness.restart().create(request(slots=1)),
-        harness.restart().create(request(slots=1, dns_server="9.9.9.9")),
+        harness.restart().create(request(slots=1), **BY_ADMIN),
+        harness.restart().create(request(slots=1, dns_server="9.9.9.9"), **BY_ADMIN),
         return_exceptions=True,
     )
     successes = [outcome for outcome in outcomes if isinstance(outcome, dict)]
@@ -692,8 +721,8 @@ async def test_concurrent_different_requests_do_not_share_a_colliding_route(
         raise AssertionError("No colliding request fixture found")
     harness.repository.yield_on_insert = True
     results = await asyncio.gather(
-        harness.restart().create(request(request_id=first_id, slots=1)),
-        harness.restart().create(request(request_id=second_id, slots=1)),
+        harness.restart().create(request(request_id=first_id, slots=1), **BY_ADMIN),
+        harness.restart().create(request(request_id=second_id, slots=1), **BY_ADMIN),
     )
     assert results[0]["profiles"][0]["id"] != results[1]["profiles"][0]["id"]
     assert (
@@ -717,7 +746,7 @@ async def test_hosts_pull_the_release_s_published_sandbox_image_when_there_is_on
 ) -> None:
     harness.published_image = published
 
-    result = await harness.commands().create_automatic_setup(request())
+    result = await harness.commands().create_automatic_setup(request(), **BY_ADMIN)
 
     for profile in result["profiles"]:
         environment = dotenv_values(
@@ -739,10 +768,77 @@ async def test_hosts_pull_the_release_s_published_sandbox_image_when_there_is_on
 
 
 @pytest.mark.asyncio
+async def test_values_saved_since_a_run_are_what_the_next_one_starts_from(
+    harness: Harness,
+) -> None:
+    harness.tunnels.fail_control_once = True
+    with pytest.raises(ProviderError):
+        await harness.restart().create(request(), **BY_ADMIN)
+    status = await harness.restart().read_status()
+    assert (status["values_changed"], status["pending_request_id"]) == (False, "prepare-one")
+
+    saved = harness.repository.defaults["automatic_setup"]
+    values = {key: value for key, value in saved["request"].items() if key != "request_id"}
+    # As a save stores them, with the key the run named.
+    saved["values"] = values
+    assert (await harness.restart().read_status())["values_changed"] is False
+
+    saved["values"] = {**values, "slots": 5}
+    del saved["values"]["dns_server"]
+    status = await harness.restart().read_status()
+    # The interrupted run had other values, so it is not offered again.
+    assert (status["values_changed"], status["pending_request_id"]) == (True, None)
+    control = {k: v for k, v in values["control"].items() if k != "connection_id"}
+    # A value that was cleared stays so.
+    del values["dns_server"]
+    assert status["defaults"] == {**values, "control": control, "slots": 5}
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_is_offered_again_is_not_said_to_have_finished(
+    harness: Harness,
+) -> None:
+    """An earlier release kept no word that a run finished, and one of its slots was removed."""
+    result = await harness.restart().create(request(), **BY_ADMIN)
+    del harness.repository.defaults["automatic_setup"]["completed"]
+    del harness.repository.profiles[result["profiles"][0]["id"]]
+
+    status = await harness.restart().read_status()
+
+    assert status["pending_request_id"] == "prepare-one"
+    assert status["finished_request_ids"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_run_says_which_saved_values_it_was_made_from(harness: Harness) -> None:
+    first = await harness.commands().create_automatic_setup(
+        request(reviewed_revision=7), **BY_ADMIN
+    )
+    assert harness.repository.reviewed == [7]
+    # They are no input of it: it is the same run after a later review.
+    again = await harness.commands().create_automatic_setup(
+        request(reviewed_revision=9), **BY_ADMIN
+    )
+    assert again == first
+    saved = harness.repository.defaults["automatic_setup"]["request"]
+    assert "reviewed_revision" not in saved
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_is_refused_signs_in_to_no_machine(harness: Harness) -> None:
+    """Somebody else may have changed the address since the form was opened."""
+    harness.repository.changed_meanwhile = True
+    with pytest.raises(ConfigurationChanged):
+        await harness.restart().create(request(reviewed_revision=7), **BY_ADMIN)
+    assert harness.tunnels.calls == []
+    assert harness.repository.defaults == {}
+
+
+@pytest.mark.asyncio
 async def test_setup_uses_only_the_control_machine_and_records_no_inference_machine(
     harness: Harness,
 ) -> None:
-    result = await harness.restart().create(request())
+    result = await harness.restart().create(request(), **BY_ADMIN)
     assert result["profiles"]
     assert {call[0] for call in harness.tunnels.calls} == {"discover", "control"}
     saved = harness.repository.defaults["automatic_setup"]["request"]
@@ -764,7 +860,7 @@ async def test_setup_uses_only_the_control_machine_and_records_no_inference_mach
             ".compute-secrets/model.known_hosts",
         }
     calls = len(harness.tunnels.calls)
-    assert await harness.restart().create(request()) == result
+    assert await harness.restart().create(request(), **BY_ADMIN) == result
     assert len(harness.tunnels.calls) == calls
 
 
@@ -775,7 +871,7 @@ def test_a_setup_request_naming_an_inference_machine_is_refused(stale: str) -> N
 
 
 async def test_a_host_gets_the_model_relays_tunnel_on_its_own_account(harness: Harness) -> None:
-    result = await harness.restart().create(request(slots=1))
+    result = await harness.restart().create(request(slots=1), **BY_ADMIN)
     profile = result["profiles"][0]["id"]
     assets = harness.assets(profile)
     env = dotenv_values(stream=io.StringIO(assets["environment"]))

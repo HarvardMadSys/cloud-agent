@@ -8,6 +8,8 @@ import { allocationFields, connectionFields, operationFields, renewalPolicy } fr
 import ComputeResources from './ComputeResources';
 import SshKeyName from './SshKeyName';
 
+// These read the table; ServerDials.test.tsx reads the dials.
+vi.mock('./serversView', () => ({ useServersAsTable: () => [true, () => undefined] }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeProviders: vi.fn(),
@@ -47,6 +49,7 @@ async function showThenFail() {
     server('starting', { state: 'pending', created_at: fromNow(-6) }),
   ];
   vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
+    revision: 0,
     ssh_connection_id: null,
     providers: [],
     deployment_profiles: [],
@@ -102,13 +105,13 @@ afterEach(() => {
 
 const row = (name: string) => within(screen.getByRole('row', { name }));
 
-it('counts a lease down while the polls fail, in amber from its last hour', async () => {
+it('counts a lease down while the polls fail', async () => {
   await showThenFail();
-  expect(row('leased').getByText('1h 1m left')).not.toHaveClass('text-status-warning');
+  expect(row('leased').getByText('1 hour left')).toBeVisible();
   await pass(2 * MINUTE);
-  expect(row('leased').getByText('59m left')).toHaveClass('text-status-warning');
+  expect(row('leased').getByText('58 minutes left')).toBeVisible();
   await pass(60 * MINUTE);
-  expect(row('leased').getByText('Deadline passed')).toHaveClass('text-status-warning');
+  expect(row('leased').getByText('Ended')).toBeVisible();
 });
 
 it('counts how long a server has been starting while the polls fail', async () => {
@@ -118,34 +121,14 @@ it('counts how long a server has been starting while the polls fail', async () =
   expect(row('starting').getByText('Creating · started 8 min ago')).toBeVisible();
 });
 
-it('counts in an open server’s panel while the polls fail', async () => {
-  await showThenFail();
-  fireEvent.click(screen.getByRole('button', { name: 'Manage starting' }));
-  const starting = within(screen.getByRole('dialog', { name: 'starting' }));
-  expect(starting.getByText('Creating · started 6 min ago')).toBeVisible();
-  await pass(2 * MINUTE);
-  expect(starting.getByText('Creating · started 8 min ago')).toBeVisible();
-  fireEvent.click(starting.getByRole('button', { name: 'Close panel' }));
-
-  fireEvent.click(screen.getByRole('button', { name: 'Manage leased' }));
-  const leased = within(screen.getByRole('dialog', { name: 'leased' }));
-  expect(leased.getByText('59m remaining')).toBeInTheDocument();
-  await pass(60 * MINUTE);
-  expect(leased.getByText('Deadline passed')).toBeInTheDocument();
-});
-
 it('counts how long an open operation has run while the polls fail', async () => {
   await showThenFail();
-  fireEvent.click(screen.getByRole('button', { name: /Activity/ }));
-  fireEvent.click(
-    within(screen.getByRole('dialog', { name: 'Server activity' })).getByRole('button', {
-      name: /provision|starting/i,
-    }),
-  );
-  const details = within(screen.getByRole('dialog', { name: 'Resource operation' }));
-  expect(details.getByText(/^Started 6 min ago/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Operations/ }));
+  const details = within(screen.getByRole('dialog', { name: 'Operations' }));
+  const started = details.getByText(/^Started/, { selector: 'time' });
+  expect(started).toHaveTextContent('Started 6 min ago');
   await pass(2 * MINUTE);
-  expect(details.getByText(/^Started 8 min ago/)).toBeVisible();
+  expect(started).toHaveTextContent('Started 8 min ago');
 });
 
 it('counts how long ago an SSH key was added', async () => {

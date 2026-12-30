@@ -31,7 +31,7 @@ describe('admin measurements client', () => {
     await listProfilingRuns({ limit: 25 }, controller.signal);
 
     const url = urlOf(fetch);
-    expect(url.pathname).toBe('/admin/agent/profiling-runs');
+    expect(url.pathname).toBe('/v1/admin/profiling-runs');
     expect(url.searchParams.get('limit')).toBe('25');
     expect(fetch.mock.calls[0][1]).toEqual({ signal: controller.signal, cache: 'no-store' });
   });
@@ -39,9 +39,7 @@ describe('admin measurements client', () => {
   it('escapes an experiment id rather than pasting it into the path', async () => {
     const fetch = stub();
     await summarizeProfilingRun('run/one two');
-    expect(String(fetch.mock.calls[0][0])).toBe(
-      '/admin/agent/profiling-runs/run%2Fone%20two/summary',
-    );
+    expect(String(fetch.mock.calls[0][0])).toBe('/v1/admin/profiling-runs/run%2Fone%20two/summary');
   });
 
   it('repeats every repeatable measurement filter', async () => {
@@ -62,7 +60,7 @@ describe('admin measurements client', () => {
     });
 
     const url = urlOf(fetch);
-    expect(url.pathname).toBe('/admin/agent/measurements');
+    expect(url.pathname).toBe('/v1/admin/measurements');
     expect(url.searchParams.getAll('operation')).toEqual(['files.list', 'files.open']);
     expect(url.searchParams.getAll('request_kind')).toEqual(['terminal.create']);
     expect(url.searchParams.getAll('coverage_scope')).toEqual(['server_request', 'host_startup']);
@@ -89,7 +87,7 @@ describe('admin measurements client', () => {
     await listMeasurements({ operation: [], request_kind: [''], outcome: '', job_id: undefined });
     const url = urlOf(fetch);
     expect(url.search).toBe('');
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/measurements');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/measurements');
   });
 
   it('posts a start command as JSON, echoing the revision it read, and no cache', async () => {
@@ -98,13 +96,13 @@ describe('admin measurements client', () => {
     const body = {
       request_id: 'req-1',
       expected_revision: 12,
-      operations: ['attempt.startup', 'terminal.open'],
+      operations: ['terminal.open', 'files.open'],
       target: { host: 'gpu-1' },
       duration_seconds: 600,
     };
     await startProfilingRun(body, controller.signal);
 
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/profiling-runs');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/profiling-runs');
     expect(fetch.mock.calls[0][1]).toEqual({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -133,7 +131,7 @@ describe('admin measurements client', () => {
 
   it('maps each checked group onto the root operation names the server offers', () => {
     const snapshot = control();
-    expect(measurementOperationsFor(['sandbox_startup'], snapshot)).toEqual(['attempt.startup']);
+    expect(measurementOperationsFor(['terminal_open'], snapshot)).toEqual(['terminal.open']);
     expect(measurementOperationsFor(['terminal_open', 'file_access'], snapshot)).toEqual([
       'terminal.open',
       'files.list',
@@ -145,12 +143,12 @@ describe('admin measurements client', () => {
   it('asks for nothing when the deployment offers nothing for a group', () => {
     const snapshot = control({
       operations: {
-        selectable: { sandbox_startup: [], terminal_open: ['terminal.open'], file_access: [] },
+        selectable: { terminal_open: ['terminal.open'], file_access: [] },
         all: ['terminal.open'],
       },
     });
-    expect(measurementOperationsFor(['sandbox_startup', 'file_access'], snapshot)).toEqual([]);
-    expect(measurementOperationsFor(['sandbox_startup', 'terminal_open'], snapshot)).toEqual([
+    expect(measurementOperationsFor(['file_access'], snapshot)).toEqual([]);
+    expect(measurementOperationsFor(['file_access', 'terminal_open'], snapshot)).toEqual([
       'terminal.open',
     ]);
   });
@@ -159,11 +157,10 @@ describe('admin measurements client', () => {
     const snapshot = control({
       operations: {
         selectable: {
-          sandbox_startup: ['attempt.startup'],
           terminal_open: ['files.open'],
           file_access: ['files.open', 'files.list'],
         },
-        all: ['attempt.startup', 'files.list', 'files.open'],
+        all: ['files.list', 'files.open'],
       },
     });
     expect(measurementOperationsFor(['file_access', 'terminal_open'], snapshot)).toEqual([

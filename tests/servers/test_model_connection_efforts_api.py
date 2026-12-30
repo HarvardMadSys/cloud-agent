@@ -34,9 +34,11 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.refusals import raises_http
 
-from cloud_agent.api import model_connections as api
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.application import model_connection_save as save
+from cloud_agent.application.models import (
+    model_connection_save as save,
+    owner_model_connections as owned,
+)
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: What a provider's listings declared for a model, per API, as stored.
@@ -123,7 +125,7 @@ async def test_a_refresh_is_bounded_and_owner_scoped(listings, monkeypatch):
         foreign = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
     assert foreign.status_code == 404
 
-    monkeypatch.setattr(api, "CHECKS_PER_HOUR", 2)
+    monkeypatch.setattr(owned, "CHECKS_PER_HOUR", 2)
     async with await _client(_settings_app(store)) as client:
         limited = await client.post(f"{PATH}/{view['id']}/refresh-efforts")
     assert limited.status_code == 429
@@ -356,7 +358,7 @@ async def test_a_configured_gateway_connection_offers_auto_low_high_max_and_stor
     app = _build_app(store)
     app.dependency_overrides[get_owner_directory] = _FakeOwners
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        config = (await client.get("/v1/agent/config")).json()
+        config = (await client.get("/v1/config")).json()
     offers = config["model_connections"][0]["model_efforts"]["gpt-4.1"]
     for runtime in ("claude-code", "codex"):
         assert offers[runtime] == {
@@ -397,7 +399,7 @@ async def test_settings_show_each_agent_the_levels_the_composer_offers_it():
     composer = _TurnStorage()
     composer.connections.rows[row["id"]] = copy.deepcopy(row)
     async with await _client(_turn_app(composer)) as client:
-        config = (await client.get("/v1/agent/config")).json()
+        config = (await client.get("/v1/config")).json()
     settings = _Store()
     settings.model_connections.rows[row["id"]] = copy.deepcopy(row)
     async with await _client(_settings_app(settings, row["user_id"])) as client:

@@ -36,7 +36,6 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.group_lifecycle import Blocker, Operation
 from cloud_agent_host.supervisor.shared_session_state import (
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionState,
     _Group,
@@ -47,9 +46,10 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
     from cloud_agent_shared.operation_profiling import (
-        StageRecorder,
+        StageObserver,
     )
     from cloud_agent_shared.sandbox_manager_wire import ResidentState
 
@@ -78,7 +78,7 @@ class GroupRegistration:
         *,
         expected_container_id: str | None = None,
         facts: SandboxActionFacts | None = None,
-        observer: StageRecorder | None = None,
+        observer: StageObserver | None = None,
         restore: CheckpointRestore | None = None,
         environment_snapshot: EnvironmentSnapshotRef | None = None,
         wait_until: float | None = None,
@@ -186,7 +186,7 @@ class GroupRegistration:
         restore: CheckpointRestore | None,
         environment_snapshot: EnvironmentSnapshotRef | None,
         facts: SandboxActionFacts | None,
-        observer: StageRecorder | None,
+        observer: StageObserver | None,
     ) -> tuple[ChatSandboxInspection, str | None]:
         """Adopt, restore or create the group's container, and why a snapshot went unused."""
         if expected_container_id:
@@ -206,7 +206,7 @@ class GroupRegistration:
         restore: CheckpointRestore,
         *,
         facts: SandboxActionFacts | None,
-        observer: StageRecorder | None,
+        observer: StageObserver | None,
     ) -> ChatSandboxInspection:
         """Recreate a moved group's container from its checkpoint, stopped.
 
@@ -272,7 +272,7 @@ class GroupRegistration:
     def _remove_superseded(self, spec: ChatSandboxSpec, restore: CheckpointRestore) -> bool:
         """Remove an older generation's container and what this host kept to upload for it."""
         removed = self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
-        self._archive.forget(spec.sandbox_id, before=spec.generation)
+        self._archive.forget(spec.sandbox_id)
         return removed
 
     def _create_from_snapshot(
@@ -281,7 +281,7 @@ class GroupRegistration:
         snapshot: EnvironmentSnapshotRef,
         *,
         facts: SandboxActionFacts | None,
-        observer: StageRecorder | None,
+        observer: StageObserver | None,
     ) -> tuple[ChatSandboxInspection, str | None]:
         """Create a new group from an installation snapshot, or from the image if it fails.
 

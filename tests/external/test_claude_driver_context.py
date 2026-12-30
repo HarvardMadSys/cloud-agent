@@ -9,7 +9,10 @@ from __future__ import annotations
 import json
 import os
 import runpy
+import shutil
 import subprocess
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,8 +24,9 @@ from tests.support.process_backend import ProcessBackend
 
 import cloud_agent_host.drivers as drivers
 import cloud_agent_host.runtimes.claude.session as claude_session
+from cloud_agent_host.cli_events.normalized_event import ERROR
 from cloud_agent_host.container.sandbox import SandboxSpec
-from cloud_agent_host.runtimes import ERROR, ClaudeCodeRuntime
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.fork_prompt import fork_prompt
 
@@ -274,6 +278,50 @@ def test_driver_flushes_last_reply_before_immediate_resume_and_failed_turn_retry
     _assert_history(gateway.requests[-1], expected)
 
 
+@pytest.mark.parametrize("settled", [0, 1], ids=["first-run", "later-run"])
+def test_a_copy_of_the_files_goes_on_after_a_run_that_was_killed(native_driver, settled):
+    """A checkpoint of the stopped container carries the chat to another server."""
+    gateway, open_session, config = native_driver
+    session = open_session()
+    prompts = [f"Prompt {index}, which has to survive the move." for index in range(settled + 1)]
+    gateway.reply_text = "A settled reply."
+    for prompt in prompts[:settled]:
+        assert _turn(session, prompt)[0].status == "completed"
+    # The CLI waits between retries of a refused request when its container is stopped.
+    gateway.response_status = 503
+    turn = session.start_turn(drivers.TurnInput(prompt=prompts[-1], model=MODEL))
+    events = turn.iter_events()
+    seen = []
+    while not _retry_records(seen):
+        seen.append(next(events))
+    # What the runner reports of a first run, whose chat has no session recorded yet.
+    saved = turn.saved_session_id
+    assert saved
+    # It writes the prompt a moment later. A run cut short before that loses it on any server.
+    deadline = time.monotonic() + 10
+    while not any(prompts[-1] in path.read_text() for path in config.rglob(f"{saved}.jsonl")):
+        assert time.monotonic() < deadline, "the CLI never saved the prompt"
+        time.sleep(0.05)
+    session._process._process.kill()
+    list(events)
+    session.close()
+
+    checkpoint = config.parent / "checkpoint"
+    shutil.copytree(config, checkpoint)
+    shutil.rmtree(config)
+    shutil.copytree(checkpoint, config)
+    gateway.response_status = 200
+    moved = open_session(saved)
+    result, _ = _turn(moved, "Go on.")
+
+    assert result.status == "completed"
+    assert moved.runtime.session_id == saved
+    replies = [("assistant", gateway.reply_text)] * settled
+    before = [item for pair in zip(prompts[:settled], replies, strict=True) for item in pair]
+    expected = [("user", item) if isinstance(item, str) else item for item in before]
+    _assert_history(gateway.requests[-1], [*expected, ("user", prompts[-1]), ("user", "Go on.")])
+
+
 @pytest.mark.parametrize("source_native_turn_no", [1, 2])
 def test_closed_native_source_forks_at_the_selected_settled_reply(
     native_driver, monkeypatch, source_native_turn_no
@@ -434,6 +482,22 @@ def _fork_helper(monkeypatch, config):
     )
 
 
+def _when_queued(session, count, then):
+    """Call ``then`` once the CLI says that it holds ``count`` messages sent into the turn."""
+    next_line, queued = session.next_line, []
+
+    def watched(timeout):
+        line = next_line(timeout)
+        record = json.loads(line) if line else {}
+        if record.get("state") == "queued" and record["command_uuid"] in session.sent_messages:
+            queued.append(line)
+            if len(queued) == count:
+                then()
+        return line
+
+    session.next_line = watched
+
+
 def _place(helper, entries, prompt, nth=1, of=1):
     return helper["place_of_prompt"](entries, helper["Prompt"](*fork_prompt(prompt, nth, of)))
 
@@ -447,8 +511,8 @@ def test_a_message_read_in_time_leaves_no_prompt_in_the_history(native_driver, m
     turn = source.start_turn(drivers.TurnInput(prompt="Build it.", model=MODEL))
     events = turn.iter_events()
     next(event for event in events if event.event_type == "tool_use")
+    _when_queued(source, 1, (workspace / "go").touch)
     assert turn.inject("Also test it.", message_id="apmsg_in_time").accepted
-    (workspace / "go").touch()
     assert [event.event_type for event in events].count("user_message") == 1
     assert turn.wait().status == "completed"
     _turn(source, "Commit.")
@@ -519,11 +583,15 @@ def test_a_command_is_found_with_any_space_before_its_arguments(native_driver, m
 @pytest.mark.parametrize("late", [["continue", "and test it"], ["one", "two", "three"]])
 def test_late_messages_in_one_record_end_the_turn_before(native_driver, monkeypatch, late):
     """Claude reads all that wait at once, and keeps only the last one's id."""
-    _gateway, open_session, config = native_driver
+    gateway, open_session, config = native_driver
     helper = _fork_helper(monkeypatch, config)
     source = open_session()
+    # Claude answers the prompt once it has every message, and has no answer to them at the Stop.
+    all_queued = threading.Event()
+    gateway.holds.extend([all_queued, threading.Event()])
+    _when_queued(source, len(late), all_queued.set)
     turn = source.start_turn(drivers.TurnInput(prompt="Build it.", model=MODEL))
-    # As if a tool ran, whose end the host has not read. Claude has no tool and answers at once.
+    # As if a tool ran, whose end the host has not read.
     turn._open_tool_uses.add("toolu_ended")
     events = turn.iter_events()
     next(event for event in events if "init" in json.dumps(event.payload, default=str))
@@ -531,6 +599,8 @@ def test_late_messages_in_one_record_end_the_turn_before(native_driver, monkeypa
         assert turn.inject(text, message_id=f"apmsg_{text}").accepted
     assert not [event for event in events if event.event_type == "user_message"]
     assert not source.retire_after_turn
+    # A Stop that comes before Claude's request leaves its hold.
+    gateway.holds.clear()
     for text in late:
         _turn(source, text)
     source_id = source.runtime.session_id
@@ -541,7 +611,7 @@ def test_late_messages_in_one_record_end_the_turn_before(native_driver, monkeypa
     assert helper["_prompt_texts"](record) == late
     own = helper["assistant_anchor"](entries, 1)
     assert own == next(entry["uuid"] for entry in entries if entry["type"] == "assistant")
-    # The link holds without the record of the Stop, which is not there if the answer had ended.
+    # The link holds without the record of the Stop, which is not there if the answer ends first.
     unstopped = [entry for entry in entries if not helper["_is_interrupted"]([entry])]
     assert len(unstopped) < len(entries)
     at = unstopped.index(record) + 1

@@ -8,18 +8,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.compute_snapshot import snapshot_repository
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_rotation import (
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_rotation import (
     ComputeRotation,
-    candidate_configuration,
     classify_candidate_failure,
     next_node_type,
 )
-from cloud_agent.application.compute_steps import OperationSteps
+from cloud_agent.application.compute.compute_steps import OperationSteps
 from cloud_agent.domain.compute import refused_for_capacity
+from cloud_agent.domain.compute_values import RenewalPolicy, candidate_configuration
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
-from cloud_agent.schemas.compute import RenewalPolicy
 
 NOW = datetime.now(UTC)
 EXPIRES = NOW + timedelta(hours=2)
@@ -65,18 +65,18 @@ def renewal(state: str) -> dict:
 def rotation() -> ComputeRotation:
     reconciler = SimpleNamespace(
         repository=SimpleNamespace(),
-        host_pool=SimpleNamespace(),
+        store=partial_storage(),
         bootstrap=None,
         commands=None,
-        steps=OperationSteps(SimpleNamespace()),  # type: ignore[arg-type]
+        steps=OperationSteps(partial_storage(compute_resources=SimpleNamespace())),  # type: ignore[arg-type]
     )
     return ComputeRotation(reconciler)  # type: ignore[arg-type]
 
 
 def test_rotation_policy_requires_renewal_and_candidates():
-    with pytest.raises(ValueError, match="candidate node types"):
+    with pytest.raises(ValueError, match="one node type or more"):
         RenewalPolicy(enabled=True, reason="x", rotation_enabled=True)
-    with pytest.raises(ValueError, match="distinct"):
+    with pytest.raises(ValueError, match="each node type once"):
         RenewalPolicy(enabled=True, reason="x", node_types=["a", "a"])
     assert RenewalPolicy().max_node_age_seconds == 7 * 24 * 3600
 
@@ -234,7 +234,7 @@ async def test_scheduler_moves_an_old_node_instead_of_extending_it(monkeypatch):
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        host_pool=SimpleNamespace(),  # type: ignore[arg-type]
+        store=partial_storage(compute_resources=repository, host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     await reconciler.schedule()
@@ -257,7 +257,7 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        host_pool=SimpleNamespace(),  # type: ignore[arg-type]
+        store=partial_storage(compute_resources=repository, host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
 
@@ -288,7 +288,10 @@ def old_node_scheduler(operations, *, expires, existing=None):
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
         # No configured turn limit: the default two hours apply.
-        host_pool=SimpleNamespace(get_host=AsyncMock(return_value={})),  # type: ignore[arg-type]
+        store=partial_storage(
+            compute_resources=repository,
+            host_pool=SimpleNamespace(get_host=AsyncMock(return_value={})),
+        ),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     return reconciler, commands
@@ -306,16 +309,18 @@ def move(state: str, **result) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("expires", "extended"),
+    ("minutes_left", "extended"),
     [
         # The drain deadline (a turn, the switch and a margin before expiry)
         # is still ahead: the move is on time and replaces the extension.
-        (NOW + timedelta(minutes=170), False),
+        (170, False),
         # Past it, the replacement is late; the old node must outlive the move.
-        (NOW + timedelta(minutes=90), True),
+        (90, True),
     ],
 )
-async def test_an_old_node_is_extended_once_its_move_runs_late(expires, extended):
+async def test_an_old_node_is_extended_once_its_move_runs_late(minutes_left, extended):
+    # Not from NOW, which a slow run leaves long behind.
+    expires = datetime.now(UTC) + timedelta(minutes=minutes_left)
     reconciler, commands = old_node_scheduler([move("waiting", hold_set=True)], expires=expires)
     await reconciler.schedule()
     assert commands.extend.await_count == (1 if extended else 0)
@@ -354,7 +359,7 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     active = {"id": "rotate-1", "kind": "rotate", "state": "waiting", "step": "draining"}
     mover = rotation()
     late = NOW + timedelta(minutes=50)
@@ -366,33 +371,54 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize(("running", "noun"), [(1, "turn"), (2, "turns")])
-async def test_a_draining_move_counts_its_running_turns(running, noun):
+@pytest.mark.parametrize(
+    ("turns", "others", "lasts", "left"),
+    [
+        (1, 0, None, "1 running turn"),
+        (2, 0, None, "2 running turns"),
+        (0, 1, None, "1 environment run, sign-in or fork"),
+        (1, 2, None, "1 running turn and 2 environment runs, sign-ins or forks"),
+        # The switch must begin 40 minutes before the lease ends: from then on only turns hold it.
+        (0, 1, 41, "1 environment run, sign-in or fork"),
+        (0, 1, 39, None),
+        (1, 1, 39, "1 running turn"),
+    ],
+)
+async def test_a_draining_move_waits_for_what_it_would_cut_off(turns, others, lasts, left):
     wait = AsyncMock()
     reconciler = SimpleNamespace(
-        repository=SimpleNamespace(running_attempts=AsyncMock(return_value=running)),
-        host_pool=SimpleNamespace(),
+        repository=SimpleNamespace(),
+        store=partial_storage(
+            compute_resources=SimpleNamespace(
+                running_attempts=AsyncMock(return_value=turns),
+                work_beside_turns=AsyncMock(return_value=others),
+            ),
+            host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None)),
+        ),
         bootstrap=None,
         commands=None,
         steps=SimpleNamespace(wait=wait),
     )
     mover = ComputeRotation(reconciler)  # type: ignore[arg-type]
     operation = {"id": "rotate-1", "result": {"hold_set": True}}
+    expires = None if lasts is None else datetime.now(UTC) + timedelta(minutes=lasts)
     drained = await mover._drained(
-        operation, {"expires_at": None}, {"host": "compute-a"}, AsyncMock(return_value=True)
+        operation, {"expires_at": expires}, {"host": "compute-a"}, AsyncMock(return_value=True)
     )
-    assert drained is False
-    wait.assert_awaited_once_with(
-        operation,
-        "draining",
-        f"New work is paused; waiting for {running} running {noun} to finish.",
-        retry=15,
-    )
+    assert drained is (left is None)
+    if left is not None:
+        wait.assert_awaited_once_with(
+            operation,
+            "draining",
+            f"New work is paused; waiting for {left} to finish.",
+            retry=15,
+        )
 
 
 async def test_replacement_profile_keeps_the_source_release_and_bundle():
     mover = rotation()
     mover.repository.list_allocations = AsyncMock(return_value=[])
+    mover.repository.list_reserved_deployment_profiles = AsyncMock(return_value=[])
     compatible = SimpleNamespace(id="same", deployment_sha="a", source_sha256="b")
     profiles = {
         "different-release": SimpleNamespace(
@@ -417,6 +443,7 @@ async def test_replacement_profile_keeps_the_source_release_and_bundle():
 async def test_replacement_profile_preserves_the_hosts_explicit_storage_path():
     mover = rotation()
     mover.repository.list_allocations = AsyncMock(return_value=[])
+    mover.repository.list_reserved_deployment_profiles = AsyncMock(return_value=[])
     spare = DeploymentProfile(
         id="spare",
         label="Spare host setup",

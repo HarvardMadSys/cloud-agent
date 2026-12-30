@@ -5,22 +5,17 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
+import type { AgentThreadStatsApi, RecordedContentApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { threadStats } from '@/test/responses';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import { TokenStats } from './TokenStats';
 
 function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadStatsApi {
-  return {
-    thread_id: 'athr_1',
+  return threadStats({
     turns: 3,
-    tool_calls: 56,
-    failed_tool_calls: 0,
-    wall_seconds: 798,
-    model_seconds: 778,
-    tool_seconds: 19.7,
-    first_output_seconds: 96,
+    prompt_tokens: 5_800_000,
     input_tokens: 5_800_000,
     output_tokens: 89_700,
     cache_read_tokens: 0,
@@ -28,43 +23,31 @@ function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadSta
     uncached_input_tokens: 5_800_000,
     cache_hit_ratio: 0,
     output_tokens_per_second: 135,
-    tokens_source: 'runtime',
     ...overrides,
-  };
+  });
 }
 
-const UNREPORTED: Partial<AgentThreadStatsApi> = {
-  input_tokens: null,
-  output_tokens: null,
-  cache_read_tokens: null,
-  cache_write_tokens: null,
-  uncached_input_tokens: null,
-  cache_hit_ratio: null,
-  output_tokens_per_second: null,
-  tokens_source: 'unavailable',
-};
+const UNREPORTED = threadStats({ turns: 3 });
 
-const TOKENS = {
-  recorded: [
+const RECORDED: RecordedContentApi = {
+  shares: [
     { key: 'user', tokens: 9_907, items: 2 },
     { key: 'tool_results', tokens: 49_493, items: 3 },
   ],
-  recorded_total: 59_400,
+  total_tokens: 59_400,
   not_recorded: ['system_prompt'],
-  turns_read: 3,
   turns: 3,
   truncated: false,
-  provider: {},
-} as SessionTokensApi;
+};
 
 function show(
   stats: AgentThreadStatsApi | null,
-  tokens: SessionTokensApi | null = TOKENS,
+  recorded: RecordedContentApi = RECORDED,
   status: ThreadStatsStatus = 'ready',
 ) {
   render(
     <LocaleProvider>
-      <TokenStats tokens={tokens} stats={stats} status={status} />
+      <TokenStats recorded={recorded} stats={stats} status={status} />
     </LocaleProvider>,
   );
   return screen.getByRole('heading', { name: /Token stats|Token 统计/ }).closest('section')!;
@@ -151,7 +134,7 @@ describe('TokenStats, reported', () => {
   });
 
   it('draws nothing for tokens a runtime does not report, and says so', () => {
-    const card = show(makeStats(UNREPORTED));
+    const card = show(UNREPORTED);
 
     expect(within(card).getByText('—')).toBeInTheDocument();
     expect(within(card).getByText(/does not report token counts/)).toBeInTheDocument();
@@ -165,7 +148,7 @@ describe('TokenStats, reported', () => {
   });
 
   it('says the totals are loading before they are read, not that nothing was recorded', () => {
-    const card = show(null, TOKENS, 'loading');
+    const card = show(null, RECORDED, 'loading');
     expect(within(card).getByText('Loading context…')).toBeInTheDocument();
     expect(within(card).queryByText('Nothing recorded yet.')).not.toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
@@ -173,7 +156,7 @@ describe('TokenStats, reported', () => {
   });
 
   it('says the totals could not be read when the read failed, not that nothing was recorded', () => {
-    const card = show(null, TOKENS, 'failed');
+    const card = show(null, RECORDED, 'failed');
     expect(
       within(card).getByText('Could not load the reported totals. Trying again shortly.'),
     ).toBeInTheDocument();
@@ -194,6 +177,13 @@ describe('TokenStats, estimated', () => {
     expect(within(card).getByText('59.4K')).toBeInTheDocument();
     expect(row(card, 'User messages')).toContain('9.9K');
     expect(within(card).getByText('estimated')).toBeInTheDocument();
+    expect(within(card).getByText('Estimated over 3 runs')).toBeInTheDocument();
+  });
+
+  it('says that the estimate is low where the platform cut a text', () => {
+    const card = show(makeStats(), { ...RECORDED, turns: 1, truncated: true });
+    fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
+    expect(within(card).getByText('Estimated over 1 run · estimate is low')).toBeInTheDocument();
   });
 });
 
@@ -204,7 +194,7 @@ describe('TokenStats, read late', () => {
 
   const card = (stats: AgentThreadStatsApi | null, status: ThreadStatsStatus) => (
     <LocaleProvider>
-      <TokenStats tokens={TOKENS} stats={stats} status={status} />
+      <TokenStats recorded={RECORDED} stats={stats} status={status} />
     </LocaleProvider>
   );
 
@@ -249,7 +239,7 @@ describe('TokenStats in Chinese', () => {
   it('states the reported totals in Chinese, numbers unchanged', async () => {
     await loadDictionary('zh-CN');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const card = show(makeStats(UNREPORTED));
+    const card = show(UNREPORTED);
 
     expect(
       await within(card).findByText('此任务的 Agent 不报告 token 数，因此不显示。'),
@@ -262,8 +252,10 @@ describe('TokenStats in Chinese', () => {
 });
 
 it('keeps the cache hit and the speed when nothing was recorded to estimate from', () => {
-  const card = show(makeStats({ cache_hit_ratio: 0.88 }), null);
+  const nothing = { ...RECORDED, shares: [], total_tokens: 0, turns: 0 };
+  const card = show(makeStats({ cache_hit_ratio: 0.88 }), nothing);
   fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
   expect(card).toHaveTextContent('Cache hit 88%');
   expect(card).toHaveTextContent('135 tok/s');
+  expect(card).toHaveTextContent('—');
 });

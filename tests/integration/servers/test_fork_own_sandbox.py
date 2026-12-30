@@ -29,9 +29,10 @@ from tests.integration.servers.test_fork_source_release import (
 )
 from tests.integration.servers.test_forked_chat_moves import _held_members
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.agent_jobs import give_back
 from tests.support.copying_manager import CopyingManager
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL
@@ -44,6 +45,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from tests.integration.servers.test_pending_message_queue import Api
+
+    from cloud_agent_shared.contract.manager_sessions import SharedForkRequest
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -85,7 +88,7 @@ async def _host_can_copy(api: Api, can: bool) -> None:
 
 async def _post(api: Api, job: dict[str, Any], key: str, **kind: Any) -> httpx.Response:
     return await api.client.post(
-        f"/v1/agent/jobs/{job['id']}/fork",
+        f"/v1/turns/{job['id']}/fork",
         json={"workspace": "own", **kind},
         headers={"Idempotency-Key": key},
     )
@@ -277,7 +280,7 @@ async def test_a_fork_of_a_full_workspace_says_what_makes_room(api: Api, host: _
     refused = await _refused(api, job, "one")
 
     assert refused["type"] == "resident_capacity_exhausted"
-    assert "Delete a chat that shares the workspace, or start a new task" in refused["message"]
+    assert "Delete one under Side chats in the workspace panel" in refused["message"]
 
 
 async def test_a_fork_whose_answer_was_lost_is_ended_with_its_sandbox(
@@ -353,17 +356,19 @@ async def test_a_report_during_the_copy_does_not_stop_the_new_sandbox(
     api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     job = await _chat(api)
-    fork = SandboxManagerClient.fork_shared_session
+    fork = session_fork.fork_session
     states: list[str] = []
 
-    async def reported(self: SandboxManagerClient, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        receipt = await fork(self, *args, **kwargs)
+    async def reported(
+        manager: SandboxManagerClient, source: str, asked: SharedForkRequest, *, plugins: bool
+    ) -> dict[str, Any]:
+        receipt = await fork(manager, source, asked, plugins=plugins)
         await api.store.sandbox.reconcile_thread_sandbox_observations(
             host="runner-a",
             observations=[
                 {
                     "sandbox_id": receipt["copy"]["sandbox_id"],
-                    "thread_id": kwargs["target_thread_id"],
+                    "thread_id": asked.target_thread_id,
                     # An earlier container, from a request that was cut off.
                     "container_id": "container-earlier",
                     "sandbox_generation": 1,
@@ -372,10 +377,10 @@ async def test_a_report_during_the_copy_does_not_stop_the_new_sandbox(
                 }
             ],
         )
-        states.append((await _sandboxes(api))[kwargs["target_thread_id"]]["state"])
+        states.append((await _sandboxes(api))[asked.target_thread_id]["state"])
         return receipt
 
-    monkeypatch.setattr(SandboxManagerClient, "fork_shared_session", reported)
+    monkeypatch.setattr(session_fork, "fork_session", reported)
 
     child = (await _forked(api, job))["thread_id"]
 
@@ -456,12 +461,27 @@ async def test_an_earlier_turn_brings_the_files_saved_before_the_next(
     assert (await _forked(api, job, "three"))["fork_files"] == "now"
 
 
+@pytest.mark.parametrize("over", ["in the queue", "handed back", "while it started"])
 async def test_a_turn_that_was_over_before_it_began_hides_no_point(
-    api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch
+    api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch, over: str
 ) -> None:
     job = await _chat(api)
     dropped = (await api.send(job["thread_id"], "never mind")).json()["job"]
-    await api.pool.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", dropped["id"])
+    if over != "in the queue":
+        claim = {**await api.claim(dropped["id"]), "id": dropped["id"]}
+    if over == "handed back":
+        assert await give_back(api.store, claim)
+    if over == "while it started":
+        assert await api.store.attempt_commands.transition(
+            job_id=dropped["id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            to_state="cancelled",
+        )
+    else:
+        await api.pool.execute(
+            "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", dropped["id"]
+        )
     later = (await api.send(job["thread_id"], "carry on")).json()["job"]
     await api.run(later)
     await api.pool.execute(

@@ -9,23 +9,28 @@ from types import SimpleNamespace
 
 import pytest
 from tests.support.docker_listing import listed_row
+from tests.support.guest_network import run_guest_network_script
 
 from cloud_agent_host.container import chat_sandbox, sandbox_commands
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxInspection,
     ChatSandboxManager,
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
-from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL, CHAT_PROBE_LABEL
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_NAMESPACE_LABEL,
+    CHAT_PROBE_LABEL,
+    MEMBER_UID_BASE,
+    SandboxListing,
+)
 from cloud_agent_host.container.chat_sandbox_observation import (
     GUEST_OBSERVER_PROBE_ATTEMPTS,
     PROBE_ABANDONED_AFTER_S,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_BINARY
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_shared.egress import network_from_env
@@ -395,7 +400,7 @@ def test_backend_refuses_claim_readiness_when_observer_probe_fails(monkeypatch):
 
     monkeypatch.setattr(ChatSandboxManager, "probe_guest_observer", refuse)
     with pytest.raises(SandboxError, match="no real lifecycle events"):
-        backend.preflight()
+        preflight(backend)
     assert backend._kernel_probe["guest_kernel"] is None
 
 
@@ -453,19 +458,10 @@ def test_guest_network_sync_refuses_a_file_the_guest_user_could_rewrite(monkeypa
     resolv.write_text("nameserver 10.0.0.2\n")
     resolv.chmod(0o666)
     guest = {"/etc/hosts": hosts, "/etc/resolv.conf": resolv}
-    actual_open, actual_stat = os.open, os.fstat
-    monkeypatch.setattr(os, "open", lambda path, flags: actual_open(guest.get(path, path), flags))
-    monkeypatch.setattr(
-        os, "fstat", lambda fd: SimpleNamespace(st_uid=0, st_mode=actual_stat(fd).st_mode)
-    )
+    (tmp_path / "observer").mkdir()
 
     def run(spec, argv, **kwargs):
-        monkeypatch.setattr("sys.argv", ["-c", *argv[4:]])
-        try:
-            exec(compile(argv[3], "<guest-network>", "exec"), {})
-        except RuntimeError as exc:
-            return SimpleNamespace(returncode=1, stderr=str(exc))
-        return SimpleNamespace(returncode=0, stderr="")
+        return run_guest_network_script(argv, guest, lock_directory=tmp_path / "observer")
 
     monkeypatch.setattr(manager, "_kata_privileged_exec", run)
     with pytest.raises(SandboxError, match=r"resolv\.conf"):

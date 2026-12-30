@@ -6,7 +6,7 @@ import * as client from './client';
 
 afterEach(() => vi.restoreAllMocks());
 
-const ROOT = '/admin/agent/admin-tokens';
+const ROOT = '/v1/admin/admin-tokens';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 function answer(body: unknown, status = 200) {

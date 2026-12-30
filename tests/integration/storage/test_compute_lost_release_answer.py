@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from tests.support.compute_workflow import rig, run_next
 
-from cloud_agent.application import compute_release
+from cloud_agent.application.compute import compute_release
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 from cloud_agent.schemas.compute import RetireComputeRequest
 

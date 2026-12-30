@@ -12,8 +12,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from http.cookiejar import CookieJar, DefaultCookiePolicy
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
@@ -23,8 +22,13 @@ from cloud_agent.crypto.credential_cipher import (
     CredentialCipher,
     CredentialCipherError,
 )
+from cloud_agent.domain.source_control import (
+    github_install_url_is_usable,
+    gitlab_redirect_uri_is_usable,
+)
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import number_setting, setting_env, settings_environment
 from cloud_agent.source_control.token_renewal import (
     Lost,
@@ -34,8 +38,9 @@ from cloud_agent.source_control.token_renewal import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import SourceControlRepository
-    from cloud_agent.ports.source_control import GitLabAccountSession
+    from contextlib import AbstractAsyncContextManager
+
+    from cloud_agent.source_control.account_sessions import GitLabAccountSession
     from cloud_agent.source_control.github_app import GitHubAppCredentials
 
 logger = get_logger(__name__)
@@ -108,23 +113,71 @@ class SourceControlCipher(CredentialCipher):
             ) from exc
 
 
+class _OAuthStates(Protocol):
+    """What a one-time authorization state asks of ``Storage.source_control``."""
+
+    async def create_oauth_state(
+        self,
+        *,
+        state_hash: str,
+        user_id: str,
+        provider: str,
+        code_verifier_ciphertext: str | None,
+        expires_at: Any,
+    ) -> None: ...
+
+    async def consume_oauth_state(
+        self, *, state_hash: str, user_id: str, provider: str
+    ) -> dict[str, Any] | None: ...
+
+    async def mark_oauth_state_saved(
+        self, *, state_hash: str, user_id: str, provider: str
+    ) -> None: ...
+
+    async def oauth_state_saved(self, *, state_hash: str, user_id: str, provider: str) -> bool: ...
+
+
+class _GitLabConnections(Protocol):
+    """What reading and renewing a user's GitLab token asks of ``Storage.source_control``."""
+
+    async def get_gitlab_connection(self, *, user_id: str) -> dict[str, Any] | None: ...
+
+    def try_serialize_gitlab_account(
+        self, *, user_id: str
+    ) -> AbstractAsyncContextManager[GitLabAccountSession | None]: ...
+
+
 def _state_hash(state: str) -> str:
     # A returned state is whatever the address held; one that was never issued matches no row.
     return hashlib.sha256(state.encode()).hexdigest()
 
 
+#: Before a state's note; ``token_urlsafe`` never contains it.
+_NOTE_MARK = "."
+
+
+def oauth_state_note(state: str) -> str:
+    """The note that a state was issued with; to be trusted once the state was consumed."""
+    return state.partition(_NOTE_MARK)[2]
+
+
 async def issue_oauth_state(
-    store: SourceControlRepository,
+    store: _OAuthStates,
     *,
     user_id: str,
     provider: str,
     cipher: SourceControlCipher | None = None,
     code_verifier: str | None = None,
+    note: str = "",
 ) -> str:
-    """Persist a short-lived, single-use state bound to user and provider."""
+    """Persist a short-lived, single-use state bound to user and provider.
+
+    ``note`` is readable in the state (:func:`oauth_state_note`), and cannot be changed in it: only
+    the whole state's hash is stored.
+    """
     if code_verifier is not None and cipher is None:
         raise SourceControlError("an encryption key is required to store a PKCE verifier")
-    state = secrets.token_urlsafe(32)
+    state = secrets.token_urlsafe(32) + (f"{_NOTE_MARK}{note}" if note else "")
     await store.create_oauth_state(
         state_hash=_state_hash(state),
         user_id=user_id,
@@ -138,7 +191,7 @@ async def issue_oauth_state(
 
 
 async def consume_oauth_state(
-    store: SourceControlRepository,
+    store: _OAuthStates,
     *,
     state: str,
     user_id: str,
@@ -162,7 +215,7 @@ async def consume_oauth_state(
 
 
 async def note_connection_saved(
-    store: SourceControlRepository, *, state: str, user_id: str, provider: str
+    store: _OAuthStates, *, state: str, user_id: str, provider: str
 ) -> None:
     """Note on its state that a connection is stored.
 
@@ -176,9 +229,7 @@ async def note_connection_saved(
         logger.warning("agent_oauth_state_note_failed", exc_info=True)
 
 
-async def connection_saved(
-    store: SourceControlRepository, *, state: str, user_id: str, provider: str
-) -> bool:
+async def connection_saved(store: _OAuthStates, *, state: str, user_id: str, provider: str) -> bool:
     """Whether the authorization ``state`` belongs to ended in a stored connection."""
     return await store.oauth_state_saved(
         state_hash=_state_hash(state), user_id=user_id, provider=provider
@@ -194,41 +245,6 @@ def github_connect_configured(app_credentials: GitHubAppCredentials | None) -> b
     )
 
 
-def github_install_url_is_usable(base_url: str) -> bool:
-    """Whether :func:`github_authorization_url` sends people to this URL; the settings editor's rule too."""
-    parsed = urlparse(base_url)
-    try:
-        invalid_port = parsed.port not in {None, 443}
-    except ValueError:
-        invalid_port = True
-    return not (
-        parsed.scheme != "https"
-        or parsed.hostname not in {"github.com", "www.github.com"}
-        or parsed.username
-        or parsed.password
-        or parsed.fragment
-        or invalid_port
-    )
-
-
-def github_api_url_is_usable(api_base: str) -> bool:
-    """Whether the GitHub App may send its credentials to this API base URL.
-
-    HTTPS to a named host, with no user name or password and nothing a
-    request's path would be appended to. The settings editor's rule too.
-    """
-    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in api_base) or any(
-        char in api_base for char in "@?#\\"
-    ):
-        return False
-    parsed = urlparse(api_base)
-    try:
-        _ = parsed.port
-    except ValueError:
-        return False
-    return parsed.scheme == "https" and bool(parsed.hostname)
-
-
 def github_authorization_url(base_url: str, *, state: str) -> str:
     """Add state to an operator-configured GitHub authorization URL safely."""
     if not github_install_url_is_usable(base_url):
@@ -237,19 +253,6 @@ def github_authorization_url(base_url: str, *, state: str) -> str:
     query = [(key, value) for key, value in parse_qsl(parsed.query) if key != "state"]
     query.append(("state", state))
     return urlunparse(parsed._replace(query=urlencode(query)))
-
-
-def gitlab_redirect_uri_is_usable(redirect_uri: str) -> bool:
-    """Whether GitLab may send an authorization code here; the settings editor's rule too."""
-    parsed = urlparse(redirect_uri)
-    local_http = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
-    return not (
-        not parsed.hostname
-        or (parsed.scheme != "https" and not local_http)
-        or parsed.username
-        or parsed.password
-        or parsed.fragment
-    )
 
 
 @dataclass(frozen=True)
@@ -296,7 +299,7 @@ class GitLabOAuthClient:
         self._timeout_override = timeout_s
         self._transport = transport
 
-    async def authorization_url(self, store: SourceControlRepository, *, user_id: str) -> str:
+    async def authorization_url(self, store: _OAuthStates, *, user_id: str) -> str:
         """Create a PKCE authorization URL backed by one-time server state."""
         verifier = secrets.token_urlsafe(64)[:96]
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(
@@ -312,13 +315,13 @@ class GitLabOAuthClient:
         return f"{GITLAB_ORIGIN}/oauth/authorize?{urlencode({'client_id': self.config.client_id, 'redirect_uri': self.config.redirect_uri, 'response_type': 'code', 'state': state, 'scope': 'read_user read_api', 'code_challenge': challenge.decode('ascii'), 'code_challenge_method': 'S256'})}"
 
     def _client(self, *, timeout_s: float | None = None) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+        return outbound_client(
+            AddressPolicy.CODE_NAMED,
             timeout=self.request_timeout_s if timeout_s is None else timeout_s,
             transport=self._transport,
             verify=shared_tls_context(),
-            follow_redirects=False,
             # A client that reads several pages must not return a cookie one of them set.
-            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+            cookies=no_cookies(),
         )
 
     @property
@@ -472,7 +475,7 @@ class GitLabOAuthClient:
 
     async def _await_gitlab_refresh(
         self,
-        store: SourceControlRepository,
+        store: _GitLabConnections,
         *,
         user_id: str,
     ) -> str:
@@ -493,7 +496,7 @@ class GitLabOAuthClient:
         raise GitLabTokenUnavailable("The GitLab token is being refreshed. Try again shortly.")
 
     async def access_token_for_connection(
-        self, store: SourceControlRepository, connection: dict[str, Any]
+        self, store: _GitLabConnections, connection: dict[str, Any]
     ) -> str:
         """Decrypt a live token, rotating both tokens before expiry."""
         expires_at = connection["expires_at"]
@@ -507,9 +510,7 @@ class GitLabOAuthClient:
             user_id, lambda: self._rotate(store, user_id=user_id, connection_id=connection_id)
         )
 
-    async def _rotate(
-        self, store: SourceControlRepository, *, user_id: str, connection_id: int
-    ) -> str:
+    async def _rotate(self, store: _GitLabConnections, *, user_id: str, connection_id: int) -> str:
         outcome = await when_unlocked(
             lambda: store.try_serialize_gitlab_account(user_id=user_id),
             lambda session: self._rotate_under_lock(
@@ -562,7 +563,7 @@ class GitLabOAuthClient:
         return Lost.LOST
 
     async def projects_for_connection(
-        self, store: SourceControlRepository, connection: dict[str, Any]
+        self, store: _GitLabConnections, connection: dict[str, Any]
     ) -> list[dict[str, Any]]:
         """List projects with the connection's live or refreshed token."""
         token = await self.access_token_for_connection(store, connection)

@@ -29,8 +29,8 @@ from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
 from tests.support.fake_postgres import ADMIN_SHUTDOWN, FakePostgres
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 
-from cloud_agent.api import model_relay
 from cloud_agent.api._database_unavailable import (
     RETRY_AFTER_SECONDS,
     DatabaseUnavailableGuard,
@@ -38,7 +38,6 @@ from cloud_agent.api._database_unavailable import (
 )
 from cloud_agent.api._local_auth import enforce_rate_limits
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
-from cloud_agent.api.github_relay import get_relay_client
 from cloud_agent.app import (
     create_app,
     create_github_relay_app,
@@ -46,6 +45,8 @@ from cloud_agent.app import (
     create_model_relay_app,
     install_admin_no_store,
 )
+from cloud_agent.relays.github.relay import get_relay_client
+from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.tokens import (
     mint_host_token,
     mint_residency_github_token,
@@ -206,25 +207,20 @@ async def test_a_refused_connection_to_something_else_is_not_the_database() -> N
     assert not database_unavailable(exc)
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [
+def test_these_are_the_database_out_of_reach() -> None:
+    cases = [
         asyncpg.AdminShutdownError("terminating connection due to administrator command"),
         asyncpg.CannotConnectNowError("the database system is shutting down"),
         asyncpg.TooManyConnectionsError("sorry, too many clients already"),
         asyncpg.TransactionResolutionUnknownError("connection lost during COMMIT"),
         asyncpg.ReadOnlySQLTransactionError("cannot execute UPDATE in a read-only transaction"),
         asyncpg.InterfaceError("cannot perform operation: connection is closed"),
-    ],
-    ids=repr,
-)
-def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
-    assert database_unavailable(exc)
+    ]
+    assert not [exc for exc in cases if not database_unavailable(exc)]
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [
+def test_these_are_not() -> None:
+    cases = [
         asyncpg.UniqueViolationError("duplicate key value violates unique constraint"),
         asyncpg.DeadlockDetectedError("deadlock detected"),
         asyncpg.QueryCanceledError("canceling statement due to statement timeout"),
@@ -242,11 +238,8 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         ConnectionRefusedError(111, "Connection refused"),
         TimeoutError(),
         KeyError("host"),
-    ],
-    ids=repr,
-)
-def test_these_are_not(exc: BaseException) -> None:
-    assert not database_unavailable(exc)
+    ]
+    assert not [exc for exc in cases if database_unavailable(exc)]
 
 
 def test_an_error_raised_from_an_outage_is_one_and_one_raised_while_handling_it_is_not() -> None:
@@ -286,11 +279,11 @@ def _failing_app(failure: BaseException) -> FastAPI:
     async def events() -> StreamingResponse:
         return StreamingResponse(body(b"id: 7\ndata: {}\n\n"), media_type="text/event-stream")
 
-    app.add_api_route("/v1/agent/fail", fail, methods=["POST"])
-    app.add_api_route("/admin/agent/fail", fail, methods=["GET"])
-    app.add_api_route("/v1/agent/dependency", behind_a_dependency, methods=["GET"])
-    app.add_api_route("/v1/agent/stream", streams, methods=["GET"])
-    app.add_api_route("/v1/agent/events", events, methods=["GET"])
+    app.add_api_route("/v1/fail", fail, methods=["POST"])
+    app.add_api_route("/v1/admin/fail", fail, methods=["GET"])
+    app.add_api_route("/v1/dependency", behind_a_dependency, methods=["GET"])
+    app.add_api_route("/v1/stream", streams, methods=["GET"])
+    app.add_api_route("/v1/events", events, methods=["GET"])
     install_admin_no_store(app)
     app.add_middleware(DatabaseUnavailableGuard)
     return app
@@ -310,7 +303,7 @@ def _assert_retry(response: Any) -> None:
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("GET", "/admin/agent/fail"), ("GET", "/v1/agent/dependency")],
+    [("GET", "/v1/admin/fail"), ("GET", "/v1/dependency")],
 )
 async def test_the_database_out_of_reach_is_a_503_to_retry_and_a_warning(
     caplog: pytest.LogCaptureFixture, method: str, path: str
@@ -343,7 +336,7 @@ async def test_any_other_failure_is_still_the_500_it_was(caplog: pytest.LogCaptu
     failure = asyncpg.UniqueViolationError("duplicate key value violates unique constraint")
     caplog.set_level(logging.WARNING, logger="cloud_agent.app")
 
-    response = await _call(_failing_app(failure), "POST", "/v1/agent/fail")
+    response = await _call(_failing_app(failure), "POST", "/v1/fail")
 
     assert response.status_code == 500
     assert "retry-after" not in response.headers
@@ -354,7 +347,7 @@ async def test_any_other_failure_is_still_the_500_it_was(caplog: pytest.LogCaptu
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(asyncpg.UniqueViolationError) as raised:
-            await client.post("/v1/agent/fail")
+            await client.post("/v1/fail")
     assert raised.value is failure
 
 
@@ -364,7 +357,7 @@ async def test_a_response_already_under_way_is_not_rewritten() -> None:
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(asyncpg.CannotConnectNowError):
-            await client.get("/v1/agent/stream")
+            await client.get("/v1/stream")
 
 
 async def test_an_event_stream_the_database_fails_ends_for_its_client_to_resume(
@@ -377,7 +370,7 @@ async def test_an_event_stream_the_database_fails_ends_for_its_client_to_resume(
     caplog.set_level(logging.WARNING, logger="cloud_agent.app")
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/agent/events")
+        response = await client.get("/v1/events")
 
     assert response.status_code == 200
     assert response.text == "id: 7\ndata: {}\n\n"
@@ -391,7 +384,7 @@ async def test_an_event_stream_that_fails_for_any_other_reason_still_fails() -> 
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(asyncpg.UniqueViolationError):
-            await client.get("/v1/agent/events")
+            await client.get("/v1/events")
 
 
 async def test_a_bug_while_an_event_stream_handles_an_outage_still_fails() -> None:
@@ -414,7 +407,7 @@ async def test_a_bug_while_an_event_stream_handles_an_outage_still_fails() -> No
         return StreamingResponse(body(), media_type="text/event-stream")
 
     app = FastAPI()
-    app.add_api_route("/v1/agent/events", events, methods=["GET"])
+    app.add_api_route("/v1/events", events, methods=["GET"])
     app.add_middleware(DatabaseUnavailableGuard)
 
     async def as_uvicorn_serves_it(scope: Any, receive: Any, send: Any) -> None:
@@ -424,7 +417,7 @@ async def test_a_bug_while_an_event_stream_handles_an_outage_still_fails() -> No
     transport = ASGITransport(app=as_uvicorn_serves_it)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(KeyError) as raised:
-            await client.get("/v1/agent/events")
+            await client.get("/v1/events")
     # It went past the guard with the outage as its cause, as the task group
     # made it: following that cause would have ended the stream cleanly.
     assert isinstance(raised.value.__cause__, asyncpg.CannotConnectNowError)
@@ -491,7 +484,7 @@ async def test_a_host_that_meets_a_restart_is_told_to_retry(
 ) -> None:
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "database-unavailable-test-secret")
     app = create_app()
-    app.state.storage = SimpleNamespace(host_pool=_RestartingHostPool(failure))
+    use_services(app, storage=SimpleNamespace(host_pool=_RestartingHostPool(failure)))
     token = mint_host_token(host="runner-1")
 
     response = await _call(
@@ -560,6 +553,7 @@ async def test_a_model_request_that_meets_a_restart_is_refused_in_its_apis_own_s
         operator_models=_RestartingModelRelay()
     )
     relay.dependency_overrides[model_relay.get_relay_client] = lambda: None
+    relay.dependency_overrides[model_relay.get_direct_route] = lambda: None
     token = mint_residency_model_token(thread_id="athr_1", residency_generation=2)
 
     response = await _call(
@@ -606,7 +600,7 @@ async def test_sign_in_that_cannot_count_its_attempts_says_when_to_retry(
             raise asyncpg.CannotConnectNowError("the database system is starting up")
 
     app = FastAPI()
-    app.state.storage = SimpleNamespace(local_accounts=Restarting())
+    use_services(app, storage=SimpleNamespace(local_accounts=Restarting()))
     request = Request({"type": "http", "app": app, "headers": [], "method": "POST", "path": "/"})
 
     with pytest.raises(HTTPException) as refused:

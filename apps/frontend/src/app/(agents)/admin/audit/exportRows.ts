@@ -1,12 +1,10 @@
-import type {
-  AdminAuditLogEntry,
-  AdminAuditLogQuery,
-  HostSettingDefinition,
-} from '@/lib/api/admin';
+import type { AdminAuditLogEntry, AdminAuditLogQuery } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
 
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
+import type { NamedSetting } from './changes';
 import { describeAuditEntry } from './describe';
+import type { RecordNames } from './recordNames';
 
 /** 50 pages of the largest page the server serves. */
 export const EXPORT_LIMIT = 5_000;
@@ -36,31 +34,31 @@ export async function collectAuditRows(
   }
 }
 
-function exported(entry: AdminAuditLogEntry, definitions: HostSettingDefinition[]) {
+/** The sentence names a server as the page does; its id is in `target_id` and `details`. */
+function exported(entry: AdminAuditLogEntry, definitions: NamedSetting[], names: RecordNames) {
   const { id, created_at, action, ...rest } = entry;
-  return { id, created_at, action, description: describeAuditEntry(entry, definitions), ...rest };
+  const description = describeAuditEntry(entry, definitions, names);
+  return { id, created_at, action, description, ...rest };
 }
 
-/** A byte-order mark first, so a spreadsheet reads non-English names as UTF-8. */
 export function auditCsv(
   entries: AdminAuditLogEntry[],
-  definitions: HostSettingDefinition[],
+  definitions: NamedSetting[],
+  names: RecordNames,
 ): string {
-  const rows = entries.map((entry) => exported(entry, definitions));
+  const rows = entries.map((entry) => exported(entry, definitions, names));
   const columns = rows.length > 0 ? Object.keys(rows[0]) : ['id', 'created_at', 'action'];
-  const lines = [
-    columns.join(','),
-    ...rows.map((row) =>
-      columns.map((column) => csvCell(row[column as keyof typeof row])).join(','),
-    ),
-  ];
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
+  return csvFile([
+    columns,
+    ...rows.map((row) => columns.map((column) => row[column as keyof typeof row])),
+  ]);
 }
 
 export function auditJson(
   collected: CollectedRows,
   query: AdminAuditLogQuery,
-  definitions: HostSettingDefinition[],
+  definitions: NamedSetting[],
+  names: RecordNames,
   exportedAt: Date = new Date(),
 ): string {
   const filters = Object.fromEntries(
@@ -73,7 +71,7 @@ export function auditJson(
       limit: EXPORT_LIMIT,
       truncated: collected.truncated,
       count: collected.entries.length,
-      entries: collected.entries.map((entry) => exported(entry, definitions)),
+      entries: collected.entries.map((entry) => exported(entry, definitions, names)),
     },
     null,
     2,

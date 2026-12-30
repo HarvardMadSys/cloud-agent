@@ -10,9 +10,8 @@ import asyncio
 import base64
 import contextlib
 import os
-from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -25,13 +24,12 @@ from cloud_agent.api._body_limits import (
 )
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS, database_unavailable
 from cloud_agent.api._sensitive_routes import no_store, no_store_exception
-from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api.deps import (
     bearer_token,
     credentials_unverifiable,
     get_agent_app_credentials,
+    get_github_app,
     get_owner_directory,
-    get_source_control,
     get_storage,
     get_work_signal,
     require_store,
@@ -39,28 +37,33 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, error_response, typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
-from cloud_agent.application.file_restores import record_ended_restore
-from cloud_agent.application.model_connections import ResidencyGone, residency_credential
-from cloud_agent.application.pending_messages import settle_queue_when_possible
+from cloud_agent.application.goals.report import parse_goal_report, unavailable
+from cloud_agent.application.integrations.ssh_servers import push_ssh_access
+from cloud_agent.application.models.model_connections import residency_credential
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
-from cloud_agent.application.ssh_servers import push_ssh_access
-from cloud_agent.application.turn_claim import ClaimStorage, hand_over_claim
-from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
+from cloud_agent.application.turns.advance import advance
+from cloud_agent.application.turns.turn_claim import hand_over_claim
+from cloud_agent.application.workspace.chat_workspace import WorkspaceNotReady, chat_workspace_id
+from cloud_agent.application.workspace.file_restores import record_ended_restore
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, QUEUED, RUNNING, TERMINAL_STATES
+from cloud_agent.domain.execution import QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
+from cloud_agent.domain.host_pool import room_for_a_turn
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
-from cloud_agent.goals.controller import continue_after_finish
-from cloud_agent.goals.report import parse_goal_report, unavailable
+from cloud_agent.domain.turn_endings import (
+    SettledOutcome,
+    fails_instead,
+    how_far,
+    left_to_its_lease,
+)
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.measurement.measurement_ingest import Owner
-from cloud_agent.measurement.measurement_persistence import persist_measurement
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     refuses_our_credential,
     sandbox_manager_for_attempt,
 )
+from cloud_agent.schemas.attachments import AttachmentView
 from cloud_agent.schemas.hosts import HostResidencyEstablishResponse
 from cloud_agent.schemas.resources import (  # noqa: TC001
     WorkerResourcesRequest,
@@ -77,16 +80,18 @@ from cloud_agent.schemas.workers import (
     WorkerFinishRequest,
     WorkerHeartbeatRequest,
     WorkerHeartbeatResponse,
-    WorkerMeasurementRequest,
-    WorkerMeasurementResponse,
     WorkerReleaseRequest,
     WorkerSandboxAbandonRequest,
     WorkerSandboxAdmissionRequest,
+    WorkerSandboxForgetRequest,
+    WorkerSandboxForgetResponse,
     WorkerSandboxProcessRequest,
     WorkerSandboxReserveRequest,
     WorkerSandboxResidencyRequest,
     WorkerSandboxRunningRequest,
     WorkerSandboxSettleRequest,
+    WorkerStartFailedRequest,
+    WorkerStartFailedResponse,
     WorkerTerminalSuspendRequest,
     WorkerThreadSandbox,
     WorkerWaitRequest,
@@ -94,7 +99,7 @@ from cloud_agent.schemas.workers import (
 )
 from cloud_agent.source_control.git_identity import residency_github_fields
 from cloud_agent.source_control.source_control_runtime import (
-    SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
+    GitHubAppSource,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent.tokens import (
     InvalidAgentToken,
@@ -104,6 +109,13 @@ from cloud_agent.tokens import (
 )
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_terminals import (
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+    TerminalCoordinationRequest,
+)
 from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 from cloud_agent_shared.subscriptions import is_subscription_source
 
@@ -111,22 +123,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from cloud_agent.domain.execution import ClaimRow, JobRow
-    from cloud_agent.ports import (
-        ConversationCommands,
-        ConversationQueries,
-        ExecutionQueries,
-        GoalRepository,
-        GoalWakeupRepository,
-        OperationMeasurements,
-        PendingMessageRepository,
-        ProjectRepository,
-        ResidencyRepository,
-        SandboxRepository,
-        SkillRepository,
-        SourceControlRepository as SourceControlPort,
-    )
-    from cloud_agent.ports.file_restores import FileRestoreRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent.storage.assembly import Storage
 
 
 MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
@@ -134,9 +132,6 @@ MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
 #: How long after its request a claim may still be handed over. The rest of the host's wait is
 #: for returning the claim to the queue and telling the host so.
 CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
-
-#: How long a turn that was handed back stays in the queue before a host may claim it again.
-RELEASE_RETRY_DELAY_S = 30
 
 #: How long past the hand-over's deadline a claim is still given back while the database is out of
 #: reach. It ends before the host drops the request, unless taking the turn itself passed that
@@ -185,24 +180,6 @@ router = APIRouter(prefix="/v1/agent", route_class=_BoundedTurnResourcesRoute)
 logger = get_logger("cloud_agent.api.routes")
 
 
-class _WorkerStorage(ClaimStorage, Protocol):
-    """Capabilities reached by runner endpoints and their claim/finish helpers."""
-
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    execution_queries: ExecutionQueries
-    file_restores: FileRestoreRepository
-    goal_wakeups: GoalWakeupRepository
-    goals: GoalRepository
-    operation_measurements: OperationMeasurements
-    pending_messages: PendingMessageRepository
-    projects: ProjectRepository
-    residency: ResidencyRepository
-    sandbox: SandboxRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
-
-
 def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
     """The lease fence of the worker token a request for ``job_id`` carries.
 
@@ -221,14 +198,13 @@ def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
         raise credentials_unverifiable("worker") from exc
     if claims["job_id"] != job_id:
         raise _lease_lost()
+    log_context.add(job_id=job_id, attempt_id=claims["attempt_id"])
     return {key: claims[key] for key in ("attempt_id", "lease_generation")}
 
 
 def _lease_lost() -> HTTPException:
     """The 409 every fenced worker write raises when its lease is gone."""
-    return typed_error(
-        409, "lease_lost", "This attempt no longer holds the job lease; stop all work immediately."
-    )
+    return as_http_exception(LeaseLost())
 
 
 def _turn_summary_conflict() -> HTTPException:
@@ -242,7 +218,7 @@ def _turn_summary_conflict() -> HTTPException:
 
 
 async def _restore_terminal_suspension(
-    job_store: _WorkerStorage,
+    job_store: Storage,
     sandbox_manager: SandboxManagerClient | None,
     *,
     workspace_id: str,
@@ -267,7 +243,12 @@ async def _restore_terminal_suspension(
     if ended:
         return
     try:
-        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
+        await sandbox_manager.send(
+            SUSPEND_TERMINALS,
+            TerminalCoordinationRequest.model_construct(job_id=job_id),
+            reading=Unread,
+            workspace_id=workspace_id,
+        )
     except SandboxManagerError:
         logger.warning(
             "agent_terminal_resume_compensation_failed",
@@ -282,7 +263,7 @@ async def _restore_terminal_suspension(
 
 
 async def _worker_sandbox_manager(
-    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+    job_store: Storage, job: JobRow, *, attempt_id: int
 ) -> SandboxManagerClient | None:
     """The retained owner for worker-side terminal coordination.
 
@@ -301,7 +282,7 @@ async def _worker_sandbox_manager(
 
 
 async def _required_sandbox_manager(
-    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+    job_store: Storage, job: JobRow, *, attempt_id: int
 ) -> SandboxManagerClient:
     """The retained owner of a turn that must have reserved a group."""
     try:
@@ -309,7 +290,7 @@ async def _required_sandbox_manager(
     except SandboxManagerError as exc:
         raise _sandbox_manager_http_error(exc) from exc
     if sandbox_manager is None:
-        raise _workspace_not_ready()
+        raise WorkspaceNotReady
     return sandbox_manager
 
 
@@ -318,7 +299,7 @@ _FINISH_RESUME_TIMEOUT_S = 10.0
 
 
 async def _resume_before_finish(
-    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+    job_store: Storage, job: JobRow, *, attempt_id: int
 ) -> tuple[SandboxManagerClient | None, SandboxManagerError | None]:
     """Resume the terminals of a turn that is ending: their manager, and why they are left.
 
@@ -326,13 +307,18 @@ async def _resume_before_finish(
     is done, and the outcome does not depend on the terminals. The replay asks until the manager
     confirms, and a manager that restarts holds no terminal.
     """
-    workspace_id, job_id = _workspace_id(job), str(job["id"])
+    workspace_id, job_id = chat_workspace_id(job), str(job["id"])
     sandbox_manager = None
     try:
         async with asyncio.timeout(_FINISH_RESUME_TIMEOUT_S):
             sandbox_manager = await _worker_sandbox_manager(job_store, job, attempt_id=attempt_id)
             if sandbox_manager is not None:
-                await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
+                await sandbox_manager.send(
+                    RESUME_TERMINALS,
+                    TerminalCoordinationRequest.model_construct(job_id=job_id),
+                    reading=Unread,
+                    workspace_id=workspace_id,
+                )
     except (SandboxManagerError, TimeoutError) as exc:
         logger.warning(
             "agent_finish_terminals_left",
@@ -347,26 +333,29 @@ async def _resume_before_finish(
     return sandbox_manager, None
 
 
-def _failed_for_its_manager(job: JobRow, state: str, failure: SandboxManagerError | None) -> bool:
-    """Whether a turn reported as failed never reached its agent while its manager is down.
-
-    The manager is then why it failed, and the turn can still run. A host hands such a turn back
-    itself. It reports one here on the last attempt that it allows the turn, and a host of an
-    earlier release on every attempt. Refused, the turn is left to its lease, whose end returns it
-    to the queue while it has retries.
-    """
+def _failed_for_its_manager(
+    job: JobRow, state: str, failure: SandboxManagerError | None, *, attempt_id: int
+) -> bool:
+    """Whether a turn reported as failed is left to its lease, as its manager could not be asked."""
     sandbox = job.get("thread_sandbox")
-    if failure is None or sandbox is None or state != FAILED or job["cancel_requested"]:
+    if failure is None or sandbox is None:
         return False
-    if str(job["id"]) in (sandbox.get("admitted_job_id"), sandbox.get("last_settled_job_id")):
-        return False
-    if sandbox.get("active_attempt_id") is not None:
-        # Not given back, so the end of the lease would mark the chat's context lost.
-        return False
-    return not failure.answered or failure.status_code >= 500
+    reached = how_far(
+        job_id=str(job["id"]),
+        attempt_id=attempt_id,
+        admitted_job_id=sandbox.get("admitted_job_id"),
+        last_settled_job_id=sandbox.get("last_settled_job_id"),
+        active_attempt_id=sandbox.get("active_attempt_id"),
+    )
+    return left_to_its_lease(
+        state,
+        reached,
+        cancel_requested=job["cancel_requested"],
+        manager_answers=failure.answered and failure.status_code < 500,
+    )
 
 
-async def _return_claim(job_store: _WorkerStorage, claim: ClaimRow, *, deadline: float) -> bool:
+async def _return_claim(job_store: Storage, claim: ClaimRow, *, deadline: float) -> bool:
     """Give an unused claim back to the queue; whether that was done.
 
     The outage that failed the hand-over often fails this as well, and the turn would then show as
@@ -383,7 +372,6 @@ async def _return_claim(job_store: _WorkerStorage, claim: ClaimRow, *, deadline:
                         attempt_id=claim["attempt_id"],
                         lease_generation=claim["lease_generation"],
                         reason="claim_failed",
-                        retry_after_seconds=RELEASE_RETRY_DELAY_S,
                     )
                 except Exception as exc:
                     if not database_unavailable(exc):
@@ -396,7 +384,7 @@ async def _return_claim(job_store: _WorkerStorage, claim: ClaimRow, *, deadline:
 async def worker_claim(
     body: WorkerClaimRequest,
     claiming_host: dict[str, Any] = Depends(authenticate_host),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
     signal: WorkSignal | None = Depends(get_work_signal),
@@ -423,6 +411,7 @@ async def worker_claim(
             expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
             running_turn_exceptions=running_turn_exceptions_may_exist(),
+            writes_records=body.writes_records,
         )
     if signal is not None:
         signal.claim_answered(
@@ -430,6 +419,9 @@ async def worker_claim(
         )
     if claim is None:
         return None
+    log_context.add(
+        job_id=claim["id"], attempt_id=claim.get("attempt_id"), thread_id=claim.get("thread_id")
+    )
     try:
         async with asyncio.timeout_at(deadline):
             answer = await hand_over_claim(
@@ -483,7 +475,12 @@ async def worker_wait(
         )
     try:
         async with STOP_NOTICE.ends_wait():
-            token = await signal.wait(body.since, body.timeout_seconds, host=claiming_host["host"])
+            token = await signal.wait(
+                body.since,
+                body.timeout_seconds,
+                host=claiming_host["host"],
+                room=room_for_a_turn(claiming_host),
+            )
     except ProcessStopping:
         # A failed wait has the host pause before its next claim; an answer would have it claim
         # at once, from a process that is closing.
@@ -496,7 +493,7 @@ async def worker_heartbeat(
     job_id: str,
     body: WorkerHeartbeatRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerHeartbeatResponse:
     """Renew the attempt's lease and learn about pending cancellation."""
     job_store = require_store(store)
@@ -512,114 +509,29 @@ async def worker_heartbeat(
     )
 
 
-#: How long after its attempt ends a startup measurement is accepted: a short turn can end
-#: before the runner's background delivery lands, and a worker token has no expiry.
-MEASUREMENT_GRACE_S = 3600.0
+# COMPAT(remove-after=2027-01-31): no host runs the release that measured its turns' startups.
+@router.post("/worker/jobs/{job_id}/measurements", status_code=204)
+async def worker_discard_measurement(job_id: str, authorization: str | None = Header(None)) -> None:
+    """Take a startup that an earlier host measured, and keep nothing of it.
 
-
-def _measurement_window_open(attempt: dict[str, Any], *, now: datetime) -> bool:
-    """Whether a measurement may still be filed: while the attempt runs, or briefly after."""
-    if attempt.get("status") == "running":
-        return True
-    finished_at = attempt.get("finished_at")
-    return isinstance(finished_at, datetime) and now - finished_at <= timedelta(
-        seconds=MEASUREMENT_GRACE_S
-    )
-
-
-@router.post(
-    "/worker/jobs/{job_id}/measurements",
-    response_model=WorkerMeasurementResponse,
-)
-async def worker_record_measurement(
-    job_id: str,
-    body: WorkerMeasurementRequest,
-    authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
-) -> WorkerMeasurementResponse:
-    """Store one finished measurement without requiring a still-live lease."""
-    job_store = require_store(store)
-    claims = _worker_claims(authorization, job_id)
-    if (
-        str(body.record.get("producer") or "") != "runner"
-        or str(body.record.get("operation") or "") != "attempt.startup"
-    ):
-        raise typed_error(
-            422,
-            "measurement_rejected",
-            "the worker endpoint accepts only runner-rooted attempt.startup records",
-        )
-    attempt = await job_store.execution_queries.get_attempt(
-        job_id=job_id, attempt_id=claims["attempt_id"]
-    )
-    if attempt is None or int(attempt["lease_generation"]) != claims["lease_generation"]:
-        raise _lease_lost()
-    now = datetime.now(UTC)
-    if not _measurement_window_open(attempt, now=now):
-        raise _lease_lost()
-    job = await job_store.conversation_queries.get_job(job_id)
-    if job is None:
-        raise typed_error(404, "not_found", "No such job.")
-    attempt_sandbox = attempt.get("thread_sandbox")
-    attempt_sandbox = attempt_sandbox if isinstance(attempt_sandbox, dict) else {}
-    current_sandbox = job.get("thread_sandbox")
-    current_sandbox = current_sandbox if isinstance(current_sandbox, dict) else {}
-    owner = Owner(
-        owner_id=str(job.get("user_id") or "") or None,
-        job_id=job_id,
-        thread_id=str(attempt.get("thread_id") or job.get("thread_id") or "") or None,
-        sandbox_id=str(attempt_sandbox.get("sandbox_id") or current_sandbox.get("sandbox_id") or "")
-        or None,
-        host_id=str(attempt.get("host_id") or "") or None,
-        **claims,
-    )
-    if body.run is None:
-        # Payload-declared producer names are not trusted.
-        raise typed_error(
-            422,
-            "measurement_rejected",
-            "a producer must state its experiment manifest with its record",
-        )
-    result, reason = await persist_measurement(
-        capability=job_store.operation_measurements,
-        record=body.record,
-        owner=owner,
-        run=body.run,
-        now=now,
-    )
-    if result in {"conflict", "run_conflict"}:
-        return WorkerMeasurementResponse(
-            result=result,
-            measurement_id=str(body.record.get("measurement_id") or ""),
-            reason=(
-                "this measurement id already names different contents"
-                if result == "conflict"
-                else "this run id already names a different experiment"
-            ),
-        )
-    if result == "rejected":
-        raise typed_error(422, "measurement_rejected", reason)
-    return WorkerMeasurementResponse(
-        result=result, measurement_id=str(body.record.get("measurement_id") or "")
-    )
+    Without this address it would log a warning for every turn.
+    """
+    _worker_claims(authorization, job_id)
 
 
 @router.get("/worker/jobs/{job_id}/attachments", response_model=WorkerAttachmentListResponse)
 async def worker_list_attachments(
     job_id: str,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAttachmentListResponse:
     """List the conversation's uploads, so a fresh container can restore all of them."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    try:
-        rows = await job_store.attachments.list_worker_attachments(
-            job_id=job_id,
-            **claims,
-        )
-    except AttachmentLeaseLost as exc:
-        raise _lease_lost() from exc
+    rows = await job_store.attachments.list_worker_attachments(
+        job_id=job_id,
+        **claims,
+    )
     return WorkerAttachmentListResponse(
         attachments=[AttachmentView.model_validate(row) for row in rows]
     )
@@ -633,19 +545,16 @@ async def worker_read_attachment(
     job_id: str,
     attachment_id: int,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAttachmentContentResponse:
     """Read one upload's bytes, from the token's own conversation only."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    try:
-        found = await job_store.attachments.read_worker_attachment(
-            job_id=job_id,
-            **claims,
-            attachment_id=attachment_id,
-        )
-    except AttachmentLeaseLost as exc:
-        raise _lease_lost() from exc
+    found = await job_store.attachments.read_worker_attachment(
+        job_id=job_id,
+        **claims,
+        attachment_id=attachment_id,
+    )
     if found is None:
         raise typed_error(404, "upload_not_found", "Upload not found.")
     path, content, content_type = found
@@ -662,7 +571,7 @@ async def worker_report_continuity(
     job_id: str,
     body: WorkerContinuityRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Record which continuity rung this attempt runs on."""
     job_store = require_store(store)
@@ -677,9 +586,9 @@ async def worker_report_continuity(
     return WorkerAckResponse(ok=True)
 
 
-async def _worker_thread_id(job_store: ConversationQueries, job_id: str) -> str:
+async def _worker_thread_id(job_store: Storage, job_id: str) -> str:
     """Resolve the claimed job's thread for restartable-sandbox writes."""
-    thread_id = await job_store.job_thread_id(job_id)
+    thread_id = await job_store.conversation_queries.job_thread_id(job_id)
     if not thread_id:
         raise HTTPException(status_code=409, detail="this job has no chat thread")
     return thread_id
@@ -693,12 +602,12 @@ async def worker_reserve_thread_sandbox(
     job_id: str,
     body: WorkerSandboxReserveRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Reserve immutable one-chat/one-container identity before Docker create."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     try:
         row = await job_store.sandbox.reserve_thread_sandbox(
             thread_id=thread_id,
@@ -749,7 +658,7 @@ async def worker_report_environment_snapshot(
     job_id: str,
     body: WorkerEnvironmentSnapshotReport,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Record what a new workspace did with its installation snapshot."""
     job_store = require_store(store)
@@ -778,12 +687,12 @@ async def worker_mark_thread_sandbox_running(
     body: WorkerSandboxRunningRequest,
     background: BackgroundTasks,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Confirm the exact retained container reached RUNNING."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     row = await job_store.sandbox.mark_thread_sandbox_running(
         thread_id=thread_id,
         **claims,
@@ -808,12 +717,12 @@ async def worker_establish_shared_sandbox_residency(
     job_id: str,
     body: WorkerSandboxResidencyRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> HostResidencyEstablishResponse:
     """Bind a member residency to its connection's key before the supervisor opens a CLI."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     host = await job_store.host_pool.host_for_job(job_id=job_id)
     if host is None or not host.get("host"):
         raise _lease_lost()
@@ -826,16 +735,13 @@ async def worker_establish_shared_sandbox_residency(
     )
     if row is None:
         raise _lease_lost()
-    try:
-        credential, revision, plan = await residency_credential(
-            job_store,
-            job=row,
-            row=row,
-            host=str(host["host"]),
-            fence={"job_id": job_id, **claims},
-        )
-    except ResidencyGone as exc:
-        raise _lease_lost() from exc
+    credential, revision, plan = await residency_credential(
+        job_store,
+        job=row,
+        row=row,
+        host=str(host["host"]),
+        fence={"job_id": job_id, **claims},
+    )
     if not credential and not is_subscription_source(row.get("model_connection_id")):
         # A resident process outlives an attempt-scoped token. Only an owner's own
         # subscription has no credential to hand over.
@@ -884,12 +790,12 @@ async def worker_record_thread_sandbox_process(
     job_id: str,
     body: WorkerSandboxProcessRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Fence and record a replacement Agent CLI process generation."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     recorded = await job_store.sandbox.record_thread_sandbox_process(
         thread_id=thread_id,
         **claims,
@@ -911,12 +817,12 @@ async def worker_admit_thread_sandbox_turn(
     job_id: str,
     body: WorkerSandboxAdmissionRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Persist at-most-once admission before the prompt reaches the CLI."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     recorded = await job_store.sandbox.admit_thread_sandbox_turn(
         thread_id=thread_id,
         job_id=job_id,
@@ -931,7 +837,7 @@ async def worker_admit_thread_sandbox_turn(
         raise _lease_lost()
     for restore in body.files_restores:
         await record_ended_restore(
-            job_store.file_restores,
+            job_store,
             restore.id,
             restore.model_dump(exclude={"id"}, exclude_none=True),
             thread_id=thread_id,
@@ -944,7 +850,7 @@ async def worker_admit_thread_sandbox_turn(
 
 
 async def _record_repository_bases(
-    job_store: _WorkerStorage,
+    job_store: Storage,
     job_id: str,
     claims: dict[str, Any],
     bases: dict[str, str] | None,
@@ -967,12 +873,12 @@ async def worker_settle_thread_sandbox(
     job_id: str,
     body: WorkerSandboxSettleRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Persist the native context boundary before arming idle deactivation."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
     row = await job_store.sandbox.settle_thread_sandbox(
         thread_id=thread_id,
@@ -986,6 +892,9 @@ async def worker_settle_thread_sandbox(
         base_sha=body.base_sha,
         idle_timeout_seconds=body.idle_timeout_seconds,
         prompt_lost=body.prompt_lost,
+        outcome=None
+        if body.outcome is None
+        else SettledOutcome(body.outcome.state, body.outcome.detail),
     )
     if row is None:
         raise _lease_lost()
@@ -1000,12 +909,12 @@ async def worker_abandon_thread_sandbox(
     job_id: str,
     body: WorkerSandboxAbandonRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Release a failed activation; ambiguous admission becomes LOST unless it can go on."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     row = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=thread_id,
         **claims,
@@ -1017,6 +926,7 @@ async def worker_abandon_thread_sandbox(
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
         checkpoint_valid=body.checkpoint_valid,
+        unused_start_seq=body.unused_start_seq,
     )
     if row is None:
         raise _lease_lost()
@@ -1031,12 +941,35 @@ async def worker_abandon_thread_sandbox(
     return WorkerThreadSandbox.model_validate(row)
 
 
+@router.post("/worker/jobs/{job_id}/sandbox/forget", response_model=WorkerSandboxForgetResponse)
+async def worker_forget_unused_sandbox(
+    job_id: str,
+    body: WorkerSandboxForgetRequest,
+    authorization: str | None = Header(None),
+    store: Storage | None = Depends(get_storage),
+) -> WorkerSandboxForgetResponse:
+    """Forget a new chat's sandbox that was never made, so that another host may take the chat."""
+    job_store = require_store(store)
+    claims = _worker_claims(authorization, job_id)
+    forgotten = await job_store.sandbox.forget_unused_sandbox(
+        thread_id=await _worker_thread_id(job_store, job_id),
+        **claims,
+        sandbox_id=body.sandbox_id,
+        sandbox_generation=body.sandbox_generation,
+        activation_generation=body.activation_generation,
+    )
+    if forgotten is None:
+        raise _lease_lost()
+    return WorkerSandboxForgetResponse(forgotten=forgotten)
+
+
+# COMPAT(remove-after=2027-01-31): no host runs a release that tells of its turns in events.
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)
 async def worker_report_resources(
     job_id: str,
     body: WorkerResourcesRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Record one closed attempt's resource and timing telemetry; idempotent."""
     job_store = require_store(store)
@@ -1050,12 +983,13 @@ async def worker_report_resources(
     return WorkerAckResponse(ok=True)
 
 
+# COMPAT(remove-after=2027-01-31): no host runs a release that tells of its turns in events.
 @router.post("/worker/jobs/{job_id}/turn-resources", response_model=WorkerAckResponse)
 async def worker_report_turn_resources(
     job_id: str,
     body: WorkerTurnResourcesRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Record one cumulative snapshot of the turn's resources, ordered by ``report_seq``.
 
@@ -1082,7 +1016,7 @@ async def worker_suspend_terminals(
     job_id: str,
     body: WorkerTerminalSuspendRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Fence terminal writes, then freeze retained PTYs for a protected phase."""
     job_store = require_store(store)
@@ -1090,19 +1024,19 @@ async def worker_suspend_terminals(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
-    event_id = await job_store.attempt_commands.append_event(
-        **claims,
-        event_type="lifecycle",
-        payload={"phase": body.phase},
-    )
-    if event_id is None:
+    workspace_id = chat_workspace_id(job)
+    if not await job_store.attempt_commands.set_workspace_ready(**claims, ready=False):
         raise _lease_lost()
     sandbox_manager = await _required_sandbox_manager(
         job_store, job, attempt_id=claims["attempt_id"]
     )
     try:
-        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
+        await sandbox_manager.send(
+            SUSPEND_TERMINALS,
+            TerminalCoordinationRequest.model_construct(job_id=job_id),
+            reading=Unread,
+            workspace_id=workspace_id,
+        )
     except SandboxManagerError as exc:
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     return WorkerAckResponse(ok=True)
@@ -1112,7 +1046,7 @@ async def worker_suspend_terminals(
 async def worker_resume_terminals(
     job_id: str,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Resume retained PTYs, then atomically publish workspace readiness."""
     job_store = require_store(store)
@@ -1120,7 +1054,7 @@ async def worker_resume_terminals(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     fenced = await job_store.sandbox.fence_terminal_workspace(
         **claims,
     )
@@ -1138,23 +1072,54 @@ async def worker_resume_terminals(
         lease_generation=claims["lease_generation"],
     )
     try:
-        await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
+        await sandbox_manager.send(
+            RESUME_TERMINALS,
+            TerminalCoordinationRequest.model_construct(job_id=job_id),
+            reading=Unread,
+            workspace_id=workspace_id,
+        )
     except SandboxManagerError as exc:
         await restore()
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     try:
-        event_id = await job_store.attempt_commands.append_event(
-            **claims,
-            event_type="lifecycle",
-            payload={"phase": "workspace_ready"},
-        )
+        ready = await job_store.attempt_commands.set_workspace_ready(**claims, ready=True)
     except Exception:
         await restore()
         raise
-    if event_id is None:
+    if not ready:
         await restore()
         raise _lease_lost()
     return WorkerAckResponse(ok=True)
+
+
+@router.post("/worker/jobs/{job_id}/start-failed", response_model=WorkerStartFailedResponse)
+async def worker_start_failed(
+    job_id: str,
+    body: WorkerStartFailedRequest,
+    authorization: str | None = Header(None),
+    store: Storage | None = Depends(get_storage),
+) -> WorkerStartFailedResponse:
+    """Decide whether a turn that its host could not start is tried again.
+
+    Nothing is written: the host then releases the turn or finishes it.
+    """
+    job_store = require_store(store)
+    claims = _worker_claims(authorization, job_id)
+    tries = await job_store.execution_queries.tries_so_far(**claims)
+    if tries is None:
+        raise _lease_lost()
+    goes_back = not fails_instead(body.reason, tries)
+    logger.info(
+        "agent_turn_start_failed",
+        extra={
+            "event": "agent_turn_start_failed",
+            "job_id": job_id,
+            "attempt_id": claims["attempt_id"],
+            "reason": body.reason,
+            "goes_back": goes_back,
+        },
+    )
+    return WorkerStartFailedResponse(goes_back=goes_back)
 
 
 @router.post("/worker/jobs/{job_id}/release", response_model=WorkerAckResponse)
@@ -1162,7 +1127,7 @@ async def worker_release(
     job_id: str,
     body: WorkerReleaseRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Hand a claimed turn back to the queue, without spending an attempt.
 
@@ -1174,7 +1139,7 @@ async def worker_release(
         job_id=job_id,
         **claims,
         reason=body.reason,
-        retry_after_seconds=body.retry_after_seconds or RELEASE_RETRY_DELAY_S,
+        retry_after_seconds=body.retry_after_seconds,
     )
     if not released:
         raise typed_error(
@@ -1196,9 +1161,7 @@ async def worker_release(
     return WorkerAckResponse(ok=True, state=QUEUED)
 
 
-async def _goal_envelope_for_turn(
-    job: JobRow, queries: ConversationQueries
-) -> GoalReportEnvelope | None:
+async def _goal_envelope_for_turn(job: JobRow, store: Storage) -> GoalReportEnvelope | None:
     """How this turn's final message read, if it was an automatic goal round.
 
     A truncated message is ``unavailable``, not an absent report: the report sits at
@@ -1206,7 +1169,7 @@ async def _goal_envelope_for_turn(
     """
     if job.get("goal_id") is None or job.get("turn_source") != "goal":
         return None
-    message = await queries.latest_assistant_message_state(job_id=str(job["id"]))
+    message = await store.conversation_queries.latest_assistant_message_state(job_id=str(job["id"]))
     if message is not None and message["truncated"]:
         return GoalReportEnvelope.from_parsed(
             unavailable("the runtime truncated this turn's final message")
@@ -1220,8 +1183,8 @@ async def worker_finish(
     job_id: str,
     body: WorkerFinishRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
-    source_control: SourceControlRuntime | None = Depends(get_source_control),
+    store: Storage | None = Depends(get_storage),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> WorkerAckResponse:
     """End this attempt, then send the owner's waiting messages and the goal's next round.
@@ -1233,7 +1196,7 @@ async def worker_finish(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     if body.state not in TERMINAL_STATES:
         raise typed_error(400, "invalid_request", f"state must be one of {list(TERMINAL_STATES)}")
     fenced = await job_store.sandbox.fence_terminal_workspace(
@@ -1244,7 +1207,9 @@ async def worker_finish(
     sandbox_manager, terminals_left = await _resume_before_finish(
         job_store, job, attempt_id=claims["attempt_id"]
     )
-    if terminals_left is not None and _failed_for_its_manager(job, body.state, terminals_left):
+    if terminals_left is not None and _failed_for_its_manager(
+        job, body.state, terminals_left, attempt_id=claims["attempt_id"]
+    ):
         raise typed_error(503, "workspace_unavailable", terminals_left.message)
     restore = partial(
         _restore_terminal_suspension,
@@ -1255,16 +1220,16 @@ async def worker_finish(
         lease_generation=claims["lease_generation"],
     )
     # Read before the outcome commits, so both land in one transaction.
-    goal_envelope = await _goal_envelope_for_turn(job, job_store.conversation_queries)
+    goal_envelope = await _goal_envelope_for_turn(job, job_store)
     try:
         await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
         ok = await job_store.attempt_commands.transition(
             job_id=job_id,
             **claims,
-            from_states=(RUNNING,),
             to_state=body.state,
             detail=body.detail,
             base_sha=body.base_sha,
+            uploads=body.uploads,
             goal_envelope=goal_envelope,
             terminals_left=terminals_left is not None,
         )
@@ -1274,27 +1239,15 @@ async def worker_finish(
     if not ok:
         await restore()
         raise _lease_lost()
-    # Before the goal, and guarded: the turn is decided, and a runner's retry
-    # would find no transition left to make.
-    github_app = None if source_control is None else source_control.github
     if job.get("thread_id") is not None:
-        try:
-            await settle_queue_when_possible(
-                job_store,
-                thread_id=str(job["thread_id"]),
-                owners=owners,
-                github_app=github_app,
-            )
-        except Exception:
-            logger.warning(
-                "agent_pending_queue_settle_failed",
-                extra={
-                    "event": "agent_pending_queue_settle_failed",
-                    "job_id": job_id,
-                    "thread_id": job.get("thread_id"),
-                },
-                exc_info=True,
-            )
+        # Before the acknowledgement: the page stops polling when it sees no next turn.
+        await advance(
+            job_store,
+            thread_id=str(job["thread_id"]),
+            owners=owners,
+            github_app=github_app,
+            wait_for_goal=True,
+        )
     if job["cancel_requested"]:
         try:
             await close_due_residencies(job_store, str(job["thread_id"]))
@@ -1305,20 +1258,4 @@ async def worker_finish(
                 extra={"event": "agent_stopped_turn_process_close_failed", "job_id": job_id},
                 exc_info=True,
             )
-    # Before the acknowledgement: the page stops polling when it sees no next
-    # round. The wakeup is durable, so on a failure the reaper consumes it.
-    try:
-        await continue_after_finish(
-            store=job_store,
-            job_id=job_id,
-            thread_id=job.get("thread_id"),
-            github_app=github_app,
-            owners=owners,
-        )
-    except Exception:
-        logger.warning(
-            "agent_goal_continuation_failed",
-            extra={"event": "agent_goal_continuation_failed", "job_id": job_id},
-            exc_info=True,
-        )
     return WorkerAckResponse(ok=True, state=body.state)

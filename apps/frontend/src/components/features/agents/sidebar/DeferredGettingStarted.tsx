@@ -2,15 +2,15 @@
 
 import { useState } from 'react';
 import { onDemandUnseen, useLoadWhen } from '@/lib/onDemand';
-import { useFirstRun } from '../firstRun';
+import { useFirstRun } from '@/components/features/agents/composer/firstRun';
 
 const Row = onDemandUnseen(() =>
   import('./GettingStarted').then((module) => module.GettingStarted),
 );
 
 /**
- * The row with the next step, for somebody without a task yet. Its code is asked for as soon as the
- * owner is known to be new, beside the read that brings the steps.
+ * The row with the next step, for somebody with at most one task. Its code is asked for as soon as
+ * the owner is known to be new, beside the read that brings the steps.
  */
 export function DeferredGettingStarted() {
   const { newcomer, hidden, step } = useFirstRun();

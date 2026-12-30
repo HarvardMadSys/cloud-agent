@@ -11,7 +11,7 @@ from tests.unit.test_mcp_connections_api import _ENCRYPTION_KEY, FakeStore, _cli
 from cloud_agent.mcp import config_import
 from cloud_agent.mcp.registry import mcp_cipher
 
-_IMPORT = "/v1/agent/mcp/connections/import"
+_IMPORT = "/v1/mcp/connections/import"
 
 
 @pytest.fixture(autouse=True)

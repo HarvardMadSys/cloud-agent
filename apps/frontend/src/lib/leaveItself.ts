@@ -1,7 +1,8 @@
 import { correctPlace } from '@/lib/exitGhost';
 import { playExit } from '@/lib/fade';
 import { translationOf } from '@/lib/geometry';
-import { motionAllowed } from '@/lib/motion';
+import { motionAllowed, stopEntrances } from '@/lib/motion';
+import { playSlideOut } from '@/lib/slide';
 
 /**
  * An exit for something in the page that is too large or too alive to copy,
@@ -87,6 +88,10 @@ export interface LeaveOptions {
   position: 'fixed' | 'absolute';
   /** How far to the right it goes as it fades. With reduced motion it only fades. */
   shift?: number;
+  /** How far down it goes. */
+  drop?: number;
+  /** Goes that way alone, or without one stays, under what fades in over it. */
+  opaque?: boolean;
   zIndex?: number;
   /** Anything else it needs to look as it did, such as a border its neighbour drew. */
   style?: Partial<Record<'boxShadow', string>>;
@@ -124,6 +129,8 @@ export function leaveItself(seen: Drawn, options: LeaveOptions): Leaving {
   };
   if (options.zIndex !== undefined) style['z-index'] = String(options.zIndex);
   if (options.style?.boxShadow) style['box-shadow'] = options.style.boxShadow;
+  // Those it has of its own, which React does not write again when it comes back.
+  const own = Object.keys(style).map((name) => [name, element.style.getPropertyValue(name)]);
   for (const [name, value] of Object.entries(style)) {
     element.style.setProperty(name, value, 'important');
   }
@@ -133,29 +140,26 @@ export function leaveItself(seen: Drawn, options: LeaveOptions): Leaving {
     for (const [part, top, left] of seen.scrolled) part.scrollTo({ top, left });
   }
 
-  const to = seen.x + (motionAllowed(element) ? (options.shift ?? 0) : 0);
-  const animation = playExit(
-    element,
-    { opacity: seen.opacity, transform: `translate(${seen.x}px, ${seen.y}px)` },
-    { opacity: 0, transform: `translate(${to}px, ${seen.y}px)` },
-  );
+  const { shift = 0, drop = 0 } = motionAllowed(element) ? options : {};
+  const from = `translate(${seen.x}px, ${seen.y}px)`;
+  const away = `translate(${seen.x + shift}px, ${seen.y + drop}px)`;
+  const drawn = { opacity: seen.opacity, transform: from };
+  const animation = options.opaque
+    ? playSlideOut(element, from, away)
+    : playExit(element, drawn, { opacity: 0, transform: away });
   let ended = false;
   const end = () => {
     if (ended) return;
     ended = true;
     for (const node of added) node.remove();
     for (const name of Object.keys(marks)) element.removeAttribute(name);
-    for (const name of Object.keys(style)) element.style.removeProperty(name);
+    for (const [name, value] of own) {
+      element.style.removeProperty(name);
+      if (value) element.style.setProperty(name, value);
+    }
     animation.cancel();
     options.onEnd?.();
   };
   animation.finished.then(end, end);
   return { putBack: removed, end };
-}
-
-/** What is put back would otherwise play its entrance again as it leaves. */
-function stopEntrances(node: HTMLElement) {
-  for (const animation of node.getAnimations({ subtree: true })) {
-    if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
-  }
 }

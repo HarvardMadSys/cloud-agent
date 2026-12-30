@@ -29,13 +29,16 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
+    act,
     make_account,
 )
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
-from cloud_agent.accounts.directory import LocalOwnerDirectory
-from cloud_agent.application import model_sign_in, sign_in_provider as flow
+from cloud_agent.application.accounts import sign_in_provider as flow
+from cloud_agent.application.models import model_sign_in
+from cloud_agent.storage._sql.local_erasure import has_work
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -141,7 +144,8 @@ def provider(signing_key, monkeypatch) -> Provider:
 
     monkeypatch.setattr(model_sign_in, "guard_base_url", public)
     monkeypatch.setattr(
-        model_sign_in, "pinned_transport", lambda **_: httpx.MockTransport(fake.handler)
+        "cloud_agent.outbound.clients.pinned_transport",
+        lambda **_: httpx.MockTransport(fake.handler),
     )
     monkeypatch.setattr(flow, "PROVIDER_KEYS", flow.ProviderKeys())
     return fake
@@ -158,8 +162,7 @@ async def env(pool, monkeypatch):
 
     app = create_app()
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
+    use_services(app, storage=storage)
     yield app
     settings.reset_settings()
 
@@ -191,7 +194,7 @@ async def _rows(pool, sql: str, *args: Any) -> list[dict[str, Any]]:
 
 
 async def _admin(http: AsyncClient, app, account_id: str, action: str) -> Any:
-    record = await app.state.storage.local_accounts.get_account(account_id)
+    record = await app.state.services.storage.local_accounts.get_account(account_id)
     assert record is not None
     return await http.patch(
         f"/v1/admin/accounts/{account_id}",
@@ -262,8 +265,16 @@ async def test_a_first_sign_in_creates_a_linked_account_that_waits_for_approval(
     }
 
 
+async def _save(pool, **changed: Any) -> None:
+    """Save settings as another process does; :func:`_configure` sets what this one has read."""
+    await Storage(pool).settings.seed_settings({})
+    await Storage(pool).settings.update_settings(
+        settings.encode_changes(changed), actor_id="admin:bo", admin_ip="203.0.113.7"
+    )
+
+
 async def test_approve_new_accounts_lets_the_provider_admit_people_at_once(env, pool, provider):
-    _configure(**{"sign_in_provider.approve_new_accounts": True})
+    await _save(pool, **{"sign_in_provider.approve_new_accounts": True})
     async with _browser(env) as http:
         created = await _continue_with(http, provider, "gateway-user-3")
     assert created.json()["outcome"] == "created"
@@ -275,6 +286,16 @@ async def test_approve_new_accounts_lets_the_provider_admit_people_at_once(env, 
         created.json()["session"]["id"],
     )
     assert approvals == [{"actor_id": "sign-in-provider"}]
+
+
+async def test_approve_new_accounts_counts_as_it_is_saved_then(env, pool, provider):
+    """Not as this process read it, which may be five seconds ago, or longer in an outage."""
+    _configure(**{"sign_in_provider.approve_new_accounts": True})
+    await _save(pool, **{"sign_in_provider.approve_new_accounts": False})
+    async with _browser(env) as http:
+        created = await _continue_with(http, provider, "gateway-user-30")
+    assert created.json()["outcome"] == "created"
+    assert created.json()["session"]["agent_access"]["allowed"] is False
 
 
 async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env, pool, provider):
@@ -299,6 +320,25 @@ async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env
         assert returning.json()["outcome"] == "signed_in"
         assert returning.json()["session"]["id"] == created.json()["session"]["id"]
         assert (await http.get("/v1/auth/account")).status_code == 200
+
+
+@pytest.mark.parametrize("window", ["hour", "day"])
+async def test_people_behind_one_address_sign_up_past_the_email_limit_up_to_their_own(
+    env, provider, pool, window
+):
+    _configure(**{"accounts.signup_per_hour": 1, f"accounts.provider_signup_per_{window}": 2})
+    transport = ASGITransport(app=env, client=("203.0.113.9", 4000))
+
+    async def sign_up(subject: str) -> Any:
+        async with AsyncClient(transport=transport, base_url="https://test") as http:
+            return await _continue_with(http, provider, subject)
+
+    assert [(await sign_up(f"class-{n}")).status_code for n in range(3)] == [200, 200, 429]
+    # The limit is on new accounts: someone who has one still signs in.
+    assert (await sign_up("class-0")).json()["outcome"] == "signed_in"
+    # Nor did they use up what email sign-up has left at this address.
+    counted = await _rows(pool, "SELECT DISTINCT bucket FROM agent_local_auth_rate_limits")
+    assert {row["bucket"] for row in counted}.isdisjoint({"signup_ip", "signup_ip_day"})
 
 
 async def test_two_sign_ins_started_in_one_browser_each_finish(env, provider):
@@ -374,7 +414,9 @@ async def test_a_suspended_account_is_refused_as_a_password_sign_in_is(env, prov
 async def test_an_owner_links_the_provider_after_confirming_and_then_signs_in_with_it(
     env, pool, provider
 ):
-    account_id = await make_account(env.state.storage, "ada@example.org", admission="approved")
+    account_id = await make_account(
+        env.state.services.storage, "ada@example.org", admission="approved"
+    )
     async with _browser(env) as http:
         signed_in = await http.post(
             "/v1/auth/login", json={"identifier": "ada@example.org", "password": PASSWORD}
@@ -439,14 +481,14 @@ async def test_administrators_read_the_email_the_provider_named_last(env, provid
 async def test_a_sign_in_and_a_link_outlive_an_email_that_cannot_be_kept(
     env, pool, provider, monkeypatch
 ):
-    accounts = env.state.storage.local_accounts
+    accounts = env.state.services.storage.local_accounts
 
     async def broken(*_args: Any) -> None:
         raise ConnectionError
 
     monkeypatch.setattr(type(accounts), "record_provider_email", broken)
     provider.claims = {"email": "ada@example.org", "email_verified": True}
-    account_id = await make_account(env.state.storage, "fay@example.org")
+    account_id = await make_account(env.state.services.storage, "fay@example.org")
     async with _browser(env) as http:
         assert (await _continue_with(http, provider, "gateway-ada")).status_code == 200
     async with _browser(env) as http:
@@ -468,7 +510,7 @@ async def test_a_sign_in_and_a_link_outlive_an_email_that_cannot_be_kept(
 async def test_a_provider_email_finds_and_promotes_no_account(env, provider):
     settings_email = "root@example.org"
     _configure(**{"accounts.admin_emails": settings_email})
-    existing = await make_account(env.state.storage, settings_email)
+    existing = await make_account(env.state.services.storage, settings_email)
     provider.claims = {"email": settings_email, "email_verified": True}
     async with _browser(env) as http:
         created = await _continue_with(http, provider, "gateway-root")
@@ -479,7 +521,7 @@ async def test_a_provider_email_finds_and_promotes_no_account(env, provider):
 
 
 async def test_linking_keeps_the_email_and_unlinking_removes_it(env, provider):
-    account_id = await make_account(env.state.storage, "eve@example.org")
+    account_id = await make_account(env.state.services.storage, "eve@example.org")
     provider.claims = {"email": "eve@provider.example", "email_verified": True}
     async with _browser(env) as http:
         await http.post(
@@ -487,7 +529,7 @@ async def test_linking_keeps_the_email_and_unlinking_removes_it(env, provider):
         )
         started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
         await _finish(http, *provider.authorize(started.json()["authorization_url"], "gateway-eve"))
-        accounts = env.state.storage.local_accounts
+        accounts = env.state.services.storage.local_accounts
         assert (await accounts.get_account(account_id)).provider_email == "eve@provider.example"
         await http.request("DELETE", "/v1/auth/account/provider", json={"password": PASSWORD})
         assert (await accounts.get_account(account_id)).provider_email is None
@@ -496,7 +538,7 @@ async def test_linking_keeps_the_email_and_unlinking_removes_it(env, provider):
 async def test_a_provider_account_links_to_one_account_here_only(env, provider):
     async with _browser(env) as http:
         await _continue_with(http, provider, "gateway-taken")
-    await make_account(env.state.storage, "bea@example.org")
+    await make_account(env.state.services.storage, "bea@example.org")
     async with _browser(env) as http:
         await http.post(
             "/v1/auth/login", json={"identifier": "bea@example.org", "password": PASSWORD}
@@ -510,7 +552,7 @@ async def test_a_provider_account_links_to_one_account_here_only(env, provider):
 
 
 async def test_a_link_is_finished_only_by_the_account_that_started_it(env, provider):
-    await make_account(env.state.storage, "cy@example.org")
+    await make_account(env.state.services.storage, "cy@example.org")
     async with _browser(env) as http:
         await http.post(
             "/v1/auth/login", json={"identifier": "cy@example.org", "password": PASSWORD}
@@ -524,7 +566,7 @@ async def test_a_link_is_finished_only_by_the_account_that_started_it(env, provi
 
 
 async def test_unlinking_keeps_another_way_in_and_ends_the_other_sessions(env, provider):
-    account_id = await make_account(env.state.storage, "dee@example.org")
+    account_id = await make_account(env.state.services.storage, "dee@example.org")
     async with _browser(env) as http, _browser(env) as elsewhere:
         await http.post(
             "/v1/auth/login", json={"identifier": "dee@example.org", "password": PASSWORD}
@@ -628,3 +670,83 @@ async def test_a_provider_only_account_deletes_itself_by_its_id_and_stays_delete
         again = await _continue_with(http, provider, "gateway-user-10")
         assert again.json()["detail"]["error"]["type"] == "account_deleted"
     assert await _rows(pool, "SELECT count(*) AS n FROM agent_local_accounts") == [{"n": 1}]
+
+
+async def test_an_owner_who_continued_first_deletes_that_account_and_links_the_real_one(
+    env, provider
+):
+    account_id = await make_account(
+        env.state.services.storage, "eve@example.org", admission="approved"
+    )
+    async with _browser(env) as http:
+        extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
+        gone = await http.post("/v1/auth/account/delete", json={"confirm": extra})
+        assert gone.status_code == 200, gone.text
+        await http.post(
+            "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        linked = await _finish(
+            http, *provider.authorize(started.json()["authorization_url"], "gateway-eve")
+        )
+        assert linked.status_code == 200, linked.text
+    async with _browser(env) as http:
+        returning = await _continue_with(http, provider, "gateway-eve")
+        assert returning.json()["session"]["id"] == account_id
+
+
+async def test_the_refusal_of_a_closed_account_s_link_names_who_can_help(env, provider):
+    await make_account(env.state.services.storage, "eve@example.org")
+    async with _browser(env) as http:
+        extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
+        await act(env.state.services.storage, extra, "delete")
+        await http.post(
+            "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        refused = await _finish(
+            http, *provider.authorize(started.json()["authorization_url"], "gateway-eve")
+        )
+    assert refused.status_code == 409
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == "provider_identity_out_of_use"
+    assert "An administrator can restore it, or erase it" in error["message"]
+
+
+#: What the web app reads when a new account opens New task, Usage and each settings page.
+_READ_BY_THE_PAGES = (
+    "/v1/config",
+    "/v1/search/tasks",
+    "/v1/read-receipts",
+    "/v1/environment-globals",
+    "/v1/environments",
+    "/v1/insights",
+    "/v1/integrations",
+    "/v1/mcp/connections",
+    "/v1/memories",
+    "/v1/memories/projects",
+    "/v1/model-connections",
+    "/v1/model-connections/kept-models",
+    "/v1/profile",
+    "/v1/task-groups",
+    "/v1/tasks",
+    "/v1/skills",
+    "/v1/ssh-servers",
+    "/v1/subscription-logins",
+    "/v1/team-join-requests",
+    "/v1/teams",
+    "/v1/auth/account",
+    "/v1/session/me",
+)
+
+
+async def test_looking_around_leaves_a_new_account_without_work(env, pool, provider):
+    """Or the extra account of someone who only looked could not give its link up."""
+    await _save(pool, **{"sign_in_provider.approve_new_accounts": True})
+    async with _browser(env) as http:
+        created = (await _continue_with(http, provider, "gateway-eve")).json()["session"]
+        assert created["agent_access"]["allowed"] is True
+        answers = {path: (await http.get(path)).status_code for path in _READ_BY_THE_PAGES}
+    assert set(answers.values()) == {200}, answers
+    async with pool.acquire() as conn:
+        assert not await has_work(conn, created["id"])

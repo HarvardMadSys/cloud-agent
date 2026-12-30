@@ -12,6 +12,7 @@ import {
   groupCapacityFacts,
   memoryCell,
 } from './capacity';
+import { isReporting } from './format';
 
 /** One measured share of a whole: its text, and the share when it was measured. */
 export interface LoadCell {
@@ -21,8 +22,12 @@ export interface LoadCell {
   title: string | null;
 }
 
+/** From this share on, a machine has little CPU or memory left for another sandbox. */
+export const HIGH_SHARE = 0.8;
+
 export interface ServerLoad {
-  slots: { text: string; title: string | null };
+  /** `limit` is null where a host has none. */
+  slots: { text: string; title: string | null; running: number; limit: number | null };
   cpu: LoadCell;
   memory: LoadCell;
   /** The reading is older than the page calls current. */
@@ -36,10 +41,13 @@ function slotsOf(hosts: AgentRunnerHost[]): ServerLoad['slots'] {
   const notes = hosts
     .map((host) => executionSlotsCell(host))
     .map((cell) => cell.title ?? cell.note);
+  const limit = limits.every((each): each is number => each !== null)
+    ? limits.reduce((total, each) => total + each, 0)
+    : null;
   return {
-    text: limits.every((limit): limit is number => limit !== null)
-      ? `${running} / ${limits.reduce((total, limit) => total + limit, 0)}`
-      : `${running} in use`,
+    text: limit === null ? `${running} in use` : `${running} / ${limit}`,
+    running,
+    limit,
     title: hosts.length === 1 ? notes[0] : null,
   };
 }
@@ -83,4 +91,15 @@ export function serverLoad(machines: AgentRunnerHost[][], elapsedMs = 0): Server
     },
     stale: facts.some((fact) => fact.stale),
   };
+}
+
+/**
+ * How many turns the servers run at once; null when one has not said. One that stopped reporting
+ * counts only while it has turns, which are among those said to be running.
+ */
+export function turnsAtOnce(hosts: AgentRunnerHost[]): number | null {
+  return hosts
+    .filter((host) => isReporting(host) || host.slots_used > 0)
+    .map((host) => concurrencyFacts(host).enforced)
+    .reduce((sum, limit) => (sum === null || limit === null ? null : sum + limit), 0);
 }

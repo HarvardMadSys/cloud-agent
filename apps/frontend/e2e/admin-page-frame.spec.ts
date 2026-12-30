@@ -1,65 +1,62 @@
 import { type Page } from '@playwright/test';
-import { answerTo, settings } from './adminPages';
+import { SETTINGS_PAGES } from '../src/test/settings';
+import { answerTo } from './adminPages';
 import { ADMIN_DETAILS, ADMIN_TABS, routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 // Every admin page scrolls with the app's main column and has no scroll box of its own, so what
 // sticks on a page sticks to the window, and a phone never scrolls one sideways.
 
 const OTHERS = [
   { name: 'Teams', path: '/admin/users/teams', answered: 'Fixture team' },
-  { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Older than' },
-  { name: 'Mail', path: '/admin/users/mail', answered: 'No messages yet.' },
+  { name: 'Announcements', path: '/admin/users/announcements', answered: 'No announcements yet' },
   { name: 'GitHub App', path: '/admin/settings/github-app', answered: 'Back to Integrations' },
 ];
 
 /** One word, which no line can break by itself. */
 const WIDE = 'aNameThatIsWiderThanAPhone'.repeat(4);
 
-const SETTINGS_TABS = [
-  { tab: 'general', answered: 'Appearance setting 0' },
-  { tab: 'accounts', answered: 'Accounts setting 0' },
-  { tab: 'content', answered: 'Attachments setting 0' },
-  { tab: 'models-category', answered: 'Model sign-in setting 0' },
-  { tab: 'integrations', answered: 'Source control setting 0' },
-  { tab: 'compute', answered: 'Compute setting 0' },
-  { tab: 'sandbox', answered: 'Turn time limit' },
-  { tab: 'versions', answered: 'Agent versions setting 0' },
-  { tab: 'operations', answered: 'Operations setting 0' },
-  { tab: 'admin-tokens', answered: WIDE },
+const SUBJECTS = [
+  { subject: 'general', answered: 'Service name' },
+  { subject: 'sign-in', answered: 'Issuer' },
+  { subject: 'messages', answered: 'SMTP host' },
+  { subject: 'tasks', answered: 'Running turns' },
+  { subject: 'models', answered: 'Authorization page' },
+  { subject: 'integrations', answered: 'Callback address' },
+  { subject: 'sandboxes', answered: 'Longest turn' },
+  { subject: 'servers', answered: 'Package registry' },
+  { subject: 'auto-scaling', answered: 'Auto-scaling' },
+  { subject: 'security', answered: 'Backup download' },
+  { subject: 'alerts', answered: 'Webhook' },
 ];
+
+/** Every text of the settings, saved as one long word. */
+const LONG_VALUES = Object.fromEntries(
+  SETTINGS_PAGES.flatMap(({ groups }) =>
+    groups.flatMap(({ settings }) =>
+      settings
+        .filter(({ kind, secret, choices, refers_to: refersTo }) =>
+          Boolean(kind === 'string' && !secret && !choices && !refersTo),
+        )
+        .map(({ document, key }) => [`${document}/${key}`, { value: WIDE }]),
+    ),
+  ),
+);
 
 /** The settings pages with values wider than a phone, where only their own boxes can hold them. */
 async function routeLongSettings(page: Page) {
   await routeAdmin(page);
-  const saved = settings();
+  await new SettingsServer(LONG_VALUES).route(page);
   const pool = answerTo('hosts', 'many') as { hosts: object[] };
   const answers = {
-    settings: {
-      ...saved,
-      values: Object.fromEntries(Object.keys(saved.values).map((key) => [key, WIDE])),
-    },
-    'runner-hosts': {
+    hosts: {
       ...pool,
       hosts: pool.hosts.map((host) => ({
         ...host,
         runtime_versions_available: { 'claude-code': ['2.1.0', '2.1.0-beta.20261201'] },
       })),
-      host_setting_definitions: [
-        {
-          key: 'agent_timeout_s',
-          label: 'Turn time limit',
-          env: 'AGENT_TIMEOUT_S',
-          description: 'How long one turn may run.',
-          unit: 'seconds',
-          default: 3600,
-          minimum: 60,
-          maximum: 86400,
-          scope: 'runner',
-        },
-      ],
     },
-    'runtime-upgrades': { runtimes: [], registry_waiting_on: [] },
     'admin-tokens': {
       tokens: [
         {
@@ -81,7 +78,7 @@ async function routeLongSettings(page: Page) {
     },
   };
   for (const [name, json] of Object.entries(answers))
-    await page.route(`**/api/admin/agent/${name}`, (route) =>
+    await page.route(`**/api/v1/admin/${name}`, (route) =>
       route.request().method() === 'GET' ? route.fulfill({ json }) : route.fallback(),
     );
 }
@@ -112,23 +109,35 @@ for (const width of [390, 1280])
       test(`${name} scrolls with the main column alone, and not sideways`, async ({ page }) => {
         await routeAdmin(page);
         await page.goto(path);
-        await expect(page.getByRole('main').getByText(answered).first()).toBeVisible();
+        // A list has some of its values twice, for a wide and for a narrow window.
+        const shown = page.getByRole('main').getByText(answered).filter({ visible: true });
+        await expect(shown.first()).toBeVisible();
         await expectOneScroller(page);
       });
-    for (const { tab, answered } of SETTINGS_TABS)
-      test(`the ${tab} settings scroll with the main column alone, and not sideways`, async ({
+    for (const { subject, answered } of SUBJECTS)
+      test(`the ${subject} settings scroll with the main column alone, and not sideways`, async ({
         page,
       }) => {
         await routeLongSettings(page);
-        await page.goto(`/admin/settings?tab=${tab}`);
-        const panel = page.getByRole('main').getByRole('tabpanel');
-        await expect(panel.getByText(answered).first()).toBeVisible();
+        await page.goto(`/admin/settings/${subject}`);
+        const main = page.locator('#agents-workspace');
+        await expect(main.getByText(answered).filter({ visible: true }).first()).toBeVisible();
         await expectOneScroller(page);
       });
+    test('Security with a long token scrolls with the main column alone, and not sideways', async ({
+      page,
+    }) => {
+      await routeLongSettings(page);
+      await page.goto('/admin/security');
+      await expect(
+        page.getByRole('main').getByRole('button', { name: WIDE }).first(),
+      ).toBeVisible();
+      await expectOneScroller(page);
+    });
     test('the bar of unsaved settings fits the window', async ({ page }) => {
       await routeLongSettings(page);
-      await page.goto('/admin/settings?tab=accounts');
-      await page.getByRole('textbox', { name: 'Accounts setting 0' }).fill(`${WIDE}2`);
+      await page.goto('/admin/settings/general');
+      await page.getByRole('textbox', { name: 'Service name' }).fill(`${WIDE}2`);
       const review = page.getByRole('button', { name: 'Review', exact: true });
       await expect(review).toBeEnabled();
       await expect(review).toBeInViewport({ ratio: 1 });
@@ -137,17 +146,33 @@ for (const width of [390, 1280])
     });
   });
 
-test('on a phone the one icon of a page stands beside its title', async ({ page }) => {
-  await routeAdmin(page);
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto('/admin/sessions/thread_1');
-  const title = page.locator('#agents-workspace').getByRole('heading', { level: 1 });
-  await expect(title).toContainText('a-name-without-a-break');
-  const refresh = page.locator('#agents-workspace').getByRole('button', { name: /^Refresh/ });
-  const [text, icon] = [(await title.boundingBox())!, (await refresh.boundingBox())!];
-  expect(icon.x).toBeGreaterThanOrEqual(text.x + text.width);
-  expect(icon.y).toBeLessThan(text.y + text.height);
-  // The column's edge, which the page's other blocks end at.
-  const main = (await page.locator('#agents-workspace header').first().boundingBox())!;
-  expect(icon.x + icon.width).toBeCloseTo(main.x + main.width, 0);
+test.describe('on a phone the one icon of a page stands beside its title', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  for (const [path, icon] of [
+    ['/admin/users', 'Sign-up rules'],
+    ['/admin/users/teams/ateam_1', 'Refresh'],
+    ['/admin/sessions/thread_1', 'Refresh task'],
+  ])
+    test(`${path}, whose title is long`, async ({ page }) => {
+      await routeAdmin(page);
+      await page.goto(path);
+      const head = page.locator('#agents-workspace header').first();
+      const action = head.getByLabel(icon, { exact: true });
+      await expect(action).toBeVisible();
+      const title = head.getByRole('heading', { level: 1 });
+      await title.evaluate((h1) => {
+        h1.firstChild!.textContent = 'A title that needs more than one line on a phone';
+      });
+      const [text, box, row] = [
+        (await title.boundingBox())!,
+        (await action.boundingBox())!,
+        (await head.boundingBox())!,
+      ];
+      expect(text.height).toBeGreaterThan(60);
+      expect(box.x).toBeGreaterThanOrEqual(text.x + text.width);
+      expect(box.y).toBeLessThan(text.y + 10);
+      expect([box.width, box.height].map(Math.round)).toEqual([44, 44]);
+      // The column's edge, which the page's other blocks end at.
+      expect(box.x + box.width).toBeCloseTo(row.x + row.width, 0);
+    });
 });

@@ -4,22 +4,27 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
 from tests.support.owners import FakeOwners, SessionAccounts, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
+from cloud_agent.accounts.policy import signup_policy
 from cloud_agent.api import admin_security_checks
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.app import install_admin_no_store
 from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 
-PATH = "/admin/agent/overview/security-checks"
+if TYPE_CHECKING:
+    from cloud_agent.domain.signup_domains import SignupPolicy
+
+PATH = "/v1/admin/overview/security-checks"
 TOKEN = "test-security-checks-admin-token-0123456789"
 ADMIN = {"Authorization": f"Bearer {TOKEN}"}
 LATEST = datetime(2026, 12, 20, 9, 15, tzinfo=UTC)
@@ -62,15 +67,12 @@ class FakeOverview:
         return self.actions, self.latest
 
 
-class FakeAccounts(SessionAccounts):
-    """A signup domain list of a chosen length, and the sessions the admin gate reads."""
+class _Accounts(SessionAccounts):
+    """Sessions, and the sign-up policy of the settings that a test saves."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.domains: list[str] = []
-
-    async def list_signup_domains(self) -> list[Any]:
-        return [SimpleNamespace(domain=domain, is_wildcard=False) for domain in self.domains]
+    async def read_signup_policy(self) -> SignupPolicy:
+        read = ("accounts.approval_policy", "accounts.signup_domains")
+        return signup_policy({key: settings.get_setting(key) for key in read})
 
 
 @pytest.fixture
@@ -82,10 +84,13 @@ async def checks_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
     use_session_secret(monkeypatch)
     overview = FakeOverview()
-    accounts = FakeAccounts()
+    accounts = _Accounts()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_overview=overview, local_accounts=accounts)
-    app.state.owners = FakeOwners()
+    use_services(
+        app,
+        storage=SimpleNamespace(admin_overview=overview, local_accounts=accounts),
+        owners=FakeOwners(),
+    )
     app.include_router(admin_security_checks.router)
     # As create_app does: refusals of /admin routes are not cached either.
     install_admin_no_store(app)
@@ -136,7 +141,7 @@ async def test_a_signed_in_account_without_agent_admin_is_refused(checks_api) ->
     assert overview.since == []
 
     # The same session reads the checklist once the account holds agent.admin.
-    app.state.owners.grant("u-member", "agent.use", "agent.admin")
+    app.state.services.owners.grant("u-member", "agent.use", "agent.admin")
     response = await client.get(PATH)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -197,10 +202,16 @@ async def test_open_sign_up_is_a_warning_while_new_accounts_wait(checks_api) -> 
 
 
 @pytest.mark.asyncio
-async def test_listed_domains_approved_at_once_are_a_warning(checks_api, monkeypatch) -> None:
-    client, _, accounts, _ = checks_api
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    accounts.domains = ["example.edu", "example.org"]
+async def test_listed_domains_approved_at_once_are_a_warning(checks_api) -> None:
+    client, _, _, _ = checks_api
+    _save(
+        1,
+        {
+            "accounts.signup_enabled": True,
+            "accounts.approval_policy": "domains",
+            "accounts.signup_domains": "example.edu, *.example.org",
+        },
+    )
     checks = await _checks(client)
     assert checks["signup"]["status"] == "warning"
     assert (checks["signup"]["approval"], checks["signup"]["signup_domains"]) == ("domains", 2)
@@ -337,7 +348,7 @@ async def test_a_token_used_before_it_was_removed_still_counts(checks_api, monke
     monkeypatch.delenv("ADMIN_TOKEN")
     # An administrator's session, since no token is left to present.
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_overview=overview, local_accounts=FakeAccounts())
+    use_services(app, storage=SimpleNamespace(admin_overview=overview, local_accounts=_Accounts()))
     app.include_router(admin_security_checks.router)
     app.dependency_overrides[verify_admin_access] = lambda: "admin:u-1"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as other:
@@ -390,7 +401,7 @@ async def test_no_secret_the_checks_read_is_in_the_answer(checks_api, monkeypatc
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(checks_api) -> None:
     client, _, _, app = checks_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get(PATH, headers=ADMIN)
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
@@ -406,7 +417,7 @@ async def test_the_counted_actor_is_the_one_the_shared_token_acts_as(monkeypatch
         {
             "type": "http",
             "method": "GET",
-            "path": "/admin/agent/overview/security-checks",
+            "path": "/v1/admin/overview/security-checks",
             "query_string": b"",
             "headers": [],
             "client": ("203.0.113.9", 4000),

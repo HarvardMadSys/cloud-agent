@@ -78,7 +78,7 @@ async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(host_
     assert await host_pool_store.settings.read_settings() == applied[0]
 
 
-async def test_an_unchanged_patch_keeps_revision_and_null_is_persisted_for_reset(host_pool_store):
+async def test_an_unchanged_patch_keeps_revision_and_null_removes_the_value(host_pool_store):
     await host_pool_store.settings.seed_settings({"limit": 20, "secret": "ciphertext"})
     assert await host_pool_store.settings.update_settings({"limit": 20}, **BY_ADMIN) == (
         1,
@@ -86,7 +86,8 @@ async def test_an_unchanged_patch_keeps_revision_and_null_is_persisted_for_reset
     )
     revision, current = await host_pool_store.settings.update_settings({"secret": None}, **BY_ADMIN)
     assert revision == 2
-    assert current == {"limit": 20, "secret": None}
+    assert current == {"limit": 20}
+    assert await host_pool_store.settings.read_settings() == (2, {"limit": 20})
 
 
 async def test_concurrent_cross_field_updates_cannot_commit_an_invalid_combination(host_pool_store):
@@ -174,8 +175,8 @@ async def test_empty_deployment_starts_with_generated_keys_and_recovery_setup_re
             app.router.lifespan_context(app),
             client_class(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
         ):
-            assert (await client.get("/admin/agent/settings")).status_code == 401
-            initial = await client.get("/admin/agent/settings", headers=recovery)
+            assert (await client.get("/v1/admin/settings")).status_code == 401
+            initial = await client.get("/v1/admin/settings", headers=recovery)
             assert initial.status_code == 200
             assert initial.json()["setup"]["required"] is True
             # The first settings row generated the service keys the
@@ -184,7 +185,7 @@ async def test_empty_deployment_starts_with_generated_keys_and_recovery_setup_re
             assert initial.json()["secret_configured"]["compute_encryption_key"] is True
             assert settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") != signing_key
             saved = await client.put(
-                "/admin/agent/settings",
+                "/v1/admin/settings",
                 headers=recovery,
                 json={"settings": {"control_signing_secret": signing_key}},
             )

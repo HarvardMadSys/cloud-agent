@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/mcp';
 import { useAction } from '@/lib/useAction';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { serviceText } from '@/lib/i18n/mcpServiceText';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -74,7 +75,7 @@ export function McpAddDialog({
               setSecret('');
               clear();
             }}
-            className={`rounded-xl border p-4 text-left transition-colors ${selected?.name === template.name ? 'border-gray-800 bg-gray-50 dark:border-gray-300 dark:bg-white/5' : 'border-gray-200 hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5'}`}
+            className={`rounded-xl border p-4 text-left transition-colors ${selected?.name === template.name ? 'border-foreground bg-surface-hover/60' : 'border-border hover:bg-surface-hover/60'}`}
           >
             <span className="flex items-center gap-3">
               <McpServerIcon name={template.name} label={template.label} />
@@ -87,7 +88,7 @@ export function McpAddDialog({
         ))}
       </div>
       {selected ? (
-        <div className="mt-5 border-t border-gray-100 pt-4 dark:border-white/10">
+        <div className="mt-5 border-t border-border pt-4">
           {selected.launch ? (
             <p className="break-all font-mono text-xs text-secondary">
               {[selected.launch.command, ...selected.launch.args].join(' ')}
@@ -126,7 +127,7 @@ export function McpAddDialog({
             </FormField>
           ) : null}
           {selected.name === 'github' && authKind === 'static' ? (
-            <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm leading-6 text-gray-600 dark:bg-white/5 dark:text-gray-400">
+            <div className="mt-4 rounded-lg bg-surface-hover/60 p-4 text-sm leading-6 text-secondary">
               <p className="font-medium text-foreground">{t('mcpAdd.steps.title')}</p>
               <ol className="mt-2 list-decimal space-y-2 pl-5">
                 <li>
@@ -159,9 +160,7 @@ export function McpAddDialog({
               />
             </FormField>
           ) : (
-            <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
-              {signInHint(t, selected, authKind)}
-            </p>
+            <p className="mt-3 text-sm text-secondary">{signInHint(t, selected, authKind)}</p>
           )}
           {selected.name === 'github' && !selected.browser_sign_in_available ? (
             <p className="mt-2 text-xs text-secondary">{t('mcpAdd.gitHubUnavailable')}</p>
@@ -176,20 +175,19 @@ export function McpAddDialog({
               {error}
             </ErrorText>
           ) : null}
-          <button
-            type="button"
+          <Button
+            look="primary"
             disabled={authKind === 'static' && !secret.trim()}
-            aria-disabled={saving}
-            aria-busy={saving}
+            busy={saving}
             onClick={() => void run(() => connect(selected))}
-            className="ui-button ui-button-primary ui-button-held mt-4"
+            className="mt-4"
           >
             {saving
               ? t('mcpServers.state.connecting')
               : selected.name === 'github' && authKind === 'oauth'
                 ? t('mcpServers.signInGitHub')
                 : t('mcpAdd.connect', { name: selected.label })}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>

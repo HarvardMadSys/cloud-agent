@@ -17,10 +17,10 @@ import pytest
 from tests.unit.test_agent_runner_worktree import remote as remote
 from tests.unit.test_workspace_git_view import _git, backend as backend, manager_of
 
+from cloud_agent_host import source_preparation
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.turn import source_preparation
-from cloud_agent_host.turn.source_preparation import SourceRequest, materialize
-from cloud_agent_host.workspace_git import run_git
+from cloud_agent_host.source_preparation import SourceRequest, materialize
+from cloud_agent_host.workspace.workspace_git import run_git
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,7 +62,7 @@ class _Chat:
 
     def next_turn(self) -> None:
         source_preparation.import_retained_base(
-            request=self._request, manager=self._manager, spec=self._spec, backend=self._backend
+            request=self._request, files=self._manager.files, spec=self._spec, backend=self._backend
         )
 
     def changes(self) -> list[dict[str, Any]]:

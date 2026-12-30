@@ -130,7 +130,7 @@ async def test_a_release_goes_on_by_itself_once_the_provider_lists_every_node_ag
     """Meanwhile a read of the server only waits, and no extension is sent for it."""
     r, allocation = await _served(host_pool_store, hosts, monkeypatch)
     alerts = AsyncMock()
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", alerts)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", alerts)
     r.provider.extend = AsyncMock()
     _answers(r, **_RESTARTING, nodes=())
     release = await _queue(r, allocation, "retire")
@@ -169,7 +169,7 @@ async def test_a_release_gets_its_turn_after_an_extension_whose_answer_was_lost(
     """The extension is sent while the list is whole for a moment, and holds the release back."""
     r, allocation = await _served(host_pool_store, hosts, monkeypatch)
     alerts = AsyncMock()
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", alerts)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", alerts)
     lease_end = datetime.now(UTC) + timedelta(hours=4)
     _answers(r, **_RESTARTING, nodes=(), expires_at=lease_end)
     release = await _queue(r, allocation, "retire")
@@ -205,7 +205,7 @@ async def test_an_alert_whose_worker_stopped_is_sent_by_the_one_that_claims_next
 ):
     r, allocation = await _served(host_pool_store, hosts, monkeypatch)
     alerts = AsyncMock(side_effect=[asyncio.CancelledError(), None])
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", alerts)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", alerts)
     _answers(r, **_RESTARTING, nodes=())
     release = await _queue(r, allocation, "retire")
     for _ in range(9):
@@ -240,7 +240,7 @@ async def test_a_server_whose_release_waits_for_the_node_list_can_be_forced_out(
     assert waiting["state"] == "waiting", waiting
     assert bool(waiting["result"].get("external_pending")) is submitted
     assert ("cancel the release" in waiting["message"]) is not submitted
-    assert "remove the server by force" in waiting["message"]
+    assert "choose Remove server and tick that it is" in waiting["message"]
     if submitted:
         with pytest.raises(StorageConflict) as refused:
             await r.repo.cancel_operation(release)

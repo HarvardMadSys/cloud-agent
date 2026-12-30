@@ -15,8 +15,18 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.repositories.other': '{count} 个仓库',
   'integrations.gitlabDiscoveryOnly': '仅用于发现项目；暂不支持任务和合并请求。',
   'integrations.unreachable': '无法连接 {name}，部分仓库可能没有列出',
+  'integrations.withheld.singleSignOn':
+    '{organization} 要求先通过其单点登录才能访问仓库。请先登录，再重新授权 GitHub。',
+  'integrations.withheld.ipAllowList':
+    '{organization} 只允许其 IP 允许列表中的地址访问仓库。需要由其所有者在 GitHub 上添加本服务的地址。',
+  'integrations.withheld.appSuspended':
+    'GitHub App 在 {organization} 中已被暂停。{organization} 在 GitHub 上的管理者可以解除暂停。',
+  'integrations.withheld.unnamed':
+    '有组织要求单点登录，因此没有列出。如果需要它的仓库，请先在 GitHub 上登录该组织，再重新授权 GitHub。',
+  'integrations.withheld.signIn': '登录 {organization}',
   'integrations.reading': '仍在读取你的仓库…',
   'integrations.accessEnded': '{name} 的授权已失效。',
+  'integrations.addressChanged': '本站现在使用另一个 {name} 地址。',
   'integrations.comingSoon': '即将推出',
   'integrations.adminSetup': '需要管理员配置',
   'integrations.connect': '连接',
@@ -30,6 +40,8 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.cancel': '取消',
   'integrations.connectedNotice': '已连接 {name}。',
   'integrations.disconnectedNotice': '已断开 {name}。',
+  'integrations.disconnectedHereNotice':
+    '已在本站断开 {name}。{name} 上的授权仍然存在，请在其设置中移除。',
   'integrations.loadFailed': '无法加载集成。',
   'integrations.disconnectFailed': '无法断开 {name}。',
   'integrations.disconnectIntegrationFailed': '无法断开此集成。',

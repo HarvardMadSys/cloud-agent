@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Query
 
@@ -14,19 +14,19 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.projects import _project_response
-from cloud_agent.application.kept_logins import kept_sign_in_runtimes
-from cloud_agent.application.kept_models import readable_connections
-from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
-from cloud_agent.application.model_connections import model_connections_enabled
-from cloud_agent.application.model_sign_in import sign_in_offer
-from cloud_agent.application.operator_models import (
+from cloud_agent.application.models.kept_logins import kept_sign_in_runtimes
+from cloud_agent.application.models.kept_models import readable_connections
+from cloud_agent.application.models.model_connection_status import model_efforts, usable_runtimes
+from cloud_agent.application.models.model_connections import model_connections_enabled
+from cloud_agent.application.models.model_sign_in import sign_in_offer
+from cloud_agent.application.models.operator_models import (
     provided_default,
     provided_sources,
     without_own_models,
 )
-from cloud_agent.application.subscriptions import subscription_sources
+from cloud_agent.application.models.subscriptions import subscription_sources
 from cloud_agent.application.weather import weather_enabled
-from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
+from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.profile.model_preference import resolve_connection_default
 from cloud_agent.schemas.config import (
@@ -40,6 +40,7 @@ from cloud_agent.schemas.config import (
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.settings import boolean_setting, text_setting
 from cloud_agent.source_control.entitlement import ListedRepositories, list_repositories
+from cloud_agent.source_control.github_user_token import connected_elsewhere
 from cloud_agent.source_control.source_control import github_connect_configured
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,  # noqa: TC001 — FastAPI resolves it.
@@ -48,48 +49,20 @@ from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.plugins import supported_plugin_runtimes
 from cloud_agent_shared.runtime_catalog import (
     registered_runtimes,
-    runtime_reasoning_efforts,
     runtimes_supporting_mcp,
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import (
-        ConversationCommands,
-        ConversationQueries,
-        ModelConnectionRepository,
-        OperatorModelRepository,
-        SourceControlRepository as SourceControlPort,
-        SubscriptionModelRepository,
-    )
+    from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 
 #: How long the answer waits for GitHub to list the user's repositories: New task starts nothing
 #: while it reads this.
 _LISTING_WAIT_S = 5.0
-
-
-class ModelPreferenceReader(Protocol):
-    """Where an owner's newest turn ran, which a new task starts on."""
-
-    async def get_model_preference(self, user_id: str) -> ModelPreferenceView:
-        """The owner's newest turn's model and connection; empty when there is none."""
-        ...
-
-
-class _ConfigStorage(Protocol):
-    """The capabilities the config endpoint reaches for."""
-
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    model_connections: ModelConnectionRepository
-    model_preferences: ModelPreferenceReader
-    operator_models: OperatorModelRepository
-    source_control: SourceControlPort
-    subscription_models: SubscriptionModelRepository
 
 
 @router.get("/config", response_model=AgentConfigResponse)
@@ -104,19 +77,20 @@ async def get_agent_config(
     retry: bool = Query(
         False,
         description=(
-            "Ask GitHub again if it just failed to list this user's repositories. Without it, that "
-            "failure answers for half a minute, so that a read that waits for a listing sees it."
+            "Ask GitHub again if it just failed to list this user's repositories, or withheld some. "
+            "Without it, a failure answers for half a minute, so that a read that waits for a "
+            "listing sees it, and a list with some withheld for as long as a whole one."
         ),
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ConfigStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
 ) -> AgentConfigResponse:
     """What this deployment will actually accept."""
     if fresh and github.credentials is not None:
         github.credentials.forget_user(user["user_id"])
     elif retry and github.credentials is not None:
-        github.credentials.listings.retry(user["user_id"])
+        github.credentials.retry_listing(user["user_id"])
     (
         (listed_repos, github_account),
         named_projects,
@@ -158,10 +132,13 @@ async def get_agent_config(
         # The create endpoint answers 503 until the App is back.
         github_connected = False
     elif github_connect_configured(github.credentials):
-        # Where users can connect their own GitHub, connecting comes first. A connection whose
-        # token GitHub has refused, or this deployment cannot read, has to be made again.
+        # Where users can connect their own GitHub, connecting comes first. A connection has to be
+        # made again if GitHub has refused its token, this deployment cannot read it, or it is
+        # for another address.
         github_connected = not listed_repos.reconnect and bool(
-            github_account and github_account.get("access_token_ciphertext")
+            github_account
+            and github_account.get("access_token_ciphertext")
+            and not connected_elsewhere(github_account, github.credentials)
         )
     else:
         # Nothing to connect to: the allowlist is the whole entitlement.
@@ -183,6 +160,7 @@ async def get_agent_config(
         repos=listed_repos.names,
         repos_incomplete=github_connected and not listed_repos.complete,
         repos_reading=github_connected and listed_repos.reading,
+        repos_withheld=github_connected and bool(listed_repos.withheld),
         named_projects=named_projects,
         runtimes=runtimes,
         sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
@@ -198,7 +176,6 @@ async def get_agent_config(
         disabled_model_connections=sum(
             1 for row in model_connections if not row.get("enabled") and usable_runtimes(row)
         ),
-        runtime_reasoning_efforts=runtime_reasoning_efforts(),
         default_model=connection_default[0] if connection_default else None,
         default_model_connection_id=connection_default[1] if connection_default else None,
         model_connections_enabled=model_connections_enabled(),
@@ -230,7 +207,7 @@ async def get_agent_config(
 
 
 async def _repositories_and_account(
-    store: _ConfigStorage | None, github: GitHubAppState, user_id: str
+    store: Storage | None, github: GitHubAppState, user_id: str
 ) -> tuple[ListedRepositories, dict[str, Any] | None]:
     """Read repository entitlement before the GitHub account it can invalidate."""
     repos = await list_repositories(
@@ -248,9 +225,7 @@ async def _repositories_and_account(
     return repos, account
 
 
-async def _model_preference_for_user(
-    store: _ConfigStorage | None, user_id: str
-) -> ModelPreferenceView:
+async def _model_preference_for_user(store: Storage | None, user_id: str) -> ModelPreferenceView:
     """Where the owner's newest turn ran; empty without a store."""
     if store is None:
         return ModelPreferenceView()
@@ -271,24 +246,22 @@ def _connection_option(row: dict[str, Any]) -> ModelConnectionOption:
     )
 
 
-async def _model_connections_for_user(
-    store: _ConfigStorage | None, user_id: str
-) -> list[dict[str, Any]]:
+async def _model_connections_for_user(store: Storage | None, user_id: str) -> list[dict[str, Any]]:
     """The owner's live connections; none without a store, like the other reads."""
     if store is None:
         return []
     return await store.model_connections.list_model_connections(user_id=user_id)
 
 
-async def _provided_sources(store: _ConfigStorage | None) -> list[dict[str, Any]]:
+async def _provided_sources(store: Storage | None) -> list[dict[str, Any]]:
     """What the deployment provides to every owner; none without a store."""
     if store is None:
         return []
-    return await provided_sources(store.operator_models)
+    return await provided_sources(store)
 
 
 async def _listed_subscription_models(
-    store: _ConfigStorage | None, user_id: str
+    store: Storage | None, user_id: str
 ) -> dict[str, tuple[str, ...]]:
     """The models this owner's own CLIs listed, by runtime; none without a store."""
     if store is None:
@@ -296,10 +269,10 @@ async def _listed_subscription_models(
     return await store.subscription_models.listed_models(user_id=user_id)
 
 
-async def _named_projects_for_user(store: _ConfigStorage | None, user_id: str) -> list[Any]:
-    """The owner's active named projects; none when the store does not carry them."""
-    projects = getattr(store, "projects", None)
-    list_fn = getattr(projects, "list_named_projects", None)
-    if list_fn is None:
+async def _named_projects_for_user(store: Storage | None, user_id: str) -> list[Any]:
+    """The owner's active named projects; none without a store."""
+    if store is None:
         return []
-    return [_project_response(row) for row in await list_fn(user_id=user_id)]
+    return [
+        _project_response(row) for row in await store.projects.list_named_projects(user_id=user_id)
+    ]

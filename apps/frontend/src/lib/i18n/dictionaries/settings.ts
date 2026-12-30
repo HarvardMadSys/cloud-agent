@@ -5,7 +5,9 @@ export const settingsEn = english({
   'settings.shortcuts.navigation': 'Navigation',
   'settings.shortcuts.recordingHelp':
     'Click a shortcut, then press {modifier} with a letter, optionally with Shift. Esc cancels.',
-  'settings.shortcuts.search': 'Search tasks',
+  'settings.shortcuts.search': 'Search',
+  'settings.shortcuts.searchAbout':
+    'Searches your tasks. In the admin console, it searches the console.',
   'settings.shortcuts.sidebar': 'Toggle task list',
   'settings.shortcuts.workspace': 'Toggle workspace',
   'settings.shortcuts.change': 'Change shortcut for {action}',
@@ -34,6 +36,7 @@ export const settingsEn = english({
   'settings.profile.image': 'Profile image',
   'settings.profile.upload': 'Upload image',
   'settings.profile.remove': 'Remove image',
+  'settings.profile.companion': 'Pokémon',
   'settings.profile.imageHelp': 'PNG, JPEG, or WebP up to 2 MB',
   'settings.profile.firstName': 'First name',
   'settings.profile.lastName': 'Last name',
@@ -137,6 +140,6 @@ export const settingsEn = english({
   'settings.gettingStarted.act.model': 'Connect',
   'settings.gettingStarted.act.enable': 'Enable',
   'settings.gettingStarted.act.connect': 'Connect',
-  'settings.gettingStarted.act.repository': 'Grant',
+  'settings.gettingStarted.act.repository': 'Choose',
   'settings.gettingStarted.act.task': 'Start',
 });

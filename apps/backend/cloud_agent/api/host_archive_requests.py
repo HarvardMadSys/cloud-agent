@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Response
 
@@ -24,7 +24,6 @@ from cloud_agent.sandbox_archive.archive_requests import (
 from cloud_agent.sandbox_archive.archive_signer import (
     ArchiveSigner,
     ArchiveStorageUnavailable,
-    ArchiveVersioningDisabled,
 )
 from cloud_agent.schemas.archive_requests import (
     ArchiveRequestsRequest,
@@ -34,8 +33,8 @@ from cloud_agent.schemas.archive_requests import (
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import HostPoolRepository
     from cloud_agent.sandbox_archive.archive_requests import PlannedOperation
+    from cloud_agent.storage.assembly import Storage
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 logger = logging.getLogger(__name__)
@@ -48,12 +47,6 @@ _SIGNER = ArchiveSigner()
 def get_archive_signer() -> ArchiveSigner:
     """The process's signer, which keeps one SDK client and the versioning answer."""
     return _SIGNER
-
-
-class _ArchiveStorage(Protocol):
-    """The capability this module's handler reaches the store for."""
-
-    host_pool: HostPoolRepository
 
 
 def _refused(host: str, action: str, key: str, reason: str) -> None:
@@ -85,7 +78,7 @@ def _plan(
     return planned
 
 
-async def _current_policy(store: _ArchiveStorage, bucket: str) -> SandboxArchivePolicy:
+async def _current_policy(store: Storage, bucket: str) -> SandboxArchivePolicy:
     try:
         policy = await store.host_pool.sandbox_archive_policy()
     except SandboxArchivePolicyError:
@@ -108,7 +101,7 @@ async def sign_archive_requests(
     body: ArchiveRequestsRequest,
     response: Response,
     host: dict[str, Any] = Depends(authenticate_host),
-    store: _ArchiveStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     signer: ArchiveSigner = Depends(get_archive_signer),
 ) -> ArchiveRequestsResponse:
     """Sign each operation for the authenticated host, or refuse the whole batch."""
@@ -127,12 +120,6 @@ async def sign_archive_requests(
         signed = await asyncio.to_thread(
             lambda: [signer.sign(policy, operation.signing) for operation in planned]
         )
-    except ArchiveVersioningDisabled:
-        raise typed_error(
-            409,
-            "archive_versioning_disabled",
-            "The archive bucket must keep object versions before archives are written.",
-        ) from None
     except ArchiveStorageUnavailable as exc:
         logger.warning(
             "archive_request_signing_failed",

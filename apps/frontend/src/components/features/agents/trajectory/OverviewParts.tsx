@@ -1,19 +1,15 @@
 'use client';
 
-import { Fragment } from 'react';
+import { Fragment, useRef } from 'react';
 
 import { useT } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { formatDuration } from '@/lib/metricFormat';
+import { FilterChip } from '@/components/ui/FilterChip';
+import { wholeDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
-import type { AxisTick } from './trajectoryAxis';
+import { useWidth } from '@/lib/useWidth';
+import { axisLabels, type AxisTick } from './trajectoryAxis';
 import type { DomainRange, TimelineMode, TimelineModel } from './trajectoryTimeline';
-
-const CONTROL =
-  'ui-focus-ring flex h-5 min-w-[1.25rem] items-center justify-center rounded-md px-1.5 text-[12px] leading-none text-muted ui-press hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-surface-hover aria-pressed:font-medium aria-pressed:text-foreground';
-
-/** A tick label this close to an edge is aligned to that edge, so it is not cut off. */
-const EDGE_LABEL_FRACTION = 0.04;
 
 export function OverviewControls({
   mode,
@@ -49,15 +45,14 @@ export function OverviewControls({
         onChange={onModeChange}
       />
       {mode === 'time' && timed ? (
-        <button
-          type="button"
-          aria-pressed={compressed}
+        <FilterChip
+          pressed={compressed}
           title={t('trajectory.compressGapsTitle')}
           onClick={() => onCompressedChange(!compressed)}
-          className={CONTROL}
+          className="-my-1"
         >
           {t('trajectory.compressGaps')}
-        </button>
+        </FilterChip>
       ) : null}
     </div>
   );
@@ -74,7 +69,7 @@ export function OverviewGrid({ ticks, window }: { ticks: AxisTick[]; window: Dom
         <span
           key={tick.at}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 w-px bg-gray-100 dark:bg-white/[0.06]"
+          className="pointer-events-none absolute inset-y-0 w-px bg-surface-hover"
           style={{ left: `${fractionIn(window, tick.at) * 100}%` }}
         />
       ))}
@@ -84,37 +79,31 @@ export function OverviewGrid({ ticks, window }: { ticks: AxisTick[]; window: Dom
 
 /** The tick labels under the track, for the window on screen. */
 export function OverviewAxis({ ticks, window }: { ticks: AxisTick[]; window: DomainRange }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const width = useWidth(ref) || 600;
   return (
     <div
+      ref={ref}
       aria-hidden="true"
       data-timeline-axis="true"
       className="relative h-4 min-w-0 flex-1 overflow-hidden text-[12px] leading-none tabular-nums text-muted"
     >
-      {ticks.map((tick) => {
-        const fraction = fractionIn(window, tick.at);
-        const shift =
-          fraction < EDGE_LABEL_FRACTION
-            ? '0'
-            : fraction > 1 - EDGE_LABEL_FRACTION
-              ? '-100%'
-              : '-50%';
-        return (
-          <span
-            key={tick.at}
-            data-axis-tick={tick.label}
-            className="absolute top-0.5 whitespace-nowrap"
-            style={{ left: `${fraction * 100}%`, transform: `translateX(${shift})` }}
-          >
-            {tick.label}
-          </span>
-        );
-      })}
+      {axisLabels(ticks, window, width).map(({ at, label, left }) => (
+        <span
+          key={at}
+          data-axis-tick={label}
+          className="absolute top-0.5 whitespace-nowrap"
+          style={{ left: `${(left / width) * 100}%` }}
+        >
+          {label}
+        </span>
+      ))}
     </div>
   );
 }
 
 function breakTitle(t: Translator, removedMs: number): string {
-  return t('trajectory.gapRemoved', { duration: formatDuration(removedMs) ?? '' });
+  return t('trajectory.gapRemoved', { duration: wholeDuration(removedMs) ?? '' });
 }
 
 /**
@@ -139,7 +128,7 @@ export function BreakMarkers({ model }: { model: TimelineModel }) {
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 z-[5] w-[5px] -translate-x-1/2 border-x border-dashed border-gray-400 bg-white dark:border-gray-500 dark:bg-gray-900"
+              className="pointer-events-none absolute inset-y-0 z-[5] w-[5px] -translate-x-1/2 border-x border-dashed border-border-strong bg-surface"
               style={{ left }}
             />
           </Fragment>

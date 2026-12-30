@@ -15,6 +15,12 @@ import {
   type RequestCompositionApi,
   type ThreadContextApi,
 } from '@/lib/api/agents';
+import {
+  compositionCategory,
+  contextPoint,
+  requestComposition,
+  threadContext,
+} from '@/test/threadContext';
 import type { AgentJob } from '../../types';
 import { useJobRunActions } from '../../job-detail/useJobRunActions';
 import { ContextDashboard } from './ContextDashboard';
@@ -34,82 +40,29 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
 const JOB = { id: 'j', threadId: 't', state: 'running' } as AgentJob;
 
 function point(index: number, overrides: Partial<ContextPointApi> = {}): ContextPointApi {
-  return {
-    index,
-    job_id: 'j',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: index + 1,
-    event_id: 100 + index,
-    at: null,
+  return contextPoint(index, {
     prompt_tokens: 1000 * (index + 1),
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    uncached_input_tokens: 0,
-    output_tokens: 10,
-    context_window: null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-    usage_id: null,
     categories: [100 * (index + 1)],
-    step_ms: 1000,
     ...overrides,
-  };
+  });
 }
 
 const first = (count: number) => Array.from({ length: count }, (_, index) => point(index));
 
 function view(requests: ContextPointApi[], compactedAfter = false): ThreadContextApi {
-  const latest = requests[requests.length - 1];
-  return {
-    thread_id: 't',
+  return threadContext({
     generated_at: `2026-10-29T12:00:0${requests.length}Z`,
-    latest: {
-      point: latest,
-      compacted_after: compactedAfter,
-      turn_active: true,
-    },
-    peak: latest,
-    turns: [],
+    latest: { point: requests.at(-1)!, compacted_after: compactedAfter, turn_active: true },
     requests,
-    compactions: [],
-    coverage: { attempts_observed: 1, main_requests: requests.length, subagent_requests: 0 },
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
     category_keys: ['tool_results'],
-    tokens: null,
-  } as unknown as ThreadContextApi;
+  });
 }
 
-function composition(eventId: number): RequestCompositionApi {
-  const request = point(eventId - 100);
-  const tokens = 100 * (request.index + 1);
-  return {
-    request,
-    runtime: 'claude-code',
-    native: null,
-    native_relation: null,
-    native_status: 'not_offered',
-    reconstructed: {
-      categories: [
-        { key: 'tool_results', entries: 1, chars: tokens * 4, tokens, truncated_entries: 0 },
-      ],
-      entries: [],
-      entries_omitted: 0,
-      boundary: null,
-      excluded: {
-        compacted: 0,
-        superseded_attempts: 0,
-        subagent: 0,
-        this_request_output: 0,
-      },
-      copied_turns: 0,
-      events_capped: false,
-    },
-  } as unknown as RequestCompositionApi;
+function composition(spanId: string): RequestCompositionApi {
+  const request = point(Number(spanId.split(':')[1]) - 1);
+  return requestComposition(request, [], {
+    reconstructed: { categories: [compositionCategory('tool_results', request.categories[0])] },
+  });
 }
 
 /** The dashboard on a page whose Escape stops the run. */
@@ -150,14 +103,14 @@ function escape() {
 
 /** Holds the read of every request after the first two until it is answered. */
 function holdNewReads() {
-  const waiting = new Map<number, () => void>();
-  vi.mocked(getRequestComposition).mockImplementation((_job, eventId) =>
-    eventId < 102
-      ? Promise.resolve(composition(eventId))
-      : new Promise((resolve) => waiting.set(eventId, () => resolve(composition(eventId)))),
+  const waiting = new Map<string, () => void>();
+  vi.mocked(getRequestComposition).mockImplementation((_job, spanId) =>
+    ['1:1', '1:2'].includes(spanId)
+      ? Promise.resolve(composition(spanId))
+      : new Promise((resolve) => waiting.set(spanId, () => resolve(composition(spanId)))),
   );
-  return async (eventId: number) => {
-    await act(async () => waiting.get(eventId)!());
+  return async (spanId: string) => {
+    await act(async () => waiting.get(spanId)!());
   };
 }
 
@@ -214,7 +167,7 @@ describe('the Context dashboard when a new request arrives', () => {
       'They add up to 200, estimated from the text’s size. The provider reported 2K for the whole request.',
     );
 
-    await answer(102);
+    await answer('1:3');
     expect(within(now).getByText('Parts, estimated')).toBeInTheDocument();
     expect(within(browser).getByText('Request 3 · run 1')).toBeInTheDocument();
   });
@@ -226,7 +179,7 @@ describe('the Context dashboard when a new request arrives', () => {
     const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
     rerender(page(view(first(3))));
     expect(dialog).toBeInTheDocument();
-    await answer(102);
+    await answer('1:3');
     expect(dialog).toBeInTheDocument();
     escape();
     expect(dialog).not.toBeInTheDocument();

@@ -53,13 +53,13 @@ common changes, start with these files (backend paths are relative to
 |---|---|
 | Job or conversation HTTP behavior | `cloud_agent/api/jobs.py`, `catalog.py`, `turns.py`, or `threads.py`. `api/routes.py` mounts every agent surface listed in `SURFACE_ROUTERS`. |
 | Request or response validation | The owning module in `cloud_agent/schemas/`, imported directly. |
-| A new caller of task creation | `cloud_agent/application/job_admission.py`; `api/jobs.py` is an existing caller. |
+| A new caller of task creation | `cloud_agent/application/messages/job_admission.py`; `api/jobs.py` is an existing caller. |
 | Workspace files, terminals, or Git views | `cloud_agent/api/workspace.py` and `sandbox_manager/sandbox_manager_client.py`; host handling is in `cloud_agent_host/manager_api/workspaces.py` and `terminals.py`, which `sandbox_manager.py` assembles into the app. |
 | A query or persistent field | The repository in `cloud_agent/storage/repositories/` that owns the data, plus an additive revision under `apps/backend/migrations/versions/` for schema changes. |
-| Compute-resource lifecycle | `cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
+| Compute-resource lifecycle | `cloud_agent/application/compute/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
 | Host claims or worker HTTP calls | `cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the orchestration in `service/host_service.py` and `turn/turn_child.py`. |
 | Retained-container values or lifecycle | `cloud_agent_host/container/chat_sandbox_models.py` for value types; `container/chat_sandbox.py` for Docker lifecycle. |
-| CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; discovery facts are in `cloud_agent_shared/runtime_catalog.py`, shared pins in `shared_protocol.py`, image pins in `deploy/sandbox/Dockerfile.agent-sandbox`. |
+| CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; the facts about each CLI, its version in the image included, are in `cloud_agent_shared/runtime_catalog.py`, and `deploy/sandbox/Dockerfile.agent-sandbox` holds the same versions. |
 | Browser UI or a BFF route | `apps/frontend/src/`; browser API clients are in `src/lib/api/agents/`, job-page components and hooks in `components/features/agents/job-detail/`. |
 
 Keep a change in the module that owns the behavior. Extract a flow when it
@@ -249,13 +249,13 @@ npm run look -- /tmp/after
 npm run look:compare -- /tmp/before /tmp/after --allow 'type: added "button"'
 ```
 
-`npm run look` builds the app and opens the signed-in screens with the browser
-tests' fixtures, in light, in dark and, for the main ones, at a phone's width.
-It writes each screen, and each menu, dialog and form it can open there, as a
-picture and as HTML with the attributes and classes in order. The folder must
-be a new one. The run fails if a screen does not show its answers, or if a
-button that `look.screens.ts` names is gone or does nothing. What follows the
-folder goes to Playwright, such as `--grep settings`, and
+`npm run look` builds the app and opens its screens, before and after sign-in,
+with the browser tests' fixtures, in light, in dark and, for the main ones, at
+a phone's width. It writes each screen, and each menu, dialog and form it can
+open there, as a picture and as HTML with the attributes and classes in order.
+The folder must be a new one. The run fails if a screen does not show its
+answers, or if a button that `look.screens.ts` names is gone or does nothing.
+What follows the folder goes to Playwright, such as `--grep settings`, and
 `CLOUD_AGENT_E2E_SKIP_BUILD=1` keeps the last build unless the source is newer.
 
 `npm run look:compare` prints each difference once, with the number of places
@@ -267,8 +267,8 @@ attribute, `type: added` any value where there was none, and
 
 The comparison does not see:
 
-- signed-out pages, empty lists, pages that failed to load, and what opens only
-  from inside a dialog;
+- the waiting list and the `/setup` page, empty lists, pages that failed to
+  load, and what opens only from inside a dialog;
 - a change that is only in a stylesheet, where the pictures do not reach: below
   the window, which is 1800 pixels high, or out of view in a pane that scrolls.
   The HTML has the elements and classes there, but not their styles;
@@ -367,9 +367,11 @@ either directory or imports a module under `tests/` that does, and every test
 file below a `conftest.py` that does. The web unit tests are the files that
 import a changed module, directly or through other modules
 (`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
-check only the changed files their ignore files do not name. `Web builds` is
+check only the changed files their ignore files do not name. The few files
+outside `apps/frontend/` that its tests and scripts read (`READ_BY_WEB` in
+`scripts/ci_affected.py`) count as part of the web app. `Web builds` is
 skipped when the web app's changes are only unit tests, Markdown, the ESLint
-ratchets or the OpenAPI snapshot. It builds without VS Code, and skips the
+ratchets, the OpenAPI snapshot or the shared examples in `tests/fixtures/`. It builds without VS Code, and skips the
 browser tests that open it, unless the change is to VS Code's own files, the
 package manifest or lock, the build's configuration files and loaders, or the
 Content-Security-Policy. What those tests alone would catch therefore shows on
@@ -510,7 +512,9 @@ remaining administrator work:
    and `refs/heads/main` for CI. Publication and the
    [fast-forward to `main`](../../.github/workflows/sync-main.yml) need no
    self-hosted runner, so leave them out. Deny pull-request merge and head
-   refs and every other workflow file.
+   refs and every other workflow file. That also shuts out this repository's
+   own pull requests, whose general jobs use `chameleon` today, so first change
+   the `general` output of `Classify Changes` back to `ubuntu-24.04` for them.
 3. Until then, require approval for fork workflows from every external
    contributor, not only first-time ones.
 4. Verify with an untrusted fork that edits a workflow to request a persistent

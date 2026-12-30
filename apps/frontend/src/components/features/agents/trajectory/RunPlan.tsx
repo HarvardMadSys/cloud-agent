@@ -3,12 +3,11 @@
 import { useMemo } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import type {
-  RecordedFileSelection,
-  RecordedTurnOutputs,
-} from '../conversation/recordedTurnOutputs';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
+import type { RecordedFileSelection } from '../types';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { InlineCode } from './inlineCode';
 import { OutcomeMessage } from './OutcomeMessage';
@@ -20,12 +19,12 @@ import type { TrajectoryStep } from './trajectorySteps';
 const STATUS: Record<string, { mark: string; tone: string; words: TranslationKey }> = {
   completed: {
     mark: '✓',
-    tone: 'text-emerald-700 dark:text-emerald-400',
+    tone: 'text-status-success',
     words: 'trajectory.task.status.completed',
   },
   in_progress: {
     mark: '•',
-    tone: 'text-amber-700 dark:text-amber-400',
+    tone: 'text-status-info',
     words: 'trajectory.task.status.inProgress',
   },
   pending: { mark: '○', tone: 'text-muted', words: 'trajectory.task.status.pending' },
@@ -46,7 +45,7 @@ export function PlanChecklist({
     <div
       data-list-row=""
       data-run-checklist=""
-      className={`border-b border-gray-100 px-3 py-2 text-[12px] dark:border-white/5 ${tone}`}
+      className={`border-b border-border/60 px-3 py-2 text-[12px] ${tone}`}
     >
       <p className="font-medium text-foreground">
         {t('composer.todos')}
@@ -70,7 +69,7 @@ export function PlanChecklist({
               >
                 {status?.mark ?? '–'}
               </span>
-              <span className="min-w-0 break-words text-gray-700 dark:text-gray-300">
+              <span className="min-w-0 break-words text-secondary">
                 <InlineCode text={todoName(t, { id: task.id, subject })} />
                 <span className="sr-only">
                   {': '}
@@ -86,8 +85,8 @@ export function PlanChecklist({
 }
 
 const OUTCOME_TONE: Record<RunOutcome, string> = {
-  completed: 'text-emerald-700 dark:text-emerald-400',
-  failed: 'text-red-600 dark:text-red-400',
+  completed: 'text-status-success',
+  failed: 'text-status-error',
   stopped: 'text-muted',
   cancelled: 'text-muted',
 };
@@ -124,7 +123,7 @@ export function RunOutcomeCard({
       aria-label={t('trajectory.outcomeCard.region')}
       data-list-row=""
       data-run-outcome={job.id}
-      className={`border-b border-gray-100 px-3 py-2.5 text-[12px] last:border-b-0 dark:border-white/5 ${tone}`}
+      className={`border-b border-border/60 px-3 py-2.5 text-[12px] last:border-b-0 ${tone}`}
     >
       <p className={`font-medium ${OUTCOME_TONE[outcome]}`}>
         {t(`trajectory.label.${OUTCOME_LABEL[outcome]}`)}
@@ -139,13 +138,13 @@ export function RunOutcomeCard({
                   : 'trajectory.outcomeCard.lastMessage',
               )}
             </span>
-            <button
-              type="button"
+            <Button
+              look="text"
               onClick={() => onSelectStep(message.step.key)}
-              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-secondary ui-press hover:bg-gray-100 hover:text-foreground dark:hover:bg-white/10"
+              className="-my-[3px] shrink-0 [@media(pointer:coarse)]:-my-[11px]"
             >
               {t('trajectory.outcomeCard.openStep')}
-            </button>
+            </Button>
           </div>
           <OutcomeMessage key={message.step.key} text={message.text} onFold={onFold} />
         </>

@@ -134,7 +134,7 @@ replacement does. The downgrade drops both columns: a code already mailed
 stops working, and its link keeps working.
 
 Mail sent through SMTP shows the code from this release on. Mail sent through
-Tencent SES shows it once **Admin → Settings → Accounts** names a verification
+Tencent SES shows it once **Admin → Settings → Email and SMS** names a verification
 template with the code, approved with `{{code}}` beside `{{link}}` and
 `{{site_name}}`; until then it carries its link alone, and the account pages
 ask for no code.
@@ -178,7 +178,7 @@ repository then imports only where its owner turned the import on.
 ### An account can have its own limit on running turns
 
 `0165_account_running_turns` adds `agent_local_accounts.max_running_turns`, one
-account's own limit in place of **Running turns per user**
+account's own limit in place of **Running turns**
 ([operations](operations.md#running-turns-per-user)): empty follows the setting,
 and `0` is no limit. Every existing account starts empty, so nothing changes.
 Adding the column changes only the catalog, and validating its `CHECK` reads the
@@ -196,7 +196,7 @@ default was no limit ([Running turns per user](operations.md#running-turns-per-u
 [Queued turns per user](operations.md#queued-turns-per-user)). An upgraded
 deployment follows the new defaults unless its saved settings already hold a
 value: one that first started on a release with these settings saved `0`, no
-limit, and keeps it. Check both under **Admin → Settings → Operations**.
+limit, and keeps it. Check both under **Admin → Settings → Tasks**.
 
 ### Running turns are indexed by user
 
@@ -223,6 +223,21 @@ downgrade refuses nothing: it builds the thirteen again and drops the four.
 removed containers, sandbox incidents, environment actions and Forks. It
 changes no row, is built and run again in the same way, and the control plane
 being replaced serves on it. The downgrade drops the five.
+
+### Work that was given up is counted through indexes
+
+`0207_given_up_indexes` adds five small indexes, which the metrics of the
+[background queues](deployment-reliability.md#background-queues) read. Each holds
+only the rows of work that was given up. It changes no row. Every index is built
+`CONCURRENTLY`: writes go on, and each build waits for the transactions already
+running to finish. When it is interrupted, apply the revision again, which drops
+an invalid index and builds it anew. The downgrade drops the five.
+
+The control plane being replaced serves on this revision only if it includes
+[#3124](https://github.com/HarvardMadSys/cloud-agent/pull/3124), so deploy a version
+with that change first. An earlier version can take over 20 seconds to claim a server
+operation when 20,000 are due. When you go back to such a version, downgrade this
+revision together with the image.
 
 ### Imported notes wait for their owner's approval
 
@@ -287,7 +302,7 @@ column, so it serves on this revision until its replacement does. The
 downgrade drops the column and its count.
 
 From this release a code also never verifies an address listed in
-**Admin → Settings → Accounts** as an administrator's, since proving it makes
+**Admin → Settings → Sign-in** as an administrator's, since proving it makes
 the account an administrator, nor an address on a sign-up domain the approval
 policy lists, since proving it approves the account; verification
 mail to such an address shows its link alone.
@@ -301,13 +316,28 @@ upgrading.
 
 The Sandbox Manager's allowed hosts, which earlier releases saved as
 `broker_url_allowed_hosts`, are now read only as
-`sandbox_manager_url_allowed_hosts`. Save them again as **Sandbox manager host
-allowlist** in Admin → Settings: until then, the control plane accepts any
+`sandbox_manager_url_allowed_hosts`. Save them again as **Allowed sandbox
+manager addresses** in Admin → Settings: until then, the control plane accepts any
 hostname.
+
+### Settings have shorter names
+
+Most settings in Admin → Settings have a shorter name, and a unit is written
+beside the value instead of in the name: **Session lifetime (days)** is now
+**Sign in again after**, with `30 days`. **Find a setting** still finds each one by
+the name it had before. Keys, values, environment variables and the admin API's
+routes are the same.
+
+### Settings have a page for each subject
+
+The tabs of Admin → Settings are now eleven pages, such as
+`/admin/settings/sign-in`, and a setting may be on another one than before. An
+address with `?tab=` opens the page that took the tab's place, and a link to a
+setting still opens that setting.
 
 ### Mail settings take only the values they list
 
-**Email provider** and **SMTP security** in **Admin → Settings → Accounts** no
+**Send email with** and **SMTP security** in **Admin → Settings → Email and SMS** no
 longer take any text. A wrong value saved earlier stays, and keeps account mail
 off as before, until a listed one replaces it. A value that differs from a
 listed one only in case or surrounding space now stands for it: a provider saved
@@ -316,8 +346,8 @@ as `SMTP`, which kept account mail off, sends mail after the upgrade.
 ### Each host has its own sandbox manager credential
 
 One `AGENT_SANDBOX_MANAGER_TOKEN` used to be saved in Admin → Settings and held
-by every host. The control plane now derives one for each host from the host and
-worker signing key and the host's name, and server setup writes it. The saved
+by every host. The control plane now derives one for each host from the server
+signing key and the host's name, and server setup writes it. The saved
 setting is no longer read, and the variable can be removed from the control
 plane's environment.
 
@@ -334,7 +364,8 @@ you keep yourself, put its credential there before you activate the host. After
 machine, in the deployment's directory:
 
 ```bash
-AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -m cloud_agent.deployment.host_manager_token <host>
 ```
@@ -483,8 +514,8 @@ before the upgrade. To keep one whose release is `unknown`, do not retry it,
 because the retry runs the release. Instead:
 
 1. Before the upgrade, note the server's `policy`, `revision` and `expires_at`
-   from `GET /admin/agent/servers`.
-2. Send `PATCH /admin/agent/compute-allocations/{allocation_id}/policy` with
+   from `GET /v1/admin/servers`.
+2. Send `PATCH /v1/admin/compute-allocations/{allocation_id}/policy` with
    `expected_revision` set to that revision, `"management_mode": "observe"`, and
    the noted policy with `enabled` and `rotation_enabled` set to `false`. The
    request replaces the whole policy. Nothing renews the server from here on, so
@@ -501,7 +532,8 @@ stop its runners, which cannot be cancelled.
 The revision changes only those rows, which no worker holds, and waits at most
 five seconds for each lock. The control plane being replaced serves on it. If
 that control plane leaves another operation `unknown` before its replacement
-starts, retry it under **Activity**. The downgrade changes nothing.
+starts, retry it under **Operations** on the Servers page. The downgrade changes
+nothing.
 
 ### The table of held MCP calls is dropped
 
@@ -665,6 +697,17 @@ goes on. `deploy.sh` may wait up to `SHARED_READY_TIMEOUT`, 15 minutes by defaul
 between the two. The revision waits at most five seconds for each lock; apply it
 again when it fails.
 
+### Turns name the saved state of their files
+
+`0187_files_point` adds two nullable columns to `agent_jobs`: `files_point`, the
+[restore point](operations.md#restore-points) of the files a turn began with, and
+`files_point_reason`, why it has none. Both are empty for every turn the database
+already holds, and for every turn while restore points are off. The revision changes
+only the catalog. It waits at most five seconds for the table's lock and fails
+without a change when it cannot get it; apply it again. The control plane being
+replaced serves on it. The downgrade drops both columns. The saved states then stay
+in their sandboxes, unused, until those are deleted.
+
 ### Restored files are recorded
 
 `0188_file_restores` adds a table with each request to put a chat's files back. The
@@ -691,7 +734,7 @@ serves on the revision. The revision waits at most five seconds for its lock and
 fails without a change when it cannot get it; apply it again. The downgrade drops
 the column.
 
-A host below its **Storage reserve for new sandboxes** no longer restores a paused
+A host below its **Free disk to keep** no longer restores a paused
 chat, which it did before. With a single server such a chat waits until storage is
 free or the reserve is lowered.
 
@@ -731,8 +774,8 @@ script need less. With the default settings nothing changes.
 
 ### Environment tests and prebuilds follow the repository size limit
 
-An environment test or a prebuild now imports a repository up to the **Repository
-size limit** set in Admin ([Sandbox settings](operations.md#sandbox-settings)), as
+An environment test or a prebuild now imports a repository up to the size of
+**Largest repository** in Admin ([Sandbox settings](operations.md#sandbox-settings)), as
 a chat's first turn does. Earlier releases used the server's own
 `AGENT_SOURCE_IMPORT_MAX_MIB`. Where Admin's limit is the higher one, a test or a
 prebuild that failed for its repository's size now works. Where it is the lower
@@ -749,13 +792,9 @@ the downgrade changes nothing.
 The revision locks only the rows it deletes, which no request needs. It waits at
 most five seconds for each lock and fails without a change when it cannot get
 one; apply it again. The control plane being replaced serves on it until its
-replacement does, but still makes copies in that time. Once it is stopped, run
-the revision's statement again to delete those too; it can be run any number of
-times:
-
-```sql
-DELETE FROM agent_model_connection_scan_keys;
-```
+replacement does, but still makes copies in that time.
+[`0198_drop_unused_tables`](#two-unused-tables-and-four-unused-columns-are-dropped)
+deletes those with the table.
 
 Database backups made before the upgrade still hold the copies.
 
@@ -878,7 +917,8 @@ deployment's directory. The command works on an earlier release too, and changes
 nothing:
 
 ```bash
-AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -c 'import ipaddress, os, re
 for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
@@ -920,9 +960,6 @@ them changes stored data.
 - **Next pages.** A next-page cursor of the conversation list or of a
   conversation search issued before the upgrade is refused. Loading the list
   again starts from its first page.
-- **Profiling samples.** While operation profiling collects, each record a host
-  of the previous release delivers is refused with 422, and the host drops that
-  sample. Stop collection for the rollout to keep the samples whole.
 
 ### The tunnel firewall on the control-plane machine
 
@@ -1037,12 +1074,12 @@ setup entered by hand, which refused large files and every release bundle. These
 two locations now have their own limits, and the locations for attachments and
 profile pictures keep theirs:
 
-- `/api/v1/agent/jobs/<job>/files`: 13 MiB.
-- `/api/admin/agent/compute-deployment-profiles`: 16 MiB.
+- `/api/v1/jobs/<job>/files`: 13 MiB.
+- `/api/v1/admin/compute-deployment-profiles`: 16 MiB.
 
 The sign-in is checked before the body is read: `auth_request` asks
 `POST /v1/session/file-save-access` or
-`POST /admin/agent/compute-deployment-profiles/access`, which answer `204`,
+`POST /v1/admin/compute-deployment-profiles/access`, which answer `204`,
 `401`, `403` or `409`. The first is also asked for an attachment and a profile
 picture. A new edge in front of the earlier control plane answers these four paths
 with `503` until the control plane is replaced.
@@ -1058,6 +1095,19 @@ with `503` until the control plane is replaced.
 - The API takes at most 16 MiB for a server setup, so a release bundle of up to
   about 11 MiB.
 
+### An announcement is not sent twice
+
+`0199_announcement_request_key` adds `agent_local_broadcasts.request_key`, with a
+unique index. It is empty for the messages the database already holds. The table has
+one row for each announcement, so the index is built at once, and the revision waits
+at most five seconds for the table's lock. The downgrade drops the column, and
+with it the protection of a send that is repeated.
+
+The same revision adds `sent_count`, `failed_count` and `skipped_count`, and counts the
+recipients of every finished announcement once (about 3 s for 20 announcements to 100,000
+accounts each). The control plane being replaced serves on the new schema. Counts it does
+not store are counted when they are read.
+
 ### Turns record when their steps began
 
 `0192_trajectory_times` adds `agent_job_events.occurred_at`, `started_at` on
@@ -1072,9 +1122,145 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Server settings and compute defaults get a revision
+
+`0196_configuration_revisions` adds `host_settings_revision` and
+`compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
+`agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
+waits at most five seconds for each table's lock. The control plane being replaced
+serves on it, and what it saves meanwhile raises none of the three. On each of its
+database connections, the first claim of an environment test or prebuild after the
+migration can fail once with `InvalidCachedStatementError`, and so can the step that
+binds a new compute server to its node. The server asks again, and the step is
+tried again from there. The downgrade drops the columns.
+
+### Sign-ups through the sign-in provider have their own limits
+
+New accounts made through the sign-in provider no longer count against the limits
+of email and phone sign-up, but against **Provider sign-ups per address** (50 an
+hour) and **Provider sign-ups per address, daily** (100). The defaults assume a
+provider that limits who gets an account there. If anyone can make one, lower both
+under **Admin → Settings**.
+
+### Two unused tables and four unused columns are dropped
+
+`0198_drop_unused_tables` drops what nothing reads:
+
+- `agent_native_session_edges`, one row for each Fork made by a control plane
+  built before commit `3318658e5`. `agent_session_forks` still says from which
+  native session each Fork came;
+- `agent_model_connection_scan_keys`, which held the
+  [copies of owners' model keys](#copies-of-owners-model-keys-are-deleted);
+- `goal_repair_round`, `goal_report_evidence` and `goal_report_digest` of
+  `agent_jobs`, and `slot_policy` of `agent_cloudlab_autoscaling_policy`.
+
+The rows and values are deleted for good. The downgrade puts the tables and the
+columns back, empty.
+
+A control plane built before commit `3318658e5` still writes to them, so it
+cannot serve on this revision. When replacing one, stop its writers before
+applying the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does. Right after the
+revision, the first read of the autoscaling settings can fail, about once in each
+process, and works when repeated. An autoscaling pass reads them, and so do the
+Admin pages when they show the settings, save them, or list the saved setups.
+
+The revision changes only the catalog and locks one table in use at a time. It
+waits at most five seconds for each lock. When it cannot get one it fails, and
+what it dropped until then stays dropped; the running control plane serves in
+that state too. Apply it again to drop the rest.
+
+### One save for several parts of the configuration
+
+`0201_settings_revision_start` starts the `settings_revision` of every server at
+a number of its own, a million apart, so that a server added again under an
+earlier name never repeats that server's revisions. It writes each row of
+`agent_runner_hosts` once and waits at most five seconds for the table's lock.
+The downgrade restores the default 0 and keeps the revisions, and a later upgrade
+starts above every number in the rows and the audit records.
+
+`0211_lease_revision` adds `policy_revision` to `agent_compute_allocations` and
+starts it in the same way. It writes each row of the table once and waits at most
+five seconds for its lock. On each database connection of the control plane being
+replaced, one read of the servers after the migration can fail with
+`InvalidCachedStatementError`. The worker and the Servers page read again. The
+downgrade drops the column. While the release before runs beside this one, or
+after a rollback, a lease saved there does not raise `policy_revision`, so a
+save reviewed before it can replace that change without a conflict.
+
+`0212_account_address` adds `entered_for` to `agent_compute_connections`: the
+CloudLab API address that an account's token was entered for, and the only one it
+is [sent to](operations-compute.md#the-cloudlab-api-endpoint). Existing accounts
+get the address in effect, saved by hand or imported from
+`AGENT_CLOUDLAB_API_URL`, so they need nothing. If CloudLab is off during the
+migration, its accounts need their tokens again once it has an address. So does
+an account that the release before adds while it runs beside this one, or after a
+rollback. A token that the release before replaces keeps the address of the
+earlier one: change the **API address** only once no control plane of that
+release runs. `reported_address` is the address for which administrators were
+told that an account needs its token. The migration writes each account once and
+waits at most five seconds for the table's lock. On each database connection of
+the control plane being replaced, one read of the accounts after it can fail with
+`InvalidCachedStatementError`. The downgrade drops both columns, and a later
+upgrade takes the address in effect at that time for every account. After it,
+enter the token again of each account whose token is for another address: its
+page no longer says so.
+
+`0214_github_token_address` adds `connected_to` to `agent_github_accounts`: the
+GitHub API address that was set when the user connected. After a change of the
+address their token [is not used](operations.md#who-may-run-a-job-against-which-repository)
+until they connect again. Existing connections get the address in effect, whether
+it was saved by hand, imported from `AGENT_GITHUB_API` or is the default, so
+nobody has to connect again. So does a first connection that the release before
+makes while it runs beside this one, or after a rollback. When a user connects
+again there, that release leaves `connected_to` as it is, so change the address
+only once no control plane of that release runs. The migration writes no row and
+waits at most five seconds for the table's lock. The downgrade drops the column.
+
+A setting returned to its default is no longer stored, so it follows the default
+of a later release, also when the stored value already was the default. After a
+rollback, an earlier release cannot refresh the MCP directory while the **MCP
+registry URL** is not stored: save an address there.
+
+A save of the application settings is refused with 409 only when one of the same
+settings was changed since the review. Before, any save in between refused it.
+
+`0206_configuration_history_index` indexes the audit records that the history of
+the configuration reads. It changes no row, and the control plane being replaced
+serves on it and goes on writing while the index is built. After an interrupted
+build, run the migration again. The downgrade drops the index.
+
+### The sign-up domains are a setting
+
+The domains whose people need no approval have moved from **Users → Sign-up
+rules** to **Settings → Sign-in**, where they show while the approval policy is
+`domains`. Whom they let in has not changed. `0213_sign_up_domains_setting` copies
+them from their table into the setting `accounts.signup_domains`. It waits at most
+five seconds each for the locks of `agent_settings` and
+`agent_local_signup_domains`, and holds both until it ends.
+
+The control plane being replaced serves on it. It goes on reading and writing the
+table, and triggers write each change of the table into the setting and each
+change of the setting into the table, in the same transaction. A domain that is
+added on the old page during the update therefore counts in both releases, and the
+Audit log records it as before. A save of the settings that was reviewed before
+such a change is refused once, and has to be reviewed again. After a rollback, the
+earlier release finds in the table every domain that was saved in the setting. The
+downgrade removes the triggers and changes no domain. The earlier release ignores
+the setting, and the next upgrade writes it from the table. Stop the control plane
+of this release before the downgrade: afterwards it no longer sees what the earlier
+one changes.
+
+From this release on, the Audit log has a change of the domains as a change of
+settings, with the domains that were added and removed. Earlier records stay. The
+routes under `/v1/admin/accounts/signup-domains` still answer, and give `settings`
+as `created_by` of a domain that was added in the settings. Every named
+administrator token can read the domains now, since it can read the settings.
+
 ### Servers keep 5 GiB free for new sandboxes
 
-The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
+The default of **Free disk to keep** rises from 1024 to 5120 MiB.
 Once a server runs this release, it takes no new chats while its sandbox storage
 has less than that free, unless a value was saved for it or for all servers.
 Chats whose sandbox it already holds go on. The Servers page gives the reason on
@@ -1100,16 +1286,398 @@ again as before. The revision changes only the catalog and waits at most five
 seconds for the table's lock. The control plane being replaced serves on it. The
 downgrade drops the column, and the events keep the reasons.
 
-### Administrators see the email the sign-in provider names
+### Tables for the trajectories of turns
 
-`0194_provider_email` adds a nullable column to `agent_local_login_identities` for the
-verified email a sign-in provider's token may carry
-([signing in with another service](local-accounts.md#signing-in-with-another-service)).
-The control plane being replaced serves on the revision and ignores the column. The
-revision waits at most five seconds for its lock and fails without a change when it
-cannot get it; apply it again. The downgrade drops the column.
+`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision
+waits at most five seconds for the lock of `agent_attempts`, and the control plane
+being replaced serves on it. The downgrade drops both tables.
 
-An account already linked gets its email the next time it signs in with the provider.
+The control plane fills them as turns run, beside the events and the resource
+reports it stores as before. A worker fills them for the turns that have ended,
+those from before the update included, newest first: up to about 10,000 events every
+15 seconds, and one attempt per transaction. They take about as much space as the
+events of the same turns, so have that much free before the update. A turn that
+cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it
+is until the control plane starts again.
+
+The measurements in a run's details, the time its tools took, and the resources of a
+run in Admin read the new tables. For a turn from before the update they stay empty
+until the worker has come to it, and so they do for one that runs during the update
+until it has ended.
+
+`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a
+conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
+records go on being written, and the build waits for the transactions already
+running to finish. When it is interrupted, apply the revision again, which drops the
+invalid index and builds it anew. The control plane being replaced serves on it, and
+the downgrade drops the index.
+
+### A chat leaves a server that could not make its sandbox
+
+`0195_forget_unused_sandbox` replaces the function of the trigger that keeps
+`agent_sandbox_events` append-only. The control plane may now remove a sandbox that no
+turn ever got, together with the events that triggers wrote for it, so that any
+server can take the chat. Before, the chat stayed with the server that could not make
+the sandbox. The revision changes no row and locks no table. The control plane being
+replaced serves on it. The downgrade restores the function as it was, and refuses
+nothing.
+
+### Hosts report whether their loops work
+
+`0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
+It rewrites no row and waits at most five seconds for the table's lock. The control
+plane being replaced serves on it. The downgrade drops the column, and the next
+heartbeats fill it again after another upgrade.
+
+Update the control plane and the hosts in either order. An older control plane
+ignores the report, and an older host sends none, so its loops are missing from
+the [metrics](deployment-reliability.md#the-loops-of-a-host) until it is updated.
+
+Copy the two new sample alerts, `CloudAgentHostSilent` and
+`CloudAgentHostLoopFailing`, from `deploy/monitoring/prometheus-alerts.yml`. If a
+host goes back to a release without the report, its stored times stay and grow
+old, and the second alert fires. Clear them on the control plane's database:
+
+```sql
+UPDATE agent_runner_hosts SET host_loops = '{}' WHERE host = '<host>';
+```
+
+### Settlements say how the turn ends
+
+`0200_settled_outcome` adds `agent_jobs.settled_outcome`, by which a turn whose
+host is lost between the settlement and the `finish` ends as its host had decided.
+Before, it failed. The column is empty for every row the database already holds.
+Hosts and the control plane can be updated in either order. A host of the release
+before sends no outcome, and a control plane of the release before does not read
+one, so with either of them such a turn fails as it did. The revision changes only
+the catalog and waits at most five seconds for the table's lock. The control plane
+being replaced serves on it. The downgrade drops the column.
+
+### Token counts and times come from the trajectories
+
+`0202_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+five seconds for the lock of `agent_attempts`, and the control plane being replaced
+serves on it. The downgrade drops the table.
+
+The token counts on the Usage pages, in Context and in Admin, and a run's times in
+Admin are now read from the tables of the entry above. The counts of a turn from
+before the update are missing until the worker has come to it, so the Usage pages
+show less at first. Some figures of earlier turns change a little: times are those
+the host read, not those at which the control plane stored an event, and an output
+of 0 tokens beside a text shows as unknown everywhere.
+
+`GET /v1/jobs/{id}/usage` and the usage in a run's admin detail name the whole
+input `prompt_tokens`, which was `normalized_input_tokens`. `GET
+/v1/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
+cache hit ratio and the output rate.
+
+### Models are set up on the provider account an owner linked
+
+`0203_linked_model_accounts` adds `identity_key` and `connection_id` to
+`agent_model_account_handles`: the account at the model provider that a handle stands
+for, and the connection its last setup saved. Both are empty for a handle the database
+already holds, until its owner next sets up models or links an account. It also adds
+`owner_proven` to `agent_local_login_identities`, which is false for a link that a
+model setup made, until the owner signs in with it. Every link the database already
+holds counts as proven. The revision rewrites no row. It waits at most five seconds
+for the lock of each table and fails without a change when it cannot get one; apply it
+again. The control plane being replaced serves on it. The downgrade drops the columns:
+an owner with a linked account then sets up models on the account their handle stands
+for, whichever that is.
+
+### Conversations, commands and Context are read from the trajectories
+
+The web app reads the steps of a conversation, its commands and file activity, and its
+Context from `agent_records` and `agent_spans`.
+
+`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and
+`agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the
+lock of each table. The control plane being replaced serves on it, and the downgrade
+drops the columns.
+
+A worker then makes the logs of all ended turns again, newest first, as in the entry on
+[their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:
+
+- A turn from before `0194_trajectory` shows its prompt and its reply, and no steps,
+  commands or files. One that runs during that update gets them after its end.
+- Context and Context insights count the sizes that a turn's model reported, and none
+  of its texts.
+- Run details do not list the commands that a turn left running.
+
+Load pages again that were open during the update: the reads they make are gone. These
+are `GET /v1/jobs/{id}/thread/events`, `GET /v1/jobs/{id}/events`, `GET
+/v1/jobs/{id}/stream` and `POST /v1/jobs/trajectory-telemetry`, and with
+them `attempt_telemetry` in a turn's row. An API client reads `GET
+/v1/jobs/{id}/thread/trajectory`, `GET /v1/jobs/{id}/trajectory/stream`
+and `GET /v1/jobs/{id}/attempts/{attempt_id}/records` instead ([web
+app](web-sidebar.md#conversation-history-api)). A proxy of your own must pass
+`/api/v1/jobs/<job>/trajectory/stream` unbuffered ([the
+edge](operations.md#the-edge-and-request-logs)).
+
+`GET /v1/jobs/{id}/thread/context/commands` and `GET
+/v1/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and
+its number there, which was its call and event ids. The coverage of `GET
+/v1/jobs/{id}/thread/files` counts calls, which were events. Context, Context
+insights and commands answer 503 with `read_timed_out` when a read takes longer than
+ten seconds.
+
+Some figures of earlier turns change:
+
+- A background command lasts until its work ended, and one with no recorded end reads
+  **Left running**. A command that was stopped reads **Stopped** and does not count as
+  failed. The commands of agents that speak ACP are listed, and the lines of very long
+  edits are counted.
+- A model request is one answer of the agent, so a report that was repeated no longer
+  counts as a second request, and an answer that was cut before its size was told is not
+  counted. A request's own answer is no longer among what it carried. The time of a
+  request goes up to the start of the next one.
+
+`agent_attempt_context_profiles` is no longer read or written, and a later revision
+drops it.
+
+### The control plane takes logs that hosts write
+
+A host can upload the records of its turn's log to `POST
+/v1/agent/worker/jobs/<job>/records`. The hosts of this release do not do so yet: they
+upload events and resource reports as before, and the control plane makes the records
+of them. The hosts of a later release write their logs themselves, so update the
+control plane to this release before you update a host past it.
+
+`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
+`source_span` with an index to `agent_thread_messages`. It rewrites no row and
+waits at most five seconds for the lock of each table. The index is built
+`CONCURRENTLY`, so that messages can be added meanwhile. If the build is
+interrupted, run the migration again. The control plane being replaced serves on
+it. The downgrade drops the columns.
+
+### A check before the old events can go
+
+A later release deletes the events and resource reports that logs were made of
+before hosts wrote them. This command makes each of those logs again and compares it
+with the stored one:
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.check_trajectories
+```
+
+It changes nothing and can run beside the control plane. It also looks for each value of
+an event or a report in the log. For a log that differs it prints the attempt with the
+spans and the fields, but not what they say. The last line has the sums. The status is 1
+if a log differs, is still to be made or is of a turn that still runs. Then the events
+are needed, so report it before you update to the release that deletes them.
+
+After the update the control plane makes the logs of earlier turns again, in the
+background. They then have some values that were left out, such as the model that a
+Codex subagent was started with. Until that is done, the command counts these logs as
+still to be made.
+
+### Hosts write the logs of their turns
+
+A host now writes the records of its turns' logs itself and uploads them to `POST
+/v1/agent/worker/jobs/<job>/records`. Before, it uploaded events and resource
+reports, and the control plane made the records of them. It still does for a host of
+the release before.
+
+**Update the control plane first** to a release that [takes these
+logs](#the-control-plane-takes-logs-that-hosts-write). An older one answers the claim
+of an updated host with 422, so that host runs no turn until the control plane is
+updated. Before you take the control plane back past that release, take the hosts back.
+
+`agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and
+`agent_process_observations` get no rows for a turn whose host writes its log. A
+query of your own on them reads `agent_records` and `agent_spans` instead ([what
+attempts record](database-schema.md#what-attempts-record)).
+
+In a runner's log, uploads that were refused or could not be drained have the
+operations `record_retry` and `record_drain`, which were `event_retry` and
+`event_drain`.
+
+### The control plane decides whether a turn is tried again
+
+A host that could not start a turn now asks the control plane whether the turn
+[goes back to the queue](runner-lease-troubleshooting.md#whether-a-turn-that-could-not-start-is-tried-again),
+with `POST /v1/agent/worker/jobs/<job>/start-failed`. Before, the host decided. How
+often a turn is tried and how long it waits stay the same, and there is no
+migration.
+
+Hosts and the control plane can be updated in either order. A host of the release
+before does not ask. It decides by `attempt_no`, `unserved_attempts` and
+`unserved_seconds` of its claim, and its release names the wait in
+`retry_after_seconds`, which the control plane still follows. A control plane of
+the release before answers the question with 404, and the host then decides by the
+same rules (`turn/earlier_retry_rules.py`).
+
+The release after this one can drop that module, `unserved_attempts`,
+`unserved_seconds` and `retry_after_seconds`. Before it is deployed, every host has
+to run this release. An older one would return a turn to the queue for as long as
+its sandbox manager is away, without an end.
+
+### Startups are read through indexes
+
+`0204_startup_indexes` adds an index on `agent_attempts` and two partial ones on
+`agent_spans`, by which the admin routes find the startups of a period and their
+stages. It changes no row. Every index is built `CONCURRENTLY`: writes go on, and
+each build waits for the transactions already running to finish. The two on
+`agent_spans` read that table, which can take minutes. When the revision is
+interrupted, apply it again, which drops an invalid index and builds it anew. The
+control plane being replaced serves on this revision, and the downgrade drops the
+three.
+
+### Two account commands have new names
+
+`python -m cloud_agent.accounts.bootstrap_admin` is now
+`python -m cloud_agent.deployment.bootstrap_admin`, and
+`python -m cloud_agent.accounts.import_accounts` is now
+`python -m cloud_agent.deployment.import_accounts`. The old names are gone. The
+arguments, the output and what each writes are the same. No deployment script of
+this repository runs either; change the name in your own scripts.
+
+### Measurement no longer times startups
+
+Every turn records [the stages of its startup](operations.md#the-stages-of-every-startup),
+which **Admin → Measurements** shows under **Startup**. What **Turn on** collects
+is about terminals and files only. The startup samples that earlier releases
+stored stay in the list of **Terminals and files**.
+
+- **Collection that is on at the upgrade** goes on with the terminals or files it
+  names, and goes on naming startup too. If it names startup alone, the control
+  plane turns it off when it starts, with the reason *every turn records its own
+  startup*.
+- **A static run** (`AGENT_OPERATION_PROFILING_RUN`) can go on naming
+  `attempt.startup`, for which nothing is collected.
+- **Hosts and the control plane** can be updated in either order. A host of the
+  release before goes on sending the startups that it measures, and the updated
+  control plane keeps none of them. An updated host sends none.
+- **An Admin page from before the upgrade** that asks to measure startup is
+  refused with 422, until it has been reloaded.
+
+### Owners choose their companion
+
+`0209_chosen_companion` adds the empty column `companion` to
+`agent_user_profiles`. An account whose owner has not chosen keeps the companion
+it had. Adding the column changes no row and takes the table's lock for a moment;
+a revision that cannot have it within five seconds fails with nothing changed, and
+can be applied again. The control plane being replaced serves on this revision.
+The downgrade drops the column and every choice in it.
+
+### One background loop starts the next turns
+
+One loop does the work of three, so names changed that your own alerts, dashboards
+or log searches may use. The rules and the dashboard in `deploy/monitoring` name none
+of them.
+
+- In the metrics of the background loops, the label `loop` has the value
+  `conversation_advance_task` in place of `goal_wakeup_maintenance_task`,
+  `goal_scheduling_maintenance_task` and `pending_message_maintenance_task`.
+- The log events `agent_conversation_advance_failed` and
+  `agent_conversation_advance_timeout` replace those that began with
+  `agent_goal_wakeup_maintenance` and `agent_pending_message_maintenance`. The events
+  that begin with `agent_goal_scheduling_maintenance` keep their names.
+
+### Three admin routes for settings are gone
+
+The admin pages stopped using them. A script of yours that calls one with
+`ADMIN_TOKEN` or a named token uses `/v1/admin/configuration` instead:
+
+- **`PUT /v1/admin/host-settings`:** `PUT` with the document `servers`, as in
+  [the example](operations.md#sandbox-settings).
+- **`GET /v1/admin/sandbox-archive-settings`:** `GET`, where a value is at
+  `documents["sandbox-archive"].settings.<key>.value`. `s3_uri` is `bucket` now, the
+  secret shows only `configured`, and there is no `updated_at`.
+- **`PUT /v1/admin/sandbox-archive-settings`:** `PUT` with the document
+  `sandbox-archive`. It changes only the settings that it names, where the old route
+  replaced all of them. `bucket` takes the name of the bucket, in place of the address
+  in `s3_uri`. A bucket that cannot be changed is refused with 422, no longer 409.
+- **The revision:** both saves need the revision that you read, as `reviewed_revision`.
+  The archive's was `revision`.
+- **The secret access key:** leave `aws_secret_access_key` out to keep the stored one. An
+  empty one beside the same key ID kept it before. Now it means no secret and is refused
+  with 422.
+
+An admin page that was loaded before the Settings pages were replaced cannot save these
+settings any more. Reload it.
+
+### More admin routes are gone
+
+The admin pages stopped using these routes too. If a script of yours calls one, change
+it to what the table names. The documents are read and saved at
+`/v1/admin/configuration`, with `GET` and `PUT`:
+
+| Gone | Instead |
+|---|---|
+| `PUT /v1/admin/runner-hosts/{host}/settings` | The document `server`, with the server's name as `host` |
+| `PUT /v1/admin/compute-ssh-key` | The setting `ssh_connection_id` of the document `compute` |
+| `GET` and `PUT` `/v1/admin/compute-defaults/cloudlab` and `/chameleon` | The settings `cloudlab.<key>` and `chameleon.<key>` of the document `compute` |
+| `PUT /v1/admin/compute-autoscaling/cloudlab` | The document `autoscaling`. The `GET`, with the state of the pool, stays |
+| `PATCH /v1/admin/accounts/{id}/running-turns` and `/notes` | `PATCH /v1/admin/accounts/{id}/values` |
+
+```sh
+api=https://agent.example.org/api
+auth="Authorization: Bearer $ADMIN_TOKEN"
+json="Content-Type: application/json"
+
+# A value of one server. The revision is in the list of servers.
+revision=$(curl -fsS -H "$auth" "$api/v1/admin/runner-hosts" |
+  jq '.hosts[] | select(.host == "runner-a").settings_revision')
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/v1/admin/configuration" -d '{
+  "documents": [{"document": "server", "host": "runner-a",
+    "reviewed_revision": '"$revision"', "changes": {"agent_timeout_s": 10800}}]}'
+
+# The SSH key, two defaults of new CloudLab servers and a value of auto-scaling.
+documents=$(curl -fsS -H "$auth" "$api/v1/admin/configuration" | jq .documents)
+compute=$(echo "$documents" | jq .compute.revision)
+pool=$(echo "$documents" | jq .autoscaling.revision)
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/v1/admin/configuration" -d '{
+  "documents": [
+    {"document": "compute", "reviewed_revision": '"$compute"', "changes": {
+      "ssh_connection_id": "<ID of the SSH key>",
+      "cloudlab.duration": 8, "cloudlab.node_types": "c6525-25g, r650"}},
+    {"document": "autoscaling", "reviewed_revision": '"$pool"',
+      "defaults_revision": '"$compute"', "changes": {"scale_down_idle_seconds": 7200}}]}'
+
+# An account's limit on running turns and its note. The version is in the account.
+account="$api/v1/admin/accounts/<account ID>"
+version=$(curl -fsS -H "$auth" "$account" | jq .waitlist.version)
+curl -fsS -X PATCH -H "$auth" -H "$json" "$account/values" -d '{
+  "expected_version": '"$version"', "admin_note": "Known collaborator",
+  "running_turns": {"mode": "limited", "limit": 3}}'
+```
+
+- **Only what is named changes.** The old `PUT` of the defaults and of auto-scaling
+  replaced every value. `null` returns a setting to its default, and one of a server to
+  the value for every server.
+- **Names in auto-scaling:** `policy.configuration.<key>` is `cloudlab.<key>` or
+  `chameleon.<key>`, by the provider of the pool, and `policy.renewal_policy.<key>` is
+  `renewal_policy.<key>`. The other values of `policy` keep their names.
+- **A save that changes nothing does nothing.** With the old `PUT` of auto-scaling, the
+  same values sent again let a pool add servers again that had stopped, or waited,
+  because servers failed. Use `POST /v1/admin/compute-autoscaling/retry` for that.
+- **Lists and template parameters are texts:** node types and server setups are
+  separated by commas, and `cloudlab.bindings` is JSON in a text.
+- **Refusals:** a save that is refused lists every setting at fault, with 422, also where
+  the old routes answered 404 or 409. A setting that somebody else changed since the
+  revision that you read is answered with 409.
+- **`sandbox_archive_settings_applied_revision`** is no longer in the answer of
+  `GET /v1/admin/runner-hosts`. `documents["sandbox-archive"].servers` says which
+  servers use the saved values.
+
+### Model time and output speed leave out the sandbox's start
+
+**Model time** and **Output speed** of a turn in Admin, and the output speed and Timing
+stats in Context, count from the agent getting the prompt to the last thing recorded of
+it. Before, they counted the start of the sandbox and the platform's wrap-up too, so a
+chat's first turn looked slower than it was. No migration is needed.
+
+Timing stats are right at once. The other figures of earlier turns are stored, so a worker
+makes them again, newest first, at the pace in the entry on [their
+tables](#tables-for-the-trajectories-of-turns). A turn shows its old figures until the
+worker has come to it. For a turn that was stored as events, the worker makes the log again
+too, and `check_trajectories` counts that log as still to be made. A log that a host wrote
+stays as it is.
+
+A run from before hosts recorded when they handed the prompt over counts from the agent's
+first sign of work. The wait for that is not in its model time, so its speed can read too
+high.
 
 ### Records stored by earlier builds
 
@@ -1117,8 +1685,8 @@ The web app reads only the forms of records that current builds store. Older
 records still open, with less detail:
 
 - **Trajectories.** A Codex event stored without the mark that names its
-  protocol shows as a raw step, and a Claude progress counter that a run kept
-  as a diagnostic shows as a step of its own.
+  protocol, and a Claude progress counter that a run kept as a diagnostic, are
+  in **Raw** in a run's details and are not steps.
 - **Audit log.** A sandbox archive settings change recorded without the
   settings before and after it reads *Changed sandbox archive settings*. A
   server request whose server was removed by an earlier build lost its result,
@@ -1127,6 +1695,139 @@ records still open, with less detail:
   command that runs the plugin's own code. If a server goes back to the previous
   release and is upgraded again, a Fork of a pi chat with plugins that ran on it
   in between can end at the wrong turn.
+
+### The last two unused MCP columns are dropped
+
+`0215_drop_unused_mcp_columns` drops `request_timeout_s` of
+`agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which nothing
+reads or writes. Their values are deleted for good. Every connection already uses
+the setting **MCP request timeout (seconds)**. The downgrade puts the columns back,
+without the values.
+
+A control plane built before commit `4c7e60ea9` still uses them, so it cannot serve
+on this revision. When replacing one, stop its writers before applying the revision,
+as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision changes only the catalog, locks one table at a time and waits at most
+five seconds for each lock. When it cannot get one it fails, and the running control
+plane serves in that state too. Apply it again to drop the rest.
+
+### Sandboxes are no longer archived at their start and at each stop
+
+A host took an archive of a sandbox before a new chat's first prompt and another at each
+clean stop. It takes neither any more. No program read them, and there is nothing to
+configure. [Checkpoints](operations.md#restorable-checkpoints), environment snapshots
+and **Archive and delete** work as before, under the same setting, **Archive to S3**.
+
+- **In the bucket.** What earlier releases stored under `cloud-agent/sandbox/v1/` stays.
+  You can delete it, or have a retention rule do so. The rule must leave
+  `cloud-agent/sandbox/v2/`, `env/` and `deletion/` alone.
+- **On a host.** The new Sandbox Manager deletes the archives of first prompts that the
+  earlier one had packed and not uploaded yet
+  (`sandbox_initial_archives_removed`). Checkpoints and archives of deletions that wait
+  there are kept and finished. A sandbox whose stop waited for its last archive, for
+  example because the disk was full, can start and be deleted again.
+- **When an agent cannot write its session history at a stop.** Earlier, the stop stored no
+  final archive and no checkpoint, and the chat went on; the sandbox was blocked only if
+  that could not be recorded. Now the stop takes no checkpoint and the chat goes on. It
+  stays on its server until a later stop takes one. The host logs
+  `sandbox_native_history_flush_failed`, as before.
+- **Chats whose first message never reached the agent.** The next message keeps the files
+  in the sandbox, unless their preparation was not finished. A preparation that an earlier
+  release did not finish cannot be told apart, so its files are kept too: the changes then
+  show the missing files as deleted, or the message fails because the sandbox could not be
+  prepared. Start a new task in that case.
+- **Order.** The control plane and the hosts can be updated in either order. The control
+  plane still signs these archives for hosts of an earlier release.
+- **Going back.** The Sandbox Manager of an earlier release does not take the checkpoints
+  that this one had left on record. Such a chat goes on working, but it stays on its server
+  until its next stop. The archives deleted on the host do not come back. The next message
+  of a chat whose first message never reached the agent empties its workspace there, with
+  the changes its owner made in the terminal. If a preparation had
+  failed here before that, its mark is still in the sandbox after the next update, and the
+  first message that follows empties the workspace once more, even if the earlier release
+  has prepared it since.
+
+These parts stay for hosts of earlier releases. They can go when no enrolled host runs one,
+from 2027-01-31 on at the earliest:
+
+- the signing of requests for `v1/` objects, and the column
+  `agent_runner_hosts.archive_namespace`;
+- the copy of packed first archives when a server is replaced, and their deletion when a
+  Sandbox Manager starts;
+- the reason `sandbox_disk_full` for a turn that goes back to the queue, and the message that
+  a chat shows for it;
+- the texts of the earlier refusals to delete a sandbox.
+
+The names of startup stages and incidents stay for as long as stored records use them.
+
+### API paths are shorter
+
+The API's paths no longer contain `agent`, and every administrator route is
+under one prefix. The old paths answer 404.
+
+| Before | Now |
+|---|---|
+| `/v1/agent/…` | `/v1/…` |
+| `/admin/agent/…` | `/v1/admin/…` |
+
+The routes that hosts call (`/v1/agent/worker/…`, `/v1/agent/host/…` and
+`/v1/agent/hosts/…`) and the MCP relay that sandboxes call (`/v1/agent/mcp`) are
+unchanged, so hosts and running turns are not affected. A browser tab opened
+before the update must be reloaded.
+
+Before deploying, change what names an old path:
+
+- **GitHub MCP sign-in.** If an OAuth App or GitHub App is registered for it,
+  set its callback to `<public API base>/v1/mcp/oauth/callback/github`. An
+  owner who gave an MCP connection a client ID of their own must change its
+  callback too, before signing in again: `/v1/agent/mcp/` becomes `/v1/mcp/`.
+  Other connections register a client at each sign-in and need nothing.
+- **pgAdmin.** Nothing for now. A public pgAdmin URL that ends in
+  `/admin/agent/pgadmin`, which the setup in the dashboard saved, is read as the
+  new address until 2027-03-31. By then, save it with `/v1/admin/pgadmin` in
+  Admin Settings, or in `AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` if it is set there.
+- **A parent site's proxy** that names API paths needs the new ones, as in
+  `deploy/control-plane/edge.nginx.conf`.
+- **Monitoring.** The `route` label of the request metrics has the new paths.
+- **Scripts** that call the API with an administrator token.
+
+### API paths name tasks and turns
+
+A conversation is a task in the API's paths, as in the web app, and each message
+the agent answers is a turn of it. The old paths answer 404. Database tables and
+the fields of answers keep their names, and so do the routes that hosts call.
+
+| Before, under `/v1` | Now |
+|---|---|
+| `GET /sessions`, `POST /jobs` | `GET /tasks`, `POST /tasks` |
+| `GET /jobs/{id}/thread` | `GET /tasks/{task_id}` |
+| `/jobs/{id}/archive`, `/pin` and `/title` | `PATCH /tasks/{task_id}` with one of `archived`, `pinned` and `title` |
+| `/jobs/{id}/files`, `/git`, `/terminals`, `/workspace/archive` and `/artifacts/images` | the same under `/tasks/{task_id}` |
+| `/jobs/{id}/thread/context`, `/environment`, `/stats` and `/trajectory` | the same under `/tasks/{task_id}` |
+| `/jobs/{id}/thread/files` | `/tasks/{task_id}/file-activity` |
+| `/jobs/{id}/thread/messages/{message_id}` | `/tasks/{task_id}/transcript/{message_id}` |
+| `/threads/{id}/…` | `/tasks/{task_id}/…` |
+| `/mcp/threads/{id}/bindings`, `/ssh-servers/threads/{id}/bindings` | `/tasks/{task_id}/mcp-bindings`, `/tasks/{task_id}/ssh-bindings` |
+| `GET /jobs`, `GET /jobs/{id}` | `GET /turns`, `GET /turns/{turn_id}` |
+| `/jobs/{id}/cancel`, `/fork`, `/usage`, `/attempts/…` and `/trajectory/stream` | the same under `/turns/{turn_id}` |
+| `GET /conversations`, `/conversations/read-receipts` | `GET /search/tasks`, `/read-receipts` |
+| `/named-projects`, `GET /projects` | `/projects`, `GET /task-groups` |
+| `/admin/runner-hosts`, `/admin/conversations`, `/admin/runs` | `/admin/hosts`, `/admin/tasks`, `/admin/turns` |
+
+`{task_id}` is the task's own id (`athr_…`) or the id of any of its turns
+(`ajob_…`), so links to a task go on working. A browser tab opened before the
+update must be reloaded. Before deploying, change a parent site's proxy and any
+script that names an old path.
+
+### Host routes also answer under one prefix
+
+The control plane takes what hosts call under `/v1/host/` too: `/v1/host/claim`
+is `/v1/agent/worker/claim`. Hosts go on calling the former paths, and change in
+a later release. The edge in this repository refuses `/api/v1/host/` from the
+internet. A parent site's proxy must do the same before the update.
 
 ## When a change needs a note here
 
@@ -1140,3 +1841,14 @@ Describe it here in the same pull request:
   service on.
 
 A note stays until every deployment has upgraded past it.
+
+### Administrators see the email the sign-in provider names
+
+`0216_provider_email` adds a nullable column to `agent_local_login_identities` for the
+verified email a sign-in provider's token may carry
+([signing in with another service](local-accounts.md#signing-in-with-another-service)).
+The control plane being replaced serves on the revision and ignores the column. The
+revision waits at most five seconds for its lock and fails without a change when it
+cannot get it; apply it again. The downgrade drops the column.
+
+An account already linked gets its email the next time it signs in with the provider.

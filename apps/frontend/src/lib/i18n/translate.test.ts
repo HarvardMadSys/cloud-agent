@@ -77,6 +77,7 @@ describe('loadDictionary', () => {
       adminRequests += 1;
       return importOriginal();
     });
+    await import('./dictionaries/agents');
     await import('./dictionaries/accountAdmin');
     await import('./dictionaries/providedModels');
     const {
@@ -95,14 +96,14 @@ describe('loadDictionary', () => {
     expect(translate('zh-CN', 'provided.title')).toBe('可用模型');
     expect(translate('zh-CN', 'environment.variableCount', { count: 2 })).toBe('2 个变量');
     // Admin strings (including admin counts and provided-model admin strings) stay out of core.
-    expect(translate('zh-CN', 'adminAccounts.tools')).toBe('Account tools');
+    expect(translate('zh-CN', 'adminAccounts.tool.policy')).toBe('Sign-up rules');
     expect(translate('zh-CN', 'adminAccounts.total', { count: 2 })).toBe('2 accounts');
     expect(translate('zh-CN', 'adminModels.add')).toBe('Add connection');
 
     await loadAdminDictionary('zh-CN');
     expect(isAdminDictionaryLoaded('zh-CN')).toBe(true);
     expect(adminRequests).toBe(1);
-    expect(translate('zh-CN', 'adminAccounts.tools')).toBe('账号工具');
+    expect(translate('zh-CN', 'adminAccounts.tool.policy')).toBe('注册规则');
     expect(translate('zh-CN', 'adminAccounts.total', { count: 2 })).toBe('共 2 个账号');
     expect(translate('zh-CN', 'adminModels.add')).toBe('添加连接');
   });
@@ -156,7 +157,7 @@ describe('failure', () => {
     }
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     try {
-      const unanswered = await safeFetch('/v1/agent/terminals').catch((error: unknown) => error);
+      const unanswered = await safeFetch('/v1/terminals').catch((error: unknown) => error);
       expect(failure(unanswered, 'terminal.loadFailed')).toEqual({ key: 'common.networkError' });
     } finally {
       vi.unstubAllGlobals();

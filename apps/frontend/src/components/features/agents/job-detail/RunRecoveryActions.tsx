@@ -1,9 +1,10 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { ForkIcon } from '../conversation/messageIcons';
+import { ForkIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import type { RecoveryAction, RunRecovery } from './runRecovery';
 
@@ -23,20 +24,16 @@ function RecoveryButton({
   hint: TranslationKey;
 }) {
   const t = useT();
-  const inactive = Boolean(action.blocked) || action.busy;
   return (
     <Tooltip content={t(action.blocked ?? hint)}>
-      <button
-        type="button"
-        aria-disabled={inactive || undefined}
-        aria-busy={action.busy || undefined}
-        onClick={() => {
-          if (!inactive) action.run();
-        }}
-        className="ui-button ui-button-secondary ui-button-held text-[13px]"
+      <Button
+        size="sm"
+        busy={action.busy || undefined}
+        held={Boolean(action.blocked) || undefined}
+        onClick={() => action.run()}
       >
         {t(action.busy ? busyLabel : label)}
-      </button>
+      </Button>
     </Tooltip>
   );
 }

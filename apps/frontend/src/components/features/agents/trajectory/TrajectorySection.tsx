@@ -2,7 +2,7 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
-import { formatDuration } from '@/lib/metricFormat';
+import { Duration } from '@/components/ui/Duration';
 import type { Translator } from '@/lib/i18n/translate';
 import { InlineCode } from './inlineCode';
 import { failedCount, sectionDuration, type TodoSection } from './planSections';
@@ -44,7 +44,6 @@ export function SectionHeader({
   const t = useT();
   const failed = failedCount(section);
   const total = section.steps.length;
-  const duration = ongoing ? null : formatDuration(sectionDuration(section));
   const name = todoName(t, section);
   return (
     <button
@@ -55,8 +54,8 @@ export function SectionHeader({
       aria-expanded={open}
       aria-controls={open ? sectionRowsId(section) : undefined}
       onClick={onToggle}
-      className={`ui-focus-ring flex w-full scroll-mb-52 items-center gap-2 py-1.5 pl-2 pr-3 text-left text-[12px] transition-colors hover:bg-surface-hover ${
-        failed > 0 ? 'shadow-[inset_3px_0_0_0_theme(colors.rose.500)]' : ''
+      className={`ui-focus-ring flex w-full scroll-mb-52 items-center gap-2 py-1.5 pl-2 pr-3 text-left text-[12px] transition-colors [@media(pointer:coarse)]:min-h-11 hover:bg-surface-hover ${
+        failed > 0 ? 'shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))]' : ''
       } ${range === 'outside' ? 'opacity-25' : tone}`}
     >
       <DisclosureChevron open={open} className="text-muted" />
@@ -64,7 +63,7 @@ export function SectionHeader({
         <InlineCode text={name} />
       </span>
       {failed > 0 ? (
-        <span className="shrink-0 tabular-nums text-red-600 dark:text-red-400">
+        <span className="shrink-0 tabular-nums text-status-error">
           {t('trajectory.section.failed', { count: failed })}
         </span>
       ) : null}
@@ -73,7 +72,11 @@ export function SectionHeader({
           ? t(total === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', { count: total })
           : t('trajectory.section.matching', { count: matching, total })}
       </span>
-      {duration ? <span className="shrink-0 tabular-nums text-muted">{duration}</span> : null}
+      <Duration
+        whole
+        ms={ongoing ? null : sectionDuration(section)}
+        className="shrink-0 tabular-nums text-muted"
+      />
     </button>
   );
 }

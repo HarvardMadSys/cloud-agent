@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 
-from cloud_agent_host.runtimes import TEXT_LIMITS, ClaudeCodeRuntime, PiRuntime, cut_once_masked
-from cloud_agent_host.runtimes.events import (
+from cloud_agent_host.cli_events.normalized_event import (
     MAX_REPORTED_CONTEXT_WINDOWS,
+    TEXT_LIMITS,
+    cut_once_masked,
     reported_compaction,
     reported_context_windows,
 )
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, PiRuntime
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 

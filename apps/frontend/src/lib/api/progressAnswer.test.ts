@@ -59,7 +59,7 @@ describe('a save that is told how far it is', () => {
       { a: 'checked', b: 'checking' },
     ]);
     const [path, init] = vi.mocked(fetchWithAuth).mock.calls[0];
-    expect([path, init?.method]).toEqual(['/v1/agent/model-connections', 'POST']);
+    expect([path, init?.method]).toEqual(['/v1/model-connections', 'POST']);
     const headers = new Headers(init?.headers);
     expect(headers.get('Accept')).toBe('text/event-stream');
     expect(headers.get('Content-Type')).toBe('application/json');

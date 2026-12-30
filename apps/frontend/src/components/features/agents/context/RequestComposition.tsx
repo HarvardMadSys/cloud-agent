@@ -11,21 +11,21 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SearchField } from '@/components/ui/SearchField';
 import { ShowMore } from '@/components/ui/ShowMore';
 import {
-  getEventContent,
+  getCarriedContent,
+  type CarriedContentApi,
   type CompositionEntryApi,
   type ContextPointApi,
-  type EventContentApi,
   type NativeSnapshotApi,
   type ReconstructedCompositionApi,
   type RequestCompositionApi,
 } from '@/lib/api/agents';
+import { CATEGORY_COLOR } from '@/design/colors/context';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { ForkParentLink } from '../fork/ForkParent';
 import {
-  CATEGORY_COLOR,
   EXCLUDED_REASONS,
   barSegments,
   categoryLabel,
@@ -35,7 +35,9 @@ import {
   type BarSegment,
 } from './requestPresent';
 import { requestSize } from './requestSize';
+import { labelOf } from './dashboard/palette';
 import { CodeBox } from '@/components/ui/CodeBox';
+import { Button } from '@/components/ui/Button';
 
 export function Note({ children }: { children: React.ReactNode }) {
   return <p className="mt-2 text-xs text-secondary">{children}</p>;
@@ -260,11 +262,13 @@ export function BoundaryNote({ rebuilt }: { rebuilt: ReconstructedCompositionApi
   return <Note>{t('contextRequest.reconstructed.boundary', { turn: boundary.turn_no })}</Note>;
 }
 
-/** An item's name: a prompt has none of its own, so it goes by its run. */
-export function entryLabel(entry: CompositionEntryApi, t: Translator): string {
-  return entry.event_id === null
-    ? t('contextRequest.entry.prompt', { turn: entry.turn_no })
-    : entry.label;
+/** An item's name. A prompt goes by its run, and what else has no name by its category. */
+export function entryLabel(
+  { span_id, name, category, turn_no }: CompositionEntryApi,
+  t: Translator,
+) {
+  if (span_id === null) return t('contextRequest.entry.prompt', { turn: turn_no });
+  return name ?? t(labelOf(category));
 }
 
 export function EntryRow({
@@ -283,11 +287,12 @@ export function EntryRow({
 }) {
   const { t } = useLocale();
   const label = entryLabel(entry, t);
+  const category = t(labelOf(entry.category));
   return (
     <li className="px-2 py-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="min-w-0 truncate text-foreground" title={label}>
-          <span className="text-secondary">{t(categoryLabel(entry.category))} · </span>
+          {label === category ? null : <span className="text-secondary">{category} · </span>}
           {label}
           <span className="text-muted">
             {' '}
@@ -311,7 +316,7 @@ export function EntryRow({
   );
 }
 
-/** An item's first words, and the ways to the rest of it: its stored text, and its step. */
+/** An item's first words, and the ways to the rest of it: its whole text, and its step. */
 export function EntryText({
   entry,
   jobId,
@@ -325,35 +330,36 @@ export function EntryText({
 }) {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
+  const { job_id, turn_no, span_id: spanId, side } = entry;
   return (
     <Disclosing open={open}>
       <p className="truncate text-secondary">{entry.preview}</p>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-        {entry.event_id !== null ? (
-          <button
-            type="button"
+        {spanId !== null ? (
+          <Button
+            look="link"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
-            className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
           >
             {t(open ? 'contextRequest.entry.hide' : 'contextRequest.entry.show')}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
+        <Button
+          look="link"
           onClick={() =>
-            entry.event_id === null
-              ? onOpenTurn(entry.job_id, entry.turn_no)
-              : onOpenPoint({ jobId: entry.job_id, turnNo: entry.turn_no, eventId: entry.event_id })
+            spanId === null
+              ? onOpenTurn(job_id, turn_no)
+              : onOpenPoint({ jobId: job_id, turnNo: turn_no, spanId })
           }
-          className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
         >
-          {t(entry.event_id === null ? 'context.openTurn' : 'context.openStep')}
-        </button>
+          {t(spanId === null ? 'context.openTurn' : 'context.openStep')}
+        </Button>
       </div>
-      {open && entry.event_id !== null ? (
+      {open && spanId !== null && side !== null ? (
         <div data-disclosure-body="">
-          <EntryContent jobId={jobId} eventId={entry.event_id} label={entryLabel(entry, t)} />
+          <EntryContent jobId={jobId} spanId={spanId} side={side} label={entryLabel(entry, t)} />
         </div>
       ) : null}
     </Disclosing>
@@ -362,15 +368,17 @@ export function EntryText({
 
 function EntryContent({
   jobId,
-  eventId,
+  spanId,
+  side,
   label,
 }: {
   jobId: string;
-  eventId: number;
+  spanId: string;
+  side: NonNullable<CompositionEntryApi['side']>;
   label: string;
 }) {
   const { t, locale } = useLocale();
-  const [pages, setPages] = useState<EventContentApi[]>([]);
+  const [pages, setPages] = useState<CarriedContentApi[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   // The last window read did not continue the text, so it was not joined.
@@ -385,7 +393,7 @@ function EntryContent({
     setLoading(true);
     setFailed(false);
     setGap(false);
-    getEventContent(jobId, eventId, offset).then(
+    getCarriedContent(jobId, { spanId, side }, offset).then(
       (page) => {
         if (read !== reads.current) return;
         setLoading(false);
@@ -405,7 +413,7 @@ function EntryContent({
     load(0);
     // One load per opened item; later windows load on request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, eventId]);
+  }, [jobId, spanId, side]);
   if (failed) return <Note>{t('contextRequest.error')}</Note>;
   const text = pages.map((page) => page.text).join('');
   return (
@@ -449,7 +457,7 @@ export function Excluded({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) 
   // The runs a fork copied are stored with the task it came from, which the line links to.
   const copied = t('contextRequest.copied', { count: rebuilt.copied_turns });
   if (rebuilt.copied_turns > 0) lines.push(copied);
-  if (rebuilt.events_capped) lines.push(t('contextRequest.capped'));
+  if (rebuilt.capped) lines.push(t('contextRequest.capped'));
   if (lines.length === 0) return null;
   return (
     <div className="mt-2 text-xs text-secondary">

@@ -1,17 +1,19 @@
 'use client';
 
-// The trajectory: every stored event of the conversation, projected into the steps a reader can
-// inspect. Runtime records are reachable per turn through Run details; unknown events remain
-// visible.
+// The trajectory: what the conversation's turns did, as steps a reader can inspect. What is no step
+// is listed per turn in Run details.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { failure, say } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
 import { isLiveRunState } from '../runState';
 import { MovingList } from './MovingList';
 import { NewSteps } from './NewSteps';
-import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
+import type { TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps, listedSteps } from './trajectoryStepText';
 import { copyText } from './StepDetailParts';
 import { TrajectoryKeysDialog } from './TrajectoryKeysDialog';
@@ -37,7 +39,7 @@ import {
 } from './trajectoryTimeline';
 import type { InheritedSteps } from '../fork/forkLineage';
 import { TrajectoryForkDivider } from '../fork/ForkParent';
-import { saveTaskLog } from './taskLog';
+import { saveTaskLog } from '@/components/features/agents/taskLog';
 import {
   runningRow,
   TrajectoryLiveRow,
@@ -64,7 +66,7 @@ function opensOnStep(): boolean {
 }
 
 export function TrajectoryView({
-  events,
+  jobId,
   steps: allSteps,
   query,
   onQueryChange,
@@ -81,11 +83,13 @@ export function TrajectoryView({
   inherited,
   live,
   loading = false,
+  incomplete = false,
   outputs,
   onOpenFile,
   singleKeys = true,
 }: {
-  events: StoredEvent[];
+  /** The turn on the page. */
+  jobId: string;
   steps: TrajectoryStep[];
   query: string;
   onQueryChange: (value: string) => void;
@@ -111,6 +115,8 @@ export function TrajectoryView({
   /** The newest run: while it goes on, the list ends with what it is doing. */
   live?: TrajectoryLive;
   loading?: boolean;
+  /** Some of what was done could not be read. */
+  incomplete?: boolean;
   /** The outputs each settled run recorded, by job id. */
   outputs?: RunResults['outputs'];
   onOpenFile?: RunResults['onOpenFile'];
@@ -159,7 +165,7 @@ export function TrajectoryView({
     shown: drawn,
     reached: shown,
     listed: visibleSteps,
-    narrowed,
+    narrowing,
     selectedKey,
     live: live !== undefined && isLiveRunState(live.run),
     loading,
@@ -269,28 +275,41 @@ export function TrajectoryView({
     scroll.goToEnd();
   }
 
-  function download() {
-    saveTaskLog(events, 'task-log.ndjson', t);
+  const download = useAction();
+  async function downloadLog() {
+    try {
+      await saveTaskLog(jobId, 'task-log.ndjson', t);
+    } catch (cause) {
+      toast.error(say(t, failure(cause, 'taskActions.downloadLogFailed')));
+    }
   }
 
   if (allSteps.length === 0 && !subagentFilter && !inherited) {
     return (
       <>
-        <p className="py-8 text-center text-[13px] text-secondary">{t('trajectory.noEvents')}</p>
+        <p className="py-8 text-center text-[13px] text-secondary">
+          {t(incomplete ? 'runDetails.recordsUnread' : 'trajectory.noRecords')}
+        </p>
         {liveRow}
       </>
     );
   }
 
   return (
-    <section ref={scroll.sectionRef} aria-label={t('trajectory.region')} className="space-y-1.5">
+    // Without `space-y-*`, here and around it: that rule has the browser work out the style of
+    // every row again when one is put among them. Without scroll anchoring: on a phone the
+    // browser would scroll as the overview opens, and take the rows that are read behind it.
+    <section
+      ref={scroll.sectionRef}
+      aria-label={t('trajectory.region')}
+      className="[overflow-anchor:none]"
+    >
       <div
         className="sticky top-0 z-10 space-y-1.5 pb-1.5"
         data-trajectory-header=""
         data-testid="trajectory-overview-toolbar"
       >
         <TrajectoryOverviewCard
-          jobs={jobs}
           stepCount={steps.length}
           onFold={onFold}
           overview={{
@@ -336,14 +355,12 @@ export function TrajectoryView({
           subagents={subagents}
           subagentFilter={subagentFilter}
           onSubagentFilterChange={onSubagentFilterChange}
-          onDownload={download}
+          onDownload={() => void download.run(downloadLog)}
+          downloading={download.busy}
           onShowKeys={() => setKeysOpen(true)}
         />
         {/* Its own element, to follow the toolbar when the overview opens (`glideGround`). */}
-        <div
-          data-header-ground=""
-          className="absolute inset-0 -z-10 !m-0 origin-top bg-white dark:bg-gray-900"
-        />
+        <div data-header-ground="" className="absolute inset-0 -z-10 !m-0 origin-top bg-surface" />
       </div>
       <TrajectoryKeysDialog
         open={keysOpen}
@@ -353,13 +370,13 @@ export function TrajectoryView({
 
       {/* A container, so a list the open inspector narrows gives its durations' room to the
           summaries. */}
-      <div className="[container-type:inline-size]">
+      <div className="mt-1.5 [container-type:inline-size]">
         <MovingList ref={list} filter={filter}>
           <TrajectoryList
             items={planView.items}
             steps={steps}
             plan={plan}
-            results={{ jobs, newest: live?.job, outputs, onOpenFile }}
+            results={{ jobs, outputs, onOpenFile }}
             isOpen={folds.isOpen}
             onToggle={toggle}
             onFold={onFold}

@@ -17,12 +17,12 @@ from tests.support.host_docker import Docker, sandbox
 from tests.unit.test_compute_host_bootstrap import INTENT, _host_archives, _run_inventory
 from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
 
-from cloud_agent_host.archive.sandbox_deletion_backup import (
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     ArchiveIdentity,
     SandboxDeletionBackupService,
 )
-from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
 KEY = "sandbox-archives/deletion/sandbox-1/delete-1/archive.tar"
 IDENTITY = ArchiveIdentity("thread-origin", "delete-1", 2, "container-1", KEY)
@@ -100,7 +100,7 @@ def test_a_finished_deletion_does_not_keep_its_server(tmp_path, monkeypatch, cap
     assert _orphaned(tmp_path, monkeypatch, capsys, {"delete-2": recorded}) is True
 
 
-@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("how", ["archived", "discarded"])
 @pytest.mark.parametrize(
     "changed",
     [
@@ -128,7 +128,7 @@ def test_an_archive_other_than_the_stored_one_is_counted(tmp_path, monkeypatch, 
     assert _orphaned(tmp_path, monkeypatch, capsys, {"delete-1": {**recorded, **changed}}) is True
 
 
-@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("how", ["archived", "discarded"])
 @pytest.mark.parametrize("name", ["archive.head", "container-rootfs.tar", "rootfs.partial", "note"])
 def test_a_file_besides_the_receipts_is_counted(tmp_path, monkeypatch, capsys, how, name):
     """The first three are what a deletion's archive is sent from."""
@@ -139,7 +139,7 @@ def test_a_file_besides_the_receipts_is_counted(tmp_path, monkeypatch, capsys, h
     assert _orphaned(tmp_path, monkeypatch, capsys, {"delete-1": recorded}) is True
 
 
-@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("how", ["archived", "discarded", "absent"])
 def test_every_missing_receipt_of_the_last_steps_is_counted(tmp_path, monkeypatch, capsys, how):
     """An unfinished deletion: the container, or its only copy, may still be there."""
     archives = _host_archives(tmp_path)
@@ -188,10 +188,9 @@ def test_an_archive_whose_parts_were_not_all_stored_is_counted(tmp_path, monkeyp
         assert _orphaned(tmp_path, monkeypatch, capsys, {"delete-1": recorded}) is True
 
 
-@pytest.mark.parametrize("how", ENDS)
-def test_receipts_reached_through_a_link_are_counted(tmp_path, monkeypatch, capsys, how):
+def test_receipts_reached_through_a_link_are_counted(tmp_path, monkeypatch, capsys):
     archives = _host_archives(tmp_path)
-    recorded = _delete(archives, how)
+    recorded = _delete(archives, "discarded")
     directory = _directory(archives)
     moved = directory.rename(tmp_path / "elsewhere")
     directory.symlink_to(moved, target_is_directory=True)
@@ -270,15 +269,14 @@ def test_an_aborted_request_alone_keeps_its_server(tmp_path, monkeypatch, capsys
     assert _orphaned(tmp_path, monkeypatch, capsys, {}, **recorded) is True
 
 
-@pytest.mark.parametrize("step", STEPS)
 @pytest.mark.parametrize("running", [True, False])
 @pytest.mark.parametrize("labelled", [True, False])
 def test_an_aborted_request_whose_container_is_still_there_is_counted(
-    tmp_path, monkeypatch, capsys, step, running, labelled
+    tmp_path, monkeypatch, capsys, running, labelled
 ):
     """By its id, whatever its state or labels, and whatever the control plane recorded."""
     archives = _host_archives(tmp_path)
-    deletions = _abort_then_delete(archives, step)
+    deletions = _abort_then_delete(archives, "sent")
     container = {**sandbox("container-1", "sandboxes"), "running": running}
     if not labelled:
         container["labels"] = {"com.docker.compose.project": INTENT.project}

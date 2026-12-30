@@ -39,7 +39,7 @@ from cloud_agent_shared.shared_protocol import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
     SandboxManagerProbe = Callable[..., Awaitable[str | None]]
 
@@ -380,7 +380,7 @@ def _probed_host_change(
 
 
 async def _recheck_after_probes(
-    store: HostPoolRepository,
+    store: Storage,
     probe_rows: list[dict[str, Any]],
     placement_host_names: list[str],
     *,
@@ -396,7 +396,7 @@ async def _recheck_after_probes(
         current_active_host,
         _,
         current_retained_hosts,
-    ) = await store.deployment_runner_pool()
+    ) = await store.host_pool.deployment_runner_pool()
     current_by_host = {str(row.get("host")): row for row in current_rows if row.get("host")}
     if current_active_host != active_host or set(current_retained_hosts) != set(retained_hosts):
         return (
@@ -490,7 +490,7 @@ def _ready_verdict(
 
 
 async def shared_live_readiness(
-    store: HostPoolRepository,
+    store: Storage,
     *,
     not_before: datetime,
     expected_deployment_sha: str,
@@ -511,7 +511,7 @@ async def shared_live_readiness(
         if not draining_host:
             return SharedLiveReadiness(False, "draining host name is empty")
 
-    rows, active_host, _, retained_hosts = await store.deployment_runner_pool()
+    rows, active_host, _, retained_hosts = await store.host_pool.deployment_runner_pool()
     rows_by_host = {str(row.get("host")): row for row in rows if row.get("host")}
     if draining_host is not None and draining_host not in rows_by_host:
         return SharedLiveReadiness(False, f"draining host {draining_host!r} is not registered")
@@ -627,7 +627,6 @@ async def wait_for_shared_live(
 
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
     storage = Storage(pool)
-    store = storage.host_pool
     last_detail = ""
     try:
         from cloud_agent.settings import initialize_settings
@@ -638,14 +637,14 @@ async def wait_for_shared_live(
         await initialize_settings(storage.settings, seed=True)
         if not signing_key_configured():
             print(
-                "[deploy-readiness] ERROR: save the host and worker signing key in Admin Settings",
+                "[deploy-readiness] ERROR: save the server signing key in Admin Settings",
                 file=sys.stderr,
             )
             return False
         while True:
             try:
                 verdict = await shared_live_readiness(
-                    store,
+                    storage,
                     not_before=not_before,
                     expected_deployment_sha=expected_deployment_sha,
                     draining_host=draining_host,

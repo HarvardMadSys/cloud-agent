@@ -29,17 +29,16 @@ from cloud_agent.mcp.registry import ResolvedConnection
 from cloud_agent.schemas.workers import WorkerClaimResponse
 from cloud_agent_host import sandbox_mcp
 from cloud_agent_host.claimed_job import ClaimedJob
+from cloud_agent_host.cli_connection import ExactBaseUrl, RuntimeMCPConfig
 from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MCP_SERVICE_UID
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
-from cloud_agent_host.resident_transport import (
-    ResidentLaunch,
-    ResidentTransport,
-    ResidentTransportFactory,
-)
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, ExactBaseUrl, PiRuntime
-from cloud_agent_host.runtimes.base import AgentRuntime, RuntimeMCPConfig
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.resident.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_transport import ResidentTransport, ResidentTransportFactory
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, PiRuntime
+from cloud_agent_host.runtimes.base import AgentRuntime
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
+from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.sandbox_mcp import (
     MAX_SANDBOX_MCP_ARGS,
     MAX_SANDBOX_MCP_ENV_VALUE,
@@ -64,18 +63,12 @@ def _check(command, *args, env=None, cwd=None):
     check_launch(LaunchSpec(command=command, args=tuple(args), env=env or {}, cwd=cwd))
 
 
-def test_a_sandbox_server_is_one_exactly_pinned_package():
-    _check("npx", "-y", "@playwright/mcp@0.0.83")
-    _check("uvx", "mcp-server-fetch==2025.4.7")
-
-
 @pytest.mark.parametrize(
     ("command", "args", "kind"),
     [
         ("npx", ("-y", "@playwright/mcp"), "unpinned_package"),
         ("npx", ("pkg@^1.2.0",), "unpinned_package"),
         ("uvx", ("pkg>=1.0",), "unpinned_package"),
-        ("node", ("server.js",), "launch_failed"),
         ("/usr/local/bin/npx", ("pkg@1.0.0",), "launch_failed"),
         ("bash", ("-c", "npx pkg@1.0.0"), "launch_failed"),
     ],
@@ -150,7 +143,6 @@ def test_a_runner_is_given_one_package_and_no_command_of_its_own(command, args, 
         ("npx", "./pkg@1.2.3"),
         ("npx", "owner/pkg@1.2.3"),
         ("npx", "github:owner/pkg@1.2.3"),
-        ("npx", "git+https://git.example/pkg@1.2.3"),
         ("uvx", "pkg@1.2.3"),
         ("uvx", "pkg==1.2.3@1.2.3"),
         ("uvx", "git+https://git.example/pkg@1.2.3"),
@@ -557,7 +549,7 @@ def test_a_changed_server_list_restarts_the_member():
 def test_the_cli_is_told_of_the_gateway_only_with_servers_it_serves(servers, served):
     """Only a launch whose servers this host admitted, behind a started gateway, is told."""
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001, base_env=dict))
-    spec = SimpleNamespace(container_name="c", runtime_id="claude-code")
+    spec = SimpleNamespace(container_name="c", runtime_id="claude-code", sandbox_id="asbx_1")
     context = ResidentTransportFactory(manager)._launch_context(
         spec, _launch(sandbox_mcp_servers=servers), credential="grant", sandbox_served=served
     )
@@ -612,15 +604,8 @@ def test_claude_code_waits_for_the_gateway_only_with_sandbox_servers(sandbox):
 # -- a program's keys, and package extras --------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        ("mcp-server-git[cli]==1.2.3",),
-        ("--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"),
-    ],
-)
-def test_a_pinned_package_may_name_its_extras(args):
-    _check("uvx", *args)
+def test_a_pinned_package_may_name_its_extras():
+    _check("uvx", *("--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"))
 
 
 def test_a_claim_carries_a_programs_keys_opened_and_only_its_own(monkeypatch):

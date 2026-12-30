@@ -1,6 +1,6 @@
 'use client';
 
-import '../styles/globals.css';
+import '../design/globals.css';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { RenderErrorFallback } from '@/components/RenderErrorFallback';
 
@@ -17,7 +17,7 @@ export default function GlobalError({
 }) {
   return (
     <html lang="en" className="h-full">
-      <body className="flex min-h-screen flex-col bg-surface-muted font-sans text-foreground antialiased">
+      <body className="flex min-h-dvh flex-col bg-surface-muted font-sans text-foreground antialiased">
         <LocaleProvider>
           <RenderErrorFallback reset={reset} />
         </LocaleProvider>

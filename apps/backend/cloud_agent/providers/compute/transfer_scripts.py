@@ -139,6 +139,8 @@ def used(path):
 
 def over_the_room(host, room):
     top, sent, left = moved_archives(host)
+    # COMPAT(remove-after=2027-01-31): what a sandbox manager of an earlier release packed before a
+    # new chat's first prompt. Later ones remove it at their start.
     first = [(sum(used(path) for path in entry.rglob('*')), entry) for entry in Path('/var/lib', top, 'initial-uploads').glob('*/*') if not entry.name.startswith('.')]
     packed = [(sum(used(path / name) for name in ('archive.head', 'container-rootfs.tar')), path) for path in sent if path / 'archive.head' not in left]
     behind = []

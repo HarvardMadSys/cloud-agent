@@ -16,7 +16,6 @@ const createdRepository: CreatedGitHubRepository = {
   repo: 'octocat/new-project',
   web_url: 'https://github.com/octocat/new-project',
   accessible: true,
-  default_branch: 'main',
 };
 
 describe('createGitHubRepository', () => {
@@ -44,7 +43,7 @@ describe('createGitHubRepository', () => {
       await expect(createGitHubRepository(request)).resolves.toEqual(createdRepository);
 
       expect(fetchMock).toHaveBeenCalledOnce();
-      expect(fetchMock).toHaveBeenCalledWith('/v1/agent/repositories', {
+      expect(fetchMock).toHaveBeenCalledWith('/v1/repositories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),

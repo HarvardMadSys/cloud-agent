@@ -51,6 +51,22 @@ it('reads the address, and writes what is chosen back to it in place', () => {
   expect(window.history.length).toBe(entries);
 });
 
+it('forgets the row to return to at the choice of other filters, before they are drawn', () => {
+  goTo('q=one');
+  const onEntry = () => window.history.state?.openedRow ?? null;
+  const drawn: [string, unknown][] = [];
+  window.history.replaceState({ openedRow: { key: 'a' } }, '');
+  const page = renderHook(() => {
+    const [filters, choose] = useQueryFilters(read, write);
+    drawn.push([filters.q, onEntry()]);
+    return choose;
+  });
+  expect(drawn).toEqual([['one', { key: 'a' }]]);
+  act(() => page.result.current({ q: 'two', error: null }));
+  expect(drawn.at(-1)).toEqual(['two', null]);
+  expect(drawn).not.toContainEqual(['two', { key: 'a' }]);
+});
+
 it('starts a change from the filters now, not from those on screen', () => {
   const { filters, page } = open('q=a');
   act(() => {
@@ -111,6 +127,7 @@ describe('with a drawer', () => {
     const page = renderHook(() => useQueryFilters(readList, writeList, drawerOf));
     return {
       list: () => page.result.current[0],
+      rerender: () => page.rerender(),
       set: (next: Partial<List>) =>
         act(() => page.result.current[1]((current) => ({ ...current, ...next }))),
     };
@@ -153,6 +170,51 @@ describe('with a drawer', () => {
     expect(window.location.search).toBe('?q=two');
     await travel(() => window.history.back());
     expect(window.location.search).toBe('?q=before');
+  });
+
+  it('leaves none behind where the router has written its entry anew', async () => {
+    const { set, rerender } = openList('q=one');
+    const entries = window.history.length;
+    const drop = () => act(() => window.history.replaceState({ router: 'its own' }, ''));
+    set({ entry: '7' });
+    drop();
+    // It is put back once the page is drawn again, beside what the router keeps there.
+    const kept = { router: 'its own', listUnderDrawer: 'q=one' };
+    rerender();
+    expect(window.history.state).toEqual(kept);
+    drop();
+    set({ entry: null });
+    await popped();
+    expect(window.location.search).toBe('?q=one');
+    expect(window.history.state ?? {}).not.toHaveProperty('listUnderDrawer');
+    set({ entry: '6' });
+    expect(window.history.length).toBe(entries + 1);
+  });
+
+  it('adds one as the list stops being about one thing, which Back returns to', async () => {
+    const aboutOf = ({ q }: List) => (q.startsWith('about:') ? [q] : []);
+    goTo('q=about:elm');
+    const page = renderHook(() => useQueryFilters(readList, writeList, drawerOf, aboutOf));
+    const set = (next: Partial<List>) =>
+      act(() => page.result.current[1]((current) => ({ ...current, ...next })));
+    const entries = window.history.length;
+    set({ q: 'about:oak' });
+    expect(window.history.length).toBe(entries);
+    set({ q: 'all' });
+    set({ q: 'two' });
+    expect(window.location.search).toBe('?q=two');
+    expect(window.history.length).toBe(entries + 1);
+    await travel(() => window.history.back());
+    expect(page.result.current[0].q).toBe('about:oak');
+    await travel(() => window.history.forward());
+    expect(page.result.current[0].q).toBe('two');
+    // Under an open drawer the list is an entry of its own already.
+    await travel(() => window.history.back());
+    set({ entry: '7' });
+    set({ q: 'all', entry: null });
+    expect(window.location.search).toBe('');
+    await travel(() => window.history.back());
+    expect(page.result.current[0]).toMatchObject({ q: 'about:oak', entry: null });
   });
 
   it('closes in place where a link opened it', () => {

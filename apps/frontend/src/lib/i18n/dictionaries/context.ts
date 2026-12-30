@@ -20,7 +20,6 @@ export const contextEn = english({
   'usage.chart.byWeek': '{metric} by week',
   'usage.chart.byMonth': '{metric} by month',
   'usage.chart.soFar': 'so far',
-  'usage.error.tooLarge': 'This usage is too large to sum. Choose a shorter range.',
   'usage.error.unavailable': 'Usage could not be read right now. Try again.',
   'usage.error.responseTooLarge': 'This usage is too large to send. Choose a shorter range.',
 
@@ -46,10 +45,6 @@ export const contextEn = english({
   'contextInsights.notObserved': 'No request sizes recorded',
   'contextInsights.turns': 'Runs in range: {count}',
   'contextInsights.lastTurn': 'last {when}',
-  'contextInsights.partlyProfiled': 'Attempts read so far: {profiled} of {attempts}',
-  'contextInsights.pending': 'Attempts still to read: {count}. Numbers and order can change.',
-  'contextInsights.pendingCapped':
-    'Attempts still to read: more than {count}. Numbers and order can change.',
   'contextInsights.empty': 'No task has runs in this range.',
   'contextInsights.deleted':
     'Runs in deleted tasks, counted in the usage above but not listed: {count}.',
@@ -66,7 +61,6 @@ export const contextEn = english({
   'context.latestRequest': 'Latest request',
   'context.diagnostics': 'Diagnostics',
   'context.diagnostics.caption': 'Events, file activity and commands',
-  'context.commands.partial': 'Some results were not read.',
   'context.liveDetail': 'No agent CLI here streams how full its window is right now.',
   'context.sizeNotReported': 'Size not reported',
   'context.reportedWindow': 'Reported window: {window}',
@@ -99,8 +93,6 @@ export const contextEn = english({
   'context.trigger.overflow': 'On overflow',
   'context.trigger.unknown': 'Trigger not reported',
   'context.compactionObserved': 'Requests observed around it: {before} → {after}',
-  'context.compactionUnknownOutcome':
-    'Stored before outcomes were recorded: whether it finished is not known.',
   'context.change.afterCompaction': 'after a compaction',
   'context.empty': 'No model request sizes are recorded for this task.',
 } as const);

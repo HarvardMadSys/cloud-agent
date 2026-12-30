@@ -9,10 +9,12 @@ import {
   auditHref,
   auditFiltersFromQuery,
   auditQuery,
-  clearForm,
+  canClear,
+  clearedFilters,
   isFiltered,
   NO_FILTERS,
   queryFromAuditFilters,
+  rowsQuery,
 } from './filters';
 
 describe('Audit log filters in the address bar', () => {
@@ -29,10 +31,13 @@ describe('Audit log filters in the address bar', () => {
       actor: 'juncheng',
       target: 'rtx',
       action: 'agent.runner_host.drain',
+      period: 'dates',
       from: '2026-12-01',
       to: '2026-12-02',
       user: 'acct-7',
       object: { type: 'sandbox', id: 'asbx_1' },
+      setting: null,
+      entry: null,
     });
     expect(queryFromAuditFilters(filters)).toBe(query);
     expect(queryFromAuditFilters(NO_FILTERS)).toBe('');
@@ -46,22 +51,86 @@ describe('Audit log filters in the address bar', () => {
     ).toEqual({ ...NO_FILTERS, q: 'x'.repeat(200) });
   });
 
-  it('counts any narrowing as filtered, but not Include automation', () => {
+  it.each([
+    ['of the deployment', 'document=application&setting=turns.max_running_per_user', {}],
+    [
+      'on one server',
+      'document=server&setting=sandbox_memory_mib&host=runner-a',
+      { host: 'runner-a' },
+    ],
+    [
+      'of one lease',
+      'document=lease&setting=renew_before_seconds&allocation_id=allocation-1',
+      { allocation_id: 'allocation-1' },
+    ],
+  ])('holds the log to one setting %s', (_which, query, owner) => {
+    const [document, key] = [...new URLSearchParams(query).values()];
+    const filters = auditFiltersFromQuery(query);
+    expect(filters.setting).toEqual({ document, key, ...owner });
+    expect(queryFromAuditFilters(filters)).toBe(query);
+    expect(isFiltered(filters)).toBe(true);
+    expect(auditQuery(filters).setting).toEqual({ document, key, ...owner });
+  });
+
+  it('does not hold it to a setting that the address names in part', () => {
+    for (const query of [
+      'setting=turns.max_running_per_user',
+      'document=application',
+      'document=server&setting=sandbox_memory_mib',
+      'document=server&setting=slots&allocation_id=allocation-1',
+      'document=lease&setting=renew_before_seconds',
+    ])
+      expect(auditFiltersFromQuery(query)).toEqual(NO_FILTERS);
+  });
+
+  it('counts any narrowing as filtered, but not Automation', () => {
     expect(isFiltered(NO_FILTERS)).toBe(false);
     expect(isFiltered({ ...NO_FILTERS, everyone: true })).toBe(false);
     expect(isFiltered({ ...NO_FILTERS, to: '2026-12-01' })).toBe(true);
     expect(isFiltered({ ...NO_FILTERS, user: 'acct-7' })).toBe(true);
   });
 
-  it('clears the form and the kind, but not a history or Include automation', () => {
-    const history = { user: 'acct-7', object: { type: 'sandbox', id: 'asbx_1' }, everyone: true };
-    expect(clearForm({ ...NO_FILTERS, ...history, category: 'sandboxes', q: 'rtx' })).toEqual({
+  it('clears back to the history that a link opened, and has nothing to clear in that one', () => {
+    const linked = {
       ...NO_FILTERS,
-      ...history,
+      object: { type: 'sandbox', id: 'sb-1' },
+      everyone: true,
+    };
+    const narrowed = { ...linked, q: 'stop', category: 'sandboxes' as const, entry: 7 };
+    expect(clearedFilters(narrowed)).toEqual(linked);
+    expect(canClear(narrowed)).toBe(true);
+    const setting = { document: 'server', key: 'sandbox_memory_mib', host: 'runner-a' };
+    const ofSetting = { ...NO_FILTERS, setting, everyone: true };
+    expect(clearedFilters({ ...ofSetting, actor: 'juncheng', period: '7d' })).toEqual(ofSetting);
+    for (const held of [linked, { ...NO_FILTERS, user: 'acct-7' }, ofSetting, NO_FILTERS]) {
+      expect(clearedFilters(held)).toEqual(held);
+      expect(canClear(held)).toBe(false);
+    }
+    // The entry that is open hides no row.
+    expect(canClear({ ...linked, entry: 7 })).toBe(false);
+    expect(clearedFilters({ ...NO_FILTERS, user: 'acct-7', actor: 'juncheng' })).toEqual({
+      ...NO_FILTERS,
+      user: 'acct-7',
     });
-    expect(clearForm({ ...NO_FILTERS, ...history })).toBeNull();
-    expect(clearForm({ ...NO_FILTERS, everyone: true })).toBeNull();
-    expect(clearForm({ ...NO_FILTERS, from: '2026-12-01' })).toEqual(NO_FILTERS);
+    expect(clearedFilters({ ...NO_FILTERS, q: 'stop', everyone: true })).toEqual(NO_FILTERS);
+  });
+
+  it('keeps which entry is open apart from which rows there are', () => {
+    const filters = auditFiltersFromQuery('q=lab&entry=9120');
+    expect(filters.entry).toBe(9120);
+    expect(queryFromAuditFilters(filters)).toBe('q=lab&entry=9120');
+    expect(rowsQuery(filters)).toBe('q=lab');
+    expect(isFiltered({ ...NO_FILTERS, entry: 9120 })).toBe(false);
+    for (const entry of ['0', '-3', '1.5', 'last'])
+      expect(auditFiltersFromQuery(`entry=${entry}`).entry).toBeNull();
+  });
+
+  it('takes days over a period, and leaves out Dates without a day', () => {
+    expect(auditFiltersFromQuery('period=7d').period).toBe('7d');
+    expect(auditFiltersFromQuery('period=7d&to=2026-12-02').period).toBe('dates');
+    expect(auditFiltersFromQuery('period=1y').period).toBe('');
+    expect(queryFromAuditFilters({ ...NO_FILTERS, period: '24h' })).toBe('period=24h');
+    expect(queryFromAuditFilters({ ...NO_FILTERS, period: 'dates' })).toBe('');
   });
 
   it("links to one actor's actions, with automation shown when the actor is not a person", () => {
@@ -92,12 +161,25 @@ describe('what the server is asked for', () => {
     });
   });
 
+  it('counts a period back from the moment it asks', () => {
+    const now = Date.parse('2026-12-29T12:00:00Z');
+    expect(auditQuery({ ...NO_FILTERS, period: '24h' }, now)).toMatchObject({
+      since: '2026-12-28T12:00:00.000Z',
+      until: null,
+    });
+    expect(auditQuery({ ...NO_FILTERS, period: '7d' }, now)).toMatchObject({
+      since: '2026-12-22T12:00:00.000Z',
+      until: null,
+    });
+  });
+
   it('sends people unless asked for everyone, and leaves blank text out', () => {
     expect(auditQuery(NO_FILTERS)).toEqual({
       category: null,
       actors: 'people',
       user: null,
       target: null,
+      setting: null,
       action: null,
       actor: null,
       targetText: null,

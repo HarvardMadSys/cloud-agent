@@ -7,7 +7,7 @@ import type { Sent } from './sent';
 
 // Money is in millionths of a US dollar, and prices are per million tokens; see `@/lib/money`.
 
-const ROOT = '/admin/agent/operator-model-connections';
+const ROOT = '/v1/admin/operator-model-connections';
 
 export const OPERATOR_MAX_NAME_CHARS = 64;
 

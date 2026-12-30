@@ -10,16 +10,6 @@ export interface CodeToken {
   kind: TokenKind;
 }
 
-export const TOKEN_CLASS: Record<TokenKind, string> = {
-  plain: '',
-  comment: 'text-muted',
-  string: 'text-indigo-600 dark:text-indigo-300',
-  number: 'text-cyan-700 dark:text-cyan-300',
-  keyword: 'text-purple-700 dark:text-purple-300',
-  tag: 'text-rose-700 dark:text-rose-300',
-  attr: 'text-amber-700 dark:text-amber-300',
-};
-
 /** Past this size the scan is skipped, so that a huge preview cannot stall the tab. */
 const MAX_HIGHLIGHT_CHARS = 200_000;
 
@@ -31,7 +21,10 @@ interface LanguageSpec {
   tripleQuotes?: boolean;
   keywords: ReadonlySet<string>;
   caseInsensitive?: boolean;
+  /** Quotes are read only inside a tag: elsewhere they are prose. */
   markup?: boolean;
+  /** What stays plain though it holds a quote or a comment's start. Sticky. */
+  plain?: RegExp;
 }
 
 const words = (list: string): ReadonlySet<string> => new Set(list.split(' '));
@@ -66,6 +59,14 @@ const SPECS = {
     quotes: ['"', "'"],
     keywords: NATIVE_KEYWORDS,
   },
+  rust: {
+    lineComments: ['//'],
+    blockComment: ['/*', '*/'],
+    quotes: ['"', "'"],
+    keywords: NATIVE_KEYWORDS,
+    // A lifetime or a loop's label, which has no closing quote as `'a'` has.
+    plain: /'(?=[A-Za-z_]\w*(?![\w']))/y,
+  },
   py: {
     lineComments: ['#'],
     quotes: ['"', "'"],
@@ -81,12 +82,20 @@ const SPECS = {
     caseInsensitive: true,
   },
   json: { lineComments: [], quotes: ['"'], keywords: DATA_KEYWORDS },
-  data: { lineComments: ['#'], quotes: ['"', "'"], keywords: DATA_KEYWORDS },
+  data: {
+    lineComments: ['#'],
+    quotes: ['"', "'"],
+    keywords: DATA_KEYWORDS,
+    // An apostrophe: a quoted value never starts straight after a word.
+    plain: /(?<=[\p{L}\p{N}_])['"]/uy,
+  },
   css: {
     lineComments: ['//'],
     blockComment: ['/*', '*/'],
     quotes: ['"', "'"],
     keywords: words(''),
+    // An address without quotes, whose `//` starts no comment.
+    plain: /url\(\s*[^\s'")][^)\n]*/y,
   },
   markup: {
     lineComments: [],
@@ -112,7 +121,7 @@ const EXTENSIONS: Record<string, SpecName> = {
   pyi: 'py',
   rb: 'py',
   go: 'native',
-  rs: 'native',
+  rs: 'rust',
   c: 'native',
   h: 'native',
   cc: 'native',
@@ -197,6 +206,23 @@ function stringEnd(source: string, start: number, quote: string): number {
   return source.length;
 }
 
+/** Where the comment that starts at `start` ends, or null when none does. */
+function commentEnd(source: string, start: number, spec: LanguageSpec): number | null {
+  if (spec.blockComment && source.startsWith(spec.blockComment[0], start)) {
+    const close = source.indexOf(spec.blockComment[1], start + spec.blockComment[0].length);
+    return close === -1 ? source.length : close + spec.blockComment[1].length;
+  }
+  if (!spec.lineComments.some((token) => source.startsWith(token, start))) return null;
+  const newline = source.indexOf('\n', start);
+  return newline === -1 ? source.length : newline;
+}
+
+function plainRun(source: string, index: number, pattern: RegExp | undefined): string {
+  if (!pattern) return '';
+  pattern.lastIndex = index;
+  return pattern.exec(source)?.[0] ?? '';
+}
+
 function scan(source: string, spec: LanguageSpec): CodeToken[] {
   const tokens: CodeToken[] = [];
   let plain = '';
@@ -217,20 +243,17 @@ function scan(source: string, spec: LanguageSpec): CodeToken[] {
   while (index < source.length) {
     const char = source[index];
 
-    if (spec.blockComment && source.startsWith(spec.blockComment[0], index)) {
-      const close = source.indexOf(spec.blockComment[1], index + spec.blockComment[0].length);
-      const end = close === -1 ? source.length : close + spec.blockComment[1].length;
-      emit(source.slice(index, end), 'comment');
-      index = end;
+    const unread = plainRun(source, index, spec.plain);
+    if (unread) {
+      plain += unread;
+      index += unread.length;
       continue;
     }
 
-    const lineComment = spec.lineComments.find((token) => source.startsWith(token, index));
-    if (lineComment) {
-      const newline = source.indexOf('\n', index);
-      const end = newline === -1 ? source.length : newline;
-      emit(source.slice(index, end), 'comment');
-      index = end;
+    const comment = commentEnd(source, index, spec);
+    if (comment !== null) {
+      emit(source.slice(index, comment), 'comment');
+      index = comment;
       continue;
     }
 
@@ -243,7 +266,7 @@ function scan(source: string, spec: LanguageSpec): CodeToken[] {
       continue;
     }
 
-    if (spec.quotes.includes(char)) {
+    if (spec.quotes.includes(char) && (!spec.markup || inTag)) {
       const end = stringEnd(source, index, char);
       emit(source.slice(index, end), 'string');
       index = end;
@@ -327,7 +350,7 @@ const LANGUAGE_ALIASES: Record<string, SpecName> = {
   python3: 'py',
   ruby: 'py',
   golang: 'native',
-  rust: 'native',
+  rust: 'rust',
   'c++': 'native',
   csharp: 'native',
   kotlin: 'native',

@@ -10,7 +10,7 @@ const PHONE = { width: 414, height: 685 };
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({
       json: {
@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
-  await page.route('**/api/v1/agent/model-connections/kept-models', (route) =>
+  await page.route('**/api/v1/model-connections/kept-models', (route) =>
     route.fulfill({
       json: {
         offers: [
@@ -36,10 +36,10 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/v1/agent/conversations?*', (route) =>
+  await page.route('**/api/v1/search/tasks?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
-  await page.route('**/api/v1/agent/environment-globals', (route) =>
+  await page.route('**/api/v1/environment-globals', (route) =>
     route.fulfill({
       json: {
         id: null,
@@ -104,7 +104,7 @@ test('the task box starts in the top two fifths of a laptop window, Run above th
 // Chromium focuses a link it clicks, and the sidebar stays mounted through the navigation, so the
 // link still has focus when the page is ready.
 test('the caret is in the box after the sidebar’s New task link', async ({ page }) => {
-  await page.route('**/api/v1/agent/sessions?*', (route) =>
+  await page.route('**/api/v1/tasks?*', (route) =>
     route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } }),
   );
   await page.setViewportSize(FIRST_SCREEN);
@@ -148,7 +148,7 @@ test.describe('on a phone', () => {
     );
     expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(runBox.x);
     await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeHidden();
-    await expect(box).toHaveAccessibleDescription(/Enter to run/);
+    await expect(box).not.toHaveAccessibleDescription(/Enter to run/);
 
     await chip.tap();
     const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });

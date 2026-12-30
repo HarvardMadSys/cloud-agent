@@ -12,28 +12,34 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
     sections: [
       { key: 'overview', label: 'Overview', href: '/admin' },
       { key: 'users', label: 'Users', href: '/admin/users' },
-      { key: 'usage', label: 'Usage', href: '/admin/usage' },
-      { key: 'audit', label: 'Audit log', href: '/admin/audit' },
+      { key: 'settings', label: 'Settings', href: '/admin/settings' },
     ],
   },
   {
     name: 'Infrastructure',
     sections: [
-      // The address predates the name; `/admin/servers` redirects here.
-      { key: 'servers', label: 'Servers', href: '/admin/hosts' },
+      { key: 'servers', label: 'Servers', href: '/admin/servers' },
       { key: 'sandboxes', label: 'Sandboxes', href: '/admin/sandboxes' },
+      { key: 'agents', label: 'Agents', href: '/admin/agents' },
       { key: 'models', label: 'Models', href: '/admin/models' },
     ],
   },
   {
-    name: 'Diagnostics',
+    name: 'Monitoring',
     sections: [
       { key: 'activity', label: 'Activity', href: '/admin/activity' },
+      { key: 'usage', label: 'Usage', href: '/admin/usage' },
       { key: 'measurements', label: 'Measurements', href: '/admin/measurements' },
+    ],
+  },
+  {
+    name: 'Administration',
+    sections: [
+      { key: 'security', label: 'Security', href: '/admin/security' },
+      { key: 'audit', label: 'Audit log', href: '/admin/audit' },
       { key: 'database', label: 'Database', href: '/admin/database' },
     ],
   },
-  { sections: [{ key: 'settings', label: 'Settings', href: '/admin/settings' }] },
 ];
 
 /** What an admin page says it belongs to. `notFound` is no section. */
@@ -42,11 +48,13 @@ export type AdminSectionKey =
   | 'users'
   | 'servers'
   | 'sandboxes'
+  | 'agents'
   | 'models'
   | 'runs'
   | 'activity'
   | 'usage'
   | 'measurements'
+  | 'security'
   | 'settings'
   | 'database'
   | 'audit'

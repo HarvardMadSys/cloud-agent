@@ -2,7 +2,11 @@
 // fixtures: a deployment in use, so each page has something that only its answer can show.
 
 import { type Page } from '@playwright/test';
-import { account, answerTo, settings } from './adminPages';
+import {
+  startupPage,
+  startupSummary,
+} from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
+import { account, answerTo } from './adminPages';
 import { usageAnswer } from './adminUsageFixtures';
 
 const HOUR = 3_600_000;
@@ -151,42 +155,82 @@ const sandbox = {
   title: LONG,
 };
 
+export const TURN_DETAIL = {
+  run: turn,
+  attempts: [],
+  usage: {
+    runtime: {
+      source: 'runtime',
+      input_tokens: null,
+      output_tokens: null,
+      cache_read_tokens: null,
+    },
+  },
+  session_statistics: null,
+  sandbox_id: sandbox.id,
+  failure: { reason: 'agent_exited', exit_code: 137 },
+};
+
+/** A healthy writer of samples. */
+export const NOTHING_LOST = {
+  counts: {
+    rejected: 0,
+    conflict: 0,
+    dropped_full: 0,
+    dropped_timeout: 0,
+    dropped_shutdown: 0,
+    failed: 0,
+  },
+};
+
 /** Each read's answer, by its path under `/api`. */
 const ANSWERS: Record<string, unknown> = {
-  '/admin/agent/settings': settings(),
-  '/admin/agent/queue-status': answerTo('queue', 'many'),
-  '/admin/agent/overview': answerTo('overview', 'many'),
-  '/admin/agent/overview/top-users': answerTo('topUsers', 'many'),
-  '/admin/agent/overview/security-checks': answerTo('security', 'many'),
-  '/admin/agent/servers': answerTo('servers', 'many'),
-  '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
-  '/admin/agent/compute-providers': answerTo('providers', 'many'),
-  '/admin/agent/compute-connections': answerTo('connections', 'many'),
-  '/admin/agent/compute-operations': answerTo('operations', 'many'),
-  '/admin/agent/sandboxes': answerTo('sandboxes', 'many'),
-  '/admin/agent/database/tables': answerTo('tables', 'many'),
-  '/admin/agent/database-tools': answerTo('pgAdmin', 'many'),
-  '/admin/agent/database-backup': answerTo('backup', 'many'),
-  '/admin/agent/sandbox-archive-settings': null,
-  '/admin/agent/audit-log': {
+  '/v1/admin/queue-status': answerTo('queue', 'many'),
+  '/v1/admin/overview': answerTo('overview', 'many'),
+  '/v1/admin/overview/security-checks': answerTo('security', 'many'),
+  '/v1/admin/servers': answerTo('servers', 'many'),
+  '/v1/admin/hosts': answerTo('hosts', 'many'),
+  '/v1/admin/runtime-upgrades': answerTo('upgrades', 'many'),
+  ...Object.fromEntries(
+    ['claude-code', 'codex'].map((runtime) => [
+      `/v1/admin/runtime-upgrades/${runtime}/versions`,
+      { runtime, versions: [], deprecated: null, error: null },
+    ]),
+  ),
+  '/v1/admin/hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
+  '/v1/admin/compute-providers': answerTo('providers', 'many'),
+  '/v1/admin/compute-connections': answerTo('connections', 'many'),
+  '/v1/admin/compute-deployment-profiles': answerTo('setups', 'many'),
+  '/v1/admin/compute-automatic-setup': answerTo('setupStatus', 'many'),
+  '/v1/admin/compute-operations': answerTo('operations', 'many'),
+  '/v1/admin/compute-autoscaling/cloudlab': answerTo('autoScaling', 'many'),
+  '/v1/admin/sandboxes': answerTo('sandboxes', 'many'),
+  '/v1/admin/database/tables': answerTo('tables', 'many'),
+  '/v1/admin/database-tools': answerTo('pgAdmin', 'many'),
+  '/v1/admin/database-backup': answerTo('backup', 'many'),
+  '/v1/admin/configuration': answerTo('configuration', 'many'),
+  '/v1/admin/configuration/history': answerTo('recentSaves', 'many'),
+  '/v1/admin/audit-log': {
     entries: [auditEntry],
     next_before: null,
     write_failures: { count: 0, latest_at: null },
   },
-  '/admin/agent/teams': { teams: [team], next_before: null },
-  '/admin/agent/conversations': sessions,
-  '/admin/agent/profiling-runs': {
+  '/v1/admin/teams': { teams: [team], next_before: null },
+  '/v1/admin/tasks': sessions,
+  '/v1/admin/startups/summary': startupSummary(),
+  '/v1/admin/startups': startupPage(),
+  '/v1/admin/profiling-runs': {
     runs: [{ run_id: 'prun-1', target: { host: 'host-a' }, created_at: iso(24) }],
   },
-  '/admin/agent/profiling-runs/prun-1/summary': { groups: [timings] },
-  '/admin/agent/measurements': {
+  '/v1/admin/profiling-runs/prun-1/summary': { groups: [timings] },
+  '/v1/admin/measurements': {
     measurements: [sample],
     count: 1,
     limit: 50,
     next_cursor: null,
   },
-  '/admin/agent/measurement-writer': { counts: {} },
-  '/admin/agent/profiling-control': {
+  '/v1/admin/measurement-writer': NOTHING_LOST,
+  '/v1/admin/profiling-control': {
     revision: 3,
     configured: true,
     status: 'off',
@@ -197,43 +241,37 @@ const ANSWERS: Record<string, unknown> = {
     sync_note: '',
     operations: { selectable: {} },
   },
-  '/admin/agent/admin-tokens': { tokens: [], default_expiry_days: 90, max_expiry_days: 365 },
-  '/admin/agent/operator-model-connections': answerTo('modelConnections', 'few'),
-  '/admin/agent/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
+  '/v1/admin/admin-tokens': { tokens: [], default_expiry_days: 90, max_expiry_days: 365 },
+  '/v1/admin/operator-model-connections': answerTo('modelConnections', 'few'),
+  '/v1/admin/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
   '/v1/admin/accounts': answerTo('accounts', 'many'),
-  '/v1/admin/accounts/signup-domains': { domains: [], approval_policy: 'manual' },
+  '/v1/admin/accounts/listed-administrators': answerTo('listed', 'many'),
   '/v1/admin/account-mail': { broadcasts: [], total: 0 },
   [`/v1/admin/accounts/${account(0).id}`]: account(0),
   [`/v1/admin/accounts/${account(0).id}/credentials`]: { credentials: [] },
-  '/admin/agent/teams/ateam_1': {
+  '/v1/admin/teams/ateam_1': {
     team: { ...team, name: LONG },
     members: [],
     join_requests: [],
     invitations: { open: 0, expired: 0, claimed: 0, revoked: 0 },
     departed_member_count: 0,
   },
-  '/admin/agent/teams/ateam_1/audit-events': { events: [], next_before: null },
-  '/admin/agent/conversations/thread_1': {
+  '/v1/admin/teams/ateam_1/audit-events': { events: [], next_before: null },
+  '/v1/admin/tasks/thread_1': {
     conversation: { ...sessions.conversations[1], title: LONG },
     turns: [{ ...turn, matches_filters: true, fork_source_job_id: null }],
     next_cursor: null,
   },
-  '/admin/agent/runs/ajob_1': {
-    run: turn,
-    attempts: [],
-    usage: {
-      runtime: {
-        source: 'runtime',
-        input_tokens: null,
-        output_tokens: null,
-        cache_read_tokens: null,
-      },
-    },
-    session_statistics: null,
-    sandbox_id: sandbox.id,
-    failure: { reason: 'agent_exited', exit_code: 137 },
+  '/v1/admin/turns/ajob_1': TURN_DETAIL,
+  '/v1/admin/sandboxes/sandbox-1': {
+    sandbox,
+    members: [],
+    deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
+    observed_at: iso(0),
   },
-  '/admin/agent/sandboxes/sandbox-1/trajectory': {
+  '/v1/admin/sandboxes/sandbox-1/history': {
     sandbox,
     members: [],
     member_history_count: 0,
@@ -253,19 +291,21 @@ export const ADMIN_TABS = [
   { name: 'Overview', path: '/admin', heading: 'Overview', answered: '87' },
   { name: 'Users', path: '/admin/users', heading: 'Users', answered: 'Researcher 2' },
   { name: 'Usage', path: '/admin/usage', heading: 'Usage', answered: MODEL },
+  { name: 'Security', path: '/admin/security', heading: 'Security', answered: 'Status page' },
   {
     name: 'Audit log',
     path: '/admin/audit',
     heading: 'Audit log',
     answered: 'Paused new work on runner-a',
   },
-  { name: 'Servers', path: '/admin/hosts', heading: 'Servers', answered: 'cloudlab-node-7' },
+  { name: 'Servers', path: '/admin/servers', heading: 'Servers', answered: 'cloudlab-node-7' },
   {
     name: 'Sandboxes',
     path: '/admin/sandboxes',
     heading: 'Sandboxes',
     answered: 'Fix the flaky scheduler test 1',
   },
+  { name: 'Agents', path: '/admin/agents', heading: 'Agents', answered: 'Default (2.1.0)' },
   {
     name: 'Models',
     path: '/admin/models',
@@ -273,7 +313,7 @@ export const ADMIN_TABS = [
     answered: 'Estimated cost in the last 7 days: $48.20',
   },
   { name: 'Activity', path: '/admin/activity', heading: 'Activity', answered: 'Fixture session 1' },
-  { name: 'Measurements', path: '/admin/measurements', heading: 'Measurements', answered: '4,321' },
+  { name: 'Measurements', path: '/admin/measurements', heading: 'Measurements', answered: '1,644' },
   {
     name: 'Database',
     path: '/admin/database',
@@ -284,17 +324,25 @@ export const ADMIN_TABS = [
     name: 'Settings',
     path: '/admin/settings',
     heading: 'Settings',
-    answered: 'Appearance setting 0',
+    answered: 'Settings',
   },
 ] as const;
 
-/** The pages of one account, team, session, turn and sandbox, in the same terms. */
+/** The pages of one account, team, session, turn, sandbox and server, in the same terms. */
 export const ADMIN_DETAILS = [
   { name: 'Account', path: `/admin/users/${account(0).id}`, answered: 'Connected credentials' },
   { name: 'Team', path: '/admin/users/teams/ateam_1', answered: LONG },
   { name: 'Session', path: '/admin/sessions/thread_1', answered: LONG },
   { name: 'Turn', path: '/admin/runs/ajob_1', answered: 'It exited with code 137' },
   { name: 'Sandbox', path: '/admin/sandboxes/sandbox-1', answered: LONG },
+  { name: 'Server', path: '/admin/servers/alloc-0', answered: 'exp-0' },
+  { name: 'Server settings', path: '/admin/servers/alloc-0/settings', answered: 'Turns at once' },
+  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Renew automatically' },
+  {
+    name: 'Server history',
+    path: '/admin/servers/alloc-0/history',
+    answered: 'Paused new work on runner-a',
+  },
 ];
 
 /**
@@ -315,26 +363,27 @@ export async function routeAdmin(
     }),
   );
   const answer = (url: URL, path: string) => {
-    if (path === '/admin/agent/usage') return usageAnswer(url.searchParams).answer;
+    if (path === '/v1/admin/usage') return usageAnswer(url.searchParams).answer;
     if (path === '/v1/admin/accounts/lookup')
       return {
         accounts: Array.from({ length: 50 }, (_, index) => account(index)).filter(({ id }) =>
           url.searchParams.getAll('id').includes(id),
         ),
       };
+    if (path === '/v1/admin/accounts' && url.searchParams.has('admin'))
+      return answerTo('administrators', 'many');
     return ANSWERS[path];
   };
-  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**'])
-    await page.route(pattern, async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      const path = url.pathname.slice('/api'.length);
-      const json = answer(url, path);
-      if (request.method() !== 'GET' || json === undefined) return route.fallback();
-      asked.push(path);
-      await ready(path);
-      // The page may have left, and its request with it.
-      return route.fulfill({ json }).catch(() => undefined);
-    });
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.slice('/api'.length);
+    const json = answer(url, path);
+    if (request.method() !== 'GET' || json === undefined) return route.fallback();
+    asked.push(path);
+    await ready(path);
+    // The page may have left, and its request with it.
+    return route.fulfill({ json }).catch(() => undefined);
+  });
   return asked;
 }

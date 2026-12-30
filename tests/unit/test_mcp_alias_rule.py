@@ -59,7 +59,7 @@ def test_a_second_connection_of_one_template_is_told_apart_by_its_id(reverse: bo
     with _client(store) as client:
         for connection_id in selected:
             response = client.put(
-                f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
                 json={"connection_id": connection_id, "tools": {"search": "allow"}},
             )
             assert response.status_code == 200

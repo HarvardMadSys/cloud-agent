@@ -40,8 +40,10 @@ import pytest
 import yaml
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
+from tests.support.storage import partial_storage
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
+from cloud_agent.api._host_paths import HOST_PREFIX, served_path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
@@ -51,16 +53,16 @@ API_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile"
 WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 
 #: The main API's streams: answers that arrive a piece at a time, which the
-#: edge must pass on as they come. Four are SSE; the archive and the database
-#: backup can be gigabytes.
+#: edge must pass on as they come. The archive and the database backup can be
+#: gigabytes, and the others are SSE.
 STREAMS = {
-    "/admin/agent/database-backup",
-    "/v1/agent/changes",
-    "/v1/agent/jobs/{job_id}/stream",
-    "/v1/agent/jobs/{job_id}/terminals/open",
-    "/v1/agent/jobs/{job_id}/terminals/{terminal_id}/stream",
-    "/v1/agent/jobs/{job_id}/workspace/archive",
-    "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/stream",
+    "/v1/admin/database-backup",
+    "/v1/changes",
+    "/v1/tasks/{task_id}/terminals/open",
+    "/v1/tasks/{task_id}/terminals/{terminal_id}/stream",
+    "/v1/turns/{turn_id}/trajectory/stream",
+    "/v1/tasks/{task_id}/workspace/archive",
+    "/v1/subscription-logins/{runtime}/sign-in/{session_id}/stream",
 }
 
 #: Node's http server closes an idle connection after `keepAliveTimeout`, 5 s
@@ -416,7 +418,7 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
     It covers a stream the edge's location does not list yet, and a parent
     site's nginx that has no such location at all.
     """
-    from cloud_agent.api import changes, threads, workspace
+    from cloud_agent.api import _live_stream, changes, turn_stream, workspace
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
     owner = {"user_id": "edge-buffering-owner"}
@@ -424,26 +426,25 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
     async def owns_job(**_scope: str) -> bool:
         return True
 
-    job_stream = await threads.stream_agent_job_events(
+    store = partial_storage(conversation_queries=SimpleNamespace(owns_job=owns_job))
+    turn = await turn_stream.stream_turn_trajectory(
         job_id="j1",
         request=_Connected(),  # type: ignore[arg-type]
-        last_event_id=None,
-        after=0,
         user=owner,
-        store=SimpleNamespace(conversation_queries=SimpleNamespace(owns_job=owns_job)),
+        store=store,
         signal=None,
     )
     change_stream = await changes.stream_owner_changes(
         request=_Connected(),  # type: ignore[arg-type]
         user=owner,
-        store=SimpleNamespace(conversation_queries=None),
+        store=partial_storage(conversation_queries=None),
         signal=OwnerChangeSignal(),
     )
-    for response in (job_stream, change_stream):
+    for response in (turn, change_stream):
         assert response.media_type == "text/event-stream"
         assert response.headers["x-accel-buffering"] == "no"
-    # The terminal relay answers with the job stream's headers.
-    assert workspace._SSE_HEADERS is threads._SSE_HEADERS
+    # The terminal relay answers with the same headers.
+    assert workspace.SSE_HEADERS is _live_stream.SSE_HEADERS
 
 
 # --- Compression --------------------------------------------------------------
@@ -471,9 +472,9 @@ def test_pgadmin_pages_are_never_compressed(api: list) -> None:
     pgAdmin's pages carry its CSRF token, and nginx compresses `text/html`
     whenever gzip is on, whatever `gzip_types` says.
     """
-    location = _block(api, "location", "/api/admin/agent/pgadmin/")
+    location = _block(api, "location", "/api/v1/admin/pgadmin/")
     assert _directive(location, "gzip") == ["off"]
-    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api/admin/agent/pgadmin/"]
+    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api/v1/admin/pgadmin/"]
 
 
 # --- Paths ----------------------------------------------------------------------
@@ -483,30 +484,30 @@ def test_pgadmin_pages_are_never_compressed(api: list) -> None:
 #: resolves each once it has decoded the path (a backslash, where a proxy
 #: reads it as a slash).
 HIDDEN_DOT_SEGMENTS = [
-    "/api/admin/agent/pgadmin/..%2Fsettings",
-    "/api/admin/agent/pgadmin/..%2fsettings",
-    "/api/admin/agent/pgadmin/%2E%2E%2Fsettings",
-    "/api/admin/agent/pgadmin/..%5Csettings",
-    "/api/admin/agent/pgadmin/x%2F..%2F..%2Fsettings",
-    "/api/admin/agent/pgadmin/.%2e/settings",
-    "/api/admin/agent/pgadmin%2F..%2Fsettings",
-    "/api/admin/agent/pgadmi%6E/..%2Fsettings",
-    "/%61pi/admin/agent/pgadmin/..%2Fsettings",
+    "/api/v1/admin/pgadmin/..%2Fsettings",
+    "/api/v1/admin/pgadmin/..%2fsettings",
+    "/api/v1/admin/pgadmin/%2E%2E%2Fsettings",
+    "/api/v1/admin/pgadmin/..%5Csettings",
+    "/api/v1/admin/pgadmin/x%2F..%2F..%2Fsettings",
+    "/api/v1/admin/pgadmin/.%2e/settings",
+    "/api/v1/admin/pgadmin%2F..%2Fsettings",
+    "/api/v1/admin/pgadmi%6E/..%2Fsettings",
+    "/%61pi/v1/admin/pgadmin/..%2Fsettings",
     "/api%2Fadmin%2Fagent%2Fpgadmin%2F..%2Fsettings",
-    "/api/admin/agent/pgadmin/browser%2F..",
-    "/api/admin/agent/pgadmin/browser%2F..?next=%2F",
+    "/api/v1/admin/pgadmin/browser%2F..",
+    "/api/v1/admin/pgadmin/browser%2F..?next=%2F",
     # No browser sends a dot segment it can see, and nginx would resolve it.
-    "/api/admin/agent/pgadmin/../settings",
+    "/api/v1/admin/pgadmin/../settings",
 ]
 
 #: Paths that name what they reach: escapes in the query or in a name, and dots
 #: within a name.
 PLAIN_PATHS = [
-    "/api/admin/agent/pgadmin/",
-    "/api/admin/agent/pgadmin/browser/?next=%2F..%2Fsettings",
-    "/api/admin/agent/pgadmin/static/js/generated/app.bundle.js",
-    "/api/admin/agent/pgadmin/browser/a%2Fb%5Cc%2E",
-    "/api/admin/agent/pgadmin/..x/.y/z../...",
+    "/api/v1/admin/pgadmin/",
+    "/api/v1/admin/pgadmin/browser/?next=%2F..%2Fsettings",
+    "/api/v1/admin/pgadmin/static/js/generated/app.bundle.js",
+    "/api/v1/admin/pgadmin/browser/a%2Fb%5Cc%2E",
+    "/api/v1/admin/pgadmin/..x/.y/z../...",
     "/.well-known/security.txt",
 ]
 
@@ -596,6 +597,21 @@ def test_every_route_a_host_authenticates_is_under_a_host_only_prefix() -> None:
     assert outside == []
 
 
+def test_every_host_route_answers_under_the_one_prefix() -> None:
+    """Hosts change to it a release after the control plane takes it."""
+    former = [path for path, _route in _main_api_routes() if path.startswith(HOST_ONLY_PREFIXES)]
+    under_one = {
+        HOST_PREFIX + path.removeprefix(prefix): path
+        for path in former
+        for prefix in HOST_ONLY_PREFIXES
+        if path.startswith(prefix)
+    }
+    assert len(under_one) == len(set(former))
+    assert {path: served_path(path) for path in under_one} == under_one
+    # No route of anyone else's is there, since the edge refuses all of it.
+    assert [path for path, _route in _main_api_routes() if path.startswith(HOST_PREFIX)] == []
+
+
 def test_the_host_only_prefixes_hold_no_route_a_browser_calls() -> None:
     """The edge refuses the whole prefix, so a user route there would be unreachable."""
     routes = [
@@ -608,7 +624,7 @@ def test_the_host_only_prefixes_hold_no_route_a_browser_calls() -> None:
 #: What only the edge itself asks the API. A question added here needs a refusal of its own.
 EDGE_QUESTIONS = (
     "/v1/session/file-save-access",
-    "/admin/agent/compute-deployment-profiles/access",
+    "/v1/admin/compute-deployment-profiles/access",
 )
 
 
@@ -651,7 +667,9 @@ def test_the_edge_refuses_every_host_route_and_no_other() -> None:
     server = _block(_parse(EDGE.read_text()), "server")
     api_block = _block(server, "location", "/api/")
     refused = _refusals(api_block)
-    assert sorted(refused) == sorted("/api" + prefix for prefix in HOST_ONLY_PREFIXES)
+    assert sorted(refused) == sorted(
+        "/api" + prefix for prefix in (HOST_PREFIX, *HOST_ONLY_PREFIXES)
+    )
     host_paths = []
     for path, _route in _main_api_routes():
         concrete = "/api" + re.sub(r"\{[^}]+\}", "0f3c2a9e", path)

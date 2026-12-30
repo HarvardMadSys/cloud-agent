@@ -15,8 +15,8 @@ import type { EnvironmentRequest, Perform } from './environmentRequest';
  */
 export function EnvironmentDialogFooter({
   confirmingClose,
-  setConfirmingClose,
-  onClose,
+  onKeepEditing,
+  onDiscard,
   error,
   dirty,
   saved,
@@ -32,8 +32,8 @@ export function EnvironmentDialogFooter({
 }: {
   /** Whether closing waits for the answer to whether to discard unsaved changes. */
   confirmingClose: boolean;
-  setConfirmingClose: (confirming: boolean) => void;
-  onClose: () => void;
+  onKeepEditing: () => void;
+  onDiscard: () => void;
   error: string | null;
   /** Whether the dialog holds changes not yet saved. */
   dirty: boolean;
@@ -58,16 +58,10 @@ export function EnvironmentDialogFooter({
       {confirmingClose ? (
         <>
           <p className="mr-auto text-sm text-foreground">{t('environment.discardConfirm')}</p>
-          <button
-            type="button"
-            className="ui-button ui-button-secondary"
-            onClick={() => setConfirmingClose(false)}
-          >
-            {t('environment.keepEditing')}
-          </button>
-          <button type="button" className="ui-button ui-button-primary" onClick={onClose}>
+          <Button onClick={onKeepEditing}>{t('environment.keepEditing')}</Button>
+          <Button look="primary" onClick={onDiscard}>
             {t('environment.discard')}
-          </button>
+          </Button>
         </>
       ) : (
         <>
@@ -84,15 +78,13 @@ export function EnvironmentDialogFooter({
                   : ''}
           </StatusLine>
           {global ? null : (
-            <button
+            <Button
               ref={testButton}
-              type="button"
-              aria-disabled={busy !== false || testing}
-              className="ui-button ui-button-secondary ui-button-held"
+              held={busy !== false || testing}
               onClick={() => !testing && void saveAndTest()}
             >
               {t(dirty || isNew ? 'environment.saveAndTest' : 'environment.runTest')}
-            </button>
+            </Button>
           )}
           {/* Marked, not disabled, with nothing to save: it keeps focus once saved. */}
           {readOnly ? null : (

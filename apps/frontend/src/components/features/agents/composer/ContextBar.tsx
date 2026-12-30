@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { CloseIcon } from '@/components/ui/icons';
-import { useAddedFade } from '../conversation/useArrivals';
+import { useAddedFade } from '@/components/features/agents/useArrivals';
 
 export interface ContextChip {
   key: string;
@@ -26,6 +26,9 @@ function ChipText({ chip }: { chip: ContextChip }) {
   );
 }
 
+/** A phone's chip is drawn 32px high; a finger has the whole line, 44px. */
+const PHONE_REACH =
+  "phone:relative phone:before:absolute phone:before:inset-x-0 phone:before:-inset-y-1.5 phone:before:content-['']";
 const TEXT = 'inline-flex min-w-0 items-center gap-1.5 px-2';
 
 /**
@@ -69,13 +72,13 @@ export function ContextBar({
       ref={list}
       hidden={hidden}
       aria-label={t('contextBar.label')}
-      className={`${hidden ? 'hidden' : 'flex'} gap-1.5 overflow-x-auto px-3 py-1 text-[12px] [scrollbar-width:none]`}
+      className={`${hidden ? 'hidden' : 'flex'} gap-1.5 overflow-x-auto px-3 py-1 text-[12px] phone:px-1.5 phone:py-1.5 phone:text-[13px] [scrollbar-width:none]`}
     >
       {chips.map((chip) => (
         <li
           key={chip.key}
           data-chip-key={chip.key}
-          className="inline-flex h-6 max-w-[14rem] shrink-0 items-center rounded-md border border-border bg-surface-muted [@media(pointer:coarse)]:h-11"
+          className="inline-flex h-6 max-w-[14rem] shrink-0 items-center rounded-md border border-border bg-surface-muted [@media(pointer:coarse)]:h-11 phone:!h-8 phone:rounded-full"
         >
           {chip.onOpen ? (
             <button
@@ -83,7 +86,7 @@ export function ContextBar({
               title={chip.title}
               disabled={disabled}
               onClick={chip.onOpen}
-              className={`ui-focus-ring ui-press-wide h-full rounded-md hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 ${TEXT}`}
+              className={`ui-focus-ring ui-press-wide ${PHONE_REACH} h-full rounded-md ready:hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 ${TEXT}`}
             >
               <ChipText chip={chip} />
             </button>
@@ -105,7 +108,7 @@ export function ContextBar({
                 removed.current = { key: chip.key, index: removable.indexOf(chip) };
                 chip.onRemove?.();
               }}
-              className="ui-focus-ring inline-flex h-full w-6 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:text-foreground disabled:opacity-50 ui-button-held [@media(pointer:coarse)]:w-11"
+              className={`ui-focus-ring inline-flex h-full w-6 shrink-0 items-center justify-center rounded-md text-muted ui-press ready:hover:text-foreground disabled:opacity-50 ui-button-held ${PHONE_REACH} [@media(pointer:coarse)]:w-11`}
             >
               <CloseIcon size={12} />
             </button>

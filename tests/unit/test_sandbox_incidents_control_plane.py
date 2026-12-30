@@ -12,14 +12,15 @@ from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtur
     client,
 )
 
-from cloud_agent.application.prompt_injections import claim_prompt
-from cloud_agent.application.sandbox_incidents import (
+from cloud_agent.application.turns.prompt_injections import claim_prompt
+from cloud_agent.application.workspace.sandbox_incidents import (
     BROWSER_NOTE,
     SandboxNotes,
     incident_line,
     record_heartbeat_incidents,
     sandbox_notes,
 )
+from cloud_agent.domain.notices import sandbox_incident
 from cloud_agent.schemas.hosts import RetainedSandboxBeat
 from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.sandbox_incidents import parse_incidents
@@ -41,6 +42,7 @@ class Store:
     def __init__(
         self, *, fail: bool = False, untold: dict | None = None, unsaved: str | None = None
     ) -> None:
+        self.sandbox_incidents = self
         self.fail = fail
         self.untold = untold
         #: The kind that says the sandbox's last stop left no copy of it.
@@ -136,17 +138,9 @@ async def test_new_rows_that_broke_a_turn_are_shown_in_the_turns_they_concern() 
     # failure goes to that member.
     notices = [row.get("notice") for row in recorded["incidents"]]
     assert notices[1:3] == [None, None]
-    assert [(note["thread_id"], note["payload"]) for note in (notices[0], notices[3])] == [
-        (None, {"phase": "sandbox_incident", "incident": "out_of_memory"}),
-        (
-            "th-1",
-            {
-                "phase": "sandbox_incident",
-                "incident": "mcp_server_failed",
-                "alias": "docs",
-                "server_phase": "start",
-            },
-        ),
+    assert [(note["thread_id"], note["notice"]) for note in (notices[0], notices[3])] == [
+        (None, sandbox_incident("out_of_memory")),
+        ("th-1", sandbox_incident("mcp_server_failed", alias="docs", server_phase="start")),
     ]
 
 
@@ -272,8 +266,7 @@ async def test_a_stop_that_left_no_copy_is_shown_in_the_next_turn_and_not_told_t
         {
             "attempt_id": 7,
             "lease_generation": 3,
-            "job_id": "ajob-1",
-            "payload": {"phase": "sandbox_incident", "incident": "checkpoint_too_large"},
+            "notice": sandbox_incident("checkpoint_too_large"),
         }
     ]
     assert notes.incidents_text() == ""

@@ -2,11 +2,11 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { getUserProfile } from '@/lib/api/userProfile';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
-import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
+import { sidebarFoldStorageKey } from '@/lib/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
@@ -30,7 +30,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/components/features/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/components/features/agents/firstRun', () => ({
+vi.mock('@/components/features/agents/composer/firstRun', () => ({
   FirstRunProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/components/features/agents/agentPush', async (original) => ({
@@ -70,6 +70,9 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', async () => {
 });
 
 import AgentsLayout from './layout';
+import { DeferredAccountMenuPanel } from '@/components/features/agents/sidebar/DeferredAccountMenuPanel';
+
+beforeAll(() => DeferredAccountMenuPanel.load());
 
 /** Media queries; `phone` answers the layout's `(max-width: 767px)`. */
 const media = vi.hoisted(() => ({ phone: false, listeners: new Set<() => void>() }));
@@ -84,6 +87,8 @@ beforeEach(() => {
     last_name: 'Lovelace',
     image_data_url: null,
     revision: 1,
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: '',
   });
   vi.stubGlobal(
@@ -144,7 +149,13 @@ const page = (job: AgentJob) => (
   </ThemeProvider>
 );
 
-const accountButton = () => screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+/** The one in reach: on a phone the page beside the open list has another. */
+async function accountButton() {
+  const all = await screen.findAllByRole('button', { name: 'Account menu: Ada Lovelace' });
+  const [found, ...more] = all.filter((button) => !button.closest('[inert]'));
+  expect(more).toEqual([]);
+  return found!;
+}
 
 async function openAboutFromTaskList() {
   const trigger = await accountButton();
@@ -195,7 +206,7 @@ it("stays open when the window narrows to a phone's width, then hands focus to t
   expect(header).toHaveFocus();
 });
 
-it("on a phone, keeps the drawer and About open when a credit link in About is tapped, and hands focus back to the drawer's account row", async () => {
+it("on a phone, keeps the task list and About open when a credit link in About is tapped, and hands focus back to the list's account button", async () => {
   media.phone = true;
   // jsdom does not navigate; the link opens a new tab in a browser anyway.
   const stay = (event: Event) => event.preventDefault();

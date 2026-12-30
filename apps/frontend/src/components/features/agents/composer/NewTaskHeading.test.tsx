@@ -1,21 +1,26 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { useContext } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { NewTaskHeading, roomHoldingBox, roomOver } from './NewTaskHeading';
+import type { RoomAsked, RoomUnder } from '@/components/ui/anchoredPopover';
+import { ComposerRoom } from './composerFrame';
+import { NewTaskFrame, NewTaskHeading, roomHoldingBox, roomOver } from './NewTaskHeading';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('NewTaskHeading', () => {
-  it('says what a task becomes on a first visit, and only for a repository', () => {
-    const { container, rerender } = render(
-      <NewTaskHeading avatar={null} temporary={false} firstVisit />,
-    );
+  it('says what becomes of a task on a first visit, in Scratch and in a repository', () => {
+    const { rerender } = render(<NewTaskHeading avatar={null} temporary={false} firstVisit />);
     expect(screen.getByText(/works on a copy of your repository/)).toBeVisible();
 
     rerender(<NewTaskHeading avatar={null} temporary firstVisit />);
-    expect(container.querySelector('p')).toBeNull();
+    expect(screen.getByText('An agent does it for you, in the cloud.')).toBeVisible();
+    expect(screen.queryByText(/repository/)).toBeNull();
   });
 
   it('is the heading alone for a returning reader', () => {
@@ -25,6 +30,44 @@ describe('NewTaskHeading', () => {
     expect(screen.getByRole('heading', { name: 'What shall we build?' })).toBeVisible();
     expect(container.querySelector('p')).toBeNull();
   });
+});
+
+it('places the column in a pane of a new height before a popover measures the box', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  let height = 800;
+  let asked: RoomUnder | undefined;
+  function Popover() {
+    asked = useContext(ComposerRoom);
+    return null;
+  }
+  const { container } = render(<div />);
+  const pane = container.appendChild(document.createElement('div'));
+  Object.defineProperty(pane, 'clientHeight', { get: () => height });
+  const over = () => pane.querySelector('section')!.style.paddingTop;
+  const measured: string[] = [];
+  const room: RoomUnder = {
+    raise: () => {
+      measured.push(over());
+      return 0;
+    },
+    release: () => {},
+  };
+  render(
+    <NewTaskFrame room={room}>
+      <Popover />
+    </NewTaskFrame>,
+    { container: pane },
+  );
+  asked!.raise({} as RoomAsked);
+  height = 400;
+  asked!.raise({} as RoomAsked);
+  expect(measured).toEqual([`${roomOver(800, 0, 0)}px`, `${roomOver(400, 0, 0)}px`]);
 });
 
 // The room over New task's column: half of what the pane has left after the

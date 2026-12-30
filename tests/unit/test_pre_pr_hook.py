@@ -58,17 +58,14 @@ def other(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_commands_that_create_no_pull_request_are_allowed() -> None:
+    """Claude Code starts the hook for commands it cannot classify; they must pass."""
+    cases = [
         "for f in a b; do echo $f; done",
         "cat <<'EOF'\nhello\nEOF",
         'git commit -m "explain why gh pr create was blocked"',
-    ],
-)
-def test_commands_that_create_no_pull_request_are_allowed(command: str) -> None:
-    """Claude Code starts the hook for commands it cannot classify; they must pass."""
-    assert pr_target.parse_command(command, "/session") is None
+    ]
+    assert not [c for c in cases if pr_target.parse_command(c, "/session")]
 
 
 def test_the_session_directory_is_used_without_cd() -> None:
@@ -92,24 +89,19 @@ def test_a_relative_cd_resolves_against_the_session_directory() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("args", "head"),
-    [("--head topic", "topic"), ("-H topic", "topic"), ("--head=owner:topic", "owner:topic")],
-)
-def test_the_head_branch_is_read(args: str, head: str) -> None:
-    assert pr_target.parse_command(f"gh pr create {args} --base dev", "/s") == ("/s", head, None)
-
-
-@pytest.mark.parametrize("args", ["-Htopic", "-H=topic", "--title -Hotfix -H topic"])
-def test_an_attached_or_later_head_branch_is_read(args: str) -> None:
-    assert pr_target.parse_command(f"gh pr create {args}", "/s") == ("/s", "topic", None)
-
-
-@pytest.mark.parametrize("args", ["-dH topic", "-dHtopic", "-dH=topic", "-fdH topic"])
-def test_a_head_branch_after_other_short_flags_is_read(args: str) -> None:
+def test_the_head_branch_is_read() -> None:
     # `gh` reads `-dH topic` as `-d -H topic`: a letter that takes no value
     # leaves the next one to be an option of its own.
-    assert pr_target.parse_command(f"gh pr create {args}", "/s") == ("/s", "topic", None)
+    cases = [
+        *("--head topic", "-H topic", "-Htopic", "-H=topic", "--title -Hotfix -H topic"),
+        *("-dH topic", "-dHtopic", "-dH=topic", "-fdH topic"),
+    ]
+    read = {
+        args: pr_target.parse_command(f"gh pr create {args} --base dev", "/s") for args in cases
+    }
+    assert set(read.values()) == {("/s", "topic", None)}, read
+    owned = pr_target.parse_command("gh pr create --head=owner:topic", "/s")
+    assert owned == ("/s", "owner:topic", None)
 
 
 def test_a_short_option_value_ends_its_cluster() -> None:
@@ -117,11 +109,10 @@ def test_a_short_option_value_ends_its_cluster() -> None:
     assert pr_target.parse_command("gh pr create -tdH --fill", "/s") == ("/s", None, None)
 
 
-@pytest.mark.parametrize(
-    "args", ["--repo Owner/other", "-R Owner/other", "--repo=Owner/other", "-dR Owner/other"]
-)
-def test_the_repository_is_read(args: str) -> None:
-    assert pr_target.parse_command(f"gh pr create {args}", "/s") == ("/s", None, "Owner/other")
+def test_the_repository_is_read() -> None:
+    cases = ["--repo Owner/other", "-R Owner/other", "--repo=Owner/other", "-dR Owner/other"]
+    read = {args: pr_target.parse_command(f"gh pr create {args}", "/s") for args in cases}
+    assert set(read.values()) == {("/s", None, "Owner/other")}, read
 
 
 def test_an_option_value_is_not_read_as_an_option() -> None:
@@ -134,18 +125,15 @@ def test_options_continued_onto_later_lines_are_read() -> None:
     assert pr_target.parse_command(command, "/s") == ("/s", "topic", "Owner/other")
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_a_later_commands_options_are_not_read() -> None:
+    """A newline or joined punctuation ends `gh pr create` as `;` does."""
+    cases = [
         "gh pr create --fill\ngh pr merge --auto -R Owner/other --head topic",
         "gh pr create --body-file - <<EOF\nsee gh issue list -R Owner/other\nEOF",
         "gh pr create --fill;(gh pr view -R Owner/other)",
         "gh pr create --fill&&\ngh pr view -R Owner/other",
-    ],
-)
-def test_a_later_commands_options_are_not_read(command: str) -> None:
-    """A newline or joined punctuation ends `gh pr create` as `;` does."""
-    assert pr_target.parse_command(command, "/s") == ("/s", None, None)
+    ]
+    assert not [c for c in cases if pr_target.parse_command(c, "/s") != ("/s", None, None)]
 
 
 def test_a_cd_inside_a_subshell_ends_with_it() -> None:

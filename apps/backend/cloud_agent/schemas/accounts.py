@@ -11,11 +11,15 @@ from cloud_agent.domain.accounts import (
     MAX_PURPOSE_CHARS,
     MAX_REASON_CHARS,
     MAX_RUNNING_TURNS,
+    AccountValues,
     AdminAction,
     PhonePurpose,
 )
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent_shared.storable_fields import (
+    StorableName,
 )
 
 #: Longer than any address RFC 5321 allows, and than an emailed token; the password
@@ -242,6 +246,14 @@ class ProviderRedirectResponse(BaseModel):
     authorization_url: str
 
 
+class ProviderAccountResponse(BaseModel):
+    """What the linked provider account is for, besides signing in."""
+
+    #: ``given``: it serves the owner's models. ``needed``: they have yet to allow that.
+    #: ``off``: linking says nothing about models here.
+    models: Literal["given", "needed", "off"]
+
+
 class BindEmailResponse(BaseModel):
     """Whether a link was sent, or the address is already the account's."""
 
@@ -391,6 +403,8 @@ class AccountEntry(BaseModel):
     email_verified: bool
     status: Literal["active", "suspended", "deleted"]
     is_admin: bool
+    #: Its proven email is in ``accounts.admin_emails``: each sign-in makes it an administrator.
+    admin_by_setting: bool = False
     waitlist: WaitlistEntry
     created_at: datetime
     identity: AccountIdentity | None = None
@@ -419,8 +433,15 @@ class AdminAccountsResponse(BaseModel):
     counts: dict[str, int] = Field(default_factory=dict)
 
 
+class ListedAdministratorsResponse(BaseModel):
+    """Who is in ``accounts.admin_emails`` and is no administrator yet."""
+
+    accounts: list[AccountEntry]
+    without_account: int = Field(description="How many of the addresses no account has.")
+
+
 class AccountLookupResponse(BaseModel):
-    """The accounts that exist among the ids asked for, so a page can name them."""
+    """The accounts that exist among the ids asked for, or that a search found."""
 
     accounts: list[AccountEntry]
 
@@ -433,26 +454,49 @@ class AccountActionRequest(_Request):
     expected_version: int = Field(ge=1, le=2**62)
 
 
-class AccountNotesRequest(_Request):
-    """The administrator's note and the message a suspended account is shown."""
-
-    admin_note: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
-    suspension_message: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
-    expected_version: int = Field(ge=1, le=2**62)
-
-
-class AccountRunningTurnsRequest(_Request):
-    """The account's cap on running turns: the deployment's, none, or a number of its own."""
+class RunningTurnsCap(_Request):
+    """An account's cap on running turns: the deployment's, none, or a number of its own."""
 
     mode: RunningTurnsMode
     limit: int | None = Field(default=None, ge=1, le=MAX_RUNNING_TURNS)
-    expected_version: int = Field(ge=1, le=2**62)
 
     @model_validator(mode="after")
     def _limit_belongs_to_limited(self) -> Self:
         if (self.mode == "limited") != (self.limit is not None):
             raise ValueError("limit is required with mode 'limited' and refused with any other")
         return self
+
+    def values(self) -> AccountValues:
+        """The cap as the account keeps it."""
+        return {
+            "max_running_turns": {"default": None, "unlimited": 0, "limited": self.limit}[self.mode]
+        }
+
+
+class AccountValuesRequest(_Request):
+    """An account's limit, the administrator's note and the message it is shown while suspended.
+
+    Saved together or not at all. One left out stays. ``null`` clears it, which for the limit is the
+    deployment's, and so does an empty text.
+    """
+
+    admin_note: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
+    suspension_message: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
+    expected_version: int = Field(ge=1, le=2**62)
+    running_turns: RunningTurnsCap | None = None
+    note: StorableName | None = Field(None, max_length=300, description="Why, for the audit record")
+
+    def values(self) -> AccountValues:
+        """What it sets."""
+        values: AccountValues = {}
+        if "admin_note" in self.model_fields_set:
+            values["admin_note"] = (self.admin_note or "").strip() or None
+        if "suspension_message" in self.model_fields_set:
+            values["suspension_message"] = (self.suspension_message or "").strip() or None
+        if "running_turns" in self.model_fields_set:
+            cap = self.running_turns or RunningTurnsCap(mode="default")
+            values.update(cap.values())
+        return values
 
 
 class LoginEventEntry(BaseModel):
@@ -554,6 +598,22 @@ class ProviderLinksResponse(BaseModel):
     includes_you: bool = Field(description="The administrator asking is one of the accounts.")
 
 
+class LoginEventsBeforeResponse(BaseModel):
+    """What a purge of everyone's sign-in events up to one moment would delete."""
+
+    before: datetime = Field(description="The moment asked about: events older than it count.")
+    count: int
+    oldest_at: datetime | None = Field(
+        description="The oldest sign-in event of all, whether or not it is among the counted."
+    )
+
+
+class GitHubTokensResponse(BaseModel):
+    """The users with a saved GitHub token, who connect again after a new GitHub API address."""
+
+    users: int
+
+
 class PurgedResponse(BaseModel):
     """How many rows a purge deleted."""
 
@@ -607,6 +667,25 @@ class BroadcastPreviewResponse(BaseModel):
     text: str
     #: Why the selected mail transport would refuse it (sending is refused too).
     delivery_problem: str | None = None
+    #: The address it would come from now; ``None`` while none is configured.
+    sender: str | None = None
+    # COMPAT(remove-after=2027-01-31): no page from before 2026-12-31 is open, which asks this
+    # before it sends a ``request_key``.
+    takes_request_key: Literal[True] = True
+
+
+class AudienceCount(BaseModel):
+    """How many accounts an announcement to this one state and access would reach now."""
+
+    status: AudienceState
+    admission: AdmissionState
+    count: int
+
+
+class AudienceResponse(BaseModel):
+    """The accounts with a verified address, by state and access; a pair without any is left out."""
+
+    counts: list[AudienceCount]
 
 
 class CreateBroadcastRequest(BroadcastPreviewRequest):
@@ -614,6 +693,23 @@ class CreateBroadcastRequest(BroadcastPreviewRequest):
 
     scheduled_at: UtcDatetime | None = Field(
         default=None, description="Omitted sends within the next pass. Without an offset, UTC."
+    )
+    request_key: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+        description=(
+            "Chosen by the caller for one message and repeated when it tries again: a create "
+            "whose key is known answers with the message that exists and sends nothing."
+        ),
+    )
+    repeat_only: bool = Field(
+        default=False,
+        description=(
+            "Answer with the message that ``request_key`` stands for, or refuse with "
+            "``not_created`` where there is none; never create one."
+        ),
     )
 
 
@@ -631,6 +727,13 @@ class BroadcastEntry(BaseModel):
     template_key: str | None
     target_statuses: list[str]
     target_admissions: list[str]
+    #: How many of its messages the mail server accepted, how many it did not confirm (of which some
+    #: may have arrived), and how many were not sent since the address was no longer in use.
+    sent_count: int
+    failed_count: int
+    skipped_count: int
+    #: Recipients whose account was erased before their outcome was counted.
+    erased_count: int
 
 
 class BroadcastsResponse(BaseModel):
@@ -651,9 +754,11 @@ class BroadcastRecipientEntry(BaseModel):
 
 
 class BroadcastDetailResponse(BaseModel):
-    """One broadcast and a page of its recipients."""
+    """One broadcast, its text as every recipient reads it, and a page of its recipients."""
 
     broadcast: BroadcastEntry
+    html: str
+    text: str
     recipients: list[BroadcastRecipientEntry]
     total_recipients: int
 

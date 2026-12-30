@@ -1,5 +1,6 @@
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { nimboLooks } from './nimboSeen';
 
 import {
   agentConfig,
@@ -29,7 +30,7 @@ const TEXT = {
     account: 'Creating your account',
     checking: (model: string) => `Checking ${model}`,
     count: (checked: number) => `${checked} of ${MODELS.length}`,
-    usable: 'You can start now',
+    usable: 'Your first model is ready',
     done: 'Your models are ready',
     added: `${MODELS.length} models added`,
   },
@@ -39,7 +40,7 @@ const TEXT = {
     account: '正在创建账号',
     checking: (model: string) => `正在检查 ${model}`,
     count: (checked: number) => `${checked}/${MODELS.length}`,
-    usable: '现在可以开始了',
+    usable: '你的第一个模型已就绪',
     done: '你的模型已就绪',
     added: `已添加 ${MODELS.length} 个模型`,
   },
@@ -102,7 +103,7 @@ for (const variant of [
       models: saved,
       ...offers(Object.fromEntries(saved.map((model) => [model, ALL_AGENTS]))),
     });
-    await page.route('**/api/v1/agent/model-connections', (route) =>
+    await page.route('**/api/v1/model-connections', (route) =>
       route.fulfill({
         json: {
           ...connectionList(saved.length ? [connection()] : []),
@@ -110,7 +111,7 @@ for (const variant of [
         },
       }),
     );
-    await page.route('**/api/v1/agent/config*', (route) =>
+    await page.route('**/api/v1/config*', (route) =>
       route.fulfill({
         json: agentConfig({
           model_sign_in: saved.length ? null : OFFER,
@@ -121,7 +122,7 @@ for (const variant of [
       }),
     );
     // A temporary workspace reads the account's global environment.
-    await page.route('**/api/v1/agent/environment-globals', (route) =>
+    await page.route('**/api/v1/environment-globals', (route) =>
       route.fulfill({
         json: {
           id: null,
@@ -146,6 +147,7 @@ for (const variant of [
         saved,
       });
 
+    const looks = await nimboLooks(page);
     await page.goto(variant.path);
     await page.getByRole('button', { name: text.setUp, exact: true }).click();
     const setup = page.getByRole('group', { name: text.running, exact: true });
@@ -182,14 +184,18 @@ for (const variant of [
     await shot('3-usable');
     await page.screenshot({ path: testInfo.outputPath('3-page.png') });
     if (variant.path === '/') {
-      // As it says: a task can start on the first model while the others are still checked.
+      // A task can start on the first model while the others are still checked, once it is chosen.
       await page.locator('#new-task-prompt').fill('Fix the tests');
-      await page.getByRole('button', { name: 'Agent, model and reasoning', exact: true }).click();
+      const choose = page.getByRole('button', { name: 'Choose model', exact: true });
+      await expect(page.getByText('No model is chosen yet.', { exact: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath('3-choose.png') });
+      await choose.click();
       await page
         .getByRole('listbox', { name: 'Model', exact: true })
         .getByRole('option', { name: MODELS[0], exact: true })
         .click();
       await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
+      await expect(choose).toHaveCount(0);
       await expect(setup).toBeVisible();
     }
 
@@ -204,5 +210,15 @@ for (const variant of [
     expect(await size()).toEqual(before);
     await shot('4-done');
     await expect(setup).toHaveCount(0);
+    if (variant.path === '/') {
+      // It drops onto the box in the notice's place, glad and without a word, and is a toy again.
+      const nimbo = page.getByRole('button', { name: 'Play with Nimbo' });
+      await expect.poll(async () => (await looks()).join()).toContain('landing');
+      await expect.poll(looks).toContain('happy');
+      await expect(nimbo).not.toHaveAttribute('data-landing');
+      await expect(nimbo.locator('> span')).toHaveCSS('opacity', '1');
+      await expect(page.locator('.ui-nimbo-line')).toHaveCount(0);
+      await expect(nimbo).toHaveAttribute('data-mood', 'calm');
+    }
   });
 }

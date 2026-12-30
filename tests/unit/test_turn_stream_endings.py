@@ -5,15 +5,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-import httpx
 import pytest
 from tests.unit.test_agent_runner import _JOB, _Control, _Supervisor
 
-from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
 _COMPLETED = {"kind": "result", "status": "completed", "exit_code": 0}
@@ -171,62 +168,3 @@ def test_a_checkpoint_that_is_no_report_is_dropped():
     )
 
     assert outcome[0] == 0
-
-
-def test_the_startup_sample_is_handed_over_before_the_turn_is_relayed(monkeypatch):
-    control = _Control()
-    measurement = object()
-    steps: list[Any] = []
-    monkeypatch.setattr(
-        operation_profiling,
-        "finish",
-        lambda finished, *, outcome: steps.append((finished, outcome, list(control.events))),
-    )
-
-    _relay(
-        [_COMPLETED],
-        control=control,
-        measurement=measurement,
-        on_frozen=lambda frozen: steps.append((frozen, "frozen", list(control.events))),
-    )
-
-    assert steps == [(measurement, "dispatched", []), (measurement, "frozen", [])]
-
-
-def test_a_running_turns_checkpoint_waits_two_seconds_at_most_for_the_control_plane():
-    """The relay reads nothing while it posts one, and the client's own timeout is 30 seconds."""
-    timeouts: list[dict[str, float]] = []
-
-    def stalled(request: httpx.Request) -> httpx.Response:
-        timeouts.append(request.extensions["timeout"])
-        raise httpx.ReadTimeout("no answer", request=request)
-
-    control = ControlPlane("https://control.test", "test-token")
-    control.close()
-    control.job_id = "ajob_1"
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(stalled))
-
-    class _Reporting(_Control):
-        report_turn_resources = staticmethod(control.report_turn_resources)
-
-    checkpoint = {
-        **dict.fromkeys(turn_stream._TURN_RESOURCES_KEYS),
-        "schema_version": 1,
-        "measurement_id": "m-1",
-        "state": "collecting",
-        "report_seq": 1,
-    }
-    try:
-        outcome = _relay(
-            [{"kind": "resource_checkpoint", "turn_resources": checkpoint}, _COMPLETED],
-            control=_Reporting(),
-        )
-        control.report_turn_resources({**checkpoint, "state": "final"})
-    finally:
-        control.close()
-
-    assert outcome[0] == 0
-    during, final = timeouts
-    assert set(during.values()) == {2.0}
-    # The final report is not optional, and no output waits behind it.
-    assert set(final.values()) == {30}

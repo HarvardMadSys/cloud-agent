@@ -1,31 +1,35 @@
 'use client';
 
-import { useMemo, type ComponentProps } from 'react';
+import { useMemo, useState, type ComponentProps } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
-import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
+import { usePhone } from '@/lib/phoneScreen';
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
-import { CheckIcon } from '@/components/ui/icons';
+import { PartWaiting } from '@/components/ui/PartWaiting';
+import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { signInRefusal, siteMisconfiguredReason } from '../adapt/jobState';
-import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
+import { ChangesIcon, OpenPageIcon } from '@/components/features/agents/messageIcons';
 import {
   BackgroundCommandList,
   TurnBackgroundCommands,
   useBackgroundCommands,
 } from '../conversation/TurnBackgroundCommands';
-import { TURN_ACTION } from '../conversation/turnAction';
 import { TurnActionRow } from '../conversation/TurnActionRow';
 import {
+  changedFileCount,
   hasLostContext,
   isActiveJobState,
   isSuccessfulState,
+  knownChangeCount,
   lostContextCause,
   ownerRunNote,
   workspaceStarted,
 } from '../conversationJob';
 import type { AgentEvent, AgentJob } from '../types';
+import type { FirstRunLeft } from './FirstRunOutcome';
 import type { RecoveryAction, RunRecovery } from './runRecovery';
 import { RetryButton, RunRecoveryActions } from './RunRecoveryActions';
 import { savedEdits, type SavedEdits } from './savedEdits';
@@ -65,9 +69,7 @@ function RunGuidance({
   const t = useT();
   const lost = lostContextCause(job, laterTurn);
   if (lost) {
-    return (
-      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{t(LOST_SESSION_NOTES[lost])}</p>
-    );
+    return <p className="mt-1 text-xs text-secondary">{t(LOST_SESSION_NOTES[lost])}</p>;
   }
   // Stopped before a host took it, so there is nothing to continue from.
   if (job.state === 'cancelled' && !started) {
@@ -79,58 +81,68 @@ function RunGuidance({
   return null;
 }
 
-const PANEL_BUTTON = 'ui-button ui-button-secondary text-[13px]';
+const QUIET = { look: 'quiet' } as const;
+const PANEL = { size: 'sm' } as const;
 
 /** Outlined in the workspace's Git panel, and quiet in the row a turn ends with. */
 export function ReviewButton({
   onReview,
-  className = PANEL_BUTTON,
+  quiet = false,
 }: {
   onReview?: () => void;
-  className?: string;
+  quiet?: boolean;
 }) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <Button
+      {...(quiet ? QUIET : PANEL)}
       onClick={onReview}
       disabled={!onReview}
       title={t(onReview ? 'review.start' : 'review.unavailable')}
-      className={className}
     >
       {t('review.tab')}
-    </button>
+    </Button>
   );
 }
 
 export function WatchPullRequestButton({
   onWatchPr,
-  className = PANEL_BUTTON,
+  quiet = false,
 }: {
   onWatchPr?: () => void;
-  className?: string;
+  quiet?: boolean;
 }) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <Button
+      {...(quiet ? QUIET : PANEL)}
       onClick={onWatchPr}
-      disabled={!onWatchPr}
+      held={!onWatchPr}
       title={t(onWatchPr ? 'watchPr.start' : 'watchPr.unavailable')}
-      className={className}
     >
       {t('watchPr.action')}
-    </button>
+    </Button>
   );
 }
 
-function ViewChangesButton({ onOpenDiff }: { onOpenDiff: () => void }) {
+/** On a phone it says how much changed, since no part of the page beside it does. */
+function ViewChangesButton({ count, onOpenDiff }: { count: number; onOpenDiff: () => void }) {
   const t = useT();
+  const phone = usePhone();
+  if (phone) {
+    return (
+      <Button look="quiet" onClick={onOpenDiff} className="ml-1.5 !px-0">
+        <span className="rounded-full bg-surface-hover px-3 py-[7px] text-[14px] font-medium leading-5 text-foreground">
+          {t(count === 1 ? 'gitPanel.files.one' : 'gitPanel.files.other', { count })}
+        </span>
+      </Button>
+    );
+  }
   return (
-    <button type="button" onClick={onOpenDiff} className={TURN_ACTION}>
+    <Button look="quiet" onClick={onOpenDiff}>
       <ChangesIcon />
       {t('outcome.viewChanges')}
-    </button>
+    </Button>
   );
 }
 
@@ -198,7 +210,7 @@ function RunActions({
   const prs = job.workspacePullRequests ?? [];
   return (
     <>
-      {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} /> : null}
+      {changes ? <ViewChangesButton count={changedFileCount(job)} onOpenDiff={onOpenDiff} /> : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
       {download ? <TurnDownloadAction jobId={job.id} /> : null}
       {prs.length > 1 ? (
@@ -209,52 +221,39 @@ function RunActions({
               href={pr.url}
               target="_blank"
               rel="noopener noreferrer"
-              className={TURN_ACTION}
+              className={buttonClass('quiet')}
             >
               <OpenPageIcon />
               {t('outcome.openPrFor', { repo: pr.repo, number: pr.number })}
             </a>
           ))}
-          <ReviewButton onReview={onReview} className={TURN_ACTION} />
-          <WatchPullRequestButton onWatchPr={onWatchPr} className={TURN_ACTION} />
+          <ReviewButton onReview={onReview} quiet />
+          <WatchPullRequestButton onWatchPr={onWatchPr} quiet />
         </>
       ) : prUrl ? (
         <>
-          <a href={prUrl} target="_blank" rel="noopener noreferrer" className={TURN_ACTION}>
+          <a
+            href={prUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClass('quiet')}
+          >
             <OpenPageIcon />
             {t('outcome.openPr')}
           </a>
-          <ReviewButton onReview={onReview} className={TURN_ACTION} />
-          <WatchPullRequestButton onWatchPr={onWatchPr} className={TURN_ACTION} />
+          <ReviewButton onReview={onReview} quiet />
+          <WatchPullRequestButton onWatchPr={onWatchPr} quiet />
         </>
       ) : null}
     </>
   );
 }
 
-/**
- * The first pull request someone gets: where it is, that merging is theirs, and that the
- * conversation goes on.
- */
-function FirstRunOutcome() {
-  const t = useT();
-  return (
-    <div className="mt-6 flex gap-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3.5">
-      <span
-        aria-hidden="true"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-status-success ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:ring-emerald-500/25"
-      >
-        <CheckIcon size={14} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-          {t('firstRun.doneTitle')}
-        </p>
-        <p className="mt-0.5 text-xs leading-relaxed text-secondary">{t('firstRun.doneBody')}</p>
-      </div>
-    </div>
-  );
-}
+// Its code comes with the first run's page, and with no other.
+const FirstRunOutcome = onDemand<FirstRunLeft>(
+  () => import('./FirstRunOutcome').then((module) => module.FirstRunOutcome),
+  (_, waiting) => (waiting.retry ? <PartWaiting {...waiting} /> : null),
+);
 
 /** A turn the site's own setup made impossible: an alert, since only an admin can fix it. */
 function SiteMisconfiguredAlert({ note }: { note: string | undefined }) {
@@ -310,10 +309,10 @@ function SignInRequiredCard({
   const starting = signIn.waiting || (job.turnNo === 1 && refusal === null);
   const failedTitle = refusal === null ? 'subscription.failedTitle' : 'subscription.refusedTitle';
   return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+    <div className="mt-6 rounded-xl border border-border bg-surface-muted px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+          <p className="text-sm font-medium text-foreground">
             {t(starting ? 'subscription.startTitle' : failedTitle, {
               agent: signIn.agent,
               account: signIn.account,
@@ -336,13 +335,9 @@ function SignInRequiredCard({
         {retry && refusal?.mayPass ? (
           <RetryButton action={retry} label="subscription.sendAgain" />
         ) : null}
-        <button
-          type="button"
-          onClick={signIn.onSignIn}
-          className="ui-button ui-button-primary text-[13px]"
-        >
+        <Button look="primary" size="sm" onClick={signIn.onSignIn}>
           {t('subscription.signIn', { account: signIn.account })}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -352,9 +347,9 @@ function SignInRequiredCard({
 function LookButton({ label, onClick }: { label: TranslationKey; onClick: () => void }) {
   const t = useT();
   return (
-    <button type="button" onClick={onClick} className="ui-button ui-button-ghost text-[13px]">
+    <Button look="ghost" size="sm" onClick={onClick}>
       {t(label)}
-    </button>
+    </Button>
   );
 }
 
@@ -419,9 +414,9 @@ function StoppedCard({
   const started =
     workspaceStarted(job) || Boolean(left?.events.some((event) => event.kind === 'tool_use'));
   return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3 [container-type:inline-size]">
+    <div className="mt-6 rounded-xl border border-border bg-surface-muted px-4 py-3 [container-type:inline-size]">
       <div className="flex items-center gap-1">
-        <p className="text-sm font-medium text-gray-900 dark:text-gray-50">{title}</p>
+        <p className="text-sm font-medium text-foreground">{title}</p>
         <CardAbout name={title} edits={edits} changes={changes} />
       </div>
       {runNote ? (
@@ -451,10 +446,12 @@ function StoppedCard({
 function OutcomeNotice({
   signIn,
   firstRun,
+  watched,
   ...stopped
 }: ComponentProps<typeof StoppedCard> & {
   signIn?: OutcomeSignIn;
   firstRun: boolean;
+  watched: boolean;
 }) {
   const t = useT();
   const { job, laterTurn } = stopped;
@@ -468,7 +465,17 @@ function OutcomeNotice({
     }
     return <StoppedCard {...stopped} />;
   }
-  if (firstRun && job.prUrl) return <FirstRunOutcome />;
+  // A pull request can be merged whatever became of the session; a reply needs it.
+  if (firstRun && (job.prUrl || (!hasLostContext(job) && !job.archivedAt))) {
+    return (
+      <FirstRunOutcome
+        pullRequest={Boolean(job.prUrl)}
+        changes={offersChanges(job, laterTurn)}
+        scratch={isTemporaryWorkspace(job.repo)}
+        watched={watched}
+      />
+    );
+  }
   return hasLostContext(job) ? (
     <div className="mt-4">
       <RunGuidance job={job} laterTurn={laterTurn} started />
@@ -508,7 +515,9 @@ export function OutcomeCard({
   /** Absent while the page shows another attempt than the turn's last. */
   left?: RunLeft;
 }) {
+  useLoadWhen(firstRun, FirstRunOutcome);
   const settled = !isActiveJobState(job.state);
+  const [watched] = useState(!settled);
   const actions = runActionsOf(job, laterTurn, signIn);
   // A turn that stopped or failed still links its pull request, with both offers disabled.
   const successful = isSuccessfulState(job.state);
@@ -522,6 +531,7 @@ export function OutcomeCard({
           job={job}
           signIn={signIn}
           firstRun={firstRun}
+          watched={watched}
           laterTurn={laterTurn}
           recovery={recovery}
           left={left}

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
+
 #: Advertised by a replica that proved the shared-live contract from its own
 #: facts: its container backend, sandbox manager, image labels and pins, slots
 #: and drivers.
@@ -23,9 +25,6 @@ CLOSED_REPOSITORIES_CAPABILITY = "closed-repositories-v2"
 #: Advertised by a host whose restore of a chat's files first ends what a lost run left running.
 #: Any other host would let that go on writing into the restored files.
 LOST_RUN_CLEANUP_CAPABILITY = "lost-run-cleanup-v1"
-#: How a sandbox manager refuses to restore files, with a 409, while a run that may write to them
-#: has not ended there.
-RUNS_NOT_ENDED = "this waits for the workspace's runs to end"
 #: How long a host may take to give a forked chat its own files. It begins no step after that.
 FORK_FILES_S = 300.0
 #: How much longer the control plane waits: the step that was running may still end, and a failed
@@ -34,10 +33,19 @@ FORK_FILES_MARGIN_S = 120.0
 #: A binding to a tool the platform serves, not a connection the owner made. A
 #: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
-#: Why a host hands a turn back while its disk has no room for the chat's final archive.
+# COMPAT(remove-after=2027-01-31): hosts of earlier releases took a final archive at each stop.
+#: Why such a host hands a turn back while its disk has no room for the chat's final archive.
 DISK_FULL_RELEASE_REASON = "sandbox_disk_full"
 #: Why a host hands a turn back whose sandbox manager was not there to serve it.
 SANDBOX_MANAGER_UNAVAILABLE = "sandbox_manager_unavailable"
+#: Why it hands back one whose request the control plane never answered.
+CONTROL_PLANE_UNAVAILABLE = "control_plane_unavailable"
+#: One whose installation snapshot was asked for and never answered.
+SNAPSHOT_LOAD_UNANSWERED = "sandbox_manager_timeout"
+#: One whose sandbox had no process left. The hand-back makes room.
+SANDBOX_OUT_OF_PROCESSES = "sandbox_out_of_processes"
+#: One whose sandbox did not start, or ended before the prompt was sent.
+SANDBOX_STOPPED = "sandbox_stopped"
 #: An MCP credential of a chat's resident process, which the relay resolves to
 #: whichever of the chat's turns is running. The relay opens for no other.
 RESIDENCY_MCP_CREDENTIAL_PREFIX = "amr."
@@ -133,13 +141,10 @@ SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
 #: The ``sampler_version`` of a retained member turn, whose container-level
 #: figures are refused.
 SHARED_MEMBER_ACCOUNTING_VERSION = "shared-member-v1"
+#: The version of each CLI in the sandbox image. To change one, change the CLI's
+#: ``image_version`` in the catalog and the image's build argument together.
 SHARED_SANDBOX_RUNTIME_PINS = {
-    "claude-code": "2.1.337",
-    "codex": "0.174.0",
-    "pi": "0.73.1",
-    "opencode": "1.18.9",
-    "kilo": "7.4.17",
-    "grok": "1.0.92",
+    entry.name: entry.image_version for entry in RUNTIME_CATALOG if entry.image_version
 }
 #: The helper that forks a native Claude session. A host replaces the image's by its own
 #: (``FORK_HELPER_CAPABILITY``), so a change of the script alone keeps its version. Asked for

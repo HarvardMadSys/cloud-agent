@@ -44,8 +44,8 @@ describe('Markdown', () => {
     const inline = screen.getByText('README.md');
     const block = container.querySelector('pre > code');
     expect(block).not.toBeNull();
-    expect(inline.className).toContain('bg-gray-950/[0.06]');
-    expect(block!.className).not.toContain('bg-gray-950/[0.06]');
+    expect(inline.className).toContain('bg-foreground/[0.08]');
+    expect(block!.className).not.toContain('bg-foreground/[0.08]');
     expect(block!.textContent).toBe('browser ──▶ apps/frontend/\n   ▼\napps/backend/');
   });
 
@@ -75,12 +75,39 @@ describe('Markdown', () => {
       <Markdown text={'| File | Lines |\n|:--|--:|\n| `csv.ts` | 48 |\n| `csv.test.ts` | 120 |'} />,
     );
     const table = container.querySelector('table')!;
-    expect(table.className).not.toContain('w-full');
+    expect(table).not.toHaveClass('w-full');
     expect(screen.getByRole('columnheader', { name: 'Lines' })).toHaveStyle({
       textAlign: 'right',
     });
     expect(screen.getByRole('cell', { name: '120' })).toHaveStyle({ textAlign: 'right' });
     expect(screen.getByRole('cell', { name: 'csv.test.ts' })).toHaveStyle({ textAlign: 'left' });
+  });
+
+  it('lets the text of each block decide its direction, and what a block holds follow it', () => {
+    const { container } = render(
+      <Markdown
+        text={
+          '# عنوان\n\nفقرة `npm test` (123).\n\n- بند\n\n  فقرة\n\n  ```\n  code\n  ```\n\n1. واحد\n\n' +
+          '> اقتباس\n\n| ملف |\n|--|\n| اسم |'
+        }
+      />,
+    );
+    const auto = [...container.querySelectorAll('[dir="auto"]')].map((block) => block.tagName);
+    expect(auto).toEqual(['H3', 'P', 'UL', 'OL', 'BLOCKQUOTE', 'DIV']);
+    // `dir="auto"` does not count the letters of an element that has a direction of its own.
+    const code = [...container.querySelectorAll('[dir="ltr"]')].map((block) => block.tagName);
+    expect(code).toEqual(['CODE', 'PRE']);
+  });
+
+  it('names the checkbox of a task, which stands for its bullet', () => {
+    render(<Markdown text={'- [ ] Write it\n- [x] Test it\n- Plain\n\n1. [x] Numbered'} />);
+    const boxes = screen.getAllByRole('checkbox', { name: 'Done' });
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([false, true, true]);
+    for (const box of boxes) expect(box).toBeDisabled();
+    const [open, done, plain] = screen.getAllByRole('listitem');
+    expect(open).toHaveClass('[ul>&]:list-none');
+    expect(done).toHaveClass('[ul>&]:list-none');
+    expect(plain).not.toHaveClass('[ul>&]:list-none');
   });
 
   it('colours the keywords of a fence that names its language', () => {

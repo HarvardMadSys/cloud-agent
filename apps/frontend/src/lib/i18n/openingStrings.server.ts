@@ -6,7 +6,8 @@ import 'server-only';
 
 import type { Dictionary, TranslationKey } from './translate';
 import type { Locale } from './locales';
-import { accountsZhCN } from './dictionaries/accounts.zh-CN';
+import { NOT_FOUND_STRINGS } from './notFoundStrings.server';
+import { commonZhCN } from './dictionaries/common.zh-CN';
 import { newTaskZhCN } from './dictionaries/newTask.zh-CN';
 import { sidebarZhCN } from './dictionaries/sidebar.zh-CN';
 
@@ -23,12 +24,13 @@ const DICTIONARIES: Record<
   Exclude<Locale, 'en'>,
   Pick<Dictionary, (typeof OPENING_KEYS)[number]>
 > = {
-  'zh-CN': { ...accountsZhCN, ...sidebarZhCN, ...newTaskZhCN },
+  'zh-CN': { ...commonZhCN, ...sidebarZhCN, ...newTaskZhCN },
 };
 
-/** Nothing for English, which ships with every page. */
+/** With those of the not-found screen. Nothing for English, which ships with every page. */
 export function openingStrings(locale: Locale): Partial<Dictionary> | undefined {
   if (locale === 'en') return undefined;
   const dictionary = DICTIONARIES[locale];
-  return Object.fromEntries(OPENING_KEYS.map((key) => [key, dictionary[key]]));
+  const frame = Object.fromEntries(OPENING_KEYS.map((key) => [key, dictionary[key]]));
+  return { ...frame, ...NOT_FOUND_STRINGS[locale] };
 }

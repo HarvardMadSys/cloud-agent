@@ -6,14 +6,7 @@ import { CopyButton } from '@/components/ui/CopyButton';
 import type { ComputeConnection, ComputeHostKey } from '@/lib/api/compute';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** Key types as `ssh-keygen -l` names them. */
-const KEY_TYPES: Record<string, string> = {
-  'ssh-ed25519': 'ED25519',
-  'ecdsa-sha2-nistp256': 'ECDSA',
-  'ecdsa-sha2-nistp384': 'ECDSA',
-  'ecdsa-sha2-nistp521': 'ECDSA',
-  'ssh-rsa': 'RSA',
-};
+import { keyType } from './keyType';
 
 const MARKERS: Record<string, string> = {
   '@cert-authority': 'certificate authority',
@@ -57,7 +50,7 @@ export function coversHost(
 }
 
 /** An SSH key's public half, to install where the key signs in. */
-function PublicKey({ name, value }: { name: string; value: string }) {
+export function PublicKey({ name, value }: { name: string; value: string }) {
   const [notCopied, setNotCopied] = useState<string>();
   return (
     <div className="min-w-0">
@@ -85,7 +78,6 @@ function PublicKey({ name, value }: { name: string; value: string }) {
   );
 }
 
-/** The verified host keys saved on an SSH key, one line per known_hosts entry. */
 /** Saved host-key lines OpenSSH skips, such as a pasted key with a stray character. */
 function Unreadable({ count, none }: { count: number; none: boolean }) {
   const them = count === 1 ? 'it' : 'them';
@@ -98,6 +90,7 @@ function Unreadable({ count, none }: { count: number; none: boolean }) {
   );
 }
 
+/** The verified host keys saved on an SSH key, one line per known_hosts entry. */
 function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: number }) {
   if (!keys.length) {
     if (unreadable) return <Unreadable count={unreadable} none />;
@@ -116,7 +109,7 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
           <span className="break-all text-foreground">{hostsLabel(key.hosts)}</span>
           <span className={muted}>
             {' '}
-            · {KEY_TYPES[key.type] ?? key.type}
+            · {keyType(key.type)}
             {key.marker ? ` · ${MARKERS[key.marker] ?? key.marker}` : ''}
           </span>{' '}
           <span className={`${fingerprintClass} ${muted}`}>{key.fingerprint}</span>

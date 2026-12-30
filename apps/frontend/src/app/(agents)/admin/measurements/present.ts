@@ -5,6 +5,7 @@ import type {
 } from '@/lib/api/adminMeasurements';
 
 import { number } from '../shared';
+import type { MeasurementSelection } from './selection';
 
 /** The fewest eligible samples that make a percentile worth reading. */
 export const MIN_PERCENTILE_SAMPLES = 20;
@@ -14,11 +15,17 @@ export const SERVER_SIDE_NOTE =
   'Timed on the server. A sandbox startup runs from the runner claiming the turn to the prompt ' +
   'reaching the agent; a terminal or file request runs from the request being authorized to its ' +
   'result being ready. Network and browser time are not included, so none of these is the wait a ' +
-  `user saw. With fewer than ${MIN_PERCENTILE_SAMPLES} counted samples a median or p95 is only a ` +
-  'rough figure.';
+  `user saw. With fewer than ${MIN_PERCENTILE_SAMPLES} counted samples a median or 95th ` +
+  'percentile is only a rough figure.';
+
+const PRODUCER_NAMES: Record<string, string> = {
+  sandbox_manager: 'Sandbox Manager',
+  'control-plane': 'Control plane',
+  runner: 'Runner',
+};
 
 export function producerLabel(producer: string): string {
-  return producer === 'sandbox_manager' ? 'Sandbox Manager' : producer;
+  return PRODUCER_NAMES[producer] ?? producer;
 }
 
 export interface FormattedDuration {
@@ -55,6 +62,13 @@ export function duration(us: number | null | undefined): FormattedDuration {
   return { display: `${us < 0 ? '-' : ''}${minutes} min ${seconds} s`, exact };
 }
 
+/** Of a length that is recorded in whole milliseconds: one that took less is 0 ms. */
+export function milliseconds(ms: number | null | undefined): FormattedDuration {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return { display: '—', exact: null };
+  const exact = `${number(ms)} ms`;
+  return { display: ms < 1 ? exact : duration(ms * 1_000).display, exact };
+}
+
 /** Null when the whole is zero or unreported: a share of nothing is neither 0% nor 100%. */
 export function shareOf(
   part: number | null | undefined,
@@ -83,7 +97,7 @@ const REQUEST_KIND_NAMES: Record<string, string> = {
 };
 
 /** Never folded together: a new sandbox and a reused live one are different operations. */
-const STARTUP_PATH_NAMES: Record<string, string> = {
+export const STARTUP_PATH_NAMES: Record<string, string> = {
   new_group: 'new sandbox',
   resume_stopped: 'stopped sandbox restarted',
   resume_running: 'running sandbox, agent restarted',
@@ -155,7 +169,7 @@ interface SampleResult {
 }
 
 /**
- * An operation that failed and one whose collection did not close are said apart. A summary row
+ * An operation that failed and one that was not measured whole are said apart. A summary row
  * carries no truncation flag, so it can be called partial here but never whole.
  */
 export function sampleResult(
@@ -173,60 +187,61 @@ export function sampleResult(
       label: 'Partly measured',
       tone: 'warn',
       title:
-        'The operation completed, but collection did not close: the duration may stop short, ' +
+        'The operation completed, but not all of it was measured: the duration may be too short, ' +
         'so this sample is kept out of the timings.',
     };
   }
-  return { label: 'OK', tone: 'ok', title: outcomeLabel(row.outcome) };
+  return { label: 'Done', tone: 'ok', title: outcomeLabel(row.outcome) };
+}
+
+/** A call that another process was to time, which is recorded as `producer:call:stage`. */
+function calledPart(fragment: string): { producer: string; call: string } {
+  const [producer, id, ...stage] = fragment.split(':');
+  if (!id) return { producer: fragment, call: '' };
+  return { producer, call: stage.length ? `${stageName(stage.join(':'))} (${id})` : id };
+}
+
+/** The calls of each process, in words: "Sandbox Manager: Read (c1), List (c2)". */
+function callsByProducer(fragments: string[]): Map<string, string[]> {
+  const calls = new Map<string, string[]>();
+  for (const { producer, call } of fragments.map(calledPart))
+    calls.set(producer, [...(calls.get(producer) ?? []), ...(call ? [call] : [])]);
+  return calls;
 }
 
 /**
- * "The operation failed" and "we stopped looking" need different follow-ups, so they are listed
- * separately.
+ * "The operation failed" and "not all of it was measured" need different follow-ups, so they are
+ * listed separately.
  */
 export function partialReasons(record: MeasurementRecord): string[] {
   const reasons: string[] = [];
-  if (!record.collection_complete) {
-    reasons.push(
-      'Collection did not close: at least one expected boundary was never answered, or the ' +
-        'record was dropped, expired or truncated before the end.',
-    );
-  }
   if (!isCompleteOutcome(record.outcome)) {
-    reasons.push(
-      record.failure_stage
-        ? `Outcome ${outcomeLabel(record.outcome)} at stage “${record.failure_stage}”.`
-        : `Outcome ${outcomeLabel(record.outcome)}: this operation did not complete.`,
-    );
+    const at = record.failure_stage ? ` at the stage “${stageName(record.failure_stage)}”` : '';
+    reasons.push(`The operation did not complete: ${outcomeLabel(record.outcome)}${at}.`);
   }
-  if (record.truncated) {
+  if (!record.collection_complete)
+    reasons.push('Not all of it was measured, so a time can be missing here or be too short.');
+  const missing = callsByProducer(record.missing_fragments ?? []);
+  for (const producer of record.missing_producers ?? [])
+    if (!missing.has(producer)) missing.set(producer, []);
+  for (const [producer, calls] of missing)
     reasons.push(
-      'A producer stopped at its own deadline, so the durations it did report are floors.',
+      `${producerLabel(producer)} sent no times${calls.length ? ` for ${calls.join(', ')}` : ''}.`,
     );
-  }
-  const truncated = record.truncated_fragments ?? [];
-  if (truncated.length) {
+  const short = callsByProducer(record.truncated_fragments ?? []);
+  for (const [producer, calls] of short)
     reasons.push(
-      `${number(truncated.length)} ${truncated.length === 1 ? 'fragment' : 'fragments'} answered but ${truncated.length === 1 ? 'was' : 'were'} cut short: ${truncated.join(', ')}.`,
+      `${producerLabel(producer)} reached its time limit${calls.length ? ` in ${calls.join(', ')}` : ''}: what it timed took at least as long as is shown.`,
     );
-  }
-  const missing = record.missing_fragments ?? [];
-  if (missing.length) {
+  if (record.truncated && short.size === 0)
     reasons.push(
-      `${number(missing.length)} expected ${missing.length === 1 ? 'fragment' : 'fragments'} never answered: ${missing.join(', ')}.`,
+      'A time limit was reached: what was timed until then took at least as long as is shown.',
     );
-  }
-  const producers = record.missing_producers ?? [];
-  if (producers.length) {
+  const dropped = record.dropped_spans;
+  if (typeof dropped === 'number' && dropped > 0)
     reasons.push(
-      `${producers.length === 1 ? 'Producer' : 'Producers'} that never reported: ${producers.map(producerLabel).join(', ')}.`,
+      `${number(dropped)} ${dropped === 1 ? 'step is' : 'steps are'} missing here: a sample keeps only so many.`,
     );
-  }
-  if (typeof record.dropped_spans === 'number' && record.dropped_spans > 0) {
-    reasons.push(
-      `${number(record.dropped_spans)} ${record.dropped_spans === 1 ? 'span was' : 'spans were'} dropped under the record’s bound and are not here.`,
-    );
-  }
   return reasons;
 }
 
@@ -239,15 +254,14 @@ const SCOPES: Record<string, CoverageLabel> = {
   server_request: {
     label: 'Server request',
     basis:
-      'Control-plane-rooted: starts after authentication, ownership and sandbox manager resolution and ' +
-      'ends when the business result is validated. Response encoding, transfer and browser work ' +
-      'are outside it.',
+      'Timed by the control plane, once it knows who asks and which server has the sandbox, until ' +
+      'the result is ready. Sending the answer and the work of the browser are not included.',
   },
   host_startup: {
     label: 'Host startup',
     basis:
-      'Runner-rooted: starts at the claim and ends when the supervisor dispatches the prompt. ' +
-      'Control-plane queueing, first model output and browser wait are outside it.',
+      'Timed by the runner, from claiming the turn to handing the prompt to the agent. Waiting in ' +
+      'the queue, the first words of the model and the browser are not included.',
   },
 };
 
@@ -256,23 +270,20 @@ export function coverageScope(scope: string | null | undefined): CoverageLabel {
   if (!scope) {
     return {
       label: 'Scope not reported',
-      basis:
-        'This record does not name a coverage scope, so nothing can be said about what it covers.',
+      basis: 'This record does not say what its times cover.',
     };
   }
   const known = SCOPES[scope];
   if (known) return known;
   return {
     label: `${scope} (unknown scope)`,
-    basis:
-      'The server reported a coverage scope this page does not know. It is not evidence of ' +
-      'end-to-end coverage, and the page will not guess at its boundaries.',
+    basis: 'This page does not know this scope, so it cannot say what the times cover.',
   };
 }
 
 export function coverageLine(scope: string | null | undefined): string {
   const { label, basis } = coverageScope(scope);
-  return `${label} — ${basis}`;
+  return `${label}. ${basis}`;
 }
 
 export const ATTACHED_STAGE_NOTE =
@@ -280,7 +291,7 @@ export const ATTACHED_STAGE_NOTE =
   'timeline and is not added to the total.';
 
 export const TRUNCATED_STAGE_NOTE =
-  'Observed up to the collection deadline: a floor, not the stage’s full duration.';
+  'Measured only up to a time limit: the stage took at least this long.';
 
 export const GAP_NAME = 'No stage recorded';
 
@@ -308,8 +319,12 @@ export interface TimelineRow {
   source: string | null;
   /** An outcome worth showing: anything but success. */
   problem: string | null;
+  /** How it stands, where that is neither success nor a problem. */
+  standing?: string;
   /** A floor rather than a duration. */
   truncated: boolean;
+  /** The operation itself, which holds all the others. */
+  whole?: boolean;
 }
 
 function problemOutcome(outcome: string | null | undefined): string | null {
@@ -468,13 +483,18 @@ export function measuredBetween(
   return null;
 }
 
-interface TimingRow {
+type SampleGroup = Pick<MeasurementSelection, 'operation' | 'request_kind' | 'coverage_scope'>;
+
+export interface TimingRow<Narrows = SampleGroup> {
   key: string;
   label: string;
   detail: string | null;
   title: string;
+  /** Holds the list below to what the row is of, if it names that. */
+  narrows: Narrows | null;
   samples: number;
-  excluded: { label: string; title: string } | null;
+  /** Those that the times leave out. `failed` when that is why, for all of them. */
+  excluded: { label: string; title: string; failed: boolean } | null;
   min: FormattedDuration;
   p50: FormattedDuration;
   p95: FormattedDuration;
@@ -501,6 +521,17 @@ function dimensionText(name: string, group: Record<string, string | number | nul
   if (name === 'boundary_version') return `boundary v${value}`;
   if (name === 'execution_profile') return String(value);
   return `${name} ${value}`;
+}
+
+/** Only what the label says: a request named like its operation, and a known scope, go without. */
+function narrowsTo(operation: string, dims: Record<string, string | number | null>) {
+  const kind = String(dims.request_kind ?? '');
+  const scope = String(dims.coverage_scope ?? '');
+  return {
+    operation: [operation],
+    request_kind: kind && kind !== operation ? [kind] : [],
+    coverage_scope: scope && !SCOPES[scope] ? [scope] : [],
+  };
 }
 
 /**
@@ -550,22 +581,21 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
     const excludedCount = group.sample_count - group.eligible_count;
     const reasons: string[] = [];
     if (group.incomplete_count) {
-      reasons.push(`${number(group.incomplete_count)} with collection incomplete`);
+      reasons.push(`${number(group.incomplete_count)} partly measured`);
     }
     if (group.failed_count) reasons.push(`${number(group.failed_count)} not successful`);
-    // A sample that failed and whose collection did not close is in both counts, so they are not
-    // added up.
+    // A sample that failed and was partly measured is in both counts, so they are not added up.
     const overlap = reasons.length > 1 ? '; one sample can be both' : '';
     const excludedTitle =
       `${reasons.join(', ')}. The timings use the ${number(group.eligible_count)} that ` +
-      `completed with collection closed${overlap}.`;
+      `completed and were measured whole${overlap}.`;
     // Say the one reason when there is one: "1 not counted" sends the reader to the tooltip.
-    const excludedLabel =
-      group.failed_count === excludedCount && !group.incomplete_count
-        ? `${number(excludedCount)} failed`
-        : group.incomplete_count === excludedCount && !group.failed_count
-          ? `${number(excludedCount)} incomplete`
-          : `${number(excludedCount)} not counted`;
+    const failed = group.failed_count === excludedCount && !group.incomplete_count;
+    const excludedLabel = failed
+      ? `${number(excludedCount)} failed`
+      : group.incomplete_count === excludedCount && !group.failed_count
+        ? `${number(excludedCount)} incomplete`
+        : `${number(excludedCount)} not counted`;
     return {
       key: `${index}:${Object.entries(dims)
         .map(([name, value]) => `${name}=${value}`)
@@ -580,8 +610,9 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
       title: Object.entries(dims)
         .map(([name, value]) => `${name}=${value ?? 'not reported'}`)
         .join('\n'),
+      narrows: operation ? narrowsTo(operation, dims) : null,
       samples: group.sample_count,
-      excluded: excludedCount > 0 ? { label: excludedLabel, title: excludedTitle } : null,
+      excluded: excludedCount > 0 ? { label: excludedLabel, title: excludedTitle, failed } : null,
       min: duration(group.min_us),
       p50: duration(group.p50_us),
       p95: duration(group.p95_us),

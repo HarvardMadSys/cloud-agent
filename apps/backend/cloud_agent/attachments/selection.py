@@ -3,20 +3,16 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
-from cloud_agent.attachments.models import (
+from cloud_agent.domain.attachments import (
     SANDBOX_UPLOAD_DIR,
     AttachmentError,
-    AttachmentRef,
-    attachment_max_files,
-    attachment_max_total_bytes,
     attachment_size_label,
     check_paths,
 )
-
-if TYPE_CHECKING:
-    from cloud_agent.ports.attachments import AttachmentRepository
+from cloud_agent.schemas.attachments import AttachmentRef
+from cloud_agent.settings import attachment_max_files, attachment_max_total_bytes
 
 
 def check_selection(rows: list[dict[str, Any]]) -> None:
@@ -32,8 +28,16 @@ def check_selection(rows: list[dict[str, Any]]) -> None:
         )
 
 
+class _StagedUploads(Protocol):
+    """What resolving a selection asks of ``Storage.attachments``."""
+
+    async def select_attachments(
+        self, *, user_id: str, attachment_ids: list[int]
+    ) -> list[dict[str, Any]]: ...
+
+
 async def resolve_attachments(
-    store: AttachmentRepository, *, user_id: str, attachment_ids: list[int] | None
+    store: _StagedUploads, *, user_id: str, attachment_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Turn staged upload ids into the manifest a turn keeps."""
     if not attachment_ids:

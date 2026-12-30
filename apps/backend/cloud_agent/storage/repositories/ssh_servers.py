@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
@@ -13,7 +13,6 @@ from cloud_agent.domain.ssh_servers import (
     SshServerConflict,
     SshServerUnavailable,
 )
-from cloud_agent.ports.ssh_servers import SshServerRepository
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -192,15 +191,20 @@ _RUNNING_GROUPS_SQL = f"""
 """
 
 
-class PostgresSshServerRepository(SshServerRepository):
-    """Owners' SSH servers, the chats that enable them, and what they did."""
+class PostgresSshServerRepository:
+    """Owners' SSH servers, the chats that enable them, and what they did.
+
+    Rows are plain dictionaries. Key material is stored only as ciphertext;
+    encrypting and decrypting it is the caller's job. Every write that changes
+    what a chat can reach records an event in the same transaction.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def create_ssh_server(self, *, user_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        """Insert a new pending server with its first key pair and record the event; raise ``SshServerConflict`` on a taken name."""
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 row = await conn.fetchrow(
@@ -221,8 +225,8 @@ class PostgresSshServerRepository(SshServerRepository):
             await _event(conn, user_id=user_id, server_id=values["id"], kind="created")
         return _server(row)
 
-    @override
     async def list_ssh_servers(self, *, user_id: str) -> list[dict[str, Any]]:
+        """Every unarchived server of one owner, oldest first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -234,8 +238,8 @@ class PostgresSshServerRepository(SshServerRepository):
             )
         return [_server(row) for row in rows]
 
-    @override
     async def get_ssh_server(self, *, user_id: str, server_id: str) -> dict[str, Any] | None:
+        """One unarchived server of this owner, or ``None``."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -247,7 +251,6 @@ class PostgresSshServerRepository(SshServerRepository):
             )
         return None if row is None else _server(row)
 
-    @override
     async def update_ssh_server(
         self,
         *,
@@ -258,6 +261,10 @@ class PostgresSshServerRepository(SshServerRepository):
         event: str,
         detail: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
+        """Apply ``values`` if the row is still at ``revision``; ``None`` if it moved or is gone.
+
+        Raises ``SshServerConflict`` when a rename takes a name in use.
+        """
         unknown = set(values) - _UPDATABLE
         if unknown or not values:
             raise ValueError(f"SSH server columns cannot be updated: {sorted(unknown)}")
@@ -292,8 +299,8 @@ class PostgresSshServerRepository(SshServerRepository):
             await _event(conn, user_id=user_id, server_id=server_id, kind=event, detail=detail)
         return _server(row)
 
-    @override
     async def archive_ssh_server(self, *, user_id: str, server_id: str) -> dict[str, Any] | None:
+        """Archive a server and erase its key material; ``None`` if it was not found."""
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 f"""
@@ -313,10 +320,14 @@ class PostgresSshServerRepository(SshServerRepository):
             await _event(conn, user_id=user_id, server_id=server_id, kind="archived")
         return _server(row)
 
-    @override
     async def reserve_ssh_check(
         self, *, user_id: str, server_id: str, step: str, limit: int, seconds: int
     ) -> int | None:
+        """Record a check about to begin and name it, unless ``limit`` of the last ``seconds`` is used.
+
+        Atomic per owner across replicas. Until :meth:`finish_ssh_check` says how it ended, the
+        check reads as failed at ``step``, unfinished; it counts either way.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -346,8 +357,8 @@ class PostgresSshServerRepository(SshServerRepository):
             )
         return int(check_id)
 
-    @override
     async def finish_ssh_check(self, *, check_id: int, kind: str, detail: dict[str, Any]) -> None:
+        """Record how a check :meth:`reserve_ssh_check` named ended."""
         if kind not in CHECK_EVENTS:
             raise ValueError(f"{kind!r} is not a check event")
         async with self._pool.acquire() as conn:
@@ -358,10 +369,10 @@ class PostgresSshServerRepository(SshServerRepository):
                 json.dumps(detail),
             )
 
-    @override
     async def list_thread_ssh_bindings(
         self, *, user_id: str, thread_id: str
     ) -> list[dict[str, Any]] | None:
+        """This chat's selection with each server's name and status; ``None`` if not the owner's."""
         async with self._pool.acquire() as conn:
             owned = await conn.fetchval(
                 "SELECT 1 FROM agent_threads WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
@@ -373,10 +384,15 @@ class PostgresSshServerRepository(SshServerRepository):
             rows = await conn.fetch(_BINDINGS_SQL, thread_id)
         return [dict(row) for row in rows]
 
-    @override
     async def replace_thread_ssh_bindings(
         self, *, user_id: str, thread_id: str, server_ids: list[str]
     ) -> list[dict[str, Any]] | None:
+        """Enable exactly ``server_ids`` for the chat and disable the rest.
+
+        Returns the new selection, or ``None`` when the chat is not the
+        owner's. Raises ``SshServerUnavailable`` naming a server that is not
+        the owner's ready server, unless it is already on for this chat.
+        """
         wanted = list(dict.fromkeys(server_ids))
         async with self._pool.acquire() as conn, conn.transaction():
             owned = await conn.fetchval(
@@ -454,8 +470,14 @@ class PostgresSshServerRepository(SshServerRepository):
             rows = await conn.fetch(_BINDINGS_SQL, thread_id)
         return [dict(row) for row in rows]
 
-    @override
     async def ssh_group_state(self, *, thread_id: str) -> dict[str, Any] | None:
+        """The SSH state of the sandbox group ``thread_id`` belongs to.
+
+        ``None`` when no chat in the group ever selected a server: such a group
+        is never sent an SSH state at all. Otherwise a fresh ``revision`` from
+        the ordering sequence, taken before anything is read, and one entry
+        per member chat with its slot and its usable servers' rows.
+        """
         async with self._pool.acquire() as conn:
             # One query for every claim of a group that never selected a server.
             selected = await conn.fetchval(
@@ -478,7 +500,6 @@ class PostgresSshServerRepository(SshServerRepository):
                 return None
             return (await _group_states(conn, [thread_id])).get(thread_id)
 
-    @override
     async def running_groups_for_ssh_change(
         self,
         *,
@@ -487,6 +508,15 @@ class PostgresSshServerRepository(SshServerRepository):
         after_sandbox_id: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
+        """Running groups an SSH change reaches: each group's host and the chats it is known by.
+
+        A push is for the whole group, so it goes to the host the group is on,
+        not to wherever one member's latest job ran. It names the group by its
+        origin chat, which a sandbox manager re-learns from the container after
+        a restart. ``resident_thread_id`` is another chat holding a slot, which
+        every manifest the manager is sent names: a deleted origin chat gives
+        its slot up, and the next manifest drops it.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 _RUNNING_GROUPS_SQL,
@@ -497,8 +527,8 @@ class PostgresSshServerRepository(SshServerRepository):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def ssh_group_states(self, *, thread_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Read a bounded batch of whole-group states in three queries, with revisions taken before the reads."""
         if not thread_ids:
             return {}
         if len(thread_ids) > 100:

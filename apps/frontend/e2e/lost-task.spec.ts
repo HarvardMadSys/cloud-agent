@@ -3,7 +3,7 @@ import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 async function serveSource(page: Page, fields: Record<string, unknown>) {
-  await page.route(/\/api\/v1\/agent\/jobs\/source(\/thread)?(\?.*)?$/, async (route) => {
+  await page.route(/\/api\/v1\/turns\/source(\/thread)?(\?.*)?$/, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     const json = Array.isArray(body.jobs)
@@ -37,13 +37,18 @@ test('a sandbox stopped for inactivity keeps the box and says the next message w
   const note = page.getByText(said);
   await expect(box).toHaveAccessibleDescription(new RegExp(said));
   expect((await note.boundingBox())!.height).toBeLessThanOrEqual(1);
-  const place = await box.boundingBox();
+  // Without its width, which leaves room for Send once there is text.
+  const placed = async () => {
+    const { x, y, height } = (await box.boundingBox())!;
+    return { x, y, height };
+  };
+  const place = await placed();
   await box.fill('Carry on');
   // The visible line is under the box, which stays where it was.
   const line = page.locator('.ui-sandbox-note').getByText(said);
   await expect(line).toBeInViewport({ ratio: 1 });
-  expect(await box.boundingBox()).toEqual(place);
-  expect((await line.boundingBox())!.y).toBeGreaterThan(place!.y + place!.height);
+  expect(await placed()).toEqual(place);
+  expect((await line.boundingBox())!.y).toBeGreaterThan(place.y + place.height);
   await expect(box).toHaveAccessibleDescription(new RegExp(said));
 });
 

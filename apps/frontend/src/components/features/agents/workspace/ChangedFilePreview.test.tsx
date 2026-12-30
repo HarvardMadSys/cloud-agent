@@ -50,7 +50,10 @@ describe('ChangedFilePreview lazy viewer height', () => {
       await markdownGate.promise;
       return importOriginal();
     });
+    // What the gate lets through: loaded here, so that no wait below includes it.
+    await vi.importActual('./WorkspaceMarkdown');
     await import('@/lib/i18n/dictionaries/taskPage');
+    await import('@/lib/i18n/dictionaries/workspacePanes');
     const { getAgentJobFiles } = await import('@/lib/api/agents');
     vi.mocked(getAgentJobFiles).mockResolvedValue(
       workspaceFile({ path: 'README.md', content: '# Hello world\n' }),
@@ -80,7 +83,10 @@ describe('ChangedFilePreview lazy viewer height', () => {
       await notebookGate.promise;
       return importOriginal();
     });
+    // What the gate lets through: loaded here, so that no wait below includes it.
+    await vi.importActual('./WorkspaceNotebook');
     await import('@/lib/i18n/dictionaries/taskPage');
+    await import('@/lib/i18n/dictionaries/workspacePanes');
     const { getAgentJobFiles } = await import('@/lib/api/agents');
     vi.mocked(getAgentJobFiles).mockResolvedValue(
       workspaceFile({ path: 'analysis.ipynb', content: SIMPLE_NOTEBOOK }),

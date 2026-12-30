@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   offered.model_efforts['model-a'] = {
     'claude-code': { status: 'supported', levels: ['low', 'high'], reason: 'not_read' },
   };
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],
@@ -280,8 +280,10 @@ test('a panel opened before its models are downloaded says so, then moves focus 
   const panel = page.getByRole('dialog', { name: CHIP });
   await expect(panel.getByRole('radio', { name: 'Claude Code' })).toBeFocused();
   await expect(panel.getByText('Loading')).toHaveCount(1);
+  await expect(panel).toHaveAccessibleDescription('Loading…');
   parts.release();
   await expect(panel.getByRole('combobox')).toBeFocused();
+  await expect(panel).toHaveAccessibleDescription('');
   await expect(panel.getByRole('option', { name: /model-b/ })).toBeVisible();
   await expect(panel.getByText('Loading')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -338,6 +340,8 @@ test('models that could not be downloaded can be asked for again from the panel'
   const parts = await holdParts(page, ['RunSettingsChoices']);
   parts.refuse(true);
   await page.goto('/');
+  // The page's own download: one that came later would bring the models with no Retry pressed.
+  await parts.refusal;
   await page.getByRole('button', { name: CHIP }).click();
   const panel = page.getByRole('dialog', { name: CHIP });
   await expect(panel.getByRole('alert')).toContainText('could not be loaded');

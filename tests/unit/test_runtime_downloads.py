@@ -24,29 +24,32 @@ from tests.unit.test_runner_host_service import (
     service as service,
 )
 
-from cloud_agent_host import runtime_downloads, runtime_images
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
+from cloud_agent_host.cli_versions import runtime_downloads
+from cloud_agent_host.cli_versions.runtime_downloads import RuntimeDownloads
+from cloud_agent_host.cli_versions.runtime_probe import ContainerBounds, ProbeResult
+from cloud_agent_host.container import runtime_images
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
     CHAT_RUNTIME_LABEL,
     CHAT_RUNTIME_VERSION_LABEL,
+    checkpoint_image_reference,
 )
-from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX
-from cloud_agent_host.member_setup import runtime_install, tree_copy
-from cloud_agent_host.runtime_downloads import RuntimeDownloads
-from cloud_agent_host.runtime_images import (
+from cloud_agent_host.container.runtime_images import (
     by_runtime,
     discover,
     image_ref,
     repository,
     short_id,
 )
-from cloud_agent_host.runtime_probe import ContainerBounds, ProbeResult
+from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX
+from cloud_agent_host.member_setup import runtime_install, tree_copy
 from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.runtime_catalog import runtime_release
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_shared.runtime_downloads import DownloadTarget
 
 NAMESPACE = "freeinference-cloud-agent-sandbox-staging"
@@ -298,10 +301,25 @@ class _Reader:
         return None, b""
 
 
+def _answers_docker(monkeypatch, run: Callable[..., Any]) -> None:
+    """Have ``run`` answer each Docker command, an attached container's as bytes."""
+
+    def capture(argv: list[str], **kwargs: Any) -> SimpleNamespace:
+        done = run(argv, **kwargs)
+        streams = {
+            name: text if isinstance(text, bytes) else text.encode()
+            for name, text in (("stdout", done.stdout), ("stderr", done.stderr))
+        }
+        return SimpleNamespace(returncode=done.returncode, **streams)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(runtime_downloads, "capture_bounded", capture)
+
+
 @pytest.fixture
 def docker(monkeypatch) -> FakeDocker:
     fake = FakeDocker()
-    monkeypatch.setattr(subprocess, "run", fake)
+    _answers_docker(monkeypatch, fake)
     monkeypatch.setattr(subprocess, "Popen", _Reader)
     return fake
 
@@ -595,7 +613,7 @@ def test_a_restarted_runner_leaves_no_image_wherever_the_download_was_stopped(mo
                 raise _Killed
             return _fake(argv, **kwargs)
 
-        monkeypatch.setattr(subprocess, "run", run)
+        _answers_docker(monkeypatch, run)
         killed = _downloads()
         killed.apply([_target()])
         try:
@@ -605,7 +623,7 @@ def test_a_restarted_runner_leaves_no_image_wherever_the_download_was_stopped(mo
         else:
             break
 
-        monkeypatch.setattr(subprocess, "run", fake)
+        _answers_docker(monkeypatch, fake)
         _downloads()._remove_leftovers()
 
         left = set(fake.committed) - fake.deleted
@@ -614,6 +632,46 @@ def test_a_restarted_runner_leaves_no_image_wherever_the_download_was_stopped(mo
         assert left == kept, f"stopped after {fake.calls[kill_at - 1]}"
         assert fake.images[IMAGE] == BASE
     assert points > 10
+
+
+@pytest.mark.parametrize(
+    ("writes", "refused"),
+    [
+        ("head -c 3000000 /dev/zero", "the install wrote more than 1 MiB of output"),
+        ("head -c 3000000 /dev/zero >&2", "the install wrote more than 1 MiB of output"),
+        ("exec sleep 30", "docker start timed out after 1s"),
+    ],
+    ids=["stdout", "stderr", "no end"],
+)
+def test_an_install_that_writes_or_runs_without_end_is_stopped_and_removed(
+    tmp_path, monkeypatch, writes, refused
+):
+    monkeypatch.setattr(runtime_downloads, "_INSTALL_OUTPUT_BYTES", 1024 * 1024)
+    calls = tmp_path / "calls"
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f'#!/bin/sh\necho "$@" >> "{calls}"\nif test "$1" = start; then {writes}; fi\n'
+    )
+    docker.chmod(0o755)
+    downloads = RuntimeDownloads(
+        docker=str(docker), image=IMAGE, namespace=NAMESPACE, image_menu=dict
+    )
+
+    with pytest.raises(runtime_downloads._StepError, match=refused):
+        downloads._attach("c0", 1)
+
+    assert calls.read_text().splitlines() == ["start --attach c0", "rm -f c0"]
+
+
+def test_an_installs_output_need_not_be_text(tmp_path):
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\nprintf '\\377 2.1.300\\n'\n")
+    docker.chmod(0o755)
+    downloads = RuntimeDownloads(
+        docker=str(docker), image=IMAGE, namespace=NAMESPACE, image_menu=dict
+    )
+
+    assert downloads._attach("c0", 5).stdout == "\ufffd 2.1.300\n"
 
 
 def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
@@ -671,7 +729,7 @@ def test_a_sandbox_size_the_host_refuses_fails_the_download_in_its_words(docker)
 
     report = _reported(downloads)
     assert report["state"] == "failed"
-    assert report["error"].startswith("Container memory must be a whole number from 128")
+    assert report["error"].startswith("Memory (sandbox_memory_mib) must be a whole number from 128")
     assert docker.ran("create") == []
 
 
@@ -1545,6 +1603,13 @@ def test_a_copy_that_cannot_start_fails_as_the_copy_and_still_cleans_up(download
 def test_a_version_this_host_never_downloaded_says_how_to_fix_it(downloaded):
     with pytest.raises(SandboxError, match="update the agent again"):
         runtime_install.ensure_downloaded_runtime(FakeManager(), None, "claude-code", "2.1.301")
+
+
+def test_a_listing_that_failed_does_not_say_the_version_is_missing(downloaded):
+    downloaded.held_ls_exit = 1
+    with pytest.raises(SandboxError, match="could not list") as failed:
+        runtime_install.ensure_downloaded_runtime(FakeManager(), None, "claude-code", "2.1.300")
+    assert type(failed.value) is SandboxError
 
 
 def test_a_chat_gone_mid_call_says_so_before_any_image_is_looked_up(downloaded):

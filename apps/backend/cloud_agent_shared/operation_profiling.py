@@ -7,10 +7,8 @@ import time as time
 
 from .profiling.context import (
     answer_from_headers as answer_from_headers,
-    attach_selection as attach_selection,
     context_call_id as context_call_id,
     expect_fragment as expect_fragment,
-    handoff_context as handoff_context,
     measurement_context as measurement_context,
     parse_context as parse_context,
     start_stage_recording as start_stage_recording,
@@ -26,7 +24,6 @@ from .profiling.measurement import (
     mark as mark,
     record_fragment as record_fragment,
     set_attributes as set_attributes,
-    span as span,
     start_operation as start_operation,
 )
 from .profiling.models import (
@@ -45,7 +42,6 @@ from .profiling.runs import (
 )
 from .profiling.schema import (
     BOUNDARIES_BY_OPERATION as BOUNDARIES_BY_OPERATION,
-    COVERAGE_HOST_STARTUP as COVERAGE_HOST_STARTUP,
     COVERAGE_SERVER_REQUEST as COVERAGE_SERVER_REQUEST,
     ENV_PROFILING_MODE as ENV_PROFILING_MODE,
     MAX_ATTRIBUTE_CHARS as MAX_ATTRIBUTE_CHARS,
@@ -53,7 +49,6 @@ from .profiling.schema import (
     MAX_REMOTE_STAGES as MAX_REMOTE_STAGES,
     MAX_RUN_ID_CHARS as MAX_RUN_ID_CHARS,
     MAX_SELECTIONS as MAX_SELECTIONS,
-    MAX_SPANS as MAX_SPANS,
     MODE_ADMIN as MODE_ADMIN,
     MODE_DISABLED as MODE_DISABLED,
     MODE_ENVIRONMENT as MODE_ENVIRONMENT,
@@ -67,20 +62,17 @@ from .profiling.schema import (
     SANDBOX_MANAGER_PRODUCER as SANDBOX_MANAGER_PRODUCER,
     SELECTION_TTL_S as SELECTION_TTL_S,
     SOURCE_ADMIN as SOURCE_ADMIN,
-    STARTUP_OPERATION as STARTUP_OPERATION,
     TARGET_KEYS as TARGET_KEYS,
     V3_MILESTONE_FIELDS as V3_MILESTONE_FIELDS,
     V3_OPERATIONS as V3_OPERATIONS,
     V3_OUTCOMES as V3_OUTCOMES,
     V3_RECORD_FIELDS as V3_RECORD_FIELDS,
-    V3_SPAN_FIELDS as V3_SPAN_FIELDS,
     V3_STAGE_FIELDS as V3_STAGE_FIELDS,
 )
 from .profiling.stages import (
     StageObserver as StageObserver,
     StageRecorder as StageRecorder,
     attributed_stage as attributed_stage,
-    stage_observer as stage_observer,
     substage as substage,
 )
 

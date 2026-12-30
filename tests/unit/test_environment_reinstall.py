@@ -12,7 +12,7 @@ from tests.unit.test_repository_environments import _Backend
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy
@@ -37,11 +37,11 @@ class _Marked(_Backend):
     def __init__(self) -> None:
         super().__init__()
         self.marker: bytes | None = None
-        self.manager.read_environment_setup_marker = lambda _spec, **_: self.marker
-        self.manager.write_environment_setup_marker = lambda _spec, payload, **_: self._hold(
-            payload
+        self.manager.markers.read_environment_setup_marker = lambda _spec, **_: self.marker
+        self.manager.markers.write_environment_setup_marker = lambda _spec, payload, **_: (
+            self._hold(payload)
         )
-        self.manager.clear_environment_setup_marker = lambda _spec, **_: self._hold(None)
+        self.manager.markers.clear_environment_setup_marker = lambda _spec, **_: self._hold(None)
 
     def _hold(self, marker: bytes | None) -> None:
         self.marker = marker
@@ -65,6 +65,19 @@ def test_a_forgotten_installation_runs_again_and_the_start_script_does_not(tmp_p
     assert [step["phase"] for step in status["steps"]] == ["start"]
     preparer.prepare(backend, _bound(fingerprint))
     assert backend.ran() == ["install", "start", "install"]
+    assert preparer.status(backend, "bound")["ready"] is True
+
+
+def test_an_installation_that_runs_again_after_a_restart_leaves_the_start_script_to_run(tmp_path):
+    """The start script's processes ended with the boot before."""
+    backend, preparer = _Marked(), EnvironmentPreparation(tmp_path)
+    preparer.prepare(backend, _bound())
+    preparer.forget_installation(backend, "exact-container")
+    backend.boot = "boot-two"
+
+    preparer.prepare(backend, _bound())
+
+    assert backend.ran() == ["install", "start", "install", "start"]
     assert preparer.status(backend, "bound")["ready"] is True
 
 

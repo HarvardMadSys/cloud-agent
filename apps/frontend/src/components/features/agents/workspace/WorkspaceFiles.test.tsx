@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -835,15 +836,16 @@ describe('connected workspace previews', () => {
   });
 
   it('draws an SVG only as a picture, and shows its text as escaped code on request', async () => {
-    const content = '<svg onload="alert(1)"><script>alert(1)</script></svg>';
+    const content =
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script></svg>';
     respondWith(textFile(content));
     const { container } = render(<WorkspaceFiles job={JOB} active requestedPath="plot.svg" />);
 
     const picture = await screen.findByRole('img', { name: 'Preview of plot.svg' });
     // Not an address in this app's origin, where a tab of its own would run the script.
-    expect(picture).toHaveAttribute(
-      'src',
-      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`,
+    expect(picture).toHaveAttribute('sandbox', '');
+    expect(picture.getAttribute('srcdoc')).toContain(
+      `src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}"`,
     );
     expect(createObjectURL.mock.calls.map(([blob]) => blob.type)).toEqual([
       'application/octet-stream',

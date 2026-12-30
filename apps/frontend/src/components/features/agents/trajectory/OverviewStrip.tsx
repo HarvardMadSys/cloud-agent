@@ -4,39 +4,16 @@
 // the button that opens the full card.
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { LiveDot } from '@/components/ui/LiveDot';
 import type { Ref } from 'react';
 
 import { useT } from '@/components/providers';
-import type { AgentJobApi } from '@/lib/api/agents';
-import type { TrajectoryLane } from './trajectory';
+import { LANE_TONE } from '@/design/colors/trajectory';
+import type { TrajectoryLane } from './trajectorySteps';
 import type { TimelineModel } from './trajectoryTimeline';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
-/**
- * The lanes' tones, for every drawing of them: the colours the list's rows name their steps in
- * (`ACTOR_INK`). Red is left for a failed step alone.
- */
-export const LANE_TONE: Record<TrajectoryLane, string> = {
-  input: 'bg-sky-400',
-  model: 'bg-violet-400',
-  tools: 'bg-amber-400',
-  other: 'bg-gray-300 dark:bg-gray-600',
-};
 const LANE_ORDER: TrajectoryLane[] = ['input', 'model', 'tools', 'other'];
-
-/** The swatch beside a time breakdown number: the lane its time is spent on. */
-export const TIME_SWATCH = { tools: LANE_TONE.tools, other: LANE_TONE.model } as const;
-
-/** Marks a number that is still counting up. */
-export function LiveDot() {
-  return (
-    <span
-      aria-hidden="true"
-      data-live-dot="true"
-      className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-emerald-500 motion-reduce:animate-none"
-    />
-  );
-}
 
 /** The overview's marks at strip size: one thin row per lane, nothing to select. */
 function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => void }) {
@@ -53,7 +30,7 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
         <div
           key={lane}
           data-marks=""
-          className="absolute inset-x-0 h-[3px] rounded-full bg-gray-100 dark:bg-white/[0.06]"
+          className="absolute inset-x-0 h-[3px] rounded-full bg-surface-hover"
           style={{ top: row * 4 + (16 - lanes.length * 4 + 1) / 2 }}
         >
           {model.spans
@@ -61,7 +38,7 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
             .map((span) => (
               <span
                 key={span.key}
-                className={`absolute inset-y-0 min-w-[2px] rounded-full ${span.isError ? 'bg-rose-400' : LANE_TONE[lane]}`}
+                className={`absolute inset-y-0 min-w-[2px] rounded-full ${span.isError ? 'bg-status-error-mark' : LANE_TONE[lane]}`}
                 style={{
                   left: `${((span.start - model.start) / fullSpan) * 100}%`,
                   width: `${((span.end - span.start) / fullSpan) * 100}%`,
@@ -75,13 +52,11 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
 }
 
 export function OverviewStrip({
-  jobs,
   model,
   stepCount,
   headingRef,
   onOpen,
 }: {
-  jobs: AgentJobApi[];
   model: TimelineModel;
   stepCount: number;
   /** The heading's button, for the card to move focus to it when it folds. */
@@ -89,21 +64,21 @@ export function OverviewStrip({
   onOpen: () => void;
 }) {
   const t = useT();
-  const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown(jobs);
+  const { execution, tools, other, whole, approximate, leftOut, live } = useTimeBreakdown();
   const note = elapsedNote(execution, leftOut.execution);
   const partMissing = execution !== '—' && (tools === '—' || other === '—');
   const label = t('trajectory.time.execution');
   return (
     <div
       data-testid="trajectory-overview-strip"
-      className="trajectory-overview-strip flex h-8 items-center gap-3 pl-3"
+      className="trajectory-overview-strip flex h-8 items-center gap-3 pl-3 [@media(pointer:coarse)]:h-11"
     >
       <dl className="flex shrink-0 items-baseline text-[15px] font-semibold tabular-nums tracking-[-0.01em] text-foreground">
         <div
           title={[
-            `${label}: ${execution}`,
+            `${label}: ${whole.execution}`,
             ...(note ? [t(note)] : []),
-            t('trajectory.time.split', { tools, other }),
+            t('trajectory.time.split', { tools: whole.tools, other: whole.other }),
             ...(partMissing ? [t('trajectory.time.unavailable')] : []),
             t('metric.recordedExecution'),
             ...(approximate ? [t('trajectory.time.approximate')] : []),
@@ -113,7 +88,7 @@ export function OverviewStrip({
           <dt className="sr-only">{label}</dt>
           <dd className="flex items-center gap-1.5 whitespace-nowrap">
             {execution}
-            {live ? <LiveDot /> : null}
+            {live ? <LiveDot data-live-dot="" size="sm" /> : null}
           </dd>
         </div>
       </dl>
@@ -130,7 +105,7 @@ export function OverviewStrip({
           aria-expanded={false}
           onClick={onOpen}
           title={t('trajectory.overviewOpen')}
-          className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
+          className="ui-focus-ring flex items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ui-press hover:bg-surface-hover hover:text-foreground"
         >
           <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
           <DisclosureChevron className="text-muted" />

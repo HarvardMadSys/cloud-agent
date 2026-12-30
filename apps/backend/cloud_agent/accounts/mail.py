@@ -16,7 +16,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from cloud_agent.accounts.mail_threads import hand_over
-from cloud_agent.accounts.policy import ascii_domain
+from cloud_agent.domain.signup_domains import ascii_domain
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import application_name, integer_setting, setting_env
 
@@ -141,6 +141,11 @@ def _verification_lines(site: str, link: str, code: str) -> list[str]:
     ]
 
 
+def ending(name: str) -> str:
+    """The name at the end of a sentence: "Example Inc." has its full stop already."""
+    return name if name.endswith(tuple(".!?\u3002\uff01\uff1f")) else f"{name}."
+
+
 def _lines(mail: AccountMail) -> tuple[str, list[str]]:
     link, details, site = mail.link, mail.details, application_name()
     if mail.kind == "verify_email":
@@ -164,7 +169,7 @@ def _lines(mail: AccountMail) -> tuple[str, list[str]]:
         ]
     if mail.kind == "bind_email":
         return f"Confirm your new {site} email address", [
-            f"Someone asked to use this address to sign in to a {site} account.",
+            f"Someone asked to use this address to sign in to an account at {ending(site)}",
             "To confirm it, visit:",
             link,
             "This link will expire in 24 hours. Until it is followed, the account keeps "
@@ -268,6 +273,11 @@ class SmtpAccountMailer:
         """Host, sender and a known security mode; credentials are optional for a relay."""
         return bool(_env(ENV_SMTP_HOST) and _env(ENV_SMTP_FROM)) and _security() is not None
 
+    @property
+    def sender(self) -> str:
+        """The address mail comes from, with its name if it has one; empty if none is set."""
+        return _env(ENV_SMTP_FROM)
+
     async def send(self, mail: AccountMail) -> bool | None:
         """Deliver on a thread of its own; log only the kind on failure."""
         if not self.configured:
@@ -294,7 +304,7 @@ class SmtpAccountMailer:
     def _deliver(self, mail: AccountMail) -> bool:
         subject, text, body = render(mail)
         message = EmailMessage()
-        message["From"] = _env(ENV_SMTP_FROM)
+        message["From"] = self.sender
         message["To"] = mail.to
         message["Subject"] = subject
         message.set_content(text)

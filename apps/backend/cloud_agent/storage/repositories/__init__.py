@@ -7,27 +7,23 @@ from cloud_agent.storage.repositories.admin_tokens import PostgresAdminTokenRepo
 from cloud_agent.storage.repositories.agent_memory import PostgresAgentMemoryRepository
 from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepository
 from cloud_agent.storage.repositories.attempt_commands import PostgresAttemptCommands
-from cloud_agent.storage.repositories.attempt_summaries import PostgresAttemptSummaryRepository
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
 from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
-from cloud_agent.storage.repositories.command_execution_queries import (
-    PostgresCommandExecutionQueries,
-)
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
-from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
+from cloud_agent.storage.repositories.configuration import PostgresConfigurationRepository
+from cloud_agent.storage.repositories.context_insights import PostgresContextInsights
 from cloud_agent.storage.repositories.conversation_commands import PostgresConversationCommands
+from cloud_agent.storage.repositories.conversation_contexts import PostgresConversationContexts
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 from cloud_agent.storage.repositories.execution_queries import PostgresExecutionQueries
-from cloud_agent.storage.repositories.file_activity import PostgresFileActivityQueries
 from cloud_agent.storage.repositories.file_restores import PostgresFileRestoreRepository
 from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
 from cloud_agent.storage.repositories.goal_wakeups import PostgresGoalWakeupRepository
 from cloud_agent.storage.repositories.goals import PostgresGoalRepository
 from cloud_agent.storage.repositories.host_capacity import PostgresHostCapacityRepository
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
-from cloud_agent.storage.repositories.ledger import PostgresLedgerRepository
 from cloud_agent.storage.repositories.mcp import PostgresMcpConnectionRepository
 from cloud_agent.storage.repositories.mcp_catalog import PostgresMcpCatalogRepository
 from cloud_agent.storage.repositories.metrics import PostgresMetricsQueries
@@ -67,6 +63,10 @@ from cloud_agent.storage.repositories.subscription_models import (
 )
 from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
+from cloud_agent.storage.repositories.tool_calls import PostgresToolCalls
+from cloud_agent.storage.repositories.trajectories import PostgresTrajectoryRepository
+from cloud_agent.storage.repositories.trajectory_check import PostgresTrajectoryCheck
+from cloud_agent.storage.repositories.trajectory_conversion import PostgresTrajectoryConversion
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
 from cloud_agent.storage.repositories.web_search import PostgresWebSearchRepository
 from cloud_agent.storage.repositories.work_insights import PostgresWorkInsightsRepository
@@ -76,25 +76,23 @@ __all__ = [
     "PostgresAgentMemoryRepository",
     "PostgresAttachmentRepository",
     "PostgresAttemptCommands",
-    "PostgresAttemptSummaryRepository",
     "PostgresAuditLogRepository",
     "PostgresAuditRepository",
     "PostgresChangeWakes",
-    "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
-    "PostgresContextQueries",
+    "PostgresConfigurationRepository",
+    "PostgresContextInsights",
     "PostgresConversationCommands",
+    "PostgresConversationContexts",
     "PostgresConversationQueries",
     "PostgresCredentialQueries",
     "PostgresExecutionQueries",
-    "PostgresFileActivityQueries",
     "PostgresFileRestoreRepository",
     "PostgresGitHubRelayRepository",
     "PostgresGoalRepository",
     "PostgresGoalWakeupRepository",
     "PostgresHostCapacityRepository",
     "PostgresHostPoolRepository",
-    "PostgresLedgerRepository",
     "PostgresLocalAccountRepository",
     "PostgresMcpCatalogRepository",
     "PostgresMcpConnectionRepository",
@@ -121,6 +119,10 @@ __all__ = [
     "PostgresSubscriptionModelRepository",
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
+    "PostgresToolCalls",
+    "PostgresTrajectoryCheck",
+    "PostgresTrajectoryConversion",
+    "PostgresTrajectoryRepository",
     "PostgresUserProfileRepository",
     "PostgresWebSearchRepository",
     "PostgresWorkInsightsRepository",

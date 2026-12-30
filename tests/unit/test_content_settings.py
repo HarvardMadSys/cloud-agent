@@ -10,16 +10,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import uploads
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.attachments.models import AttachmentError, AttachmentLimits
+from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.application.goals.retry_policy import is_exhausted, wakeup_backoff
 from cloud_agent.attachments.selection import check_selection as check_attachments
-from cloud_agent.goals.retry_policy import is_exhausted, wakeup_backoff
+from cloud_agent.domain.attachments import AttachmentError
+from cloud_agent.domain.skills import SkillError
+from cloud_agent.schemas.attachments import AttachmentLimits
+from cloud_agent.schemas.skills import SkillContent, SkillLimits
 from cloud_agent.skills.imports import parse_skill_document
-from cloud_agent.skills.models import SkillContent, SkillError, SkillLimits
 from cloud_agent.skills.selection import check_selection as check_skills
 from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepository
 from cloud_agent.storage.repositories.goals import PostgresGoalRepository
@@ -79,13 +83,15 @@ def test_upload_advertisement_and_selections_follow_saved_limits(saved_settings)
 def test_upload_api_uses_saved_limit_before_writing(saved_settings):
     repository = SimpleNamespace(create_attachment=AsyncMock())
     app = FastAPI()
+    use_services(app)
     app.include_router(uploads.router)
+    install_domain_errors(app)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(attachments=repository)
     saved_settings(**{"attachments.max_file_bytes": 4})
     with TestClient(app) as client:
         response = client.post(
-            "/v1/agent/uploads",
+            "/v1/uploads",
             json={"path": "a.txt", "content_base64": base64.b64encode(b"hello").decode()},
         )
     assert response.status_code == 400

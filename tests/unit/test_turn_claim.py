@@ -8,10 +8,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from cloud_agent.application import turn_claim
-from cloud_agent.application.owner_access import AGENT_ACCESS_WITHDRAWN, AgentAccessUnavailable
-from cloud_agent.application.sandbox_incidents import SandboxNotes
-from cloud_agent.application.turn_claim import (
+from cloud_agent.application import conversation_access
+from cloud_agent.application.conversation_access import (
+    AGENT_ACCESS_WITHDRAWN,
+    AgentAccessUnavailable,
+    Allowed,
+    Denied,
+    Unknown,
+)
+from cloud_agent.application.turns import turn_claim
+from cloud_agent.application.turns.turn_claim import (
     claim_environment,
     claim_fence,
     claim_ssh_access,
@@ -20,9 +26,10 @@ from cloud_agent.application.turn_claim import (
     require_entitled_repository,
     require_owner_agent_access,
 )
+from cloud_agent.application.workspace.sandbox_incidents import SandboxNotes
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, RUNNING
+from cloud_agent.domain.execution import FAILED
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.memory import memory_tool
 from cloud_agent.schemas.workers import WorkerClaimAttestation
@@ -61,13 +68,13 @@ def _store() -> Any:
 
 
 def _released(store: Any) -> None:
-    store.attempt_commands.release_claim.assert_awaited_once_with(**_FENCE, retry_after_seconds=30)
+    store.attempt_commands.release_claim.assert_awaited_once_with(**_FENCE)
     store.attempt_commands.transition.assert_not_awaited()
 
 
 def _failed(store: Any, detail: str) -> None:
     store.attempt_commands.transition.assert_awaited_once_with(
-        **_FENCE, from_states=(RUNNING,), to_state=FAILED, detail=detail
+        **_FENCE, to_state=FAILED, detail=detail
     )
     store.attempt_commands.release_claim.assert_not_awaited()
 
@@ -77,9 +84,8 @@ def test_the_fence_names_the_attempt_and_its_lease() -> None:
 
 
 async def test_an_unconfirmed_owner_hands_the_claim_back(monkeypatch) -> None:
-    monkeypatch.setattr(
-        turn_claim, "owner_may_use_agent", AsyncMock(side_effect=AgentAccessUnavailable("down"))
-    )
+    unknown = Unknown(AgentAccessUnavailable("down"))
+    monkeypatch.setattr(turn_claim, "account_access", AsyncMock(return_value=unknown))
     store = _store()
 
     with pytest.raises(Unavailable) as raised:
@@ -90,7 +96,8 @@ async def test_an_unconfirmed_owner_hands_the_claim_back(monkeypatch) -> None:
 
 
 async def test_a_withdrawn_owner_ends_the_turn(monkeypatch) -> None:
-    monkeypatch.setattr(turn_claim, "owner_may_use_agent", AsyncMock(return_value=False))
+    denied = Denied(Refused("forbidden", "agent_access_denied", AGENT_ACCESS_WITHDRAWN))
+    monkeypatch.setattr(turn_claim, "account_access", AsyncMock(return_value=denied))
     store = _store()
 
     with pytest.raises(Refused) as raised:
@@ -101,7 +108,7 @@ async def test_a_withdrawn_owner_ends_the_turn(monkeypatch) -> None:
 
 
 async def test_a_permitted_owner_leaves_the_claim_alone(monkeypatch) -> None:
-    monkeypatch.setattr(turn_claim, "owner_may_use_agent", AsyncMock(return_value=True))
+    monkeypatch.setattr(turn_claim, "account_access", AsyncMock(return_value=Allowed()))
     store = _store()
 
     await require_owner_agent_access(store, object(), _claim())
@@ -112,7 +119,7 @@ async def test_a_permitted_owner_leaves_the_claim_alone(monkeypatch) -> None:
 
 async def test_a_temporary_workspace_has_no_repository_to_check(monkeypatch) -> None:
     lookup = AsyncMock()
-    monkeypatch.setattr(turn_claim, "require_entitled_repo", lookup)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", lookup)
 
     await require_entitled_repository(_store(), _claim(repo=None), app_credentials=None)
 
@@ -121,7 +128,7 @@ async def test_a_temporary_workspace_has_no_repository_to_check(monkeypatch) -> 
 
 async def test_an_unreadable_repository_lookup_hands_the_claim_back(monkeypatch) -> None:
     monkeypatch.setattr(
-        turn_claim,
+        conversation_access,
         "require_entitled_repo",
         AsyncMock(side_effect=RepoAccessUnavailable("GitHub is down")),
     )
@@ -139,7 +146,9 @@ async def test_an_unreadable_repository_lookup_hands_the_claim_back(monkeypatch)
 
 async def test_a_repository_not_allowed_ends_the_turn(monkeypatch) -> None:
     monkeypatch.setattr(
-        turn_claim, "require_entitled_repo", AsyncMock(side_effect=RepoNotAllowed("not yours"))
+        conversation_access,
+        "require_entitled_repo",
+        AsyncMock(side_effect=RepoNotAllowed("not yours")),
     )
     store = _store()
 
@@ -252,19 +261,14 @@ async def test_the_memory_tools_follow_the_threads_own_bindings(monkeypatch) -> 
 @pytest.mark.parametrize(
     ("answer", "error"),
     [
-        (AgentAccessUnavailable("down"), Unavailable),
-        (False, Refused),
+        (Unknown(AgentAccessUnavailable("down")), Unavailable),
+        (Denied(Refused("forbidden", "agent_access_denied", AGENT_ACCESS_WITHDRAWN)), Refused),
     ],
 )
 async def test_a_refusal_stops_the_steps(monkeypatch, answer, error) -> None:
-    access = (
-        AsyncMock(side_effect=answer)
-        if isinstance(answer, Exception)
-        else AsyncMock(return_value=answer)
-    )
-    monkeypatch.setattr(turn_claim, "owner_may_use_agent", access)
+    monkeypatch.setattr(turn_claim, "account_access", AsyncMock(return_value=answer))
     lookup = AsyncMock()
-    monkeypatch.setattr(turn_claim, "require_entitled_repo", lookup)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", lookup)
     store = _store()
 
     with pytest.raises(error):

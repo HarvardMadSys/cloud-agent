@@ -37,7 +37,7 @@ vi.mock('@/components/providers', () => ({
   },
   useLocale: () => ({ locale: 'zh-CN' }),
 }));
-vi.mock('@/components/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
+vi.mock('@/components/ui/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
 vi.mock('@/lib/api/environments', () => ({
   copyEnvironment: vi.fn(),
@@ -47,21 +47,27 @@ vi.mock('@/lib/api/environments', () => ({
   rebuildEnvironmentSnapshot: vi.fn(),
   setEnvironmentDefault: vi.fn(),
 }));
-vi.mock('@/lib/api/teams', () => ({ listTeams: vi.fn() }));
+vi.mock('@/lib/api/teams', () => ({
+  listTeams: vi.fn(),
+  listOwnJoinRequests: vi.fn(async () => []),
+}));
 vi.mock('./EnvironmentDialog', () => ({
   EnvironmentDialog: ({
     initial,
     teams,
+    githubConnected,
     onClose,
   }: {
     initial: { name: string; repo: string | null };
     teams?: { name: string }[];
+    githubConnected?: boolean;
     onClose: () => void;
   }) => (
     <div
       role="dialog"
       aria-label={`editing ${initial.repo === null ? 'globals' : initial.name}`}
       data-teams={(teams ?? []).map((team) => team.name).join(',')}
+      data-github={githubConnected}
     >
       <button type="button" onClick={onClose}>
         close editor
@@ -120,6 +126,16 @@ it('counts a single variable in the singular, for an environment and for globals
   render(<EnvironmentManager />);
   expect(await screen.findAllByText(/environment\.variableCountOne/)).toHaveLength(2);
   expect(screen.queryByText(/environment\.variableCount\b/)).toBeNull();
+});
+
+it.each([true, false])('tells the editor whether GitHub is connected: %s', async (connected) => {
+  vi.mocked(getAgentConfig).mockResolvedValue(agentConfig({ github_connected: connected }));
+  render(<EnvironmentManager />);
+  await screen.findByText('org/web');
+  fireEvent.click(screen.getByRole('button', { name: 'environment.new' }));
+  await waitFor(() =>
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-github', String(connected)),
+  );
 });
 
 it('says a failed read that came with no words of its own, instead of loading for ever', async () => {
@@ -552,7 +568,6 @@ const team = (id: string, name: string, role: 'owner' | 'admin' | 'member') => (
   id,
   name,
   role,
-  owner_user_id: 'alice',
   revision: 1,
   member_count: 3,
   created_at: '2026-10-15T00:00:00Z',

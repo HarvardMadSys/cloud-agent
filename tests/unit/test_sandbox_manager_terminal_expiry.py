@@ -19,8 +19,9 @@ from tests.unit.test_agent_sandbox_manager import (
 )
 
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
-from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
+from cloud_agent_host.container.environment_process import ActionUser
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox_terminals import _RetainedTerminalProcess
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 
 
@@ -173,19 +174,21 @@ def test_an_actions_terminal_leaves_the_list_once_its_container_has_stopped(tmp_
     ours, theirs = os.openpty()
     child = subprocess.Popen(["sleep", "60"], stdin=theirs, stdout=theirs)
     os.close(theirs)
+    commands = SimpleNamespace(
+        exec_capture=exec_capture,
+        exact=SimpleNamespace(inspect=lambda _name: container[0]),
+        backend=ContainerBackend(image="img"),
+    )
+    spec = ChatSandboxSpec(
+        thread_id="athr_source", sandbox_id="asbx_source", generation=1, runtime_id="codex"
+    )
     process = _RetainedTerminalProcess(
         child,
-        manager=SimpleNamespace(
-            exec_capture=exec_capture,
-            inspect=lambda _name: container[0],
-            backend=ContainerBackend(image="img"),
-        ),
-        spec=ChatSandboxSpec(
-            thread_id="athr_source", sandbox_id="asbx_source", generation=1, runtime_id="codex"
-        ),
+        commands=commands,
+        spec=spec,
         pidfile="/unused",
         input_fd=ours,
-        operation_uid=31000,
+        user=ActionUser(SimpleNamespace(manager=commands, spec=spec), 31000),
     )
     terminals = _TerminalManager(idle_ttl_s=60, hard_ttl_s=3600, max_sessions=8)
     session = _started_session(terminals, "athr_source", process, tmp_path)

@@ -118,8 +118,11 @@ class ComputeValue(BaseModel):
 class SecretResolver(Protocol):
     """Resolve trusted secret references on the control plane only."""
 
-    async def resolve(self, ref: str) -> str:
-        """Return the secret for an authorized reference without logging it."""
+    async def resolve(self, ref: str, *, address: str | None = None) -> str:
+        """Return the secret for an authorized reference without logging it.
+
+        ``address`` is where it will be sent, for a provider whose address is a setting.
+        """
         ...
 
     async def bundle(self, ref: str) -> bytes:
@@ -132,6 +135,9 @@ class ProviderCapabilities(ComputeValue):
 
     acquisition_modes: tuple[Literal["attach", "provision"], ...]
     can_extend: bool = False
+    #: An extension is granted only this long before the lease ends; None for at any time. One asked
+    #: for earlier is asked for again until then.
+    extends_within_seconds: int | None = None
     can_release: bool = False
     #: A provision takes further steps after ``acquire``; see ``advance``.
     can_advance: bool = False

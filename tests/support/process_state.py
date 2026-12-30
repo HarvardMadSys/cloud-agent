@@ -1,25 +1,18 @@
 """Forget what a process remembers, so one test does not inherit another's.
 
 Production keeps process-wide state that a running process never resets: a
-host remembers every measurement it delivered, a sandbox manager the last
-profiling policy it applied, the control plane the file and terminal
-interactions it measured, and every process its profiling mode, cached policy
-answer, run budgets and export thread, for as long as the process lives. Tests
-run many of those lifetimes in one process, so they start each one afresh
-here.
+sandbox manager remembers the last profiling policy it applied, the control
+plane the file and terminal interactions it measured, and every process its
+profiling mode, cached policy answer, run budgets and export thread, for as
+long as the process lives. Tests run many of those lifetimes in one process,
+so they start each one afresh here.
 """
 
 from __future__ import annotations
 
 from cloud_agent.measurement import operation_measurement
-from cloud_agent_host import sandbox_manager_profiling_policy
-from cloud_agent_host.service import measurement_sender
+from cloud_agent_host.manager_api import sandbox_manager_profiling_policy
 from cloud_agent_shared.profiling import export, policy
-
-
-def forget_measurement_deliveries() -> None:
-    """Forget what this process delivered and queued, and its delivery counters."""
-    measurement_sender.DELIVERIES = measurement_sender.MeasurementDeliveries()
 
 
 def forget_applied_profiling_policy() -> None:

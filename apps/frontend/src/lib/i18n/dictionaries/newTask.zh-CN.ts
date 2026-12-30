@@ -3,7 +3,8 @@ import type { newTaskEn } from './newTask';
 export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'home.suggestions.loading': '正在加载建议…',
   'composer.heading': '我们来做点什么？',
-  'composer.subheadingFirstVisit': 'agent 在隔离沙箱里修改你仓库的副本，你让它开 PR 时再开。',
+  'composer.subheadingFirstVisit': 'Agent 只改你仓库的副本，你让它开 PR 时再开。',
+  'composer.subheadingFirstVisitScratch': 'Agent 会在云端替你完成。',
   'composer.placeholder': '描述一个任务',
   'projects.unnamed': '项目',
   'projects.createAction': '新建项目…',
@@ -33,15 +34,12 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.starting': '启动中…',
   'composer.runTitle': '运行 —— ⏎ 发送,⇧⏎ 换行',
   'composer.keyboardHint': 'Enter 运行 · Shift + Enter 换行',
-  'composer.workflowRepository': '选择仓库和分支，或者选择空白项目，从空沙箱开始。',
-  'composer.workflowAgent': '选择你想使用的编码 Agent 和模型。',
-  'composer.workflowReviewTitle': '审查',
-  'composer.workflowReview': '查看进度、审查改动，并继续任务。',
   'composer.loadConfigFailed': '无法加载配置',
   'composer.startFailed': '无法启动任务',
   'composer.environmentChanged': '环境已更改。请检查后重新运行。',
 
   'connect.bodyUnreachable': '你的部分仓库可能没有列出。',
+  'connect.bodyWithheld': 'GitHub 限制了对你部分仓库的访问，原因见“设置”中的“集成”。',
   'connect.stillReading': '仍在读取你的仓库…',
   'connect.leaving': '正在打开 GitHub…',
 };

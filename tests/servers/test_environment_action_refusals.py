@@ -10,13 +10,22 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import HTTPException
+from tests.support.host_calls import UNREADABLE, HostOf, terminal
 from tests.support.owners import account_record
 
-from cloud_agent.api import _owner_auth, environments, workspace
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api import _owner_auth, environments
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace.workspace_repositories import every_repository
+from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
+)
+from cloud_agent.source_control.entitlement import RepoAccessUnavailable
+from cloud_agent_shared.contract.manager_terminals import (
+    OPEN_TERMINAL,
+    READ_TERMINAL_OUTPUT,
 )
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
@@ -29,6 +38,7 @@ _JOB = {
     "environment_binding_id": "bound",
     "thread_sandbox": {"host": "runner-a", "generation": 1},
 }
+_MOVED = Refused("conflict", "workspace_not_ready", "This workspace has just moved.")
 _LIMIT = SandboxManagerError(409, "workspace terminal limit reached")
 _GONE = SandboxManagerError(404, "terminal not found")
 
@@ -59,12 +69,10 @@ class _Runs:
 
 
 async def _start(monkeypatch, runs: _Runs, *, broker: Any = None, refused: Any = None) -> Any:
-    broker = broker or SimpleNamespace()
-    if not isinstance(broker, SandboxManagerClient):
-        broker.with_start_fence = lambda _count_start: broker
-    owner = AsyncMock(return_value=(_JOB, broker), side_effect=refused)
+    workspace = ChatWorkspace("thread", broker, every_repository(_JOB))  # type: ignore[arg-type]
+    opened = AsyncMock(return_value=workspace, side_effect=refused)
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=_JOB))
-    monkeypatch.setattr(workspace, "_terminal_owner_workspace", owner)
+    monkeypatch.setattr(environments, "open_terminals", opened)
     return await environments.start_action(
         "job",
         "deploy",
@@ -73,7 +81,6 @@ async def _start(monkeypatch, runs: _Runs, *, broker: Any = None, refused: Any =
         store=SimpleNamespace(
             environments=runs,
             conversation_queries=object(),
-            sandbox=SimpleNamespace(fence_workspace_start=AsyncMock(return_value=("moved", 7))),
             local_accounts=SimpleNamespace(
                 get_account=AsyncMock(return_value=account_record("alice"))
             ),
@@ -82,10 +89,13 @@ async def _start(monkeypatch, runs: _Runs, *, broker: Any = None, refused: Any =
     )
 
 
-def _host(refusal: SandboxManagerError, output: Any) -> SimpleNamespace:
-    return SimpleNamespace(
-        create_terminal=AsyncMock(side_effect=refusal),
-        terminal_output=AsyncMock(side_effect=[output]),
+def _host(refusal: SandboxManagerError, output: Any) -> HostOf:
+    said = output if isinstance(output, Exception) else terminal(**output)
+    return HostOf(
+        {
+            OPEN_TERMINAL: AsyncMock(side_effect=refusal),
+            READ_TERMINAL_OUTPUT: AsyncMock(side_effect=[said]),
+        }
     )
 
 
@@ -114,10 +124,17 @@ async def test_a_refused_run_that_the_host_knows_has_the_hosts_result(monkeypatc
 @pytest.mark.parametrize(
     "broker",
     [
+        _host(UNREADABLE, _GONE),
+        _host(UNREADABLE, {"state": "unknown", "exit_code": None}),
         _host(SandboxManagerError(503, "no answer", answered=False), _GONE),
         _host(_LIMIT, SandboxManagerError(503, "no answer", answered=False)),
     ],
-    ids=["the start", "the look at what started"],
+    ids=[
+        "a start that is not known",
+        "a start not seen yet",
+        "the start",
+        "the look at what started",
+    ],
 )
 async def test_a_run_nobody_can_tell_about_is_still_starting(monkeypatch, broker):
     runs = _Runs()
@@ -129,7 +146,9 @@ async def test_a_run_nobody_can_tell_about_is_still_starting(monkeypatch, broker
 @pytest.mark.parametrize(
     ("refused", "reason"),
     [
-        (typed_error(409, "workspace_unavailable", "Not ready."), "Not ready."),
+        (Refused("conflict", "workspace_unavailable", "Not ready."), "Not ready."),
+        (Unavailable("workspace_unavailable", "Not answering."), "Not answering."),
+        (EnvironmentAccessRevoked("You left the team."), "You left the team."),
         (HTTPException(403, "No access."), "No access."),
         (SandboxManagerError(503, "The host is away.", answered=False), "The host is away."),
     ],
@@ -180,7 +199,6 @@ async def test_a_gateways_answer_does_not_settle_a_run(monkeypatch, status, body
         return httpx.Response(status, json=body) if body else httpx.Response(status, text="<html>")
 
     runs = _Runs()
-    monkeypatch.setattr(environments, "_fenced_sandbox_manager", lambda _s, _j, broker: broker)
     start = _start(monkeypatch, runs, broker=_manager(answer))
     if state == "starting":
         with pytest.raises(SandboxManagerError):
@@ -188,6 +206,14 @@ async def test_a_gateways_answer_does_not_settle_a_run(monkeypatch, status, body
     else:
         assert (await start)["output"] == "terminal could not be started"
     assert runs.run["state"] == state
+
+
+async def test_a_run_waits_for_github_to_answer(monkeypatch):
+    """Nothing is refused while GitHub cannot be asked, so the same key asks again."""
+    runs = _Runs()
+    with pytest.raises(RepoAccessUnavailable):
+        await _start(monkeypatch, runs, refused=RepoAccessUnavailable("no answer"))
+    assert runs.run["state"] == "starting"
 
 
 @pytest.mark.parametrize("repeated", [False, True])
@@ -212,11 +238,12 @@ async def test_a_run_whose_request_no_host_took_has_failed(monkeypatch, stage, r
         runs.bound = BoundEnvironment(
             binding_id="bound", variables=[EnvironmentVariable(name="A", value="b")]
         )
-    if stage != "fence":
-        monkeypatch.setattr(environments, "_fenced_sandbox_manager", lambda _s, _j, broker: broker)
-    start = _start(monkeypatch, runs, broker=_manager(answer))
+    host = _manager(answer)
+    if stage == "fence":
+        host = host.with_start_fence(AsyncMock(side_effect=_MOVED))
+    start = _start(monkeypatch, runs, broker=host)
     if repeated:
-        with pytest.raises((HTTPException, SandboxManagerError)):
+        with pytest.raises((Refused, SandboxManagerError)):
             await start
     else:
         assert (await start)["output"]
@@ -232,8 +259,8 @@ async def test_a_run_left_starting_is_settled_by_a_later_read(monkeypatch):
         get_environment_action_run=AsyncMock(return_value=run),
         update_environment_action_run=AsyncMock(side_effect=lambda _u, _r, change: run | change),
     )
-    exited = {"state": "exited", "exit_code": 0, "output": "done"}
-    broker = SimpleNamespace(terminal_output=AsyncMock(side_effect=[_GONE, exited, _GONE]))
+    exited = terminal(state="exited", exit_code=0, output="done")
+    broker = HostOf({READ_TERMINAL_OUTPUT: AsyncMock(side_effect=[_GONE, exited, _GONE])})
     monkeypatch.setattr(environments, "_action_context", AsyncMock(return_value=(_JOB, broker)))
     states = []
     for age in (0, 0, 1201):

@@ -14,10 +14,12 @@ import queue
 import threading
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import HeldOutput, OutputPump
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+    from cloud_agent_shared.log_context import LogIds
 
 #: How much is kept of the calls that an agent makes by itself between two turns.
 OWN_CALLS_CHARS = 1_000_000
@@ -41,14 +43,20 @@ _GROKS_OWN = (
 class SharedOutput:
     """The lines of a process: a turn's while one runs, else handed to ``between_turns``."""
 
-    def __init__(self, lines: Iterator[str], between_turns: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        lines: Iterator[str],
+        between_turns: Callable[[str], None],
+        *,
+        log_ids: LogIds | None = None,
+    ) -> None:
         self._between_turns = between_turns
         self._watching = False
         self._ended = False
         self._error: Exception | None = None
         # Held while a line is handled, so that a turn starts after the line before it.
         self._lock = threading.Lock()
-        self._pump = OutputPump(self._a_turns(lines), name="acp-output")
+        self._pump = OutputPump(self._a_turns(lines), name="acp-output", log_ids=log_ids)
 
     def _a_turns(self, lines: Iterator[str]) -> Iterator[str]:
         for line in lines:
@@ -95,9 +103,9 @@ class SharedOutput:
                     self._between_turns(line)
             except queue.Empty:
                 pass
-            except Exception:
+            except Exception as exc:
                 # Kept for the turn that reads next.
-                return
+                self._error = exc
 
     def close(self) -> None:
         """Read the rest of the output without keeping it."""
@@ -129,9 +137,13 @@ class OwnCalls:
         self._calls[call_id] = update
 
     def add(self, call_id: str, update: dict[str, Any]) -> None:
-        """Take over what a later update names for a call that goes on."""
+        """Take over what a later update names, unless the calls kept hold enough."""
+        if self._chars >= OWN_CALLS_CHARS:
+            return
         named = {key: update[key] for key in ("title", "kind", "locations") if update.get(key)}
-        self._calls[call_id] = {**self._calls[call_id], **named}
+        call = self._calls[call_id]
+        self._calls[call_id] = {**call, **named}
+        self._chars += len(json.dumps(self._calls[call_id])) - len(json.dumps(call))
 
     def end(self, call_id: str, update: dict[str, Any]) -> None:
         """Keep how a call ended, without its output once the calls kept hold enough."""
@@ -173,6 +185,8 @@ class GrokWork:
         #: their results.
         self.agents: set[str] = set()
         self.wakes: set[str] = set()
+        #: Counts both: the sandbox chooses how many there are, and their names.
+        self._held = HeldOutput("subagents")
         #: The JSON-RPC error that ended the last prompt of its own, if one did.
         self.error: dict[str, Any] | None = None
 
@@ -180,6 +194,21 @@ class GrokWork:
     def goes_on(self) -> bool:
         """Whether any of them is at work or Grok has yet to take a result."""
         return bool(self.agents or self.wakes)
+
+    def clear(self) -> None:
+        """Forget the subagents, and the results that Grok has yet to take."""
+        self.agents.clear()
+        self.wakes.clear()
+        self._held.clear()
+
+    def _keep(self, name: str, kept: set[str]) -> None:
+        self._held.hold_new(name, kept)
+        kept.add(name)
+
+    def _drop(self, name: str, kept: set[str]) -> None:
+        if name in kept:
+            kept.discard(name)
+            self._held.release(name)
 
     @staticmethod
     def prompt_of(value: dict[str, Any]) -> str | None:
@@ -212,21 +241,21 @@ class GrokWork:
     def _note_agents(self, update: dict[str, Any]) -> None:
         kind, agent = update.get("sessionUpdate"), str(update.get("subagent_id"))
         if kind == "subagent_spawned":
-            self.agents.add(agent)
+            self._keep(agent, self.agents)
         elif kind == "subagent_finished":
-            self.agents.discard(agent)
+            self._drop(agent, self.agents)
             if update.get("will_wake") is True:
-                self.wakes.add(f"subagent-completed-{agent}")
+                self._keep(f"subagent-completed-{agent}", self.wakes)
         elif kind == "workflow_updated":
             run = str(update.get("run_id"))
             if update.get("status") == "active":
-                self.agents.add(run)
+                self._keep(run, self.agents)
             elif run in self.agents:
-                self.agents.discard(run)
-                self.wakes.add(f"workflow-completed-{run}-{update.get('revision')}")
+                self._drop(run, self.agents)
+                self._keep(f"workflow-completed-{run}-{update.get('revision')}", self.wakes)
         elif kind == "turn_completed":
             prompt = str(update.get("prompt_id"))
-            self.wakes.discard(prompt)
+            self._drop(prompt, self.wakes)
             if prompt == self.own_prompt:
                 self.own_prompt = None
             if self.is_own(prompt):

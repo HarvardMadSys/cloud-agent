@@ -33,6 +33,8 @@ beforeEach(() => {
     last_name: '',
     image_data_url: null,
     revision: 0,
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: 'data:image/svg+xml,<svg id="fixed"></svg>',
   });
   localStorage.clear();

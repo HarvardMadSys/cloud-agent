@@ -5,8 +5,14 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.deletions import discarded
 from tests.unit.test_compute_reconcile import harness
-from tests.unit.test_compute_retirement import _left_behind, _left_behind_container
+from tests.unit.test_compute_retirement import (
+    _authorized,
+    _left_behind,
+    _left_behind_container,
+    _listing,
+)
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
@@ -16,25 +22,17 @@ def _two_left_behind(h, answer):
     second = {**first, "sandbox_id": "asbx_other", "container_id": "container-other"}
     _left_behind(h)
     h.repository.authorize_superseded_removals.return_value = [
-        {
-            **{key: value for key, value in item.items() if key != "running"},
-            "request_id": "superseded-" + item["sandbox_id"],
-        }
-        for item in (first, second)
+        _authorized(item, "superseded-" + item["sandbox_id"]) for item in (first, second)
     ]
-    h.sandbox_manager.list_sandboxes = AsyncMock(return_value=[first, second])
+    h.sandbox_manager.listing = AsyncMock(return_value=_listing(first, second))
 
-    def removal(_thread_id, payload):
-        refused = answer(payload["sandbox_id"])
+    def removal(asked):
+        refused = answer(asked.request.sandbox_id)
         if refused is not None:
             raise refused
-        return {
-            "request_id": payload["request_id"],
-            "container_id": payload["expected_container_id"],
-            "deleted": True,
-        }
+        return discarded(asked)
 
-    h.sandbox_manager.discard_sandbox_deletion = AsyncMock(side_effect=removal)
+    h.sandbox_manager.discard = AsyncMock(side_effect=removal)
 
 
 @pytest.mark.asyncio
@@ -51,10 +49,7 @@ async def test_a_refused_container_does_not_keep_the_others_from_going(monkeypat
 
     await h.reconciler.execute(h.operation)
 
-    asked = [
-        call.args[1]["sandbox_id"]
-        for call in h.sandbox_manager.discard_sandbox_deletion.await_args_list
-    ]
+    asked = [call.args[0].request.sandbox_id for call in h.sandbox_manager.discard.await_args_list]
     assert asked == ["asbx_moved", "asbx_other"]
     h.repository.record_superseded_removal.assert_awaited_once_with(
         request_id="superseded-asbx_other"
@@ -102,7 +97,7 @@ async def test_a_refusal_for_an_administrator_outranks_one_that_may_pass(monkeyp
     ],
 )
 def test_unknown_manager_detail_never_reaches_operation_or_logs(caplog, detail):
-    from cloud_agent.application.superseded_removal import superseded_refusal
+    from cloud_agent.application.compute.superseded_removal import superseded_refusal
 
     error = superseded_refusal(
         {"host": "test-host"},
@@ -154,9 +149,8 @@ async def test_busy_and_unrecognized_409_keep_the_same_retry(monkeypatch, detail
 
     assert h.operation["state"] == "waiting"
     h.repository.commit_release.assert_not_awaited()
-    assert h.sandbox_manager.discard_sandbox_deletion.await_args.args[1]["request_id"] == (
-        "superseded-recorded"
-    )
+    [asked] = h.sandbox_manager.discard.await_args.args
+    assert asked.request.request_id == "superseded-recorded"
 
 
 @pytest.mark.asyncio

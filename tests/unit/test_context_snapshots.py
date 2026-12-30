@@ -13,13 +13,9 @@ from pathlib import Path
 import pytest
 from tests.support.model_urls import connection_url
 
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    ClaudeCodeRuntime,
-    OpencodeRuntime,
-    PiRuntime,
-)
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, OpencodeRuntime, PiRuntime
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.context_snapshot import MAX_SNAPSHOT_ENTRIES, bridge_snapshot
 from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
@@ -305,8 +301,6 @@ def test_the_bridges_read_arrives_inside_its_turn_and_nothing_is_asked_for_it(tm
             process.emit({"bridge": "context", "turn_id": "turn-other", "context": summary})
             process.emit({"bridge": "context", "turn_id": record["id"], "context": summary})
             process.emit({"bridge": "settled", "turn_id": record["id"], "status": "completed"})
-        elif kind == "ping":
-            process.emit({"bridge": "pong", "id": record["id"], "session_id": "ses_1"})
 
     process = _QueuedProcess(answer)
     process.emit({"bridge": "ready", "session_id": "ses_1"})
@@ -319,7 +313,7 @@ def test_the_bridges_read_arrives_inside_its_turn_and_nothing_is_asked_for_it(tm
     snapshot = snapshots[0].payload["snapshot"]
     assert (snapshot["status"], snapshot["observed"]) == ("ok", "turn_start")
     assert snapshot["source"] == "opencode_session_messages"
-    assert [r["type"] for r in process.sent if r["type"] != "ping"] == ["turn"]
+    assert [r["type"] for r in process.sent] == ["turn"]
 
 
 # -- the bridge's own read, against a loopback fake of the server -------------------

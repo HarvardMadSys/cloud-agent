@@ -15,9 +15,9 @@ from tests.servers.test_mcp_relay_host import (
     _snapshot,
 )
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import runtime as mcp_runtime
+from cloud_agent.relays.mcp import relay as mcp_relay
 
 pytestmark = pytest.mark.asyncio
 _TEMPLATE = "repo://files/{path}"

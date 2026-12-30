@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 
-import type { AdminView } from './adminKept';
+import { emptyAdminAnswers, type AdminView, type LeftPages } from './adminKept';
 import { changeUnderWay } from './changeUnderWay';
 import { useCursorPages } from './useCursorPages';
 
@@ -42,6 +42,7 @@ function mount(first: First, unreadable?: string, kept: Page | null = null) {
   const hook = renderHook(
     ({ view }: { view: AdminView<Page> }) =>
       useCursorPages({
+        name: 'letters',
         first: view,
         unreadable,
         next,
@@ -230,6 +231,73 @@ describe('useCursorPages', () => {
     expect(result.current).toMatchObject({ error: null, moreLoading: false });
   });
 
+  describe('read behind what is on screen', () => {
+    const { signal } = new AbortController();
+
+    it('takes every page again, and says nothing of reading', async () => {
+      const { result, next, onReading } = await mountWithPage(page(['a'], 'c1'));
+      next.mockResolvedValueOnce(page(['b'], 'c2'));
+      await act(() => result.current.loadMore());
+      onReading.mockClear();
+      const more = deferred<Page>();
+      next.mockReturnValueOnce(more.promise);
+      let read!: Promise<void>;
+      await act(async () => void (read = result.current.readBehind(signal)));
+      expect(result.current).toMatchObject({ page: page(['a', 'b'], 'c2'), reading: false });
+      await act(async () => more.resolve(page(['B'], 'c2')));
+      await read;
+      expect(result.current).toMatchObject({ page: page(['a', 'B'], 'c2'), later: 1 });
+      expect(onReading).not.toHaveBeenCalled();
+    });
+
+    it('gives way to a later page asked for meanwhile, and to other filters', async () => {
+      const slow = deferred<Page>();
+      const first = vi.fn().mockResolvedValueOnce(page(['a'], 'c1'));
+      const { result, next, select } = mount(first.mockReturnValue(slow.promise));
+      await waitFor(() => expect(result.current.page).toEqual(page(['a'], 'c1')));
+      let read!: Promise<void>;
+      await act(async () => void (read = result.current.readBehind(signal)));
+      next.mockResolvedValueOnce(page(['b'], 'c2'));
+      await act(() => result.current.loadMore());
+      await act(async () => slow.resolve(page(['A'], 'c1')));
+      await read;
+      expect(result.current.page).toEqual(page(['a', 'b'], 'c2'));
+
+      const slower = deferred<Page>();
+      first.mockReturnValue(slower.promise);
+      await act(async () => void (read = result.current.readBehind(signal)));
+      select(async () => page(['x']));
+      await waitFor(() => expect(result.current.page).toEqual(page(['x'])));
+      await act(async () => slower.resolve(page(['old'])));
+      await read;
+      expect(result.current.page).toEqual(page(['x']));
+    });
+
+    it('sends nothing while another read is under way', async () => {
+      const slow = deferred<Page>();
+      const first = vi
+        .fn()
+        .mockResolvedValueOnce(page(['a']))
+        .mockReturnValue(slow.promise);
+      const { result } = mount(first);
+      await waitFor(() => expect(result.current.page).toEqual(page(['a'])));
+      act(() => result.current.reload());
+      await result.current.readBehind(signal);
+      expect(first).toHaveBeenCalledTimes(2);
+    });
+
+    it('hands a refusal to onDenied', async () => {
+      const first = vi.fn().mockResolvedValueOnce(page(['a']));
+      const { result, onDenied } = mount(
+        first.mockRejectedValue(new APIError('INVALID_TOKEN', 'no', 403)),
+      );
+      await waitFor(() => expect(result.current.page).toEqual(page(['a'])));
+      await act(async () => void (await result.current.readBehind(signal)));
+      expect(onDenied).toHaveBeenCalledTimes(1);
+      expect(result.current.page).toBeNull();
+    });
+  });
+
   it('starts over when the first read changes and ignores the old response', async () => {
     const stale = deferred<Page>();
     const firstA = vi.fn().mockReturnValue(stale.promise);
@@ -393,6 +461,31 @@ describe('useCursorPages', () => {
     expect(result.current.page).toEqual(page(['A', 'B'], 'C2'));
   });
 
+  it('keeps the rows of every page when a later one cannot be read again after a change', async () => {
+    const end = changeUnderWay();
+    const first = vi.fn<First>().mockResolvedValueOnce(page(['a'], 'c1'));
+    const { result, next } = mount(first);
+    await waitFor(() => expect(result.current.page).not.toBeNull());
+    next.mockResolvedValueOnce(page(['b'], 'c2'));
+    await act(() => result.current.loadMore());
+
+    first.mockResolvedValueOnce(page(['A'], 'C1'));
+    next.mockRejectedValueOnce(new Error('Out of reach'));
+    await act(async () => end());
+    await waitFor(() => expect(result.current.error).toBe('Out of reach'));
+    expect(result.current).toMatchObject({
+      page: page(['a', 'b'], 'c2'),
+      later: 1,
+      stale: true,
+      moreError: null,
+    });
+    // Another try reads both again.
+    first.mockResolvedValueOnce(page(['A'], 'C1'));
+    next.mockResolvedValueOnce(page(['B'], 'C2'));
+    await act(async () => result.current.retry?.());
+    await waitFor(() => expect(result.current.page).toEqual(page(['A', 'B'], 'C2')));
+  });
+
   it('lets a later page arrive before it reads again after a change', async () => {
     const end = changeUnderWay();
     const first = vi.fn<First>().mockResolvedValueOnce(page(['a'], 'c1'));
@@ -424,6 +517,210 @@ describe('useCursorPages', () => {
       error: 'Try again',
       stale: true,
       moreError: 'Still out of reach',
+    });
+  });
+
+  describe('left with later pages', () => {
+    /** The same selection each time, with what the last visit left. */
+    function visits() {
+      const onDenied = () => {};
+      let kept: LeftPages<Page> | null = null;
+      const first = vi.fn<First>().mockResolvedValue(page(['a'], 'c1'));
+      const next = vi.fn(async (cursor: string) =>
+        cursor === 'c1' ? page(['b'], 'c2') : page(['c']),
+      );
+      const visit = () => {
+        const view: AdminView<Page> = {
+          ...viewOf(first, page(['a'], 'c1')),
+          left: {
+            last: () => kept,
+            keep: (pages) => void (kept = pages),
+            forget: () => void (kept = null),
+          },
+        };
+        return renderHook(() =>
+          useCursorPages({
+            name: 'letters',
+            first: view,
+            next,
+            merge: (previous, more) => ({ ...more, rows: [...previous.rows, ...more.rows] }),
+            onDenied,
+          }),
+        );
+      };
+      /** Leaves with a later page on screen, and a change makes what is kept outdated. */
+      const leaveAndChange = async () => {
+        const one = visit();
+        await waitFor(() => expect(one.result.current.reading).toBe(false));
+        await act(() => one.result.current.loadMore());
+        one.unmount();
+        kept = null;
+      };
+      return { visit, first, next, kept: () => kept, leaveAndChange };
+    }
+
+    it('opens with all of them again, also when it was left before they were read again', async () => {
+      const { visit, first, next } = visits();
+      const one = visit();
+      await waitFor(() => expect(one.result.current.reading).toBe(false));
+      await act(() => one.result.current.loadMore());
+      one.unmount();
+
+      visit().unmount();
+      first.mockResolvedValueOnce(page(['new', 'a'], 'c1'));
+      const two = visit();
+      expect(two.result.current.page).toEqual(page(['a', 'b'], 'c2'));
+      await act(() => two.result.current.loadMore());
+      // The rows on screen were read again, and then the page after them.
+      expect(two.result.current.page).toEqual(page(['new', 'a', 'b', 'c']));
+      expect(next.mock.calls.slice(-2).map(([cursor]) => cursor)).toEqual(['c1', 'c2']);
+    });
+
+    it('opens with the first alone after a reload, or once access was refused', async () => {
+      const { visit, kept } = visits();
+      const one = visit();
+      await waitFor(() => expect(one.result.current.reading).toBe(false));
+      await act(() => one.result.current.loadMore());
+      act(() => one.result.current.reload());
+      await waitFor(() => expect(one.result.current.page).toEqual(page(['a'], 'c1')));
+      one.unmount();
+      expect(kept()).toBeNull();
+
+      const two = visit();
+      await waitFor(() => expect(two.result.current.reading).toBe(false));
+      await act(() => two.result.current.loadMore());
+      act(() => emptyAdminAnswers());
+      two.unmount();
+      expect(kept()).toBeNull();
+    });
+
+    describe('and changed since', () => {
+      /** As on Back to a row that was opened from a list with `later` pages after the first. */
+      const back = (later = 1, list = 'letters') =>
+        window.history.replaceState({ openedRow: { list, key: 'b', later } }, '');
+      afterEach(() => {
+        window.history.replaceState(null, '');
+        vi.useRealTimers();
+      });
+
+      it('shows nothing on the way back until as many pages are read again', async () => {
+        const { visit, next, leaveAndChange } = visits();
+        await leaveAndChange();
+        back();
+        const held = deferred<Page>();
+        next.mockReturnValueOnce(held.promise);
+        const two = visit();
+        await waitFor(() => expect(next).toHaveBeenCalledTimes(2));
+        expect(two.result.current).toMatchObject({ page: null, loading: true });
+        await act(() => Promise.resolve(held.resolve(page(['b'], 'c2'))));
+        expect(two.result.current).toMatchObject({ page: page(['a', 'b'], 'c2'), loading: false });
+        // The next one is the page after those.
+        await act(() => two.result.current.loadMore());
+        expect(two.result.current.page).toEqual(page(['a', 'b', 'c']));
+      });
+
+      it('shows the first page alone on another visit, or on the way to another list', async () => {
+        const { visit, next, leaveAndChange } = visits();
+        await leaveAndChange();
+        for (const come of [() => {}, () => back(1, 'numbers')]) {
+          come();
+          const two = visit();
+          await waitFor(() => expect(two.result.current.reading).toBe(false));
+          expect(two.result.current).toMatchObject({ page: page(['a'], 'c1'), later: 0 });
+          two.unmount();
+        }
+        expect(next).toHaveBeenCalledOnce();
+      });
+
+      it('reads the first page alone of other filters chosen after the return', async () => {
+        back();
+        const first = vi.fn<First>().mockRejectedValueOnce(new Error('Out of reach'));
+        const { result, select, next } = mount(first);
+        await waitFor(() => expect(result.current.error).toBe('Out of reach'));
+        select(() => Promise.resolve(page(['x'], 'x1')));
+        await waitFor(() => expect(result.current.page).toEqual(page(['x'], 'x1')));
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it('shows what is read so far once the others take too long, and each as it comes', async () => {
+        const { visit, next, leaveAndChange } = visits();
+        await leaveAndChange();
+        back(3);
+        const answers = [deferred<Page>(), deferred<Page>(), deferred<Page>()];
+        answers.forEach(({ promise }) => next.mockReturnValueOnce(promise));
+        vi.useFakeTimers();
+        const { result } = visit();
+        await act(() => vi.advanceTimersByTimeAsync(900));
+        expect(result.current).toMatchObject({ page: null, loading: true });
+        await act(() => vi.advanceTimersByTimeAsync(200));
+        const waiting = { loading: false, reading: true, moreLoading: true };
+        expect(result.current).toMatchObject({ ...waiting, page: page(['a'], 'c1'), later: 0 });
+        // The page it reads already is not asked for twice.
+        await act(() => result.current.loadMore());
+        await act(async () => answers[0].resolve(page(['b'], 'c2')));
+        expect(result.current).toMatchObject({ ...waiting, page: page(['a', 'b'], 'c2') });
+        await act(async () => answers[1].reject(new Error('Out of reach')));
+        expect(result.current).toMatchObject({
+          page: page(['a', 'b'], 'c2'),
+          later: 1,
+          moreLoading: false,
+          reading: false,
+          error: null,
+          moreError: 'Out of reach',
+        });
+      });
+
+      it('shows a first page that took longer than that as it comes', async () => {
+        const { visit, first, next, leaveAndChange } = visits();
+        await leaveAndChange();
+        back();
+        const [slow, more] = [deferred<Page>(), deferred<Page>()];
+        first.mockReturnValueOnce(slow.promise);
+        next.mockReturnValueOnce(more.promise);
+        vi.useFakeTimers();
+        const { result } = visit();
+        await act(() => vi.advanceTimersByTimeAsync(5_000));
+        expect(result.current).toMatchObject({ page: null, loading: true });
+        await act(async () => slow.resolve(page(['a'], 'c1')));
+        expect(result.current).toMatchObject({ page: page(['a'], 'c1'), moreLoading: true });
+        await act(async () => more.resolve(page(['b'], 'c2')));
+        expect(result.current).toMatchObject({
+          page: page(['a', 'b'], 'c2'),
+          moreLoading: false,
+          reading: false,
+        });
+      });
+
+      it('reads ten later pages at most, and the next on demand', async () => {
+        const { visit, next, leaveAndChange } = visits();
+        await leaveAndChange();
+        next.mockClear();
+        next.mockImplementation(async (cursor: string) => page([cursor], `${cursor}+`));
+        back(40);
+        const { result } = visit();
+        await waitFor(() => expect(result.current.reading).toBe(false));
+        expect(next).toHaveBeenCalledTimes(10);
+        expect(result.current).toMatchObject({ later: 10, hasMore: true, moreLoading: false });
+      });
+
+      it('shows what could be read again, and why the rest could not', async () => {
+        const { visit, next, leaveAndChange } = visits();
+        await leaveAndChange();
+        back();
+        next.mockRejectedValueOnce(new Error('Out of reach'));
+        const two = visit();
+        await waitFor(() => expect(two.result.current.reading).toBe(false));
+        expect(two.result.current).toMatchObject({
+          page: page(['a'], 'c1'),
+          error: null,
+          moreError: 'Out of reach',
+        });
+        await act(() => two.result.current.loadMore());
+        expect(two.result.current).toMatchObject({
+          page: page(['a', 'b'], 'c2'),
+          moreError: null,
+        });
+      });
     });
   });
 });

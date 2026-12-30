@@ -5,10 +5,9 @@ import type {
   FileOperationApi,
   FileOperationKind,
   FileOperationStatus,
-  FilePathBasis,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHIP } from '@/design/colors/chips';
 
 export const SORT_LABEL: Record<FileActivitySort, TranslationKey> = {
   active: 'files.sort.active',
@@ -56,13 +55,6 @@ export const STATUS_TONE: Record<FileOperationStatus, string> = {
   not_recorded: 'text-status-warning',
 };
 
-export const BASIS_LABEL: Record<FilePathBasis, TranslationKey> = {
-  absolute: 'files.basis.absolute',
-  cwd_relative: 'files.basis.cwdRelative',
-  relative: 'files.basis.relative',
-  unknown: 'files.basis.unknown',
-};
-
 /** A path's directory (with its slash) and its name. */
 export function splitPath(path: string): { directory: string; name: string } {
   const cut = path.lastIndexOf('/') + 1;
@@ -102,17 +94,16 @@ export function operationChurn({ kind, added, removed }: FileOperationApi): Line
 }
 
 export const KIND_MARK: Record<string, string> = {
-  code: CHIP.sky,
-  data: CHIP.amber,
-  markup: CHIP.violet,
-  image: CHIP.pink,
-  shell: CHIP.emerald,
-  text: CHIP.slate,
-  other: CHIP.slate,
+  code: CHIP.blue,
+  data: CHIP.gold,
+  markup: CHIP.plum,
+  image: CHIP.rose,
+  shell: CHIP.green,
+  text: CHIP.graphite,
+  other: CHIP.graphite,
 };
 
-export function operationKey(operation: FileOperationApi): string {
-  const section = operation.patch_index === null ? '' : `:${operation.patch_index}`;
-  const call = operation.call_id ?? `event-${operation.event_id}`;
-  return `${operation.attempt_id}:${call}${section}`;
+/** A patch can work on one file more than once. */
+export function operationKey({ span_id, patch_index }: FileOperationApi): string {
+  return `${span_id}:${patch_index ?? ''}`;
 }

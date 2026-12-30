@@ -10,14 +10,7 @@ export type CommandSort = 'latest' | 'slowest';
 
 export type CommandExecutionApi = Sent<ApiSchemas['CommandExecution']>;
 
-/** The schema leaves `repeats` an open object; the server sends the command and its count. */
-export type CommandAttentionApi = Sent<Omit<ApiSchemas['CommandAttention'], 'repeats'>> & {
-  repeats: { command: string; count: number } | null;
-};
-
-export type ThreadCommandsApi = Sent<Omit<ApiSchemas['CommandExecutions'], 'attention'>> & {
-  attention: CommandAttentionApi;
-};
+export type ThreadCommandsApi = Sent<ApiSchemas['CommandExecutions']>;
 
 export interface CommandQuery {
   filter?: CommandFilter;
@@ -34,7 +27,7 @@ export async function getThreadContextCommands(
   query: CommandQuery = {},
   signal?: AbortSignal,
 ): Promise<ThreadCommandsApi | null> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/commands`;
+  const path = `/v1/tasks/${encodeURIComponent(jobId)}/context/commands`;
   const params = {
     filter: query.filter === 'all' ? undefined : query.filter,
     sort: query.sort === 'latest' ? undefined : query.sort,

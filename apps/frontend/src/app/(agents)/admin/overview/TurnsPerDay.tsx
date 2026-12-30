@@ -1,0 +1,96 @@
+'use client';
+
+import Link from 'next/link';
+
+import { utcDayName } from '@/components/features/admin/dates';
+import { Bone } from '@/components/ui/Bone';
+import type { AdminUsageDay } from '@/lib/api/adminUsage';
+import { dayBar } from '@/design/colors/charts';
+
+import { DayTick } from '../DayTick';
+import { countOf, number } from '../shared';
+import type { PartRead } from '../useAdminRead';
+import { isPartialDay } from '../usage/dashboard';
+import { NoTurns, NoTurnsOutline, OverviewPart } from './OverviewPart';
+import { dayTurnsHref, USAGE_DAYS, usageHref } from './present';
+import type { UsageRead } from './useOverview';
+
+/** The bars' room with a count over the highest, then the days' names. */
+const CHART = 'flex h-[13rem] pt-5 [container-type:inline-size]';
+const COLUMN = 'flex min-w-0 flex-1 flex-col items-center justify-end';
+const DAY = 'w-full whitespace-nowrap border-t border-border pt-1.5 text-center text-xs leading-4';
+const BAR = 'block w-[56%] max-w-14 rounded-t';
+const TALLEST_PX = 132;
+
+export function TurnsPerDay({
+  read,
+  quiet,
+}: {
+  read: PartRead<UsageRead>;
+  /** The week had no turn when it was last read. */
+  quiet: boolean;
+}) {
+  return (
+    <OverviewPart
+      title="Turns per day"
+      href={usageHref(read.data?.filters ?? null)}
+      page="Usage"
+      read={read}
+      loading={quiet ? <NoTurnsOutline /> : <Outline />}
+    >
+      {({ usage }) => (usage.summary.run_count === 0 ? <NoTurns /> : <Days days={usage.days} />)}
+    </OverviewPart>
+  );
+}
+
+function Outline() {
+  return (
+    <div className={CHART}>
+      {Array.from({ length: USAGE_DAYS + 1 }, (_, day) => (
+        <div key={day} className={COLUMN}>
+          <Bone className="h-16 w-[56%] max-w-14 !rounded-b-none" />
+          <span className={DAY}>
+            <Bone className="mx-auto my-[3px] h-2.5 w-8" />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Each bar is a link to the turns of that UTC day in Activity. Its count is written over it. */
+function Days({ days }: { days: AdminUsageDay[] }) {
+  const peak = Math.max(1, ...days.map((day) => day.usage.run_count));
+  return (
+    <ol className={CHART}>
+      {days.map((day, index) => {
+        const turns = day.usage.run_count;
+        const height = turns === 0 ? 0 : Math.max(2, (turns / peak) * TALLEST_PX);
+        const partial = isPartialDay(day);
+        const name = `${utcDayName(day.date)}${partial ? ' (part of the day)' : ''}`;
+        return (
+          <li key={day.date} className="flex min-w-0 flex-1">
+            <Link
+              href={dayTurnsHref(day)}
+              prefetch={false}
+              aria-label={`${name}: ${countOf(turns, 'turn', 'turns')}`}
+              title={partial ? `${name}, in UTC` : undefined}
+              className={`group ui-focus-ring rounded ${COLUMN}`}
+            >
+              <span className="mb-1 text-xs leading-4 tabular-nums text-secondary">
+                {number(turns)}
+              </span>
+              <span
+                className={`${BAR} transition-colors ${dayBar(index === days.length - 1, partial, height)}`}
+                style={{ height }}
+              />
+              <span className={`${DAY} tabular-nums text-muted`}>
+                <DayTick days={days} index={index} />
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

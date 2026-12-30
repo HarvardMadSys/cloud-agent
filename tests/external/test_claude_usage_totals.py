@@ -1,7 +1,7 @@
 """Does a Claude turn count what the pinned CLI asked the model for?
 
 The production driver reads the CLI (as a plain process, against a fake Messages endpoint that
-gives every call counts of its own) and the production reducer adds the events up. The sum is
+gives every call counts of its own) and the events are added up as the database does it. The sum is
 compared with what the endpoint served, so these also hold what the driver assumes of
 ``modelUsage``: it covers subagents and compactions, and a process that resumes a session goes on
 from the earlier processes' totals.
@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.claude_cli import sse
 from tests.support.model_urls import connection_url
+from tests.support.usage import reported_tokens
 
-from cloud_agent.domain.thread_stats import AttemptStatsAccumulator
 from cloud_agent_host.container.sandbox import _PopenProcess
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.runtimes.live import get_driver
@@ -220,18 +220,18 @@ class _Chat:
     def turn(self, prompt: str, on_event: Callable[[Any, Any], None] | None = None) -> Counts:
         """Run one turn; what the platform counts it for."""
         turn = self.session.start_turn(TurnInput(prompt=prompt, model="test-model"))
-        stats = AttemptStatsAccumulator(attempt_id=1, job_id="job")
+        events = []
         for event in turn.iter_events():
-            stats.add({"event_type": event.event_type, "payload": dict(event.payload)})
+            events.append(event)
             if on_event is not None:
                 on_event(turn, event)
         turn.wait()
-        rollup = stats.finish()
+        tokens = reported_tokens("claude-code", events)
         return (
-            rollup.input_tokens or 0,
-            rollup.cache_read_tokens or 0,
-            rollup.cache_write_tokens or 0,
-            rollup.output_tokens or 0,
+            tokens.input_tokens or 0,
+            tokens.cache_read_tokens or 0,
+            tokens.cache_write_tokens or 0,
+            tokens.output_tokens or 0,
         )
 
     def resume(self) -> None:

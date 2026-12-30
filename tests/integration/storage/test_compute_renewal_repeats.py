@@ -9,6 +9,7 @@ import pytest
 from tests.support.compute_workflow import rig, run_next
 
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
+from cloud_agent.schemas.compute import ExtendComputeRequest
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -25,7 +26,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -218,3 +219,45 @@ async def test_a_provider_that_is_busy_until_the_end_is_reported(
         await _pass(r)
     assert "succeeded" in await _renewals(r)
     assert (await r.repo.get_allocation(allocation_id))["expires_at"] > end + timedelta(hours=6)
+
+
+async def test_an_extension_asked_for_before_the_providers_window_waits_for_it(
+    host_pool_db, host_pool_store, hosts, monkeypatch, alerts
+):
+    """Chameleon extends a lease only near its end. Asked earlier, it is asked again until then."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    allocation_id = await _near_its_end(r, host_pool_db)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_allocations SET policy='{}' WHERE id=$1", allocation_id
+        )
+    grants = r.provider.extend.side_effect
+    r.provider.extend.side_effect = ProviderError(
+        "invalid_configuration", "Only in its last 48 hours.", retryable=True
+    )
+    target = (datetime.now(UTC) + timedelta(days=7)).replace(microsecond=0)
+    await r.commands.extend(
+        allocation_id,
+        ExtendComputeRequest(request_id="by-hand", target_expires_at=target, reason="course"),
+        actor="admin",
+    )
+    await _pass(r)
+    assert await _renewals(r) == ["waiting"]
+
+    # Meanwhile it holds back no other operation of its server.
+    await r.repo.create_operation(
+        request_id="look",
+        fingerprint="look",
+        kind="inspect",
+        allocation_id=allocation_id,
+        parameters={},
+        requested_by=None,
+    )
+    looked = await run_next(r)
+    assert (looked["kind"], looked["state"]) == ("inspect", "succeeded")
+
+    r.provider.extend.side_effect = grants
+    await _later(host_pool_db, 10)
+    await _pass(r)
+    assert await _renewals(r) == ["succeeded"]
+    assert (await r.repo.get_allocation(allocation_id))["expires_at"] == target

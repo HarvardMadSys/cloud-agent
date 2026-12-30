@@ -11,17 +11,18 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { listAccounts } from '@/lib/api/accounts';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { listAdminTeams } from '@/lib/api/adminTeams';
 import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
+import { configurationOf } from '@/test/settings';
 
 import ActivityPage from './activity/page';
 import AuditPage from './audit/page';
 import SessionPage from './conversations/[threadId]/page';
 import DatabasePage from './database/page';
-import ServersPage from './hosts/page';
+import ServersPage from './servers/page';
 import AdminLayout from './layout';
 import MeasurementsPage from './measurements/page';
 import OverviewPage from './page';
@@ -29,7 +30,7 @@ import TurnPage from './runs/[jobId]/page';
 import SandboxPage from './sandboxes/[sandboxId]/page';
 import SandboxesPage from './sandboxes/page';
 import GitHubAppPage from './settings/github-app/page';
-import SettingsPage from './settings/page';
+import { SettingsPages } from './settings/SettingsPages';
 import UsagePage from './usage/page';
 import PeoplePage from './users/page';
 import TeamPage from './users/teams/[teamId]/page';
@@ -39,13 +40,14 @@ import AdminTeamsPage from './users/teams/page';
 vi.mock('./usePreloadedAdminPages', () => ({ usePreloadedAdminPages: vi.fn() }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 vi.mock('@/lib/api/accounts', () => ({ listAccounts: vi.fn(), updateAccount: vi.fn() }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/api/adminTeams', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminTeams')>()),
   listAdminTeams: vi.fn(),
 }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => null,
   useSearchParams: () => new URLSearchParams(window.location.search),
   useParams: () => ({ sandboxId: 'sbx_1', threadId: 'thread_1', jobId: 'job_1', teamId: 'team_1' }),
 }));
@@ -61,13 +63,9 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/admin/users');
   vi.mocked(listAccounts).mockResolvedValue({ accounts: [], total: 0 });
   vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
-  vi.mocked(getAgentAdminSettings).mockResolvedValue({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
-    setup: { required: true, groups: [], bootstrap_missing: [] },
-  });
+  vi.mocked(getConfiguration).mockResolvedValue(
+    configurationOf({}, {}, { required: true, groups: [], bootstrap_missing: [] }),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -104,11 +102,18 @@ describe("the admin console's language", () => {
     expect(langOf(await screen.findByText(/^Administrator setup required/))).toBe('en');
   });
 
-  it("marks an English-only page English, and its tabs in the administrator's language", async () => {
-    inChinese(<AdminTeamsPage />);
-    expect(langOf(await screen.findByText('No active teams.'))).toBe('en');
-    expect(langOf(screen.getByRole('heading', { level: 1, name: 'Users' }))).toBe('en');
-    expect(langOf(screen.getByRole('link', { name: '团队' }))).toBe('zh-Hans');
+  it.each<[string, ComponentType, string]>([
+    ['Teams', AdminTeamsPage, '用户'],
+    ['a team', TeamPage, '团队'],
+  ])("marks %s in the administrator's language too", async (_name, Page, title) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    inChinese(<Page />);
+    const heading = await screen.findByRole('heading', { level: 1, name: title });
+    expect(langOf(heading)).toBe('zh-Hans');
+    expect(langOf(screen.getAllByRole('link', { name: '团队' })[0]!)).toBe('zh-Hans');
   });
 
   it.each<[string, ComponentType]>([
@@ -123,10 +128,8 @@ describe("the admin console's language", () => {
     ['Measurements', MeasurementsPage],
     ['Database', DatabasePage],
     ['Audit log', AuditPage],
-    ['Settings', SettingsPage],
+    ['Settings', SettingsPages],
     ['GitHub App setup', GitHubAppPage],
-    ['Teams', AdminTeamsPage],
-    ['a team', TeamPage],
   ])('marks %s English', async (_name, Page) => {
     vi.stubGlobal(
       'fetch',

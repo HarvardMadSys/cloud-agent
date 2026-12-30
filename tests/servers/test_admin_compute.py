@@ -16,23 +16,24 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.saved_settings import adopt_settings
+from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
-from cloud_agent.application import compute_resources
-from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavailable
-from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
+from cloud_agent.application.compute import compute_resources
+from cloud_agent.application.compute.cloudlab_inventory import CloudLabInventoryUnavailable
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import ComputeRefusal
-from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.external.compute_provider import ProviderCapabilities
-from cloud_agent.providers.compute import compute_registry
-from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import (
+from cloud_agent.domain.compute_values import (
     AutomaticDeploymentSetup,
     ChameleonDefaults,
     CloudLabDefaults,
     RenewalPolicy,
 )
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.ports.external.compute_provider import ProviderCapabilities
+from cloud_agent.providers.compute import compute_registry
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 ADMIN = {"Authorization": "Bearer test-compute-admin"}
 
@@ -87,9 +88,7 @@ class MemoryResources:
         #: The one SSH key every server signs in with.
         self.key: str | None = None
         self.audit_rows: list[dict[str, Any]] = []
-        #: The saved forms the store was asked to record itself: the form and its author. The
-        #: records are checked in ``tests/integration/storage/test_configuration_audit.py``.
-        self.recorded: list[tuple[str, str, str]] = []
+        self.defaults_revision = 0
 
     async def list_deployment_profiles(self):
         return [
@@ -135,27 +134,14 @@ class MemoryResources:
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
-    async def set_provider_defaults(self, provider_id, defaults, *, actor_id, admin_ip):
-        self.defaults[provider_id] = defaults
-        self.recorded.append((f"{provider_id} defaults", actor_id, admin_ip))
-        return defaults
+    async def compute_defaults_revision(self):
+        return self.defaults_revision
 
-    async def save_setup_request(self, saved):
+    async def save_setup_request(self, saved, *, reviewed_revision=None, actor_id, admin_ip):
         self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
         return self.key
-
-    async def set_sign_in_key(self, connection_id, *, actor_id, admin_ip):
-        # As the store does: only a saved SSH key is named.
-        key = self.connections.get(connection_id) or {}
-        if key.get("provider_id") != "existing_ssh":
-            raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
-        if key.get("status") != "verified" and self.autoscaling["policy"]["enabled"]:
-            raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
-        self.key = connection_id
-        self.recorded.append(("SSH key", actor_id, admin_ip))
-        return connection_id
 
     async def list_connections(self):
         return list(self.connections.values())
@@ -169,6 +155,8 @@ class MemoryResources:
         old = self.connections.get(connection_id)
         if old and expected != old["revision"]:
             raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+        if kwargs.get("status") is None:
+            kwargs["status"] = old["status"] if old else "unverified"
         row = {"id": connection_id, **kwargs, "revision": old["revision"] + 1 if old else 1}
         # As the table's default: the time the row was first saved.
         row["created_at"] = old.get("created_at") if old else datetime.now(UTC)
@@ -176,31 +164,6 @@ class MemoryResources:
         return row
 
     async def get_cloudlab_autoscaling(self):
-        return self.autoscaling
-
-    async def update_cloudlab_autoscaling(
-        self, *, expected_revision, policy, profile_snapshots, actor_id, admin_ip
-    ):
-        if expected_revision != self.autoscaling["policy"]["revision"]:
-            raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-        revision = expected_revision + 1
-        self.recorded.append(("autoscaling", actor_id, admin_ip))
-        self.reserved_profiles.update(policy["deployment_profiles"])
-        self.autoscaling["policy"] = {
-            **policy,
-            "revision": revision,
-            "created_at": self.autoscaling["policy"]["created_at"],
-            "updated_at": datetime.now(UTC),
-        }
-        self.autoscaling["profile_reservations"] = [
-            {
-                "deployment_profile": profile,
-                "allocation_id": None,
-                "created_at": datetime.now(UTC),
-                "updated_at": datetime.now(UTC),
-            }
-            for profile in sorted(self.reserved_profiles)
-        ]
         return self.autoscaling
 
     async def list_reserved_deployment_profiles(self):
@@ -256,7 +219,7 @@ class MemoryResources:
         return await self.create_operation(allocation_id=allocation_id, **kwargs)
 
     async def update_policy(
-        self, *, allocation_id, expected_revision, policy, management_mode=None
+        self, *, allocation_id, expected_revision, policy, management_mode=None, **_who
     ):
         row = self.allocations[allocation_id]
         if expected_revision != row["revision"]:
@@ -401,14 +364,15 @@ async def compute_api(monkeypatch):
         )
     )
     commands = ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         registry=registry,
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
         cloudlab_inventory=cast("Any", cloudlab_inventory),
     )
     app = FastAPI()
-    app.state.compute_commands = commands
-    app.state.storage = SimpleNamespace(audit=repo, audit_log=repo)
+    use_services(
+        app, compute_commands=commands, storage=SimpleNamespace(audit=repo, audit_log=repo)
+    )
     app.include_router(admin_compute.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, repo, app
@@ -416,7 +380,7 @@ async def compute_api(monkeypatch):
 
 async def connection(client):
     response = await client.post(
-        "/admin/agent/compute-connections",
+        "/v1/admin/compute-connections",
         headers=ADMIN,
         json={
             "name": "Research account",
@@ -440,7 +404,7 @@ async def allocation(client):
         "configuration": {"project": "research"},
         "deployment_profile": "kata",
     }
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert response.status_code == 202, response.text
     return body, response.json()["operation"]
 
@@ -463,22 +427,15 @@ async def test_every_route_requires_real_admin_gate(compute_api):
 
 
 @pytest.mark.asyncio
-async def test_missing_runtime_is_unavailable_after_authentication(compute_api):
-    client, _, app = compute_api
-    app.state.compute_commands = None
-    response = await client.get("/admin/agent/compute-providers", headers=ADMIN)
-    assert response.status_code == 503
-    assert response.headers["cache-control"] == "no-store"
-
-
-@pytest.mark.asyncio
 async def test_remove_is_available_when_provider_is_unconfigured(compute_api):
     client, _, app = compute_api
     _, operation = await allocation(client)
-    app.state.compute_commands.registry = compute_registry.ComputeProviderRegistry([])
-    app.state.compute_commands.queries.registry = app.state.compute_commands.registry
+    app.state.services.compute_commands.registry = compute_registry.ComputeProviderRegistry([])
+    app.state.services.compute_commands.queries.registry = (
+        app.state.services.compute_commands.registry
+    )
 
-    response = await client.get("/admin/agent/servers", headers=ADMIN)
+    response = await client.get("/v1/admin/servers", headers=ADMIN)
 
     assert response.status_code == 200, response.text
     server = next(
@@ -504,7 +461,7 @@ async def test_remove_server_reports_safe_refusals_without_auditing(
 
     response = await client.request(
         "DELETE",
-        "/admin/agent/servers/allocation-a",
+        "/v1/admin/servers/allocation-a",
         headers=ADMIN,
         json={"expected_revision": 4},
     )
@@ -523,7 +480,7 @@ async def test_remove_server_requires_a_valid_reviewed_revision(compute_api, mon
     monkeypatch.setattr(repo, "remove_allocation", remove, raising=False)
 
     response = await client.request(
-        "DELETE", "/admin/agent/servers/allocation-a", headers=ADMIN, json=payload
+        "DELETE", "/v1/admin/servers/allocation-a", headers=ADMIN, json=payload
     )
 
     assert response.status_code == 422
@@ -535,7 +492,7 @@ async def test_remove_server_requires_a_valid_reviewed_revision(compute_api, mon
 async def test_cloudlab_autoscaling_revision_zero_is_safe_and_defaulted(compute_api):
     client, _, _ = compute_api
 
-    response = await client.get("/admin/agent/compute-autoscaling/cloudlab", headers=ADMIN)
+    response = await client.get("/v1/admin/compute-autoscaling/cloudlab", headers=ADMIN)
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -554,11 +511,11 @@ async def test_cloudlab_autoscaling_revision_zero_is_safe_and_defaulted(compute_
 @pytest.mark.asyncio
 async def test_cloudlab_preferred_nodes_fail_closed_with_safe_error(compute_api):
     client, _, app = compute_api
-    app.state.compute_commands.cloudlab_inventory.preferred_nodes.side_effect = (
+    app.state.services.compute_commands.cloudlab_inventory.preferred_nodes.side_effect = (
         CloudLabInventoryUnavailable()
     )
 
-    response = await client.get("/admin/agent/compute-availability/cloudlab", headers=ADMIN)
+    response = await client.get("/v1/admin/compute-availability/cloudlab", headers=ADMIN)
 
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
@@ -566,157 +523,6 @@ async def test_cloudlab_preferred_nodes_fail_closed_with_safe_error(compute_api)
         "code": "cloudlab_availability_unavailable",
         "message": "CloudLab node availability is temporarily unavailable.",
     }
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_autoscaling_v1_rejects_rotation_enabled(compute_api):
-    client, repo, _ = compute_api
-
-    response = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={
-            "expected_revision": 0,
-            "policy": {
-                "renewal_policy": {
-                    "enabled": True,
-                    "reason": "Keep autoscaled staging capacity available",
-                    "renew_before_seconds": 3 * 3600,
-                    "extend_to_horizon_seconds": 8 * 3600,
-                    "rotation_enabled": True,
-                    "node_types": ["m510"],
-                }
-            },
-        },
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["detail"]["code"] == "invalid_configuration"
-    assert repo.autoscaling["policy"]["revision"] == 0
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_pausable(compute_api):
-    client, repo, app = compute_api
-    commands = app.state.compute_commands
-    cloudlab = commands.registry.get("cloudlab")
-    commands.registry = compute_registry.ComputeProviderRegistry(
-        [
-            compute_registry.ComputeProviderRegistration(
-                id=cloudlab.id,
-                label=cloudlab.label,
-                provider=cloudlab.provider,
-                ssh_credential_fields=("ssh_credential_ref", "ssh_known_hosts_ref"),
-                fields=(
-                    *cloudlab.fields,
-                    {
-                        "key": "host_key_source",
-                        "label": "Host-key source",
-                        "type": "select",
-                    },
-                ),
-            )
-        ]
-    )
-    repo.connections.update(
-        {
-            "cloudlab-verified": {
-                "id": "cloudlab-verified",
-                "name": "CloudLab",
-                "provider_id": "cloudlab",
-                "configuration": {},
-                "secret_ciphertext": "cloudlab-private-canary",
-                "masked_summary": "configured",
-                "status": "verified",
-                "revision": 1,
-            },
-            "ssh-verified": {
-                "id": "ssh-verified",
-                "name": "SSH",
-                "provider_id": "existing_ssh",
-                "configuration": {},
-                "secret_ciphertext": "ssh-private-canary",
-                "masked_summary": "configured",
-                "status": "verified",
-                "revision": 1,
-            },
-        }
-    )
-    policy = {
-        "enabled": True,
-        "min_hosts": 1,
-        "max_hosts": 1,
-        "connection_id": "cloudlab-verified",
-        "configuration": {
-            "project": "research",
-            "profile_project": "templates",
-            "profile_name": "worker",
-            "duration": 8,
-            "ssh_username": "ubuntu",
-            "host_key_source": "registration",
-        },
-        "deployment_profiles": ["kata"],
-        "sandbox_storage_path": "/mnt/cloud-agent",
-        "scale_up_sustain_seconds": 30,
-        "scale_down_idle_seconds": 900,
-        "cooldown_seconds": 120,
-        "scale_down_enabled": True,
-    }
-
-    # No SSH key named in Settings: autoscaled servers would have none to sign in with.
-    keyless = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 0, "policy": policy},
-    )
-    assert keyless.status_code == 422
-    assert keyless.json()["detail"]["code"] == "ssh_connection_required"
-
-    repo.key = "ssh-verified"
-    response = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 0, "policy": policy},
-    )
-
-    assert response.status_code == 200, response.text
-    saved = response.json()["policy"]
-    assert saved["revision"] == 1
-    assert saved["configuration"] == {
-        **policy["configuration"],
-        "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
-        "node_type_binding": "phystype",
-    }
-    assert "credential_ref" not in response.text
-    assert "private-canary" not in response.text
-    assert repo.autoscaling["profile_reservations"][0]["deployment_profile"] == "kata"
-    assert repo.recorded == [("autoscaling", "admin-token", "127.0.0.1")]
-    # The store wrote the record with the change; a second one here would show it twice.
-    assert repo.audit_rows == []
-
-    conflict = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 0, "policy": policy},
-    )
-    assert conflict.status_code == 409
-    assert conflict.json()["detail"]["code"] == "revision_conflict"
-
-    repo.connections["cloudlab-verified"]["status"] = "unverified"
-    repo.connections["ssh-verified"]["status"] = "unverified"
-    paused_policy = {key: value for key, value in saved.items() if key != "revision"}
-    paused_policy["enabled"] = False
-    commands.deployment_profiles = AsyncMock(
-        side_effect=AssertionError("an exact pause must not load deployment profiles")
-    )
-    paused = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 1, "policy": paused_policy},
-    )
-    assert paused.status_code == 200, paused.text
-    assert paused.json()["policy"]["revision"] == 2
-    assert paused.json()["policy"]["enabled"] is False
 
 
 @pytest.mark.asyncio
@@ -735,7 +541,7 @@ async def test_manual_server_cannot_take_autoscaling_reserved_profile(compute_ap
     if explicit:
         body["deployment_profile"] = "kata"
 
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == (
@@ -770,14 +576,15 @@ async def test_automatic_setup_readiness_is_awaited_and_not_audited(compute_api)
             mode="json", exclude={"request_id"}
         ),
         "pending_request_id": "automatic-setup-once",
+        "finished_request_ids": ["an-earlier-setup"],
     }
     service = SimpleNamespace(read_status=AsyncMock(return_value=status), create=AsyncMock())
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
 
-    response = await client.get("/admin/agent/compute-automatic-setup", headers=ADMIN)
+    response = await client.get("/v1/admin/compute-automatic-setup", headers=ADMIN)
 
     assert response.status_code == 200
-    assert response.json() == status
+    assert response.json() == {"revision": 0, **status}
     assert response.headers["cache-control"] == "no-store"
     service.read_status.assert_awaited_once_with()
     service.create.assert_not_awaited()
@@ -798,11 +605,11 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
         create=AsyncMock(return_value=public_result),
         private_key="generated-private-key-canary",
     )
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
     body = automatic_setup_request()
 
     response = await client.post(
-        "/admin/agent/compute-deployment-profiles/automatic", headers=ADMIN, json=body
+        "/v1/admin/compute-deployment-profiles/automatic", headers=ADMIN, json=body
     )
 
     assert response.status_code == 201, response.text
@@ -842,11 +649,11 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
 async def test_automatic_setup_network_validation_precedes_external_work(compute_api, invalid):
     client, repo, app = compute_api
     service = SimpleNamespace(read_status=AsyncMock(), create=AsyncMock())
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
     body = {**automatic_setup_request(), **invalid}
 
     response = await client.post(
-        "/admin/agent/compute-deployment-profiles/automatic", headers=ADMIN, json=body
+        "/v1/admin/compute-deployment-profiles/automatic", headers=ADMIN, json=body
     )
 
     assert response.status_code == 422
@@ -875,10 +682,10 @@ async def test_automatic_setup_refusal_returns_safe_503_without_input_or_audit(c
             )
         ),
     )
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
 
     response = await client.post(
-        "/admin/agent/compute-deployment-profiles/automatic",
+        "/v1/admin/compute-deployment-profiles/automatic",
         headers=ADMIN,
         json=automatic_setup_request(),
     )
@@ -897,9 +704,9 @@ async def test_automatic_setup_refusal_returns_safe_503_without_input_or_audit(c
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_defaults_are_saved_and_exposed_in_the_catalog(compute_api):
+async def test_the_saved_cloudlab_defaults_are_exposed_in_the_catalog(compute_api):
     client, repo, _ = compute_api
-    defaults = {
+    repo.defaults["cloudlab"] = defaults = {
         "project": "mad-cloudlab",
         "duration": 12,
         "profile_project": "cloud-agent",
@@ -907,25 +714,7 @@ async def test_cloudlab_defaults_are_saved_and_exposed_in_the_catalog(compute_ap
         "ssh_username": "researcher",
     }
 
-    initial = await client.get("/admin/agent/compute-defaults/cloudlab", headers=ADMIN)
-    assert initial.status_code == 200
-    assert initial.json()["defaults"]["duration"] == 4
-    assert initial.json()["defaults"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
-    assert initial.json()["defaults"]["node_type_binding"] == "phystype"
-
-    saved = await client.put("/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=defaults)
-    assert saved.status_code == 200
-    effective = {
-        **defaults,
-        "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
-        "node_type_binding": "phystype",
-    }
-    assert saved.json() == {"defaults": effective}
-    assert repo.defaults == {"cloudlab": effective}
-    assert repo.recorded == [("cloudlab defaults", "admin-token", "127.0.0.1")]
-    assert repo.audit_rows == []
-
-    catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
+    catalog = (await client.get("/v1/admin/compute-providers", headers=ADMIN)).json()
     fields = {field["key"]: field for field in catalog["providers"][0]["fields"]}
     assert {key: fields[key]["default"] for key in defaults} == defaults
 
@@ -933,7 +722,7 @@ async def test_cloudlab_defaults_are_saved_and_exposed_in_the_catalog(compute_ap
 @pytest.mark.asyncio
 async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api):
     client, repo, app = compute_api
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     cloudlab = commands.registry.get("cloudlab")
     commands.registry = compute_registry.ComputeProviderRegistry(
         [
@@ -966,15 +755,11 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
         "deployment_profile": "kata",
     }
 
-    unset = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    unset = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert unset.status_code == 422, unset.text
     assert unset.json()["detail"]["code"] == "ssh_connection_required"
-    assert "Settings → Compute" in unset.json()["detail"]["message"]
+    assert "Settings → Servers" in unset.json()["detail"]["message"]
 
-    unknown = await client.put(
-        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "no-such-key"}
-    )
-    assert unknown.status_code == 404, unknown.text
     repo.connections["node-key"] = {
         "id": "node-key",
         "name": "Node key",
@@ -982,30 +767,15 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
         "configuration": {},
         "secret_ciphertext": "ssh-private-canary",
         "masked_summary": "configured",
-        "status": "unverified",
+        "status": "verified",
         "revision": 1,
     }
-    # While autoscaling is on, its next acquisition would refuse an unchecked key.
-    repo.autoscaling["policy"]["enabled"] = True
-    refused = await client.put(
-        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
-    )
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "ssh_connection_unverified"
-    repo.autoscaling["policy"]["enabled"] = False
-    repo.connections["node-key"]["status"] = "verified"
-    saved = await client.put(
-        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
-    )
-    assert saved.status_code == 200, saved.text
-    assert saved.json() == {"ssh_connection_id": "node-key"}
-    assert repo.recorded == [("SSH key", "admin-token", "127.0.0.1")]
-    assert [row["action"] for row in repo.audit_rows] == ["agent.compute.connection.create"]
-    catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
-    assert catalog["ssh_connection_id"] == "node-key"
+    repo.key, repo.defaults_revision = "node-key", 1
+    catalog = (await client.get("/v1/admin/compute-providers", headers=ADMIN)).json()
+    assert (catalog["revision"], catalog["ssh_connection_id"]) == (1, "node-key")
     assert all("ssh_connection_id" not in provider for provider in catalog["providers"])
 
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert response.status_code == 202, response.text
     allocation = next(iter(repo.allocations.values()))
     assert allocation["ssh_connection_id"] == "node-key"
@@ -1022,10 +792,10 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
         "deployment_profile": "kata",
     }
     named = await client.post(
-        "/admin/agent/servers", headers=ADMIN, json={**machine, "connection_id": "node-key"}
+        "/v1/admin/servers", headers=ADMIN, json={**machine, "connection_id": "node-key"}
     )
     assert named.status_code == 422, named.text
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=machine)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=machine)
     assert response.status_code == 202, response.text
     (added,) = [a for a in repo.allocations.values() if a["provider_id"] == "existing_ssh"]
     assert added["connection_id"] == "node-key"
@@ -1038,14 +808,12 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
     compute_api, explicit_types
 ):
     client, repo, _ = compute_api
-    defaults = {"node_types": ["r6525", "r650"], "node_type_binding": "hardware"}
-    saved = await client.put("/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=defaults)
-    assert saved.status_code == 200, saved.text
+    repo.defaults["cloudlab"] = {"node_types": ["r6525", "r650"], "node_type_binding": "hardware"}
     configured = {"project": "research"}
     if explicit_types is not None:
         configured.update(node_types=explicit_types, node_type_binding="phystype")
     response = await client.post(
-        "/admin/agent/servers",
+        "/v1/admin/servers",
         headers=ADMIN,
         json={
             "name": "Experiment",
@@ -1064,11 +832,7 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
     assert allocation["configuration"]["node_type_binding"] == (
         "phystype" if explicit_types is not None else "hardware"
     )
-    await client.put(
-        "/admin/agent/compute-defaults/cloudlab",
-        headers=ADMIN,
-        json={"node_types": ["c6525-25g"]},
-    )
+    repo.defaults["cloudlab"] = {"node_types": ["c6525-25g"]}
     assert allocation["configuration"]["node_types"] == expected
 
 
@@ -1078,16 +842,14 @@ async def test_a_new_cloudlab_server_takes_its_account_settings_from_cloudlab_de
 ):
     """Add server sends no field Settings owns; the saved CloudLab defaults fill them."""
     client, repo, _ = compute_api
-    defaults = {
+    repo.defaults["cloudlab"] = defaults = {
         "project": "research",
         "profile_project": "templates",
         "profile_name": "worker",
     }
-    saved = await client.put("/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=defaults)
-    assert saved.status_code == 200, saved.text
 
     response = await client.post(
-        "/admin/agent/servers",
+        "/v1/admin/servers",
         headers=ADMIN,
         json={
             "name": "Experiment",
@@ -1122,32 +884,12 @@ def test_every_field_settings_owns_is_a_saved_provider_default(monkeypatch, prov
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "invalid",
-    [
-        {"node_types": ["r6615", "r6615"]},
-        {"node_type_binding": "invalid.parameter"},
-        # Longer than an SSH connection's user may be: the experiment would be
-        # created, then its node refused.
-        {"ssh_username": "u" * 65},
-    ],
-)
-async def test_cloudlab_defaults_reject_invalid_preferences_and_ssh_user(compute_api, invalid):
-    client, repo, _ = compute_api
-    response = await client.put(
-        "/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=invalid
-    )
-    assert response.status_code == 422, response.text
-    assert repo.defaults == {}
-
-
-@pytest.mark.asyncio
 async def test_credentials_are_encrypted_and_never_returned_or_audited(compute_api):
     client, repo, _ = compute_api
     connection_id = await connection(client)
     raw = repo.connections[connection_id]
     assert "credential-canary" not in raw["secret_ciphertext"]
-    response = await client.get("/admin/agent/compute-connections", headers=ADMIN)
+    response = await client.get("/v1/admin/compute-connections", headers=ADMIN)
     assert response.status_code == 200
     assert "secret_ciphertext" not in response.text
     assert "credential-canary" not in response.text
@@ -1187,7 +929,7 @@ async def test_server_access_projection_links_credentials_without_transport_secr
     row["hosts"] = [
         {"host": "host-a", "compute_node_id": "node-a", "credential_hash": "private-hash-canary"}
     ]
-    response = await client.get("/admin/agent/servers", headers=ADMIN)
+    response = await client.get("/v1/admin/servers", headers=ADMIN)
     assert response.status_code == 200
     public = response.json()["allocations"][0]
     assert public["connection_id"] == body["connection_id"]
@@ -1224,7 +966,7 @@ async def test_inventory_projects_only_the_effective_cloudlab_host_key_policy(
     _, operation = await allocation(client)
     repo.allocations[operation["allocation_id"]]["configuration"] = configuration
 
-    response = await client.get("/admin/agent/servers", headers=ADMIN)
+    response = await client.get("/v1/admin/servers", headers=ADMIN)
 
     assert response.status_code == 200
     public = response.json()["allocations"][0]
@@ -1241,7 +983,7 @@ async def test_inventory_projects_only_the_effective_cloudlab_host_key_policy(
 )
 async def test_validation_never_echoes_secret_input(compute_api, body):
     client, repo, _ = compute_api
-    response = await client.post("/admin/agent/compute-connections", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/compute-connections", headers=ADMIN, json=body)
     assert response.status_code == 422
     assert "credential-canary" not in response.text
     assert "input" not in response.text
@@ -1253,7 +995,7 @@ async def test_validation_never_echoes_secret_input(compute_api, body):
 async def test_malformed_json_does_not_echo_credentials(compute_api):
     client, _, _ = compute_api
     response = await client.post(
-        "/admin/agent/compute-connections",
+        "/v1/admin/compute-connections",
         headers={**ADMIN, "Content-Type": "application/json"},
         content='{"secret":"credential-canary",',
     )
@@ -1265,17 +1007,17 @@ async def test_malformed_json_does_not_echo_credentials(compute_api):
 async def test_request_identity_recovers_one_operation_and_refuses_changed_inputs(compute_api):
     client, repo, _ = compute_api
     body, original = await allocation(client)
-    replay = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    replay = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert replay.status_code == 202
     assert replay.json()["operation"]["id"] == original["id"]
     assert len(repo.allocations) == 1
     assert len(repo.operations) == 1
-    result = await client.get("/admin/agent/compute-operations?request_id=request-a", headers=ADMIN)
+    result = await client.get("/v1/admin/compute-operations?request_id=request-a", headers=ADMIN)
     assert result.json()["operations"][0]["id"] == original["id"]
     assert "parameters" not in result.text
     assert "stored-profile:kata" not in result.text
     conflict = await client.post(
-        "/admin/agent/servers", headers=ADMIN, json={**body, "name": "Changed"}
+        "/v1/admin/servers", headers=ADMIN, json={**body, "name": "Changed"}
     )
     assert conflict.status_code == 409
     assert conflict.json()["detail"]["code"] == "idempotency_conflict"
@@ -1295,7 +1037,7 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
         "configuration": {"project": "research"},
         "sandbox_storage_path": " /mnt/sandbox-data/ ",
     }
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert response.status_code == 202, response.text
     operation = response.json()["operation"]
     saved = repo.allocations[operation["allocation_id"]]["deployment_profile"]
@@ -1305,13 +1047,13 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
     )
     assert repo.profiles["kata"]["configuration"] == original_profile
     assert "sandbox_storage_path" not in original_profile
-    inventory = await client.get("/admin/agent/servers", headers=ADMIN)
+    inventory = await client.get("/v1/admin/servers", headers=ADMIN)
     assert inventory.status_code == 200
     assert inventory.json()["allocations"][0]["sandbox_storage_path"] == "/mnt/sandbox-data"
 
     repo.profiles.clear()
     replay = await client.post(
-        "/admin/agent/servers",
+        "/v1/admin/servers",
         headers=ADMIN,
         json={**body, "sandbox_storage_path": "/mnt/sandbox-data"},
     )
@@ -1319,7 +1061,7 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
     assert replay.json()["operation"]["id"] == operation["id"]
     assert len(repo.allocations) == len(repo.operations) == 1
     conflict = await client.post(
-        "/admin/agent/servers",
+        "/v1/admin/servers",
         headers=ADMIN,
         json={**body, "sandbox_storage_path": "/mnt/another-disk"},
     )
@@ -1350,7 +1092,7 @@ async def test_invalid_storage_path_is_rejected_before_any_operation(compute_api
         "connection_id": await connection(client),
         "sandbox_storage_path": path,
     }
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert response.status_code == 422, response.text
     assert not repo.allocations and not repo.operations
 
@@ -1364,7 +1106,7 @@ async def test_omitted_storage_path_preserves_the_profile_mount(compute_api):
     assert saved["sandbox_storage_path"] is None
     assert saved["data_mount"] == "/profile-data"
     assert repo.operations[operation["id"]]["parameters"]["sandbox_storage_path"] is None
-    inventory = await client.get("/admin/agent/servers", headers=ADMIN)
+    inventory = await client.get("/v1/admin/servers", headers=ADMIN)
     assert inventory.status_code == 200
     assert inventory.json()["allocations"][0]["sandbox_storage_path"] == "/profile-data"
 
@@ -1375,7 +1117,7 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
     compute_api, monkeypatch, changed_input
 ):
     client, repo, app = compute_api
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     configure = commands._configuration
     allocate = repo.create_allocation_operation
     first_request_entered = asyncio.Event()
@@ -1414,11 +1156,11 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
         # HTTP dependencies can reorder requests before they reach the command.
         # Start the duplicate only once the original is blocked in configuration.
         await first_request_entered.wait()
-        return await client.post("/admin/agent/servers", headers=ADMIN, json=second_body)
+        return await client.post("/v1/admin/servers", headers=ADMIN, json=second_body)
 
     first, second = await asyncio.wait_for(
         asyncio.gather(
-            client.post("/admin/agent/servers", headers=ADMIN, json=body),
+            client.post("/v1/admin/servers", headers=ADMIN, json=body),
             submit_second_request(),
         ),
         timeout=30,
@@ -1443,7 +1185,7 @@ async def test_automatic_server_setup_skips_live_profile(compute_api, state):
     repo.profiles["second"] = {**repo.profiles["kata"], "id": "second"}
     del body["deployment_profile"]
     body["request_id"] = "automatic-second"
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert response.status_code == 202, response.text
     created = repo.allocations[response.json()["operation"]["allocation_id"]]
     expected = ComputeCommands._stored_profile(repo.profiles["second"])
@@ -1478,11 +1220,13 @@ async def test_automatic_server_setup_prefers_a_free_setup_on_the_running_releas
         return None if running is None else SimpleNamespace(sha=running)
 
     monkeypatch.setattr(compute_resources, "load_control_plane_host_release", release)
-    app.state.compute_commands.automatic_setup = SimpleNamespace(release_directory=Path("/release"))
+    app.state.services.compute_commands.automatic_setup = SimpleNamespace(
+        release_directory=Path("/release")
+    )
     del body["deployment_profile"]
     body["request_id"] = "automatic-running-release"
 
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
 
     # The release read only orders the choice: one that fails still adds the server.
     assert response.status_code == 202, response.text
@@ -1498,7 +1242,7 @@ async def test_automatic_server_setup_reuses_only_confirmed_released_profile(com
     repo.allocations[existing["allocation_id"]]["observed_state"] = state
     del body["deployment_profile"]
     body["request_id"] = "automatic-replacement"
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert response.status_code == 202, response.text
     created = repo.allocations[response.json()["operation"]["allocation_id"]]
     assert created["deployment_profile"]["id"] == "kata"
@@ -1513,7 +1257,7 @@ async def test_automatic_server_setup_refuses_without_available_capacity(compute
         repo.profiles.clear()
     del body["deployment_profile"]
     body["request_id"] = "automatic-unavailable"
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
+    response = await client.post("/v1/admin/servers", headers=ADMIN, json=body)
     assert response.status_code == (409 if configured else 422)
     assert response.json()["detail"]["code"] == "profile_unavailable"
     assert len(repo.allocations) == len(repo.operations) == 1
@@ -1529,7 +1273,7 @@ async def test_automatic_server_setup_preserves_repository_race_refusal(compute_
 
     monkeypatch.setattr(repo, "create_allocation_operation", occupied_after_selection)
     response = await client.post(
-        "/admin/agent/servers",
+        "/v1/admin/servers",
         headers=ADMIN,
         json={
             "name": "Racing addition",
@@ -1550,7 +1294,7 @@ async def test_rotation_checks_revision_and_marks_credential_unverified(compute_
     client, repo, _ = compute_api
     connection_id = await connection(client)
     response = await client.patch(
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"expected_revision": 1, "secret": "rotated-canary"},
     )
@@ -1559,7 +1303,7 @@ async def test_rotation_checks_revision_and_marks_credential_unverified(compute_
     assert response.json()["connection"]["status"] == "unverified"
     assert "rotated-canary" not in response.text
     conflict = await client.patch(
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={"expected_revision": 1, "secret": "stale-canary"},
     )
@@ -1576,7 +1320,7 @@ async def test_policy_is_revisioned_and_does_not_call_extend(compute_api):
     repo.allocations[allocation_id]["scope_complete"] = True
     policy = RenewalPolicy(enabled=True, reason="Finish evaluation").model_dump()
     response = await client.patch(
-        f"/admin/agent/compute-allocations/{allocation_id}/policy",
+        f"/v1/admin/compute-allocations/{allocation_id}/policy",
         headers=ADMIN,
         json={"expected_revision": 1, "policy": policy},
     )
@@ -1584,7 +1328,7 @@ async def test_policy_is_revisioned_and_does_not_call_extend(compute_api):
     assert response.json()["allocation"]["policy"]["enabled"] is True
     assert len(repo.operations) == 1
     conflict = await client.patch(
-        f"/admin/agent/compute-allocations/{allocation_id}/policy",
+        f"/v1/admin/compute-allocations/{allocation_id}/policy",
         headers=ADMIN,
         json={"expected_revision": 1, "policy": policy},
     )
@@ -1603,7 +1347,7 @@ async def test_impact_whitelists_scope_and_irreversible_release_disables_actions
         {"host": "host-a", "compute_node_id": "node-a", "credential_hash": "private-hash"}
     ]
     response = await client.get(
-        f"/admin/agent/compute-allocations/{row['id']}/retirement-impact", headers=ADMIN
+        f"/v1/admin/compute-allocations/{row['id']}/retirement-impact", headers=ADMIN
     )
     assert response.status_code == 200
     assert response.json()["retained_groups"] == 1
@@ -1614,10 +1358,10 @@ async def test_impact_whitelists_scope_and_irreversible_release_disables_actions
     assert "private-hash" not in response.text
     repo.operations[operation["id"]].update(kind="retire", state="unknown")
     row["release_committed_at"] = datetime.now(UTC)
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
     assert observed.json()["operation"]["allowed_actions"] == ["retry"]
     cancel = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/cancel", headers=ADMIN, json={}
+        f"/v1/admin/compute-operations/{operation['id']}/cancel", headers=ADMIN, json={}
     )
     assert cancel.status_code == 409
 
@@ -1651,7 +1395,7 @@ async def test_a_release_that_stopped_its_runners_shows_its_scan_and_cannot_be_c
         },
     )
 
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
 
     view = observed.json()["operation"]
     assert view["allowed_actions"] == ["retry"]
@@ -1669,7 +1413,7 @@ async def test_a_release_that_stopped_its_runners_shows_its_scan_and_cannot_be_c
     ]
     assert "10.0.0.7" not in observed.text
     cancel = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/cancel", headers=ADMIN, json={}
+        f"/v1/admin/compute-operations/{operation['id']}/cancel", headers=ADMIN, json={}
     )
     assert cancel.status_code == 409
     assert repo.operations[operation["id"]]["state"] == "blocked"
@@ -1687,12 +1431,12 @@ async def test_definite_pre_submit_autoscale_rejection_can_be_cancelled(compute_
         result={"external_pending": False},
     )
 
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
 
     assert observed.status_code == 200
     assert observed.json()["operation"]["allowed_actions"] == ["retry", "cancel"]
     cancelled = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/cancel",
+        f"/v1/admin/compute-operations/{operation['id']}/cancel",
         headers=ADMIN,
         json={},
     )
@@ -1715,12 +1459,12 @@ async def test_terminal_autoscale_acquisition_cannot_be_retried(compute_api):
         result={"external_pending": False},
     )
 
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
 
     assert observed.status_code == 200
     assert observed.json()["operation"]["allowed_actions"] == []
     retried = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/retry",
+        f"/v1/admin/compute-operations/{operation['id']}/retry",
         headers=ADMIN,
         json={},
     )
@@ -1734,12 +1478,12 @@ async def test_released_allocation_extension_cannot_be_retried(compute_api):
     repo.allocations[operation["allocation_id"]]["release_committed_at"] = datetime.now(UTC)
     repo.operations[operation["id"]].update(kind="extend", state="blocked")
 
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
 
     assert observed.status_code == 200
     assert observed.json()["operation"]["allowed_actions"] == []
     retried = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/retry",
+        f"/v1/admin/compute-operations/{operation['id']}/retry",
         headers=ADMIN,
         json={},
     )
@@ -1753,10 +1497,10 @@ async def test_released_unknown_acquisition_cannot_be_resolved(compute_api):
     repo.allocations[operation["allocation_id"]]["release_committed_at"] = datetime.now(UTC)
     repo.operations[operation["id"]].update(state="unknown", result={})
 
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
     assert observed.json()["operation"]["allowed_actions"] == []
     resolved = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/resolve",
+        f"/v1/admin/compute-operations/{operation['id']}/resolve",
         headers=ADMIN,
         json={"external_id": "already-released"},
     )
@@ -1768,7 +1512,7 @@ async def test_unknown_acquisition_closes_as_never_created_and_is_audited(comput
     client, repo, _ = compute_api
     _, operation = await allocation(client)
     repo.operations[operation["id"]].update(state="unknown", result={"external_pending": True})
-    path = f"/admin/agent/compute-operations/{operation['id']}"
+    path = f"/v1/admin/compute-operations/{operation['id']}"
 
     observed = await client.get(path, headers=ADMIN)
     assert "confirm_absent" in observed.json()["operation"]["allowed_actions"]
@@ -1790,7 +1534,7 @@ async def test_acquisition_that_named_its_resource_is_not_closed_as_never_create
     repo.operations[operation["id"]].update(
         state="unknown", result={"resource_ref": {"external_id": "experiment"}}
     )
-    path = f"/admin/agent/compute-operations/{operation['id']}"
+    path = f"/v1/admin/compute-operations/{operation['id']}"
 
     observed = await client.get(path, headers=ADMIN)
     assert "confirm_absent" not in observed.json()["operation"]["allowed_actions"]
@@ -1820,13 +1564,13 @@ async def test_terminal_autoscale_lifecycle_advertises_neither_retry_nor_cancel(
         result={"external_pending": False},
     )
 
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
 
     assert observed.status_code == 200
     assert observed.json()["operation"]["allowed_actions"] == []
     for action in ("retry", "cancel"):
         refused = await client.post(
-            f"/admin/agent/compute-operations/{operation['id']}/{action}",
+            f"/v1/admin/compute-operations/{operation['id']}/{action}",
             headers=ADMIN,
             json={},
         )
@@ -1855,12 +1599,12 @@ async def test_unsafe_autoscale_acquisition_does_not_advertise_cancel(
         result=result,
     )
 
-    observed = await client.get(f"/admin/agent/compute-operations/{operation['id']}", headers=ADMIN)
+    observed = await client.get(f"/v1/admin/compute-operations/{operation['id']}", headers=ADMIN)
 
     assert observed.status_code == 200
     assert "cancel" not in observed.json()["operation"]["allowed_actions"]
     cancelled = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/cancel",
+        f"/v1/admin/compute-operations/{operation['id']}/cancel",
         headers=ADMIN,
         json={},
     )
@@ -1883,7 +1627,7 @@ async def test_unresolved_external_result_returns_safe_conflict(compute_api, mon
 
     monkeypatch.setattr(repo, "cancel_operation", refuse_cancel)
     response = await client.post(
-        f"/admin/agent/compute-operations/{operation['id']}/cancel", headers=ADMIN, json={}
+        f"/v1/admin/compute-operations/{operation['id']}/cancel", headers=ADMIN, json={}
     )
     assert response.status_code == 409
     assert response.json()["detail"] == {
@@ -1916,7 +1660,7 @@ async def test_inventory_reports_configured_period_only_for_observable_resources
         provider_id=provider_id,
         observation_error="credentials_expired",
     )
-    response = await client.get("/admin/agent/servers", headers=ADMIN)
+    response = await client.get("/v1/admin/servers", headers=ADMIN)
     assert response.status_code == 200
     resource = response.json()["allocations"][0]
     assert resource["check_interval_seconds"] == expected
@@ -1935,7 +1679,7 @@ async def test_inventory_keeps_stale_observation_warning_until_release_is_confir
         release_committed_at=datetime.now(UTC),
     )
 
-    response = await client.get("/admin/agent/servers", headers=ADMIN)
+    response = await client.get("/v1/admin/servers", headers=ADMIN)
 
     assert response.status_code == 200
     reasons = response.json()["allocations"][0]["blocked_reasons"]
@@ -1962,7 +1706,7 @@ def deployment_bundle() -> str:
 async def test_admin_profile_inputs_are_encrypted_and_never_returned(compute_api):
     client, repo, _ = compute_api
     response = await client.post(
-        "/admin/agent/compute-deployment-profiles",
+        "/v1/admin/compute-deployment-profiles",
         headers=ADMIN,
         json={
             "id": "admin-kata",
@@ -1984,7 +1728,7 @@ async def test_admin_profile_inputs_are_encrypted_and_never_returned(compute_api
     assert "private-key-canary" not in stored["secret_ciphertext"]
     assert "private-key-canary" not in str(stored["configuration"])
 
-    catalog = await client.get("/admin/agent/compute-providers", headers=ADMIN)
+    catalog = await client.get("/v1/admin/compute-providers", headers=ADMIN)
     assert catalog.status_code == 200
     assert catalog.json()["deployment_profiles"] == [
         {"id": "kata", "label": "Kata"},

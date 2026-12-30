@@ -15,10 +15,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from tests.support.audit import BY_ADMIN
+from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
     NodeObservation,
@@ -42,7 +46,7 @@ from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistry,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import RenewalPolicy, UpdateComputePolicy
+from cloud_agent.schemas.compute import UpdateComputePolicy
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
 HOST_KEY = "ssh-ed25519 " + "A" * 68
@@ -309,7 +313,7 @@ class FakeNodes:
         self.docker_stopped.add(target.display_name)
         if source.display_name in self.holding:
             self.holding.add(target.display_name)
-        return TransferResult(bytes_transferred=1024, seconds=1.5, streams=6)
+        return TransferResult(bytes_transferred=1024, seconds=1.5)
 
     async def containers_aside(self, node):
         return {}
@@ -334,7 +338,7 @@ async def rig(store, hosts, monkeypatch):
         [ComputeProviderRegistration(id="cloudlab", label="Fixture", provider=cloud, fields=())]
     )
     commands = ComputeCommands(
-        repository=repository,
+        store=partial_storage(compute_resources=repository),
         registry=registry,
         secrets=ComputeSecretStore(repository, key="x" * 32),
     )
@@ -346,19 +350,21 @@ async def rig(store, hosts, monkeypatch):
         return_value={name: deployment_profile(name) for name in ("slot-a", "slot-b")}
     )
     nodes = FakeNodes(hosts)
-    sandbox_manager = SimpleNamespace(
-        health=AsyncMock(return_value={}), list_sandboxes=AsyncMock(return_value=[])
-    )
+    sandbox_manager = OwningHost()
     for module in (
         "compute_reconcile",
         "compute_retirement",
         "compute_rotation",
     ):
         monkeypatch.setattr(
-            f"cloud_agent.application.{module}.sandbox_manager_for_host",
+            f"cloud_agent.application.compute.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
-    reconciler = ComputeReconciler(commands=commands, host_pool=hosts, bootstrap=nodes)
+    reconciler = ComputeReconciler(
+        commands=commands,
+        store=partial_storage(compute_resources=repository, host_pool=hosts),
+        bootstrap=nodes,
+    )
     request_id = str(uuid4())
     first = await repository.create_allocation_operation(
         request_id=request_id,
@@ -438,6 +444,7 @@ async def ready_slot(r, db) -> tuple[dict, str]:
     await r.commands.update_policy(
         r.allocation_id,
         UpdateComputePolicy(expected_revision=allocation["revision"], policy=policy),
+        **BY_ADMIN,
     )
     return await r.repo.get_allocation(r.allocation_id), host
 

@@ -12,7 +12,7 @@ import {
   formatSnapshotUpdated,
   remainingQuotaPercent,
   quotaSummaryWindow,
-} from '@/lib/subscriptionQuotaFormat';
+} from '@/components/features/agents/subscriptionQuotaFormat';
 import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { SubscriptionQuotaBars } from './SubscriptionQuotaBars';
 
@@ -55,13 +55,13 @@ describe('SubscriptionQuotaBars', () => {
     const bar5h = screen.getByRole('progressbar', { name: '5h quota: 72% remaining' });
     expect(bar5h).toHaveAttribute('aria-valuenow', '72');
     expect(bar5h.firstElementChild).toHaveStyle({ width: '72%' });
-    expect(bar5h.firstElementChild?.className).toContain('bg-emerald-500');
+    expect(bar5h.firstElementChild?.className).toContain('bg-status-success-mark');
     expect(screen.getByText('72% left')).toBeInTheDocument();
     expect(screen.getByText('Resets in 2h 14m')).toBeInTheDocument();
 
     const bar7d = screen.getByRole('progressbar', { name: '7d quota: 18% remaining' });
     expect(bar7d).toHaveAttribute('aria-valuenow', '18');
-    expect(bar7d.firstElementChild?.className).toContain('bg-amber-500');
+    expect(bar7d.firstElementChild?.className).toContain('bg-status-warning-mark');
     expect(screen.getByText('18% left')).toBeInTheDocument();
     expect(
       screen.getByText(/^Resets (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{2}:\d{2}$/),
@@ -70,7 +70,7 @@ describe('SubscriptionQuotaBars', () => {
     expect(screen.getByText('Updated 3m ago')).toBeInTheDocument();
   });
 
-  it('renders rejected status in rose/error and handles null used_percent gracefully', () => {
+  it('renders rejected status in the error colour and handles null used_percent gracefully', () => {
     render(
       <SubscriptionQuotaBars
         snapshot={snapshot({
@@ -91,7 +91,7 @@ describe('SubscriptionQuotaBars', () => {
     const bar = screen.getByRole('progressbar', { name: '5h quota: Limit reached' });
     expect(bar).not.toHaveAttribute('aria-valuenow');
     expect(bar.firstElementChild).toHaveStyle({ width: '0%' });
-    expect(bar.firstElementChild?.className).toContain('bg-rose-500');
+    expect(bar.firstElementChild?.className).toContain('bg-status-error-mark');
     expect(screen.getByText('Limit reached')).toBeInTheDocument();
     expect(screen.getByText('Resets in 48m')).toBeInTheDocument();
   });
@@ -144,7 +144,7 @@ describe('SubscriptionQuotaBars', () => {
     const bar = screen.getByRole('progressbar', { name: '5h quota: Awaiting update' });
     expect(bar).not.toHaveAttribute('aria-valuenow');
     expect(screen.queryByText('0% left')).toBeNull();
-    expect(bar.firstElementChild?.className).toContain('bg-emerald-500');
+    expect(bar.firstElementChild?.className).toContain('bg-status-success-mark');
     expect(screen.getByText('Reset')).toBeInTheDocument();
   });
 

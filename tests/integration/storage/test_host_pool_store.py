@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
+from tests.support.agent_jobs import give_back
 from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.db import heartbeat_one
 from tests.support.host_pool import (
     age_heartbeat as _age_heartbeat,
@@ -20,6 +22,7 @@ from tests.support.host_pool import (
     shared_attestation as _shared_attestation,
 )
 
+from cloud_agent.domain.configuration import ConfigurationChanged
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -274,12 +277,6 @@ async def test_an_admin_write_to_an_unknown_host_says_so_and_writes_nothing(
 ):
     assert await hosts.set_host_status(host="nope", status=HOST_DRAINING) == "unknown"
     assert await hosts.set_host_slots_desired(host="nope", slots=2, **BY_ADMIN) == "unknown"
-    assert (
-        await hosts.set_runner_host_settings(
-            host="nope", changes={"agent_timeout_s": 900}, **BY_ADMIN
-        )
-        is False
-    )
     assert await hosts.get_host(host="nope") is None
 
 
@@ -633,7 +630,7 @@ async def test_the_reaper_marks_only_silent_enrolled_hosts_offline(
     await hosts.register_host(host="never-came-up", credential_hash=hash_secret("cred"))
     async with host_pool_db.acquire() as conn:
         await conn.execute(
-            "UPDATE agent_runner_hosts SET first_seen_at = NOW() - INTERVAL '1 hour' "
+            "UPDATE agent_runner_hosts SET last_seen_at = NOW() - INTERVAL '1 hour' "
             "WHERE host = 'never-came-up'"
         )
     await _enrol(host_pool_store, "disabled", hosts=hosts)
@@ -1078,17 +1075,18 @@ async def test_global_host_settings_change_one_key_at_a_time(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     """Setting one value leaves the others; None clears only the one named."""
-    assert await hosts.host_settings() == {}
+    assert await hosts.host_settings() == (0, {})
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": 7200}, **BY_ADMIN)
-    assert await hosts.host_settings() == {"agent_timeout_s": 7200}
-    await hosts.set_host_settings(
-        changes={"terminal_max_sessions": 32, "agent_timeout_s": 900}, **BY_ADMIN
-    )
-    assert await hosts.host_settings() == {"agent_timeout_s": 900, "terminal_max_sessions": 32}
+    async def save(reviewed: int, **changes) -> int:
+        return await save_settings(host_pool_store, "servers", changes, reviewed=reviewed)
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
-    assert await hosts.host_settings() == {"terminal_max_sessions": 32}
+    await save(0, agent_timeout_s=7200)
+    assert await hosts.host_settings() == (1, {"agent_timeout_s": 7200})
+    await save(1, terminal_max_sessions=32, agent_timeout_s=900)
+    assert (await hosts.host_settings())[1] == {"agent_timeout_s": 900, "terminal_max_sessions": 32}
+
+    await save(2, agent_timeout_s=None)
+    assert await hosts.host_settings() == (3, {"terminal_max_sessions": 32})
 
 
 async def test_global_host_settings_survive_a_missing_policy_row(
@@ -1098,65 +1096,50 @@ async def test_global_host_settings_survive_a_missing_policy_row(
     async with host_pool_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_runner_policy")
 
-    await hosts.set_host_settings(changes={"chat_idle_timeout_s": 600}, **BY_ADMIN)
+    await save_settings(host_pool_store, "servers", {"chat_idle_timeout_s": 600}, reviewed=0)
 
-    assert await hosts.host_settings() == {"chat_idle_timeout_s": 600}
+    assert (await hosts.host_settings())[1] == {"chat_idle_timeout_s": 600}
 
 
-async def test_archive_policy_cas_is_noop_and_lost_response_idempotent(
-    hosts: PostgresHostPoolRepository,
+async def test_the_same_archive_settings_again_are_no_change_whatever_was_reviewed(
+    host_pool_store, hosts: PostgresHostPoolRepository
 ):
+    """Also when the answer to the first save was lost."""
     initial = await hosts.sandbox_archive_settings()
     assert initial["revision"] == 0
     assert initial["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
 
-    changed = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert changed is not None and changed["revision"] == 1
+    async def save(reviewed: int, **changes) -> int:
+        policy = _archive_settings(**changes)
+        return await save_settings(host_pool_store, "sandbox-archive", policy, reviewed=reviewed)
 
-    no_op = await hosts.set_sandbox_archive_settings(
-        expected_revision=1, settings=_archive_settings(), **BY_ADMIN
-    )
-    retry = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert no_op is not None and retry is not None
-    assert no_op["revision"] == retry["revision"] == 1
-    assert no_op["updated_at"] == retry["updated_at"] == changed["updated_at"]
+    assert await save(0) == 1
+    saved = await hosts.sandbox_archive_settings()
+    assert await save(1) == await save(0) == 1
+    assert await hosts.sandbox_archive_settings() == saved
 
-    conflict = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(max_archive_bytes=1024**3), **BY_ADMIN
-    )
-    assert conflict is None
-    future = await hosts.set_sandbox_archive_settings(
-        expected_revision=2, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert future is None
+    for reviewed, changes in ((0, {"enabled": False}), (2, {})):
+        with pytest.raises(ConfigurationChanged):
+            await save(reviewed, **changes)
+    assert await hosts.sandbox_archive_settings() == saved
 
 
-async def test_concurrent_identical_archive_policy_writes_increment_once(
-    host_pool_db,
-    hosts: PostgresHostPoolRepository,
-):
-    results = await asyncio.gather(
+async def test_concurrent_identical_archive_settings_are_saved_once(host_pool_db, host_pool_store):
+    revisions = await asyncio.gather(
         *(
-            hosts.set_sandbox_archive_settings(
-                expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-            )
+            save_settings(host_pool_store, "sandbox-archive", _archive_settings(), reviewed=0)
             for _ in range(8)
         )
     )
 
-    assert all(result is not None and result["revision"] == 1 for result in results)
+    assert revisions == [1] * 8
     async with host_pool_db.acquire() as conn:
         records = await conn.fetch("SELECT action FROM agent_admin_audit_log")
     assert [row["action"] for row in records] == ["agent.sandbox_archive_settings.set"]
 
 
 async def test_archive_policy_missing_singleton_reads_and_recreates_cleanly(
-    host_pool_db,
-    hosts: PostgresHostPoolRepository,
+    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
     async with host_pool_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_runner_policy WHERE id")
@@ -1165,11 +1148,9 @@ async def test_archive_policy_missing_singleton_reads_and_recreates_cleanly(
     assert missing["revision"] == 0
     assert missing["updated_at"] is None
 
-    restored = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
-    )
-    assert restored is not None and restored["revision"] == 1
-    assert restored["updated_at"] is not None
+    policy = _archive_settings()
+    assert await save_settings(host_pool_store, "sandbox-archive", policy, reviewed=0) == 1
+    assert (await hosts.sandbox_archive_settings())["updated_at"] is not None
 
 
 async def test_each_heartbeat_replaces_the_archive_revision_and_is_credential_fenced(
@@ -1261,8 +1242,8 @@ async def test_server_settings_are_kept_apart_from_what_the_host_reports(
         None,
     )
 
-    assert await hosts.set_runner_host_settings(
-        host="runner-a", changes={"source_import_max_mib": 4096}, **BY_ADMIN
+    await save_settings(
+        host_pool_store, "server", {"source_import_max_mib": 4096}, target="runner-a"
     )
     await hosts.record_host_heartbeat(
         host="runner-a",
@@ -1287,9 +1268,7 @@ async def test_server_settings_survive_re_enrollment_and_the_report_does_not(
 ):
     """The admin's values are about the name; the report is about the runner behind it."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    await hosts.set_runner_host_settings(
-        host="runner-a", changes={"agent_timeout_s": 900}, **BY_ADMIN
-    )
+    await save_settings(host_pool_store, "server", {"agent_timeout_s": 900}, target="runner-a")
     await hosts.record_host_heartbeat(
         host="runner-a",
         settings_applied={"agent_timeout_s": 900},
@@ -1379,7 +1358,6 @@ async def test_a_double_terminal_transition_releases_one_slot_not_two(
             job_id=first["id"],
             attempt_id=first["attempt_id"],
             lease_generation=first["lease_generation"],
-            from_states=("running",),
             to_state="succeeded",
         )
 
@@ -1402,14 +1380,9 @@ async def test_reaping_and_finishing_the_same_attempt_releases_one_slot(
         job_id=first["id"],
         attempt_id=first["attempt_id"],
         lease_generation=first["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
-    await host_pool_store.attempt_commands.release_claim(
-        job_id=first["id"],
-        attempt_id=first["attempt_id"],
-        lease_generation=first["lease_generation"],
-    )
+    await give_back(host_pool_store, first)
 
     assert (await hosts.get_host(host="runner-a"))["slots_used"] == 1
 
@@ -1436,7 +1409,6 @@ async def test_slots_never_go_negative_under_concurrent_release(
                 job_id=claim["id"],
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
-                from_states=("running",),
                 to_state="succeeded",
             )
             for claim in claims
@@ -1576,7 +1548,6 @@ async def test_removing_a_busy_host_drains_it_and_the_reaper_finishes_the_job(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -1603,7 +1574,7 @@ async def test_a_busy_removal_is_cancelled_by_putting_it_back_and_forced_at_once
     assert row["removal_requested_at"] is None
 
     assert await hosts.remove_host(host="runner-a") == "draining"
-    assert await hosts.remove_host(host="runner-a", force=True) == "ok"
+    assert await hosts.remove_host(host="runner-a", force=True, reason="now") == "ok"
 
     row = await hosts.get_host(host="runner-a")
     assert row["status"] == HOST_DISABLED
@@ -1632,14 +1603,14 @@ async def test_a_forced_removal_ends_the_work_the_host_was_holding(
     job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
     fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
     residency = await host_pool_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        **fence,
-        host="runner-a",
-        ttl_seconds=600,
+        thread_id=job["thread_id"], **fence, host="runner-a", ttl_seconds=600
     )
     assert residency is not None
 
-    assert await hosts.remove_host(host="runner-a", force=True) == "ok"
+    await host_pool_db.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW() - INTERVAL '11 minutes'"
+    )
+    assert await hosts.remove_host(host="runner-a", force=True, reason="gone") == "ok"
 
     assert await host_pool_store.attempt_commands.heartbeat(**fence, lease_ttl_seconds=600) == {
         "ok": False
@@ -1705,7 +1676,6 @@ async def test_forgetting_a_host_does_not_break_its_attempts(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -1752,11 +1722,7 @@ async def _reclaim_resident_chat(
         idle_timeout_seconds=1800,
     )
     assert abandoned is not None
-    assert await store.attempt_commands.release_claim(
-        job_id=job["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-    )
+    assert await give_back(store, claim)
     reclaimed = await _claim(store, worker_id=worker_id, lease_ttl_seconds=60, host=host)
     assert reclaimed is not None
     reserved = await store.sandbox.reserve_thread_sandbox(
@@ -1815,7 +1781,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     assert (

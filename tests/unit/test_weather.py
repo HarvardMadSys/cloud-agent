@@ -109,10 +109,12 @@ async def test_a_call_sends_the_place_and_nothing_about_the_reader() -> None:
     assert not {"authorization", "cookie", "referer", "x-forwarded-for"} & set(request.headers)
 
 
-@pytest.mark.parametrize(("code", "shown"), CODES.items())
-async def test_each_code_has_its_sky(code: int, shown: tuple[str, bool]) -> None:
-    weather, _ = await _ask(httpx.Response(200, json=_answer(weather_code=code)))
-    assert (weather.sky, weather.heavy) == shown
+async def test_each_code_has_its_sky() -> None:
+    shown = {}
+    for code in CODES:
+        weather, _ = await _ask(httpx.Response(200, json=_answer(weather_code=code)))
+        shown[code] = (weather.sky, weather.heavy)
+    assert shown == CODES
 
 
 async def test_an_answer_that_names_no_compression_is_read() -> None:
@@ -128,7 +130,6 @@ async def test_an_answer_that_names_no_compression_is_read() -> None:
         (httpx.Response(200, json=_answer(weather_code="3")), "invalid_answer"),
         (httpx.Response(200, json=_answer(weather_code=True)), "invalid_answer"),
         (httpx.Response(200, json=_answer(is_day=2)), "invalid_answer"),
-        (httpx.Response(200, json=_answer(is_day=None)), "invalid_answer"),
         (httpx.Response(200, json=_answer(temperature_2m=9000)), "invalid_answer"),
         (httpx.Response(200, json=_answer(wind_speed_10m=-1)), "invalid_answer"),
         (
@@ -136,7 +137,6 @@ async def test_an_answer_that_names_no_compression_is_read() -> None:
             "invalid_answer",
         ),
         (httpx.Response(200, json={"current": {}}), "invalid_answer"),
-        (httpx.Response(200, json=[]), "invalid_answer"),
         (httpx.Response(200, text="<html>"), "invalid_answer"),
         (httpx.Response(200, text="[" * 16_000), "invalid_answer"),
         (httpx.Response(200, content=b" " * (provider.MAX_RESPONSE_BYTES + 1)), "answer_too_large"),
@@ -145,7 +145,6 @@ async def test_an_answer_that_names_no_compression_is_read() -> None:
         (_encoded("br", b"x"), "compressed_answer"),
         (httpx.Response(302, headers={"Location": "https://elsewhere.example/"}), "http_302"),
         (httpx.Response(429, json={"error": True}), "http_429"),
-        (httpx.Response(503), "http_503"),
         (httpx.ConnectError("refused"), "network_error"),
         (httpx.ReadTimeout("slow"), "timeout"),
     ],

@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from cloud_agent_host.container.member_preparation import REQUEST_ENV, RUNNER
 from cloud_agent_host.member_setup.member_homes import empty_place_steps, member_home
-from cloud_agent_host.member_setup.member_preparation import REQUEST_ENV, RUNNER
 
 _SKELETON = {path.name for path in Path("/etc/skel").iterdir()}
 

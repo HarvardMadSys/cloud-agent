@@ -15,7 +15,6 @@ from tests.support.db import live_session_account
 if TYPE_CHECKING:
     import asyncpg
 
-    from cloud_agent.ports import LocalAccountRepository
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -32,7 +31,7 @@ _RACING_SESSION = b"o" * 32
 _NEW_SESSION = b"n" * 32
 
 
-async def _verified_account(store: Storage) -> LocalAccountRepository:
+async def _verified_account(store: Storage) -> None:
     accounts = store.local_accounts
     assert await accounts.create_account(
         account_id=_ACCOUNT_ID,
@@ -47,11 +46,10 @@ async def _verified_account(store: Storage) -> LocalAccountRepository:
     await accounts.issue_email_token(
         account_id=_ACCOUNT_ID, purpose="reset_password", token_hash=_RESET_TOKEN, ttl_s=3600
     )
-    return accounts
 
 
-async def _session(accounts: LocalAccountRepository, token_hash: bytes, password_hash: str):
-    return await accounts.create_session(
+async def _session(store: Storage, token_hash: bytes, password_hash: str):
+    return await store.local_accounts.create_session(
         session_id=token_hash.hex(),
         account_id=_ACCOUNT_ID,
         token_hash=token_hash,
@@ -87,8 +85,9 @@ async def test_old_password_cannot_open_a_session_while_reset_commits(
     host_pool_db: asyncpg.Pool, host_pool_store: Storage, monkeypatch: pytest.MonkeyPatch
 ):
     """A reset that owns the account lock wins over an old-password session."""
-    accounts = await _verified_account(host_pool_store)
-    assert await _session(accounts, _EXISTING_SESSION, _OLD_HASH) is not None
+    await _verified_account(host_pool_store)
+    accounts = host_pool_store.local_accounts
+    assert await _session(host_pool_store, _EXISTING_SESSION, _OLD_HASH) is not None
     assert await live_session_account(host_pool_db, _EXISTING_SESSION) == _ACCOUNT_ID
 
     reset_locked = asyncio.Event()
@@ -117,7 +116,7 @@ async def test_old_password_cannot_open_a_session_while_reset_commits(
         async with asyncio.timeout(10):
             await reset_locked.wait()
             assert reset_pid is not None
-            opening = asyncio.create_task(_session(accounts, _RACING_SESSION, _OLD_HASH))
+            opening = asyncio.create_task(_session(host_pool_store, _RACING_SESSION, _OLD_HASH))
             session_pid = await _wait_for_session_select(host_pool_db, reset_pid, opening)
             assert session_pid != reset_pid and not resetting.done()
             continue_reset.set()
@@ -149,7 +148,7 @@ async def test_old_password_cannot_open_a_session_while_reset_commits(
         )
 
     # Refusing the stale password must not refuse the newly committed one.
-    assert await _session(accounts, _RACING_SESSION, _OLD_HASH) is None
-    opened = await _session(accounts, _NEW_SESSION, _NEW_HASH)
+    assert await _session(host_pool_store, _RACING_SESSION, _OLD_HASH) is None
+    opened = await _session(host_pool_store, _NEW_SESSION, _NEW_HASH)
     assert opened is not None and opened.id == _ACCOUNT_ID
     assert await live_session_account(host_pool_db, _NEW_SESSION) == _ACCOUNT_ID

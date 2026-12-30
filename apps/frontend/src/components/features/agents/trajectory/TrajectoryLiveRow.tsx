@@ -4,6 +4,7 @@
 // is the list's last row already; that row then counts the time (`runningStepKey`), and this one
 // only tells screen readers and shows a call's latest output.
 
+import { LiveDot } from '@/components/ui/LiveDot';
 import {
   ActivityTimer,
   LatestOutput,
@@ -26,6 +27,13 @@ export function trajectoryLiveStatus(live: TrajectoryLive | undefined): LiveStat
   return live?.job.state === 'running' ? liveStatusOf(live.job, live.run) : null;
 }
 
+/** What the status says while an answer is open, which begins before its first word. */
+const ANSWERING: ReadonlySet<LiveStatus['said']> = new Set([
+  'liveStatus.firstResponse',
+  'liveStatus.waiting',
+  'liveStatus.receiving',
+]);
+
 /** The key of the list's `last` step when it is the one `status` describes. */
 function runningStepKey(
   status: LiveStatus | null,
@@ -34,8 +42,8 @@ function runningStepKey(
 ): string | null {
   if (!status || !last || last.jobId !== jobId || last.status !== 'waiting') return null;
   const same = status.tool
-    ? last.callId !== undefined && last.callId === status.tool.call.id
-    : status.said === 'liveStatus.receiving' && last.kind === 'assistant';
+    ? last.key === status.tool.call.spanId
+    : last.kind === 'assistant' && ANSWERING.has(status.said);
   return same ? last.key : null;
 }
 
@@ -51,15 +59,6 @@ export function runningRow(
   return status && key !== null ? { key, startedAt: status.startedAt } : null;
 }
 
-export function RunningDot() {
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-block h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
-    />
-  );
-}
-
 export function TrajectoryLiveRow({
   status,
   onStepRow,
@@ -70,7 +69,7 @@ export function TrajectoryLiveRow({
 }) {
   const { said, agent, tool, startedAt, activity } = status;
   // Under its step's row it covers that row's border: the list's edge follows.
-  const look = onStepRow ? '-mt-px' : 'py-1.5 leading-5 text-gray-600 dark:text-gray-300';
+  const look = onStepRow ? '-mt-px' : 'py-1.5 leading-5 text-secondary';
   return (
     <div
       data-list-row=""
@@ -78,7 +77,7 @@ export function TrajectoryLiveRow({
       className={`relative px-3 text-[12px] ${look}`}
     >
       <div className={onStepRow ? 'sr-only' : 'flex items-center gap-2 pl-2'}>
-        <RunningDot />
+        <LiveDot size="sm" />
         <StatusWords said={said} agent={agent} tool={tool} />
         <span className="ml-auto text-muted">
           <ActivityTimer key={activity.join(':')} startedAt={startedAt} />

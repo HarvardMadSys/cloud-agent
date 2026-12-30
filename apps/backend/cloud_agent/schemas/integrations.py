@@ -6,9 +6,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.domain.source_control import REPO_PATTERN
-from cloud_agent.source_control.source_control_runtime import (
-    LoadStatus,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+from cloud_agent.domain.source_control import (
+    REPO_PATTERN,
+    LoadStatus,
 )
 
 
@@ -36,7 +36,6 @@ class CreateGitHubRepositoryResponse(BaseModel):
 
     repo: str = Field(..., pattern=REPO_PATTERN, max_length=140)
     web_url: str = Field(..., pattern=r"^https?://[^/]+/", max_length=2048)
-    default_branch: str = Field(..., min_length=1, max_length=1024)
     accessible: bool
 
 
@@ -56,6 +55,18 @@ class SourceControlRepository(BaseModel):
     web_url: str | None = None
 
 
+class WithheldRepositories(BaseModel):
+    """An organization that keeps its repositories from the user until something changes there."""
+
+    #: ``None`` where GitHub does not name it.
+    organization: str | None = None
+    #: ``single_sign_on``: the user signs in to it and connects again. ``ip_allow_list``: one of
+    #: its owners allows this deployment's address. ``app_suspended``: it ends the suspension.
+    reason: Literal["single_sign_on", "ip_allow_list", "app_suspended"]
+    #: Where the user starts that sign-on, always under ``https://github.com/orgs/``.
+    sign_on_url: str | None = None
+
+
 class SourceControlProviderResponse(BaseModel):
     """Connection and capability status for one supported provider."""
 
@@ -71,8 +82,13 @@ class SourceControlProviderResponse(BaseModel):
     #: What ``error`` says of a connected account, for a client that words it itself:
     #: ``unreachable`` passes, and its ``repositories`` may lack some; ``reconnect`` does not.
     error_code: Literal["unreachable", "reconnect"] | None = None
+    #: Why a connection that did not end by itself has to be made again: it was made while this
+    #: deployment used another address for the provider.
+    reconnect_reason: Literal["address_changed"] | None = None
     #: The provider is still listing ``repositories``: a later read finds more.
     repositories_reading: bool = False
+    #: Why ``repositories`` lacks some although the provider answered.
+    withheld: list[WithheldRepositories] = Field(default_factory=list)
     #: The deployment's side: ``unavailable`` is configured but not loaded, and being retried.
     #: Required, so no response can default to a state nobody checked.
     load_status: LoadStatus

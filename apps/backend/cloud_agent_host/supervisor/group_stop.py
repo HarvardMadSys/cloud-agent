@@ -7,35 +7,15 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.supervisor.shared_session_state import (
-    SharedMemberManifest,
-    SharedSessionState,
-    _Group,
-    _Member,
-)
-
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import (
-        ChatSandboxInspection,
         ChatSandboxManager,
         ChatSandboxSpec,
     )
-    from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal, StopReason
-    from cloud_agent_host.supervisor.group_lifecycle_state import Hold
+    from cloud_agent_host.supervisor.group_lifecycle_controller import StopReason
+    from cloud_agent_host.supervisor.shared_session_state import _Group, _Member
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
-
-@dataclass
-class StopPlan:
-    """What a stop decided under the lock: the stop it holds and which way it goes."""
-
-    blocked: bool = False
-    retry_pending: bool = False
-    quarantine_unreadable: bool = False
-    #: A never-started container is cleaned up without a final archive.
-    created_cleanup: bool = False
-    stop: Hold | None = None
 
 
 @dataclass(frozen=True)
@@ -45,26 +25,19 @@ class Detached:
     transports: list[Any]
     observations: list[tuple[ChatSandboxSpec, Any]]
     interrupted_turn_locks: list[Any]
-    archive_members: tuple[SharedMemberManifest, ...]
     expected_container_id: str
 
 
 @dataclass(frozen=True)
 class StopRequest:
-    """Who asked for a stop, why, and how its final archive is to be handled."""
+    """Who asked for a stop, why, and how far it goes."""
 
     requested: _Member
     reason: StopReason
-    defer_archive: bool
+    #: Leave the stop unfinished once the container is down.
+    only_stop: bool
+    #: Give the rest of the stop to somebody else.
     hand_off: bool
-
-
-@dataclass
-class StopProgress:
-    """How far a clean stop got, so a failure can record what it left behind."""
-
-    inspection: ChatSandboxInspection | None = None
-    final: StoppedFinal | None = None
 
 
 def detach_members_locked(group: _Group, reason: StopReason) -> Detached:
@@ -94,27 +67,23 @@ def detach_members_locked(group: _Group, reason: StopReason) -> Detached:
         transports=transports,
         observations=observations,
         interrupted_turn_locks=interrupted_turn_locks,
-        archive_members=SharedSessionState.archive_members_locked(group),
         expected_container_id=group.inspection.container_id,
     )
 
 
-def release_detached(
-    manager: ChatSandboxManager, group: _Group, detached: Detached
-) -> Exception | None:
-    """Close the detached transports and observations; the first close failure, if any.
+def release_detached(manager: ChatSandboxManager, group: _Group, detached: Detached) -> bool:
+    """Close the detached transports and observations; whether every transport closed.
 
     This runs before the Docker stop, so each runtime can flush its own session history.
     """
-    flush_error: Exception | None = None
+    flushed = True
     for transport in detached.transports:
         try:
             transport.close()
-        except Exception as exc:
-            if flush_error is None:
-                flush_error = exc
+        except Exception:
+            flushed = False
             logger.exception(
-                "native transport close failed before sandbox final archive",
+                "native transport close failed; this stop gets no checkpoint",
                 extra={
                     "event": "sandbox_native_history_flush_failed",
                     "sandbox_id": group.spec.sandbox_id,
@@ -127,7 +96,7 @@ def release_detached(
     for turn_lock in detached.interrupted_turn_locks:
         with contextlib.suppress(RuntimeError):
             turn_lock.release()
-    return flush_error
+    return flushed
 
 
 def mark_members_stopped_locked(group: _Group, reason: StopReason) -> None:

@@ -9,31 +9,34 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.attachments.models import (
+from cloud_agent.domain.attachments import (
     MAX_ATTACHMENT_FILE_BYTES,
     MAX_ATTACHMENT_PATH_LENGTH,
     MAX_CONTENT_TYPE_LENGTH,
     AttachmentError,
-    AttachmentView,
-    attachment_max_file_bytes,
     attachment_size_label,
     safe_attachment_path,
 )
+from cloud_agent.schemas.attachments import AttachmentView
+from cloud_agent.settings import attachment_max_file_bytes
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.attachments import AttachmentRepository
+    from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent/uploads", tags=["agent-uploads"])
+router = APIRouter(
+    prefix="/v1/uploads", tags=["agent-uploads"], dependencies=[Depends(never_cached)]
+)
 
 #: Base64 expands by 4/3, plus padding.
 _MAX_ENCODED = (MAX_ATTACHMENT_FILE_BYTES // 3 + 1) * 4 + 16
@@ -42,12 +45,6 @@ MAX_UPLOAD_REQUEST_BYTES = 8 * 1024 * 1024
 #: Base64 characters decoded per call, a whole number of quanta. binascii holds the GIL for a
 #: whole call; between slices the event loop can take it back.
 _DECODE_SLICE = 256 * 1024
-
-
-class _UploadsStorage(Protocol):
-    """Only the owner's staged uploads are needed here."""
-
-    attachments: AttachmentRepository
 
 
 class CreateUpload(BaseModel):
@@ -95,39 +92,29 @@ def _decode_upload(content: str) -> bytes:
     )
 
 
-def upload_http_error(exc: AttachmentError) -> HTTPException:
-    """Map a domain refusal to a useful owner-facing error."""
-    return typed_error(400, "invalid_upload", str(exc))
-
-
 async def create_upload(
     body: CreateUpload,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _UploadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AttachmentView:
     """Stage one file for a task the owner has not submitted yet."""
     try:
         path = safe_attachment_path(body.path)
         # Off the event loop: a 5 MiB file takes about 10 ms to decode.
         content = await asyncio.to_thread(_decode_upload, body.content_base64)
-    except AttachmentError as exc:
-        raise upload_http_error(exc) from exc
     except (binascii.Error, ValueError) as exc:
-        raise upload_http_error(AttachmentError("Upload content is not valid base64.")) from exc
-    try:
-        max_file_bytes = attachment_max_file_bytes()
-        if len(content) > max_file_bytes:
-            raise AttachmentError(
-                f"Each file must be {attachment_size_label(max_file_bytes)} or smaller."
-            )
-        row = await require_store(store).attachments.create_attachment(
-            user_id=user["user_id"],
-            path=path,
-            content=content,
-            content_type=body.content_type,
+        raise AttachmentError("Upload content is not valid base64.") from exc
+    max_file_bytes = attachment_max_file_bytes()
+    if len(content) > max_file_bytes:
+        raise AttachmentError(
+            f"Each file must be {attachment_size_label(max_file_bytes)} or smaller."
         )
-    except AttachmentError as exc:
-        raise upload_http_error(exc) from exc
+    row = await require_store(store).attachments.create_attachment(
+        user_id=user["user_id"],
+        path=path,
+        content=content,
+        content_type=body.content_type,
+    )
     return AttachmentView.model_validate(row)
 
 
@@ -145,7 +132,7 @@ router.add_api_route(
 async def delete_upload(
     attachment_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _UploadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Drop a staged upload; once a turn has accepted a file, the turn owns it."""
     removed = await require_store(store).attachments.delete_attachment(

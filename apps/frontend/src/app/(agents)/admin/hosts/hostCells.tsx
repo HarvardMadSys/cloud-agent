@@ -1,28 +1,9 @@
 'use client';
 
-// The small pieces a host's fact rows are made of: the status in words, a
-// measured reading with its bar, and the toggle that opens the host's details.
-
-import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { StatusText, type StatusTone } from '@/components/ui/StatusText';
-import type { AgentRunnerHost } from '@/lib/api/admin';
+// A measured reading of a host, with its bar.
 
 import type { CapacityCell } from './capacity';
-import { hostStatusLabel } from './format';
-
-const STATUS_TONES: Record<string, StatusTone> = {
-  online: 'success',
-  draining: 'warning',
-  enrolling: 'info',
-  disabled: 'neutral',
-};
-
-/** The host's status in words, with a dot that repeats it in colour. */
-export function StatusBadge({ host }: { host: AgentRunnerHost }) {
-  return (
-    <StatusText tone={STATUS_TONES[host.status] ?? 'neutral'}>{hostStatusLabel(host)}</StatusText>
-  );
-}
+import { RESOURCE_FILL, type Resource } from '@/design/colors/charts';
 
 /**
  * A 0-100 reading as a bar beside its number.
@@ -33,12 +14,12 @@ export function StatusBadge({ host }: { host: AgentRunnerHost }) {
  * measured — the same rule the number follows — and `aria-hidden`, because the
  * number beside it is the accessible reading and an unlabelled bar is not.
  */
-function Meter({ value, muted }: { value: number; muted: boolean }) {
+function Meter({ value, of, muted }: { value: number; of: Resource; muted: boolean }) {
   const width = Math.min(100, Math.max(0, value));
   return (
     <span aria-hidden className="block h-1 w-16 shrink-0 overflow-hidden rounded-full bg-border">
       <span
-        className={`block h-full rounded-full ${muted ? 'bg-border-strong' : 'bg-muted'}`}
+        className={`block h-full rounded-full ${muted ? 'bg-border-strong' : RESOURCE_FILL[of]}`}
         style={{ width: `${width}%` }}
       />
     </span>
@@ -49,6 +30,7 @@ export function CapabilityCell({
   cell,
   muted = false,
   meter = null,
+  of = 'turns',
   className = '',
 }: {
   cell: CapacityCell;
@@ -56,49 +38,22 @@ export function CapabilityCell({
   muted?: boolean;
   /** The cell's own 0-100 reading, or null when nothing was measured. */
   meter?: number | null;
+  of?: Resource;
 }) {
   return (
     <div
       // A stale observation keeps its number and loses its confidence; the
-      // muted value reinforces the explicit warning under Status.
+      // muted value reinforces the explicit warning over the curves.
       className={`${muted ? 'text-muted' : 'text-foreground'} ${className}`}
       title={cell.title ?? undefined}
     >
       <span className="flex flex-wrap items-center gap-x-3">
         <span className="tabular-nums">{cell.text}</span>
-        {meter !== null && <Meter value={meter} muted={muted} />}
+        {meter !== null && <Meter value={meter} of={of} muted={muted} />}
       </span>
       {cell.note !== null && (
         <span className="mt-0.5 block text-xs text-secondary">{cell.note}</span>
       )}
     </div>
-  );
-}
-
-export function RowToggle({
-  open,
-  name,
-  panelId,
-  onClick,
-}: {
-  open: boolean;
-  name: string;
-  panelId: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={`${open ? 'Hide details for' : 'Show details for'} ${name}`}
-      aria-controls={panelId}
-      onClick={onClick}
-      className="ui-button ui-button-secondary gap-1.5 px-3 py-1.5 text-xs"
-    >
-      <DisclosureChevron open={open} />
-      {/* The band holds the server's usage history and its runtime settings,
-          so the toggle names neither one. */}
-      <span aria-hidden="true">Details</span>
-    </button>
   );
 }

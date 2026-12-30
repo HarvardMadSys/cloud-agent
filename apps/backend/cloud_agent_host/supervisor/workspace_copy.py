@@ -39,13 +39,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
-    from cloud_agent_host.supervisor.shared_session_state import (
-        SharedMemberManifest,
-        SharedSessionState,
-        _Group,
-    )
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
@@ -259,7 +256,7 @@ class WorkspaceCopies:
             ) as (_, container_id):
                 held_at = time.monotonic()
                 saved = self._save(source, container_id, wanted=request.point)
-                setup = self._manager.read_environment_setup_marker(
+                setup = self._manager.markers.read_environment_setup_marker(
                     source.spec, expected_container_id=container_id
                 )
                 self._copy_folders(container_id, group, chat.resident_slot_id or 0)
@@ -269,7 +266,7 @@ class WorkspaceCopies:
             _left(deadline)
             self._lifecycle.ensure_running(group, start_seq=request.start_seq)
             if setup is not None:
-                self._manager.write_environment_setup_marker(
+                self._manager.markers.write_environment_setup_marker(
                     spec, setup, expected_container_id=group.inspection.container_id
                 )
             with self._state.lock:

@@ -128,7 +128,6 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
         job_id=source["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     sibling = await _create_job(job_store, task_prompt="forked sibling")
@@ -297,7 +296,6 @@ async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
             job_id=parent["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="succeeded",
         )
     # In its group the turn holds one membership. Without a group it holds none
@@ -364,7 +362,6 @@ async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     # Model legacy membership loss without the same-transaction tail cleanup.
@@ -399,14 +396,10 @@ async def test_a_success_that_skipped_settlement_is_refused_loudly(job_pool, job
         "lease_generation": claim["lease_generation"],
     }
     with pytest.raises(TurnNotSettled, match="settle"):
-        await job_store.attempt_commands.transition(
-            **fence, from_states=("running",), to_state="succeeded"
-        )
+        await job_store.attempt_commands.transition(**fence, to_state="succeeded")
     assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
     await _settled(job_pool, job_store, job["id"])
-    assert await job_store.attempt_commands.transition(
-        **fence, from_states=("running",), to_state="succeeded"
-    )
+    assert await job_store.attempt_commands.transition(**fence, to_state="succeeded")
 
 
 async def test_conversations_activity_counts_an_earlier_turn_finishing_last(
@@ -434,7 +427,6 @@ async def test_conversations_activity_counts_an_earlier_turn_finishing_last(
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -487,9 +479,14 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
 
     from cloud_agent.api import routes
     from cloud_agent.api._owner_auth import require_agent_owner
-    from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
+    from cloud_agent.api.deps import (
+        get_agent_app_credentials,
+        get_github_app,
+        get_owner_directory,
+        get_storage,
+    )
     from cloud_agent.api.errors import install_domain_errors
-    from cloud_agent.application import follow_ups
+    from cloud_agent.application import conversation_access
 
     job, claim, sandbox = await _reserve_shared_chat(job_store, user_id=OWNER_ID)
     origin = await _create_job(job_store, user_id=OWNER_ID)
@@ -528,7 +525,6 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     command_rows = []
@@ -551,10 +547,11 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": job["user_id"]}
     app.dependency_overrides[get_storage] = lambda: job_store
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
+    app.dependency_overrides[get_github_app] = lambda: None
     app.dependency_overrides[get_owner_directory] = lambda: None
-    monkeypatch.setattr(follow_ups, "require_entitled_repo", AsyncMock())
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", AsyncMock())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        path = f"/v1/agent/threads/{job['thread_id']}/messages"
+        path = f"/v1/tasks/{job['thread_id']}/messages"
         headers = {"Idempotency-Key": "side-receipt-contract"}
         body = {
             "prompt": "side question",

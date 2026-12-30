@@ -5,7 +5,7 @@ Neither route answers nor logs the code, the state or any of the App's secrets.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from fastapi import Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,7 +19,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.github_app_manifest import (
+from cloud_agent.application.integrations.github_app_manifest import (
     MAX_NAME_CHARS,
     ManifestLimitReached,
     finish_manifest,
@@ -27,16 +27,10 @@ from cloud_agent.application.github_app_manifest import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, SettingsRepository, SourceControlRepository
+    from cloud_agent.storage.assembly import Storage
 
 
-class _Storage(Protocol):
-    source_control: SourceControlRepository
-    settings: SettingsRepository
-    audit: AuditRepository
-
-
-router = admin_router("/admin/agent/source-control/github-app", tags=["admin"])
+router = admin_router("/v1/admin/source-control/github-app", tags=["admin"])
 
 
 class GitHubAppManifestRequest(BaseModel):
@@ -90,7 +84,7 @@ class GitHubAppCreated(BaseModel):
 )
 async def start_github_app_manifest(
     body: GitHubAppManifestRequest,
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> GitHubAppManifestStart:
     """Start creating the App on GitHub; nothing is saved until GitHub sends the code back."""
@@ -117,7 +111,7 @@ async def start_github_app_manifest(
 async def finish_github_app_manifest(
     body: GitHubAppManifestFinish,
     request: Request,
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> GitHubAppCreated:
     """Exchange GitHub's code for the App's credentials and save them all at once."""

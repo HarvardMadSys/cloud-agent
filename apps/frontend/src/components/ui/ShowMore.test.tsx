@@ -70,6 +70,19 @@ it('keeps the focus and ignores a press while more is read', () => {
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it.each(['text', 'button', 'compact', 'row'] as const)(
+  'has no hover of its own while more is read, as %s',
+  (look) => {
+    render(
+      <ShowMore busy look={look} onClick={vi.fn()}>
+        Loading…
+      </ShowMore>,
+    );
+    // Every hover asks for a control that is `ready:`.
+    expect(button().className).not.toMatch(/(?:^|\s)(?:hover|active):/);
+  },
+);
+
 it('keeps the focus while there is more, then hands it to the first row of the last page', async () => {
   render(<Paged pages={[['a'], ['b'], ['c', 'd']]} />);
   await pressMore();

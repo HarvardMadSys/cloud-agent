@@ -40,12 +40,11 @@ from tests.support.sandbox_manager_stand_ins import (
 from cloud_agent.schemas.hosts import RetainedSandboxStop
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
-from cloud_agent_host.container.chat_sandbox import (
-    ACTIVATION_TMPFS,
-    ChatSandboxManager,
-)
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_members import _RetainedExecProcess
 from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
     ChatSandboxInspection,
     ChatSandboxStatus,
 )
@@ -57,33 +56,31 @@ from cloud_agent_host.container.sandbox import (
     TerminalProcess,
 )
 from cloud_agent_host.drivers import TurnResult
-from cloud_agent_host.environment_tests import environment_run_spec
-from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
-from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
+from cloud_agent_host.environment.environment_run import environment_run_spec
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.manager_api import workspaces as workspaces_mod
 from cloud_agent_host.manager_api.terminal_manager import (
     MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
     _TerminalManager,
 )
 from cloud_agent_host.manager_api.terminals import _terminal_sse_frame
-from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestProcess
 from cloud_agent_host.observe.tool_windows import ToolMark
-from cloud_agent_host.resident_transport import ResidentLaunch
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
-from cloud_agent_host.supervisor.group_archive_policy import (
-    ControllerArchivePolicy,
-)
-from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.terminal_session import (
     MAX_TERMINAL_BUFFER_BYTES,
     MAX_TERMINAL_BUFFER_EVENTS,
     _TerminalLimits,
     _TerminalSession,
 )
-from cloud_agent_host.workspace_git import run_git
+from cloud_agent_host.workspace.workspace_commands import _run_sandbox
+from cloud_agent_host.workspace.workspace_git import run_git
+from cloud_agent_shared.contract.manager_members import SharedIdleStopRequest
+from cloud_agent_shared.contract.manager_start import SharedTurnRequest
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 pytestmark = pytest.mark.usefixtures("no_docker_daemon")
@@ -407,76 +404,12 @@ async def test_environment_cancel_takes_the_supervisor_lock_off_the_event_loop()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("path", "extra"),
-    [
-        ("/shared-sandboxes/athr_source/archive-initial/status", {}),
-        (
-            "/shared-sandboxes/athr_source/archive-initial",
-            {"base_sha": "a" * 40},
-        ),
-    ],
-)
-async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
-    monkeypatch: pytest.MonkeyPatch,
-    path: str,
-    extra: dict[str, object],
-) -> None:
-    archive = ArchiveController([])
-    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
-    unsafe = "https://s3.invalid/private-object?credential=secret s3://private-bucket/private-key"
-    failure = SandboxError(unsafe)
-    safe = (
-        "archive failure (phase=initial, type=ClientError, code=AccessDenied, status=403); "
-        "archive failure (phase=fail_stop_final, type=ClientError, code=SlowDown, status=503)"
-    )
-    observed: list[BaseException] = []
-
-    def fail_capture(*_args, **_kwargs):
-        raise failure
-
-    def safe_detail(error: BaseException) -> str:
-        observed.append(error)
-        return safe
-
-    supervisor.capture_initial_archive = fail_capture  # type: ignore[attr-defined]
-    monkeypatch.setattr(archives_mod, "archive_failure_http_detail", safe_detail)
-    app = create_app(
-        backend=ProcessBackend(acknowledged_unsafe=True),
-        token="sandbox_manager-secret",
-        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_controller=archive,  # type: ignore[arg-type]
-    )
-    payload = {
-        **_identity(),
-        "token": "lease-token",
-        "preparation_id": "ajob_initial",
-        **extra,
-    }
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        await deliver_archive_policy(client, "sandbox_manager-secret")
-        response = await client.post(
-            path,
-            headers={"X-Agent-Workspace-Token": "sandbox_manager-secret"},
-            json=payload,
-        )
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": safe}
-    assert unsafe not in response.text
-    assert observed == [failure]
-
-
-@pytest.mark.asyncio
 async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree(monkeypatch):
     supervisor = SharedSupervisor()
     backend = ProcessBackend(acknowledged_unsafe=True)
     roots: list[object] = []
     monkeypatch.setattr(
-        backend, "preflight", lambda *, workdir_root=None: roots.append(workdir_root)
+        backend, "check_ready", lambda *, workdir_root=None: roots.append(workdir_root)
     )
     app = create_app(
         backend=backend,
@@ -566,8 +499,6 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
         ) as client:
             await deliver_archive_policy(client, "sandbox-manager-secret")
         assert supervisor.started is True
-        assert supervisor.archive_markerless_prepare_hook is not None
-        assert supervisor.archive_markerless_prepare_hook(None, None) is True
 
     assert supervisor.shutdown_stopped is True
     assert events[-6:] == [
@@ -926,87 +857,6 @@ async def test_a_job_id_is_not_a_workspace_even_when_the_supervisor_owns_it():
     assert host_workspace.json()["detail"] == "shared chat workspace is not materialized"
 
 
-@pytest.mark.asyncio
-async def test_an_invalid_profiling_context_never_rejects_a_sandbox_request():
-    """Measurement settings must not be able to fail a startup."""
-    supervisor = SharedSupervisor()
-    app = manager_app(supervisor)
-    headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
-    identity = _identity()
-    live = {
-        "run_id": "run-1",
-        "measurement_id": "msm_x",
-        "operation": "attempt.startup",
-        "expires_at": time.time() + 60,
-    }
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        plain = await client.post(
-            "/shared-sandboxes/athr_source/acquire",
-            headers=headers,
-            json={**identity, "owner": "attempt:1", "activation_generation": 4},
-        )
-        selected = await client.post(
-            "/shared-sandboxes/athr_source/acquire",
-            headers=headers,
-            json={
-                **identity,
-                "owner": "attempt:1",
-                "activation_generation": 4,
-                "profiling": live,
-            },
-        )
-        plain_resident = await client.post(
-            "/shared-sandboxes/athr_source/resident",
-            headers=headers,
-            json={"token": "lease", "launch": _launch()},
-        )
-        selected_resident = await client.post(
-            "/shared-sandboxes/athr_source/resident",
-            headers=headers,
-            json={"token": "lease", "launch": _launch(), "profiling": live},
-        )
-        # Deliberately unusable selections on BOTH endpoints: a measurement
-        # setting must never be able to reject the sandbox request carrying it.
-        for broken in (
-            {**live, "run_id": "r" * 200},
-            {**live, "run_id": None, "expires_at": "soon"},
-            {**live, "measurement_id": 17, "operation": ["not", "a", "string"]},
-            "not even an object",
-            {},
-        ):
-            rejected = await client.post(
-                "/shared-sandboxes/athr_source/acquire",
-                headers=headers,
-                json={
-                    **identity,
-                    "owner": "attempt:1",
-                    "activation_generation": 4,
-                    "profiling": broken,
-                },
-            )
-            assert rejected.status_code == 200, ("acquire", broken)
-            rejected_resident = await client.post(
-                "/shared-sandboxes/athr_source/resident",
-                headers=headers,
-                json={"token": "lease", "launch": _launch(), "profiling": broken},
-            )
-            assert rejected_resident.status_code == 200, ("resident", broken)
-
-    assert plain.status_code == 200
-    assert selected.status_code == 200
-    assert plain_resident.status_code == 200
-    assert selected_resident.status_code == 200
-    acquired = [call for call in supervisor.calls if call[0] == "acquire"]
-    residents = [call for call in supervisor.calls if call[0] == "resident"]
-    assert acquired[0][2] is None
-    assert acquired[1][2] == live
-    assert residents[0][2] is None
-    assert residents[1][2] == live
-
-
 def _runner_client(app) -> SandboxManagerClient:
     """The runner's own client, wired to this sandbox manager app in-process."""
 
@@ -1024,7 +874,7 @@ def _runner_client(app) -> SandboxManagerClient:
                 )
             return httpx.Response(
                 answered.status_code,
-                headers={"content-type": answered.headers.get("content-type", "")},
+                headers=answered.headers,
                 content=answered.content,
             )
 
@@ -1059,7 +909,7 @@ def test_runner_github_credential_survives_sandbox_manager_roundtrip_without_ent
     launches = []
 
     class RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             launches.append(launch)
             return session_descriptor(thread_id)
 
@@ -1092,7 +942,7 @@ def test_a_runtime_refusal_reaches_the_runner_in_the_runtimes_own_words(refusal)
     """Regression: a refused resident launch read as an opaque platform failure."""
 
     class _RefusingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             raise refusal
 
     client = _runner_client(manager_app(_RefusingSupervisor()))
@@ -1110,7 +960,7 @@ def test_an_unexpected_sandbox_manager_failure_names_its_type_and_route_but_not_
     """A failure no route anticipated still answers a body the runner can read."""
 
     class _CrashingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             raise OSError(24, "Too many open files", "/var/lib/agent/private-state")
 
     client = _runner_client(manager_app(_CrashingSupervisor()))
@@ -1158,7 +1008,7 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     launches: list[ResidentLaunch] = []
 
     class _RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(self, thread_id, token, launch, **_options):
             launches.append(launch)
             return session_descriptor(thread_id)
 
@@ -1186,30 +1036,6 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     assert tools.mcp_base_url == "http://agent-mcp:8000"
     assert tools.mcp_credential == "mcp-token"
     assert plain.mcp_base_url == ""
-
-
-def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():
-    """A sandbox manager without the JSON answer, mid-rollout, still yields a findable error."""
-    client = SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret")
-    client._client.close()
-    client._client = httpx.Client(
-        transport=httpx.MockTransport(
-            lambda _request: httpx.Response(500, text="Internal Server Error")
-        )
-    )
-    try:
-        with pytest.raises(SandboxManagerError) as raised:
-            client.settle_shared(
-                "athr_source", token="lease", job_id="ajob_source", context_status="new"
-            )
-    finally:
-        client.close()
-
-    assert raised.value.status_code == 500
-    assert str(raised.value) == (
-        "shared Session Supervisor rejected the lifecycle transition (settle): "
-        "HTTP 500 Internal Server Error"
-    )
 
 
 @pytest.mark.asyncio

@@ -9,9 +9,11 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_audit
-from cloud_agent.domain.audit import PEOPLE, actions_in
+from cloud_agent.domain.audit import ACTIONS, PEOPLE, actions_in
+from cloud_agent.domain.audited_changes import RecordedChange
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -34,6 +36,7 @@ def _row(row_id: int, action: str = "agent.runner_host.drain", **over: Any) -> d
         "target_id": "rtx6000b",
         "target_label": None,
         "details": {"host": "rtx6000b"},
+        "changes": [],
         "success": True,
         "outcome": "applied",
         "reason": None,
@@ -67,7 +70,7 @@ async def audit_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-audit-admin")
     trail = FakeTrail()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(audit_log=trail)
+    use_services(app, storage=SimpleNamespace(audit_log=trail))
     app.include_router(admin_audit.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, trail, app
@@ -76,7 +79,7 @@ async def audit_api(monkeypatch):
 @pytest.mark.asyncio
 async def test_only_an_admin_reads_the_trail(audit_api) -> None:
     client, trail, _ = audit_api
-    response = await client.get("/admin/agent/audit-log")
+    response = await client.get("/v1/admin/audit-log")
     assert response.status_code in {401, 403}
     assert trail.calls == []
 
@@ -87,7 +90,7 @@ async def test_a_page_is_newest_first_with_a_cursor_to_the_next(audit_api) -> No
     trail.rows = [_row(5), _row(4), _row(3)]
     trail.failures = (3, datetime(2026, 11, 5, 8, 0, tzinfo=UTC))
 
-    response = await client.get("/admin/agent/audit-log?limit=2", headers=ADMIN)
+    response = await client.get("/v1/admin/audit-log?limit=2", headers=ADMIN)
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -106,8 +109,8 @@ async def test_people_are_shown_unless_everything_is_asked_for(audit_api) -> Non
     """Automation, the control plane's policy and self-service stay out by default."""
     client, trail, _ = audit_api
 
-    await client.get("/admin/agent/audit-log", headers=ADMIN)
-    await client.get("/admin/agent/audit-log?actors=all", headers=ADMIN)
+    await client.get("/v1/admin/audit-log", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?actors=all", headers=ADMIN)
 
     default, everything = trail.calls
     assert default["actor_types"] == PEOPLE == ("admin", "named_token", "break_glass")
@@ -119,9 +122,9 @@ async def test_people_are_shown_unless_everything_is_asked_for(audit_api) -> Non
 async def test_a_filter_asks_only_for_its_own_actions(audit_api) -> None:
     client, trail, _ = audit_api
 
-    await client.get("/admin/agent/audit-log?category=servers", headers=ADMIN)
-    await client.get("/admin/agent/audit-log?category=settings", headers=ADMIN)
-    await client.get("/admin/agent/audit-log?category=accounts", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?category=servers", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?category=settings", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?category=accounts", headers=ADMIN)
 
     servers, settings, accounts = trail.calls
     assert servers["actions"] == actions_in("servers")
@@ -135,16 +138,70 @@ async def test_a_filter_asks_only_for_its_own_actions(audit_api) -> None:
 
 
 @pytest.mark.asyncio
+async def test_changes_can_be_asked_for_without_what_was_only_looked_at(audit_api) -> None:
+    """The Overview lists the newest changes, however many rows of data access came after them."""
+    client, trail, _ = audit_api
+
+    await client.get("/v1/admin/audit-log?kind=change&limit=5", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?kind=change&category=servers", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?kind=change&category=sensitive_access", headers=ADMIN)
+
+    changes, servers, none = (set(call["actions"]) for call in trail.calls)
+    assert changes == {name for name, action in ACTIONS.items() if action.kind == "change"}
+    assert "agent.database.query" not in changes
+    assert "agent.admin_token.shared_use" not in changes
+    assert servers == set(actions_in("servers"))
+    # Two filters that no action meets ask for none, and not for every action.
+    assert none
+    assert not none & set(ACTIONS)
+
+
+@pytest.mark.asyncio
 async def test_a_user_or_a_target_narrows_the_read(audit_api) -> None:
     client, trail, _ = audit_api
 
-    await client.get("/admin/agent/audit-log?user=acct-7", headers=ADMIN)
-    await client.get("/admin/agent/audit-log?target_type=sandbox&target_id=asbx_1", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?user=acct-7", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?target_type=sandbox&target_id=asbx_1", headers=ADMIN)
 
     by_user, by_target = trail.calls
     assert by_user["subject_user_id"] == "acct-7"
     assert by_user["target"] is None
     assert by_target["target"] == ("sandbox", "asbx_1")
+
+
+@pytest.mark.asyncio
+async def test_a_setting_is_named_with_its_document_and_its_server(audit_api) -> None:
+    client, trail, _ = audit_api
+
+    async def status(query: str) -> int:
+        response = await client.get(f"/v1/admin/audit-log?{query}", headers=ADMIN)
+        return response.status_code
+
+    assert await status("document=application&setting=turns.max_running_per_user") == 200
+    assert await status("document=server&host=cedar&setting=slots") == 200
+    assert await status("document=lease&allocation_id=a1&setting=reason") == 200
+    # A setting that a later release no longer has still has its records.
+    assert await status("document=servers&setting=gone") == 200
+    assert [call["setting"] for call in trail.calls] == [
+        ("application", None, "turns.max_running_per_user"),
+        ("server", "cedar", "slots"),
+        ("lease", "a1", "reason"),
+        ("servers", None, "gone"),
+    ]
+    for incomplete in (
+        "setting=slots",
+        "document=application",
+        "host=cedar",
+        "document=server&setting=slots",
+        "document=servers&host=cedar&setting=slots",
+        "document=lease&host=cedar&setting=reason",
+        "document=lease&setting=reason",
+        "allocation_id=a1",
+        "document=other&setting=slots",
+        "document=application&setting=",
+    ):
+        assert await status(incomplete) == 422, incomplete
+    assert len(trail.calls) == 4
 
 
 @pytest.mark.asyncio
@@ -166,7 +223,7 @@ async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
         ),
     ]
 
-    entry = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"][0]
+    entry = (await client.get("/v1/admin/audit-log", headers=ADMIN)).json()["entries"][0]
 
     assert entry["category"] == "accounts"
     assert entry["kind"] == "change"
@@ -197,7 +254,7 @@ async def test_a_named_token_entry_names_the_token_and_its_owner(audit_api) -> N
         _row(3, actor_id="token:atk_gone", actor_type="named_token", actor_label=None),
     ]
 
-    named, lost = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
+    named, lost = (await client.get("/v1/admin/audit-log", headers=ADMIN)).json()["entries"]
 
     assert named["actor_type"] == "named_token"
     assert named["actor_account_id"] is None
@@ -229,10 +286,21 @@ async def test_an_entry_says_whether_an_account_was_since_closed_or_erased(audit
         ),
     ]
 
-    entry = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"][0]
+    entry = (await client.get("/v1/admin/audit-log", headers=ADMIN)).json()["entries"][0]
 
     assert (entry["actor_deleted"], entry["actor_erased"]) == (True, True)
     assert (entry["subject_deleted"], entry["subject_erased"]) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_an_entry_says_what_changed(audit_api) -> None:
+    client, trail, _ = audit_api
+    trail.rows = [_row(2, changes=[RecordedChange("slots", True, 4, 8, secret=False)]), _row(1)]
+
+    entries = (await client.get("/v1/admin/audit-log", headers=ADMIN)).json()["entries"]
+
+    slots = {"key": "slots", "has_previous": True, "previous": 4, "value": 8, "secret": False}
+    assert [entry["changes"] for entry in entries] == [[slots], []]
 
 
 @pytest.mark.asyncio
@@ -242,6 +310,7 @@ async def test_a_bad_filter_or_page_size_is_refused(audit_api) -> None:
     for query in (
         "category=nope",
         "actors=robots",
+        "kind=nope",
         "limit=0",
         "limit=101",
         "before=0",
@@ -252,7 +321,7 @@ async def test_a_bad_filter_or_page_size_is_refused(audit_api) -> None:
         "since=2026-12-02T00:00:00Z&until=2026-12-01T00:00:00Z",
         "since=2026-12-01T00:00:00Z&until=2026-12-01T00:00:00Z",
     ):
-        response = await client.get(f"/admin/agent/audit-log?{query}", headers=ADMIN)
+        response = await client.get(f"/v1/admin/audit-log?{query}", headers=ADMIN)
         assert response.status_code == 422, query
     assert trail.calls == []
 
@@ -262,7 +331,7 @@ async def test_sensitive_access_has_its_own_filter(audit_api) -> None:
     client, trail, _ = audit_api
     trail.rows = [_row(2, "agent.database.query"), _row(1, "agent.database.pgadmin.open")]
 
-    response = await client.get("/admin/agent/audit-log?category=sensitive_access", headers=ADMIN)
+    response = await client.get("/v1/admin/audit-log?category=sensitive_access", headers=ADMIN)
 
     assert response.status_code == 200
     assert set(trail.calls[0]["actions"]) == {
@@ -277,8 +346,8 @@ async def test_sensitive_access_has_its_own_filter(audit_api) -> None:
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(audit_api) -> None:
     client, _, app = audit_api
-    app.state.storage = None
-    response = await client.get("/admin/agent/audit-log", headers=ADMIN)
+    use_services(app, storage=None)
+    response = await client.get("/v1/admin/audit-log", headers=ADMIN)
     assert response.status_code == 503
 
 
@@ -287,7 +356,7 @@ async def test_text_action_and_time_filters_reach_the_trail(audit_api) -> None:
     client, trail, _ = audit_api
 
     await client.get(
-        "/admin/agent/audit-log",
+        "/v1/admin/audit-log",
         params={
             "action": "agent.runner_host.drain",
             "actor": " juncheng ",
@@ -299,7 +368,7 @@ async def test_text_action_and_time_filters_reach_the_trail(audit_api) -> None:
         },
         headers=ADMIN,
     )
-    await client.get("/admin/agent/audit-log?q=%20&actor=&since=2026-12-01T00:00:00", headers=ADMIN)
+    await client.get("/v1/admin/audit-log?q=%20&actor=&since=2026-12-01T00:00:00", headers=ADMIN)
 
     narrowed, blank = trail.calls
     assert narrowed["action"] == "agent.runner_host.drain"
@@ -332,7 +401,7 @@ async def test_a_running_operation_says_when_it_last_changed(audit_api) -> None:
         _row(1),
     ]
 
-    entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
+    entries = (await client.get("/v1/admin/audit-log", headers=ADMIN)).json()["entries"]
 
     assert entries[0]["progress_at"] == "2026-10-09T13:00:00Z"
     assert entries[1]["progress_at"] is None

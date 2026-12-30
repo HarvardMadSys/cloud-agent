@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, Query, Request
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
@@ -18,11 +18,14 @@ from cloud_agent.api._compute_route_policy import (
 )
 from cloud_agent.api.admin_token_access import SETUP_QUESTION
 from cloud_agent.api.deps import app_storage, get_client_ip, log_admin_action, verify_admin_access
-from cloud_agent.application.compute_resources import (
+from cloud_agent.application.compute.compute_resources import (
     ComputeCommands,  # noqa: TC001 - FastAPI resolves annotations.
 )
 from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import (
+    AutomaticDeploymentSetup,  # noqa: TC001 — FastAPI resolves annotations at runtime.
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.schemas.compute import (
@@ -30,11 +33,8 @@ from cloud_agent.schemas.compute import (
     AddComputeConnection,
     AddDeploymentProfile,
     AddServerRequest,
-    AutomaticDeploymentSetup,
     CancelComputeOperation,
-    ChameleonDefaults,
     CheckServerRequest,
-    CloudLabDefaults,
     ComputeOperationAction,
     ExtendComputeRequest,
     GenerateSshKey,
@@ -43,14 +43,10 @@ from cloud_agent.schemas.compute import (
     ResolveComputeOperation,
     RetireComputeRequest,
     RotateComputeRequest,
-    SignInKey,
-    UpdateCloudLabAutoscaling,
     UpdateComputeConnection,
     UpdateComputePolicy,
 )
 from cloud_agent.schemas.compute_views import (
-    ChameleonDefaultsResponse,
-    CloudLabDefaultsResponse,
     CloudLabPreferredNodes,
     ComputeAllocationResponse,
     ComputeAutomaticSetupResponse,
@@ -65,15 +61,15 @@ from cloud_agent.schemas.compute_views import (
     ComputeRetirementImpact,
     ComputeServerCheckResponse,
     ComputeServerSnapshot,
-    ComputeSignInKey,
 )
+from cloud_agent.workers.process_services import MainServices, services_of
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
 logger = get_logger(__name__)
 
-router = admin_router("/admin/agent", route_class=ComputeSensitiveRoute)
+router = admin_router("/v1/admin", route_class=ComputeSensitiveRoute)
 
 
 def _answers(model: type[BaseModel], status: int = 200) -> dict[str, Any]:
@@ -100,17 +96,12 @@ class _DeploymentProfileRoute(ComputeSensitiveRoute, AdmittedBodyRoute):
 
 def get_compute_commands(request: Request) -> ComputeCommands:
     """The stable control plane owns adapters, encrypted credentials and workers."""
-    commands = getattr(request.app.state, "compute_commands", None)
-    if commands is None:
-        raise HTTPException(
-            status_code=503, detail="Compute resource management is not configured."
-        )
-    return commands
+    return services_of(request.app, MainServices).compute_commands
 
 
 async def _audit(request: Request, actor: str, action: str, **identifiers: str) -> None:
     # Never audit request bodies, provider parameters, secret material or user supplied
-    # connection names. The saved forms (defaults, SSH key, autoscaling) are recorded by the
+    # connection names. The saved forms (defaults, SSH key, autoscaling, lease) are recorded by the
     # repository that saves them, field by field. Only changes are audited: the Servers page polls
     # the reads every 30 seconds.
     await log_admin_action(
@@ -235,8 +226,14 @@ async def create_automatic_setup(
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Generate recoverable encrypted setups through explicitly selected SSH access."""
-    result = await commands.create_automatic_setup(payload)
+    """Generate recoverable encrypted setups through explicitly selected SSH access.
+
+    Answers 409 ``configuration_changed``, as a save of the configuration does, where somebody else
+    changed one of the saved values since ``reviewed_revision``.
+    """
+    result = await commands.create_automatic_setup(
+        payload, actor_id=actor, admin_ip=get_client_ip(request)
+    )
     await _audit(
         request,
         actor,
@@ -244,63 +241,6 @@ async def create_automatic_setup(
         profile_id=",".join(profile["id"] for profile in result["profiles"]),
     )
     return result
-
-
-@router.put("/compute-ssh-key", **_answers(ComputeSignInKey))
-async def set_sign_in_key(
-    request: Request,
-    payload: SignInKey,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Name the saved SSH key every server and Server setup's machine sign in with."""
-    return await commands.set_sign_in_key(payload, actor_id=actor, admin_ip=get_client_ip(request))
-
-
-@router.get("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
-async def cloudlab_defaults(
-    _actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Read non-secret defaults for new CloudLab servers."""
-    return {"defaults": await commands.provider_defaults("cloudlab")}
-
-
-@router.put("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
-async def set_cloudlab_defaults(
-    request: Request,
-    payload: CloudLabDefaults,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Replace non-secret defaults for new CloudLab servers."""
-    defaults = await commands.set_provider_defaults(
-        "cloudlab", payload, actor_id=actor, admin_ip=get_client_ip(request)
-    )
-    return {"defaults": defaults}
-
-
-@router.get("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
-async def chameleon_defaults(
-    _actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Read non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    return {"defaults": await commands.provider_defaults("chameleon")}
-
-
-@router.put("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
-async def set_chameleon_defaults(
-    request: Request,
-    payload: ChameleonDefaults,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    defaults = await commands.set_provider_defaults(
-        "chameleon", payload, actor_id=actor, admin_ip=get_client_ip(request)
-    )
-    return {"defaults": defaults}
 
 
 @router.get("/compute-autoscaling/cloudlab")
@@ -319,17 +259,18 @@ async def cloudlab_preferred_nodes(
     return await commands.cloudlab_preferred_nodes()
 
 
-@router.put("/compute-autoscaling/cloudlab")
-async def set_cloudlab_autoscaling(
+@router.post("/compute-autoscaling/retry")
+async def retry_autoscaling(
     request: Request,
-    payload: UpdateCloudLabAutoscaling,
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Compare and replace the singleton autoscaling policy."""
-    return await commands.set_cloudlab_autoscaling(
-        payload, actor_id=actor, admin_ip=get_client_ip(request)
-    )
+    """Let the pool add servers again after it stopped, or waits, because servers failed.
+
+    409 ``autoscaling_nothing_to_retry`` when none did, and ``autoscaling_disabled`` when the pool is
+    off.
+    """
+    return await commands.retry_autoscaling(actor_id=actor, admin_ip=get_client_ip(request))
 
 
 @router.get("/compute-connections", **_answers(ComputeConnectionList))
@@ -510,8 +451,9 @@ async def policy(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Save a revisioned renewal policy independently of an extension request."""
-    allocation = await commands.update_policy(allocation_id, payload)
-    await _audit(request, actor, "allocation.policy", allocation_id=allocation_id)
+    allocation = await commands.update_policy(
+        allocation_id, payload, actor_id=actor, admin_ip=get_client_ip(request)
+    )
     return {"allocation": allocation}
 
 

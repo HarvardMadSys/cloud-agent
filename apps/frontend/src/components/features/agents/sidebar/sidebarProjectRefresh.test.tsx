@@ -72,7 +72,11 @@ function Tree({
   owner?: string;
 }) {
   const scope = useMemo(
-    () => ({ owner, tracker: createProjectRefreshTracker(), read: createSidebarReadQueue() }),
+    () => ({
+      owner,
+      tracker: createProjectRefreshTracker(),
+      read: createSidebarReadQueue(listAgentConversations),
+    }),
     [owner],
   );
   scope.tracker.observe(data, refresh, reorder);

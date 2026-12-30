@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -47,35 +48,46 @@ def _step(job: str, name: str) -> dict:
 TEST_SHARDS = "${{ fromJSON(needs.changes.outputs.pytest_shards || '[1, 2]') }}"
 
 
-@pytest.mark.parametrize("job", SHARDED)
-def test_every_event_splits_the_slow_jobs(job: str) -> None:
-    definition = _jobs()[job]
-    assert definition["strategy"]["fail-fast"] is False
-    if job == "test":
-        assert definition["strategy"]["matrix"]["shard"] == TEST_SHARDS
-        assert definition["env"]["SHARD"] == "${{ matrix.shard }}/${{ strategy.job-total }}"
-        assert definition["env"]["PYTEST_SELECTION"] == "${{ needs.changes.outputs.pytest }}"
-    else:
-        total = SHARDS[job]
-        assert definition["strategy"]["matrix"]["shard"] == list(range(1, total + 1))
-        assert definition["env"]["SHARD"] == f"${{{{ matrix.shard }}}}/{total}"
-        assert definition["name"].endswith(f"${{{{ matrix.shard }}}}/{total})")
-    assert "${{ matrix.shard }}" in definition["name"], "each shard needs its own check name"
+def test_every_event_splits_the_slow_jobs() -> None:
+    wrong = {}
+    for job in SHARDED:
+        definition = _jobs()[job]
+        matrix, env = definition["strategy"]["matrix"], definition["env"]
+        if job == "test":
+            total = "${{ strategy.job-total }}"
+            shards = TEST_SHARDS
+            selected = env["PYTEST_SELECTION"] == "${{ needs.changes.outputs.pytest }}"
+        else:
+            total = SHARDS[job]
+            shards = list(range(1, total + 1))
+            selected = definition["name"].endswith(f"${{{{ matrix.shard }}}}/{total})")
+        holds = {
+            "fail-fast": definition["strategy"]["fail-fast"] is False,
+            "shards": matrix["shard"] == shards,
+            "SHARD": env["SHARD"] == f"${{{{ matrix.shard }}}}/{total}",
+            "selection or total": selected,
+            "a check name for each shard": "${{ matrix.shard }}" in definition["name"],
+        }
+        if not all(holds.values()):
+            wrong[job] = [rule for rule, held in holds.items() if not held]
+    assert not wrong
 
 
-@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "pull_request"])
-def test_the_default_tier_splits_unless_only_the_readers_run(event: str) -> None:
+def test_the_default_tier_splits_unless_only_the_readers_run() -> None:
     """Two shards for the whole tier on every event; one for the readers alone."""
-    whole = ci_affected.plan(
-        [("M", "apps/backend/cloud_agent/__init__.py")],
-        event=event,
-        web=False,
-        read_base=lambda _: None,
-        read_head=lambda _: None,
-        exists=lambda _: True,
-    )
-    assert whole.outputs()["pytest"] == "all"
-    assert whole.outputs()["pytest_shards"] == "[1,2]"
+    outputs = {
+        event: ci_affected.plan(
+            [("M", "apps/backend/cloud_agent/__init__.py")],
+            event=event,
+            web=False,
+            read_base=lambda _: None,
+            read_head=lambda _: None,
+            exists=lambda _: True,
+        ).outputs()
+        for event in ("push", "workflow_dispatch", "pull_request")
+    }
+    planned = {event: (out["pytest"], out["pytest_shards"]) for event, out in outputs.items()}
+    assert planned == dict.fromkeys(outputs, ("all", "[1,2]"))
     assert ci_affected.Plan().outputs()["pytest_shards"] == "[1,2]"
     readers = ci_affected.Plan(pytest="readers").outputs()
     assert readers["pytest_shards"] == "[1]"
@@ -118,44 +130,33 @@ WEB_QUICK_CHECKS = {
     "prettier": ("Prettier", 1),
     "typescript": ("TypeScript", 2),
 }
-
-
-@pytest.mark.parametrize(("check", "step", "shard"), [(k, *v) for k, v in WEB_QUICK_CHECKS.items()])
-def test_once_per_commit_steps_run_in_the_shard_the_gate_expects(
-    check: str, step: str, shard: int
-) -> None:
-    """Each quick check runs in exactly one shard, the one `Every check passed` names."""
-    definition = _step("check", step)
-    assert definition["id"] == check
-    assert definition["if"] == f"matrix.shard == {shard}"
-    assert 1 <= shard <= SHARDS["check"]
-    gate = _step("check", "Every check passed")
-    assert gate["env"]["CHECK_SHARDS"].split() == [
-        f"{name}={owner}" for name, (_, owner) in WEB_QUICK_CHECKS.items()
-    ]
-    assert f"{check}=${{{{ steps.{check}.outcome }}}}" in gate["env"]["RESULTS"]
-
-
-#: The build checks in `Web builds`, by step id and name, and the shard each runs in.
 WEB_BUILD_CHECKS = {
     "server-only": ("Server-only guard", 1),
     "runtime-config": ("Runtime site config", 2),
 }
 
 
-@pytest.mark.parametrize(("check", "step", "shard"), [(k, *v) for k, v in WEB_BUILD_CHECKS.items()])
-def test_each_build_check_runs_in_the_shard_the_gate_expects(
-    check: str, step: str, shard: int
+@pytest.mark.parametrize(
+    ("job", "checks"), [("check", WEB_QUICK_CHECKS), ("web-build", WEB_BUILD_CHECKS)]
+)
+def test_once_per_commit_steps_run_in_the_shard_the_gate_expects(
+    job: str, checks: dict[str, tuple[str, int]]
 ) -> None:
-    definition = _step("web-build", step)
-    assert definition["id"] == check
-    assert definition["if"] == f"matrix.shard == {shard}"
-    assert 1 <= shard <= SHARDS["web-build"]
-    gate = _step("web-build", "Every check passed")
-    assert gate["env"]["CHECK_SHARDS"].split() == [
-        f"{name}={owner}" for name, (_, owner) in WEB_BUILD_CHECKS.items()
+    """Each check runs in exactly one shard, the one `Every check passed` names."""
+    gate = _step(job, "Every check passed")["env"]
+    assert gate["CHECK_SHARDS"].split() == [
+        f"{name}={owner}" for name, (_, owner) in checks.items()
     ]
-    assert f"{check}=${{{{ steps.{check}.outcome }}}}" in gate["env"]["RESULTS"]
+    found = {check: _step(job, step) for check, (step, _) in checks.items()}
+    assert {check: (step["id"], step["if"]) for check, step in found.items()} == {
+        check: (check, f"matrix.shard == {shard}") for check, (_, shard) in checks.items()
+    }
+    assert {shard for _, shard in checks.values()} <= set(range(1, SHARDS[job] + 1))
+    unread = [c for c in checks if f"{c}=${{{{ steps.{c}.outcome }}}}" not in gate["RESULTS"]]
+    assert not unread
+
+
+#: The build checks in `Web builds`, by step id and name, and the shard each runs in.
 
 
 def test_the_browser_suite_is_split_over_the_build_shards() -> None:
@@ -243,9 +244,10 @@ def test_a_cancelled_step_stops_the_build(tmp_path: Path) -> None:
     assert _gone(int(fetch.read_text()))
 
 
-@pytest.mark.parametrize(
-    ("shard", "outcomes", "passes"),
-    [
+def test_a_build_shard_cannot_report_checks_it_skipped() -> None:
+    step = _step("web-build", "Every check passed")
+    wrong = []
+    for shard, outcomes, passes in [
         # What each shard really reports: its own check ran, the other skipped.
         ("1/4", {"server-only": "success", "runtime-config": "skipped"}, True),
         ("2/4", {"server-only": "skipped", "runtime-config": "success"}, True),
@@ -269,30 +271,26 @@ def test_a_cancelled_step_stops_the_build(tmp_path: Path) -> None:
             {"server-only": "skipped", "runtime-config": "success", "browser-install": "failure"},
             False,
         ),
-    ],
-)
-def test_a_build_shard_cannot_report_checks_it_skipped(
-    shard: str, outcomes: dict[str, str], passes: bool
-) -> None:
-    step = _step("web-build", "Every check passed")
-    outcomes = {"browser-install": "success", "browser": "success", **outcomes}
-    results = " ".join(
-        f"{name}={outcomes[name]}"
-        for name in ("server-only", "runtime-config", "browser-install", "browser")
-    )
-    completed = subprocess.run(
-        ["bash", "-c", step["run"]],
-        env={
-            **os.environ,
-            "RESULTS": results,
-            "CHECK_SHARDS": step["env"]["CHECK_SHARDS"],
-            "SHARD": shard,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert (completed.returncode == 0) is passes, completed.stdout
+    ]:
+        reported = {"browser-install": "success", "browser": "success", **outcomes}
+        completed = subprocess.run(
+            ["bash", "-c", step["run"]],
+            env={
+                **os.environ,
+                "RESULTS": " ".join(
+                    f"{name}={reported[name]}"
+                    for name in ("server-only", "runtime-config", "browser-install", "browser")
+                ),
+                "CHECK_SHARDS": step["env"]["CHECK_SHARDS"],
+                "SHARD": shard,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if (completed.returncode == 0) is not passes:
+            wrong.append((shard, outcomes, completed.stdout))
+    assert not wrong
 
 
 DOCKER_CHECKS = (
@@ -366,9 +364,11 @@ def test_a_node_image_step_builds_the_image_its_test_builds(
     assert _step("test-docker", build_step)["run"].split() == command
 
 
-@pytest.mark.parametrize(
-    ("shard", "outcomes", "passes"),
-    [
+def test_a_shard_cannot_report_checks_it_skipped() -> None:
+    """Execute the gate step; only a shard that never runs a check may skip it."""
+    step = _step("check", "Every check passed")
+    wrong = []
+    for shard, outcomes, passes in [
         # What each shard really reports: its own checks ran, the others skipped.
         ("1/2", {"eslint": "success", "prettier": "success", "typescript": "skipped"}, True),
         ("2/2", {"eslint": "skipped", "prettier": "skipped", "typescript": "success"}, True),
@@ -400,30 +400,26 @@ def test_a_node_image_step_builds_the_image_its_test_builds(
         # Unsharded, every check runs.
         ("1/1", {"eslint": "skipped", "prettier": "success", "typescript": "success"}, False),
         ("1/1", {"eslint": "success", "prettier": "success", "typescript": "success"}, True),
-    ],
-)
-def test_a_shard_cannot_report_checks_it_skipped(
-    shard: str, outcomes: dict[str, str], passes: bool
-) -> None:
-    """Execute the gate step; only a shard that never runs a check may skip it."""
-    step = _step("check", "Every check passed")
-    outcomes = {"tests": "success", **outcomes}
-    results = " ".join(
-        f"{name}={outcomes[name]}" for name in ("eslint", "prettier", "typescript", "tests")
-    )
-    completed = subprocess.run(
-        ["bash", "-c", step["run"]],
-        env={
-            **os.environ,
-            "RESULTS": results,
-            "CHECK_SHARDS": step["env"]["CHECK_SHARDS"],
-            "SHARD": shard,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert (completed.returncode == 0) is passes, completed.stdout
+    ]:
+        reported = {"tests": "success", **outcomes}
+        completed = subprocess.run(
+            ["bash", "-c", step["run"]],
+            env={
+                **os.environ,
+                "RESULTS": " ".join(
+                    f"{name}={reported[name]}"
+                    for name in ("eslint", "prettier", "typescript", "tests")
+                ),
+                "CHECK_SHARDS": step["env"]["CHECK_SHARDS"],
+                "SHARD": shard,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if (completed.returncode == 0) is not passes:
+            wrong.append((shard, outcomes, completed.stdout))
+    assert not wrong
 
 
 @pytest.mark.parametrize(("job", "step"), [("test", "Pytest"), ("test-db", "Pytest (dbtest tier)")])
@@ -461,11 +457,35 @@ def test_one_shard_skips_duplicate_collection_but_split_runs_keep_it(
     if job == "test":
         # The whole tier records what each test file reads for the check after it.
         assert commands[-1].startswith("run pytest -p tests.support.repository_reads ")
+    folder = "tests/integration" if job == "test-db" else "tests"
     if shard == "1/1":
-        assert commands[-1].endswith(" tests")
+        assert commands[-1].endswith(f" {folder}")
     else:
         assert f"ci_shard.py --shard {shard}" in commands[0]
+        if job == "test-db":
+            assert commands[0].endswith(f" -m dbtest {folder}")
         assert commands[-1].endswith(" tests/integration/example.py tests/unit/example.py")
+
+
+@pytest.mark.parametrize("tier", ["dbtest", "not external and not dbtest"])
+def test_a_database_test_outside_the_folder_of_its_tier_is_refused(
+    tmp_path: Path, tier: str
+) -> None:
+    """The database tier collects tests/integration alone, and would leave it out silently."""
+    stray = tmp_path / "test_stray.py"
+    stray.write_text("import pytest\n\n@pytest.mark.dbtest\ndef test_a(): ...\n")
+    completed = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", tier, str(stray)),
+            *("-p", "tests.conftest", "-c", os.devnull, "--rootdir", str(tmp_path)),
+        ],
+        cwd=WORKFLOW.parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == pytest.ExitCode.INTERRUPTED, completed.stdout
+    assert "test_stray.py: a dbtest belongs in tests/integration" in completed.stdout
 
 
 def test_the_readers_alone_run_in_one_shard_without_recording(tmp_path: Path) -> None:
@@ -495,7 +515,8 @@ def test_the_readers_alone_run_in_one_shard_without_recording(tmp_path: Path) ->
     commands = log.read_text().splitlines()
     assert commands[0] == "run python scripts/ci_affected.py readers"
     assert commands[1] == (
-        "run pytest -n 4 --dist loadfile -q -m not external and not dbtest "
+        "run pytest -o tmp_path_retention_policy=failed -n 4 --dist loadfile "
+        "-q -m not external and not dbtest "
         f"--junitxml={tmp_path}/unit.xml "
         "tests/unit/test_reads_docs.py tests/unit/test_reads web.py"
     )

@@ -11,11 +11,11 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import catalog
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.domain.agent_access import AgentAccess
 
-PATH = "/v1/agent/notifications/state"
+PATH = "/v1/notifications/state"
 
 
 @pytest.fixture

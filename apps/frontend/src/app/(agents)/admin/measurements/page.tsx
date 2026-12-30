@@ -3,128 +3,80 @@
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 
-import { PageHeader } from '@/components/ui/PageHeader';
-import { RefreshButton } from '@/components/ui/RefreshButton';
+import { ListHead } from '@/components/features/admin/list/ListHead';
 
-import { ReadNotice } from '../ReadNotice';
-import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
-import { profilingRuns } from '../reads/measurements';
 import { Notice } from '../console';
 import { AdminRequired } from '../shared';
-import { MeasurementControlPanel } from './MeasurementControlPanel';
-import { SamplesPanel } from './SamplesPanel';
-import { TimingsOutline, TimingsPanel } from './TimingsPanel';
-import { WriterLoss } from './WriterLoss';
-import { SERVER_SIDE_NOTE } from './present';
-import {
-  MEASUREMENTS_PATH,
-  namesRecords,
-  selectionFromQuery,
-  selectionQuery,
-  type MeasurementSelection,
-} from './selection';
-import { useAdminRead } from '../useAdminRead';
 import { useQueryFilters } from '../useQueryFilters';
+import {
+  linkedTo,
+  linkFromQuery,
+  openRow,
+  queryFromLink,
+  SAMPLES_PATH,
+  type MeasurementView,
+} from './measurementLink';
+import { TITLE } from './MeasurementsHead';
+import { MEASUREMENTS_PATH, type MeasurementSelection } from './selection';
+import { SamplesView } from './SamplesView';
+import { StartupView } from './startups/StartupView';
+import type { StartupSelection } from './startups/startupSelection';
+
+const VIEWS: { value: MeasurementView; label: string }[] = [
+  { value: 'startup', label: 'Startup' },
+  { value: 'samples', label: 'Terminals and files' },
+];
+
+/** Where an address that cannot be read leads on to: all that its view has. */
+const ALL: Record<MeasurementView, { href: string; label: string }> = {
+  startup: { href: MEASUREMENTS_PATH, label: 'Show all startups' },
+  samples: { href: SAMPLES_PATH, label: 'Show all measurements' },
+};
 
 /**
- * The list of runs, and the run to read: the one the link names, else the newest. A link that names
- * records is read across every run, wherever they are. `known` is false until there is a list, kept
- * or new, to say which is newest.
+ * How long the service takes: how turns start, which every turn records, and what is timed while
+ * measurement is turned on. Only the view on screen reads anything.
  */
-function useRunToRead(
-  selection: MeasurementSelection,
-  refreshKey: number,
-  onDenied: () => void,
-  enabled: boolean,
-) {
-  const runs = useAdminRead(useAdminView(profilingRuns), refreshKey, onDenied, enabled);
-  const newest = runs.data?.runs[0]?.run_id ?? null;
-  if (selection.run !== null) return { runs, runId: selection.run, known: true };
-  if (namesRecords(selection)) return { runs, runId: null, known: true };
-  return { runs, runId: newest, known: runs.answered };
-}
-
-const queryFromLink = ({ selection, error }: ReturnType<typeof selectionFromQuery>) =>
-  error ? null : selectionQuery(selection);
-
 export default function AdminMeasurementsPage() {
-  // A link this page cannot serve is shown as it is until the admin chooses to read something else.
-  const [{ selection, error: linkError }, setLink] = useQueryFilters(
-    selectionFromQuery,
-    queryFromLink,
-  );
+  const [link, setLink] = useQueryFilters(linkFromQuery, queryFromLink, openRow, linkedTo);
   const [denied, setDenied] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
   const onDenied = useCallback(() => setDenied(true), []);
-  const update = useCallback(
-    (patch: Partial<MeasurementSelection>) =>
-      setLink((current) => ({ selection: { ...current.selection, ...patch }, error: null })),
+  const changeStartups = useCallback(
+    (patch: Partial<StartupSelection>) =>
+      setLink((last) => ({ ...last, startups: { ...last.startups, ...patch }, error: null })),
     [setLink],
   );
-
-  const { runs, runId, known } = useRunToRead(selection, refreshKey, onDenied, !linkError);
-
+  const changeSamples = useCallback(
+    (patch: Partial<MeasurementSelection>) =>
+      setLink((last) => ({ ...last, samples: { ...last.samples, ...patch }, error: null })),
+    [setLink],
+  );
   if (denied) return <AdminRequired />;
-
+  const tabs = {
+    label: 'Views',
+    items: VIEWS,
+    current: link.view,
+    onChange: (view: MeasurementView) => setLink((last) => ({ ...last, view, error: null })),
+  };
+  const of = { tabs, onDenied };
+  const all = ALL[link.view];
   return (
     <AdminPage section="measurements">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1 basis-80">
-            <PageHeader title="Measurements" about={SERVER_SIDE_NOTE} />
-          </div>
-          {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
-          <RefreshButton onClick={() => setRefreshKey((value) => value + 1)} />
-        </div>
-        {!linkError && <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />}
-      </div>
-
-      <h2 className="sr-only">Measurements</h2>
-
-      {linkError ? (
-        <Notice error>
-          {linkError} Nothing was read.{' '}
-          <Link className="underline" href={MEASUREMENTS_PATH}>
-            Show all measurements
-          </Link>
-        </Notice>
-      ) : (
+      {link.error !== null ? (
         <>
-          <ReadNotice
-            error={
-              runs.error &&
-              (runs.stale
-                ? `The list of runs could not be read again. ${runs.error}`
-                : `The list of runs could not be read, so samples are shown from every run. ${runs.error}`)
-            }
-            stale={runs.stale}
-            what="runs"
-            onRetry={runs.retry}
-          />
-          {!known && <TimingsOutline />}
-          {runId && (
-            <TimingsPanel
-              key={runId}
-              runId={runId}
-              runs={runs.data?.runs ?? []}
-              onPick={(run) => update({ run, measurement: null })}
-              onDenied={onDenied}
-              refreshKey={refreshKey}
-              unsettled={runs.loading}
-            />
-          )}
-          {known && (
-            <SamplesPanel
-              selection={selection}
-              runId={runId}
-              update={update}
-              onDenied={onDenied}
-              refreshKey={refreshKey}
-              unsettled={runs.loading}
-            />
-          )}
+          <ListHead title={TITLE} tabs={tabs} />
+          <Notice error>
+            {link.error} Nothing was read.{' '}
+            <Link className="underline" href={all.href}>
+              {all.label}
+            </Link>
+          </Notice>
         </>
+      ) : link.view === 'startup' ? (
+        <StartupView selection={link.startups} change={changeStartups} {...of} />
+      ) : (
+        <SamplesView selection={link.samples} change={changeSamples} {...of} />
       )}
     </AdminPage>
   );

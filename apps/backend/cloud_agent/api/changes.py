@@ -3,19 +3,22 @@
 Each changed job or thread is sent the moment Postgres says it changed. The stream replays
 nothing: ``hello`` comes once it collects the owner's changes, so a tab that reads its lists
 after that misses none, and ``resync`` when changes may have been missed. ``live`` in both says
-whether pushes are flowing; while it is false a tab reads on its own clock.
+whether pushes are flowing; while it is false a tab reads on its own clock. ``quiet_ms`` in
+``hello`` says for how long before it nothing of the owner's changed, so a page opened within
+that time need not read again what it read before the stream was up.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from cloud_agent.api._job_views import _iso
+from cloud_agent.api._live_stream import KEEPALIVE_S, SSE_HEADERS
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
     owner_stream_closes_at,
@@ -36,27 +39,10 @@ from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from cloud_agent.ports import ConversationQueries, LedgerRepository
+    from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent")
-
-#: A comment frame after this long without one. The web client gives up a stream that delivers
-#: nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS``), so keep this well under that.
-_KEEPALIVE_S = 15.0
-
-_SSE_HEADERS = {
-    "Cache-Control": "no-cache, no-transform",
-    "Connection": "keep-alive",
-    "X-Accel-Buffering": "no",
-}
-
-
-class _ChangesStorage(Protocol):
-    """The capabilities the change stream reads through: rows, and usage."""
-
-    conversation_queries: ConversationQueries
-    ledger: LedgerRepository
+router = APIRouter(prefix="/v1")
 
 
 def _frame(event: str, data: dict[str, Any]) -> str:
@@ -79,7 +65,7 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
     """A conversation's push.
 
     A tab skips its reads for a push one revision after the last in which only ``revision`` and
-    ``updated_at`` moved (``onlyActivityMoved`` in ``agentPush.ts``), so a write that changes
+    ``updated_at`` moved (``onlyActivityMoved`` in ``pushedRecords.ts``), so a write that changes
     something a tab reads must change a value here too. The tab compares with ``===``, so each
     value is flat.
     """
@@ -97,7 +83,7 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _rows(
-    store: _ChangesStorage, signal: OwnerChangeSignal, user_id: str, changes: OwnerChanges
+    store: Storage, signal: OwnerChangeSignal, user_id: str, changes: OwnerChanges
 ) -> dict[str, list[dict[str, Any]]]:
     """The current values of the changed jobs and threads, as the owner holds them.
 
@@ -115,7 +101,7 @@ async def _rows(
 
 
 async def _usage(
-    store: _ChangesStorage,
+    store: Storage,
     signal: OwnerChangeSignal,
     user_id: str,
     job_id: str,
@@ -137,7 +123,7 @@ async def _usage(
 async def stream_owner_changes(
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ChangesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     signal: OwnerChangeSignal | None = Depends(get_owner_change_signal),
 ) -> StreamingResponse:
     """Stream the caller's changed jobs and conversations as SSE.
@@ -157,14 +143,16 @@ async def stream_owner_changes(
         closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, user_id)
         with signal.subscribe(user_id) as subscription:
-            yield _frame("hello", {"live": signal.listening})
+            # Subscribed first, so no change falls between the quiet time and the pushes.
+            quiet_ms = int(signal.quiet_s(user_id) * 1000)
+            yield _frame("hello", {"live": signal.listening, "quiet_ms": quiet_ms})
             while True:
                 remaining = closes_at - clock()
                 if remaining <= 0 or await request.is_disconnected() or not await still_admitted():
                     return
                 try:
                     async with STOP_NOTICE.ends_wait():
-                        woken = await subscription.wait(min(_KEEPALIVE_S, remaining))
+                        woken = await subscription.wait(min(KEEPALIVE_S, remaining))
                 except ProcessStopping:
                     return
                 changes = subscription.take()
@@ -198,5 +186,5 @@ async def stream_owner_changes(
                     yield ": keepalive\n\n"
 
     return StreamingResponse(
-        slot.hold(frames()), media_type="text/event-stream", headers=_SSE_HEADERS
+        slot.hold(frames()), media_type="text/event-stream", headers=SSE_HEADERS
     )

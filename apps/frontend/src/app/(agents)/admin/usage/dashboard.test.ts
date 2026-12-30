@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
-import { contrast, NON_TEXT, surfaces, themeColor, THEMES } from '@/styles/colorTestSupport';
+import { inYear } from '@/test/inYear';
 
 import {
   change,
   changeReading,
-  dayBarClass,
   dayRange,
   isPartialDay,
   metricDisplay,
@@ -18,8 +17,10 @@ import {
   previousWindow,
   reportedTokens,
   share,
-  shortDay,
+  shortUsd,
 } from './dashboard';
+
+inYear(2026);
 
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
   return {
@@ -74,6 +75,18 @@ describe('number formats', () => {
   });
 });
 
+describe('shortUsd', () => {
+  it.each([
+    [48_315_250, '$48.32'],
+    [99_994_999, '$99.99'],
+    [99_995_000, '$100'],
+    [1_234_567_890, '$1,235'],
+    [98_765_432_120_000, '$98.8M'],
+  ])('writes %i as %s', (microusd, text) => {
+    expect(shortUsd(microusd)).toBe(text);
+  });
+});
+
 describe('the previous window', () => {
   it('is equally long, ends where the selection starts and keeps its identities', () => {
     expect(
@@ -114,8 +127,8 @@ describe('the previous window', () => {
     expect(previousDaysName({ first_day: '2026-09-02', last_day: '2026-09-02' })).toBe(
       'previous UTC day',
     );
-    expect(dayRange('2026-09-03', '2026-09-10')).toBe('Sep 3 – Sep 10');
-    expect(dayRange('2026-09-03', '2026-09-03')).toBe('Sep 3');
+    expect(dayRange('2026-09-03', '2026-09-10')).toBe('3 Sep to 10 Sep');
+    expect(dayRange('2026-09-03', '2026-09-03')).toBe('3 Sep');
   });
 
   it('measures a change only against a recorded, non-zero value', () => {
@@ -196,12 +209,6 @@ describe('share', () => {
 });
 
 describe('days', () => {
-  it('names a UTC day briefly', () => {
-    expect(shortDay('2026-09-23')).toBe('Sep 23');
-    expect(shortDay('2026-09-23T23:30:00Z')).toBe('Sep 23');
-    expect(shortDay('soon')).toBe('—');
-  });
-
   it('tells a day cut by the window from a whole one', () => {
     const usage = aggregate();
     expect(
@@ -220,61 +227,5 @@ describe('days', () => {
         usage,
       }),
     ).toBe(false);
-  });
-});
-
-describe("the chart's bars", () => {
-  const solidInks = (classes: string, state: '' | 'group-hover:') =>
-    classes
-      .split(' ')
-      .filter((name) => (state ? name.startsWith(state) : !name.includes(':')))
-      .map((name) => name.slice(state.length))
-      .flatMap((name) => /^(?:bg|border|outline)-([a-z-]+)$/.exec(name)?.[1] ?? []);
-  const bars = [false, true].flatMap((shown) =>
-    [false, true].map((partial) => ({ shown, partial, classes: dayBarClass(shown, partial, 40) })),
-  );
-
-  it('draw every day, a part of one included, at 3:1 or more on every surface, not in the accent', () => {
-    for (const { shown, partial, classes } of bars) {
-      // Opacity would carry the edge below the ink's contrast.
-      expect(classes).not.toMatch(/opacity-/);
-      expect(classes).not.toMatch(/accent|crimson/);
-      for (const state of ['', 'group-hover:'] as const) {
-        const inks = solidInks(classes, state);
-        if (state === '') expect(inks.length, classes).toBeGreaterThan(0);
-        for (const ink of inks) {
-          for (const theme of THEMES) {
-            for (const [name, ground] of Object.entries(surfaces(theme))) {
-              expect(
-                contrast(themeColor(theme, ink), ground),
-                `${ink} (shown ${shown}, partial ${partial}, ${state || 'resting'}), ${theme}, on ${name}`,
-              ).toBeGreaterThanOrEqual(NON_TEXT);
-            }
-          }
-        }
-      }
-    }
-  });
-
-  it('tell the day read out, and a part of a day, apart from the rest', () => {
-    expect(new Set(bars.map((bar) => bar.classes)).size).toBe(4);
-    expect(solidInks(dayBarClass(true, false, 40), '')).toEqual(['foreground']);
-    expect(solidInks(dayBarClass(false, false, 40), '')).toEqual(['muted']);
-    expect(solidInks(dayBarClass(true, true, 40), '')).toEqual(['foreground']);
-    expect(solidInks(dayBarClass(false, true, 40), '')).toEqual(['muted']);
-  });
-
-  it('outline a part of a day inside its edge, so a bar is only as tall as its value', () => {
-    for (const { classes } of bars) {
-      expect(classes).not.toMatch(/(^|\s)border/);
-      const width = /(?:^|\s)outline-(\d+)(?:\s|$)/.exec(classes)?.[1];
-      if (width) expect(classes.split(' ')).toContain(`-outline-offset-${width}`);
-    }
-  });
-
-  it('draw nothing for a day with nothing to draw, a part of a day included', () => {
-    for (const shown of [false, true]) {
-      for (const partial of [false, true]) expect(dayBarClass(shown, partial, 0)).toBe('');
-    }
   });
 });

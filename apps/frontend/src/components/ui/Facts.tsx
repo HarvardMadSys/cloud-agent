@@ -8,7 +8,7 @@ const LISTS = {
   /** The same in a `Drawer`, with less room for the labels. */
   drawer: '',
   /** The same, two abreast on a wide screen. */
-  columns: 'grid gap-x-12 lg:grid-cols-2',
+  columns: 'grid grid-cols-1 gap-x-12 lg:grid-cols-2',
   /** Without hairlines, for a dialog or the details of a row. */
   plain: 'grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5',
   /** The same in small print, for a narrow pane. */
@@ -117,9 +117,9 @@ export function Fact({
   const [names, values] =
     look === 'drawer'
       ? ['w-32', 'basis-40 [overflow-wrap:anywhere]']
-      : ['w-40', 'basis-48 break-words'];
+      : ['w-40', 'basis-32 break-words'];
   return (
-    <div className={figure ? `${ROW} justify-between` : `${ROW} flex-wrap gap-y-0.5`}>
+    <div className={figure ? `${ROW} justify-between` : `${ROW} flex-wrap content-start gap-y-0.5`}>
       <dt title={tip} className={`text-secondary ${figure ? 'min-w-0' : `${names} shrink-0`}`}>
         {label}
       </dt>

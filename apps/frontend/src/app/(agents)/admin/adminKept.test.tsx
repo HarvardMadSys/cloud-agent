@@ -7,6 +7,7 @@ import { fetchWithAuth } from '@/lib/api/client';
 import { deferred } from '@/test/deferred';
 
 import {
+  ADMIN_UNANSWERED_CHANGE_MS,
   adminChangesSeen,
   adminKept,
   emptyAdminAnswers,
@@ -15,7 +16,6 @@ import {
   useAgainAfterChange,
   useBothViews,
 } from './adminKept';
-import { ADMIN_UNANSWERED_CHANGE_MS } from './adminReads';
 
 vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
@@ -45,11 +45,11 @@ beforeEach(() => {
 });
 
 const rows = adminKept('test-rows', async (signal, part: string): Promise<string> => {
-  const response = await fetchWithAuth(`/admin/agent/test-rows/${part}`, { signal });
+  const response = await fetchWithAuth(`/v1/admin/test-rows/${part}`, { signal });
   if (!response.ok) throw new Error(`refused ${response.status}`);
   return response.json();
 });
-const change = () => fetchWithAuth('/admin/agent/runner-hosts/one', { method: 'PATCH' });
+const change = () => fetchWithAuth('/v1/admin/hosts/one', { method: 'PATCH' });
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 /** Reads `part` and has it answered with `body`. */
@@ -123,7 +123,7 @@ describe('the answers kept of the admin pages', () => {
   it('stay when a request only asks', async () => {
     await readAs('a', 'kept');
     const seen = adminChangesSeen();
-    const query = fetchWithAuth('/admin/agent/database/query', { method: 'POST' });
+    const query = fetchWithAuth('/v1/admin/database/query', { method: 'POST' });
     expect(rows.last('admin', 'a')).toBe('kept');
     sent.at(-1)!.answer({});
     await query;
@@ -134,7 +134,7 @@ describe('the answers kept of the admin pages', () => {
 
   it.each([401, 403])('are gone once any request is answered with %i', async (status) => {
     await readAs('a', 'kept');
-    const refused = fetchWithAuth('/admin/agent/overview');
+    const refused = fetchWithAuth('/v1/admin/overview');
     sent.at(-1)!.answer({}, status);
     await refused;
     await settle();

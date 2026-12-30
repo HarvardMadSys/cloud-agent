@@ -10,13 +10,13 @@ from __future__ import annotations
 import json
 import re
 import secrets
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from cloud_agent.domain.execution_profiles import default_execution_profile
-from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
+from cloud_agent.domain.metrics import BackgroundQueue
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
+from cloud_agent.settings import default_execution_profile
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage._sql.environment_snapshots import (
     discard_environment_snapshots,
@@ -25,6 +25,7 @@ from cloud_agent.storage._sql.environment_snapshots import (
 )
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.environments import retire_changed_snapshots
 from cloud_agent_shared.environment_snapshots import (
@@ -70,6 +71,26 @@ _SUMMARY_STATES = ("queued", "building", "ready", "failed")
 DELETION_LEASE_S = 15 * 60
 #: Stored objects one host is handed at a time.
 DELETIONS_PER_READ = 20
+
+
+def _deletion_due_sql(lease_seconds: str) -> str:
+    """Of a snapshot: its object is to be deleted, and no host was handed that lately."""
+    return f"""state='deleting'
+                    AND (deletion_host IS NULL
+                         OR updated_at < NOW() - make_interval(secs => {lease_seconds}))"""
+
+
+#: A deletion is handed out until a host confirms it, so none is given up.
+SNAPSHOT_DELETION_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.SNAPSHOT_DELETIONS,
+    f"""
+    SELECT CASE WHEN deletion_host IS NULL THEN updated_at
+                ELSE updated_at + make_interval(secs => {DELETION_LEASE_S}) END AS due_since,
+           FALSE AS given_up
+    FROM agent_environment_snapshots WHERE {_deletion_due_sql(str(DELETION_LEASE_S))}
+    """,
+)
+
 #: A snapshot a job (user ``$2``, binding ``$3``) may report on: its own, or any member's of
 #: the team environment its binding names.
 _JOB_MAY_USE = (
@@ -101,7 +122,7 @@ def _ref(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
+class PostgresEnvironmentSnapshotRepository:
     """Snapshot matching, build queueing, receipts and cleanup over one pool."""
 
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
@@ -125,15 +146,15 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             return False
         return bool(policy.enabled and policy.checkpoints_enabled)
 
-    @override
     async def enabled(self) -> bool:
+        """Whether this deployment stores snapshots at all."""
         async with self._pool.acquire() as conn:
             return await self._enabled(conn)
 
-    @override
     async def snapshot_for_claim(
         self, *, user_id: str, binding_id: str, base_image: str | None
     ) -> dict[str, Any] | None:
+        """The newest usable snapshot for a binding on a host with ``base_image``."""
         if not pullable_image(base_image):
             return None
         async with self._pool.acquire() as conn:
@@ -162,7 +183,6 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             )
         return _ref(row) if row is not None else None
 
-    @override
     async def queue_prebuild(
         self,
         *,
@@ -172,6 +192,13 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
         base_sha: str,
         requested: bool = False,
     ) -> str | None:
+        """Queue one build of a binding's installation unless one is pending or failed lately.
+
+        Returns the snapshot id, or ``None`` when nothing was queued: snapshots
+        are off, the binding has no setup to snapshot, its environment is
+        archived, a build of the same installation is already waiting, or one
+        failed recently and the owner did not ask (``requested``) for another.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await self._enabled(conn):
                 return None
@@ -234,8 +261,14 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
         await self._wakes.committed(environment_runs=(run_id,))
         return snapshot_id
 
-    @override
     async def capture_target(self, run: Mapping[str, Any], host: str) -> dict[str, Any] | None:
+        """What a host that just claimed ``run`` should save, if anything (prebuilds only).
+
+        Only a prebuild saves a snapshot: the one it was queued for, unless
+        that was deleted since. A test runs the start and verify scripts with
+        runtime values, so its container is never saved; a passing one queues
+        a prebuild instead (:meth:`queue_after_test`).
+        """
         if run.get("purpose") != "prebuild":
             return None
         async with self._pool.acquire() as conn:
@@ -250,8 +283,13 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             return None
         return {"snapshot_id": run["snapshot_id"], "owner": owner_hash(row["user_id"])}
 
-    @override
     async def queue_after_test(self, run_id: str) -> str | None:
+        """Queue a prebuild of the installation a test just passed with.
+
+        Nothing is queued when the installation already has a ready snapshot
+        of the tested commit. The owner asked for the test, so a recent failed
+        build does not hold this one back.
+        """
         async with self._pool.acquire() as conn:
             run = await conn.fetchrow(
                 "SELECT r.user_id, r.repo, r.base_sha, r.binding_id FROM agent_environment_runs r "
@@ -272,10 +310,20 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             requested=True,
         )
 
-    @override
     async def record_capture(
         self, *, run_id: str, host: str, generation: int, receipt: Mapping[str, Any]
     ) -> bool:
+        """Make a building snapshot ready from its own run's host receipt.
+
+        The receipt is checked against what the control plane decided: the
+        run, its live lease, the snapshot it builds, and the one object key
+        that snapshot may have. A host can only report the snapshot it was
+        handed, and only while its run may still report at all: the run row is
+        locked with the snapshot, so a cancel or an expired lease cannot slip
+        between this check and the snapshot becoming ready. The owner's
+        snapshot lock comes first, as for a deletion of the same snapshots;
+        for a team environment, every owner's of its snapshots.
+        """
         snapshot_id = str(receipt.get("snapshot_id") or "")
         lockfiles = receipt.get("lockfiles")
         if not valid_lockfiles(lockfiles) or not isinstance(lockfiles, dict):
@@ -393,8 +441,8 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 evicted,
             )
 
-    @override
     async def fail_capture(self, *, run_id: str, detail: str) -> None:
+        """Mark the snapshot a finished run did not save as failed."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_environment_snapshots SET state=CASE WHEN object_key IS NULL THEN 'failed' ELSE 'deleting' END, "
@@ -403,7 +451,6 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 detail[:500],
             )
 
-    @override
     async def record_use(
         self,
         *,
@@ -414,6 +461,17 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
         outcome: str,
         base_sha: str | None,
     ) -> bool:
+        """Account for a new workspace's snapshot and queue a build when it had none.
+
+        ``base_sha`` is the commit the workspace checked out; a build is queued
+        for it, so the next task on that commit finds a snapshot.
+
+        Only the attempt that holds the job's live lease, on a host still
+        enrolled, is heard: a worker token names its attempt's fence and
+        outlives both its turn and its host, and an invalid report deletes a
+        snapshot every workspace of the environment starts from. Any other
+        report changes nothing and returns ``False``.
+        """
         if outcome not in SNAPSHOT_OUTCOMES:
             raise ValueError("unknown snapshot outcome")
         if (snapshot_id is None) != (outcome == "absent"):
@@ -464,10 +522,17 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             )
         return True
 
-    @override
     async def summaries(
         self, user_id: str, fingerprints: Mapping[str, str | None]
     ) -> dict[str, dict[str, Any] | None]:
+        """The latest snapshot of each environment's current installation.
+
+        Each environment is matched with its own fingerprint: a copy installs
+        what the original did, so one environment's earlier snapshot can carry
+        another's current fingerprint. A team environment's is whichever
+        member's built it; a personal one's, the owner's own. ``fingerprints``
+        names only environments the caller may use.
+        """
         wanted = {env: fp for env, fp in fingerprints.items() if fp}
         result: dict[str, dict[str, Any] | None] = dict.fromkeys(fingerprints)
         if not wanted:
@@ -502,8 +567,14 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             }
         return result
 
-    @override
     async def discard(self, user_id: str, environment_id: str, *, team: bool = False) -> int:
+        """Delete an environment's snapshots and cancel their pending prebuilds.
+
+        A prebuild is cancelled the way an owner cancels a test: a queued one
+        is never claimed, and a running one's host is refused at its next
+        report and stops. ``team`` deletes every member's snapshots of a team
+        environment; the caller has checked that ``user_id`` may change it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if team:
                 owners = await lock_team_environment_snapshots(conn, [environment_id])
@@ -514,8 +585,15 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 conn, owners, [environment_id], "Deleted by the owner"
             )
 
-    @override
     async def maintain(self) -> None:
+        """Expire, retire and abandon snapshots.
+
+        Snapshots already due for deletion go first, so a stale one that is
+        also expired or unused is deleted now rather than after the grace a
+        retired one gets. A queued prebuild whose snapshot is no longer pending
+        is failed with it: no claim takes it, so it would otherwise wait for
+        good, counted as queued work by the autoscaler.
+        """
         async with self._pool.acquire() as conn:
             await conn.execute(
                 f"""
@@ -592,15 +670,23 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
         if last:
             self._checked_owner = ""
 
-    @override
     async def deletions(self, host: str) -> builtins.list[dict[str, Any]]:
+        """Stored objects ``host`` should delete, those waiting longest first.
+
+        Handing one out counts as an attempt and moves it to the back, so
+        objects a bucket refuses to delete (the permission is optional) never
+        hold back the rest. It also names ``host`` as the one whose
+        confirmation closes it (:meth:`confirm_deleted`), and leases it to that
+        host for :data:`DELETION_LEASE_S`: another host's pass skips it, so two
+        hosts never delete one object at once and the first one's confirmation
+        is not voided mid-delete. An object still stored when the lease ends is
+        handed out again.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 WITH due AS MATERIALIZED (
-                    SELECT id FROM agent_environment_snapshots WHERE state='deleting'
-                    AND (deletion_host IS NULL
-                         OR updated_at < NOW() - make_interval(secs => $2))
+                    SELECT id FROM agent_environment_snapshots WHERE {_deletion_due_sql("$2")}
                     ORDER BY updated_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
                 UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$1
                 WHERE id IN (SELECT id FROM due)
@@ -620,8 +706,13 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             for row in rows
         ]
 
-    @override
     async def retired_images(self, snapshot_ids: Iterable[str]) -> builtins.list[dict[str, Any]]:
+        """Which of the snapshot images a host holds it should drop.
+
+        The host names the images it has, so each host clears all of its own
+        however many snapshots were retired elsewhere. An image this
+        deployment has no record of is left alone.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT id, user_id FROM agent_environment_snapshots "
@@ -630,8 +721,12 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             )
         return [{"snapshot_id": row["id"], "owner": owner_hash(row["user_id"])} for row in rows]
 
-    @override
     async def confirm_deleted(self, snapshot_id: str, host: str) -> bool:
+        """Record that ``host``, the one it was handed to, deleted a snapshot's object.
+
+        Only the host the deletion was last handed to may close it: another
+        host's word would end the retries while the object stays stored.
+        """
         async with self._pool.acquire() as conn:
             result = await conn.execute(
                 "UPDATE agent_environment_snapshots SET state='deleted', deleted_at=NOW(), updated_at=NOW() "

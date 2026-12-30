@@ -1,9 +1,9 @@
-"""Persisting a measurement, for the delivery endpoint and this process's own producers."""
+"""Persisting a measurement that this process made."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement.measurement_ingest import (
@@ -16,17 +16,10 @@ from cloud_agent.measurement.measurement_ingest import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from cloud_agent.domain.operation_measurements import MeasurementWriteResult
     from cloud_agent.measurement.measurement_ingest import Owner
-    from cloud_agent.ports.operation_measurements import (
-        MeasurementWriteResult,
-        OperationMeasurements,
-    )
 
 logger = get_logger(__name__)
-
-#: The repository's outcomes, plus a record this service will not store. A store that failed is not
-#: here: it raises, so a producer can be told to try again.
-PersistenceResult = Literal["stored", "duplicate", "conflict", "run_conflict", "rejected"]
 
 
 @dataclass(frozen=True)
@@ -60,23 +53,16 @@ def prepare_measurement(
     return PreparedMeasurement(row=measured.as_row(), run=validated, payload=dict(record)), ""
 
 
+class _MeasurementStore(Protocol):
+    """What a writer asks of ``Storage.operation_measurements``."""
+
+    async def record_operation_measurement(
+        self, *, measurement: Mapping[str, Any], run: Mapping[str, Any] | None = None
+    ) -> MeasurementWriteResult: ...
+
+
 async def store_prepared(
-    capability: OperationMeasurements, prepared: PreparedMeasurement
+    capability: _MeasurementStore, prepared: PreparedMeasurement
 ) -> MeasurementWriteResult:
     """Write one prepared record, returning the store's outcome."""
     return await capability.record_operation_measurement(measurement=prepared.row, run=prepared.run)
-
-
-async def persist_measurement(
-    *,
-    capability: OperationMeasurements,
-    record: Mapping[str, Any],
-    owner: Owner,
-    run: Mapping[str, Any] | None,
-    now: Any,
-) -> tuple[PersistenceResult, str]:
-    """Validate and store one record, for a caller that must answer its producer."""
-    prepared, reason = prepare_measurement(record=record, owner=owner, run=run, now=now)
-    if prepared is None:
-        return "rejected", reason
-    return await store_prepared(capability, prepared), ""

@@ -20,6 +20,8 @@ export interface TaskOpening {
    * draw an outline for a moment.
    */
   shown?: boolean;
+  /** Any page being left gives way to it at once, not only another task's. */
+  ahead?: boolean;
   /** Counts openings, so a page can tell one that began after it mounted. */
   seq: number;
 }
@@ -95,6 +97,11 @@ export function openCreatedTask(
   });
 }
 
+/** The reader stays on a page that is not a task's, so no task is on its way any more. */
+export function giveUpTaskOpening(): void {
+  if (current) publish(null);
+}
+
 /** The number of the newest opening, for `leavingFor`. */
 export function taskOpeningSeq(): number {
   return seq;
@@ -122,6 +129,17 @@ export function useTaskOpening(): TaskOpening | null {
     () => current,
     () => null,
   );
+}
+
+/**
+ * The task drawn in place of the page at `place`, which is not a task's, until the router has
+ * moved: only one opened since that page came.
+ */
+export function useTaskAhead(place: string, atTask: boolean): TaskOpening | null {
+  const opening = useTaskOpening();
+  const [arrival, setArrival] = useState({ place, seq: opening?.seq ?? 0 });
+  if (arrival.place !== place) setArrival({ place, seq: opening?.seq ?? 0 });
+  return !atTask && opening?.ahead && opening.seq > arrival.seq ? opening : null;
 }
 
 /** For tests: forget every opening. */

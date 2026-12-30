@@ -3,20 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_shared.event_payloads import parsed_cli_line
-from cloud_agent_shared.runtime_catalog import PI
-
-from ..base import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    AgentRuntime,
-    ExactBaseUrl,
-    RuntimeMCPConfig,
-    merged_mcp_server,
-)
-from ..events import (
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG, ExactBaseUrl, RuntimeMCPConfig
+from cloud_agent_host.cli_events.normalized_event import (
     CONTEXT_TEXT_CHARS,
     ERROR,
     LIFECYCLE,
@@ -34,8 +26,17 @@ from ..events import (
     one_of,
     reported_compaction,
 )
-from ..preview import ReplyPreview
-from ..unreadable import OPTIONAL_LIST, OPTIONAL_TEXT, unreadable, unreadable_text
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
+from cloud_agent_host.cli_events.unreadable_fields import (
+    OPTIONAL_LIST,
+    OPTIONAL_TEXT,
+    unreadable,
+    unreadable_text,
+)
+from cloud_agent_shared.event_payloads import parsed_cli_line
+from cloud_agent_shared.runtime_catalog import PI
+
+from ..base import AgentRuntime, merged_mcp_server
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -404,6 +405,7 @@ class PiRuntime(AgentRuntime):
                         # Nothing else in the stream carries `isError`.
                         "is_error": bool(message.get("isError")),
                         "content": _payload_text(message.get("content")),
+                        **_exit_code(message),
                     },
                     content=4000,
                 ),
@@ -421,6 +423,18 @@ class PiRuntime(AgentRuntime):
                 ),
             )
         return self._raw(line, f"message_end with unknown role {role!r}")
+
+
+#: How pi's ``bash`` tool ends the result of a command that failed, after any output.
+_EXIT_LINE = re.compile(r"(?:^|\n)Command exited with code (\d{1,9})$")
+
+
+def _exit_code(message: dict[str, Any]) -> dict[str, int]:
+    """The exit code of a failed command, read before a long result loses its end."""
+    if message.get("isError") is not True or message.get("toolName") != "bash":
+        return {}
+    stated = _EXIT_LINE.search(content_text(message.get("content")))
+    return {"exit_code": int(stated[1])} if stated else {}
 
 
 def _compaction_event(event: dict[str, Any]) -> NormalizedEvent:

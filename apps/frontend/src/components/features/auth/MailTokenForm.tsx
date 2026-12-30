@@ -4,16 +4,23 @@ import Link from 'next/link';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { Button } from '@/components/ui/Button';
 import { resetPassword, verifyAccountEmail } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { useAction } from '@/lib/useAction';
 import { worded } from '@/lib/utils/errors';
-import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
+import {
+  ACCOUNT_LINK_LINE,
+  AccountFrame,
+  AccountNotice,
+  BackToLogin,
+  ForgotPassword,
+} from './AccountFrame';
 import { EmailCodeForm, wantsPassword } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
 import { checkNewPassword } from './passwordPolicy';
-import { useAuthOptions } from './useAuthOptions';
+import { useAuthOptions } from '@/components/providers/useAuthOptions';
 import { useMailToken } from './useMailToken';
 import '@/lib/i18n/dictionaries/accountParity';
 
@@ -35,17 +42,7 @@ function VerifyFields({
   return (
     <>
       {needsPassword && (
-        <FormField
-          label={t('account.password')}
-          action={
-            <Link
-              className="ui-focus-ring rounded-sm text-[13px] font-medium ui-link"
-              href="/forgot-password"
-            >
-              {t('account.forgot')}
-            </Link>
-          }
-        >
+        <FormField label={t('account.password')} action={<ForgotPassword />}>
           <PasswordInput
             className="ui-input w-full"
             id="verify-password"
@@ -144,22 +141,18 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
                   onPassword={setPassword}
                 />
               )}
-              <button
-                className="ui-button ui-button-primary ui-button-held w-full"
-                aria-disabled={busy}
-                aria-busy={busy}
-              >
+              <Button type="submit" look="primary" className="w-full" busy={busy}>
                 {busy
                   ? t('account.saving')
                   : purpose === 'reset'
                     ? t('account.resetPassword')
                     : t('account.verifyEmail')}
-              </button>
+              </Button>
             </form>
           )}
           <Link
             href={purpose === 'reset' ? '/forgot-password' : '/resend-verification'}
-            className="block text-sm ui-link"
+            className={`block ${ACCOUNT_LINK_LINE}`}
           >
             {t('account.newLink')}
           </Link>

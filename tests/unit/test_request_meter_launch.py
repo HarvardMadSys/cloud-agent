@@ -7,21 +7,24 @@ from dataclasses import replace
 import pytest
 from tests.support.owners import launch_connection
 
+from cloud_agent_host.cli_connection import (
+    COMPAT_LAUNCHER as LAUNCHER,
+    ExactBaseUrl,
+    MessagesBaseUrl,
+    connection_base_url,
+    meter_launch,
+    metered_cli_url,
+)
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.launch.inference import InferenceFacet
-from cloud_agent_host.model_passthrough import PassthroughBinding
-from cloud_agent_host.resident_transport import ResidentLaunch
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
-    ExactBaseUrl,
-    MessagesBaseUrl,
     OpencodeRuntime,
     PiRuntime,
-    connection_base_url,
-    meter_launch,
     meters_direct_plan,
 )
-from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER, metered_cli_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER
 
 _KEY = "sk-owner-key-0123456789"
@@ -107,6 +110,18 @@ def test_a_cli_on_its_vendors_own_host_is_not_metered():
     assert meters_direct_plan("claude-code", "https://api.deepseek.com/anthropic")
     assert meters_direct_plan("codex", "https://api.openai.com/v1")
     assert meters_direct_plan("pi", "https://api.anthropic.com/v1")
+
+
+@pytest.mark.parametrize("runtime_id", ["no-such-runtime", "", None])
+@pytest.mark.parametrize("base_url", ["https://api.anthropic.com", _URL, ""])
+def test_an_id_that_no_cli_has_is_metered(runtime_id, base_url):
+    assert meters_direct_plan(runtime_id, base_url) is True
+
+
+def test_a_vendors_host_matches_in_any_case(monkeypatch):
+    monkeypatch.setattr(PiRuntime, "vendor_host", "API.Provider.example")
+    assert not meters_direct_plan("pi", _URL)
+    assert meters_direct_plan("pi", "")
 
 
 def _metered(runtime_id: str, base_url: str, client_protocol: str = "") -> bool:

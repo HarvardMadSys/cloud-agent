@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, Unpack
 
 from cloud_agent_host.control_plane_answers import is_own_refusal
+from cloud_agent_host.host_credential import credential_path
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.host_settings import admin_values
@@ -41,15 +42,14 @@ from cloud_agent_shared.shared_protocol import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_shared.host_loops import HostLoopReport
+
 logger = get_logger(__name__)
 
 _T = TypeVar("_T")
 
 ENV_ENROLL_TOKEN = "AGENT_ENROLL_TOKEN"
 ENV_HOST_CREDENTIAL = "AGENT_HOST_CREDENTIAL"
-ENV_CREDENTIAL_FILE = "AGENT_HOST_CREDENTIAL_FILE"
-
-DEFAULT_CREDENTIAL_FILE = "/var/lib/hybridinference/agent-host-credential"
 
 #: Used until a heartbeat answers with the control plane's own interval.
 DEFAULT_HEARTBEAT_INTERVAL_S = 30.0
@@ -79,6 +79,8 @@ READINESS_MARKER_POLL_S = 1.0
 #: ``cloud_agent.domain.host_pool.CLAIMABLE_STATUSES``, which this package cannot
 #: import; ``test_host_enrollment.py`` asserts the two agree.
 CLAIMABLE_STATUSES: tuple[str, ...] = ("online",)
+#: ``cloud_agent.domain.host_pool.HOST_DRAINING``: this host takes no new turn on purpose.
+DRAINING_STATUS = "draining"
 
 #: Assumed until the first heartbeat answers. Safe, since the control plane gates
 #: claims on the status itself, while guessing ``enrolling`` would idle every
@@ -158,11 +160,6 @@ class HostIdentity:
     partial_beats_left: int = 0
     #: A different control-plane process makes the next beat full.
     control_plane_instance: str | None = None
-
-
-def credential_path() -> Path:
-    """Where this deployment keeps its host credential."""
-    return Path(os.environ.get(ENV_CREDENTIAL_FILE) or DEFAULT_CREDENTIAL_FILE)
 
 
 def load_credential() -> str:
@@ -617,6 +614,8 @@ class BeatReport(TypedDict, total=False):
     sandbox_archive_settings_applied_revision: int | None
     runtime_downloads: list[dict[str, Any]] | None
     config_reports: dict[str, str] | None
+    #: Of this process's loops and, when it answered, of the sandbox manager's.
+    host_loops: HostLoopReport
 
 
 def heartbeat(

@@ -7,12 +7,10 @@ import { useState, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { say, type Message, type TranslationKey, type Translator } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
+import { formatDuration, runClock, wholeDuration } from '@/lib/metricFormat';
 import { useNow } from '@/lib/useNow';
 import { lifecyclePhaseLabel } from '../adapt/events';
-import { useClaimedAt } from '../job-detail/claimedAt';
-import { runClock } from '../runState';
-import { useChanged } from './useArrivals';
+import { useChanged } from '@/components/features/agents/useArrivals';
 import type { AgentEvent } from '../types';
 import {
   lifecycleNeedsAttention,
@@ -33,7 +31,8 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
 };
 
 /** A line laid out as a step's row is (`steps/StepRow.tsx`), its mark in the same column. */
-const ROW = 'flex min-h-[38px] items-center gap-2.5 py-1.5 text-[14px] leading-5 text-secondary';
+const ROW =
+  'flex min-h-[38px] items-center gap-2.5 py-1.5 text-[14px] leading-5 text-secondary phone:text-[15px]';
 
 /**
  * A tick for a milestone, a cross for one that needs attention, a turning ring for one under way,
@@ -44,7 +43,7 @@ function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' 
   // first drawn with is simply there.
   const replaced = useChanged(mark);
   return (
-    <span className="flex w-4 shrink-0 justify-center text-gray-500 dark:text-gray-400">
+    <span className="flex w-4 shrink-0 justify-center text-muted">
       <svg
         key={mark}
         aria-hidden="true"
@@ -132,7 +131,7 @@ export function LifecycleRow({
         className="flex items-start gap-2.5 py-1 text-xs text-secondary"
       >
         <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-          <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
+          <span className="h-1 w-1 rounded-full bg-data-idle" />
         </span>
         <span className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
           {message ? say(t, message) : label}
@@ -160,11 +159,11 @@ export function LifecycleRow({
  * The seconds since the run was claimed, as the header's pill counts them, or since the setup's
  * first milestone while no claim is known.
  */
-function SetupClock({ claimedAt, milestone }: { claimedAt?: number | null; milestone?: string }) {
+function SetupClock({ claimedAt, at }: Pick<LifecycleEvent, 'claimedAt' | 'at'>) {
   const [observedAt] = useState(() => Date.now());
   const now = useNow(true);
-  const recorded = Date.parse(milestone ?? '');
-  const from = claimedAt ?? (Number.isFinite(recorded) ? recorded : observedAt);
+  const recorded = Date.parse(claimedAt ?? at ?? '');
+  const from = Number.isFinite(recorded) ? recorded : observedAt;
   return (
     <span role="timer" aria-live="off" className="shrink-0 text-[13px] tabular-nums text-muted">
       {runClock(now - from)}
@@ -189,7 +188,7 @@ function SetupTook({ whole, workspace }: SetupSpans) {
 }
 
 function setupParts({ container, workspace }: SetupSpans, t: Translator): string | undefined {
-  const parts = [formatDuration(container), formatDuration(workspace)];
+  const parts = [wholeDuration(container), wholeDuration(workspace)];
   if (parts[1] === null) return undefined;
   return parts[0] === null
     ? t('runStatus.setupWorkspace', { workspace: parts[1] })
@@ -211,24 +210,18 @@ export function SandboxSetupRow({
   phases,
   anchors = phases.map(({ blockKey }) => blockKey),
   state,
-  jobId,
-  startedAt,
   firstRun = false,
 }: {
   phases: { event: LifecycleEvent; blockKey: string }[];
   anchors?: string[];
   state: SetupState;
-  jobId: string;
-  /** When the turn's newest run started, as its row says. */
-  startedAt?: string | null;
   firstRun?: boolean;
 }) {
   const t = useT();
   const events = phases.map(({ event }) => event);
   const running = state === 'running';
-  const milestone = events[0]?.at ?? undefined;
-  const claimedAt = useClaimedAt(jobId, startedAt, milestone);
-  const spans = setupSpans(events, claimedAt);
+  const { claimedAt, at } = events[0];
+  const spans = setupSpans(events, claimedAt ? Date.parse(claimedAt) : null);
   const captions = firstRun ? firstRunCaptions(events, t) : [];
   return (
     <Captioned blockKey={anchors[0]} captions={captions}>
@@ -238,9 +231,7 @@ export function SandboxSetupRow({
         <span className="min-w-0 flex-1 text-foreground">
           {t(running ? 'runStatus.settingUp' : 'runStatus.sandboxReady')}
         </span>
-        {running ? <SetupClock {...{ claimedAt, milestone }} /> : null}
-        {/* Not a figure that its own read is about to replace. */}
-        {running || claimedAt === null ? null : <SetupTook {...spans} />}
+        {running ? <SetupClock {...{ claimedAt, at }} /> : <SetupTook {...spans} />}
       </div>
     </Captioned>
   );

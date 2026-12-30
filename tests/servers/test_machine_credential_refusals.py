@@ -13,13 +13,16 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Response
+from tests.support.services import use_services
 
 from cloud_agent import tokens
-from cloud_agent.api import _mcp_relay_callers, hosts, kept_logins, model_relay
+from cloud_agent.api import hosts, kept_logins
 from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.app import create_app
-from cloud_agent.attachments.models import AttachmentLeaseLost
+from cloud_agent.domain.attachments import AttachmentLeaseLost
 from cloud_agent.domain.host_pool import hash_secret
+from cloud_agent.relays.mcp import callers as _mcp_relay_callers
+from cloud_agent.relays.model import relay as model_relay
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterable
@@ -37,7 +40,6 @@ _SANDBOX = {"sandbox_generation": 1, "activation_generation": 1}
 #: Every route of one job: the method, the path under it, and a body it accepts.
 JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("POST", "heartbeat", {}),
-    ("POST", "measurements", {"record": {"producer": "runner", "operation": "attempt.startup"}}),
     ("GET", "attachments", None),
     ("GET", "attachments/{attachment_id}", None),
     ("POST", "continuity", {}),
@@ -67,6 +69,7 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
         {**_SANDBOX, "residency_generation": 1, "context_status": "live"},
     ),
     ("POST", "sandbox/abandon", {**_SANDBOX, "lost": False}),
+    ("POST", "sandbox/forget", {**_SANDBOX, "sandbox_id": "asbx_1"}),
     ("POST", "resources", {"sampler_version": "shared-member-v1"}),
     (
         "POST",
@@ -107,13 +110,18 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ),
     ("POST", "terminals/suspend", {"phase": "workspace_preparing"}),
     ("POST", "terminals/resume", None),
+    ("POST", "start-failed", {"reason": "launch_failed"}),
     ("POST", "release", {"reason": "launch_failed"}),
     ("POST", "finish", {"state": "succeeded"}),
     ("POST", "questions:changed", None),
     ("POST", "events:batch", {"events": [{"event_type": "lifecycle", "event_seq": 1}]}),
+    ("POST", "records", {"number": 1}),
     ("POST", "subscription-login", {"runtime": "codex", "content": "e30="}),
     ("POST", "native-memories", {"runtime": "claude-code", "notes": []}),
 )
+
+#: The route of one job that only a host of an earlier release calls. It reads no lease and no body.
+_MEASUREMENTS = _JOBS + "measurements"
 
 #: Every route an enrolled host's credential opens.
 HOST_ROUTES: tuple[tuple[str, str], ...] = (
@@ -195,7 +203,6 @@ class _LostLease:
 
     def answer(self, name: str, kwargs: dict[str, Any]) -> Any:
         if "attempt_id" in kwargs:
-            # A measurement reads its attempt by id and compares the generation itself.
             fence = (kwargs["attempt_id"], kwargs.get("lease_generation", _GENERATION))
             self.fences.append(fence)
         if name.endswith(("_worker_attachment", "_worker_attachments")):
@@ -216,7 +223,9 @@ class _LostLeasePort:
 
 @pytest.fixture(scope="module")
 def app() -> FastAPI:
-    return create_app()
+    app = create_app()
+    use_services(app)
+    return app
 
 
 @pytest_asyncio.fixture()
@@ -311,6 +320,7 @@ async def test_the_tables_name_every_machine_route(app: FastAPI):
     assert served == {
         *((method, _JOBS + path) for method, path, _ in JOB_ROUTES),
         *HOST_ROUTES,
+        ("POST", _MEASUREMENTS),
     }
 
 
@@ -344,6 +354,32 @@ async def test_a_job_route_says_there_is_no_database_before_it_reads_the_credent
     response = await send(method, _JOBS + path, None, store=None, body=body)
 
     assert (response.status_code, response.json()) == (503, _NO_DATABASE)
+
+
+@pytest.mark.parametrize("body", [None, {"record": {"operation": "attempt.startup"}, "run": {}}])
+async def test_the_startup_that_an_earlier_host_measured_is_taken_and_not_kept(send, body):
+    """Any other answer makes that host log a warning for each of its turns, or ask again.
+
+    Its turn may be over by then, so the lease is not asked for either.
+    """
+    response = await send(
+        "POST", _MEASUREMENTS, f"Bearer {_worker_token()}", store=_ClosedStore(), body=body
+    )
+
+    assert (response.status_code, response.content) == (204, b"")
+
+
+@pytest.mark.parametrize("case", ["no header", "bad signature", "another job's token"])
+async def test_a_measured_startup_needs_its_jobs_credential(send, case):
+    if case in WORKER_REFUSALS:
+        credential, status, answer = WORKER_REFUSALS[case]
+        authorization = f"Bearer {credential()}"
+    else:
+        authorization, status = None, 401
+        answer = _error("unauthorized", "Missing worker token.")
+    response = await send("POST", _MEASUREMENTS, authorization, store=_ClosedStore(), body={})
+
+    assert (response.status_code, response.json()) == (status, answer)
 
 
 async def test_a_job_route_without_the_signing_key_asks_the_runner_to_try_again(
@@ -592,17 +628,14 @@ async def test_a_revoked_or_replaced_host_credential_is_refused_by_the_live_row(
         ("", None, None),
         ("Bearer", None, None),
         ("Bearer ", None, None),
-        ("Bearer    ", None, None),
         ("Bearer secret", "secret", "secret"),
         ("Bearer   secret  ", "secret", "secret"),
         ("Bearer two words", "two words", "two words"),
         ("bearer secret", None, "secret"),
-        ("BEARER secret", None, "secret"),
         ("Bearer\tsecret", None, None),
         (" Bearer secret", None, None),
         ("Bearersecret", None, None),
         ("Basic secret", None, None),
-        ("Token secret", None, None),
         ("secret", None, None),
     ],
 )

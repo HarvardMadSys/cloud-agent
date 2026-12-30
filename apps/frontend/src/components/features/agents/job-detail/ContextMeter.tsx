@@ -57,7 +57,7 @@ function LevelMark({ level }: { level: 'high' | 'nearlyFull' }) {
 
 /**
  * The size, the reported window, the share and, from 70%, a word for how full it is. The
- * `-detail`, `-mark` and `-size` classes in `globals.css` drop parts as the header narrows, and
+ * `-detail`, `-mark` and `-size` classes in `task-header.css` drop parts as the header narrows, and
  * `-short` puts a dash where the words for an unreported size do not fit.
  */
 function Face({ request, level }: { request: LatestRequest; level: Level }) {
@@ -144,6 +144,49 @@ function sizeName({ tokens, window }: LatestRequest, t: Translator): string {
   });
 }
 
+/** What the latest request says of the window: its level, all of it in words, and one figure. */
+function describe(request: LatestRequest, t: Translator) {
+  const { tokens, window } = request;
+  const level = levelOf(request);
+  const word = levelWord(level, t);
+  const size = sizeName(request, t);
+  const share = tokens !== null && window ? shareText(tokens, window) : null;
+  return {
+    level,
+    word,
+    name: word ? t('contextMeter.withLevel', { size, level: word }) : size,
+    short: share ?? (tokens === null ? '–' : formatTokens(tokens)),
+  };
+}
+
+/** The meter's figure for a phone's sheet; null before a request has finished. */
+export function useContextSize() {
+  const t = useT();
+  const request = useLatestRequest();
+  if (!request) return null;
+  const { level, name, short } = describe(request, t);
+  if (level === 'normal') return { name, short, className: '', mark: null };
+  return { name, short, className: LEVEL_CLASS[level], mark: <LevelMark level={level} /> };
+}
+
+/** In a phone's bar, the share of the window, once it is high. */
+export function ContextWarning() {
+  const t = useT();
+  const request = useLatestRequest();
+  if (!request) return null;
+  const { level, name, short } = describe(request, t);
+  if (level === 'normal') return null;
+  return (
+    <span className={`flex shrink-0 items-center gap-1 ${LEVEL_CLASS[level]}`}>
+      <LevelMark level={level} />
+      <span aria-hidden="true" className="tabular-nums">
+        {short}
+      </span>
+      <span className="sr-only">{name}</span>
+    </span>
+  );
+}
+
 function MeterButton({
   request,
   onOpen,
@@ -154,10 +197,7 @@ function MeterButton({
   t: Translator;
 }) {
   const { tokens, windowFromEarlierRun, compactedAfter } = request;
-  const level = levelOf(request);
-  const word = levelWord(level, t);
-  const size = sizeName(request, t);
-  const name = word ? t('contextMeter.withLevel', { size, level: word }) : size;
+  const { level, word, name } = describe(request, t);
   const hint = [
     t(tokens === null ? 'contextMeter.noSizeHint' : 'contextMeter.hint'),
     ...(windowFromEarlierRun ? [t('contextMeter.earlierWindow')] : []),

@@ -14,7 +14,7 @@ import os
 import shutil
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
-from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.parse import unquote, unquote_plus, urlsplit, urlunsplit
 
 import anyio
 from fastapi import Depends, HTTPException, Request
@@ -46,14 +46,14 @@ _STDERR_BYTES = 4096
 _SCHEMES = {"postgresql", "postgres", "postgresql+asyncpg", "postgres+asyncpg"}
 
 TURNED_OFF = (
-    "Database backup download is turned off. Turn on Allow database backup download "
-    "in Admin → Settings → Operations → Database tools."
+    "Database backup download is turned off. Turn on Backup download "
+    "in Admin → Settings → Security."
 )
 
 _running = False
 
 
-router = admin_router("/admin/agent", tags=["admin-database"])
+router = admin_router("/v1/admin", tags=["admin-database"])
 
 
 class DatabaseBackupStatus(BaseModel):
@@ -71,6 +71,9 @@ def pg_dump_path() -> str | None:
 def dump_connection(dsn: str) -> tuple[str, str | None]:
     """Split *dsn* into a libpq URI without its password, and the password.
 
+    The password is the user part's or else the query's, as asyncpg takes it. libpq has no
+    environment variable for ``sslpassword``, so a URL that holds one is refused.
+
     A ValueError names no part of it.
     """
     parts = urlsplit(dsn)
@@ -79,8 +82,22 @@ def dump_connection(dsn: str) -> tuple[str, str | None]:
     userinfo, at, hostport = parts.netloc.rpartition("@")
     user, colon, password = userinfo.partition(":")
     netloc = f"{user}@{hostport}" if at and user else hostport
-    uri = urlunsplit(("postgresql", netloc, parts.path, parts.query, ""))
-    return uri, unquote(password) if colon else None
+    given = unquote(password) if colon else None
+    kept = []
+    for pair in parts.query.split("&"):
+        key, _, value = pair.partition("=")
+        name = unquote(key)
+        if name == "sslpassword":
+            raise ValueError(
+                "AGENT_DATABASE_URL contains sslpassword, which pg_dump would show on its "
+                "command line. Use a client key without a passphrase to download backups."
+            )
+        if name != "password":
+            kept.append(pair)
+        elif not password:
+            given = unquote_plus(value)
+    uri = urlunsplit(("postgresql", netloc, parts.path, "&".join(kept), ""))
+    return uri, given
 
 
 def _environment(password: str | None) -> dict[str, str]:

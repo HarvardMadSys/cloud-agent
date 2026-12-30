@@ -1,53 +1,33 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { chooseLevel, foldLine, stepRows, workLines } from './chatLevels';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, emitRecords, noUnknownCalls, openView } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
-
-function stored(id: number, event_type: string, payload: Record<string, unknown>) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: '2026-10-17T00:00:00Z',
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
+import { attempt, call, ownerMessage, tells, text } from './turns';
 
 /** The prompt is step 1, so the message arrived during step 12. */
-function storedEvents(text: string) {
-  const commands = Array.from({ length: 11 }, (_, index) =>
-    stored(index + 1, 'tool_use', {
-      id: `call_${index + 1}`,
-      name: 'Bash',
-      input: { command: `make part-${index + 1}` },
-      output: 'ok',
-      native_tool_status: 'completed',
-    }),
-  );
-  return [
-    ...commands,
-    stored(12, 'user_message', { text, pending_message_id: 'apmsg_1' }),
-    stored(13, 'message', { text: 'Done.' }),
-  ];
-}
+const steeredTurn = (words: string) =>
+  attempt([
+    ...Array.from({ length: 11 }, (_, index) =>
+      call('Bash', { command: `make part-${index + 1}` }, 'ok'),
+    ),
+    ownerMessage(words),
+    text('Done.'),
+  ]);
 
 const LONG = 'Also run the linter and the type check before you finish.';
 const MARK = 'Steer · during step 12';
 /** Chat has a count of its own, so there the mark says whose number it is. */
 const CHAT_MARK = 'Steer · Trajectory step 12';
 
-async function open(page: Page, request: APIRequestContext, text: string) {
-  const config = { threadEvents: { source: storedEvents(text) } };
-  await configure(request, config);
+async function open(page: Page, request: APIRequestContext, words: string) {
+  await configure(request, { attempts: [steeredTurn(words)] });
   await page.goto('/source');
 }
 
 async function steerRow(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'trajectory', exact: true }).click();
-  const row = page.locator('[data-step-key^="steer:"]');
+  await openView(page, 'trajectory');
+  const row = page.locator('[data-step-key]').filter({ has: page.locator('[data-steer-badge]') });
   await expect(row).toBeVisible();
   return row;
 }
@@ -72,6 +52,8 @@ test('on a 320px screen the mark gives way to the message on its trajectory row'
     'Sent while the turn ran. It arrived during step 12 of the turn’s trajectory.',
   );
   const message = row.getByText(LONG);
+  // Its page slides in from the right, and the places are read one after the other.
+  await settled(page.locator('body'));
   const [rowBox, badgeBox, messageBox] = await Promise.all(
     [row, badge, message].map((element) => element.boundingBox()),
   );
@@ -119,4 +101,31 @@ test('a message sent while the turn ran stays in view when Compact folds the wor
   await expect(page.locator('[data-steer-badge]')).toHaveText(CHAT_MARK);
   await expect(page.getByText(LONG, { exact: true })).toBeVisible();
   await expect(page.getByText('Done.', { exact: true })).toBeVisible();
+});
+
+test('a message that arrives while the page is open has its number as soon as it is there', async ({
+  page,
+  request,
+}) => {
+  const calls = Array.from({ length: 11 }, () => call('Bash', { command: 'make' }, 'ok'));
+  await configure(request, {
+    jobs: { source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 } },
+    attempts: [attempt(calls)],
+  });
+  await page.goto('/source');
+  await expect(stepRows(page).last()).toBeVisible();
+  // What the mark says after each change to the page, a frame that is painted once included.
+  await page.evaluate((mark) => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver(() => {
+      const text = document.querySelector(mark)?.textContent;
+      if (text && said.at(-1) !== text) said.push(text);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, '[data-steer-badge]');
+  await emitRecords(request, [tells(12, ownerMessage(LONG))]);
+  await expect(page.locator('[data-steer-badge]')).toHaveText(CHAT_MARK);
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([
+    CHAT_MARK,
+  ]);
 });

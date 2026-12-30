@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import queue
 import threading
@@ -13,26 +14,25 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse  # noqa: TC002 — FastAPI resolves it.
 
 from cloud_agent_host.bounded_output import OutputPump, TextTail
+from cloud_agent_host.cli_events.harness_event import LINE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.harness_event import LINE
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
 from cloud_agent_host.manager_api.context import owner_readable
-from cloud_agent_host.manager_api.models import (
-    SharedTurnRequest,  # noqa: TC001 — FastAPI resolves it.
-)
-from cloud_agent_host.manager_api.routing import route
+from cloud_agent_host.manager_api.routing import streams
 from cloud_agent_host.observe.turn_recorder import TurnRecorder
 from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError
+from cloud_agent_shared.contract.manager_start import RUN_TURN, SharedTurnRequest
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
 
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
     from cloud_agent_host.drivers import HarnessTurn
-    from cloud_agent_host.harness_event import HarnessEvent
     from cloud_agent_host.manager_api.context import ManagerContext
-    from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
+    from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
@@ -128,7 +128,11 @@ class _TurnStream:
             for event in turn.lines():
                 yield event, recorder.observe(event)
 
-        events = OutputPump(observed_events(), name="shared-turn-events")
+        # The pump's thread starts without ids, so each event is read with this turn's.
+        events = OutputPump(
+            iter(carry(functools.partial(next, observed_events(), None)), None),
+            name="shared-turn-events",
+        )
         try:
             while True:
                 # Forwarded while the CLI is silent too, so a crash keeps the latest one.
@@ -167,11 +171,12 @@ class _TurnStream:
             for late in turn.metered_events():
                 yield _event_frame(late, recorder.observe(late), turn.saved_session_id)
             resources = recorder.report(telemetry)
+            # Without the answer: its messages went as events, and all of them in one line could
+            # be longer than the runner reads.
             yield _frame(
                 {
                     "kind": "result",
                     "status": result.status,
-                    "final_output": result.final_output,
                     "exit_code": result.exit_code,
                     "native_turn_settled": result.native_turn_settled,
                     "prompt_lost": result.prompt_lost,
@@ -224,7 +229,7 @@ class _TurnFeed:
             if self._ended.is_set():
                 return
             self._thread = threading.Thread(
-                target=self._feed, args=(loop, fed), name="shared-turn-frames", daemon=True
+                target=carry(self._feed), args=(loop, fed), name="shared-turn-frames", daemon=True
             )
             self._thread.start()
         try:
@@ -296,7 +301,7 @@ class TurnRoutes:
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
 
-    @route("POST", "/shared-sandboxes/{thread_id}/turn")
+    @streams(RUN_TURN)
     async def run_shared_turn(self, thread_id: str, body: SharedTurnRequest) -> StreamingResponse:
         """Start one turn and stream its frames as NDJSON until its result or error."""
         endpoint_calls = self._context.endpoint_calls

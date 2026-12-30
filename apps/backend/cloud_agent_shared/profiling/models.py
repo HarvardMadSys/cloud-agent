@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping  # noqa: TC003 -- public dataclass type introspection
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime  # noqa: TC003 -- public dataclass type introspection
 from types import MappingProxyType
@@ -12,7 +11,6 @@ from typing import Any
 from .clock import clock
 from .schema import (
     CLOCK_DOMAIN_ID,
-    DEFAULT_PRODUCER,
     MODE_DISABLED,
     PRODUCER_INSTANCE_ID,
     SOURCE_ENVIRONMENT,
@@ -27,7 +25,7 @@ class AdmissionInstance:
     max_operations: int
 
     def to_payload(self) -> dict[str, Any]:
-        """Return the catalogue and handoff representation."""
+        """Return the catalogue representation."""
         return {"instance": self.instance, "max_operations": self.max_operations}
 
 
@@ -62,7 +60,7 @@ class RunManifest:
         object.__setattr__(self, "admission_instances", admissions)
 
     def _wire_identity(self) -> dict[str, Any]:
-        """Return the fields shared by the catalogue and handoff projections."""
+        """Return the fields shared by the catalogue and request projections."""
         payload: dict[str, Any] = {
             "run_id": self.run_id,
             "operations": sorted(self.operations),
@@ -76,8 +74,8 @@ class RunManifest:
             payload.update(expires_at=None, continuous=True)
         return payload
 
-    def to_handoff_payload(self, *, control_revision: int) -> dict[str, Any]:
-        """Project this identity into the nested process-handoff format."""
+    def to_context_payload(self, *, control_revision: int) -> dict[str, Any]:
+        """Project this identity into the format that a request's selection carries."""
         payload = self._wire_identity()
         payload.update(control_revision=control_revision, source=self.source)
         return payload
@@ -136,41 +134,6 @@ class ControlState:
 
 
 @dataclass
-class _SpanRecord:
-    """One timed interval inside a measurement."""
-
-    span_id: str
-    name: str
-    ordinal: int
-    start_offset_us: int
-    parent_span_id: str | None = None
-    duration_us: int | None = None
-    outcome: str = "ok"
-    #: The run's deadline landed inside this interval, so its duration is a floor.
-    truncated: bool = False
-    attributes: dict[str, Any] = field(default_factory=dict)
-
-    def to_payload(self) -> dict[str, Any]:
-        """Return the wire form of this span."""
-        payload: dict[str, Any] = {
-            "span_id": self.span_id,
-            "name": self.name,
-            "ordinal": self.ordinal,
-            "start_offset_us": self.start_offset_us,
-            "outcome": self.outcome,
-        }
-        if self.parent_span_id is not None:
-            payload["parent_span_id"] = self.parent_span_id
-        if self.duration_us is not None:
-            payload["duration_us"] = self.duration_us
-        if self.truncated:
-            payload["truncated"] = True
-        if self.attributes:
-            payload["attributes"] = self.attributes
-        return payload
-
-
-@dataclass
 class Measurement:
     """Mutable timing state for one selected root operation."""
 
@@ -179,22 +142,15 @@ class Measurement:
     measurement_id: str
     started_mono_ns: int
     deadline_mono: float
-    control_revision: int = 0
     #: Producer that rooted this operation and owns its record.
-    producer: str = DEFAULT_PRODUCER
+    producer: str
+    control_revision: int = 0
     producer_instance_id: str = PRODUCER_INSTANCE_ID
     clock_domain_id: str = CLOCK_DOMAIN_ID
     #: How far these boundaries reach; empty claims no coverage.
     coverage_scope: str = ""
     facts: dict[str, Any] = field(default_factory=dict)
-    spans: list[_SpanRecord] = field(default_factory=list)
     marks: list[tuple[str, int]] = field(default_factory=list)
-    ordinals: dict[str, int] = field(default_factory=dict)
-    stack: list[str] = field(default_factory=list)
-    #: Span ids come from a counter: a nested span closes first, so counting closed spans repeats
-    #: ids.
-    span_counter: int = 0
-    dropped_spans: int = 0
     #: Offset of the closing boundary, which gives the last stage its duration.
     ended_offset_us: int | None = None
     #: Whether the authoritative target check ran.
@@ -246,7 +202,3 @@ class Measurement:
     def deadline_offset_us(self) -> int:
         """Return the offset at which this measurement's run expires."""
         return int(self.deadline_mono * 1_000_000) - self.started_mono_ns // 1000
-
-
-#: Shared, so the off path allocates nothing.
-_NULL_SPAN: AbstractContextManager[None] = nullcontext()

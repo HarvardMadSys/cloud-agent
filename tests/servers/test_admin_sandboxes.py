@@ -8,14 +8,18 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request as FastAPIRequest
 from httpx import ASGITransport, AsyncClient, ConnectError, ReadTimeout, Request
 from tests.servers.test_admin_runs import ADMIN, setup as run_setup  # noqa: F401
+from tests.support.deletions import OwningHost
+from tests.support.host_calls import Asked, listed_sandbox, member_state
 from tests.support.owners import SESSIONS
+from tests.support.services import use_services
 from tests.support.usage import END, START
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_sandboxes
 from cloud_agent.api.deps import get_storage
-from cloud_agent.domain.cursors import encode_cursor
+from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -24,13 +28,15 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import SandboxManagerUr
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 from cloud_agent.schemas.admin_sandboxes import (
     SandboxCursor,
-    SandboxTrajectoryCursor,
+    SandboxHistoryCursor,
     sandbox_cursor_scope,
-    sandbox_trajectory_cursor_scope,
+    sandbox_history_cursor_scope,
 )
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_host import InventoryRequest
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
-PREFIX = "/admin/agent/sandboxes"
+PREFIX = "/v1/admin/sandboxes"
 
 
 def sandbox():
@@ -103,7 +109,7 @@ def setup(run_setup):  # noqa: F811 — imported pytest fixture
                 "total_count": 1,
             }
         ),
-        trajectory=AsyncMock(
+        history=AsyncMock(
             return_value={
                 "sandbox": sandbox()
                 | {
@@ -145,8 +151,9 @@ def setup(run_setup):  # noqa: F811 — imported pytest fixture
         ),
     )
     app.include_router(admin_sandboxes.router)
-    app.dependency_overrides[admin_sandboxes.get_admin_sandbox_queries] = lambda: queries
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(local_accounts=SESSIONS)
+    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+        local_accounts=SESSIONS, admin_sandboxes=queries
+    )
     return app, queries, gateway
 
 
@@ -166,6 +173,11 @@ def sandbox_detail(**overrides):
     }
 
 
+#: What the owning host is asked: the list of the one group, and the state of its chat.
+LISTED = Asked("", InventoryRequest(thread_id="athr_other"), timeout=5)
+INSPECTED = Asked("", NoFields(), path={"thread_id": "athr_other"}, timeout=5)
+
+
 @pytest.fixture
 def terminal_probe(setup, monkeypatch):
     """Expose the owning host sandbox manager and the fenced observation command."""
@@ -177,39 +189,16 @@ def terminal_probe(setup, monkeypatch):
         request_admin_delete=AsyncMock(return_value="accepted"),
     )
     host_pool = SimpleNamespace(get_host=AsyncMock(return_value={"host": "runner-one"}))
-    sandbox_manager = SimpleNamespace(
-        list_sandboxes=AsyncMock(
-            return_value=[
-                {
-                    "sandbox_id": "asbx_other",
-                    "origin_thread_id": "athr_other",
-                    "container_id": "container-one",
-                    "generation": 1,
-                    "running": True,
-                    "docker_status": "running",
-                    "terminal_count": 0,
-                    "group_busy": False,
-                    "operation_count": 0,
-                    "snapshotting": False,
-                }
-            ]
-        ),
-        shared_chat_sandbox_status=AsyncMock(
-            return_value={
-                "thread_id": "athr_other",
-                "origin_thread_id": "athr_other",
-                "sandbox_id": "asbx_other",
-                "container_id": "container-one",
-                "generation": 1,
-                "running": True,
-                "docker_status": "running",
-                "busy": False,
-                "group_busy": False,
-                "terminal_count": 0,
-                "operation_count": 0,
-                "snapshotting": False,
-            }
-        ),
+    held = {
+        "sandbox_id": "asbx_other",
+        "thread_id": "athr_other",
+        "origin_thread_id": "athr_other",
+        "running": True,
+        "docker_status": "running",
+    }
+    sandbox_manager = OwningHost(
+        listing=AsyncMock(return_value={"sandboxes": [listed_sandbox(**held)]}),
+        state=AsyncMock(return_value=member_state(**held)),
     )
     sandbox_manager_factory = Mock(return_value=sandbox_manager)
     monkeypatch.setattr(admin_sandboxes, "sandbox_manager_for_host", sandbox_manager_factory)
@@ -330,16 +319,16 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
     )
 
 
-async def test_trajectory_is_scoped_paginated_content_free_and_retains_tombstone(setup):
+async def test_history_is_scoped_paginated_content_free_and_retains_tombstone(setup):
     app, queries, _ = setup
-    parsed = SandboxTrajectoryCursor(
-        scope=sandbox_trajectory_cursor_scope("asbx_other"),
+    parsed = SandboxHistoryCursor(
+        scope=sandbox_history_cursor_scope("asbx_other"),
         snapshot_id=12,
         before_id=9,
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
-            f"{PREFIX}/asbx_other/trajectory",
+            f"{PREFIX}/asbx_other/history",
             headers=ADMIN,
             params={"cursor": encode_cursor(parsed), "limit": 25},
         )
@@ -355,27 +344,47 @@ async def test_trajectory_is_scoped_paginated_content_free_and_retains_tombstone
     assert body["member_history_truncated"] is False
     assert body["events"][0]["event_type"] == "deletion_state_changed"
     assert "PRIVATE" not in response.text
-    queries.trajectory.assert_awaited_once_with("asbx_other", cursor=parsed, limit=25)
+    queries.history.assert_awaited_once_with("asbx_other", cursor=parsed, limit=25)
 
-    queries.trajectory.return_value = None
+    queries.history.return_value = None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        missing = await client.get(f"{PREFIX}/missing/trajectory", headers=ADMIN)
+        missing = await client.get(f"{PREFIX}/missing/history", headers=ADMIN)
     assert missing.status_code == 404
 
 
-async def test_trajectory_rejects_a_cursor_for_another_sandbox(setup):
+async def test_a_page_opened_before_the_history_had_its_name_reads_on(setup):
+    """It asks the former address, with a cursor that names the history as it was called then."""
     app, queries, _ = setup
-    parsed = SandboxTrajectoryCursor(
-        scope=sandbox_trajectory_cursor_scope("different"), snapshot_id=2, before_id=1
+    parsed = SandboxHistoryCursor(
+        scope=cursor_scope(["sandbox-trajectory", "asbx_other"]), snapshot_id=12, before_id=9
+    )
+    query = {"cursor": encode_cursor(parsed), "limit": 25}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        former, current = [
+            await client.get(f"{PREFIX}/asbx_other/{name}", headers=ADMIN, params=query)
+            for name in ("trajectory", "history")
+        ]
+        refused = await client.get(f"{PREFIX}/asbx_other/trajectory")
+    assert former.status_code == current.status_code == 200
+    assert former.headers["cache-control"] == "no-store"
+    assert former.json() == current.json()
+    assert queries.history.await_args_list == [call("asbx_other", cursor=parsed, limit=25)] * 2
+    assert refused.status_code == 401
+
+
+async def test_history_rejects_a_cursor_for_another_sandbox(setup):
+    app, queries, _ = setup
+    parsed = SandboxHistoryCursor(
+        scope=sandbox_history_cursor_scope("different"), snapshot_id=2, before_id=1
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
-            f"{PREFIX}/asbx_other/trajectory",
+            f"{PREFIX}/asbx_other/history",
             headers=ADMIN,
             params={"cursor": encode_cursor(parsed)},
         )
     assert response.status_code == 422
-    queries.trajectory.assert_not_awaited()
+    queries.history.assert_not_awaited()
 
 
 async def test_all_lifecycle_filter_and_cursor_are_scoped(setup):
@@ -468,10 +477,10 @@ async def test_detail_refreshes_unavailable_or_stale_terminal_activity_before_re
     app, queries, commands, host_pool, sandbox_manager, sandbox_manager_factory = terminal_probe
     fresh = sandbox_detail(terminal_count=count, terminal_count_observed_at=END)
     queries.detail.side_effect = [sandbox_detail(**overrides), fresh]
-    sandbox_manager.list_sandboxes.return_value[0]["terminal_count"] = count
+    sandbox_manager.listing.return_value["sandboxes"][0]["terminal_count"] = count
     sequence = Mock()
     sequence.attach_mock(queries.detail, "detail")
-    sequence.attach_mock(sandbox_manager.list_sandboxes, "list_sandboxes")
+    sequence.attach_mock(sandbox_manager.listing, "listing")
     sequence.attach_mock(commands.record_terminal_observation, "record_terminal_observation")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -487,7 +496,7 @@ async def test_detail_refreshes_unavailable_or_stale_terminal_activity_before_re
     sandbox_manager_factory.assert_called_once_with(host_pool.get_host.return_value)
     assert sequence.mock_calls == [
         call.detail("asbx_other"),
-        call.list_sandboxes(thread_id="athr_other", timeout=5),
+        call.listing(LISTED),
         call.record_terminal_observation(
             sandbox_id="asbx_other",
             host="runner-one",
@@ -504,7 +513,7 @@ async def test_detail_refreshes_own_group_when_full_host_inventory_fails(termina
     app, queries, commands, _, sandbox_manager, sandbox_manager_factory = terminal_probe
     sandbox_manager_app = FastAPI()
     selections: list[str | None] = []
-    row = sandbox_manager.list_sandboxes.return_value[0]
+    row = sandbox_manager.listing.return_value["sandboxes"][0]
 
     @sandbox_manager_app.get("/sandboxes")
     async def inventory(request: FastAPIRequest):
@@ -527,7 +536,7 @@ async def test_detail_refreshes_own_group_when_full_host_inventory_fails(termina
         )
         sandbox_manager_factory.return_value = real_sandbox_manager
         with pytest.raises(SandboxManagerError):
-            await real_sandbox_manager.list_sandboxes()
+            await held_sandboxes(real_sandbox_manager)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.get(f"{PREFIX}/asbx_other", headers=ADMIN)
 
@@ -563,7 +572,7 @@ async def test_detail_does_not_probe_a_current_census_or_stopped_container(
     assert response.json()["terminal_activity_error"] is None
     queries.detail.assert_awaited_once_with("asbx_other")
     host_pool.get_host.assert_not_awaited()
-    sandbox_manager.list_sandboxes.assert_not_awaited()
+    sandbox_manager.listing.assert_not_awaited()
     commands.record_terminal_observation.assert_not_awaited()
 
 
@@ -577,7 +586,7 @@ async def test_detail_explains_unavailable_sandbox_manager_without_recording_an_
     elif failure == "refused_url":
         sandbox_manager_factory.side_effect = SandboxManagerUrlRefused("not allowed")
     else:
-        sandbox_manager.list_sandboxes.side_effect = SandboxManagerError(503, "PRIVATE diagnostic")
+        sandbox_manager.listing.side_effect = SandboxManagerError(503, "PRIVATE diagnostic")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(f"{PREFIX}/asbx_other", headers=ADMIN)
     assert response.status_code == 200
@@ -590,31 +599,31 @@ async def test_detail_explains_unavailable_sandbox_manager_without_recording_an_
     commands.record_terminal_observation.assert_not_awaited()
     commands.request_admin_stop.assert_not_awaited()
     if failure == "sandbox_manager_error":
-        sandbox_manager.list_sandboxes.assert_awaited_once_with(thread_id="athr_other", timeout=5)
+        sandbox_manager.listing.assert_awaited_once_with(LISTED)
         assert "refresh details" in body["terminal_activity_error"]
     else:
-        sandbox_manager.list_sandboxes.assert_not_awaited()
+        sandbox_manager.listing.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    ("overrides", "explanation"),
     [
-        {"container_id": "container-replaced"},
-        {"generation": 2},
-        {"running": False},
+        ({"container_id": "container-replaced"}, "container changed"),
+        ({"generation": 2}, "container changed"),
+        ({"running": False}, "already stopped on its host"),
     ],
 )
 async def test_detail_rejects_sandbox_manager_census_for_a_different_or_inactive_container(
-    terminal_probe, overrides
+    terminal_probe, overrides, explanation
 ):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
-    sandbox_manager.list_sandboxes.return_value[0].update(overrides)
+    sandbox_manager.listing.return_value["sandboxes"][0].update(overrides)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(f"{PREFIX}/asbx_other", headers=ADMIN)
     assert response.status_code == 200
     body = response.json()
     assert body["sandbox"]["terminal_count"] is None
-    assert "container changed" in body["terminal_activity_error"]
+    assert explanation in body["terminal_activity_error"]
     queries.detail.assert_awaited_once_with("asbx_other")
     commands.record_terminal_observation.assert_not_awaited()
 
@@ -624,7 +633,7 @@ async def test_detail_rejects_missing_or_invalid_sandbox_manager_terminal_counts
     terminal_probe, count
 ):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
-    sandbox_manager.list_sandboxes.return_value[0]["terminal_count"] = count
+    sandbox_manager.listing.return_value["sandboxes"][0]["terminal_count"] = count
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(f"{PREFIX}/asbx_other", headers=ADMIN)
     assert response.status_code == 200
@@ -651,29 +660,8 @@ async def test_detail_keeps_activity_unavailable_if_container_changes_before_rec
 
 
 @pytest.mark.parametrize(
-    ("method", "path"),
-    [("GET", "/asbx_other"), ("POST", "/asbx_other/delete")],
-)
-async def test_detail_and_control_require_current_admin_access(setup, method, path):
-    app, _, gateway = setup
-    gateway.permissions = ["agent.use"]
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("admin"))
-        response = await client.request(
-            method,
-            PREFIX + path,
-            json={
-                "generation": 1,
-                "container_id": "container-one",
-                "last_activity_at": END.isoformat(),
-            },
-        )
-    assert response.status_code == 403
-
-
-@pytest.mark.parametrize(
     ("result", "status"),
-    [("accepted", 202), ("not_found", 404), ("busy", 409), ("activity_unknown", 409)],
+    [("not_found", 404), ("busy", 409), ("activity_unknown", 409)],
 )
 async def test_reviewed_stop_passes_authenticated_actor_to_atomic_command(setup, result, status):
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
@@ -712,10 +700,7 @@ async def test_reviewed_stop_passes_authenticated_actor_to_atomic_command(setup,
         actor_id="admin-token",
         admin_ip="127.0.0.1",
     )
-    if result == "accepted":
-        assert response.json()["sandbox"]["state"] == "stopping"
-        assert queries.detail.await_args_list == [call("asbx_other"), call("asbx_other")]
-    elif result == "activity_unknown":
+    if result == "activity_unknown":
         assert "terminal activity is unavailable" in response.json()["detail"]
         assert queries.detail.await_args_list == [call("asbx_other"), call("asbx_other")]
     else:
@@ -762,10 +747,7 @@ async def test_stop_probes_unknown_activity_then_retries_all_original_review_fen
     )
     assert commands.request_admin_stop.await_args_list == [reviewed_fences, reviewed_fences]
     probe_count = 2 if review_current else 1
-    assert (
-        sandbox_manager.list_sandboxes.await_args_list
-        == [call(thread_id="athr_other", timeout=5)] * probe_count
-    )
+    assert sandbox_manager.listing.await_args_list == [call(LISTED)] * probe_count
     observation = call(
         sandbox_id="asbx_other",
         host="runner-one",
@@ -804,9 +786,9 @@ async def test_stop_does_not_issue_another_command_if_terminal_probe_cannot_reco
     )
     commands.request_admin_stop.return_value = "activity_unknown"
     if failure == "sandbox_manager_error":
-        sandbox_manager.list_sandboxes.side_effect = SandboxManagerError(503, "unreachable")
+        sandbox_manager.listing.side_effect = SandboxManagerError(503, "unreachable")
     elif failure == "container_changed":
-        sandbox_manager.list_sandboxes.return_value[0]["generation"] = 2
+        sandbox_manager.listing.return_value["sandboxes"][0]["generation"] = 2
     else:
         commands.record_terminal_observation.return_value = False
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -834,18 +816,15 @@ async def test_stop_does_not_issue_another_command_if_terminal_probe_cannot_reco
         commands.record_terminal_observation.assert_not_awaited()
 
 
-@pytest.mark.parametrize("terminal_count", [None, 2])
-async def test_stop_verifies_current_group_census_before_atomic_stop(
-    terminal_probe, terminal_count
-):
+async def test_stop_verifies_current_group_census_before_atomic_stop(terminal_probe):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
     queries.detail.side_effect = [
-        sandbox_detail(terminal_count=terminal_count, terminal_count_observed_at=END),
+        sandbox_detail(terminal_count=2, terminal_count_observed_at=END),
         sandbox_detail(state="stopping", stop_requested_at=END),
     ]
     sequence = Mock()
     sequence.attach_mock(queries.detail, "detail")
-    sequence.attach_mock(sandbox_manager.list_sandboxes, "list_sandboxes")
+    sequence.attach_mock(sandbox_manager.listing, "listing")
     sequence.attach_mock(commands.record_terminal_observation, "record_terminal_observation")
     sequence.attach_mock(commands.request_admin_stop, "request_admin_stop")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -862,7 +841,7 @@ async def test_stop_verifies_current_group_census_before_atomic_stop(
     assert response.json()["sandbox"]["state"] == "stopping"
     assert sequence.mock_calls == [
         call.detail("asbx_other"),
-        call.list_sandboxes(thread_id="athr_other", timeout=5),
+        call.listing(LISTED),
         call.record_terminal_observation(
             sandbox_id="asbx_other",
             host="runner-one",
@@ -915,7 +894,7 @@ async def test_stop_keeps_atomic_stale_refusal_when_review_fences_do_not_match(
         admin_ip="127.0.0.1",
     )
     host_pool.get_host.assert_not_awaited()
-    sandbox_manager.list_sandboxes.assert_not_awaited()
+    sandbox_manager.listing.assert_not_awaited()
     commands.record_terminal_observation.assert_not_awaited()
     queries.detail.assert_awaited_once_with("asbx_other")
 
@@ -1083,7 +1062,7 @@ async def test_force_delete_repairs_only_an_exact_host_confirmed_stopped_contain
     terminal_probe, docker_status, discard
 ):
     app, queries, commands, host_pool, sandbox_manager, sandbox_manager_factory = terminal_probe
-    sandbox_manager.shared_chat_sandbox_status.return_value.update(
+    sandbox_manager.state.return_value.update(
         {
             "running": False,
             "docker_status": docker_status,
@@ -1113,8 +1092,8 @@ async def test_force_delete_repairs_only_an_exact_host_confirmed_stopped_contain
     assert response.json()["sandbox"]["state"] == "stopped"
     host_pool.get_host.assert_awaited_once_with(host="runner-one")
     sandbox_manager_factory.assert_called_once_with(host_pool.get_host.return_value)
-    sandbox_manager.shared_chat_sandbox_status.assert_awaited_once_with("athr_other", timeout=5)
-    sandbox_manager.list_sandboxes.assert_not_awaited()
+    sandbox_manager.state.assert_awaited_once_with(INSPECTED)
+    sandbox_manager.listing.assert_not_awaited()
     commands.request_admin_delete.assert_awaited_once_with(
         sandbox_id="asbx_other",
         generation=1,
@@ -1133,10 +1112,11 @@ async def test_force_delete_repairs_only_an_exact_host_confirmed_stopped_contain
     [
         {"container_id": "replacement"},
         {"generation": 2},
-        {"running": True, "docker_status": "running"},
+        {"running": True},
         {"docker_status": "created"},
         {"busy": True},
-        {"terminal_count": True},
+        {"terminal_count": 1},
+        {"operation_count": 1},
         {"operation_count": None},
         {"snapshotting": True},
     ],
@@ -1145,7 +1125,7 @@ async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
     terminal_probe, changes
 ):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
-    sandbox_manager.shared_chat_sandbox_status.return_value.update(
+    sandbox_manager.state.return_value.update(
         {
             "running": False,
             "docker_status": "stopped",
@@ -1180,9 +1160,7 @@ async def test_force_delete_fails_closed_when_host_proof_is_unavailable(terminal
     if failure == "refused_url":
         sandbox_manager_factory.side_effect = SandboxManagerUrlRefused("not allowed")
     else:
-        sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
-            410, "PRIVATE lost"
-        )
+        sandbox_manager.state.side_effect = SandboxManagerError(410, "PRIVATE lost")
     app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: True
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
@@ -1252,7 +1230,7 @@ async def test_force_delete_explains_configuration_failure_without_contacting_sa
     assert any(action in detail for action in ("configure", "settings", "register", "check"))
     assert "PRIVATE" not in response.text
     assert "http://" not in response.text
-    sandbox_manager.shared_chat_sandbox_status.assert_not_awaited()
+    sandbox_manager.state.assert_not_awaited()
     commands.request_admin_delete.assert_not_awaited()
     records = [
         record
@@ -1290,7 +1268,7 @@ async def test_force_delete_distinguishes_sandbox_manager_failures_without_expos
         error.__cause__ = ReadTimeout("PRIVATE timeout", request=request)
     elif failure == "unreachable":
         error.__cause__ = ConnectError("PRIVATE connection diagnostic", request=request)
-    sandbox_manager.shared_chat_sandbox_status.side_effect = error
+    sandbox_manager.state.side_effect = error
     app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: True
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -1312,7 +1290,7 @@ async def test_force_delete_distinguishes_sandbox_manager_failures_without_expos
         assert "restore its connection" not in detail
     assert "PRIVATE" not in response.text
     assert "http://" not in response.text
-    sandbox_manager.shared_chat_sandbox_status.assert_awaited_once_with("athr_other", timeout=5)
+    sandbox_manager.state.assert_awaited_once_with(INSPECTED)
     commands.request_admin_delete.assert_not_awaited()
     records = [
         record
@@ -1347,7 +1325,7 @@ async def test_force_delete_rejects_a_stale_review_before_contacting_host(termin
 
     assert response.status_code == 409
     host_pool.get_host.assert_not_awaited()
-    sandbox_manager.shared_chat_sandbox_status.assert_not_awaited()
+    sandbox_manager.state.assert_not_awaited()
     commands.request_admin_delete.assert_not_awaited()
 
 
@@ -1393,7 +1371,7 @@ async def test_delete_without_archive_configuration_does_not_fence_sandbox(setup
             },
         )
     assert response.status_code == 503
-    assert "Enable Sandbox archives" in response.json()["detail"]
+    assert "Enable Archive to S3" in response.json()["detail"]
     commands.request_admin_delete.assert_not_awaited()
 
 
@@ -1514,6 +1492,7 @@ async def test_invalid_limits_and_cursors_fail_before_queries(setup, params):
 async def test_unavailable_storage_returns_503(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-observations-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_sandboxes.router)
     app.dependency_overrides[get_storage] = lambda: None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

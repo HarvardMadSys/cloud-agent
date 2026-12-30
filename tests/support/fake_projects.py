@@ -17,11 +17,11 @@ from cloud_agent.domain.projects import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.ports.projects import ProjectConversationsAction
+    from cloud_agent.domain.projects import ProjectConversationsAction
 
 
 class FakeProjectsMixin:
-    """In-memory implementation of :class:`~cloud_agent.ports.projects.ProjectRepository`."""
+    """In-memory implementation of ``Storage.projects``."""
 
     def _named_projects_map(self) -> dict[str, dict[str, Any]]:
         return self.__dict__.setdefault("named_projects", {})
@@ -176,20 +176,15 @@ class FakeProjectsMixin:
             and job.get("project_id") == project_id
             and job.get("deleted_at") is None
         }
-        affected = 0
         if conversations_action == "archive":
             for tid in threads:
                 archived.setdefault(tid, now)
-                affected += 1
         elif conversations_action == "delete":
             for job in jobs.values():
                 if job["thread_id"] in threads:
                     job["deleted_at"] = now
-            affected = len(threads)
         return {
             "project_id": project_id,
-            "conversations_action": conversations_action,
-            "affected_conversations": affected,
             "released_residencies": [],
         }
 

@@ -6,7 +6,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.environment_preparation import prepared_in, runs_no_script
+from cloud_agent_host.environment.environment_preparation import prepared_in, runs_no_script
 from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,
@@ -23,11 +23,13 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _Member,
     _SameRun,
 )
+from cloud_agent_host.supervisor.turn_leases import wait_for_resume_locked
 from cloud_agent_host.supervisor.unresumed_writers import (
     finish_thaw,
     freeze_writers,
     thaw_writers,
 )
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -108,6 +110,8 @@ class GroupEnvironmentPreparation:
         current = self._manager.inspect(group.spec.container_name)
         receipt = preparer.status(backend, environment.binding_id)
         with self._state.lock:
+            if not (receipt.get("ready") and current is not None and prepared_in(receipt, current)):
+                wait_for_resume_locked(self._state, group)
             self._state.accept_observation_locked(fence, current)
             if receipt.get("ready") and prepared_in(receipt, group.inspection):
                 return receipt
@@ -223,7 +227,7 @@ class GroupEnvironmentPreparation:
                         return
 
         monitor_thread = threading.Thread(
-            target=monitor, daemon=True, name="environment-lease-fence"
+            target=carry(monitor), daemon=True, name="environment-lease-fence"
         )
         monitor_thread.start()
         return monitor_thread

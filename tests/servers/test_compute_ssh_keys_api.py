@@ -1,4 +1,4 @@
-"""SSH keys in Accounts & SSH keys: one the control plane makes shows only its
+"""SSH keys on their own page: one the control plane makes shows only its
 public half and keeps its private half encrypted like a pasted key's, every key
 shows the public half it derives, and Check verifies a key without host keys,
 which nodes that register their own never use."""
@@ -21,12 +21,12 @@ from cloud_agent.providers.compute.compute_registry import (
 
 pytestmark = pytest.mark.asyncio
 
-KEYS = "/admin/agent/compute-connections"
+KEYS = "/v1/admin/compute-connections"
 
 
 def _with_ssh_keys(app) -> None:
     """Add the real SSH key entry beside the fixture's CloudLab one."""
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     ssh = build_registry(resolver=AsyncMock(), transport=AsyncMock()).get("existing_ssh")
     commands.registry = ComputeProviderRegistry([*commands.registry.entries.values(), ssh])
 
@@ -57,7 +57,7 @@ async def test_a_made_key_shows_only_its_public_half_and_checks_without_host_key
     assert public_key.startswith("ssh-ed25519 ")
     assert made["configuration"]["known_hosts"] == ""
     stored = repo.connections[made["id"]]
-    private = app.state.compute_commands.secrets.decrypt(
+    private = app.state.services.compute_commands.secrets.decrypt(
         made["id"], "existing_ssh", stored["secret_ciphertext"]
     )
     loaded = serialization.load_ssh_private_key(private.encode(), password=None)

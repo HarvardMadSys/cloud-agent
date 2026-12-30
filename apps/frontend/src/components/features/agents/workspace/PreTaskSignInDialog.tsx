@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { tellNimbo } from '@/components/features/profile/nimboNews';
 import {
   cancelPreTaskSignIn,
   completePreTaskSignIn,
@@ -10,7 +12,7 @@ import {
   startPreTaskSignIn,
   streamPreTaskSignIn,
 } from '@/lib/api/preTaskSignIn';
-import { notifyKeptSignInsChanged } from '../composer/subscriptionSignInEvents';
+import { notifyKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 import { failure, say } from '@/lib/i18n/translate';
 import '@/lib/i18n/dictionaries/guidedSignIn';
 import { GuidedSignInCard, type GuidedSignInStatus } from './GuidedSignInCard';
@@ -71,6 +73,7 @@ export function PreTaskSignInDialog({
     setError(null);
 
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
+    let kept = false;
 
     void (async () => {
       try {
@@ -112,6 +115,7 @@ export function PreTaskSignInDialog({
         }
 
         setStatus('done');
+        kept = true;
         notifyKeptSignInsChanged();
         onSignedInRef.current?.(runtime);
         closeTimer = setTimeout(() => onCloseRef.current(), 900);
@@ -135,6 +139,8 @@ export function PreTaskSignInDialog({
       if (closeTimer) clearTimeout(closeTimer);
       controller.abort();
       cancelActive(runtime);
+      // Once the dialog has gone, by itself or not: Nimbo may be right behind it.
+      if (kept) tellNimbo({ kind: 'plan', runtime, account });
     };
   }, [runtime, agent, account, attempt, cancelActive]);
 
@@ -158,14 +164,9 @@ export function PreTaskSignInDialog({
       onClose={handleClose}
       footer={
         status !== 'done' ? (
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={status === 'completing'}
-            className="ui-button ui-button-secondary text-[13px]"
-          >
+          <Button size="sm" onClick={handleClose} disabled={status === 'completing'}>
             {t('subscription.guidedCancel')}
-          </button>
+          </Button>
         ) : undefined
       }
     >

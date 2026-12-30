@@ -23,12 +23,12 @@ from cloud_agent.schemas import compute_views as views
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
-ROOT = "/admin/agent"
+ROOT = "/v1/admin"
 #: Routes that still answer free-form, with why. The auto-scaling snapshot sends its policy,
 #: runtime and member rows as the tables hold them, every column included.
 FREE_FORM = {
     ("GET", f"{ROOT}/compute-autoscaling/cloudlab"),
-    ("PUT", f"{ROOT}/compute-autoscaling/cloudlab"),
+    ("POST", f"{ROOT}/compute-autoscaling/retry"),
     # Server setups, which the web client reads elsewhere.
     ("GET", f"{ROOT}/compute-deployment-profiles"),
     ("DELETE", f"{ROOT}/compute-deployment-profiles/{{profile_id}}"),
@@ -145,6 +145,8 @@ async def test_a_server_with_a_node_a_host_and_a_move_is_described(compute_api) 
         "physical_host": None,
         "sandbox_manager_url": "http://10.0.0.1:8080",
         "retained_groups": 2,
+        "running_sandboxes": 1,
+        "stopped_sandboxes": 1,
         "allows_new_groups": True,
         "allows_claims": True,
     }
@@ -157,6 +159,42 @@ async def test_a_server_with_a_node_a_host_and_a_move_is_described(compute_api) 
     (server,) = servers["allocations"]
     assert server["nodes"][0]["address"] == "192.0.2.7"
     assert server["rotation"]["last"]["completed_at"].endswith("+00:00")
+
+
+@pytest.mark.asyncio
+async def test_an_extension_says_what_end_it_asks_for_and_who_asked(compute_api) -> None:
+    client, repo, _ = compute_api
+    _, queued = await allocation(client)
+    repo.allocations[queued["allocation_id"]]["management_mode"] = "manage"
+    target = "2099-01-08T12:00:00Z"
+    path = f"/compute-allocations/{queued['allocation_id']}/extend"
+    body = {"request_id": "extend-1", "target_expires_at": target, "reason": "A private course"}
+    asked = await answer(client, "POST", path, 202, json=body)
+    described(views.ComputeOperationResponse, asked)
+    assert "A private course" not in str(asked)
+    extension = asked["operation"]["extension"]
+    assert datetime.fromisoformat(extension["target_expires_at"]) == datetime.fromisoformat(target)
+
+    row = repo.operations[asked["operation"]["id"]]
+    for actor, kind, account in (
+        ("admin-token", "break_glass", None),
+        ("admin:account-1", "admin", "account-1"),
+        ("token:token-1", "named_token", None),
+    ):
+        row["requested_by"] = actor
+        listed = await answer(client, "GET", "/compute-operations")
+        described(views.ComputeOperationList, listed)
+        acquisition, extend = listed["operations"]
+        assert "extension" not in acquisition
+        assert extend["extension"]["asked_by"] == {
+            "actor_id": actor,
+            "actor_type": kind,
+            "actor_account_id": account,
+        }
+    row["requested_by"] = "compute-renewal"
+    listed = await answer(client, "GET", "/compute-operations")
+    described(views.ComputeOperationList, listed)
+    assert listed["operations"][1]["extension"]["asked_by"] is None
 
 
 @pytest.mark.asyncio
@@ -186,10 +224,6 @@ async def test_accounts_ssh_keys_and_the_catalog_are_described(compute_api) -> N
     )
     described(views.ComputeConnectionResponse, renamed)
     described(views.ComputeConnectionList, await answer(client, "GET", "/compute-connections"))
-    described(
-        views.ComputeSignInKey,
-        await answer(client, "PUT", "/compute-ssh-key", json={"ssh_connection_id": key["id"]}),
-    )
     described(views.ComputeCatalog, await answer(client, "GET", "/compute-providers"))
     repo.remove_connection = AsyncMock()
     removed = await answer(
@@ -202,19 +236,14 @@ async def test_accounts_ssh_keys_and_the_catalog_are_described(compute_api) -> N
 
 
 @pytest.mark.asyncio
-async def test_defaults_availability_and_setup_status_are_described(compute_api) -> None:
+async def test_availability_and_setup_status_are_described(compute_api) -> None:
     client, _, _ = compute_api
-    saved = await answer(client, "GET", "/compute-defaults/cloudlab")
-    described(views.CloudLabDefaultsResponse, saved)
-    described(
-        views.CloudLabDefaultsResponse,
-        await answer(client, "PUT", "/compute-defaults/cloudlab", json=saved["defaults"]),
-    )
     described(
         views.CloudLabPreferredNodes, await answer(client, "GET", "/compute-availability/cloudlab")
     )
     status = await answer(client, "GET", "/compute-automatic-setup")
     assert set(described(views.ComputeAutomaticSetupStatus, status)) == {
+        "revision",
         "available",
         "deployment_sha",
         "blocked_reasons",

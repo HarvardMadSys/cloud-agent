@@ -1,7 +1,8 @@
+import { fetchWithAuth } from './client';
 import type { ApiSchemas } from './generated';
-import { getJson, jsonRequest, requestJson, withQuery } from './request';
+import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, withQuery } from './request';
 
-const ROOT = '/admin/agent';
+const ROOT = '/v1/admin';
 
 export type BlockedReason = ApiSchemas['ComputeBlockedReason'];
 
@@ -11,12 +12,6 @@ export type ComputeField = ApiSchemas['ComputeField'];
 export type ComputeProvider = ApiSchemas['ComputeProvider'];
 
 export type ComputeCatalog = ApiSchemas['ComputeCatalog'];
-
-/** The read sends every field, and a save sends them all back. */
-export type CloudLabDefaults = Required<ApiSchemas['CloudLabDefaults']>;
-
-/** The read sends every field, and a save sends them all back. */
-export type ChameleonDefaults = Required<ApiSchemas['ChameleonDefaults']>;
 
 export type ComputeHostKey = ApiSchemas['ComputeHostKey'];
 
@@ -51,15 +46,28 @@ export type ServerRequest = Omit<
 
 type DeploymentProfileRequest = ApiSchemas['AddDeploymentProfile'];
 
-/** The inputs of a setup already asked for are the request's, without its id. */
+export type AutomaticComputeSetupRequest = ApiSchemas['AutomaticDeploymentSetup'];
+
+/** What a prepare run is given. */
+export type AutomaticSetupParameters = Omit<
+  AutomaticComputeSetupRequest,
+  'request_id' | 'reviewed_revision'
+>;
+
+/** The values saved for the next run. One that nobody saved, or that was cleared, is absent. */
+export type SavedSetupValues = Partial<Omit<AutomaticSetupParameters, 'control'>> & {
+  control: Partial<AutomaticSetupParameters['control']>;
+};
+
 export type AutomaticComputeSetupStatus = Omit<
   ApiSchemas['ComputeAutomaticSetupStatus'],
   'defaults'
 > & {
-  defaults?: Omit<AutomaticComputeSetupRequest, 'request_id'> | null;
+  defaults?: SavedSetupValues | null;
 };
 
-export type AutomaticComputeSetupRequest = ApiSchemas['AutomaticDeploymentSetup'];
+/** A setting that somebody else changed since it was reviewed. */
+export type ChangedSetting = ApiSchemas['ChangedSetting'];
 
 export type RetirementImpact = ApiSchemas['ComputeRetirementImpact'];
 
@@ -67,8 +75,13 @@ function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return getJson<T>(`${ROOT}${path}`, signal);
 }
 
-async function write<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
-  return requestJson(`${ROOT}${path}`, jsonRequest(method, body));
+async function write<T>(
+  path: string,
+  body: unknown,
+  method = 'POST',
+  signal?: AbortSignal,
+): Promise<T> {
+  return requestJson(`${ROOT}${path}`, jsonRequest(method, body, signal));
 }
 
 export const getComputeProviders = (signal?: AbortSignal) =>
@@ -77,27 +90,46 @@ export const getComputeConnections = (signal?: AbortSignal) =>
   get<{ connections: ComputeConnection[] }>('/compute-connections', signal);
 export const saveComputeDeploymentProfile = (body: DeploymentProfileRequest) =>
   write<ApiSchemas['ComputeDeploymentProfileResponse']>('/compute-deployment-profiles', body);
+/** A saved server setup, and what keeps it. */
+export interface ComputeSetup {
+  id: string;
+  label: string;
+  revision: number;
+  /** Made by a prepare run, not by hand. */
+  automatic: boolean;
+  ready: boolean;
+  /** The run that makes it is not finished. */
+  pending: boolean;
+  created_at: string | null;
+  /** Null for one that was saved without it. */
+  deployment_sha: string | null;
+  servers: { id: string; name: string }[];
+  autoscaling: boolean;
+  removable: boolean;
+  /** What a prepare run made for it on the control plane's machine, which stays there. */
+  control_plane: { accounts: string[]; ssh_policy_files: string[] } | null;
+}
+export const getComputeSetups = (signal?: AbortSignal) =>
+  get<{ setups: ComputeSetup[] }>('/compute-deployment-profiles', signal);
+export const removeComputeSetup = (id: string, expectedRevision: number) =>
+  write<Pick<ComputeSetup, 'control_plane'>>(
+    `/compute-deployment-profiles/${encodeURIComponent(id)}`,
+    { expected_revision: expectedRevision },
+    'DELETE',
+  );
 export const getComputeAutomaticSetup = (signal?: AbortSignal) =>
   get<AutomaticComputeSetupStatus>('/compute-automatic-setup', signal);
-export const createAutomaticComputeSetup = (body: AutomaticComputeSetupRequest) =>
-  write<ApiSchemas['ComputeAutomaticSetupResponse']>(
-    '/compute-deployment-profiles/automatic',
-    body,
-  );
-export const setComputeSshKey = (sshConnectionId: string) =>
-  write<ApiSchemas['ComputeSignInKey']>(
-    '/compute-ssh-key',
-    { ssh_connection_id: sshConnectionId },
-    'PUT',
-  );
-export const getCloudLabDefaults = (signal?: AbortSignal) =>
-  get<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', signal);
-export const saveCloudLabDefaults = (defaults: CloudLabDefaults) =>
-  write<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', defaults, 'PUT');
-export const getChameleonDefaults = (signal?: AbortSignal) =>
-  get<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', signal);
-export const saveChameleonDefaults = (defaults: ChameleonDefaults) =>
-  write<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', defaults, 'PUT');
+/** Where somebody else changed a saved value, the error's `details.settings` says which. */
+export async function createAutomaticComputeSetup(body: AutomaticComputeSetupRequest) {
+  const path = `${ROOT}/compute-deployment-profiles/automatic`;
+  return jsonOrThrowKeeping<
+    ApiSchemas['ComputeAutomaticSetupResponse'],
+    { detail?: { error?: { settings?: unknown } } }
+  >(await fetchWithAuth(path, jsonRequest('POST', body)), (answer) => {
+    const settings = answer?.detail?.error?.settings;
+    return Array.isArray(settings) ? { settings } : undefined;
+  });
+}
 
 export type ComputeServerSnapshot = Omit<ApiSchemas['ComputeServerSnapshot'], 'allocations'> & {
   allocations: ComputeAllocation[];
@@ -152,7 +184,8 @@ export const checkComputeServer = (
     ServerRequest,
     'provider_id' | 'configuration' | 'deployment_profile' | 'sandbox_storage_path'
   >,
-) => write<{ check: ServerCheck }>('/servers/check', body);
+  signal?: AbortSignal,
+) => write<{ check: ServerCheck }>('/servers/check', body, 'POST', signal);
 export const importComputeResource = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/compute-allocations/import', {
     request_id: body.request_id,
@@ -161,21 +194,6 @@ export const importComputeResource = (body: ServerRequest) =>
     connection_id: body.connection_id,
     configuration: body.configuration,
   });
-export const setComputePolicy = (
-  id: string,
-  policy: RenewalPolicy,
-  revision: number,
-  managementMode?: 'observe' | 'manage',
-) =>
-  write<{ allocation: ComputeAllocation }>(
-    `/compute-allocations/${encodeURIComponent(id)}/policy`,
-    {
-      policy,
-      expected_revision: revision,
-      ...(managementMode ? { management_mode: managementMode } : {}),
-    },
-    'PATCH',
-  );
 export const extendComputeAllocation = (id: string, body: ApiSchemas['ExtendComputeRequest']) =>
   write<{ operation: ComputeOperation }>(
     `/compute-allocations/${encodeURIComponent(id)}/extend`,
@@ -229,7 +247,7 @@ export const confirmComputeOperationAbsent = (id: string) =>
     {},
   );
 
-export interface CloudLabAutoscalingConfiguration {
+interface CloudLabAutoscalingConfiguration {
   project?: string;
   group?: string;
   profile_project?: string;
@@ -315,6 +333,12 @@ export interface CloudLabAutoscalingMember {
   latest_acquire_operation_id: string | null;
   latest_acquire_state: CloudLabAutoscalingMember['latest_operation_state'];
   latest_acquire_message: string | null;
+  /** Why its provider or its setup failed. */
+  latest_acquire_failure?: string | null;
+  /** Nothing is left of its server, whether or not anybody removed it here. */
+  ended?: boolean;
+  /** The pool stopped setting it up, and deletes it. */
+  given_up?: boolean;
   /** Its sandboxes are moving to other servers as its lease ends. */
   moving_out?: boolean;
 }
@@ -331,22 +355,16 @@ export interface CloudLabAutoscalingSnapshot {
   runtime: CloudLabAutoscalingRuntime;
   members: CloudLabAutoscalingMember[];
   profile_reservations: CloudLabProfileReservation[];
+  /** When this was read, by the clock that `runtime.observed_at` is from. */
+  observed_at: string;
 }
 
 export type CloudLabPreferredNodesSnapshot = ApiSchemas['CloudLabPreferredNodes'];
 
-type CloudLabAutoscalingPolicyWrite = Omit<CloudLabAutoscalingPolicy, 'revision'>;
-
-/**
- * `policy` is every field of the policy the page read, typed as the page reads it: the schema has
- * each optional and leaves `configuration` free-form.
- */
-type UpdateCloudLabAutoscalingRequest = Omit<ApiSchemas['UpdateCloudLabAutoscaling'], 'policy'> & {
-  policy: CloudLabAutoscalingPolicyWrite;
-};
 export const getCloudLabAutoscaling = (signal?: AbortSignal) =>
   get<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', signal);
+/** Lets the pool add servers again after so many failed that it stopped. */
+export const retryAutoscaling = () =>
+  requestJson<CloudLabAutoscalingSnapshot>(`${ROOT}/compute-autoscaling/retry`, { method: 'POST' });
 export const getCloudLabPreferredNodes = (signal?: AbortSignal) =>
   get<CloudLabPreferredNodesSnapshot>('/compute-availability/cloudlab', signal);
-export const updateCloudLabAutoscaling = (body: UpdateCloudLabAutoscalingRequest) =>
-  write<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', body, 'PUT');

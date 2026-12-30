@@ -1,60 +1,57 @@
 'use client';
 
-// What the host measured of one attempt, call by call and program by program.
+// What was measured of one attempt, call by call and program by program.
 
-import type { TurnResources } from '../types';
+import type { AgentAttemptTrajectoryApi } from '@/lib/api/agents';
+import { callDuration, processObservation, spansOfKind } from '@/lib/trajectory/spans';
+import { spanIdOf } from '../adapt/turnRows';
 import { ProcessObservationTable } from './ProcessObservationTable';
-import { TimeSplit, ToolTimingTable } from './ToolTimingTable';
+import { TimeSplit, ToolTimingTable, type MeasuredCall } from './ToolTimingTable';
 import type { ToolTiming } from './toolTimings';
 
-/** Whether an observer watched the attempt's processes and has something to say about them. */
-export function hasProcessObservation(resources: TurnResources | undefined): boolean {
-  return Boolean(
-    resources?.processObserver &&
-    ((resources.processes?.length ?? 0) > 0 || resources.processObservationComplete !== true),
-  );
-}
-
 /**
- * Whether the numbers are floors, because the sampler covered only part of the window. Warn only
- * when the gap is material: binding to a starting container always costs a fraction of a second.
+ * Each of `timings` with its span. One without a length may have been read before its call
+ * returned, so the call's row says it then.
  */
-export function partialCoverage(resources: TurnResources | undefined, statCount: number): boolean {
-  return Boolean(resources && resources.coverage < 0.9 && statCount > 0);
-}
-
-/** The share of the window the sampler covered, in whole percent. */
-export function coveredPercent(resources: TurnResources | undefined): number {
-  return Math.round((resources?.coverage ?? 0) * 100);
+function measuredCalls(
+  timings: ToolTiming[],
+  attempt: AgentAttemptTrajectoryApi | undefined,
+): MeasuredCall[] {
+  const spans = new Map(attempt?.spans.map((span) => [spanIdOf(attempt, span.no), span]));
+  return timings.map((timing) => {
+    const call = spans.get(timing.spanId ?? '');
+    return { ...timing, call, ms: (call && callDuration(call)) ?? timing.ms };
+  });
 }
 
 /** Draws nothing for an attempt that made no call and had no process observed. */
 export function AttemptMeasurements({
   timings,
-  durationMs,
-  resources,
+  attempt,
 }: {
   timings: ToolTiming[];
-  durationMs?: number | null;
-  resources: TurnResources | undefined;
+  attempt: AgentAttemptTrajectoryApi | undefined;
 }) {
+  const calls = spansOfKind(attempt?.spans ?? [], 'tool');
+  const processes = spansOfKind(attempt?.spans ?? [], 'process');
+  const observation = attempt ? processObservation(attempt) : null;
+  const complete = observation?.complete === true;
   return (
     <>
       {timings.length > 0 ? (
         <>
-          <TimeSplit durationMs={durationMs ?? null} toolTimeMs={resources?.toolTimeMs ?? null} />
+          <TimeSplit durationMs={attempt?.duration_ms} toolTimeMs={attempt?.tool_time_ms} />
           <ToolTimingTable
-            timings={timings}
-            calls={resources?.toolCalls ?? []}
-            truncated={resources?.toolCallsTruncated === true}
-            processObservationComplete={resources?.processObservationComplete === true}
+            rows={measuredCalls(timings, attempt)}
+            processes={processes}
+            allProcesses={complete}
           />
         </>
       ) : null}
-      {resources && hasProcessObservation(resources) ? (
+      {observation && (processes.length > 0 || !complete) ? (
         <ProcessObservationTable
-          processes={resources.processes ?? []}
-          complete={resources.processObservationComplete === true}
+          {...{ processes, calls, complete }}
+          attemptStartedAt={attempt?.started_at}
         />
       ) : null}
     </>

@@ -8,16 +8,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from tests.support.host_calls import terminal
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.api.workspace import _member_sign_in
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     access_for_job,
     claim_model_connection,
     residency_credential,
     resolve_turn_connection,
 )
-from cloud_agent.application.subscriptions import (
+from cloud_agent.application.models.subscriptions import (
     require_subscription,
     subscription_offers,
     subscription_sources,
@@ -25,11 +27,12 @@ from cloud_agent.application.subscriptions import (
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.subscriptions import (
-    CATEGORY,
-    SUBSCRIPTION_SETTINGS,
+    SUBSCRIPTION_GROUP,
     enabled_key,
 )
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
+from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
 from cloud_agent_shared.model_connections import ProtocolPlan
 
 CLAUDE = "sub_claude-code"
@@ -75,7 +78,7 @@ def _job(**changes: Any) -> dict[str, Any]:
 
 
 def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
-    keys = {setting.key for setting in SUBSCRIPTION_SETTINGS}
+    keys = {setting.key for setting in SUBSCRIPTION_GROUP.settings}
     assert keys == {
         enabled_key("claude-code"),
         enabled_key("codex"),
@@ -83,7 +86,6 @@ def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
         enabled_key("muse"),
         enabled_key("antigravity"),
     }
-    assert all(setting.category == CATEGORY for setting in SUBSCRIPTION_SETTINGS)
     assert all(key in settings.SETTINGS_BY_KEY for key in keys)
     assert subscription_offers() == []
     assert subscription_sources({"codex": ("gpt-6.2-sol",)}) == []
@@ -208,7 +210,7 @@ async def test_a_turn_resolves_to_its_agent_protocol_without_reading_a_row(
 ) -> None:
     offer({enabled_key(runtime): True})
     row, plan = await resolve_turn_connection(
-        _NoConnections(),
+        partial_storage(model_connections=_NoConnections()),
         user_id="owner",
         connection_id=f"sub_{runtime}",
         runtime=runtime,
@@ -221,7 +223,7 @@ async def test_a_turn_resolves_to_its_agent_protocol_without_reading_a_row(
 
 async def test_the_claim_names_the_vendor_and_holds_no_secret(offer) -> None:
     offer({enabled_key("codex"): True})
-    access = await access_for_job(_NoConnections(), _job())
+    access = await access_for_job(partial_storage(model_connections=_NoConnections()), _job())
     assert access is not None and access.subscription
     assert (access.api_key, access.relayed, access.local_token) == ("", False, "")
     assert access.base_url == "https://chatgpt.com"
@@ -284,7 +286,7 @@ def _sign_in_job(**changes: Any) -> dict[str, Any]:
 
 def test_a_sign_in_terminal_names_the_chats_member(offer) -> None:
     offer({enabled_key("codex"): True})
-    assert _member_sign_in(_sign_in_job()) == {
+    assert _member_sign_in(_sign_in_job()).model_dump() == {
         "runtime_id": "codex",
         "runtime_version": "0.145.0",
         "slot_id": 2,
@@ -334,13 +336,13 @@ async def test_the_sign_in_reaches_the_sandbox_manager_with_no_environment() -> 
 
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, json={"id": "term"})
+        return httpx.Response(200, json=terminal())
 
-    sign_in = {"runtime_id": "codex", "runtime_version": None, "slot_id": 2, "thread_id": "t"}
+    sign_in = TerminalSignIn(runtime_id="codex", slot_id=2, thread_id="t")
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         manager = SandboxManagerClient("http://manager", "credential", client=client)
-        await manager.create_terminal("workspace", rows=24, cols=80, sign_in=sign_in)
+        await open_terminal(manager, "workspace", rows=24, cols=80, sign_in=sign_in)
     (request,) = requests
     body = json.loads(request.content)
-    assert body["sign_in"] == sign_in
+    assert body["sign_in"] == sign_in.model_dump()
     assert "environment" not in body and "action_id" not in body

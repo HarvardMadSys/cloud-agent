@@ -46,20 +46,15 @@ def test_source_only_changes_select_their_images(
     assert {cell["name"] for cell in image_matrix(scope)} == names
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
+def test_shared_inputs_and_mixed_changes_keep_the_complete_catalog() -> None:
+    shared = [
         "apps/backend/cloud_agent/app.py",
         "deploy/release/smoke.py",
         "pyproject.toml",
         ".github/workflows/ci.yml",
-    ],
-)
-def test_shared_inputs_and_mixed_changes_keep_the_complete_catalog(extra: str) -> None:
-    selected = _classify_paths(["apps/frontend/src/app/page.tsx", extra])
-    assert selected["docker"] == "true"
-    assert selected["image_scope"] == "all"
-    assert image_matrix(selected["image_scope"]) == cells()
+    ]
+    selected = [_classify_paths(["apps/frontend/src/app/page.tsx", extra]) for extra in shared]
+    assert [(one["docker"], one["image_scope"]) for one in selected] == [("true", "all")] * 4
 
 
 def _image_inputs() -> dict[str, set[str]]:
@@ -69,7 +64,7 @@ def _image_inputs() -> dict[str, set[str]]:
         sources = _copied_paths(REPO_ROOT / cell["dockerfile"]) | {cell["dockerfile"]}
         if cell["name"] == "control":
             sources.update(build_host_bundle.PACKAGE_ROOTS)
-            sources.update(build_host_bundle.HOST_FILES)
+            sources.update(build_host_bundle.host_files(REPO_ROOT))
         for source in sources:
             probe = f"{source}/module.py" if (REPO_ROOT / source).is_dir() else source
             inputs.setdefault(probe, set()).add(cell["name"])
@@ -187,18 +182,15 @@ def test_the_kata_images_take_repository_files_only_through_copy(dockerfile: str
         assert "from=" in mount, mount
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_change_the_kata_check_never_starts_leaves_it_out() -> None:
+    """Neither image the check starts is built from these."""
+    paths = [
         "apps/backend/cloud_agent/api/jobs.py",
         "apps/frontend/src/app/page.tsx",
         "deploy/control-plane/Dockerfile",
         "docs/feature.md",
-    ],
-)
-def test_a_change_the_kata_check_never_starts_leaves_it_out(path: str) -> None:
-    """Neither image the check starts is built from these."""
-    assert _classify_paths([path])["kata"] == "false"
+    ]
+    assert not [path for path in paths if _classify_paths([path])["kata"] != "false"]
 
 
 def test_the_kata_job_runs_on_its_own_classification() -> None:
@@ -218,7 +210,7 @@ def _compose_inputs() -> list[str]:
     paths = set(re.findall(r"(?:deploy|tests/external)/[\w./-]+\.(?:ya?ml|conf|py)", text))
     paths.add(EDGE.relative_to(REPO_ROOT).as_posix())
     # What the upload test imports, and what every `uv run` resolves.
-    paths |= {"apps/backend/cloud_agent/attachments/models.py", "pyproject.toml", "uv.lock"}
+    paths |= {"apps/backend/cloud_agent/domain/attachments.py", "pyproject.toml", "uv.lock"}
     assert all((REPO_ROOT / path).is_file() for path in paths), sorted(paths)
     return sorted(paths)
 

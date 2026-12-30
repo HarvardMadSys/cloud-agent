@@ -1,9 +1,6 @@
 import type { environmentEn } from './environment';
 
 export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
-  'environment.title': '环境',
-  'environment.configure': '配置环境',
-  'environment.new': '新建环境',
   'environment.loading': '正在加载…',
   'environment.loadFailed': '环境加载失败。仍然可以用仓库默认环境运行任务，或者重试。',
   'environment.versionLabel': '版本 {revision}',
@@ -74,6 +71,8 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.archived': '这个环境已被删除，工作区继续使用开始时的版本。',
   'environment.newVersionAvailable':
     '这个环境保存了更新的版本，当前工作区继续使用版本 {revision}。',
+  'environment.newGlobalsAvailable': '这个任务开始后，你的个人全局变量有改动。',
+  'environment.newWorkspaceValues': '用最新的值新建任务',
   'environment.newWorkspace': '用最新版本新建任务',
   'environment.actions': '快捷操作',
   'environment.run': '运行',

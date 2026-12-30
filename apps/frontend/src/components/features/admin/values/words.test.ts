@@ -23,6 +23,11 @@ const field = (over: Partial<SettingField>): SettingField => ({
 });
 const turn = field({ unit: 'seconds', default: 7200, minimum: 60, maximum: 86_400, integer: true });
 const secret = field({ kind: 'secret', default: false, minimumBytes: 32 });
+const installed = field({
+  default: '',
+  unset: 'The number from its installation',
+  consequence: { when: 'lowered', text: 'Turns above it finish first.' },
+});
 const provider = field({
   kind: 'choice',
   default: 'smtp',
@@ -44,6 +49,8 @@ describe('a value in words', () => {
     [field({ kind: 'list' }), ['main', 'develop'], 'main, develop', 'main, develop'],
     [field({ kind: 'list' }), [], 'Not set', 'not set'],
     [secret, true, 'Set', 'set'],
+    [installed, 12, '12', '12'],
+    [installed, '', 'The number from its installation', 'the number from its installation'],
   ])('of %j: %j', (of, value, words, line) => {
     expect(valueInWords(of, value)).toBe(words);
     expect(valueInLine(of, value)).toBe(line);
@@ -55,6 +62,8 @@ describe('a value in words', () => {
     expect(defaultInLine(field({ kind: 'boolean', default: false }), true)).toBe('Default off');
     expect(defaultInLine(field({ kind: 'text', default: '' }), 'x')).toBeNull();
     expect(defaultInLine(secret, true)).toBeNull();
+    expect(defaultInLine(installed, 12)).toBeNull();
+    expect(defaultInLine(installed, '')).toBe('The number from its installation');
   });
 });
 
@@ -87,7 +96,8 @@ describe('what is allowed', () => {
 });
 
 describe('a change', () => {
-  const own: Saved = { value: 8, everyServer: 8 };
+  const own: Saved = { value: 8, everyServer: 8, own: true };
+  const follows: Saved = { value: 8, everyServer: 8 };
 
   it.each<[string, SettingField, Saved, SettingValue | null, boolean]>([
     ['another value', turn, { value: 7200 }, 3600, true],
@@ -95,10 +105,16 @@ describe('a change', () => {
     ['the default, which it has', turn, { value: 7200 }, null, false],
     ['the default, which it has not', turn, { value: 3600 }, null, true],
     ['a server giving up its own value, though it is the same', field({}), own, null, true],
+    ['a server giving up a value that it has not', field({}), follows, null, false],
+    ['a server keeping its own value', field({}), own, 8, false],
+    ['a server making the shared value its own', field({}), follows, 8, true],
     ['an open and empty secret', secret, { value: true }, '', false],
     ['a new secret', secret, { value: true }, 'new', true],
     ['removing a secret', secret, { value: true }, null, true],
     ['removing a secret there is not', secret, { value: false }, null, false],
+    ['a number where there was none', installed, { value: '' }, 12, true],
+    ['no number, where there is none', installed, { value: '' }, null, false],
+    ['no number any more', installed, { value: 12 }, null, true],
     ['the same entries', field({ kind: 'list' }), { value: ['a'] }, ['a'], false],
     [
       'the same entries in another order',
@@ -121,9 +137,18 @@ describe('a change', () => {
     const lowered = field({ consequence: { when: 'lowered', text: 'Stopped.' } });
     expect(hasConsequence(lowered, change(8, 4), 4)).toBe(true);
     expect(hasConsequence(lowered, change(8, 9), 9)).toBe(false);
+    // Whichever of the two is not known here may be the higher one.
+    expect(hasConsequence(installed, change(8, null), '')).toBe(true);
+    expect(hasConsequence(installed, change('', 8), 8)).toBe(true);
+    const inUse = { ...installed, usedWithout: 2 };
+    expect(hasConsequence(inUse, change('', 3), 3)).toBe(false);
+    expect(hasConsequence(inUse, change('', 1), 1)).toBe(true);
+    expect(hasConsequence(inUse, change(8, null), '')).toBe(true);
     const off = field({ kind: 'boolean', consequence: { when: { to: false }, text: 'Off.' } });
     expect(hasConsequence(off, change(true, false), false)).toBe(true);
     expect(hasConsequence(off, change(false, true), true)).toBe(false);
+    // A server may take as its own what it has already.
+    expect(hasConsequence(off, change(false, false), false)).toBe(false);
     const issuer = field({ kind: 'text', consequence: { when: 'changed', count: 'links' } });
     expect(hasConsequence(issuer, change('a', 'b'), 'b')).toBe(true);
     expect(hasConsequence(issuer, change('a', ''), '')).toBe(false);
@@ -131,6 +156,13 @@ describe('a change', () => {
     const key = { ...secret, consequence: { when: 'changed', text: 'Again.' } } as SettingField;
     expect(hasConsequence(key, change(true, 'new'), 'new')).toBe(true);
     expect(hasConsequence(key, change(false, 'new'), 'new')).toBe(false);
+    const address = field({ kind: 'text', consequence: { when: 'set', count: 'accounts' } });
+    expect(hasConsequence(address, change('', 'b'), 'b')).toBe(true);
+    expect(hasConsequence(address, change('a', 'b'), 'b')).toBe(true);
+    expect(hasConsequence(address, change('a', null), '')).toBe(false);
+    const added = { ...secret, consequence: { when: 'set', text: 'Used.' } } as SettingField;
+    expect(hasConsequence(added, change(false, 'new'), 'new')).toBe(true);
+    expect(hasConsequence(added, change(true, null), false)).toBe(false);
     expect(hasConsequence(field({}), change(8, 4), 4)).toBe(false);
   });
 });
@@ -141,4 +173,7 @@ it('says how long ago somebody else saved', () => {
   expect(agoInWords('2026-12-10T11:58:00Z', now)).toBe('2 minutes ago');
   expect(agoInWords('2026-12-10T10:59:00Z', now)).toBe('1 hour ago');
   expect(agoInWords('2026-12-08T11:00:00Z', now)).toBe('2 days ago');
+  expect(agoInWords('2026-12-03T12:00:01Z', now)).toBe('6 days ago');
+  // After a week the day, which is the next one far east of Greenwich.
+  expect(agoInWords('2026-12-01T12:00:00Z', now)).toMatch(/^[12] Dec$/);
 });

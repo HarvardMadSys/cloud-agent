@@ -10,12 +10,11 @@ import { McpServerIcon } from './McpServerIcon';
 import { listMcpCatalog, type McpCatalogApi, type McpCatalogEntryApi } from '@/lib/api/mcp';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { useLocale, useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import '@/lib/i18n/dictionaries/mcpAdd';
 import '@/lib/i18n/dictionaries/mcpServers';
-
-const BUTTON = 'ui-button ui-button-secondary text-[13px]';
 
 type DirectoryView = 'recommended' | 'all';
 
@@ -132,20 +131,15 @@ export function McpCatalogBrowser({
       canUseToken && useToken ? JSON.stringify(config, null, 2) : configuration?.json;
     return (
       <div>
-        <button
-          type="button"
-          disabled={blocked}
-          onClick={() => setSelected(null)}
-          className={BUTTON}
-        >
+        <Button size="sm" disabled={blocked} onClick={() => setSelected(null)}>
           {t('mcpAdd.directory.back')}
-        </button>
+        </Button>
         <h3 className="mt-4 flex items-center gap-3 text-base font-semibold text-foreground">
           <McpServerIcon name={selected.name} label={selected.label} iconUrl={selected.icon_url} />
           <span>{selected.label}</span>
         </h3>
         <p className="mt-1 break-all text-xs text-secondary">{selected.name}</p>
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{selected.description}</p>
+        <p className="mt-2 text-sm text-secondary">{selected.description}</p>
         <a
           href={`https://registry.modelcontextprotocol.io/?q=${encodeURIComponent(selected.name)}`}
           target="_blank"
@@ -210,9 +204,7 @@ export function McpCatalogBrowser({
             />
           </div>
         ) : (
-          <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
-            {t('mcpAdd.directory.moreSetup')}
-          </p>
+          <p className="mt-4 text-sm text-secondary">{t('mcpAdd.directory.moreSetup')}</p>
         )}
       </div>
     );
@@ -221,10 +213,7 @@ export function McpCatalogBrowser({
   const available = Boolean(data?.synced_at);
   return (
     <div>
-      <label
-        htmlFor={searchId}
-        className="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-300"
-      >
+      <label htmlFor={searchId} className="mb-2 block text-xs font-medium text-secondary">
         {t('mcpAdd.directory.search')}
       </label>
       <SearchField
@@ -261,7 +250,7 @@ export function McpCatalogBrowser({
         }}
       />
       {data?.stale && available ? (
-        <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="mb-3 text-xs text-status-warning">
           {t('mcpAdd.directory.stale')}
         </p>
       ) : null}
@@ -274,9 +263,9 @@ export function McpCatalogBrowser({
             className="mb-4 flex items-center justify-between gap-3 text-xs text-secondary"
           >
             <span>{t(error ? 'mcpAdd.directory.unavailable' : 'mcpAdd.directory.waiting')}</span>
-            <button type="button" className={BUTTON} onClick={() => setRetry((value) => value + 1)}>
+            <Button size="sm" onClick={() => setRetry((value) => value + 1)}>
               {t('mcpAdd.directory.retry')}
-            </button>
+            </Button>
           </div>
           {fallback}
         </div>
@@ -294,7 +283,7 @@ export function McpCatalogBrowser({
                   setOption(0);
                   setUseToken(false);
                 }}
-                className="flex min-w-0 flex-col items-start rounded-xl border border-gray-200 p-4 text-left hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5"
+                className="flex min-w-0 flex-col items-start rounded-xl border border-border p-4 text-left hover:bg-surface-hover/60"
               >
                 <span className="flex items-center gap-3 text-sm font-semibold text-foreground">
                   <McpServerIcon name={entry.name} label={entry.label} iconUrl={entry.icon_url} />
@@ -307,7 +296,7 @@ export function McpCatalogBrowser({
                   {entry.description}
                 </span>
                 {!entry.configurations.length ? (
-                  <span className="mt-2 block text-[12px] text-gray-500 dark:text-gray-400">
+                  <span className="mt-2 block text-[12px] text-muted">
                     {t('mcpAdd.directory.needsSetup')}
                   </span>
                 ) : null}
@@ -321,22 +310,20 @@ export function McpCatalogBrowser({
           ) : null}
           {offset > 0 || data?.next_offset != null ? (
             <div className="mt-4 flex justify-between gap-3">
-              <button
-                type="button"
-                className={BUTTON}
+              <Button
+                size="sm"
                 disabled={!offset || blocked}
                 onClick={() => setOffset(Math.max(0, offset - 24))}
               >
                 {t('mcpAdd.directory.previous')}
-              </button>
-              <button
-                type="button"
-                className={BUTTON}
+              </Button>
+              <Button
+                size="sm"
                 disabled={data?.next_offset == null || blocked}
                 onClick={() => setOffset(data?.next_offset ?? 0)}
               >
                 {t('mcpAdd.directory.next')}
-              </button>
+              </Button>
             </div>
           ) : null}
         </>

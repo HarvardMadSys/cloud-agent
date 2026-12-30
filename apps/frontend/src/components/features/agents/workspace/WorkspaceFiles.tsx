@@ -1,18 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import '@/lib/i18n/dictionaries/workspacePanes';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale } from '@/components/providers';
+import { Button, buttonClass } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { usePhone } from '@/lib/phoneScreen';
 import { useSettledValue } from '@/lib/useSettledValue';
 
+import { changedFileCount } from '../conversationJob';
 import type { AgentJob } from '../types';
 import { useRestoredVersion } from '../restore/FileRestoresProvider';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
 import { FileView, NotCopied, PaneMessage, type FileViewMode } from './WorkspaceFileView';
-import { basename, ChangedList, dirname } from './WorkspaceChangedList';
-import { changedFileCount } from './workspaceGitMetadata';
+import { ChangedList, dirname } from './WorkspaceChangedList';
+import { basename } from './WorkspaceImage';
 import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
 import { VsCodeLink } from '../vscode/VsCodeLink';
 import { FileTreeToggle } from './FileTreeToggle';
@@ -50,6 +54,78 @@ function sourceNote(
 /** The number of changes beside their tab, where there are any. */
 function countLabel(count: number | null | undefined, locale: string): string | undefined {
   return count ? count.toLocaleString(locale) : undefined;
+}
+
+function useHeadShown(selected: string | null, note: TranslationKey | null): boolean {
+  return !usePhone() || selected !== null || note === 'workspaceFiles.unavailable';
+}
+
+/** The open file's name, over the tree and the file. */
+function FileHead({
+  path,
+  note,
+  onBack,
+  onCopyFailed,
+  children,
+}: {
+  path: string | null;
+  note: TranslationKey | null;
+  /** Back to the list, where the file took its place. */
+  onBack?: () => void;
+  /** The path that could not be copied, or none once one was. */
+  onCopyFailed: (path: string | undefined) => void;
+  /** The tree's toggle, where the two stand side by side. */
+  children: ReactNode;
+}) {
+  const { t } = useLocale();
+  return (
+    <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
+      {onBack ? (
+        <Button
+          look="ghost"
+          onClick={onBack}
+          aria-label={t('workspaceFiles.backToList')}
+          className="shrink-0 px-2 text-xs"
+        >
+          <BackIcon />
+          {t('workspaceFiles.back')}
+        </Button>
+      ) : (
+        children
+      )}
+
+      {path ? (
+        <span className="min-w-0 flex-1" title={path}>
+          <span className="block break-all text-[13px] font-medium text-foreground">
+            {basename(path)}
+          </span>
+          {dirname(path) ? (
+            <span className="mt-0.5 block break-all text-[12px] text-secondary">
+              {dirname(path)}
+            </span>
+          ) : null}
+        </span>
+      ) : (
+        <span className="text-[13px] text-muted">{t('workspaceFiles.noFileOpen')}</span>
+      )}
+
+      {note ? (
+        <span className="ml-auto shrink-0 rounded bg-surface px-2 py-0.5 text-[12px] text-secondary ring-1 ring-border">
+          {t(note)}
+        </span>
+      ) : null}
+      {path ? (
+        <CopyButton
+          text={path}
+          label={t('workspaceFiles.copyPath')}
+          copiedLabel={t('workspaceFiles.copied')}
+          said={t('workspaceFiles.pathCopied')}
+          onCopy={(copied) => onCopyFailed(copied ? undefined : path)}
+          className={`${buttonClass('ghost', 'compact')} ml-auto shrink-0`}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 /** Read-only: changing a run's files by hand belongs in the conversation, not here. */
@@ -213,7 +289,9 @@ export function WorkspaceFiles({
   }, []);
 
   const sourceKey = sourceNote(directories[directoryPath ?? ''], file, source);
-  const sourceLabel = sourceKey && t(sourceKey);
+  // A phone's page has its name in the bar, and the list fills it. Until a file is open there is no
+  // more to say, except that the workspace cannot be read.
+  const headed = useHeadShown(selected, sourceKey);
   const empty = workspaceIsEmpty(root, { directoryPath, selected, changes: changeCount });
   // With the tree hidden, the preview is all that replaces the empty state.
   const refreshEmpty = useRefreshFromEmpty(
@@ -228,54 +306,18 @@ export function WorkspaceFiles({
       aria-label={t('workspaceFiles.region')}
       className="flex h-full flex-col overflow-hidden bg-surface"
     >
-      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
-        {narrow && selected ? (
-          <button
-            type="button"
-            onClick={returnToList}
-            aria-label={t('workspaceFiles.backToList')}
-            className="ui-button ui-button-ghost shrink-0 px-2 text-xs"
-          >
-            <BackIcon />
-            {t('workspaceFiles.back')}
-          </button>
-        ) : empty ? null : (
-          <FileTreeToggle shown={showTree} onToggle={() => setSidebarOpen((open) => !open)} />
-        )}
-
-        {selected ? (
-          <span className="min-w-0 flex-1" title={selected}>
-            <span className="block break-all text-[13px] font-medium text-foreground">
-              {basename(selected)}
-            </span>
-            {dirname(selected) ? (
-              <span className="mt-0.5 block break-all text-[12px] text-secondary">
-                {dirname(selected)}
-              </span>
-            ) : null}
-          </span>
-        ) : (
-          <span className="text-[13px] text-gray-500 dark:text-gray-400">
-            {t('workspaceFiles.noFileOpen')}
-          </span>
-        )}
-
-        {sourceLabel ? (
-          <span className="ml-auto shrink-0 rounded bg-surface px-2 py-0.5 text-[12px] text-secondary ring-1 ring-gray-200 dark:ring-white/10">
-            {sourceLabel}
-          </span>
-        ) : null}
-        {selected ? (
-          <CopyButton
-            text={selected}
-            label={t('workspaceFiles.copyPath')}
-            copiedLabel={t('workspaceFiles.copied')}
-            said={t('workspaceFiles.pathCopied')}
-            onCopy={(copied) => setPathNotCopied(copied ? undefined : selected)}
-            className="ui-button ui-button-ghost ui-button-compact ml-auto shrink-0"
-          />
-        ) : null}
-      </div>
+      {headed ? (
+        <FileHead
+          path={selected}
+          note={sourceKey}
+          onBack={narrow && selected ? returnToList : undefined}
+          onCopyFailed={setPathNotCopied}
+        >
+          {empty ? null : (
+            <FileTreeToggle shown={showTree} onToggle={() => setSidebarOpen((open) => !open)} />
+          )}
+        </FileHead>
+      ) : null}
 
       <form
         onSubmit={(event) => {
@@ -283,7 +325,7 @@ export function WorkspaceFiles({
           if (!pathInput || !active) return;
           openPath(pathInput);
         }}
-        className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-white/10"
+        className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2"
       >
         <input
           type="text"
@@ -299,7 +341,7 @@ export function WorkspaceFiles({
         <button
           type="submit"
           disabled={!pathInput || !active}
-          className="ui-focus-ring shrink-0 rounded-md px-3 py-1.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
+          className="ui-focus-ring shrink-0 rounded-md px-3 py-1.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 phone:text-[15px] [@media(pointer:coarse)]:min-h-11"
         >
           {t('workspaceFiles.openPath')}
         </button>
@@ -313,8 +355,8 @@ export function WorkspaceFiles({
         <div className="flex min-h-0 flex-1">
           {showTree ? (
             <aside
-              className={`flex shrink-0 flex-col border-r border-gray-200 dark:border-white/10 bg-surface ${
-                narrow ? 'w-full' : 'w-56'
+              className={`flex shrink-0 flex-col bg-surface ${
+                narrow ? 'w-full' : 'w-56 border-r border-border'
               }`}
             >
               <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5 text-[12px]">
@@ -341,11 +383,11 @@ export function WorkspaceFiles({
                 />
               </div>
               {directoryPath && mode === 'files' ? (
-                <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-2 py-1.5 text-[12px] dark:border-white/10">
+                <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5 text-[12px]">
                   <button
                     type="button"
                     onClick={showRootDirectory}
-                    className="shrink-0 rounded px-1 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:text-gray-300 dark:hover:bg-white/10"
+                    className="shrink-0 rounded px-1 py-1 text-secondary hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     {t('workspaceFiles.root')}
                   </button>

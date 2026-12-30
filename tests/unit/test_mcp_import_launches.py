@@ -22,7 +22,7 @@ from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.sandbox_servers import sandbox_mcp_server
 from cloud_agent_shared.sandbox_mcp import MAX_SECRET_BYTES
 
-_IMPORT = "/v1/agent/mcp/connections/import"
+_IMPORT = "/v1/mcp/connections/import"
 _BROWSER = {"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}
 
 
@@ -160,7 +160,7 @@ def test_an_edit_of_such_a_launch_keeps_its_keys() -> None:
     launch["args"] = ["--no-audit", "a@1.0.1", "--port", "80"]
     with _client(store) as client:
         response = client.patch(
-            f"/v1/agent/mcp/connections/{connection_id}",
+            f"/v1/mcp/connections/{connection_id}",
             json={"expected_config_revision": 1, "launch": launch},
         )
     assert response.status_code == 200, response.text
@@ -178,7 +178,7 @@ def test_a_pypi_release_is_asked_for_as_uvx_writes_it() -> None:
         "launch": {"command": "uvx", "args": ["fetch==latest"]},
     }
     with _client(FakeStore()) as client:
-        response = client.post("/v1/agent/mcp/connections", json=body)
+        response = client.post("/v1/mcp/connections", json=body)
     assert "for example fetch==1.2.3" in response.json()["detail"]["error"]["message"]
 
 

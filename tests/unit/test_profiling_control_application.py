@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from tests.support.observers import acting_control_state
 from tests.support.process_state import forget_profiling
+from tests.support.storage import partial_storage
 
 from cloud_agent.application import profiling_control as control
 from cloud_agent.domain.profiling_control import (
@@ -243,7 +244,9 @@ class _FakeControl:
 
 def _service(fake: _FakeControl) -> control.ProfilingControlService:
     """The service under test, over the fake capability."""
-    return control.ProfilingControlService(control=fake, deployment="test")
+    return control.ProfilingControlService(
+        store=partial_storage(profiling_control=fake), deployment="test"
+    )
 
 
 def _start_request(**overrides: Any) -> control.StartRequest:
@@ -270,6 +273,7 @@ def _start_request(**overrides: Any) -> control.StartRequest:
         ({"duration_seconds": 10}, "duration_seconds"),
         ({"operations": ()}, "at least one"),
         ({"operations": ("files.delete",)}, "files.delete"),
+        ({"operations": ("files.open", "attempt.startup")}, "attempt.startup"),
         ({"host": "nope"}, "nope"),
         ({"expected_revision": -1}, "expected_revision"),
     ],
@@ -300,14 +304,14 @@ def test_a_valid_request_is_accepted_with_its_operations_deduplicated() -> None:
     result = service.validate_start(
         request_id="req-1",
         expected_revision=3,
-        operations=["files.open", "files.open", "attempt.startup"],
+        operations=["files.open", "files.open", "terminal.open"],
         host="",
         duration_seconds=control.MIN_DURATION_SECONDS,
         actor_id="admin",
         known_hosts=["gpu-1"],
     )
     assert isinstance(result, control.StartRequest)
-    assert result.operations == ("files.open", "attempt.startup")
+    assert result.operations == ("files.open", "terminal.open")
     assert result.host is None
     assert result.expected_revision == 3
 
@@ -426,7 +430,10 @@ async def test_the_snapshot_describes_the_configuration_and_its_samples() -> Non
     # The page has to be able to say that a change takes a moment to land.
     assert "30 seconds" in snapshot["sync_note"]
     # Every operation the page may offer, and the grouping it offers them in.
-    assert snapshot["operations"]["selectable"]["file_access"] == ["files.list", "files.open"]
+    assert snapshot["operations"]["selectable"] == {
+        "terminal_open": ["terminal.open"],
+        "file_access": ["files.list", "files.open"],
+    }
     assert snapshot["bounds"]["min_duration_seconds"] == control.MIN_DURATION_SECONDS
     # Nothing in the answer claims to know what any process has applied.
     assert "participants" not in snapshot
@@ -504,6 +511,55 @@ async def test_the_sweep_ends_a_lapsed_experiment_and_nothing_else() -> None:
     assert fake.runs[str(started.run_id)]["lifecycle"] == LIFECYCLE_EXPIRED
 
 
+async def _started_by_the_release_before(
+    fake: _FakeControl, *operations: str, expires_at: datetime | None = None
+) -> str:
+    """A run in force that names what this release does not start."""
+    started = await fake.start_run(
+        deployment="test",
+        request_id="req-before",
+        fingerprint="before",
+        expected_revision=0,
+        run={"run_id": "admin-before", "operations": list(operations), "expires_at": expires_at},
+        actor_id="admin",
+        now=NOW,
+    )
+    return str(started.run_id)
+
+
+@pytest.mark.parametrize("expires_at", [None, NOW + timedelta(seconds=600)])
+async def test_a_run_of_startups_alone_is_ended(expires_at) -> None:
+    """It can record nothing, and while it is in force no other can start."""
+    fake = _FakeControl()
+    service = _service(fake)
+    run_id = await _started_by_the_release_before(fake, "attempt.startup", expires_at=expires_at)
+
+    assert await service.sweep(now=NOW + timedelta(seconds=1)) == [run_id]
+    assert await service.sweep(now=NOW + timedelta(seconds=2)) == []
+
+    row = fake.runs[run_id]
+    assert (row["lifecycle"], row["stop_reason"]) == (
+        LIFECYCLE_STOPPED,
+        "every turn records its own startup",
+    )
+    assert (await service.policy_snapshot(now=NOW))["run"] is None
+    started = await service.start(_start_request(expected_revision=2), now=NOW)
+    assert started.kind == CONTROL_OUTCOME_APPLIED
+
+
+async def test_a_run_that_also_names_the_startup_goes_on_with_the_rest() -> None:
+    fake = _FakeControl()
+    service = _service(fake)
+    run_id = await _started_by_the_release_before(fake, "attempt.startup", "files.open")
+
+    assert await service.sweep(now=NOW + timedelta(days=1)) == []
+
+    policy = await service.policy_snapshot(now=NOW + timedelta(days=1))
+    assert (policy["revision"], policy["run"]["run_id"]) == (1, run_id)
+    # The run is what was stored: its samples are filed under its own list.
+    assert policy["run"]["operations"] == ["attempt.startup", "files.open"]
+
+
 @pytest.mark.asyncio
 async def test_continuous_control_does_not_expire_when_read_days_later(monkeypatch):
     """Neither the sweeper nor a new service instance imposes a hidden deadline."""
@@ -565,7 +621,15 @@ async def test_a_control_plane_that_cannot_read_its_row_stops_selecting(_admin_c
     fake.unreachable = True
     assert await worker._refresh_once() == ERROR_INTERVAL_S
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="files.open", host="gpu-1") is None
+    assert (
+        profiling.start_operation(
+            operation="files.open",
+            producer="control-plane",
+            host="gpu-1",
+            coverage_scope=profiling.COVERAGE_SERVER_REQUEST,
+        )
+        is None
+    )
     assert acting_control_state().config_version == started.revision
 
     fake.unreachable = False

@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
-from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX
+from cloud_agent_host.cli_events.normalized_event import SERVER_FAILED_PREFIX
 from cloud_agent_host.turn import run_failure
 from cloud_agent_host.turn.group_reservation import SITE_MISCONFIGURED_MCP
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
@@ -87,28 +85,8 @@ PLATFORM_MESSAGES = [
 ]
 
 
-@pytest.mark.parametrize(("detail", "expected"), PLATFORM_MESSAGES)
-def test_each_platform_message_names_its_reason(detail: str, expected: str) -> None:
-    assert reason(detail) == expected
-
-
-@pytest.mark.parametrize(
-    "detail",
-    [
-        # What the agent, its provider or a setup script said never decides
-        # the reason: the fixed prefix in front of it does.
-        "agent reported an error: lease expired while Site misconfigured: ",
-        "agent exited 1: sandbox failed: (subscription_sign_in_required)",
-        "setup failed (1): exhausted 3 attempts (lease expired)",
-        "Environment start failed (1): exhausted 3 attempts (lease expired)",
-        # The sandbox's error and an unexpected exception are quoted too.
-        "sandbox failed: build.log: Grok is not signed in. (subscription_sign_in_required)",
-        "sandbox failed: exceeds this host's 1 GiB retained import size limit",
-        "shared live chat failed unexpectedly: x (subscription_sign_in_required)",
-    ],
-)
-def test_quoted_text_cannot_change_the_reason(detail: str) -> None:
-    assert reason(detail) == reason(detail.split(":", 1)[0] + ": ")
+def test_each_platform_message_names_its_reason() -> None:
+    assert [(detail, reason(detail)) for detail, _ in PLATFORM_MESSAGES] == PLATFORM_MESSAGES
 
 
 #: Each prefix in front of quoted text, and the reason it names.
@@ -118,31 +96,32 @@ QUOTING_PREFIXES = {
     SERVER_FAILED_PREFIX: "agent_server_failed",
     "setup failed (1): ": "setup_failed",
     "Environment setup failed (1): ": "setup_failed",
+    "Environment start failed (1): ": "setup_failed",
     "sandbox failed: ": "sandbox_failed",
     "shared live chat failed unexpectedly: ": "host_error",
 }
 
 
-@pytest.mark.parametrize("prefix", QUOTING_PREFIXES)
-def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(prefix: str) -> None:
+def test_no_platform_message_quoted_after_a_prefix_changes_its_reason() -> None:
     """What the agent, its provider, a script or the sandbox said never decides the reason."""
-    for quoted, _reason in PLATFORM_MESSAGES:
-        assert reason(prefix + quoted) == QUOTING_PREFIXES[prefix], quoted
+    assert not [
+        prefix + quoted
+        for prefix, name in QUOTING_PREFIXES.items()
+        for quoted, _ in PLATFORM_MESSAGES
+        if reason(prefix + quoted) != name
+    ]
 
 
-@pytest.mark.parametrize(
-    ("detail", "expected"),
-    [
+def test_the_exit_code_is_the_number_the_platform_wrote() -> None:
+    expected = [
         ("agent exited 137: Killed", 137),
         ("agent exited -9: ", -9),
         ("setup failed (2): missing script", 2),
         ("Environment start failed (127): serve: not found", 127),
         ("agent reported an error: exit 3", None),
         ("agent exited 12345678901: overflow", None),
-    ],
-)
-def test_the_exit_code_is_the_number_the_platform_wrote(detail: str, expected: int | None) -> None:
-    assert exit_code(detail) == expected
+    ]
+    assert [(detail, exit_code(detail)) for detail, _ in expected] == expected
 
 
 def test_reasons_are_unique_and_tried_in_a_fixed_order() -> None:

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { SecurityCheck } from '@/lib/api/adminOverview';
 
-import { checklistSummary, checkRow, settingHref, sharedTokenAuditHref } from './security';
+import { settingHref } from '../settings/subjects';
+import { checkRow, sharedTokenAuditHref } from './security';
 
 const NOW = Date.UTC(2026, 11, 21, 12);
 const GENERATED = new Date(NOW).toISOString();
@@ -10,11 +11,9 @@ const WEEK_AGO = new Date(NOW - 7 * 86_400_000).toISOString();
 
 const row = (check: SecurityCheck) => checkRow(check, GENERATED, NOW);
 
-describe('the security checklist rows', () => {
+describe('the security checks', () => {
   it('opens a setting on its own field in Settings', () => {
-    expect(settingHref('accounts.signup_enabled')).toBe(
-      '/admin/settings#application-setting-accounts.signup_enabled',
-    );
+    expect(settingHref('accounts.signup_enabled')).toBe('/admin/settings#accounts.signup_enabled');
   });
 
   describe('public sign-up', () => {
@@ -218,17 +217,5 @@ describe('the security checklist rows', () => {
     expect(
       row({ id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 }).line,
     ).toBe('ADMIN_TOKEN is at least 32 bytes, or not set.');
-  });
-
-  it('sums up the statuses, leaving out what is none', () => {
-    expect(
-      checklistSummary([
-        { status: 'passed' },
-        { status: 'warning' },
-        { status: 'failed' },
-        { status: 'warning' },
-      ]),
-    ).toBe('1 failed · 2 warnings · 1 passed');
-    expect(checklistSummary([{ status: 'passed' }, { status: 'passed' }])).toBe('2 passed');
   });
 });

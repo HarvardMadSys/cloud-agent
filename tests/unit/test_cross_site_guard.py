@@ -37,7 +37,7 @@ async def client():
     app = FastAPI()
     app.add_middleware(CrossSiteWriteGuard)
 
-    @app.post("/admin/agent/pgadmin/{path:path}")
+    @app.post("/v1/admin/pgadmin/{path:path}")
     @app.api_route("/write", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
     async def write() -> dict[str, bool]:
         return {"ok": True}
@@ -101,14 +101,14 @@ async def test_the_configured_web_origin_passes_from_a_sibling_host(client):
 @pytest.mark.parametrize(
     ("path", "status"),
     [
-        ("/admin/agent/pgadmin/sqleditor/query_tool/start/1", 200),
+        ("/v1/admin/pgadmin/sqleditor/query_tool/start/1", 200),
         ("/write", 403),
-        ("/admin/agent/pgadmin-status", 403),
+        ("/v1/admin/pgadmin-status", 403),
     ],
 )
 async def test_the_pgadmin_public_origin_writes_only_to_pgadmin(client, monkeypatch, path, status):
     monkeypatch.setenv(
-        "AGENT_PGADMIN_PUBLIC_URL", "https://db.example.org:8443/api/admin/agent/pgadmin"
+        "AGENT_PGADMIN_PUBLIC_URL", "https://db.example.org:8443/api/v1/admin/pgadmin"
     )
     response = await client.post(
         path,
@@ -199,26 +199,26 @@ async def test_the_main_listener_refuses_a_cross_site_sign_out():
 #: Each GET route that starts a chat's stopped container, or records an
 #: environment action's outcome, as one concrete request of it.
 _STATE_CHANGING = [
-    "/v1/agent/jobs/ajob_1/files",
-    "/v1/agent/jobs/ajob_1/files/restore",
-    "/v1/agent/jobs/ajob_1/files/image",
-    "/v1/agent/jobs/ajob_1/files/download",
-    "/v1/agent/jobs/ajob_1/workspace/archive",
-    "/v1/agent/jobs/ajob_1/artifacts/images",
-    "/v1/agent/jobs/ajob_1/terminals",
-    "/v1/agent/jobs/ajob_1/terminals/term_1/stream",
-    "/v1/agent/jobs/ajob_1/git",
-    "/v1/agent/jobs/ajob_1/git/metadata",
-    "/v1/agent/jobs/ajob_1/git/file",
-    "/v1/agent/environment-action-runs/arun_1",
+    "/v1/tasks/ajob_1/files",
+    "/v1/tasks/ajob_1/files/restore",
+    "/v1/tasks/ajob_1/files/image",
+    "/v1/tasks/ajob_1/files/download",
+    "/v1/tasks/ajob_1/workspace/archive",
+    "/v1/tasks/ajob_1/artifacts/images",
+    "/v1/tasks/ajob_1/terminals",
+    "/v1/tasks/ajob_1/terminals/term_1/stream",
+    "/v1/tasks/ajob_1/git",
+    "/v1/tasks/ajob_1/git/metadata",
+    "/v1/tasks/ajob_1/git/file",
+    "/v1/environment-action-runs/arun_1",
 ]
 
 #: What each of those routes calls that changes state.
 _STARTS_OR_RECORDS = (
-    "_sandbox_manager_for_job",
-    "_whole_workspace_sandbox_manager",
-    "_workspace_sandbox_manager",
-    "_terminal_owner_workspace",
+    "ChatWorkspace.open",
+    "ChatWorkspace.at_host",
+    "open_terminals",
+    "_opened_terminals",
     "_agent_job_git_workspace",
     "fence_workspace_start",
     "_action_context",
@@ -254,7 +254,10 @@ async def test_a_get_that_starts_a_container_is_checked_as_a_write(guarded, path
 
 @pytest.mark.parametrize(
     "path",
-    ["/v1/agent/jobs/ajob_1", "/v1/agent/jobs/ajob_1/events", "/v1/agent/environment-runs/a"],
+    [
+        "/v1/turns/ajob_1",
+        "/v1/environment-runs/a",
+    ],
 )
 async def test_a_get_that_only_reads_still_passes_from_anywhere(guarded, path):
     response = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": "cross-site"})
@@ -276,7 +279,7 @@ async def test_every_get_route_that_starts_a_container_is_checked():
         if "GET" not in route.methods:
             continue
         source = inspect.getsource(route.endpoint)
-        if any(re.search(rf"\b{name}\(", source) for name in _STARTS_OR_RECORDS):
+        if any(re.search(rf"\b{re.escape(name)}\(", source) for name in _STARTS_OR_RECORDS):
             concrete = re.sub(r"\{[^}]+\}", "x", route.path)
             assert STATE_CHANGING_GETS.fullmatch(concrete), route.path
             found.add(route.path)

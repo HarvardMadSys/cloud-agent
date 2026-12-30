@@ -1,4 +1,3 @@
-import '@/test/jobDetailPage';
 import { pageConfig, threadQueue } from '@/test/jobDetailPage';
 import { fireEvent, screen } from '@testing-library/react';
 import { expect, vi } from 'vitest';
@@ -9,12 +8,9 @@ import {
   getAgentJob,
   getAgentJobGit,
   getAgentJobThread,
-  getAgentTrajectoryTimings,
-  listAllAgentThreadEvents,
   type AgentJobUsageApi,
 } from '@/lib/api/agents';
 import { getThreadQueue, submitThreadMessage } from '@/lib/api/pendingMessages';
-import { APIError } from '@/lib/utils/errors';
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { offering, TEST_CONNECTION, waitingBody } from '@/test/connectionConfig';
 import { displayJob } from '@/test/displayJob';
@@ -55,6 +51,7 @@ export function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
         tool: 'Bash',
         detail: 'pytest -q',
         output: ['2 passed'],
+        resultState: 'received',
         attemptNo: 1,
       },
       { kind: 'message', text: 'I found the **cause**.', attemptNo: 1 },
@@ -113,7 +110,6 @@ export function sideChatFixture() {
       messages: [],
     };
   });
-  vi.mocked(listAllAgentThreadEvents).mockResolvedValue([]);
   vi.mocked(forkAgentJob).mockImplementation(async (id) => {
     const child = {
       ...jobs.get(id)!,
@@ -152,7 +148,7 @@ export function sideChatFixture() {
 }
 
 export function measuredUsage(): AgentJobUsageApi {
-  return jobUsage({ input_tokens: 1200, output_tokens: 80, normalized_input_tokens: 1200 });
+  return jobUsage({ input_tokens: 1200, output_tokens: 80, prompt_tokens: 1200 });
 }
 
 export const PROVIDED = /a model this deployment provides/;
@@ -169,9 +165,6 @@ export const HISTORY = [
 
 export function resetJobDetailMocks() {
   vi.resetAllMocks();
-  vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
-    new APIError('UNKNOWN_ERROR', 'Not found', 405),
-  );
   vi.mocked(getThreadQueue).mockImplementation(async (threadId) => emptyQueue(threadId, 'ajob_1'));
   vi.mocked(getAgentConfig).mockResolvedValue(AGENT_CONFIG);
   vi.mocked(getAgentJobGit).mockResolvedValue(gitView({ available: false }));

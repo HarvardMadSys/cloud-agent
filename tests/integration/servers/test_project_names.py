@@ -16,7 +16,7 @@ from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_PATH = "/v1/agent/named-projects"
+_PATH = "/v1/projects"
 _REPOSITORIES = [{"repo": "owner/name"}]
 
 

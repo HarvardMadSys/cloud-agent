@@ -13,11 +13,8 @@ from cloud_agent_host.archive.checkpoint_retries import (
     CheckpointRetries,
     checkpoint_fault_passes,
 )
-from cloud_agent_host.archive.sandbox_archives import (
-    ArchiveExportTooLarge,
-    ArchiveNoSpace,
-    safe_archive_error_type,
-)
+from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace, safe_archive_error_type
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -27,7 +24,7 @@ if TYPE_CHECKING:
         SandboxCheckpointStore,
     )
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.sandbox_incidents import UnarchivedKind
     from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 
@@ -284,6 +281,14 @@ class OwedCheckpoints:
         elif not self._store.settle_begun(begun):
             return
         self._retries.forget(sandbox_id)
+
+    def unusable(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Forget the checkpoint of a run that ends with a chat's own history not flushed.
+
+        Nothing recorded of this run while it went on may bring the debt back.
+        """
+        self._store.stops_owing_nothing(spec, inspection)
+        self._retries.forget(spec.sandbox_id)
 
     def forget_due(self, sandbox_id: str) -> None:
         """Try no more what a sandbox no longer owes."""

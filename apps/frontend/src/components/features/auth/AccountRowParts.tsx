@@ -8,7 +8,8 @@ import { isComposingText } from '@/lib/keyboardShortcuts';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { StatusLine } from '@/components/ui/ErrorText';
-import { SettingsRow } from '@/components/features/settings/layout';
+import { SettingsRow } from '@/components/ui/SettingsRows';
+import { Button } from '@/components/ui/Button';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInAgain } from './ProviderSignIn';
@@ -110,18 +111,18 @@ export function AccountRow({
         </div>
       ) : null}
       {form && action && !open && (
-        <button
+        <Button
+          look={danger ? 'danger' : 'secondary'}
           ref={button}
-          type="button"
           aria-label={actionName}
-          className={`ui-button shrink-0 ${danger ? 'ui-button-danger' : 'ui-button-secondary'}`}
+          className="shrink-0"
           onClick={() => {
             setNotice(null);
             setOpen(true);
           }}
         >
           {action}
-        </button>
+        </Button>
       )}
     </SettingsRow>
   );
@@ -146,25 +147,12 @@ function FormActions({
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
-      <button
-        type="submit"
-        className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
-        disabled={disabled}
-        aria-disabled={busy}
-        aria-busy={busy}
-      >
+      <Button type="submit" look={danger ? 'danger' : 'primary'} disabled={disabled} busy={busy}>
         {submit}
-      </button>
-      <button
-        type="button"
-        className="ui-button ui-button-ghost ui-button-held"
-        aria-disabled={busy}
-        onClick={() => {
-          if (!busy) onCancel();
-        }}
-      >
+      </Button>
+      <Button look="ghost" held={busy} onClick={() => onCancel()}>
         {t('security.cancel')}
-      </button>
+      </Button>
     </div>
   );
 }

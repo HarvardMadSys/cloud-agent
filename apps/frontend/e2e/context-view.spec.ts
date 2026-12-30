@@ -1,8 +1,8 @@
 // The Context tab of a long conversation: that its sections line up, and that the bar, the trend
 // and the browser answer one another.
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { EVENTS, REQUESTS, routeContext } from './contextFixture';
-import { configure, noUnknownCalls } from './fixture';
+import { ATTEMPT, REQUESTS, routeContext } from './contextFixture';
+import { configure, noUnknownCalls, outlineGone } from './fixture';
 import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -22,22 +22,21 @@ async function open(page: Page) {
   await page.goto('/source?view=context');
   await expect(card(page, 'Context browser').getByText('Largest items')).toBeVisible();
   await expect(card(page, 'Timing stats').getByText('elapsed')).toBeVisible();
+  await outlineGone(page);
   await settled(page.locator('main').first());
 }
 
 /** Serves the task as one whose run is going, and collects the requests to stop it. */
 async function keepRunning(page: Page, request: APIRequestContext) {
-  const job = await (await request.get('/api/v1/agent/jobs/source')).json();
-  const thread = await (await request.get('/api/v1/agent/jobs/source/thread')).json();
+  const job = await (await request.get('/api/v1/turns/source')).json();
+  const thread = await (await request.get('/api/v1/tasks/source')).json();
   const running = { ...job, state: 'running', conversation_state: 'running' };
   const stops: string[] = [];
-  await page.route(/\/api\/v1\/agent\/jobs\/source(\?|$)/, (route) =>
-    route.fulfill({ json: running }),
-  );
-  await page.route(/\/api\/v1\/agent\/jobs\/source\/thread(\?|$)/, (route) =>
+  await page.route(/\/api\/v1\/turns\/source(\?|$)/, (route) => route.fulfill({ json: running }));
+  await page.route(/\/api\/v1\/tasks\/source(\?|$)/, (route) =>
     route.fulfill({ json: { ...thread, jobs: [running] } }),
   );
-  await page.route('**/api/v1/agent/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/turns/source/cancel', (route) => {
     stops.push(route.request().method());
     return route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } });
   });
@@ -45,7 +44,7 @@ async function keepRunning(page: Page, request: APIRequestContext) {
 }
 
 test.beforeEach(async ({ request }) => {
-  await configure(request, { threadEvents: { source: EVENTS } });
+  await configure(request, { attempts: [ATTEMPT] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -90,7 +89,7 @@ test.describe('on a wide window', () => {
     await open(page);
     let answer = () => {};
     const asked = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/thread/context/content/**', async (route) => {
+    await page.route('**/tasks/*/context/content/**', async (route) => {
       await asked;
       const text = 'a line\n'.repeat(40);
       const whole = { offset: 0, text, total_chars: text.length, truncated: false };
@@ -241,7 +240,7 @@ test.describe('on a phone', () => {
     await section.getByRole('button', { name: 'Previous request' }).tap();
     await expect(section).toContainText(`Request ${LATEST - 1} · run`);
     await section.getByRole('button', { name: /smaller parts/ }).tap();
-    await expect(section.getByRole('button', { name: /^Compaction summary/ })).toBeVisible();
+    await expect(section.getByRole('button', { name: /^Compaction summary\s*\d/ })).toBeVisible();
     expect(await sideways()).toBeLessThanOrEqual(0);
   });
 

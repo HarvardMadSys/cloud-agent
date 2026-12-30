@@ -1,17 +1,28 @@
 // Words what `cloud_agent/api/admin_security_checks.py` decides: the checks, their order and their
 // status.
 
+import { guideUrl } from '@/components/features/admin/LearnMore';
 import type { SecurityCheck, SecurityCheckStatus } from '@/lib/api/adminOverview';
 
 import { auditHref } from '../audit/filters';
-import { guideUrl } from '../settings/SettingHelp';
-import { listed } from '../settings/settingSecrets';
+import { listed } from '../settings/catalogue';
+import { settingHref } from '../settings/subjects';
 import { countOf, ago } from '../shared';
 
 /** The actor id the audit trail records for the shared `ADMIN_TOKEN`. */
 const SHARED_TOKEN_ACTOR = 'admin-token';
 
 const DAY_MS = 86_400_000;
+
+/** In the order in which the server answers. */
+export const CHECK_TITLES: Record<SecurityCheck['id'], string> = {
+  signup: 'Public sign-up',
+  captcha: 'Captcha',
+  alert_webhook: 'Alert webhook',
+  status_page: 'Status page',
+  admin_token_use: 'Shared admin token',
+  weak_credentials: 'Credential length',
+};
 
 export interface CheckFix {
   href: string;
@@ -25,10 +36,6 @@ export interface CheckRow {
   line: string;
   /** One place, or one for each reason the row names. */
   fixes: CheckFix[];
-}
-
-export function settingHref(key: string): string {
-  return `/admin/settings#application-setting-${encodeURIComponent(key)}`;
 }
 
 /** The viewer's own calendar day, as the audit log's From filter takes it. */
@@ -53,7 +60,7 @@ const PROVIDER_FIX: CheckFix = {
 };
 
 function signupRow(check: Extract<SecurityCheck, { id: 'signup' }>): CheckRow {
-  const row = { title: 'Public sign-up', status: check.status };
+  const row = { title: CHECK_TITLES.signup, status: check.status };
   const fixes = [{ href: settingHref('accounts.signup_enabled'), label: 'Sign-up settings' }];
   if (!check.signup_open) {
     return { ...row, line: 'Off. Nobody can create an account by signing up.', fixes };
@@ -110,7 +117,7 @@ function captchaRow(check: Extract<SecurityCheck, { id: 'captcha' }>): CheckRow 
       ? 'accounts.turnstile_site_key'
       : 'accounts.turnstile_secret_key';
   return {
-    title: 'Captcha',
+    title: CHECK_TITLES.captcha,
     status: check.status,
     line: captchaLine(check),
     fixes: [{ href: settingHref(key), label: 'Captcha settings' }],
@@ -129,7 +136,7 @@ function settingRow(
       ? 'Set. The header links to it.'
       : 'Not set. During an outage, people have no status page to check.';
   return {
-    title: webhook ? 'Alert webhook' : 'Status page',
+    title: CHECK_TITLES[check.id],
     status: check.status,
     line,
     fixes: [
@@ -159,7 +166,7 @@ function adminTokenRow(
       : `ADMIN_TOKEN is not set, and no action in ${window} used it.`;
   }
   return {
-    title: 'Shared admin token',
+    title: CHECK_TITLES.admin_token_use,
     status: check.status,
     line,
     fixes: [{ href: sharedTokenAuditHref(check.since), label: 'Show in audit log' }],
@@ -174,7 +181,7 @@ function weakCredentialsRow(check: Extract<SecurityCheck, { id: 'weak_credential
       ? `${listed(names)} ${names.length === 1 ? 'is' : 'are'} shorter than ${bytes}. Replace ${names.length === 1 ? 'it' : 'them'} with at least ${bytes} of random data in the deployment’s environment and restart the control plane.`
       : `ADMIN_TOKEN is at least ${bytes}, or not set.`;
   return {
-    title: 'Credential length',
+    title: CHECK_TITLES.weak_credentials,
     status: check.status,
     line,
     fixes: [
@@ -193,20 +200,4 @@ export function checkRow(check: SecurityCheck, generatedAt: string, now = Date.n
   if (check.id === 'admin_token_use') return adminTokenRow(check, generatedAt, now);
   if (check.id === 'weak_credentials') return weakCredentialsRow(check);
   return settingRow(check);
-}
-
-const STATUS_ORDER: SecurityCheckStatus[] = ['failed', 'warning', 'passed'];
-
-export function checklistSummary(checks: { status: SecurityCheckStatus }[]): string {
-  const words: Record<SecurityCheckStatus, [string, string]> = {
-    failed: ['failed', 'failed'],
-    warning: ['warning', 'warnings'],
-    passed: ['passed', 'passed'],
-  };
-  return STATUS_ORDER.map((status) => {
-    const count = checks.filter((check) => check.status === status).length;
-    return count > 0 ? countOf(count, ...words[status]) : null;
-  })
-    .filter(Boolean)
-    .join(' · ');
 }

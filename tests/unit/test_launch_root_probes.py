@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import tarfile
 import threading
 from pathlib import Path
@@ -13,13 +14,13 @@ import pytest
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
+from cloud_agent_host.container.install_locks import install_lock
 from cloud_agent_host.container.sandbox import (
     RUNTIME_VERSION_LABEL_PREFIX,
     ContainerBackend,
     SandboxError,
 )
 from cloud_agent_host.member_setup import mcp_helpers, runtime_install
-from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import (
     KILO_MCP_PATCH_SHA256,
     KILO_MCP_VERSION,
@@ -311,13 +312,17 @@ def test_a_retained_container_gets_this_hosts_program_whatever_its_image_holds(
 
 
 def test_the_runner_image_holds_every_helper_it_installs():
-    copied = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
+    dockerfile = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
+    sources = re.findall(r"deploy/sandbox/[^\s\\]+", dockerfile)
+    # Each from its own folder: Python 3.12 lists every one above it as well.
+    split = (source.rpartition("/") for source in sources)
+    copied = {path.name for folder, _, name in split for path in (REPO_ROOT / folder).glob(name)}
     names = {
         FORK_HELPER,
         Path(GATEWAY).name,
         *(name for names in mcp_helpers._HELPERS.values() for name in names),
     }
-    assert [name for name in sorted(names) if f"deploy/sandbox/{name}" not in copied] == []
+    assert copied == names
 
 
 def test_a_failed_adapter_install_is_not_remembered(monkeypatch):

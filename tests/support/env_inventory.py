@@ -227,7 +227,7 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "host_admin",
         "A host's turn slots: an admin number from the Servers page "
-        "(PUT /admin/agent/runner-hosts/<host>/slots) arrives on the heartbeat; the "
+        "(PUT /v1/admin/hosts/<host>/slots) arrives on the heartbeat; the "
         "environment is the host's default until then. Not part of HOST_SETTINGS.",
         names=("AGENT_HOST_SLOTS",),
     ),
@@ -241,8 +241,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Accounts: sign-up and approval, sign-in limits, terms, mail, SMS and captcha "
-        "(cloud_agent.accounts.settings_registry).",
+        "Accounts: sign-up and approval, sign-in limits, terms, mail, SMS and captcha.",
         names=(
             "AGENT_LOCAL_ADMIN_EMAILS",
             "AGENT_LOCAL_EMAIL_PROVIDER",
@@ -357,6 +356,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_GITHUB_RELAY_TLS_DIR",
             "AGENT_MODEL_RELAY_BIND",
             "AGENT_MODEL_RELAY_PORT",
+            "AGENT_MODEL_RELAY_DIRECT_ROUTE",
             "AGENT_WEB_BIND",
             "AGENT_WEB_PORT",
             "AGENT_NETWORK_NAME",
@@ -756,16 +756,10 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "which the saved setting hides (#1532); the value itself is never used"
     ),
     **{
-        ("apps/backend/cloud_agent/logging_utils.py", "configure_process_logging", name): (
-            "process logging starts before the first snapshot; apply_settings replaces it "
-            "with the saved value once one is adopted"
-        )
-        for name in ("AGENT_LOG_LEVEL", "AGENT_LOG_FORMAT")
-    },
-    **{
-        ("apps/backend/cloud_agent_host/logging_utils.py", "configure_process_logging", name): (
-            "a host process's own log settings: the host image has no settings registry, "
-            "and its logging is deployment configuration under the same name"
+        ("apps/backend/cloud_agent_shared/logging_utils.py", "configure_process_logging", name): (
+            "the control plane's logging starts before the first snapshot, and apply_settings "
+            "replaces it with the saved value once one is adopted; on a host it is deployment "
+            "configuration under the same name, since the host image has no settings registry"
         )
         for name in ("AGENT_LOG_LEVEL", "AGENT_LOG_FORMAT")
     },
@@ -790,7 +784,7 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
 #: Where a host process reads a HOST_SETTINGS variable from its own
 #: environment, by (module, function), and why that is its bootstrap value.
 HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "host_setting"): (
+    ("apps/backend/cloud_agent_host/local_settings.py", "host_setting"): (
         "the runner's own value of each setting it applies, reported as settings_local. The "
         "first settings heartbeat replaces them; an unusable sessions-per-sandbox value is the "
         "default, so it cannot withhold the shared-live capabilities"
@@ -805,7 +799,7 @@ HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
 #: registry), by (module, function), naming the registry.
 REGISTRY_READS: dict[tuple[str, str], Literal["HOST_SETTINGS"]] = {
     (
-        "apps/backend/cloud_agent_host/service/local_settings.py",
+        "apps/backend/cloud_agent_host/local_settings.py",
         "host_setting",
     ): "HOST_SETTINGS",
     ("apps/backend/cloud_agent_host/sandbox_manager.py", "_local_settings"): "HOST_SETTINGS",
@@ -828,14 +822,14 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
     ("apps/backend/cloud_agent_host/container/docker_engine.py", "run_docker"): (
         "a Docker CLI call, configured by the host's Docker client variables"
     ),
-    ("apps/backend/cloud_agent_host/runtime_probe.py", "_context.spawn"): (
+    ("apps/backend/cloud_agent_host/cli_versions/runtime_probe.py", "_context.spawn"): (
         "docker exec for a runtime probe; its values pass by name, never in argv"
     ),
-    ("apps/backend/cloud_agent_host/protocol_translator.py", "_exec_cli"): (
+    ("apps/backend/cloud_agent_host/loopback/protocol_translator.py", "_exec_cli"): (
         "the member's CLI, with the launcher's placeholders written over; its own"
         " AGENT_COMPAT_* names were consumed before"
     ),
-    ("apps/backend/cloud_agent_host/protocol_translator.py", "_launch_passthrough"): (
+    ("apps/backend/cloud_agent_host/loopback/protocol_translator.py", "_launch_passthrough"): (
         "a passthrough launch: refused if any value holds the token placeholder, its"
         " AGENT_COMPAT_* names consumed, the rest handed to the CLI"
     ),

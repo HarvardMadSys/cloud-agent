@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FirstRunProvider, useFirstRun } from '@/components/features/agents/firstRun';
+import { FirstRunProvider, useFirstRun } from '@/components/features/agents/composer/firstRun';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   getAgentConfig,
@@ -14,7 +14,7 @@ import {
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { agentConfigKey } from '@/components/features/agents/lastAgentConfig';
 import { GettingStartedProgress, GettingStartedSettings } from './GettingStartedSettings';
-import { agentConfig } from '@/test/connectionConfig';
+import { agentConfig, offering } from '@/test/connectionConfig';
 import { press } from '@/test/heldRequest';
 
 vi.mock('next/navigation', () => ({
@@ -97,6 +97,22 @@ describe('getting started on the Setting page', () => {
     expect(window.localStorage.getItem(SKIPPED)).toBe('0');
   });
 
+  it('is offered to someone who skipped it with one task done and GitHub still ahead', async () => {
+    window.localStorage.setItem(SKIPPED, '1');
+    renderSettings(1);
+    // The page lists the steps too, which is what reads them.
+    render(
+      <LocaleProvider>
+        <FirstRunProvider userId="alice">
+          <GettingStartedProgress />
+          <GettingStartedSettings />
+        </FirstRunProvider>
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Show again' })).toBeVisible();
+  });
+
   it('names what Show again brings back', async () => {
     window.localStorage.setItem(SKIPPED, '1');
     renderSettings(0);
@@ -107,7 +123,7 @@ describe('getting started on the Setting page', () => {
 
   it.each([
     ['a newcomer who has not skipped it', 0, false],
-    ['someone with a conversation, even with Skip remembered', 1, true],
+    ['someone with two conversations, even with Skip remembered', 2, true],
   ])('is not offered to %s', async (_case, conversations, skipped) => {
     if (skipped) window.localStorage.setItem(SKIPPED, '1');
     renderSettings(conversations);
@@ -151,7 +167,7 @@ describe('the steps on the Getting started page', () => {
 
   it('ticks the model, GitHub and the first task for an owner who has done them', async () => {
     renderProgress(2, {
-      model_connection_required: false,
+      ...offering(['mine']),
       github_connected: true,
       repos: ['owner/repository'],
     });
@@ -160,7 +176,7 @@ describe('the steps on the Getting started page', () => {
     for (const done of [
       'Connect a model, done',
       'Connect GitHub, done',
-      'Grant a repository, done',
+      'Choose repositories, done',
       'Run your first task, done',
     ]) {
       expect(await within(steps).findByText(done)).toBeInTheDocument();
@@ -171,17 +187,28 @@ describe('the steps on the Getting started page', () => {
     expect(within(steps).getAllByText('Done')).toHaveLength(4);
   });
 
-  it('leaves the steps still ahead as ways to take them', async () => {
-    renderProgress(0, { model_connection_required: false });
+  it('leaves the steps still ahead as ways to take them, repositories once GitHub is connected', async () => {
+    renderProgress(0, offering(['mine']));
 
     const steps = screen.getByRole('list', { name: 'Getting started' });
     expect(await within(steps).findByText('Connect a model, done')).toBeInTheDocument();
-    expect(within(steps).getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
-    expect(within(steps).getByRole('button', { name: 'Grant a repository' })).toBeInTheDocument();
     const task = within(steps).getByRole('link', { name: 'Run your first task' });
     expect(task).toHaveAttribute('href', '/');
     expect(task).toHaveTextContent(/^Start/);
-    expect(within(steps).getByText('4. Run your first task')).toBeInTheDocument();
+    expect(within(steps).getByText('2. Run your first task')).toBeInTheDocument();
+    expect(within(steps).getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
+    expect(within(steps).getByText('4. Choose repositories')).toBeInTheDocument();
+    expect(within(steps).queryByRole('button', { name: 'Choose repositories' })).toBeNull();
+  });
+
+  it('offers the repositories once GitHub is connected', async () => {
+    renderProgress(1, { github_connected: true });
+
+    const steps = screen.getByRole('list', { name: 'Getting started' });
+    fireEvent.click(await within(steps).findByRole('button', { name: 'Choose repositories' }));
+    expect(
+      within(steps).getByRole('button', { name: 'Continue to GitHub' }),
+    ).toHaveAccessibleDescription(/^Choose on GitHub which repositories/);
   });
 
   it('opens a GitHub step in place, with a named button that goes', async () => {
@@ -202,7 +229,7 @@ describe('the steps on the Getting started page', () => {
     );
   });
 
-  it('lists every step, none ticked, until the answer is in', () => {
+  it('lists the steps every site can have, none ticked, until the answer is in', () => {
     vi.mocked(listAgentConversations).mockReturnValue(new Promise(() => {}));
     vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
     render(
@@ -214,11 +241,12 @@ describe('the steps on the Getting started page', () => {
     );
 
     const steps = screen.getByRole('list', { name: 'Getting started' });
-    expect(within(steps).getByRole('link', { name: 'Connect a model' })).toHaveAttribute(
+    // A model is a step only where the owner has to connect it.
+    expect(within(steps).getByRole('link', { name: 'Run your first task' })).toHaveAttribute(
       'href',
-      '/settings/models#settings-connections',
+      '/',
     );
-    expect(within(steps).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
     expect(within(steps).queryByText(/, done$/)).not.toBeInTheDocument();
   });
 
@@ -237,6 +265,6 @@ describe('the steps on the Getting started page', () => {
       </LocaleProvider>,
     );
     expect(await screen.findByText('Connect GitHub, done')).toBeInTheDocument();
-    expect(screen.queryByText('Grant a repository, done')).not.toBeInTheDocument();
+    expect(screen.queryByText('Choose repositories, done')).not.toBeInTheDocument();
   });
 });

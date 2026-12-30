@@ -23,12 +23,13 @@ from tests.servers.test_mcp_relay_host import FakeStore, _binding, _connection, 
 from tests.support.model_urls import connection_url
 from tests.support.one_shot import one_shot_argv
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import runtime as mcp_runtime
 from cloud_agent.mcp.host import McpHost
 from cloud_agent.mcp.net_policy import policy_from_environment
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, RuntimeMCPConfig
+from cloud_agent.relays.mcp import relay as mcp_relay
+from cloud_agent_host.cli_connection import RuntimeMCPConfig
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 
 pytestmark = [pytest.mark.external, pytest.mark.asyncio]
 _ROOT = pathlib.Path(__file__).resolve().parents[2]

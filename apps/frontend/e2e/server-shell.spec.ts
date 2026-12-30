@@ -4,9 +4,11 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { type Page, type Request } from '@playwright/test';
+import { part } from './buildParts';
 import { box } from './fixture';
 import { expect, test } from './network-change';
 import { signedInState } from './session';
+import { routeSignedOut } from './signedOutFixtures';
 
 /** The account the API fixture answers the browser's own session read with. */
 const OWNER = 'browser-owner';
@@ -234,7 +236,7 @@ test.describe('a signed-in reader', () => {
     const shifted = await watchShifts(page);
     let answer = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/api/v1/agent/conversations?*', async (route) => {
+    await page.route('**/api/v1/search/tasks?*', async (route) => {
       await held;
       await route.fulfill({ json: { conversations: [], next_cursor: null } });
     });
@@ -242,7 +244,7 @@ test.describe('a signed-in reader', () => {
     await expect(project(page)).toBeVisible();
     await expect(prompt(page)).toBeFocused();
     const before = await box(prompt(page));
-    const step = page.getByRole('heading', { level: 2, name: 'Review', exact: true });
+    const step = page.getByRole('region', { name: 'Try one on fixture/repository' });
     await expect(step).toHaveCount(0);
     answer();
     await expect(step).toBeVisible();
@@ -289,10 +291,10 @@ test.describe('the sections of the app', () => {
         },
       }),
     );
-    await page.route(/\/api\/(v1\/)?admin\//, (route) =>
+    await page.route(/\/api\/v1\/admin\//, (route) =>
       route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
     );
-    await page.route('**/api/v1/agent/usage/*', (route) =>
+    await page.route('**/api/v1/usage/*', (route) =>
       route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
     );
   });
@@ -409,6 +411,41 @@ test.describe('a reader whose session has ended', () => {
     await page.waitForResponse('**/api/v1/session/me');
     await expect(heading(page)).toHaveText('Free coding agents, a click away.');
   });
+
+  test.describe('in Chinese', () => {
+    test.use({ locale: 'zh-CN' });
+
+    test('gets the sign-in page with no English on the way', async ({ page }) => {
+      await routeSignedOut(page);
+      const strings = part('zh-CN-core');
+      let deliver = () => {};
+      const held = new Promise<void>((resolve) => (deliver = resolve));
+      let caught = 0;
+      await page.route('**/_next/static/chunks/**', async (route) => {
+        if (strings.some((file) => route.request().url().endsWith(file))) {
+          caught += 1;
+          await held;
+        }
+        await route.fallback();
+      });
+      await page.addInitScript(() => {
+        const store = Object.assign(window, { english: [] as string[] });
+        new MutationObserver(() => {
+          const said = document.querySelector('main')?.textContent ?? '';
+          if (/[a-z]{3}/i.test(said) && store.english.at(-1) !== said) store.english.push(said);
+        }).observe(document, { childList: true, subtree: true, characterData: true });
+      });
+      await page.goto('/login', { waitUntil: 'commit' });
+      // The app runs by now, and has asked what the deployment offers.
+      await expect(page.getByLabel('密码', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+      expect(caught).toBeGreaterThan(0);
+      expect(
+        await page.evaluate(() => (window as unknown as { english: string[] }).english),
+      ).toEqual([]);
+      deliver();
+    });
+  });
 });
 
 test.describe('when the control plane does not answer the web server', () => {
@@ -444,18 +481,18 @@ test.describe('a tab whose account changes', () => {
         return route.fulfill({ json: { ok: true } });
       });
       // Each account's own name, list and repositories.
-      await context.route('**/api/v1/agent/profile', async (route) => {
+      await context.route('**/api/v1/profile', async (route) => {
         const response = await route.fetch();
         const profile = { ...(await response.json()), first_name: session };
         return route.fulfill({ response, json: profile });
       });
-      await context.route('**/api/v1/agent/conversations?*', async (route) => {
+      await context.route('**/api/v1/search/tasks?*', async (route) => {
         const response = await route.fetch();
         const list = await response.json();
         for (const row of list.conversations) row.title = `${row.title} of ${session}`;
         return route.fulfill({ response, json: list });
       });
-      await context.route('**/api/v1/agent/config', async (route) => {
+      await context.route('**/api/v1/config', async (route) => {
         const response = await route.fetch();
         const config = { ...(await response.json()), repos: [`${session}/repository`] };
         return route.fulfill({ response, json: config });

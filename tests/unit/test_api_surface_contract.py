@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_FILE = REPO_ROOT / "apps" / "backend" / "openapi.json"
 
 #: The prefix every surface router carries, and this test's scope.
-AGENT_PREFIX = "/v1/agent"
+AGENT_PREFIX = "/v1"
 
 _METHODS = ("get", "post", "put", "patch", "delete")
 
@@ -101,7 +101,7 @@ def test_every_agent_route_comes_from_a_surface_router(served: dict[str, Any]) -
     # MCP relay, the admin surfaces — so the surfaces are a subset of what is
     # served. That each of them still *is* served is what this asserts: a
     # router dropped from the tuple, or mounted under a doubled prefix, stops
-    # being covered here (``/v1/agent/v1/agent/...`` is what that looked like).
+    # being covered here (``/v1/v1/...`` is what that looked like).
     # That none of them was lost outright is the contract file's job below: the
     # document it pins is the whole published surface.
     assert declared <= routes_served, f"declared but not served: {sorted(declared - routes_served)}"
@@ -138,7 +138,7 @@ def test_the_shadow_check_sees_an_overlap_between_two_surfaces() -> None:
     surfaces = _fake_surfaces(_fake_surface("/jobs/archived"), _fake_surface("/jobs/{job_id}"))
 
     assert _shadowing_pairs(surfaces), (
-        "an overlap between two routers that share the /v1/agent prefix must not be "
+        "an overlap between two routers that share the /v1 prefix must not be "
         "skipped, which is what comparing prefixes did"
     )
 
@@ -166,15 +166,6 @@ def test_host_drain_contract_publishes_the_required_epoch_cas(served: dict[str, 
     assert host["properties"]["drain_fence_epoch"]["format"] == "uuid"
     assert "expected_fence_epoch" in acquire["required"]
     assert acquire["properties"]["expected_fence_epoch"]["format"] == "uuid"
-
-
-def test_the_archive_bucket_field_says_the_bucket_is_set_once(served: dict[str, Any]) -> None:
-    """A client reading the field learns that a bucket change is refused, not lossy."""
-    schema = served["components"]["schemas"]["SetSandboxArchiveSettingsRequest"]
-    description = schema["properties"]["s3_uri"]["description"]
-
-    assert "The bucket is set once" in description
-    assert "(409, archive_bucket_locked)" in description
 
 
 def test_the_served_openapi_is_the_committed_contract(served: dict[str, Any]) -> None:

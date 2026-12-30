@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import json
 import os
+import select
 import socket
 import subprocess
 import sys
@@ -16,11 +17,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host import model_passthrough, protocol_translator
+from cloud_agent_host.loopback import model_passthrough, protocol_translator
+from cloud_agent_host.loopback.loopback_service import LaunchError, RecordWriter, closed_while_idle
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding, _PassthroughServer
+from cloud_agent_host.loopback.model_request_log import RequestLog
 from cloud_agent_host.member_setup.compat_helper import helper_archive
-from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
-from cloud_agent_host.model_request_log import RequestLog
-from cloud_agent_host.protocol_translator import LaunchError, closed_while_idle
 from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.request_prefix import read_record
@@ -242,7 +243,7 @@ def test_a_chunked_request_goes_upstream_with_its_length(meter, provider):
     assert "transfer-encoding" not in sent["headers"]
 
 
-@pytest.mark.parametrize("size", [b"-1", b"-2", b"-3", b"+5", b"0x5", b"1_0", b"", b"five"])
+@pytest.mark.parametrize("size", [b"-1", b"+5", b"0x5", b"1_0", b"", b"five"])
 def test_a_chunk_size_is_hexadecimal_digits_alone(meter, provider, size):
     with socket.create_connection(("127.0.0.1", meter), timeout=10) as client:
         client.sendall(
@@ -349,8 +350,8 @@ _WRAPPER = """\
 import http.client, sys
 zipapp, port = sys.argv[1], int(sys.argv[2])
 sys.path.insert(0, zipapp)
-import cloud_agent_host.model_passthrough as passthrough
-import cloud_agent_host.protocol_translator as launcher
+import cloud_agent_host.loopback.model_passthrough as passthrough
+import cloud_agent_host.loopback.protocol_translator as launcher
 
 def fake_upstream(host, _port, timeout=None, context=None):
     return http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
@@ -551,8 +552,8 @@ _BROKEN_SERVICE = """\
 import sys
 zipapp = sys.argv[1]
 sys.path.insert(0, zipapp)
-import cloud_agent_host.model_passthrough as passthrough
-import cloud_agent_host.protocol_translator as launcher
+import cloud_agent_host.loopback.model_passthrough as passthrough
+import cloud_agent_host.loopback.protocol_translator as launcher
 
 def broken(self, sock, binding):
     raise RuntimeError("no trust store")
@@ -602,7 +603,7 @@ def test_a_translator_that_fails_after_the_fork_stops_the_launch(tmp_path: Path)
     script.write_text(
         "import sys\n"
         "sys.path.insert(0, sys.argv[1])\n"
-        "import cloud_agent_host.protocol_translator as launcher\n"
+        "import cloud_agent_host.loopback.protocol_translator as launcher\n"
         "def broken(sock):\n"
         "    raise RuntimeError('no trust store')\n"
         "try:\n"
@@ -717,7 +718,7 @@ def test_a_stream_is_recorded_before_the_cli_has_its_last_event(meter, provider,
 def test_an_emitted_record_is_on_the_pipe_once_it_is_flushed():
     read_end, write_end = os.pipe()
     try:
-        writer = protocol_translator.RecordWriter(write_end)
+        writer = RecordWriter(write_end)
         writer.put(b"record\n")
         writer.flush(10)
         os.set_blocking(read_end, False)
@@ -737,7 +738,7 @@ def _fill(write_end: int) -> None:
 
 def test_a_pipe_nobody_reads_costs_the_requests_one_limit_together():
     read_end, write_end = os.pipe()
-    writer = protocol_translator.RecordWriter(write_end)
+    writer = RecordWriter(write_end)
     limit = 1.0
     log = RequestLog(mode="passthrough", emit=writer.put, flush=lambda: writer.flush(limit))
 
@@ -749,12 +750,13 @@ def test_a_pipe_nobody_reads_costs_the_requests_one_limit_together():
     read = bytearray()
 
     def read_until(records: int) -> None:
-        os.set_blocking(read_end, False)
         deadline = time.monotonic() + 10
         while read.count(b'"seq"') < records:
-            assert time.monotonic() < deadline
-            with contextlib.suppress(BlockingIOError):
-                read.extend(os.read(read_end, 65536))
+            # Sleeps until there is something to read: a loop of short reads can keep the
+            # interpreter's lock from the writer's thread for seconds.
+            ready, _, _ = select.select([read_end], [], [], max(0, deadline - time.monotonic()))
+            assert ready, f"{read.count(b'"seq"')} of {records} records came"
+            read.extend(os.read(read_end, 65536))
 
     try:
         _fill(write_end)

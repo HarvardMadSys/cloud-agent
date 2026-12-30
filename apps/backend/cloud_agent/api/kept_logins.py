@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -30,7 +30,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.api.worker import _lease_lost, _worker_claims
 from cloud_agent.api.workspace_errors import sandbox_manager_status
 from cloud_agent.application.detached_work import start_detached
-from cloud_agent.application.kept_logins import (
+from cloud_agent.application.models.kept_logins import (
     keep_chat_login,
     keep_new_sign_in,
     keeps_sign_in,
@@ -40,23 +40,31 @@ from cloud_agent.application.kept_logins import (
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
+from cloud_agent_shared.contract.call import NoFields, Unread
+from cloud_agent_shared.contract.manager_terminals import (
+    CANCEL_SIGN_IN,
+    FOLLOW_SIGN_IN,
+    HARVEST_SIGN_IN,
+    START_SIGN_IN,
+    TYPE_INTO_SIGN_IN,
+    EphemeralSignInCreateRequest,
+    FinishedSignIn,
+    SignInScreen,
+    TerminalFollowRequest,
+    TerminalInputRequest,
+)
 from cloud_agent_shared.kept_logins import DIGEST_PATTERN, KEPT_LOGIN_MAX_CHARS, keepable_vendor
 
 if TYPE_CHECKING:
     from cloud_agent.api._pre_task_sign_in import SignInBinding
-    from cloud_agent.ports.host_pool import HostPoolRepository
     from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.app")
 
 #: How long a request waits for the sandbox of a sign-in that is over to go; it goes on without.
 _REMOVAL_WAIT_S = 10.0
-
-
-class _Storage(Protocol):
-    subscription_logins: SubscriptionLoginRepository
-    host_pool: HostPoolRepository
 
 
 class _WorkerKeptLoginRoute(HostBodyLimitRoute, SensitiveRoute):
@@ -65,7 +73,7 @@ class _WorkerKeptLoginRoute(HostBodyLimitRoute, SensitiveRoute):
 
 worker_router = APIRouter(prefix="/v1/agent", route_class=_WorkerKeptLoginRoute)
 router = APIRouter(
-    prefix="/v1/agent/subscription-logins", tags=["subscription-logins"], route_class=SensitiveRoute
+    prefix="/v1/subscription-logins", tags=["subscription-logins"], route_class=SensitiveRoute
 )
 
 
@@ -145,7 +153,7 @@ async def worker_keep_login(
     job_id: str,
     body: WorkerKeepLoginRequest,
     authorization: str | None = Header(None),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerKeepLoginResponse:
     """Keep a chat's changed login for its owner, unless a newer one is kept.
 
@@ -179,7 +187,7 @@ async def worker_keep_login(
 @router.get("", response_model=KeptSignInList)
 async def list_kept_sign_ins(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> KeptSignInList:
     """The agents whose sign-in this deployment keeps for the owner."""
     kept = await owner_kept_logins(require_store(store), user_id=user["user_id"])
@@ -190,7 +198,7 @@ async def list_kept_sign_ins(
 async def forget_kept_sign_in(
     runtime: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Forget the owner's kept sign-in to ``runtime``; chats holding it drop it at their next start."""
     if keepable_vendor(runtime) is None:
@@ -204,9 +212,9 @@ async def forget_kept_sign_in(
 
 
 def _may_have_started(exc: SandboxManagerError) -> bool:
-    """Whether a start that failed this way may still leave a sandbox: sent, and not answered."""
+    """Whether a start that failed this way may leave a sandbox: sent, and not refused."""
     never_sent = isinstance(exc.__cause__, httpx.ConnectError | httpx.ConnectTimeout)
-    return not (exc.answered or never_sent)
+    return exc.unreadable or not (exc.answered or never_sent)
 
 
 def _another_host_may_start(exc: SandboxManagerError) -> bool:
@@ -217,8 +225,8 @@ def _another_host_may_start(exc: SandboxManagerError) -> bool:
 
 
 async def _start_on_a_host(
-    storage: _Storage, *, runtime: str, slot_id: str, rows: int, cols: int
-) -> tuple[SandboxManagerClient, dict[str, Any]]:
+    storage: Storage, *, runtime: str, slot_id: str, rows: int, cols: int
+) -> tuple[SandboxManagerClient, SignInScreen]:
     """Start a sign-in on the best host with a slot free that can: its manager and the session."""
     hosts, pinned, selected_versions, _ = await storage.host_pool.runner_pool()
     logins = storage.subscription_logins
@@ -236,9 +244,10 @@ async def _start_on_a_host(
             busy = True
             continue
         try:
-            return manager, await manager.create_ephemeral_sign_in(
+            asked = EphemeralSignInCreateRequest.model_construct(
                 runtime_id=runtime, runtime_version=version, rows=rows, cols=cols
             )
+            return manager, await manager.send(START_SIGN_IN, asked, reading=SignInScreen)
         except SandboxManagerError as exc:
             failure = exc
             # One that may have started keeps its slot until it expires.
@@ -262,7 +271,9 @@ async def _start_on_a_host(
 async def _remove_sandbox(logins: SubscriptionLoginRepository, binding: SignInBinding) -> None:
     """Remove a sign-in's sandbox, then give its slot back. Raises when the host does not say so."""
     try:
-        await binding.sandbox_manager.delete_ephemeral_sign_in(binding.session_id)
+        await binding.sandbox_manager.send(
+            CANCEL_SIGN_IN, NoFields(), reading=Unread, session_id=binding.session_id
+        )
     except SandboxManagerError as exc:
         if exc.status_code != 404:
             raise
@@ -295,7 +306,7 @@ async def start_pre_task_sign_in(
     runtime: str,
     body: PreTaskSignInCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> PreTaskSignInSessionResponse:
     """Start a disposable CLI sign-in container so the owner can connect before sending a task.
 
@@ -320,7 +331,7 @@ async def start_pre_task_sign_in(
         sandbox_manager, created = await _start_on_a_host(
             storage, runtime=runtime, slot_id=slot_id, rows=body.rows, cols=body.cols
         )
-        session_id = str(created["id"])
+        session_id = created.id
         PRE_TASK_SIGN_INS.put(
             session_id=session_id,
             user_id=user_id,
@@ -331,10 +342,10 @@ async def start_pre_task_sign_in(
     return PreTaskSignInSessionResponse(
         id=session_id,
         runtime=runtime,
-        state=str(created.get("state") or "running"),
-        rows=int(created.get("rows") or body.rows),
-        cols=int(created.get("cols") or body.cols),
-        last_seq=int(created.get("last_seq") or 0),
+        state=created.state,
+        rows=created.rows,
+        cols=created.cols,
+        last_seq=created.last_seq,
     )
 
 
@@ -351,7 +362,11 @@ async def stream_pre_task_sign_in(
     binding = PRE_TASK_SIGN_INS.require(session_id=session_id, user_id=user_id, runtime=runtime)
     slot = SIGN_IN_STREAM_SLOTS.acquire(user_id)
     try:
-        upstream = await binding.sandbox_manager.stream_ephemeral_sign_in(session_id, after=after)
+        upstream = await binding.sandbox_manager.open_stream(
+            FOLLOW_SIGN_IN,
+            TerminalFollowRequest.model_construct(after=after),
+            session_id=session_id,
+        )
     except SandboxManagerError as exc:
         slot.release()
         raise typed_error(
@@ -380,7 +395,12 @@ async def send_pre_task_sign_in_input(
         session_id=session_id, user_id=str(user["user_id"]), runtime=runtime
     )
     try:
-        await binding.sandbox_manager.send_ephemeral_sign_in_input(session_id, data_b64=body.data)
+        await binding.sandbox_manager.send(
+            TYPE_INTO_SIGN_IN,
+            TerminalInputRequest.model_construct(data=body.data),
+            reading=Unread,
+            session_id=session_id,
+        )
     except SandboxManagerError as exc:
         raise typed_error(
             sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
@@ -396,7 +416,7 @@ async def complete_pre_task_sign_in(
     runtime: str,
     session_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> PreTaskSignInCompleteResponse:
     """Store the finished sign-in encrypted for future chats, then remove its sandbox.
 
@@ -411,7 +431,9 @@ async def complete_pre_task_sign_in(
     binding = PRE_TASK_SIGN_INS.require(session_id=session_id, user_id=user_id, runtime=runtime)
     with binding.stores_login():
         try:
-            answer = await binding.sandbox_manager.harvest_ephemeral_sign_in(session_id)
+            harvested = await binding.sandbox_manager.send(
+                HARVEST_SIGN_IN, NoFields(), reading=FinishedSignIn, session_id=session_id
+            )
         except SandboxManagerError as exc:
             if PRE_TASK_SIGN_INS.was_kept(session_id=session_id, user_id=user_id, runtime=runtime):
                 # Another request stored it meanwhile, and removed the sandbox.
@@ -423,13 +445,16 @@ async def complete_pre_task_sign_in(
             raise typed_error(
                 sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
             ) from None
-        content = answer.get("content")
         kept = False
         invalid = None
-        if answer.get("changed") and isinstance(content, str):
+        if harvested.changed and harvested.content is not None:
             try:
                 outcome = await keep_new_sign_in(
-                    storage, user_id=user_id, job_id=None, runtime=runtime, content=content
+                    storage,
+                    user_id=user_id,
+                    job_id=None,
+                    runtime=runtime,
+                    content=harvested.content,
                 )
                 kept = outcome == "kept"
             except ValueError as exc:
@@ -446,7 +471,7 @@ async def cancel_pre_task_sign_in(
     runtime: str,
     session_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Cancel and destroy a disposable pre-task sign-in session."""
     binding = PRE_TASK_SIGN_INS.cancel(

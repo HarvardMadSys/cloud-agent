@@ -40,6 +40,8 @@ const DATABASE_ABOUT = (
 function DatabaseView({ onDenied }: { onDenied: () => void }) {
   const backup = useDatabaseBackup(onDenied);
   const pgAdmin = usePgAdmin(onDenied);
+  const answered = pgAdmin.answered && backup.answered;
+  const noButton = answered && !backup.offered && !pgAdmin.offered;
   return (
     <AdminPage section="database">
       <PageHeader
@@ -47,14 +49,16 @@ function DatabaseView({ onDenied }: { onDenied: () => void }) {
         about={DATABASE_ABOUT}
         actions={
           // On a narrow screen the buttons have a row of their own: it is there before they are,
-          // and they come together.
-          <Below
-            ready={!pgAdmin.loading && Boolean(backup.status || backup.error)}
-            className="flex min-h-8 flex-wrap items-center gap-2 [@media(pointer:coarse)]:min-h-11"
-          >
-            <DatabaseBackupButton backup={backup} />
-            <PgAdminLink pgAdmin={pgAdmin} />
-          </Below>
+          // and they come together. It goes where there turns out to be none.
+          noButton ? null : (
+            <Below
+              ready={answered}
+              className="flex min-h-8 flex-wrap items-center gap-2 [@media(pointer:coarse)]:min-h-11"
+            >
+              <DatabaseBackupButton backup={backup} />
+              <PgAdminLink pgAdmin={pgAdmin} />
+            </Below>
+          )
         }
       />
       <DatabaseBackupResult backup={backup} />

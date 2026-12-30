@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { expectRequestsMatchContract } from './__tests__/contract';
-import { getAdminOverview, getAdminOverviewTopUsers, getSecurityChecks } from './adminOverview';
+import { getAdminOverview, getSecurityChecks } from './adminOverview';
 import * as client from './client';
 
 vi.mock('./client', async (importOriginal) => ({
@@ -21,21 +21,7 @@ describe('admin overview client', () => {
     await getAdminOverview(controller.signal);
 
     const [path, init] = vi.mocked(client.fetchWithAuth).mock.calls[0];
-    expect(path).toBe('/admin/agent/overview');
-    expect(init).toEqual({ signal: controller.signal, cache: 'no-store' });
-    expectRequestsMatchContract();
-  });
-
-  it('reads the top token users from their own overview route, uncached', async () => {
-    vi.mocked(client.fetchWithAuth).mockResolvedValue(
-      new Response('{}', { headers: { 'Content-Type': 'application/json' } }),
-    );
-    const controller = new AbortController();
-
-    await getAdminOverviewTopUsers(controller.signal);
-
-    const [path, init] = vi.mocked(client.fetchWithAuth).mock.calls[0];
-    expect(path).toBe('/admin/agent/overview/top-users');
+    expect(path).toBe('/v1/admin/overview');
     expect(init).toEqual({ signal: controller.signal, cache: 'no-store' });
     expectRequestsMatchContract();
   });
@@ -49,7 +35,7 @@ describe('admin overview client', () => {
     await getSecurityChecks(controller.signal);
 
     const [path, init] = vi.mocked(client.fetchWithAuth).mock.calls[0];
-    expect(path).toBe('/admin/agent/overview/security-checks');
+    expect(path).toBe('/v1/admin/overview/security-checks');
     expect(init).toEqual({ signal: controller.signal, cache: 'no-store' });
     expectRequestsMatchContract();
   });

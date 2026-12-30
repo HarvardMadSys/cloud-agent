@@ -1,229 +1,24 @@
 'use client';
-// Sign-up policy, adapted from HybridInference dashboard/admin/SignupPolicySection
-// and admin/login_events: the signup domain allowlist (exact domains, or
-// `*.` for subdomains) that the `domains` approval policy approves, and the
-// retention of sign-in records. The switches themselves are in
-// Admin → Settings → Accounts.
-import { useCallback, useState, type FormEvent } from 'react';
-import { FormField } from '@/components/ui/FormField';
-import { DisclosingSlot } from '@/components/ui/Disclosing';
-import { MovingRows } from '@/components/ui/MovingRows';
-import { useT } from '@/components/providers/LocaleProvider';
-import {
-  addSignupDomain,
-  purgeLoginEvents,
-  removeSignupDomain,
-  type SignupDomains,
-} from '@/lib/api/accountAdmin';
-import { useAction } from '@/lib/useAction';
-import { Section } from '@/components/ui/Section';
-import { BackLink } from '@/components/ui/BackLink';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { ReadNotice } from '../../ReadNotice';
-import { useAdminView } from '../../adminKept';
-import { AdminPage } from '../../AdminPage';
-import { signupDomains } from '../../reads/users';
-import { DETAIL_COLUMN, Notice } from '../../console';
-import { AdminRequired } from '../../shared';
-import { TypedConfirmation } from '../../TypedConfirmation';
-import { FLAT_CONFIRMATION } from '../detail';
-import { useAdminRead } from '../../useAdminRead';
 
-/** Said while the list decides nothing: the policy does not read it, or it is empty. */
-function policyNote(domains: SignupDomains | null, t: ReturnType<typeof useT>) {
-  if (!domains) return undefined;
-  if (domains.approval_policy !== 'domains') return t('adminAccounts.policy.manual');
-  return domains.domains.length === 0 ? t('adminAccounts.policy.domainsEmpty') : undefined;
-}
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 
-function DomainList({ onDenied }: { onDenied: () => void }) {
-  const t = useT();
-  const {
-    data: domains,
-    error: readError,
-    stale,
-    retry,
-    replace,
-  } = useAdminRead(useAdminView(signupDomains), 0, onDenied);
-  const [entry, setEntry] = useState('');
-  const { busy, error: changeError, run } = useAction();
-  const change = (action: () => Promise<SignupDomains>) =>
-    run(async () => {
-      replace(await action());
-      setEntry('');
-    });
-  function add(event: FormEvent) {
-    event.preventDefault();
-    void change(() => addSignupDomain(entry.trim()));
-  }
-  return (
-    <Section
-      id="signup-domains"
-      title={t('adminAccounts.policy.domains')}
-      about={t('adminAccounts.policy.domainsAbout')}
-      description={policyNote(domains, t)}
-    >
-      {changeError ? (
-        <Notice error className="pb-3">
-          {changeError}
-        </Notice>
-      ) : (
-        <ReadNotice translated error={readError} stale={stale} onRetry={retry} className="pb-3" />
-      )}
-      <form className="flex flex-wrap gap-2 pt-1" onSubmit={add}>
-        <input
-          className="ui-input min-w-[14rem] flex-1"
-          aria-label={t('adminAccounts.policy.domainToAdd')}
-          placeholder={t('adminAccounts.policy.domainExample')}
-          maxLength={256}
-          value={entry}
-          onChange={(e) => setEntry(e.target.value)}
-        />
-        <button
-          className="ui-button ui-button-primary ui-button-held"
-          disabled={!entry.trim()}
-          aria-disabled={busy}
-          aria-busy={busy}
-        >
-          {t('adminAccounts.policy.addDomain')}
-        </button>
-      </form>
-      <MovingRows
-        as="ul"
-        rows={domains && domains.domains.map((row) => `${row.domain}:${row.is_wildcard}`)}
-        className="mt-3 text-sm leading-5"
-      >
-        {domains?.domains.map((row) => (
-          <li
-            key={`${row.domain}:${row.is_wildcard}`}
-            className="flex items-center justify-between gap-2 border-t border-border/60 py-1.5"
-          >
-            <code className="break-all text-foreground">
-              {row.is_wildcard ? `*.${row.domain}` : row.domain}
-            </code>
-            <button
-              className="ui-button ui-button-ghost ui-button-held"
-              aria-disabled={busy}
-              aria-label={t('adminAccounts.policy.removeDomain', {
-                domain: row.is_wildcard ? `*.${row.domain}` : row.domain,
-              })}
-              onClick={() => void change(() => removeSignupDomain(row))}
-            >
-              {t('adminAccounts.policy.remove')}
-            </button>
-          </li>
-        ))}
-      </MovingRows>
-    </Section>
-  );
-}
+import { SIGN_IN_RECORDS_ID } from '../../adminLinks';
+import { subjectHref } from '../../settings/subjects';
 
-function SignInRetention() {
-  const t = useT();
-  const [days, setDays] = useState('90');
-  const [message, setMessage] = useState<string | null>(null);
-  const { busy, error, run } = useAction();
-  const [confirming, setConfirming] = useState(false);
-  function ask(event: FormEvent) {
-    event.preventDefault();
-    setMessage(null);
-    setConfirming(true);
-  }
-  async function purge() {
-    setConfirming(false);
-    const { deleted: count } = await purgeLoginEvents({ olderThanDays: Number(days) });
-    const key = count === 1 ? 'adminAccounts.policy.purgedOne' : 'adminAccounts.policy.purged';
-    setMessage(t(key, { count }));
-  }
-  // The days as asked about, the same digits the administrator types again.
-  const asked = String(Number(days));
-  const one = asked === '1';
-  return (
-    // The page's last section: what it deletes is gone for good.
-    <Section
-      id="signin-records"
-      title={t('adminAccounts.policy.records')}
-      about={t('adminAccounts.policy.recordsAbout')}
-    >
-      {error && (
-        <div className="pb-3">
-          <Notice error>{error}</Notice>
-        </div>
-      )}
-      {message && (
-        <p role="status" className="pb-3 text-sm leading-6 text-status-success">
-          {message}
-        </p>
-      )}
-      <form onSubmit={ask}>
-        <FormField layout="row" label={t('adminAccounts.policy.olderThan')}>
-          {(control) => (
-            <span className="flex flex-wrap items-center gap-2">
-              <input
-                {...control}
-                className="ui-input w-24"
-                type="number"
-                required
-                min={1}
-                max={36500}
-                value={days}
-                onChange={(e) => setDays(e.target.value)}
-              />
-              <button className="ui-button ui-button-secondary" disabled={confirming}>
-                {t('adminAccounts.policy.purge')}
-              </button>
-            </span>
-          )}
-        </FormField>
-      </form>
-      <DisclosingSlot>
-        {confirming ? (
-          // Deleted records are gone for good: the number of days, typed out
-          // again, enables the red button.
-          <div className={`pt-3 ${FLAT_CONFIRMATION}`}>
-            <TypedConfirmation
-              label={t('adminAccounts.policy.records')}
-              consequence={
-                one
-                  ? t('adminAccounts.policy.purgeConfirmOne')
-                  : t('adminAccounts.policy.purgeConfirm', { days: asked })
-              }
-              warning={t('adminAccounts.history.unrecoverable')}
-              prompt={t('adminAccounts.policy.typePrompt')}
-              phrase={asked}
-              confirm={
-                one
-                  ? t('adminAccounts.policy.deleteOlderOne')
-                  : t('adminAccounts.policy.deleteOlder', { days: asked })
-              }
-              cancel={t('adminAccounts.confirm.keep')}
-              autoFocus
-              busy={busy}
-              onConfirm={() => void run(purge)}
-              onCancel={() => setConfirming(false)}
-            />
-          </div>
-        ) : null}
-      </DisclosingSlot>
-    </Section>
-  );
-}
-
-export default function AccountPolicyPage() {
-  const t = useT();
-  const [denied, setDenied] = useState(false);
-  const onDenied = useCallback(() => setDenied(true), []);
-  if (denied) return <AdminRequired />;
-  return (
-    <AdminPage section="users" translated>
-      <PageHeader
-        back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
-        title={t('adminAccounts.tool.policy')}
-      />
-      <div className={`${DETAIL_COLUMN} max-w-3xl`}>
-        <DomainList onDenied={onDenied} />
-        <SignInRetention />
-      </div>
-    </AdminPage>
-  );
+/**
+ * The address of the former page of sign-up rules, which bookmarks and saved links still name. The
+ * redirect runs in the browser because the fragment never reaches the server.
+ */
+export default function FormerSignUpRulesPage() {
+  const router = useRouter();
+  useEffect(() => {
+    const { search, hash } = window.location;
+    router.replace(
+      hash === '#signin-records'
+        ? `/admin/security${search}#${SIGN_IN_RECORDS_ID}`
+        : `${subjectHref('sign-in')}${search}#accounts.signup_domains`,
+    );
+  }, [router]);
+  return null;
 }

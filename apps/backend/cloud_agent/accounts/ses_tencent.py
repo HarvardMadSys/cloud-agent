@@ -117,8 +117,8 @@ def template_refusal(mail: AccountMail) -> str | None:
         return (
             f"Tencent SES sends this message through its {template} template, whose variables "
             f"are limited to {TEMPLATE_DATA_LIMIT_BYTES} bytes; this one needs {size}. Shorten "
-            "it, or deliver account mail by SMTP (Admin → Settings → Accounts → Email "
-            "transport)."
+            "it, or deliver account mail by SMTP (Admin → Settings → Email "
+            "and SMS)."
         )
     return None
 
@@ -144,6 +144,13 @@ class TencentSesMailer:
         """Whether a template approved with the verification code is configured."""
         return bool(_template_id("verification_code"))
 
+    @property
+    def sender(self) -> str:
+        """The address mail comes from, with its name if it has one; empty if none is set."""
+        address = text_setting("accounts.tencent_ses_from_email").strip()
+        name = text_setting("accounts.tencent_ses_from_name").strip()
+        return f"{name} <{address}>" if name and address else address
+
     def send(self, mail: AccountMail) -> bool | None:
         """Deliver one message (``AccountMailer.send``)."""
         template = _template(mail)
@@ -167,7 +174,6 @@ class TencentSesMailer:
                 extra={"event": "agent_ses_message_refused", "kind": mail.kind, "cause": cause},
             )
             return False
-        sender = text_setting("accounts.tencent_ses_from_email").strip()
         try:
             result = call_tencent_cloud(
                 "ses",
@@ -175,7 +181,7 @@ class TencentSesMailer:
                 "2020-10-02",
                 text_setting("accounts.tencent_ses_region").strip(),
                 {
-                    "FromEmailAddress": f"{name} <{sender}>" if name else sender,
+                    "FromEmailAddress": self.sender,
                     "Destination": [mail.to],
                     "Subject": render(mail)[0],
                     "Template": {"TemplateID": template_id, "TemplateData": data},

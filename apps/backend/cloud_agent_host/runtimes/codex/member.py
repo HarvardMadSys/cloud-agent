@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
-from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.member_setup.member_homes import (
@@ -18,12 +19,12 @@ from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.drivers import DialectRuntime
-    from cloud_agent_host.launch.facet import PrepareContext
-    from cloud_agent_host.launch.runtime import RuntimeFacet
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_host.container.member_preparation import MemberPreparation
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
+    from cloud_agent_host.launch_record import LaunchRecord
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -39,7 +40,7 @@ class CodexMember(MemberLaunch):
 
     @override
     def member_state_argv(
-        self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
+        self, manager: ChatSandboxManager, launch: LaunchRecord, state_dir: str
     ) -> tuple[str, ...]:
         script = (
             'set -eu; source="$1"; target="$2"; trusted="$3"; '
@@ -68,7 +69,7 @@ class CodexMember(MemberLaunch):
     def prepare_history(
         self,
         manager: ChatSandboxManager,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         state_dir: str,
         batch: MemberPreparation,
     ) -> None:
@@ -80,17 +81,33 @@ class CodexMember(MemberLaunch):
             )
 
     @override
-    def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
-        super().install_helpers(context, runtime)
-        if runtime.mcp_server_ids:
-            install_mcp_policy(context.commands, context.spec, runtime.mcp_base_url)
+    def install_helpers(
+        self,
+        commands: SandboxCommands,
+        spec: ChatSandboxSpec,
+        *,
+        runtime_id: str,
+        runtime_version: str | None,
+        mcp_server_ids: tuple[str, ...],
+        mcp_base_url: str,
+    ) -> None:
+        super().install_helpers(
+            commands,
+            spec,
+            runtime_id=runtime_id,
+            runtime_version=runtime_version,
+            mcp_server_ids=mcp_server_ids,
+            mcp_base_url=mcp_base_url,
+        )
+        if mcp_server_ids:
+            install_mcp_policy(commands, spec, mcp_base_url)
 
     @override
     def install_plugins(
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         state_dir: str,
         env: dict[str, str],
@@ -119,7 +136,7 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         source_id: str,
     ) -> set[str] | None:
@@ -130,7 +147,7 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         journal: dict[str, object],
         source_id: str,
@@ -143,9 +160,9 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        source: ResidentTransport[DialectRuntime],
+        launch: LaunchRecord,
+        ask_session: Callable[[], str],
         *,
-        operation_id: str,
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
@@ -153,17 +170,7 @@ class CodexMember(MemberLaunch):
         baseline: set[str] | None,
     ) -> str:
         try:
-            return super().fork_child(
-                manager,
-                spec,
-                source,
-                operation_id=operation_id,
-                source_id=source_id,
-                source_native_turn_no=source_native_turn_no,
-                numbered=numbered,
-                prompt=prompt,
-                baseline=baseline,
-            )
+            return ask_session()
         except Exception:
             if baseline is None:
                 raise
@@ -171,7 +178,7 @@ class CodexMember(MemberLaunch):
             # is recoverable when exactly one new child points at this source. Zero may mean
             # it is not visible yet: stay PREPARING for the idempotent HTTP retry.
             recovered = new_fork_children(
-                manager, spec, source.launch, source_id=source_id, baseline=baseline
+                manager, spec, launch, source_id=source_id, baseline=baseline
             )
             if len(recovered) != 1:
                 raise
@@ -181,7 +188,7 @@ class CodexMember(MemberLaunch):
 def recover_fork(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     *,
     source_id: str,
     baseline: set[str],
@@ -199,7 +206,7 @@ def recover_fork(
 def new_fork_children(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     *,
     source_id: str,
     baseline: set[str],
@@ -211,7 +218,7 @@ def new_fork_children(
 def fork_children(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     *,
     source_id: str,
 ) -> set[str]:

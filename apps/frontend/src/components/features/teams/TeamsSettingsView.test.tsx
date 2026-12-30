@@ -31,6 +31,7 @@ import { TeamsSettingsView } from './TeamsSettingsView';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { loading: false, isAuthenticated: true, user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/components/providers/SiteConfigProvider', () => ({
   useSiteConfig: () => ({ branding: { docsUrl: '' } }),
@@ -59,7 +60,6 @@ const owned: Team = {
   role: 'owner',
   revision: 1,
   member_count: 1,
-  owner_user_id: 'alice',
   created_at: '2026-10-15T00:00:00Z',
 };
 const bobAsks: TeamJoinRequest = {
@@ -87,8 +87,6 @@ const openInvitation: TeamInvitation = {
   created_at: '2026-10-15T00:00:00Z',
   expires_at: '2026-10-16T00:00:00Z',
   request_state: null,
-  claimed_by_user_id: null,
-  created_by_user_id: 'alice',
 };
 
 function view() {

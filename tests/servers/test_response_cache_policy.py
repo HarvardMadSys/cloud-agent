@@ -18,11 +18,14 @@ from tests.support.jobs import (
     _thread_of,
     store as store,
 )
+from tests.support.services import use_services
+from tests.support.trajectories import trajectory_of
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app
+from cloud_agent.domain.agent_access import AgentAccess
+from cloud_agent_shared.trajectory.spans import Span
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -32,7 +35,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.asyncio
 
 _KEPT = "private, no-cache"
-_PAGES = ("events", "thread/events")
 
 
 @pytest.fixture()
@@ -59,28 +61,20 @@ async def client(store: FakeStorage, signed_in: dict[str, Any]) -> AsyncIterator
         yield opened
 
 
-def _say(store: FakeStorage, job_id: str, *texts: str) -> None:
-    """Add a message event to a job's log for each text."""
-    for text in texts:
-        number = len(store.events) + 1
-        store.events.append(
-            {
-                "id": number,
-                "job_id": job_id,
-                "attempt_id": 1,
-                "seq": number,
-                "event_type": "message",
-                "payload": {"text": text},
-                "created_at": datetime(2026, 1, 1, tzinfo=UTC),
-            }
-        )
+def _do(store: FakeStorage, job_id: str, *names: str) -> None:
+    """Let the job's one attempt call a tool of each name."""
+    [held] = store.attempt_trajectories.get(job_id) or [trajectory_of()]
+    calls = [
+        Span(no=no, kind="tool", name=name, opened=no)
+        for no, name in enumerate(names, start=len(held.spans) + 1)
+    ]
+    store.attempt_trajectories[job_id] = [trajectory_of(*held.spans, *calls)]
 
 
-@pytest.mark.parametrize("page", _PAGES)
-async def test_an_unchanged_event_page_is_not_sent_again(client, store, page):
+async def test_an_unchanged_page_of_a_trajectory_is_not_sent_again(client, store):
     job_id = await _create_job(client)
-    _say(store, job_id, "first")
-    path = f"/v1/agent/jobs/{job_id}/{page}"
+    _do(store, job_id, "Read")
+    path = f"/v1/tasks/{job_id}/trajectory"
 
     first = await client.get(path)
     tag = first.headers["etag"]
@@ -99,37 +93,19 @@ async def test_an_unchanged_event_page_is_not_sent_again(client, store, page):
         for header in ("etag", "cache-control", "vary"):
             assert again.headers[header] == first.headers[header]
 
-    _say(store, job_id, "second")
+    _do(store, job_id, "Bash")
     grown = await client.get(path, headers={"If-None-Match": tag})
     assert grown.status_code == 200
-    assert [event["payload"]["text"] for event in grown.json()["events"]] == ["first", "second"]
+    [log] = grown.json()["attempts"]
+    assert [span["name"] for span in log["spans"]] == ["Read", "Bash"]
     assert grown.headers["etag"] != tag
 
 
-async def test_each_page_of_a_long_log_has_its_own_tag(client, store):
-    job_id = await _create_job(client)
-    _say(store, job_id, "one", "two", "three")
-    path = f"/v1/agent/jobs/{job_id}/thread/events?limit=2"
-
-    first = await client.get(path)
-    second = await client.get(f"{path}&after={first.json()['next_cursor']}")
-    assert first.headers["etag"] != second.headers["etag"]
-
-    # A log only grows, so a full page never changes, and the last one does.
-    _say(store, job_id, "four")
-    held = {"If-None-Match": first.headers["etag"]}
-    assert (await client.get(path, headers=held)).status_code == 304
-    held = {"If-None-Match": second.headers["etag"]}
-    last = await client.get(f"{path}&after=2", headers=held)
-    assert [event["payload"]["text"] for event in last.json()["events"]] == ["three", "four"]
-
-
-@pytest.mark.parametrize("page", _PAGES)
-async def test_a_tag_admits_nobody(client, store, signed_in, page):
+async def test_a_tag_admits_nobody(client, store, signed_in):
     """A browser that changed accounts still holds the last one's answers and their tags."""
     job_id = await _create_job(client)
-    _say(store, job_id, "private")
-    path = f"/v1/agent/jobs/{job_id}/{page}"
+    _do(store, job_id, "Read")
+    path = f"/v1/tasks/{job_id}/trajectory"
     held = {"If-None-Match": (await client.get(path)).headers["etag"]}
     assert (await client.get(path, headers=held)).status_code == 304
 
@@ -151,27 +127,10 @@ async def test_a_tag_admits_nobody(client, store, signed_in, page):
     assert (await client.get(path, headers=held)).status_code == 404
 
 
-async def test_the_event_stream_has_no_tag(client, store):
-    """A tag would need the whole stream first."""
-    job_id = await _create_job(client)
-    _say(store, job_id, "streamed")
-    store.jobs[job_id]["state"] = "succeeded"
-
-    async with client.stream(
-        "GET", f"/v1/agent/jobs/{job_id}/stream", headers={"If-None-Match": "*"}
-    ) as response:
-        body = "".join([chunk async for chunk in response.aiter_text()])
-
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-cache, no-transform"
-    assert "etag" not in response.headers
-    assert "streamed" in body
-
-
 @pytest.mark.parametrize("path", ["config", "projects", "projects?archived=true"])
 async def test_a_small_owner_read_is_not_kept(client, store, monkeypatch, path):
     monkeypatch.setattr(store, "list_projects", AsyncMock(return_value=[]))
-    answer = await client.get(f"/v1/agent/{path}")
+    answer = await client.get(f"/v1/{path}")
     assert answer.status_code == 200, answer.text
     assert answer.headers["cache-control"] == "no-store"
     assert "etag" not in answer.headers
@@ -179,9 +138,9 @@ async def test_a_small_owner_read_is_not_kept(client, store, monkeypatch, path):
 
 @pytest.mark.parametrize("path", ["config", "projects", "skills", "skills/1"])
 async def test_the_refusal_of_a_small_owner_read_is_not_kept(path):
-    async with AsyncClient(
-        transport=ASGITransport(app=create_app()), base_url="https://test"
-    ) as anonymous:
-        refused = await anonymous.get(f"/v1/agent/{path}")
+    app = create_app()
+    use_services(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as anonymous:
+        refused = await anonymous.get(f"/v1/{path}")
     assert refused.status_code == 401, refused.text
     assert refused.headers["cache-control"] == "no-store"

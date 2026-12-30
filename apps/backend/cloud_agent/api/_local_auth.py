@@ -16,24 +16,22 @@ from cloud_agent.accounts.config import (
     session_cookie_is_secure,
     signup_flag_enabled,
 )
-from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.accounts.mail import AccountMail
-from cloud_agent.accounts.mail_retries import MailRetries
 from cloud_agent.accounts.passwords import HasherBusy
 from cloud_agent.accounts.policy import (
+    admin_emails,
     admin_notify_enabled,
     notify_recipients,
     require_email_verification,
 )
-from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.client_address import is_local
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import AgentConfigurationError, error_response, typed_error
-from cloud_agent.application.account_mail import while_due
-from cloud_agent.application.account_security import (
+from cloud_agent.application.accounts.account_mail import while_due
+from cloud_agent.application.accounts.account_security import (
     AccountChanged,
     ConfirmationMismatch,
     OwnerProofRequired,
@@ -41,7 +39,7 @@ from cloud_agent.application.account_security import (
     SamePassword,
     WrongPassword,
 )
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts.accounts import (
     AccountDeleted,
     AccountSuspended,
     BlockedEmailDomain,
@@ -55,13 +53,14 @@ from cloud_agent.application.accounts import (
     LocalAccountFlows,
     WeakPassword,
 )
-from cloud_agent.application.phone_accounts import (
+from cloud_agent.application.accounts.phone_accounts import (
     InvalidPhone,
     InvalidPhoneCode,
     PhoneCooldown,
     PhoneSendFailed,
     PhoneUnavailable,
 )
+from cloud_agent.domain.account_records import BrowserFull
 from cloud_agent.domain.accounts import (
     AccountNotFound,
     AccountTransitionRefused,
@@ -69,9 +68,9 @@ from cloud_agent.domain.accounts import (
     IdentifierTaken,
     SelfDeleteRefused,
     WaitlistNotResubmittable,
+    kept_admin_by_list,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import (
     AccountEntry,
     AccountIdentity,
@@ -80,17 +79,21 @@ from cloud_agent.schemas.accounts import (
 )
 from cloud_agent.schemas.session import SessionUserResponse
 from cloud_agent.settings import integer_setting
+from cloud_agent.workers.process_services import MainServices, services_of
+from cloud_agent_shared.contract.call import NoFields, Unread
+from cloud_agent_shared.contract.manager_terminals import CLOSE_TERMINAL
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
 
     from fastapi import BackgroundTasks, Response
 
-    from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.accounts.mail import AccountMailer
+    from cloud_agent.accounts.mail_retries import MailRetries
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.domain.accounts import AccountRecord
-    from cloud_agent.ports.accounts import LocalAccountRepository
+    from cloud_agent.domain.agent_access import AgentAccess
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -244,7 +247,13 @@ async def terminal_open_fence(
         return
     await _keep_cleanup_open(store, user_id)
     with contextlib.suppress(Exception):
-        await manager.delete_terminal(workspace_id, str(terminal.get("id") or ""))
+        await manager.send(
+            CLOSE_TERMINAL,
+            NoFields(),
+            reading=Unread,
+            workspace_id=workspace_id,
+            terminal_id=terminal["id"],
+        )
     raise HTTPException(
         status_code=403, detail="Agent access has not been granted for this account."
     )
@@ -258,31 +267,22 @@ def require_json(request: Request) -> None:
 
 
 def account_mailer(request: Request) -> AccountMailer:
-    """The application's mailer: a test's substitute, or the transport the settings select."""
-    mailer = getattr(request.app.state, "account_mailer", None)
-    if mailer is None:
-        mailer = DeliveryMailer()
-        request.app.state.account_mailer = mailer
-    return mailer
+    """The process's account mailer."""
+    return services_of(request.app, MainServices).account_mailer
 
 
 def _mail_retries(request: Request) -> MailRetries:
-    """The application's further attempts at mail, which its shutdown drops."""
-    retries = getattr(request.app.state, "mail_retries", None)
-    if retries is None:
-        retries = MailRetries()
-        request.app.state.mail_retries = retries
-    return retries
+    return services_of(request.app, MainServices).mail_retries
 
 
 def sms_sender(request: Request) -> SmsSender | None:
-    """The application's text message provider: a test's substitute, or the configured one."""
-    return getattr(request.app.state, "sms_sender", None) or configured_sender()
+    """The text message provider that the settings select now, if any."""
+    return services_of(request.app, MainServices).sms_sender()
 
 
-def local_accounts(request: Request) -> LocalAccountRepository:
-    """The local-account repository, or 503 without a database."""
-    return require_store(app_storage(request)).local_accounts
+def required_storage(request: Request) -> Storage:
+    """The store, or 503 without a database."""
+    return require_store(app_storage(request))
 
 
 def _web_base_or_none() -> str | None:
@@ -307,13 +307,11 @@ def signup_enabled(request: Request) -> bool:
     return signup_flag_enabled() and (not require_email_verification() or mail_available(request))
 
 
-def _admin_notifier(
-    request: Request, accounts: LocalAccountRepository, send: Any, base: str
-) -> Any:
+def _admin_notifier(request: Request, store: Storage, send: Any, base: str) -> Any:
     async def notify(record: AccountRecord) -> None:
         if not (admin_notify_enabled() and base and account_mailer(request).configured):
             return
-        recipients = notify_recipients() or await accounts.admin_emails()
+        recipients = notify_recipients() or await store.local_accounts.admin_emails()
         for recipient in recipients:
             mail = AccountMail(
                 kind="new_application",
@@ -325,7 +323,7 @@ def _admin_notifier(
                     "purpose": record.purpose,
                 },
             )
-            send(while_due(accounts, mail, record.id))
+            send(while_due(store, mail, record.id))
 
     return notify
 
@@ -347,12 +345,12 @@ def local_flows(
         if background is not None and base is not None and mailer.configured:
             background.add_task(_mail_retries(request).send, mailer, mail)
 
-    accounts = local_accounts(request)
+    store = required_storage(request)
     return LocalAccountFlows(
-        accounts,
+        store,
         web_base_url=lambda: base or "",
         send=send,
-        notify_admins=_admin_notifier(request, accounts, send, base or ""),
+        notify_admins=_admin_notifier(request, store, send, base or ""),
     )
 
 
@@ -432,7 +430,7 @@ async def rate_limit_wait(request: Request, rules: Iterable[RateRule]) -> float:
 
     503 if it cannot count.
     """
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     wait = 0.0
     try:
         for bucket, key, window_s, limit in rules:
@@ -511,6 +509,7 @@ def account_entry(record: AccountRecord) -> AccountEntry:
         email_verified=record.email_verified,
         status=record.status,
         is_admin=record.is_admin,
+        admin_by_setting=kept_admin_by_list(record, admin_emails()),
         waitlist=waitlist_entry(record),
         created_at=record.created_at,
         identity=account_identity(record),

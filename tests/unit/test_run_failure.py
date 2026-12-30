@@ -15,20 +15,17 @@ from tests.unit.test_agent_runner import (
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.owner_errors import log_hidden_cause, owner_text
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.session_lifecycle import OWNER_READABLE_HEADER
-from cloud_agent_host.turn.run_failure import (
-    AGENT_NOT_STARTED,
-    SANDBOX_NOT_PREPARED,
-    UNEXPECTED,
-    log_hidden_cause,
-    owner_text,
-)
-from cloud_agent_host.turn.source_preparation import (
+from cloud_agent_host.source_preparation import (
     CheckoutTooLarge,
     RepositoryNotFetched,
+    WorkspaceUnreadable,
     WorktreeError,
 )
+from cloud_agent_host.turn.run_failure import AGENT_NOT_STARTED, SANDBOX_NOT_PREPARED, UNEXPECTED
+from cloud_agent_shared.contract.manager_members import SETTLE
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -58,7 +55,10 @@ def _failed_run(
     def configure(control: Any, supervisor: Any, _finish: Any) -> None:
         control.redactor = SecretRedactor({"TOKEN": _TOKEN})
 
-        def fail(*_args: Any, **_kwargs: Any) -> None:
+        def fail(*args: Any, **_kwargs: Any) -> dict[str, Any]:
+            # Of the member's steps the settlement fails, the one after the prompt.
+            if call == "send_step" and args[0] is not SETTLE:
+                return {}
             raise error
 
         getattr(supervisor, call).side_effect = fail
@@ -120,7 +120,7 @@ def test_a_failure_after_the_prompt_quotes_nothing(monkeypatch, caplog, error):
     """The response may have finished, so the reason does not say that it did not start."""
     done = {"kind": "result", "status": "completed", "native_turn_settled": True}
 
-    detail, control = _failed_run(monkeypatch, "settle_shared", error, frame=done)
+    detail, control = _failed_run(monkeypatch, "send_step", error, frame=done)
 
     assert detail == UNEXPECTED
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
@@ -141,6 +141,11 @@ def test_an_unexpected_error_before_the_prompt_quotes_nothing(monkeypatch, caplo
         (SourceRefused("over the limit"), "over the limit"),
         (CheckoutTooLarge("too large"), "too large"),
         (RepositoryNotFetched("could not fetch o/n@HEAD"), "could not fetch o/n@HEAD"),
+        (
+            WorkspaceUnreadable(),
+            "Git cannot read this task's repository. The files were left as they are: repair the "
+            "repository in the terminal and send the message again, or start a new task.",
+        ),
         (SandboxManagerError(410, "gone", owner_readable=True), "gone"),
         (SandboxManagerError(410, "gone"), None),
         (SandboxError("docker"), None),

@@ -5,8 +5,6 @@ import { announceAgentSessionsChanged } from '../agentSessionEvents';
 import type { AgentJobApi } from './jobs';
 import { repoQuery } from './threads';
 
-export type AgentThreadArchiveApi = Sent<ApiSchemas['AgentThreadArchiveResponse']>;
-
 export type AgentSessionState =
   | 'running'
   | 'queued'
@@ -51,7 +49,7 @@ export async function listAgentSessions(
   options: AgentSessionListOptions = {},
   signal?: AbortSignal,
 ): Promise<AgentSessionListApi> {
-  const path = withQuery('/v1/agent/sessions', {
+  const path = withQuery('/v1/tasks', {
     archived: options.archived ?? true,
     limit: options.limit ?? 50,
     cursor: options.cursor,
@@ -74,7 +72,7 @@ export async function setAgentSessionsArchived(
   archived: boolean,
 ): Promise<Sent<ApiSchemas['AgentSessionArchiveResponse']>> {
   const result = await requestJson<Sent<ApiSchemas['AgentSessionArchiveResponse']>>(
-    '/v1/agent/sessions/archive',
+    '/v1/tasks/archive',
     jsonRequest('POST', { thread_ids: threadIds, archived }),
   );
   announceAgentSessionsChanged({ threadIds: result.sessions.map((s) => s.thread_id), archived });
@@ -85,54 +83,57 @@ export async function deleteAgentSessions(
   threadIds: string[],
 ): Promise<ApiSchemas['AgentSessionDeleteResponse']> {
   const result = await requestJson<ApiSchemas['AgentSessionDeleteResponse']>(
-    '/v1/agent/sessions/delete',
+    '/v1/tasks/delete',
     jsonRequest('POST', { thread_ids: threadIds }),
   );
   announceAgentSessionsChanged({ threadIds: result.thread_ids, deleted: true });
   return result;
 }
 
-const jobPath = (jobId: string, suffix: string) =>
-  `/v1/agent/jobs/${encodeURIComponent(jobId)}${suffix}`;
+type TaskChange = ApiSchemas['TaskChange'];
+type TaskChanged = Sent<ApiSchemas['TaskChanged']>;
+/** What the server answers about the fields a change set. */
+type Changed<Field extends keyof TaskChanged> = { thread_id: string } & {
+  [Name in Field]: Name extends `${string}_at` ? TaskChanged[Name] : NonNullable<TaskChanged[Name]>;
+};
+export type AgentTaskArchivedApi = Changed<'archived' | 'archived_at'>;
+export type AgentTaskPinnedApi = Changed<'pinned' | 'pinned_at'>;
+export type AgentTaskRenamedApi = Changed<'title'>;
 
-export async function archiveAgentJob(jobId: string): Promise<AgentThreadArchiveApi> {
-  const result = await requestJson<AgentThreadArchiveApi>(jobPath(jobId, '/archive'), {
-    method: 'POST',
-  });
+/** `taskId` may be the id of any of the task's turns. The server takes one change a request. */
+function changeTask<Answer>(taskId: string, change: TaskChange): Promise<Answer> {
+  return requestJson(`/v1/tasks/${encodeURIComponent(taskId)}`, jsonRequest('PATCH', change));
+}
+
+export async function archiveAgentJob(jobId: string): Promise<AgentTaskArchivedApi> {
+  const result = await changeTask<AgentTaskArchivedApi>(jobId, { archived: true });
   announceAgentSessionsChanged({ threadIds: [result.thread_id], archived: true });
   return result;
 }
 
-export async function restoreAgentJob(jobId: string): Promise<AgentThreadArchiveApi> {
-  const result = await requestJson<AgentThreadArchiveApi>(jobPath(jobId, '/archive'), {
-    method: 'DELETE',
-  });
+export async function restoreAgentJob(jobId: string): Promise<AgentTaskArchivedApi> {
+  const result = await changeTask<AgentTaskArchivedApi>(jobId, { archived: false });
   announceAgentSessionsChanged({ threadIds: [result.thread_id], archived: false });
   return result;
 }
 
-export async function renameAgentJob(
-  jobId: string,
-  title: string,
-): Promise<ApiSchemas['AgentThreadRenameResponse']> {
-  const result = await requestJson<ApiSchemas['AgentThreadRenameResponse']>(
-    jobPath(jobId, '/title'),
-    jsonRequest('PATCH', { title }),
-  );
-  announceAgentSessionsChanged({ threadIds: [result.thread_id], title: result.title });
+export async function renameAgentJob(jobId: string, title: string): Promise<AgentTaskRenamedApi> {
+  const result = await changeTask<AgentTaskRenamedApi>(jobId, { title });
+  announceAgentSessionsChanged({
+    threadIds: [result.thread_id],
+    title: result.title,
+  });
   return result;
 }
 
-export type AgentThreadPinApi = Sent<ApiSchemas['AgentThreadPinResponse']>;
-
-export async function pinAgentJob(jobId: string): Promise<AgentThreadPinApi> {
-  const result = await requestJson<AgentThreadPinApi>(jobPath(jobId, '/pin'), { method: 'POST' });
+export async function pinAgentJob(jobId: string): Promise<AgentTaskPinnedApi> {
+  const result = await changeTask<AgentTaskPinnedApi>(jobId, { pinned: true });
   announceAgentSessionsChanged({ threadIds: [result.thread_id], pinnedAt: result.pinned_at });
   return result;
 }
 
-export async function unpinAgentJob(jobId: string): Promise<AgentThreadPinApi> {
-  const result = await requestJson<AgentThreadPinApi>(jobPath(jobId, '/pin'), { method: 'DELETE' });
+export async function unpinAgentJob(jobId: string): Promise<AgentTaskPinnedApi> {
+  const result = await changeTask<AgentTaskPinnedApi>(jobId, { pinned: false });
   announceAgentSessionsChanged({ threadIds: [result.thread_id], pinnedAt: result.pinned_at });
   return result;
 }

@@ -6,10 +6,10 @@ import { adminRefusals } from './adminKept';
 import { sessions } from './reads/activity';
 import { auditLog } from './reads/audit';
 import { databaseBackup, databaseTables } from './reads/database';
-import { measurementWriter, profilingControl, profilingRuns, samples } from './reads/measurements';
-import { overviewSummary, securityChecks } from './reads/overview';
-import { sandboxInventory } from './reads/sandboxes';
+import { auditLosses, overviewSummary, securityChecks } from './reads/overview';
+import { sandboxCount, sandboxInventory } from './reads/sandboxes';
 import {
+  autoScaling,
   computeConnections,
   computeOperations,
   computeProviders,
@@ -17,22 +17,29 @@ import {
   runnerPool,
 } from './reads/servers';
 import { providedConnections } from './reads/models';
-import { adminTokens, archiveSettings } from './reads/settings';
+import { adminGrants, administrators, adminTokens } from './reads/security';
+import { configuration, RECENT_RECORDS, recentSaves } from './reads/settings';
+import { startups } from './reads/startups';
 import { teams } from './reads/teams';
-import { accountMail, people, signupDomains } from './reads/users';
-import { selectionFromQuery as activitySelection } from './conversations/filters';
-import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
+import { accountMail, people } from './reads/users';
+import { selectionFromQuery as activitySelection } from './activity/filters';
+import {
+  listFilters,
+  NO_STARTUP_SELECTION,
+  rangeOf,
+} from './measurements/startups/startupSelection';
 
 /**
  * In the order of the pages' tabs, with the tabs inside a page last. Only what is cheap for the
  * control plane, since nobody has opened these pages yet. Left to the page that shows them:
- * the Overview's most active users, Usage and a measurement run's timings, which add up many
- * records, and pgAdmin's state and the agents' updates, for which the control plane asks other
+ * the week's usage on the Overview and Usage and the figures of the week's startups, which add up
+ * many records, and pgAdmin's state and the agents' updates, for which the control plane asks other
  * services.
  */
 const PRELOADS: Preload[] = [
   (account) => overviewSummary.preload(account),
   (account) => securityChecks.preload(account),
+  (account) => auditLosses.preload(account),
   (account) => computeServers.preload(account),
   (account) => runnerPool.preload(account),
   (account) => people.preload(account, '', 0),
@@ -40,25 +47,30 @@ const PRELOADS: Preload[] = [
   (account) => computeProviders.preload(account),
   (account) => computeConnections.preload(account),
   (account) => computeOperations.preload(account),
+  (account) => autoScaling.preload(account),
+  (account) => sandboxCount.preload(account, 'running', false),
+  (account) => sandboxCount.preload(account, 'stopped', false),
   (account) => sandboxInventory.preload(account, 'running', false),
   (account) => {
     const { days, filters } = activitySelection('');
     return sessions.preload(account, days, filters);
   },
-  async (account) => {
-    const list = await profilingRuns.preload(account);
-    const newest = list?.runs[0]?.run_id;
-    if (newest) await samples.preload(account, sampleFilters(EMPTY_SELECTION, newest));
-  },
-  (account) => profilingControl.preload(account),
-  (account) => measurementWriter.preload(account),
+  (account) =>
+    startups.preload(
+      account,
+      rangeOf(NO_STARTUP_SELECTION),
+      listFilters(NO_STARTUP_SELECTION),
+      null,
+    ),
   (account) => databaseTables.preload(account),
   (account) => databaseBackup.preload(account),
-  (account) => archiveSettings.preload(account),
+  (account) => configuration.preload(account),
+  (account) => recentSaves.preload(account, RECENT_RECORDS, null),
+  (account) => administrators.preload(account),
+  (account) => adminGrants.preload(account),
   (account) => adminTokens.preload(account),
   (account) => providedConnections.preload(account),
   (account) => teams.preload(account, '', 'active'),
-  (account) => signupDomains.preload(account),
   (account) => accountMail.preload(account, 0),
 ];
 

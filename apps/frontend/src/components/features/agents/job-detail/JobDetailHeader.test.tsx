@@ -1,106 +1,18 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef, type ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { UI_DURATION_ENTER_MS, UI_DURATION_FAST_MS } from '@/lib/motion';
-import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
-import { JobDetailHeader } from './JobDetailHeader';
-import type { JobDetailPanels } from './useJobDetailPanels';
+import { header, job } from './headerTestSupport';
 
 // Loaded first: these tests read Chinese synchronously.
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
-
-// The parts of the panels the header reads; the rest is unused here.
-function panelsOn(tab: JobDetailPanels['tab'], wideLayout = true) {
-  return {
-    tab,
-    setTab: vi.fn(),
-    openWorkspace: vi.fn(),
-    workspaceOpen: false,
-    toggleWorkspace: vi.fn(),
-    workspaceShortcut: null,
-    wideLayout,
-  } as unknown as JobDetailPanels;
-}
-
-/** A queued first turn, so the header offers Stop, with one changed file. */
-const job: AgentJob = {
-  id: 'job-a',
-  threadId: 'thread-a',
-  title: 'Fix the issue',
-  repo: 'owner/repository',
-  state: 'queued',
-  conversationState: 'queued',
-  archivedAt: null,
-  baseSha: 'abcdef1',
-  branch: 'agent/task',
-  runtime: 'claude-code',
-  model: 'qwen-test',
-  attempts: [],
-  turnNo: 1,
-  events: [],
-  diffFiles: ['src/app.ts'],
-};
-
-interface Lists {
-  wideLayout?: boolean;
-  subagent?: JobDetailPanels['subagent'];
-  activity?: Partial<ComponentProps<typeof JobDetailHeader>['activity']>;
-  subagentPane?: { count: number };
-  sending?: boolean;
-}
-
-function header(
-  title = 'Fix the issue',
-  shown: AgentJob = job,
-  run: RunState = 'queued',
-  tab: JobDetailPanels['tab'] = 'chat',
-  stopping = false,
-  onStop: () => void = vi.fn(),
-  lists: Lists = {},
-) {
-  return (
-    <LocaleProvider>
-      <JobDetailHeader
-        panels={{ ...panelsOn(tab, lists.wideLayout), subagent: lists.subagent ?? null }}
-        job={shown}
-        title={title}
-        forkBlocked="fork.blocked.workspace"
-        making={null}
-        onFork={vi.fn()}
-        onRename={vi.fn()}
-        presentation={{ mode: 'standard', defaultMode: 'standard', taskOnly: false }}
-        onPresentationChange={vi.fn()}
-        activity={{
-          hasTodos: true,
-          // The to-dos' toggle shows on Chat, with or without to-dos.
-          todosShown: tab === 'chat',
-          hasSubagents: false,
-          todosDone: 0,
-          todosTotal: 1,
-          subagentCount: 0,
-          shownKind: null,
-          toggleActivity: vi.fn(),
-          ...lists.activity,
-        }}
-        activityToggleRef={createRef()}
-        subagentPane={{ count: 2, visible: false, toggle: vi.fn(), ...lists.subagentPane }}
-        run={run}
-        sending={lists.sending ?? false}
-        stopping={stopping}
-        onStop={onStop}
-      />
-    </LocaleProvider>
-  );
-}
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -166,6 +78,13 @@ it('gives ticking seconds two digits, and the time of a run that has ended as it
     const finishedAt = new Date(Date.parse(startedAt) + 124_000).toISOString();
     rerender(header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt }, 'done'));
     expect(pill).toHaveTextContent(/^Done 2m 4s$/);
+
+    // Its recorded time, as its details say it.
+    const end = new Date(Date.parse(startedAt) + 3 * 3_600_000 + 400).toISOString();
+    rerender(
+      header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt: end }, 'done'),
+    );
+    expect(pill).toHaveTextContent(/^Done 3h$/);
 
     // With no time recorded, the state is all it says.
     rerender(header(undefined, { ...job, state: 'needs_review' }, 'done'));
@@ -295,7 +214,7 @@ it('shows Changes and the to-dos toggle with a count of zero', () => {
     expect(place.lastElementChild).not.toHaveAttribute('inert');
     expect(place.lastElementChild).toHaveClass('opacity-100');
     // Marked as not shown, which a narrow header reads to give the place no
-    // room (`globals.css`).
+    // room (`task-header.css`).
     expect(place).toHaveAttribute('data-shown', 'false');
   }
 
@@ -381,7 +300,7 @@ it('leaves the to-dos’ toggle to the message box in a narrow header, unless a 
   const { rerender } = render(header(undefined, job, 'thinking'));
   const place = () =>
     screen.getByRole('button', { name: 'Show to-dos' }).closest('.agent-conversation-slot');
-  // `globals.css` gives a place with this mark no room below 34rem.
+  // `task-header.css` gives a place with this mark no room below 34rem.
   expect(place()).toHaveAttribute('data-on-composer', 'true');
 
   const subagent = { jobId: job.id, key: 'agent_1' };
@@ -416,7 +335,7 @@ it('moves focus from a control as it goes to the next control that shows, not to
 it('passes over a control whose place a narrow header gives no room', () => {
   const none = { activity: { hasTodos: false, todosDone: 0, todosTotal: 0 } };
   const { rerender } = render(header(undefined, job, 'thinking', 'chat', false, vi.fn(), none));
-  // As a header below 42rem does with an empty to-dos toggle (`globals.css`).
+  // As a header below 42rem does with an empty to-dos toggle (`task-header.css`).
   const todos = screen.getByRole('button', { name: 'Show to-dos' });
   todos.closest<HTMLElement>('[data-shown]')!.style.display = 'none';
   screen.getByRole('button', { name: 'Stop' }).focus();

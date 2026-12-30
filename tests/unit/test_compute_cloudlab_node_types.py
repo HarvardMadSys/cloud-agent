@@ -16,8 +16,8 @@ from tests.unit.test_compute_providers import (
 )
 
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
+from cloud_agent.domain.compute_values import CloudLabDefaults, RenewalPolicy
 from cloud_agent.ports.external.compute_provider import AcquireRequest, ProviderError
-from cloud_agent.schemas.compute import CloudLabDefaults, RenewalPolicy
 
 
 @pytest.mark.parametrize(

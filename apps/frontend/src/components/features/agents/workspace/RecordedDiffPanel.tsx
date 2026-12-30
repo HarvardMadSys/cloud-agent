@@ -1,8 +1,10 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/workspacePanes';
 import { useT } from '@/components/providers';
-import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
-import { DIFF_LINE } from '../changeInks';
+import { Button } from '@/components/ui/Button';
+import type { RecordedFileSelection } from '../types';
+import { DIFF_LINE } from '@/design/colors/changes';
 import { DiffFileFacts } from './DiffFileFacts';
 import { diffDisplay } from './diffDisplay';
 
@@ -24,9 +26,7 @@ export function RecordedDiffPanel({
         <h2 className="text-sm font-medium text-foreground">
           {t('turnResults.recordedTurn', { number: turnNo })}
         </h2>
-        <button type="button" className="ui-button ui-button-secondary" onClick={onClose}>
-          {t('turnResults.backToWorkspace')}
-        </button>
+        <Button onClick={onClose}>{t('turnResults.backToWorkspace')}</Button>
       </div>
       <div className="ui-card overflow-hidden" data-recorded-job-id={selection.jobId}>
         <div className="border-b border-border px-4 py-3 font-mono text-xs text-foreground break-all">

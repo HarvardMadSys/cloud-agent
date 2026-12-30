@@ -30,7 +30,7 @@ export async function getAgentJobFiles(
   editing = false,
 ): Promise<AgentJobFilesApi> {
   return requestJson(
-    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files`, {
+    withQuery(`/v1/tasks/${encodeURIComponent(jobId)}/files`, {
       path,
       editing: editing || undefined,
     }),
@@ -44,7 +44,7 @@ export async function writeAgentJobFile(
   content: string,
 ): Promise<AgentJobFilesApi> {
   return requestJson(
-    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files`, { path }),
+    withQuery(`/v1/tasks/${encodeURIComponent(jobId)}/files`, { path }),
     jsonRequest('PUT', { content }),
   );
 }
@@ -54,7 +54,7 @@ export type AgentWorkspaceImageApi = Sent<ApiSchemas['AgentWorkspaceImage']>;
 export type AgentWorkspaceImagesApi = Sent<ApiSchemas['AgentWorkspaceImagesResponse']>;
 
 export async function listAgentJobArtifactImages(jobId: string): Promise<AgentWorkspaceImagesApi> {
-  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/artifacts/images?since=0`);
+  return requestJson(`/v1/tasks/${encodeURIComponent(jobId)}/artifacts/images?since=0`);
 }
 
 /** PNG, JPEG, GIF or WebP; its bound is larger than a file preview's. */
@@ -64,7 +64,7 @@ export async function getAgentJobImage(
   signal?: AbortSignal,
 ): Promise<Blob> {
   const resp = await fetchWithAuth(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/files/image?path=${encodeURIComponent(path)}`,
+    `/v1/tasks/${encodeURIComponent(jobId)}/files/image?path=${encodeURIComponent(path)}`,
     { signal },
   );
   await expectOk(resp);
@@ -81,7 +81,7 @@ export async function downloadAgentJobFile(
   signal?: AbortSignal,
 ): Promise<Blob> {
   const resp = await fetchWithAuth(
-    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files/download`, { path }),
+    withQuery(`/v1/tasks/${encodeURIComponent(jobId)}/files/download`, { path }),
     { signal },
   );
   await expectOk(resp);
@@ -95,7 +95,7 @@ export async function downloadAgentJobBaseFile(
   signal?: AbortSignal,
 ): Promise<Blob> {
   const resp = await fetchWithAuth(
-    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/git/file`, { path }),
+    withQuery(`/v1/tasks/${encodeURIComponent(jobId)}/git/file`, { path }),
     { signal },
   );
   await expectOk(resp);
@@ -147,17 +147,17 @@ const LISTED_CHANGES = 200;
 /** How many files changed, and which while they are few. */
 export async function getAgentJobGitMetadata(jobId: string): Promise<AgentGitWorkspaceMetadataApi> {
   return requestJson(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/git/metadata?changes_limit=${LISTED_CHANGES}`,
+    `/v1/tasks/${encodeURIComponent(jobId)}/git/metadata?changes_limit=${LISTED_CHANGES}`,
   );
 }
 
 /** Every changed file, however many. */
 export async function listAgentJobGitChanges(jobId: string): Promise<AgentGitWorkspaceMetadataApi> {
-  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/git/metadata`);
+  return requestJson(`/v1/tasks/${encodeURIComponent(jobId)}/git/metadata`);
 }
 
 export async function getAgentJobGit(jobId: string): Promise<AgentGitWorkspaceApi> {
-  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/git`);
+  return requestJson(`/v1/tasks/${encodeURIComponent(jobId)}/git`);
 }
 
 /** The UTF-8 name when the server sent one, else the ASCII fallback. */
@@ -188,6 +188,6 @@ export async function readDownload(resp: Response, fallbackName: string) {
 export async function downloadAgentWorkspace(
   jobId: string,
 ): Promise<{ blob: Blob; filename: string }> {
-  const resp = await fetchWithAuth(`/v1/agent/jobs/${encodeURIComponent(jobId)}/workspace/archive`);
+  const resp = await fetchWithAuth(`/v1/tasks/${encodeURIComponent(jobId)}/workspace/archive`);
   return readDownload(resp, 'workspace.tar.gz');
 }

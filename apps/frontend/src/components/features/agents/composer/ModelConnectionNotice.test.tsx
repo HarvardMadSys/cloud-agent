@@ -5,13 +5,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { setModelSetup } from '@/components/features/settings/modelSetup';
+import { setModelSetup } from '@/components/features/agents/models/modelSetup';
 import { expectReady } from '@/test/heldRequest';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { leaveFor } from '../githubAccess';
 import { takeReturnPath } from '../githubReturn';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '@/components/features/agents/models/ModelSetupProgress';
+import '@/components/features/agents/models/runModelSetup';
 
 const signIn = vi.hoisted(() => ({ start: vi.fn(), create: vi.fn() }));
 const startModelSignIn = signIn.start;
@@ -136,7 +139,7 @@ describe('ModelConnectionNotice', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Create a Example Inference account, or link the one you have',
+      'Create an account at Example Inference, or link the one you have',
     );
     expect(screen.getByRole('link', { name: 'Add a connection by hand' })).toHaveAttribute(
       'href',
@@ -144,7 +147,7 @@ describe('ModelConnectionNotice', () => {
     );
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+      screen.getByRole('button', { name: 'Create or link an account at Example Inference' }),
     );
 
     await waitFor(() =>
@@ -174,7 +177,7 @@ describe('ModelConnectionNotice', () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+      screen.getByRole('button', { name: 'Create or link an account at Example Inference' }),
     );
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://app.example/?repo=acme%2Fapp'),
@@ -198,7 +201,7 @@ describe('ModelConnectionNotice', () => {
     );
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+      screen.getByRole('button', { name: 'Create or link an account at Example Inference' }),
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

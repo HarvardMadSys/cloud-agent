@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_file_restores_api import _DONE, _REQUEST, POINT, _Restores
 from tests.servers.test_renamed_repository import (  # noqa: F401 - shared pytest fixtures
@@ -19,6 +18,7 @@ from tests.servers.test_renamed_repository import (  # noqa: F401 - shared pytes
     connect,
 )
 from tests.support.fake_storage import _OWNER, FakeStorage
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -31,8 +31,8 @@ from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control import github_app
-from cloud_agent.source_control.entitlement import RepoAccessUnavailable
-from cloud_agent_host.workspace_git import GitMount
+from cloud_agent_host.workspace.workspace_git import GitMount
+from cloud_agent_shared.contract.manager_files import OPEN_PATH, READ_GIT, RESTORE_FILES, SAVE_FILE
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.asyncio
 
 
-class _Manager:
+class _Manager(AnswersCalls):
     """A host whose workspace has the project's folders; it records what it is told."""
 
     def __init__(self, folders: list[str]) -> None:
@@ -52,19 +52,10 @@ class _Manager:
     def with_start_fence(self, count_start: Any) -> Any:
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: Any) -> None:
-        return None
-
-    async def files(
-        self,
-        _workspace: str,
-        path: str,
-        *,
-        profiling: Any = None,
-        closed: Any = (),
-        editing: bool = False,
-    ):
-        self.asked.append((path, list(closed)))
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked):
+        path = asked.request.path
+        self.asked.append((path, json.loads(asked.request.closed or "[]")))
         if self.refuses:
             raise SandboxManagerError(self.refuses, "closed")
         entries = (
@@ -72,13 +63,22 @@ class _Manager:
         )
         return {"path": path, "kind": "directory", "entries": entries, "writable": True}
 
-    async def write_file(self, _workspace: str, path: str, content: str, *, closed: Any = ()):
-        self.asked.append((path, list(closed)))
+    @answers(SAVE_FILE)
+    async def write_file(self, asked: Asked):
+        path = asked.in_query.path
+        self.asked.append((path, json.loads(asked.in_query.closed or "[]")))
         if self.refuses:
             raise SandboxManagerError(self.refuses, "closed")
-        return {"path": path, "kind": "file", "content": content}
+        return {"path": path, "kind": "file", "content": asked.request.content}
 
-    async def git(self, _workspace: str, base_sha: Any = None, *, mounts: Any = None):
+    @answers(RESTORE_FILES)
+    async def restore_files(self, asked: Asked):
+        self.asked.append(("restore", asked.request.request_id))
+        return _DONE
+
+    @answers(READ_GIT)
+    async def git(self, asked: Asked):
+        mounts = json.loads(asked.request.mounts)
         self.asked.append(("git", {mount["mount_path"]: mount.get("closed") for mount in mounts}))
         return {"available": True, "revision": "a" * 64}
 
@@ -93,7 +93,7 @@ class _Chat:
     job_id: str
 
     async def get(self, what: str, **params: str) -> httpx.Response:
-        return await self.client.get(f"/v1/agent/jobs/{self.job_id}/{what}", params=params)
+        return await self.client.get(f"/v1/tasks/{self.job_id}/{what}", params=params)
 
     def delete(self, name: str) -> None:
         """GitHub no longer has the repository."""
@@ -139,9 +139,6 @@ async def chat(connect, monkeypatch) -> Any:  # noqa: F811
         repositories = {at: _Repository(f"owner/{name}") for at, name in enumerate(names, 1)}
         github = _GitHub(repositories, {})
         app = _build_app(store)
-        app.add_exception_handler(  # As cloud_agent.app answers it.
-            RepoAccessUnavailable, lambda _request, exc: JSONResponse({"detail": str(exc)}, 503)
-        )
         credentials = connect(github)
         app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
         client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
@@ -198,7 +195,7 @@ async def test_a_path_that_leads_into_the_closed_folder_is_refused_as_that_repos
     read = await open_chat.get("files", **path)
     # As the editor opens and saves it.
     edited = await open_chat.get("files", **path, editing="true")
-    url = f"/v1/agent/jobs/{open_chat.job_id}/files"
+    url = f"/v1/tasks/{open_chat.job_id}/files"
     saved = await open_chat.client.put(url, params=path, json={"content": "x"})
 
     for led in (read, edited, saved):
@@ -211,15 +208,15 @@ async def test_a_path_that_leads_into_the_closed_folder_is_refused_as_that_repos
 class _PreviousHost(_Manager):
     """A host of the release before: it reads the request as that one did, without ``closed``."""
 
-    async def files(self, _workspace: str, path: str, **sent: Any) -> dict[str, Any]:
-        sent.pop("closed", None)
+    async def files(self, asked: Asked) -> dict[str, Any]:
+        path = asked.request.path
         self.asked.append((path, []))
         return {"path": path, "kind": "file", "content": f"served {path}", "writable": True}
 
-    async def git(self, _workspace: str, base_sha: Any = None, *, mounts: Any = None):
+    async def git(self, asked: Asked):
         read = [
             GitMount(repo=item["repo"], mount_path=item["mount_path"], base_sha=item["base_sha"])
-            for item in json.loads(json.dumps(mounts))
+            for item in json.loads(asked.request.mounts)
         ]
         self.asked.append(("git", read))
         patch = "".join(f"+++ b/{mount.mount_path}/changed\n" for mount in read)
@@ -283,7 +280,7 @@ async def test_a_path_into_one_of_two_closed_folders_may_be_retried(
 async def test_saving_a_file_asks_for_the_repository_it_is_in(chat: Callable[..., Any]) -> None:
     open_chat = await chat("api", "web")
     open_chat.delete("web")
-    files = f"/v1/agent/jobs/{open_chat.job_id}/files"
+    files = f"/v1/tasks/{open_chat.job_id}/files"
 
     api = await open_chat.client.put(files, params={"path": "api/a"}, json={"content": "x"})
     web = await open_chat.client.put(files, params={"path": "web/a"}, json={"content": "x"})
@@ -372,9 +369,7 @@ async def test_a_rename_tells_a_projects_owner_to_change_the_project(
     thread = open_chat.store.jobs[open_chat.job_id]["thread_id"]
 
     assert (await open_chat.get("files", path="web/index.html")).status_code == 200
-    refused = await open_chat.client.post(
-        f"/v1/agent/threads/{thread}/messages", json={"prompt": "go on"}
-    )
+    refused = await open_chat.client.post(f"/v1/tasks/{thread}/messages", json={"prompt": "go on"})
 
     assert refused.status_code == 403
     assert "Edit the project 'Shop': replace 'owner/web' with 'owner/frontend'" in json.dumps(
@@ -388,11 +383,10 @@ async def test_a_repeated_restore_says_nothing_of_a_repository_that_was_lost_sin
     open_chat = await chat("api", "web")
     open_chat.store.jobs[open_chat.job_id]["files_point"] = POINT
     open_chat.store.file_restores = _Restores()  # type: ignore[attr-defined]
-    open_chat.manager.restore_files = AsyncMock(return_value=_DONE)  # type: ignore[attr-defined]
 
     async def restore() -> httpx.Response:
         return await open_chat.client.post(
-            f"/v1/agent/jobs/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
+            f"/v1/tasks/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
         )
 
     done = await restore()
@@ -404,4 +398,29 @@ async def test_a_repeated_restore_says_nothing_of_a_repository_that_was_lost_sin
     assert again.status_code == 403
     assert _error(again)[0] == "repo_not_allowed"
     assert "'owner/web'" in _error(again)[1]
-    open_chat.manager.restore_files.assert_awaited_once()  # type: ignore[attr-defined]
+    assert open_chat.manager.asked == [("restore", _REQUEST)]
+
+
+async def test_the_list_of_restores_names_no_file_once_a_repository_was_lost(
+    chat: Callable[..., Any],
+) -> None:
+    open_chat = await chat("api", "web")
+    open_chat.store.jobs[open_chat.job_id]["files_point"] = POINT
+    open_chat.store.file_restores = _Restores()  # type: ignore[attr-defined]
+
+    async def goes() -> dict[str, Any]:
+        listed = await open_chat.get("files/restores")
+        assert listed.status_code == 200
+        (restore,) = listed.json()["restores"]
+        return restore["changes"]["goes"]
+
+    done = await open_chat.client.post(
+        f"/v1/tasks/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
+    )
+    named = done.json()["changes"]["goes"]
+    assert named["paths"]
+    assert await goes() == named
+    open_chat.delete("web")
+
+    # The page still says how many: it shows the restore's line by that.
+    assert await goes() == {"count": named["count"], "paths": []}

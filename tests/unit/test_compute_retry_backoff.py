@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import RELEASE, _arm_upgrade, harness
 
-from cloud_agent.application import compute_reconcile
-from cloud_agent.application.compute_setup import HostRelease
+from cloud_agent.application.compute import compute_reconcile
+from cloud_agent.application.compute.compute_setup import HostRelease
 from cloud_agent.ports.external.compute_provider import ProviderError
 
 _EVENT = "compute_operation_needs_attention"
@@ -41,7 +41,7 @@ async def test_a_retryable_refusal_doubles_its_wait_up_to_ten_minutes(monkeypatc
     h.operation["step"] = "verifying_host"
     _refuse(h, *[_unreachable() for _ in range(7)])
 
-    with caplog.at_level(logging.WARNING, logger=compute_reconcile.__name__):
+    with caplog.at_level(logging.WARNING, logger=compute_reconcile.logger.name):
         for _ in range(7):
             await h.reconciler.execute(h.operation)
 
@@ -69,7 +69,7 @@ async def test_a_new_reason_or_step_starts_again_at_thirty_seconds(monkeypatch, 
     stale = ProviderError("host_stale", "The Host heartbeat is stale", retryable=True)
     _refuse(h, _unreachable(), _unreachable(), stale, stale, stale, stale)
 
-    with caplog.at_level(logging.WARNING, logger=compute_reconcile.__name__):
+    with caplog.at_level(logging.WARNING, logger=compute_reconcile.logger.name):
         for _ in range(4):
             await h.reconciler.execute(h.operation)
         h.operation["step"] = "waiting_for_heartbeat"
@@ -126,7 +126,7 @@ async def test_a_refusal_that_is_not_retried_is_logged_every_time(monkeypatch, c
         ProviderError("unsupported_node_count", "One node only"),
     )
 
-    with caplog.at_level(logging.WARNING, logger=compute_reconcile.__name__):
+    with caplog.at_level(logging.WARNING, logger=compute_reconcile.logger.name):
         for _ in range(2):
             await h.reconciler.execute(h.operation)
 
@@ -152,7 +152,7 @@ async def test_an_upgrade_a_newer_release_replaced_ends_with_its_own_reason(monk
     del h.reconciler._upgrade  # the real one again
     h.bootstrap.deploy = AsyncMock()
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger=compute_reconcile.__name__):
+    with caplog.at_level(logging.WARNING, logger=compute_reconcile.logger.name):
         await h.reconciler.execute(h.operation)
 
     assert (h.operation["state"], h.operation["step"]) == ("cancelled", "superseded")

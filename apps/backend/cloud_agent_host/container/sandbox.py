@@ -25,10 +25,13 @@ from cloud_agent_host.bounded_output import (
     protocol_lines,
     text_chunks,
 )
+from cloud_agent_host.cli_events.request_meter import MeterRecord, MeterRecords
 from cloud_agent_host.container.docker_engine import DockerEngine, engine_from_env
+from cloud_agent_host.container.runtime_epoch import check_runtime_state
+from cloud_agent_host.container.runtime_images import DownloadedVersions
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.request_meter import MeterRecord, MeterRecords
-from cloud_agent_host.runtime_images import DownloadedVersions
+from cloud_agent_host.network import network_guard_helper
+from cloud_agent_host.network.network_guard import VERIFICATION_KEY, HostNetworkGuard
 from cloud_agent_shared.egress import SandboxNetwork, network_from_env
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS
@@ -37,7 +40,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping
     from typing import IO
 
-    from cloud_agent_host.network.network_guard import HostNetworkGuard
     from cloud_agent_host.shortened_record import ShortenedRecord
 
 logger = get_logger(__name__)
@@ -317,9 +319,13 @@ class SandboxBackend(ABC):
             f"the {self.name!r} backend cannot guarantee whole-session cleanup"
         )
 
-    def preflight(self) -> None:
-        """Raise :class:`SandboxError` if this backend cannot run here, before a job is claimed."""
-        return
+    def check_ready(self) -> subprocess.CompletedProcess[str] | None:
+        """Raise :class:`SandboxError` if this backend cannot run here.
+
+        This is the backend's own part of ``sandbox_preflight.preflight``, which a host runs before
+        it claims a job. A container backend returns Docker's answer about its versions.
+        """
+        return None
 
     def adopt_rules_verification(self, payload: Mapping[str, Any]) -> None:
         """Take the host's verification of its network rules from the turn it handed over."""
@@ -632,9 +638,6 @@ class ContainerBackend(SandboxBackend):
     def network_guard(self) -> HostNetworkGuard:
         """The one guard of this process, shared by every manager it builds."""
         if self._network_guard is None:
-            from cloud_agent_host.network import network_guard_helper
-            from cloud_agent_host.network.network_guard import HostNetworkGuard
-
             self._network_guard = HostNetworkGuard(
                 self.require_sandbox_network(),
                 docker_binary=self.docker_binary,
@@ -651,8 +654,6 @@ class ContainerBackend(SandboxBackend):
         than an activation would trust is not taken, and the network check installs and reads back
         the rules itself.
         """
-        from cloud_agent_host.network.network_guard import VERIFICATION_KEY
-
         self._rules_handed_over = self.network_guard().adopt(payload.get(VERIFICATION_KEY))
 
     def base_env(self) -> dict[str, str]:
@@ -663,16 +664,13 @@ class ContainerBackend(SandboxBackend):
         """
         return {"HOME": SANDBOX_HOME, "PATH": SANDBOX_PATH, "LANG": "C.UTF-8"}
 
-    def preflight(self, *, check_network: bool = True) -> None:
-        """Verify the container runtime is usable before accepting jobs.
+    def check_ready(self) -> subprocess.CompletedProcess[str]:
+        """Verify that Docker answers, and the kernel boundary of a runtime other than Kata.
 
-        ``check_network=False`` validates only the runtime: candidate checks have no deployment
-        network, and host qualification leaves the network, which can change between turns, to each
-        child.
+        Under Kata a group must start to show its kernel, so ``sandbox_preflight.preflight`` records
+        that afterwards. Until then no guest kernel is known.
         """
         if self.runtime == KATA_RUNTIME:
-            from cloud_agent_host.runtime_qualification import check_runtime_state
-
             check_runtime_state()
         # One Docker process answers whether the daemon answers and which versions it has.
         try:
@@ -684,29 +682,24 @@ class ContainerBackend(SandboxBackend):
                 f"{self.docker_binary} is not usable: {versions.stderr.strip()[:200]}"
             )
         if self.runtime == KATA_RUNTIME:
-            # Import here: retained operations depend on these base primitives.
-            from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-
-            # The observer probe boots a container with the production runtime and image, so its
-            # kernel is the evidence.
             self._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": None}
-            guest_kernel = ChatSandboxManager(self).probe_guest_observer()
-            self._kernel_probe["guest_kernel"] = self.validate_guest_kernel(guest_kernel)
         else:
             self._probe_kernel_boundary()
-        if check_network:
-            self.check_network(versions)
-        if self.runtime is None:
-            logger.warning(
-                "agent_sandbox_shared_kernel",
-                extra={
-                    "event": "agent_sandbox_shared_kernel",
-                    "detail": (
-                        "container backend without a VM-isolated runtime: fine for "
-                        "trusted repositories, not for untrusted multi-tenant code"
-                    ),
-                },
-            )
+        return versions
+
+    def preflight(self) -> None:
+        """Check this backend and the network, for the host script of an earlier release.
+
+        That script calls this method in the runner's container. It can meet this image when its
+        release is put back and fails before the containers are replaced. It then starts a turn's
+        process on empty input, which runs the whole ``sandbox_preflight.preflight``, with the
+        group under Kata. Code in this package calls that function.
+        """
+        self.check_network(self.check_ready())
+
+    def record_guest_kernel(self, guest_kernel: object) -> None:
+        """Keep the kernel a sandbox reported, for the stamp. Raises where it proves no boundary."""
+        self._kernel_probe["guest_kernel"] = self.validate_guest_kernel(guest_kernel)
 
     def _probe_kernel_boundary(self) -> None:
         self._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": None}
@@ -747,7 +740,7 @@ class ContainerBackend(SandboxBackend):
             raise SandboxError(
                 f"sandbox runtime {self.runtime!r} returned no guest kernel from uname -r"
             )
-        self._kernel_probe["guest_kernel"] = self.validate_guest_kernel(lines[-1])
+        self.record_guest_kernel(lines[-1])
 
     def validate_guest_kernel(self, guest_kernel: object) -> str | None:
         """Return the observed kernel, refusing a missing one or, under Kata, a shared one."""

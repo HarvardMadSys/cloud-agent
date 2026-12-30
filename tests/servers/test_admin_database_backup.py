@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import admin_database_backup
@@ -17,7 +18,7 @@ from cloud_agent.api.admin_database_backup import dump_connection
 from cloud_agent.app import install_admin_no_store
 
 ADMIN = {"Authorization": "Bearer test-backup-admin"}
-ROUTE = "/admin/agent/database-backup"
+ROUTE = "/v1/admin/database-backup"
 DSN = "postgresql://cloud%40agent:p%40ss:word@postgres:5432/cloudagent?sslmode=prefer"
 
 
@@ -44,7 +45,7 @@ async def backup_api(monkeypatch, tmp_path):
     monkeypatch.setattr(admin_database_backup, "pg_dump_path", lambda: dump["path"])
     app = FastAPI()
     audit = AsyncMock()
-    app.state.storage = SimpleNamespace(audit=audit)
+    use_services(app, storage=SimpleNamespace(audit=audit))
     app.include_router(admin_database_backup.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
@@ -80,7 +81,7 @@ async def test_the_download_is_refused_while_the_setting_is_off(backup_api):
     client, audit, _ = backup_api
     response = await client.post(ROUTE, headers=ADMIN)
     assert response.status_code == 409
-    assert "Allow database backup download" in response.json()["detail"]
+    assert "Turn on Backup download" in response.json()["detail"]
     assert audit.record_admin_action.await_count == 0
 
 
@@ -179,6 +180,15 @@ async def test_without_pg_dump_or_a_database_url_nothing_runs(backup_api, monkey
             "postgresql://u@db/agent?host=/run/pg",
             "a/b",
         ),
+        (
+            "postgresql://u@db/agent?sslmode=prefer&password=a%2Fb+c&options=-c%20x%3D1",
+            "postgresql://u@db/agent?sslmode=prefer&options=-c%20x%3D1",
+            "a/b c",
+        ),
+        ("postgresql://u@db/agent?p%61ssword=pw", "postgresql://u@db/agent", "pw"),
+        ("postgresql://u:@db/agent?password=pw", "postgresql://u@db/agent", "pw"),
+        # asyncpg takes the user part's first.
+        ("postgresql://u:pw@db/agent?password=other", "postgresql://u@db/agent", "pw"),
     ],
 )
 def test_the_connection_drops_only_the_password(dsn, uri, password):
@@ -190,3 +200,16 @@ def test_a_url_that_is_not_postgres_is_refused_without_repeating_it(dsn):
     with pytest.raises(ValueError, match="not a postgresql:// URL") as refused:
         dump_connection(dsn)
     assert "pw" not in str(refused.value)
+
+
+@pytest.mark.parametrize("key", ["sslpassword", "sslp%61ssword"])
+async def test_a_passphrase_that_pg_dump_takes_only_on_its_command_line_is_refused(
+    backup_api, monkeypatch, key
+):
+    client, _, _ = backup_api
+    _allow()
+    monkeypatch.setenv("AGENT_DATABASE_URL", f"postgresql://u:pw@db/agent?{key}=phrase")
+    response = await client.post(ROUTE, headers=ADMIN)
+    assert response.status_code == 503
+    assert "sslpassword" in response.json()["detail"]
+    assert "phrase" not in response.text.replace("passphrase", "")

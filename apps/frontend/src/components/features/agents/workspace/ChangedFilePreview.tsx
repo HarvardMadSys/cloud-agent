@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { getAgentJobFiles, type AgentJobFileApi, type AgentJobFilesApi } from '@/lib/api/agents';
 
 import { filesError } from '../readFailures';
@@ -74,9 +75,9 @@ function PreviewMessage({
           />
           {/* The workspace may be gone for good; the diff is kept with the task. */}
           {onShowDiff ? (
-            <button type="button" onClick={onShowDiff} className="ui-button ui-button-ghost">
+            <Button look="ghost" onClick={onShowDiff}>
               {t('gitPanel.showDiff')}
-            </button>
+            </Button>
           ) : null}
         </div>
       </PaneMessage>

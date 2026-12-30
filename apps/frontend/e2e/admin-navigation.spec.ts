@@ -3,6 +3,7 @@ import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import { noUnknownCalls } from './fixture';
 import { barSlide, settled } from './motion';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const now = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -82,27 +83,8 @@ const sessions = {
   until: iso(now),
 };
 
-const settings = {
-  revision: 1,
-  definitions: [
-    ['site.app_name', 'Appearance', 'Application name'],
-    ['accounts.signup_enabled', 'Accounts', 'Registration enabled'],
-  ].map(([key, category, label]) => ({
-    key,
-    category,
-    label,
-    kind: 'string',
-    default: '',
-    secret: false,
-    description: `${label}.`,
-  })),
-  values: { 'site.app_name': 'Cloud Agent', 'accounts.signup_enabled': 'true' },
-  secret_configured: {},
-  setup: { required: false, groups: [], bootstrap_missing: [] },
-};
-
 async function asAdministrator(page: Page) {
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/admin/**', (route) =>
@@ -116,12 +98,9 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) => route.fulfill({ json: settings }));
-  await page.route('**/api/admin/agent/usage?*', (route) => route.fulfill({ json: usage }));
-  await page.route('**/api/admin/agent/conversations?*', (route) =>
-    route.fulfill({ json: sessions }),
-  );
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/usage?*', (route) => route.fulfill({ json: usage }));
+  await page.route('**/api/v1/admin/tasks?*', (route) => route.fulfill({ json: sessions }));
+  await page.route('**/api/v1/admin/hosts', (route) =>
     route.fulfill({
       json: {
         hosts: [],
@@ -134,9 +113,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
-    route.fulfill({ json: null }),
-  );
+  await new SettingsServer().route(page);
 }
 
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
@@ -146,17 +123,54 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(noUnknownCalls);
 
-test('the sections are in named groups, and /admin/servers opens Servers', async ({ page }) => {
-  await page.goto('/admin/servers');
-  await expect(page).toHaveURL(/\/admin\/hosts$/);
+test('the sections are in named groups, and Servers keeps what its old address said', async ({
+  page,
+}) => {
+  await page.goto('/admin/hosts?server=gone&from=mail#capacity');
+  await expect(page).toHaveURL(/\/admin\/servers\/gone\?from=mail#capacity$/);
   const servers = sections(page).getByRole('link', { name: 'Servers' });
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(
     sections(page).getByRole('group', { name: 'Infrastructure' }).getByRole('link'),
-  ).toHaveText(['Servers', 'Sandboxes', 'Models']);
+  ).toHaveText(['Servers', 'Sandboxes', 'Agents', 'Models']);
   await expect(
-    sections(page).getByRole('group', { name: 'Diagnostics' }).getByRole('link'),
-  ).toHaveText(['Activity', 'Measurements', 'Database']);
+    sections(page).getByRole('group', { name: 'Monitoring' }).getByRole('link'),
+  ).toHaveText(['Activity', 'Usage', 'Measurements']);
+  await expect(
+    sections(page).getByRole('group', { name: 'Administration' }).getByRole('link'),
+  ).toHaveText(['Security', 'Audit log', 'Database']);
+});
+
+// 632px is what a 1366 by 768 laptop leaves a page, about the lowest window in use.
+for (const height of [900, 632]) {
+  test(`a section's row is as tall as the account menu's in a window ${height}px high`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height });
+    await page.goto('/admin');
+    await expect(sections(page).getByRole('link')).toHaveCount(13);
+    const rows = await sections(page)
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
+    await page
+      .getByRole('button', { name: /^Account menu/ })
+      .first()
+      .click();
+    const item = page.getByRole('menuitem', { name: 'My settings' });
+    await expect(item).toBeVisible();
+    // Not `boundingBox`: the menu grows as it opens.
+    const itemHeight = await item.evaluate((element) => (element as HTMLElement).offsetHeight);
+    expect(new Set(rows)).toEqual(new Set([itemHeight]));
+  });
+}
+
+test('a list too long for the window scrolls, and shows that there are more', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 632 });
+  await page.goto('/admin');
+  await expect(page.locator('[data-more-below]')).toBeVisible();
+  await sections(page).evaluate((nav) => nav.scrollTo(0, nav.scrollHeight));
+  await expect(page.locator('[data-more-below]')).toHaveCount(0);
+  await expect(sections(page).getByRole('link', { name: 'Database' })).toBeInViewport({ ratio: 1 });
 });
 
 test('an admin address that matches no page says so and keeps the sections', async ({ page }) => {
@@ -189,16 +203,6 @@ test('the bar of the current section slides to the one clicked', async ({ page }
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
-  test('Activity lists sessions without spilling sideways', async ({ page }) => {
-    await page.goto('/admin/activity');
-    const table = page.getByRole('region', { name: 'Sessions table' });
-    const session = table.getByRole('rowheader').first();
-    await expect(session.getByText(`claude-code · ${MODELS[0]}`)).toBeVisible();
-    await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeHidden();
-    await expect(table.getByRole('columnheader', { name: 'Last activity' })).toBeVisible();
-    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-  });
-
   test('Usage shows every model name whole, and every user as admin pages name one', async ({
     page,
   }) => {
@@ -224,7 +228,7 @@ test.describe('at 1,084px', () => {
     page,
   }) => {
     const tops: Record<string, number> = {};
-    for (const path of ['/admin/hosts', '/admin/usage', '/admin/settings', '/admin/users']) {
+    for (const path of ['/admin/servers', '/admin/usage', '/admin/settings', '/admin/users']) {
       await page.goto(path);
       const strip = sections(page);
       await expect(strip.locator('[aria-current="page"]')).toBeVisible();
@@ -233,19 +237,12 @@ test.describe('at 1,084px', () => {
     expect(new Set(Object.values(tops)).size, JSON.stringify(tops)).toBe(1);
   });
 
-  test('Add server says why it is unavailable, and the retry it names is below it', async ({
-    page,
-  }) => {
-    await page.goto('/admin/hosts');
-    const add = page.getByRole('button', { name: 'Add server' });
-    await expect(add).toHaveAttribute('aria-disabled', 'true');
-    await expect(add).toHaveAccessibleDescription(
-      /Use Refresh resource state, below, to try again/,
-    );
-    const retry = page.getByRole('button', { name: 'Refresh resource state' });
-    await expect(retry).toBeVisible();
-    const above = (await add.boundingBox())!;
-    expect((await retry.boundingBox())!.y).toBeGreaterThan(above.y + above.height);
+  test('Add server opens its page also when the servers could not be read', async ({ page }) => {
+    await page.goto('/admin/servers');
+    await page.getByRole('link', { name: 'Add server' }).click();
+    await expect(page).toHaveURL(/\/admin\/servers\/add$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Add server' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
   });
 
   test("a page's (i) opens what its figures cover", async ({ page }) => {
@@ -260,16 +257,8 @@ test.describe('at 1,084px', () => {
 test.describe('at 1,440px', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('Activity gives the latest agent and model their own column', async ({ page }) => {
-    await page.goto('/admin/activity');
-    const table = page.getByRole('region', { name: 'Sessions table' });
-    await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeVisible();
-    await expect(table.getByRole('cell', { name: `claude-code · ${MODELS[0]}` })).toBeVisible();
-    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-  });
-
   test("a server's status and load are level with the figures beside them", async ({ page }) => {
-    await page.route('**/api/admin/agent/servers', (route) =>
+    await page.route('**/api/v1/admin/servers', (route) =>
       route.fulfill({
         json: {
           allocations: [],
@@ -279,7 +268,10 @@ test.describe('at 1,440px', () => {
               compute_node_id: null,
               allocation_id: null,
               retained_groups: 1,
+              running_sandboxes: 1,
+              stopped_sandboxes: 0,
               status: 'online',
+              last_heartbeat_at: iso(now),
             },
           ],
           active_host: null,
@@ -287,10 +279,10 @@ test.describe('at 1,440px', () => {
         },
       }),
     );
-    await page.route('**/api/admin/agent/runner-hosts', (route) =>
+    await page.route('**/api/v1/admin/hosts', (route) =>
       route.fulfill({
         json: {
-          hosts: [host({ host: 'lab-box' })],
+          hosts: [host({ host: 'lab-box', last_heartbeat_at: iso(now) })],
           active_host: null,
           execution_profile: 'untrusted-kata-v1',
           host_settings: {},
@@ -300,7 +292,8 @@ test.describe('at 1,440px', () => {
         },
       }),
     );
-    await page.goto('/admin/hosts');
+    await page.goto('/admin/servers');
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
     const row = page.getByRole('table', { name: 'Server inventory' }).getByRole('row').nth(1);
     await expect(row).toContainText('33%');
     const tops = await row.evaluate((element) =>
@@ -334,8 +327,8 @@ test.describe('on a phone', () => {
     await page.goto('/admin/activity');
     await expect(sections(page)).toBeHidden();
     await page.getByRole('button', { name: 'Expand admin sections' }).click();
-    const group = sections(page).getByRole('group', { name: 'Diagnostics' });
-    await expect(group.getByText('Diagnostics')).toBeVisible();
+    const group = sections(page).getByRole('group', { name: 'Monitoring' });
+    await expect(group.getByText('Monitoring')).toBeVisible();
     await expect(group.getByRole('link', { name: 'Activity' })).toHaveAttribute(
       'aria-current',
       'page',

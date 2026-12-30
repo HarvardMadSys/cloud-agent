@@ -1,6 +1,7 @@
 // What the specs share: the API fixture's controls (`service.mjs`) and a few readings of the page.
 import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
 import { expect } from './network-change';
+import type { Saying } from './turns';
 
 export const USE_CASE = 'How will you use Browser Regression Fixture?';
 
@@ -40,13 +41,15 @@ export async function emit(request: APIRequestContext, data: Record<string, unkn
   return response.json();
 }
 
-/** Sends `events` down the open task's stream, once the page has opened it. */
-export async function emitEvents(request: APIRequestContext, events: unknown[]) {
-  await expect(async () => {
-    const { streams } = await emit(request, { job: 'source' });
-    expect(streams).toBeGreaterThan(0);
-  }).toPass();
-  await emit(request, { job: 'source', events });
+/** The log of a task's running attempt gains `records`, once the page follows the turn. */
+export async function emitRecords(request: APIRequestContext, records: Saying[], job = 'source') {
+  await streaming(request, job);
+  await emit(request, { job, records });
+}
+
+/** Waits until the page follows the running turn of a task over its stream. */
+export async function streaming(request: APIRequestContext, job = 'source') {
+  await expect.poll(async () => (await emit(request, { job })).streams).toBeGreaterThan(0);
 }
 
 /** An unknown API call means that the page has a dependency the fixture does not serve. */
@@ -91,20 +94,6 @@ export function recordApi(page: Page) {
 }
 
 export const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
-
-/** One of the stored events of the turn of `source`, recorded `secondsAgo` before now. */
-export function event(id: number, event_type: string, payload: object, secondsAgo = 0) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: ago(secondsAgo),
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
 
 export async function box(locator: Locator) {
   const found = await locator.boundingBox();
@@ -157,12 +146,71 @@ export async function outlineGone(page: Page) {
   await expect(page.locator('#agents-workspace > [data-exit-ghost]')).toHaveCount(0);
 }
 
+/** In an upright window, whether the page is drawn for a phone (`src/lib/phoneQuery.ts`). */
+const onPhone = (page: Page) => page.viewportSize()!.width < 640;
+
+/** The button in a phone's bar; its name says how many tasks wait for the reader. */
+export const listButton = (page: Page) => page.getByRole('button', { name: /^Expand task list/ });
+
+/**
+ * Holds a finger on `target` until a menu is open. Playwright's touchscreen only taps, so the press
+ * goes to Chromium directly.
+ */
+export async function holdDown(page: Page, target: Locator) {
+  const { x, y, width, height } = await box(target);
+  const point = { x: x + width / 3, y: y + height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await expect(page.getByRole('menu')).toBeVisible();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+export const taskActions = (page: Page) =>
+  page.getByRole('button', { name: 'Task actions', exact: true });
+
+/** What "..." opens on a phone: the task's parts, and what can be done with it. */
+export async function openTaskSheet(page: Page) {
+  await taskActions(page).click();
+  const sheet = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: /^Trajectory/i }) });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Opens a view of the task: by its tab, or on a phone by its tile in the sheet. */
+export async function openView(page: Page, name: 'trajectory' | 'context') {
+  if (!onPhone(page)) {
+    await page.getByRole('navigation', { name: 'Run views' }).getByRole('button', { name }).click();
+    return;
+  }
+  const sheet = await openTaskSheet(page);
+  await sheet.getByRole('button', { name: new RegExp(`^${name}`, 'i') }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+const WORKSPACE_TABS = {
+  Changes: /^Git/,
+  Files: 'Files',
+  Terminal: 'Terminal',
+  Environment: 'Environment',
+};
+
+/** Opens a part of the workspace: by its tab, or on a phone by its tile in the sheet. */
+export async function openWorkspace(page: Page, part: keyof typeof WORKSPACE_TABS) {
+  if (onPhone(page)) {
+    const sheet = await openTaskSheet(page);
+    await sheet.getByRole('button', { name: new RegExp(`^${part}`) }).click();
+  } else {
+    await page.getByRole('button', { name: 'Open workspace' }).click();
+    await page.getByRole('tab', { name: WORKSPACE_TABS[part] }).first().click();
+  }
+  await expect(page.locator('#job-workspace-pane')).toBeVisible();
+}
+
 export async function openTrajectory(page: Page) {
   await page.goto('/source');
-  await page
-    .getByRole('navigation', { name: 'Run views' })
-    .getByRole('button', { name: 'trajectory' })
-    .click();
+  await openView(page, 'trajectory');
 }
 
 /** The row under New task's box: its project, and the account the task uses. */

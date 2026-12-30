@@ -1,11 +1,18 @@
 import type { Page, Route } from '@playwright/test';
+import { autoscalingPool } from '../src/test/autoscaling';
+import { connectionFields } from '../src/test/compute';
+import { configurationOf } from '../src/test/settings';
+import { holdParts } from './buildParts';
 import {
+  answerTo,
+  expectStill,
   heldAdministrator,
   PAGES,
   readsOf,
-  settings,
+  needingSetup,
   step,
   watchShifts,
+  withoutLongTimers,
   type AdminPath,
   type Read,
   type Size,
@@ -28,24 +35,16 @@ const ALARM = {
 };
 
 /**
- * Timers of three seconds or more never fire. A page stops waiting for a read that hangs after
- * that long, and a slow machine may hold the last answer back for longer.
+ * Opens the page with every read held, then answers them one at a time in the order given. `last`
+ * lets come what the page waits for besides these.
  */
-async function withoutLongTimers(page: Page) {
-  await page.addInitScript(() => {
-    const setTimer = window.setTimeout.bind(window);
-    window.setTimeout = ((run: TimerHandler, delay = 0, ...rest: unknown[]) =>
-      setTimer(run, delay >= 3_000 ? 2 ** 30 : delay, ...rest)) as typeof window.setTimeout;
-  });
-}
-
-/** Opens the page with every read held, then answers them one at a time in the order given. */
 async function openInTurn(
   page: Page,
   address: string,
   order: Read[],
   size: Size,
   replies: Partial<Record<Read, unknown>> = {},
+  last = async () => {},
 ) {
   const reads = await heldAdministrator(page, size, replies);
   await withoutLongTimers(page);
@@ -53,13 +52,12 @@ async function openInTurn(
   await page.goto(address);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   // The outline is on screen before anything answers, so what replaces it can move it.
-  // The settings tabs with cards of their own say so in a line instead.
-  if (!address.includes('?tab='))
-    await expect(page.locator('[data-outline]').first()).toBeVisible();
+  await expect(page.locator('[data-outline]').first()).toBeVisible();
   for (const read of order) {
     await step(page, read);
     await reads.answer(read);
   }
+  await last();
   await expect(page.locator('[data-outline]')).toHaveCount(0);
   await step(page, 'end');
   return reads;
@@ -74,9 +72,7 @@ async function expectSteady(page: Page) {
     .locator('#agents-workspace')
     .evaluate((main) => main.scrollWidth - main.clientWidth);
   expect(beyond, 'how far the page scrolls sideways').toBe(0);
-  const shifts = await page.evaluate(() => window.layoutShifts);
-  const total = shifts.reduce((sum, { value }) => sum + value, 0);
-  expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
+  await expectStill(page);
 }
 
 for (const [name, viewport] of [
@@ -98,68 +94,278 @@ for (const [name, viewport] of [
       });
 
       test(`${path} is not pushed down by the console's notices`, async ({ page }) => {
-        const order = [...PAGES[path], 'settings', 'queue'] as Read[];
-        const replies = { queue: ALARM, settings: settings(true) };
+        const order = [...PAGES[path], 'configuration', 'queue'] as Read[];
+        const replies = { queue: ALARM, configuration: needingSetup() };
         await openInTurn(page, path, order, 'few', replies);
-        await expect(turnsNotStarting(page)).toBeInViewport({ ratio: 1 });
-        await expect(page.getByRole('link', { name: 'Open Settings' })).toBeInViewport();
+        if (path === '/admin') {
+          // It has a line for each in the place of a notice.
+          const line = page.getByRole('link', { name: 'Set up: Turns are not starting' });
+          await expect(line).toBeInViewport({ ratio: 1 });
+          await expect(page.getByText('Not set up: Account mail links')).toBeInViewport();
+          await expect(turnsNotStarting(page)).toHaveCount(0);
+        } else {
+          await expect(turnsNotStarting(page)).toBeInViewport({ ratio: 1 });
+          await expect(page.getByRole('link', { name: 'Open Settings' })).toBeInViewport();
+        }
         await expectSteady(page);
       });
     }
 
-    for (const tab of ['versions', 'sandbox', 'compute'])
-      test(`the ${tab} settings stay where they are as each read answers`, async ({ page }) => {
-        const order = readsOf('/admin/settings').reverse();
-        await openInTurn(page, `/admin/settings?tab=${tab}`, order, 'few');
+    for (const subject of ['sandboxes', 'security'])
+      test(`the ${subject} settings stay where they are as each read answers`, async ({ page }) => {
+        const order = readsOf('/admin/settings/general').reverse();
+        await openInTurn(page, `/admin/settings/${subject}`, order, 'few');
         await expectSteady(page);
       });
+
+    for (const [subject, shown] of [
+      ['servers', 'New servers'],
+      ['auto-scaling', 'Pool'],
+    ] as const)
+      test(`the ${subject} settings stay where they are as their code comes last`, async ({
+        page,
+      }) => {
+        const parts = await holdParts(page, ['ComputeGroups']);
+        const address = `/admin/settings/${subject}` as const;
+        const group = page.getByRole('heading', { name: shown, exact: true });
+        await openInTurn(page, address, readsOf(address), 'few', {}, async () => {
+          await expect(group).toHaveCount(0);
+          parts.release();
+        });
+        await expect(group).toBeVisible();
+        await expectSteady(page);
+      });
+
+    test('the servers settings stay where they are when their rows say what to do first', async ({
+      page,
+    }) => {
+      const account = { ...connectionFields, provider_id: 'cloudlab', configuration: {} };
+      const connections = [
+        { ...account, id: 'new', name: 'Example CloudLab', status: 'verified' },
+        { ...account, id: 'old', name: 'Example CloudLab, old address', status: 'needs_token' },
+      ];
+      const status = { ...(answerTo('setupStatus', 'few') as object), values_changed: true };
+      const address = '/admin/settings/servers';
+      await openInTurn(page, address, readsOf(address), 'few', {
+        connections: { connections },
+        setupStatus: status,
+      });
+      const rows = page.getByRole('region', { name: 'New servers' });
+      await expect(rows.getByText('old address needs its token again.')).toBeVisible();
+      await expect(rows.getByRole('button', { name: 'Prepare' })).toBeVisible();
+      await expectSteady(page);
+    });
+
+    for (const last of ['autoScaling', 'connections'] as const)
+      test(`the auto-scaling settings stay where they are when it has stopped, ${last} last`, async ({
+        page,
+      }) => {
+        const account = { ...connectionFields, provider_id: 'cloudlab', configuration: {} };
+        const connections = [{ ...account, id: 'lab', name: 'Example', status: 'needs_token' }];
+        const address = '/admin/settings/auto-scaling';
+        const order = readsOf(address).filter((read) => read !== last);
+        await openInTurn(page, address, [...order, last], 'few', {
+          autoScaling: autoscalingPool({}, { blocker_code: 'autoscaling_acquire_blocked' }),
+          configuration: configurationOf({ 'autoscaling/connection_id': { value: 'lab' } }),
+          connections: { connections },
+        });
+        await expect(page.getByRole('status').filter({ hasText: 'Stopped' })).toBeVisible();
+        await expect(page.getByText('Enter the token of Example again.')).toBeVisible();
+        expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+      });
+
+    test('the listed sign-up domains arrive without moving what is around them', async ({
+      page,
+    }) => {
+      const listed = Array.from({ length: 30 }, (_, at) => `department-${at}.example.edu`);
+      const configuration = configurationOf({
+        'application/accounts.approval_policy': { value: 'domains' },
+        'application/accounts.signup_domains': { value: listed.join(', ') },
+      });
+      const order = readsOf('/admin/settings/general').reverse();
+      await openInTurn(page, '/admin/settings/sign-in', order, 'few', { configuration });
+      await expect(page.getByText('department-29.example.edu')).toBeAttached();
+      expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    });
   });
 }
 
-test('the counts of many accounts leave the account state its place in their row', async ({
+test('settings whose code cannot be read say so, and are there after Retry', async ({ page }) => {
+  const parts = await holdParts(page, ['ComputeGroups']);
+  parts.refuse(true);
+  await openInTurn(page, '/admin/settings/servers', readsOf('/admin/settings/servers'), 'few');
+  const alert = page.getByRole('alert').filter({ hasText: 'could not be loaded' });
+  await expect(alert).toBeVisible();
+  parts.refuse(false);
+  parts.release();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('heading', { name: 'New servers' })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
+test('auto-scaling found by a search says what it needs before the code of its groups is there', async ({
+  page,
+}) => {
+  await holdParts(page, ['ComputeGroups']);
+  await openInTurn(page, '/admin/settings/general', readsOf('/admin/settings/general'), 'few');
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('autoscaling.enabled');
+  const row = page.locator('[data-setting="autoscaling//enabled"]');
+  const missing = 'Server setups: Up to 1 server needs 1 setup, and the list has none.';
+  await expect(row).toContainText(missing);
+  await row.getByRole('switch').click();
+  await expect(row.getByRole('switch')).toBeChecked();
+  await expect(row).toContainText(missing);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review 1 change' });
+  await expect(review).toContainText(missing);
+  await expect(review.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });
+
+/** Where each view of the list starts, and the room between its last word and the next one's. */
+const placesOf = (page: Page) =>
+  usersViews(page).evaluate((group) => {
+    const words = [...group.querySelectorAll('button')].map((view) => {
+      const range = document.createRange();
+      range.selectNodeContents(view);
+      return range.getBoundingClientRect();
+    });
+    return {
+      starts: words.map(({ left }) => left),
+      gaps: words.slice(1).map(({ left }, at) => left - words[at].right),
+    };
+  });
+
+test('the first counts of many accounts move each view by a digit or two, and leave no gap', async ({
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
   const reads = await heldAdministrator(page, 'many');
   await page.goto('/admin/users');
-  const views = page.getByRole('group', { name: 'Account counts' });
-  const state = page.getByRole('combobox', { name: 'Account state' });
-  const before = (await state.boundingBox())!;
+  await expect(usersViews(page).getByRole('button', { name: /^Closed/ })).toBeVisible();
+  const before = await placesOf(page);
   await reads.answer('accounts');
-  await expect(views.getByRole('button', { name: 'All 132' })).toBeVisible();
-  expect(await state.boundingBox()).toEqual(before);
-  const row = (await views.boundingBox())!;
-  expect(Math.abs(before.y + before.height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(1);
+  await expect(usersViews(page).getByRole('button', { name: 'All 132' })).toBeVisible();
+  const after = await placesOf(page);
+  after.starts.forEach((start, at) =>
+    expect(Math.abs(start - before.starts[at])).toBeLessThanOrEqual(16),
+  );
+  expect(Math.max(...after.gaps) - Math.min(...after.gaps)).toBeLessThan(1);
 });
+
+test('counts read before move no view while they are read again', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const reads = await heldAdministrator(page, 'many');
+  await page.goto('/admin/users');
+  await reads.answer('accounts');
+  const all = usersViews(page).getByRole('button', { name: 'All 132' });
+  await expect(all).toBeVisible();
+  const places = await placesOf(page);
+  await page.getByRole('link', { name: 'Announcements' }).click();
+  await expect(all).toHaveCount(0);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/admin/accounts?*', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const again = page.waitForResponse('**/api/v1/admin/accounts?*');
+  await page.getByRole('link', { name: 'People' }).click();
+  await expect(all).toBeVisible();
+  expect(await placesOf(page)).toEqual(places);
+  answer();
+  await again;
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(await placesOf(page)).toEqual(places);
+});
+
+test('counts that this browser has shown before have their room when the page is opened again', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  const reads = await heldAdministrator(page, 'many');
+  await page.goto('/admin/users');
+  await reads.answer('accounts');
+  const all = usersViews(page).getByRole('button', { name: 'All 132' });
+  await expect(all).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/admin/accounts?*', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.reload();
+  await expect(usersViews(page).getByRole('button', { name: /^Closed/ })).toBeVisible();
+  await expect(all).toHaveCount(0);
+  const starts = () =>
+    usersViews(page)
+      .getByRole('button')
+      .evaluateAll((views) => views.map((view) => view.getBoundingClientRect().left));
+  const before = await starts();
+  answer();
+  await expect(all).toBeVisible();
+  // Half a pixel is what the heavier digits of those who wait add.
+  (await starts()).forEach((start, at) =>
+    expect(Math.abs(start - before[at])).toBeLessThanOrEqual(0.5),
+  );
+});
+
+for (const [name, viewport] of [
+  ['desktop', DESKTOP],
+  ['400 px', PHONE],
+] as const)
+  test(`the account that a link holds the log to is named in place, ${name}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const id = '01JF8Z6Q3V0R5K7N2M4P6T8W9Y';
+    const log = answerTo('audit', 'many') as { entries: object[] };
+    const about = { target_user_id: id, subject_label: 'visiting.researcher@lab.example.edu' };
+    const entries = log.entries.map((entry) => ({ ...entry, ...about }));
+    const reads = await heldAdministrator(page, 'many', { audit: { ...log, entries } });
+    await page.goto(`/admin/audit?user=${id}`);
+    const label = page.getByText('Only about');
+    await expect(label).toBeVisible();
+    const before = (await label.boundingBox())!;
+    expect(before.height).toBeLessThan(20);
+    const remove = page.getByRole('button', { name: 'Remove the filter Only about' });
+    await expect(remove).toHaveCount(0);
+    await reads.answer('audit');
+    await expect(remove).toBeVisible();
+    await expect(label.locator('..')).toContainText('visiting.researcher@lab.example.edu');
+    expect(await label.boundingBox()).toEqual(before);
+  });
 
 test.describe('a list that is read again', () => {
   test.use({ viewport: DESKTOP });
 
-  test('the next page of users keeps the page buttons in place', async ({ page }) => {
+  test('reading more users keeps the rows, and the button in place', async ({ page }) => {
     await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many');
-    const next = page.getByRole('button', { name: 'Next', exact: true });
-    await next.scrollIntoViewIfNeeded();
-    const before = await next.boundingBox();
+    const more = page.getByRole('button', { name: 'Show more accounts' });
+    await more.scrollIntoViewIfNeeded();
+    const { x, y } = (await more.boundingBox())!;
     await page.route('**/api/v1/admin/accounts?*', () => {});
-    await next.click();
-    await expect(page.locator('[data-outline] tbody tr')).toHaveCount(50);
-    expect(await next.boundingBox()).toEqual(before);
+    await more.click();
+    const loading = page.getByRole('button', { name: 'Loading accounts…' });
+    await expect(loading).toBeVisible();
+    expect(await loading.boundingBox()).toMatchObject({ x, y });
+    await expect(page.getByRole('table', { name: 'People' }).locator('tbody tr')).toHaveCount(50);
   });
 
   test('a refresh of the sandboxes says so without pushing the table', async ({ page }) => {
     await openInTurn(page, '/admin/sandboxes', readsOf('/admin/sandboxes'), 'few');
-    const table = page.getByRole('region', { name: 'Sandboxes table' });
+    const table = page.getByRole('table', { name: 'Sandboxes' });
     const before = await table.boundingBox();
-    await page.route('**/api/admin/agent/sandboxes?*', () => {});
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.getByText('Refreshing running sandboxes…')).toBeVisible();
+    await page.route('**/api/v1/admin/sandboxes?*', () => {});
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await refresh.click();
+    await expect(refresh).toHaveAttribute('aria-disabled', 'true');
     expect(await table.boundingBox()).toEqual(before);
   });
 });
 
 test('notices known from one page are at the foot of the next as it opens', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'few', replies);
   const setup = page.getByText('Administrator setup required: Account mail links.');
   const place = async () => [await turnsNotStarting(page).boundingBox(), await setup.boundingBox()];
@@ -180,16 +386,17 @@ test('notices known from one page are at the foot of the next as it opens', asyn
   await expectSteady(page);
 });
 
-/** What each page is called in the console's own links. */
+/** What each page is called in the console's own links. A server's page is opened from the list. */
 const NAMES = {
   '/admin': 'Overview',
   '/admin/users': 'Users',
-  '/admin/hosts': 'Servers',
+  '/admin/servers': 'Servers',
   '/admin/sandboxes': 'Sandboxes',
+  '/admin/agents': 'Agents',
   '/admin/models': 'Models',
+  '/admin/security': 'Security',
   '/admin/database': 'Database',
-  '/admin/settings': 'Settings',
-} satisfies Record<AdminPath, string>;
+} satisfies Partial<Record<AdminPath, string>>;
 
 /** Which outlines were drawn, frame by frame, and how opaque each was. */
 async function watchOutlines(page: Page) {
@@ -220,7 +427,7 @@ async function watchOutlines(page: Page) {
 test.describe("a page opened from the console's links", () => {
   test.use({ viewport: DESKTOP });
 
-  for (const path of Object.keys(PAGES) as AdminPath[])
+  for (const path of Object.keys(NAMES) as (keyof typeof NAMES)[])
     test(`${path} goes on from the outline drawn at the click`, async ({ page }) => {
       const reads = await heldAdministrator(page, 'few');
       await withoutLongTimers(page);
@@ -278,9 +485,10 @@ test.describe("a page opened from the console's links", () => {
 
 test('the bar of unsaved settings stands above the notices', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
-  await openInTurn(page, '/admin/settings', readsOf('/admin/settings'), 'few', replies);
-  await page.getByRole('tabpanel').getByRole('textbox').first().fill('changed');
+  const replies = { queue: ALARM, configuration: needingSetup() };
+  const address = '/admin/settings/general';
+  await openInTurn(page, address, readsOf(address), 'few', replies);
+  await page.locator('[data-setting]').getByRole('textbox').first().fill('changed');
   const bar = page.getByRole('region', { name: 'Unsaved changes' });
   await settled(bar);
   await expect(bar.getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });
@@ -293,9 +501,9 @@ test('the bar of unsaved settings stands above the notices', async ({ page }) =>
 
 test('a control that takes the focus is scrolled out from under the notices', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
-  await page.getByRole('combobox', { name: 'Account state' }).focus();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).focus();
   const covered: string[] = [];
   for (let press = 0; press < 40; press += 1) {
     await page.keyboard.press('Tab');
@@ -316,9 +524,9 @@ test('a control that takes the focus is scrolled out from under the notices', as
 
 test('the end of a page is clear of the notices once it is scrolled to', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
-  const last = page.getByRole('button', { name: 'Next', exact: true });
+  const last = page.getByRole('button', { name: 'Show more accounts' });
   const scrolled = await page.locator('#agents-workspace').evaluate((main) => {
     main.scrollTo(0, main.scrollHeight);
     return main.scrollTop;

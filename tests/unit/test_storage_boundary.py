@@ -25,7 +25,6 @@ import re
 import unicodedata
 from pathlib import Path
 
-import pytest
 from tests.support.import_boundaries import file_imports, imported_modules, matches_package
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -83,38 +82,40 @@ def test_storage_modules_are_imported_only_inside_storage() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "from cloud_agent.storage.admin_usage_queries import UsageQueryTooLarge",
+def _targets(source: str) -> set[str]:
+    return set(imported_modules(source, package="cloud_agent.application"))
+
+
+def _names_a_repository(source: str) -> bool:
+    return any(matches_package(target, REPOSITORY_PACKAGE) for target in _targets(source))
+
+
+def test_storage_import_scanner_sees_every_storage_module() -> None:
+    """Negative controls: every storage module but the assembly is refused."""
+    sources = [
+        "from cloud_agent.storage.admin_usage_queries import UsageQueryUnavailable",
         "from cloud_agent.storage import deadlocks",
         "import cloud_agent.storage.notification_state",
-    ],
-)
-def test_storage_import_scanner_sees_every_storage_module(source: str) -> None:
-    """Negative controls: every storage module but the assembly is refused."""
-    targets = imported_modules(source, package="cloud_agent.application")
-    assert any(_is_storage_internal(target) for target in targets)
+    ]
+    assert [
+        source for source in sources if not any(map(_is_storage_internal, _targets(source)))
+    ] == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_storage_import_scanner_allows_the_assembly() -> None:
+    """The assembly is the storage package's one entry point."""
+    sources = [
         "from cloud_agent.storage.assembly import Storage",
         "from cloud_agent.storage import assembly",
         "import cloud_agent.storage",
         "import cloud_agent.storage_extra",
-    ],
-)
-def test_storage_import_scanner_allows_the_assembly(source: str) -> None:
-    """The assembly is the storage package's one entry point."""
-    targets = imported_modules(source, package="cloud_agent.application")
-    assert not any(_is_storage_internal(target) for target in targets)
+    ]
+    assert [source for source in sources if any(map(_is_storage_internal, _targets(source)))] == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_repository_import_scanner_sees_every_import_form() -> None:
+    """Negative controls: a forbidden import cannot hide behind syntax or location."""
+    sources = [
         "import cloud_agent.storage.repositories.goals as implementation",
         "from cloud_agent.storage.repositories.goal_wakeups import wakeup_backoff",
         "from cloud_agent.storage import repositories as implementation",
@@ -122,27 +123,19 @@ def test_storage_import_scanner_allows_the_assembly(source: str) -> None:
         "from ..storage import repositories",
         "if TYPE_CHECKING:\n    from cloud_agent.storage.repositories.goals import Repository",
         "def flow():\n    from ..storage.repositories.goals import helper",
-    ],
-)
-def test_repository_import_scanner_sees_every_import_form(source: str) -> None:
-    """Negative controls: a forbidden import cannot hide behind syntax or location."""
-    targets = imported_modules(source, package="cloud_agent.application")
-    assert any(matches_package(target, REPOSITORY_PACKAGE) for target in targets)
+    ]
+    assert [source for source in sources if not _names_a_repository(source)] == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_repository_import_scanner_allows_other_modules() -> None:
+    """Match the package boundary, rather than names with the same prefix."""
+    sources = [
         "from cloud_agent.ports import Goals",
         "from ..domain.profiling_control import TERMINAL_LIFECYCLES",
         "import cloud_agent.storage.repositories_extra",
         "from cloud_agent.storage import repositories_extra",
-    ],
-)
-def test_repository_import_scanner_allows_other_modules(source: str) -> None:
-    """Match the package boundary, rather than names with the same prefix."""
-    targets = imported_modules(source, package="cloud_agent.application")
-    assert not any(matches_package(target, REPOSITORY_PACKAGE) for target in targets)
+    ]
+    assert [source for source in sources if _names_a_repository(source)] == []
 
 
 def test_only_the_storage_package_touches_a_pool_it_was_not_handed() -> None:

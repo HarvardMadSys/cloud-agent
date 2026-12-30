@@ -10,14 +10,12 @@ from datetime import (
     datetime,
     timedelta,
 )
-from types import SimpleNamespace
 from typing import (
     TYPE_CHECKING,
     Any,
 )
 from unittest.mock import (
     AsyncMock,
-    call,
 )
 
 # Imported pytest fixtures are intentionally named by test parameters.
@@ -32,6 +30,7 @@ from tests.support.fake_storage import (
     _OWNER,
     FakeStorage,
 )
+from tests.support.host_calls import Asked, HostOf, member_state
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -46,8 +45,8 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.owners import on_connection
 
-from cloud_agent.application.follow_ups import PreparedFollowUp
-from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
+from cloud_agent.application.messages.follow_ups import PreparedFollowUp
+from cloud_agent.application.workspace.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.domain.conversation_refusals import (
     ClientRequestConflict,
     ConversationChanged,
@@ -55,35 +54,16 @@ from cloud_agent.domain.conversation_refusals import (
     SelectedSessionsNotFound,
     SessionArchived,
 )
+from cloud_agent.domain.turn_endings import Tries
 from cloud_agent.memory import memory_tool
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
 
 if TYPE_CHECKING:
     from httpx import Response
 
 pytestmark = pytest.mark.asyncio
-
-
-async def test_the_owner_sees_what_their_turn_consumed(client: AsyncClient, store: FakeStorage):
-    """The footer's numbers, end to end: runner posts, owner reads."""
-    job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
-    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
-
-    ack = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/resources",
-        json={"sampler_version": "shared-member-v1", "tool_time_ms": 18_200},
-        headers=auth,
-    )
-    assert ack.status_code == 200
-
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    assert job["resources"]["tool_time_ms"] == 18_200
-    # The container's totals are siblings' work too: unavailable, never zero.
-    assert job["resources"]["cpu_usec"] is None
-    assert job["resources"]["mem_peak_bytes"] is None
-    assert job["resources"]["coverage"] == 0.0
 
 
 async def test_shared_member_accounting_refuses_container_attribution(
@@ -186,108 +166,79 @@ async def test_resource_sequences_and_process_references_are_consistent(
         assert refused.status_code == 422, refused.text
 
 
-async def test_per_call_rows_survive_the_wire_in_both_directions(
+async def test_a_report_of_calls_and_processes_reaches_the_store_whole(
     client: AsyncClient, store: FakeStorage
 ):
-    """Posted by the runner, read by the owner, over the real request models."""
+    """Posted by the runner, over the real request models."""
     job_id = await _create_job(client)
     claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
-    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
+    long_call = {
+        "call_seq": 1,
+        "tool_use_id": "toolu_long",
+        "tool_name": "Bash",
+        "timing_source": "exact",
+        "duration_ms": 9_523,
+        "process_count": 1,
+        "process_cpu_usec": 15_000,
+        "process_mem_peak_bytes": 2_228_224,
+        "process_io_read_bytes": 0,
+        "process_io_write_bytes": 8_388_608,
+        "process_resources_partial": True,
+    }
+    short_call = {
+        "call_seq": 2,
+        "tool_use_id": "toolu_short",
+        "tool_name": "Read",
+        "duration_ms": 20,
+    }
+    process = {
+        "process_seq": 1,
+        "uid": 11003,
+        "pid": 42,
+        "tgid": 42,
+        "ppid": 7,
+        "comm": "tiny",
+        "executable": "/bin/tiny",
+        "started_offset_ms": 12,
+        "duration_ms": 1,
+        "exit_code": 0,
+        "observed_fork": True,
+        "observed_exec": True,
+        "observed_exit": True,
+        "tool_call_seqs": [1],
+        "cpu_usec": 15_000,
+        "mem_peak_bytes": 2_228_224,
+        "io_read_bytes": 0,
+        "io_write_bytes": 8_388_608,
+        "io_rchar_bytes": 8_390_683,
+        "io_wchar_bytes": 8_388_701,
+    }
+    report = {
+        "sampler_version": "shared-member-v1",
+        "tool_time_ms": 9_543,
+        "tool_calls_truncated": False,
+        "process_observer": "kata-guest-ebpf-v1",
+        "process_observation_complete": True,
+        "process_events_lost": 0,
+    }
 
     ack = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/resources",
-        json={
-            "sampler_version": "shared-member-v1",
-            "tool_time_ms": 9_543,
-            "tool_calls": [
-                {
-                    "call_seq": 1,
-                    "tool_use_id": "toolu_long",
-                    "tool_name": "Bash",
-                    "timing_source": "exact",
-                    "duration_ms": 9_523,
-                    "process_count": 1,
-                    "process_cpu_usec": 15_000,
-                    "process_mem_peak_bytes": 2_228_224,
-                    "process_io_read_bytes": 0,
-                    "process_io_write_bytes": 8_388_608,
-                    "process_resources_partial": True,
-                },
-                {
-                    "call_seq": 2,
-                    "tool_use_id": "toolu_short",
-                    "tool_name": "Read",
-                    "duration_ms": 20,
-                },
-            ],
-            "tool_calls_truncated": False,
-            "process_observer": "kata-guest-ebpf-v1",
-            "process_observation_complete": True,
-            "process_events_lost": 0,
-            "processes": [
-                {
-                    "process_seq": 1,
-                    "uid": 11003,
-                    "pid": 42,
-                    "tgid": 42,
-                    "ppid": 7,
-                    "comm": "tiny",
-                    "executable": "/bin/tiny",
-                    "started_offset_ms": 12,
-                    "duration_ms": 1,
-                    "exit_code": 0,
-                    "observed_fork": True,
-                    "observed_exec": True,
-                    "observed_exit": True,
-                    "tool_call_seqs": [1],
-                    "cpu_usec": 15_000,
-                    "mem_peak_bytes": 2_228_224,
-                    "io_read_bytes": 0,
-                    "io_write_bytes": 8_388_608,
-                    "io_rchar_bytes": 8_390_683,
-                    "io_wchar_bytes": 8_388_701,
-                }
-            ],
-        },
-        headers=auth,
+        json={**report, "tool_calls": [long_call, short_call], "processes": [process]},
+        headers={"Authorization": f"Bearer {claim['worker_token']}"},
     )
-    assert ack.status_code == 200, ack.text
 
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    assert job["telemetry_attempt_id"] == claim["attempt_id"]
-    resources = job["resources"]
-    assert resources["tool_calls_truncated"] is False
-    assert resources["tool_time_ms"] == 9_543
-    long_call, short_call = resources["tool_calls"]
-    assert long_call["tool_name"] == "Bash"
-    assert long_call["timing_source"] == "exact"
-    assert short_call["timing_source"] == "message", "an unmarked call claimed precision"
-    assert long_call["process_count"] == 1
-    assert long_call["process_cpu_usec"] == 15_000
-    assert long_call["process_mem_peak_bytes"] == 2_228_224
-    assert long_call["process_io_write_bytes"] == 8_388_608
-    assert long_call["process_resources_partial"] is True
-    assert short_call["process_cpu_usec"] is None
-    assert short_call["process_resources_partial"] is False
-    assert resources["process_observer"] == "kata-guest-ebpf-v1"
-    assert resources["process_observation_complete"] is True
-    assert resources["process_events_lost"] == 0
-    (process,) = resources["processes"]
-    assert process["executable"] == "/bin/tiny"
-    assert process["duration_ms"] == 1
-    assert process["tool_call_seqs"] == [1]
-    assert process["cpu_usec"] == 15_000
-    assert process["mem_peak_bytes"] == 2_228_224
-    assert process["io_write_bytes"] == 8_388_608
-    assert process["io_rchar_bytes"] == 8_390_683
-    # No call carries a number sampled from the shared container, all the way
-    # to the reader: a zero here would be a number nobody measured.
-    for row in (long_call, short_call):
-        assert row["sample_count"] == 0
-        assert row["measured_span_ms"] is None
-        assert row["cpu_usec_exclusive"] is None
-        assert row["cpu_usec_shared"] is None
-        assert row["mem_peak_exclusive_bytes"] is None
+    assert ack.status_code == 200, ack.text
+    stored = store.resource_reports[claim["attempt_id"]]
+    # What was posted changes nothing of what is stored, so all of it is there.
+    assert stored | report == stored
+    stored_long, stored_short = stored["tool_calls"]
+    assert stored_long | long_call == stored_long
+    assert stored_short | short_call == stored_short
+    assert stored_short["timing_source"] == "message", "an unmarked call claimed precision"
+    assert stored_short["process_cpu_usec"] is None, "what was not measured is not a zero"
+    [stored_process] = stored["processes"]
+    assert stored_process | process == stored_process
 
 
 async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_side(
@@ -333,9 +284,7 @@ async def test_a_superseded_attempt_cannot_relabel_what_the_live_one_used(
         headers=auth,
     )
     assert refused.status_code == 409
-
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
-    assert job["resources"] is None
+    assert store.resource_reports == {}
 
 
 def _turn_resources_body(
@@ -471,16 +420,14 @@ async def test_a_turn_resource_response_never_echoes_body_identity(
     assert "attempt_id" not in response.text
 
 
-async def test_an_unmeasured_turn_reports_nothing_rather_than_zero(
+async def test_a_turn_that_has_not_run_has_no_times_rather_than_zeros(
     client: AsyncClient, store: FakeStorage
 ):
-    """The distinction the whole feature rests on."""
     job_id = await _create_job(client)
 
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
+    job = (await client.get(f"/v1/turns/{job_id}")).json()
 
     assert job["telemetry_attempt_id"] is None
-    assert job["resources"] is None
     assert job["continuity_mode"] is None
     assert job["started_at"] is None
     assert job["finished_at"] is None
@@ -500,22 +447,18 @@ async def test_job_timing_does_not_invent_a_missing_attempt_finish(
         created_at=started - timedelta(minutes=1),
         updated_at=started + timedelta(minutes=5),
     )
-    store.attempt_telemetry[job_id] = [
-        {
-            "attempt_id": 100,
-            "attempt_no": 1,
-            "started_at": started,
-            "finished_at": None,
-        }
-    ]
+    store.newest_attempts[job_id] = {
+        "attempt_id": 100,
+        "started_at": started,
+        "finished_at": None,
+    }
 
-    for query in ("", "?include_resources=false"):
-        response = await client.get(f"/v1/agent/jobs/{job_id}{query}")
-        assert response.status_code == 200
-        job = response.json()
-        assert job["started_at"] == started.isoformat()
-        assert job["finished_at"] is None
-        assert job["duration_ms"] is None
+    response = await client.get(f"/v1/turns/{job_id}")
+    assert response.status_code == 200
+    job = response.json()
+    assert job["started_at"] == started.isoformat()
+    assert job["finished_at"] is None
+    assert job["duration_ms"] is None
 
 
 async def test_job_list_and_thread_do_not_substitute_job_dates_for_execution_timing(
@@ -529,16 +472,13 @@ async def test_job_list_and_thread_do_not_substitute_job_dates_for_execution_tim
         created_at=started - timedelta(minutes=1),
         updated_at=started + timedelta(minutes=5),
     )
-    store.attempt_telemetry[job_id] = [
-        {
-            "attempt_id": 100,
-            "attempt_no": 1,
-            "started_at": started,
-            "finished_at": started + timedelta(seconds=9),
-        }
-    ]
+    store.newest_attempts[job_id] = {
+        "attempt_id": 100,
+        "started_at": started,
+        "finished_at": started + timedelta(seconds=9),
+    }
 
-    for path in ("/v1/agent/jobs", f"/v1/agent/jobs/{job_id}/thread"):
+    for path in ("/v1/turns", f"/v1/tasks/{job_id}"):
         response = await client.get(path)
         assert response.status_code == 200
         job = response.json()["jobs"][0]
@@ -547,165 +487,29 @@ async def test_job_list_and_thread_do_not_substitute_job_dates_for_execution_tim
         assert job["duration_ms"] is None
 
 
-async def test_job_detail_keeps_each_retry_s_telemetry_on_its_attempt(
+async def test_a_job_s_times_are_those_of_its_newest_attempt(
     client: AsyncClient, store: FakeStorage
 ):
-    """Selecting an old transcript must never show the retry's measurements."""
     job_id = await _create_job(client)
     started = datetime(2026, 9, 3, 10, 0, tzinfo=UTC)
-    newest_started = started + timedelta(seconds=5)
-    store.attempt_telemetry = {
-        job_id: [
-            {
-                "attempt_id": 100,
-                "attempt_no": 1,
-                "continuity_mode": None,
-                "context_status": "lost",
-                "started_at": started,
-                "finished_at": started + timedelta(seconds=3),
-                "sampler_version": "2",
-                "cpu_usec": 1_000_000,
-                "sample_count": 3,
-                "coverage": 1.0,
-            },
-            {
-                "attempt_id": 101,
-                "attempt_no": 2,
-                "continuity_mode": "warm_native",
-                "context_status": "restored",
-                "started_at": newest_started,
-                "finished_at": newest_started + timedelta(seconds=9),
-                "sampler_version": "2",
-                "cpu_usec": 7_000_000,
-                "sample_count": 9,
-                "coverage": 1.0,
-            },
-        ]
+    finished = started + timedelta(seconds=9)
+    store.newest_attempts[job_id] = {
+        "attempt_id": 101,
+        "continuity_mode": "warm_native",
+        "context_status": "restored",
+        "started_at": started,
+        "finished_at": finished,
     }
 
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
+    job = (await client.get(f"/v1/turns/{job_id}")).json()
 
-    first, second = job["attempt_telemetry"]
-    assert (first["attempt_id"], first["attempt_no"]) == (100, 1)
-    assert first["duration_ms"] == 3_000
-    assert second["duration_ms"] == 9_000
-    assert first["started_at"] == started.isoformat()
-    assert second["started_at"] == newest_started.isoformat()
-    assert "resources" not in first and "resources" not in second
-    # Existing clients still receive the newest attempt at the top level.
     assert job["telemetry_attempt_id"] == 101
-    assert job["started_at"] == newest_started.isoformat()
-    assert job["finished_at"] == (newest_started + timedelta(seconds=9)).isoformat()
+    assert (job["continuity_mode"], job["context_status"]) == ("warm_native", "restored")
+    assert (job["started_at"], job["finished_at"]) == (started.isoformat(), finished.isoformat())
     assert job["duration_ms"] == 9_000
-    assert job["resources"]["cpu_usec"] == 7_000_000
-
-    lightweight = (await client.get(f"/v1/agent/jobs/{job_id}?include_resources=false")).json()
-    assert lightweight["started_at"] == job["started_at"]
-    assert lightweight["finished_at"] == job["finished_at"]
-    assert lightweight["duration_ms"] == job["duration_ms"]
-
-    old = (await client.get(f"/v1/agent/jobs/{job_id}/attempts/100/telemetry")).json()
-    assert old["attempt_id"] == 100
-    assert old["duration_ms"] == 3_000
-    assert old["resources"]["cpu_usec"] == 1_000_000
-
-
-async def test_retry_picker_polls_only_summaries_and_fetches_one_detail(
-    client: AsyncClient, store: FakeStorage, monkeypatch
-):
-    """Adding retries must not multiply the polled tool/process payload."""
-    job_id = await _create_job(client)
-    store.attempt_telemetry[job_id] = [
-        {
-            "attempt_id": attempt_id,
-            "attempt_no": attempt_id,
-            "sampler_version": "2",
-            "sample_count": 1,
-            "coverage": 1.0,
-            "cpu_usec": attempt_id,
-            "tool_calls": [
-                {"call_seq": seq + 1, "tool_use_id": f"t{seq}", "tool_name": "Read"}
-                for seq in range(500)
-            ],
-        }
-        for attempt_id in range(1, 13)
-    ]
-    read_detail = AsyncMock(wraps=store.job_turn_telemetry)
-    monkeypatch.setattr(store, "job_turn_telemetry", read_detail)
-    # The real store already returns scalar summaries, independently of the
-    # detail reader. Keep the fake faithful to that separate query.
-    summaries = [
-        {key: row[key] for key in ("attempt_id", "attempt_no")}
-        for row in store.attempt_telemetry[job_id]
-    ]
-    monkeypatch.setattr(store, "job_attempts_telemetry", AsyncMock(return_value=summaries))
-    for _ in range(2):
-        response = await client.get(f"/v1/agent/jobs/{job_id}?include_resources=false")
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["attempt_telemetry"]) == 12
-        assert data["resources"] is None
-        assert b'"tool_calls"' not in response.content
-        assert b'"processes"' not in response.content
-        assert len(response.content) < 5_000
-    read_detail.assert_not_awaited()
-    # Supply the full row only when the singular reader is called.
-    read_detail.side_effect = lambda **kwargs: store.attempt_telemetry[job_id][
-        kwargs["attempt_id"] - 1
-    ]
-    detail = await client.get(f"/v1/agent/jobs/{job_id}/attempts/3/telemetry")
-    assert detail.status_code == 200
-    assert len(detail.json()["resources"]["tool_calls"]) == 500
-    read_detail.assert_awaited_once_with(job_id=job_id, attempt_id=3)
-
-
-async def test_attempt_telemetry_is_fenced_to_the_owned_job(
-    client: AsyncClient, store: FakeStorage
-):
-    job_id = await _create_job(client)
-    another = await _create_job(client)
-    store.attempt_telemetry[another] = [{"attempt_id": 999, "attempt_no": 1}]
-    assert (await client.get(f"/v1/agent/jobs/{job_id}/attempts/999/telemetry")).status_code == 404
-    store.jobs[another]["user_id"] = "someone-else"
-    assert (await client.get(f"/v1/agent/jobs/{another}/attempts/999/telemetry")).status_code == 404
 
 
 # ── Reasoning effort ───────────────────────────────────────────────────
-
-
-async def test_a_thread_read_returns_what_earlier_turns_did(
-    client: AsyncClient, store: FakeStorage
-):
-    """A follow-up must not make the previous turn's tool activity unreachable."""
-    first_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
-    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
-    await client.post(
-        f"/v1/agent/worker/jobs/{first_id}/events:batch",
-        json={
-            "events": [
-                {"event_type": "tool_use", "payload": {"id": "t1", "name": "Bash"}, "event_seq": 1},
-                {"event_type": "message", "payload": {"text": "done"}, "event_seq": 2},
-            ]
-        },
-        headers=auth,
-    )
-    # With the worker's credential: the first turn has to have finished for
-    # the message below to become the next turn rather than wait for it.
-    finished = await client.post(
-        f"/v1/agent/worker/jobs/{first_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-    assert finished.status_code == 200
-    second = await _send(client, store, first_id, {"prompt": "and now the docs"})
-    second_id = second.json()["job"]["id"]
-
-    per_job = (await client.get(f"/v1/agent/jobs/{second_id}/events")).json()
-    assert per_job["events"] == []
-
-    thread = (await client.get(f"/v1/agent/jobs/{second_id}/thread/events")).json()
-    assert [event["event_type"] for event in thread["events"]] == ["tool_use", "message"]
-    assert {event["turn_no"] for event in thread["events"]} == {1}
-    assert thread["events"][0]["payload"]["name"] == "Bash"
 
 
 async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
@@ -736,7 +540,7 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
     monkeypatch.setattr(store, "list_sessions", listing, raising=False)
 
     response = await client.get(
-        "/v1/agent/sessions",
+        "/v1/tasks",
         params={
             "archived": "true",
             "search": "  Stable  ",
@@ -771,9 +575,9 @@ async def test_session_list_rejects_bad_cursor_and_display_filters(
 ):
     listing = AsyncMock(side_effect=ValueError("Invalid pagination cursor for these filters."))
     monkeypatch.setattr(store, "list_sessions", listing, raising=False)
-    assert (await client.get("/v1/agent/sessions?cursor=bad")).status_code == 400
+    assert (await client.get("/v1/tasks?cursor=bad")).status_code == 400
     for params in ({"state": "succeeded"}, {"limit": 201}, {"search": "bad\x00search"}):
-        assert (await client.get("/v1/agent/sessions", params=params)).status_code == 422
+        assert (await client.get("/v1/tasks", params=params)).status_code == 422
     assert listing.await_count == 1
 
 
@@ -790,12 +594,12 @@ async def test_session_mutations_use_explicit_owner_snapshot(
     monkeypatch.setattr(store, "set_sessions_archived", archive, raising=False)
     monkeypatch.setattr(store, "delete_sessions", delete, raising=False)
     response = await client.post(
-        "/v1/agent/sessions/archive", json={"thread_ids": thread_ids, "archived": False}
+        "/v1/tasks/archive", json={"thread_ids": thread_ids, "archived": False}
     )
     assert response.status_code == 200
     assert all(row["archived"] is False for row in response.json()["sessions"])
     archive.assert_awaited_once_with(thread_ids=thread_ids, user_id=_OWNER, archived=False)
-    response = await client.post("/v1/agent/sessions/delete", json={"thread_ids": thread_ids})
+    response = await client.post("/v1/tasks/delete", json={"thread_ids": thread_ids})
     assert response.status_code == 200 and response.json() == {"thread_ids": thread_ids}
     delete.assert_awaited_once_with(thread_ids=thread_ids, user_id=_OWNER)
 
@@ -812,7 +616,7 @@ async def test_session_delete_conflicts_have_actionable_types(
 ):
     delete = AsyncMock(side_effect=refusal())
     monkeypatch.setattr(store, "delete_sessions", delete, raising=False)
-    response = await client.post("/v1/agent/sessions/delete", json={"thread_ids": ["athr_1"]})
+    response = await client.post("/v1/tasks/delete", json={"thread_ids": ["athr_1"]})
     assert response.status_code == status
     assert response.json()["detail"]["error"]["type"] == error
 
@@ -833,28 +637,26 @@ async def test_session_delete_closes_released_residencies(
     monkeypatch.setattr(
         store, "get_host", AsyncMock(return_value={"host": "runner-a"}), raising=False
     )
-    manager = SimpleNamespace(
-        shared_residency_lost=AsyncMock(
-            side_effect=RuntimeError("unreachable") if manager_fails else None
-        )
+    closed = AsyncMock(
+        return_value=member_state(),
+        side_effect=RuntimeError("unreachable") if manager_fails else None,
     )
+    manager = HostOf({RESIDENCY_LOST: closed})
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", lambda host: manager)
 
     app = _build_app(store)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post(
-            "/v1/agent/sessions/delete", json={"thread_ids": ["athr_1", "athr_2"]}
-        )
+        response = await client.post("/v1/tasks/delete", json={"thread_ids": ["athr_1", "athr_2"]})
     # The delete has committed; a host that cannot be reached now closes the
     # process on its next residency heartbeat instead.
     assert response.status_code == 200
     assert response.json() == {"thread_ids": ["athr_1", "athr_2"]}
     # Rows are closed concurrently, so only the set of calls is fixed.
-    assert sorted(manager.shared_residency_lost.await_args_list, key=lambda made: made.args[0]) == [
-        call("athr_1", generation=4),
-        call("athr_2", generation=2),
-    ]
+    assert sorted(
+        (asked.path["thread_id"], asked.request.generation)
+        for (asked,), _ in closed.await_args_list
+    ) == [("athr_1", 4), ("athr_2", 2)]
 
 
 async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
@@ -879,11 +681,12 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     )
     never = asyncio.Event()
 
-    async def silent(thread_id: str, *, generation: int) -> dict:
+    async def silent(_asked: Asked) -> dict[str, Any]:
         await never.wait()
-        return {}
+        return member_state()
 
-    manager = SimpleNamespace(shared_residency_lost=AsyncMock(side_effect=silent))
+    closed = AsyncMock(side_effect=silent)
+    manager = HostOf({RESIDENCY_LOST: closed})
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", lambda host: manager)
 
     app = _build_app(store)
@@ -892,7 +695,7 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     started = loop.time()
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await asyncio.wait_for(
-            client.post("/v1/agent/sessions/delete", json={"thread_ids": thread_ids}),
+            client.post("/v1/tasks/delete", json={"thread_ids": thread_ids}),
             timeout=5,
         )
     assert response.status_code == 200
@@ -900,9 +703,7 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     # One deadline for the whole batch, not one per silent host.
     assert loop.time() - started < 2
     # At most the bounded number of hosts was being waited on.
-    assert (
-        manager.shared_residency_lost.await_count == residency.RELEASED_RESIDENCY_CLOSE_CONCURRENCY
-    )
+    assert closed.await_count == residency.RELEASED_RESIDENCY_CLOSE_CONCURRENCY
 
 
 @pytest.mark.parametrize("thread_ids", [[], [""], ["a", "a"]])
@@ -911,25 +712,25 @@ async def test_session_mutations_refuse_ambiguous_selections(client: AsyncClient
         ("archive", {"thread_ids": thread_ids, "archived": False}),
         ("delete", {"thread_ids": thread_ids}),
     ):
-        assert (await client.post(f"/v1/agent/sessions/{path}", json=body)).status_code == 422
+        assert (await client.post(f"/v1/tasks/{path}", json=body)).status_code == 422
     too_many = {"thread_ids": [f"athr_{index}" for index in range(1001)]}
-    assert (await client.post("/v1/agent/sessions/delete", json=too_many)).status_code == 422
+    assert (await client.post("/v1/tasks/delete", json=too_many)).status_code == 422
 
 
 async def test_archived_history_is_readable_but_follow_up_requires_unarchive(
     client: AsyncClient, store: FakeStorage
 ):
     job_id = await _create_job(client)
-    assert (await client.post(f"/v1/agent/jobs/{job_id}/archive")).status_code == 200
-    detail = await client.get(f"/v1/agent/jobs/{job_id}")
+    assert (await client.patch(f"/v1/tasks/{job_id}", json={"archived": True})).status_code == 200
+    detail = await client.get(f"/v1/turns/{job_id}")
     assert detail.status_code == 200 and detail.json()["archived_at"] is not None
-    assert (await client.get(f"/v1/agent/jobs/{job_id}/thread")).status_code == 200
+    assert (await client.get(f"/v1/tasks/{job_id}")).status_code == 200
     blocked = await _send(client, store, job_id, {"prompt": "continue"})
     assert blocked.status_code == 409
     assert blocked.json()["detail"]["error"]["type"] == "session_archived"
     assert len(store.jobs) == 1
     assert store.pending == {}
-    assert (await client.delete(f"/v1/agent/jobs/{job_id}/archive")).status_code == 200
+    assert (await client.patch(f"/v1/tasks/{job_id}", json={"archived": False})).status_code == 200
     assert (await _send(client, store, job_id, {"prompt": "continue"})).status_code == 201
 
 
@@ -1102,27 +903,28 @@ async def test_deleted_history_cannot_be_read_resumed_forked_or_used_as_workspac
     job_id = await _create_job(client)
     thread_id = _thread_of(store, job_id)
     store.jobs[job_id]["deleted_at"] = datetime.now(UTC)
-    for suffix in (
-        "",
-        "/thread",
-        "/thread/stats",
-        "/thread/events",
-        "/events",
-        "/stream",
-        "/files",
-        "/git",
+    for path in (
+        f"turns/{job_id}",
+        f"tasks/{job_id}",
+        f"tasks/{thread_id}",
+        f"tasks/{job_id}/stats",
+        f"tasks/{job_id}/trajectory",
+        f"turns/{job_id}/trajectory/stream",
+        f"turns/{job_id}/attempts/100/records",
+        f"tasks/{job_id}/files",
+        f"tasks/{job_id}/git",
     ):
-        response = await client.get(f"/v1/agent/jobs/{job_id}{suffix}")
-        assert response.status_code == 404, (suffix, response.text)
+        response = await client.get(f"/v1/{path}")
+        assert response.status_code == 404, (path, response.text)
     for suffix, body in (("/fork", {}), ("/cancel", {})):
-        response = await client.post(f"/v1/agent/jobs/{job_id}{suffix}", json=body)
+        response = await client.post(f"/v1/turns/{job_id}{suffix}", json=body)
         assert response.status_code == 404, (suffix, response.text)
     # The conversation's own routes answer the same way: a message, the queue,
     # and continuing it.
     for method, path, body in (
-        ("POST", f"/v1/agent/threads/{thread_id}/messages", {"prompt": "continue"}),
-        ("GET", f"/v1/agent/threads/{thread_id}/messages", None),
-        ("POST", f"/v1/agent/threads/{thread_id}/queue/resume", None),
+        ("POST", f"/v1/tasks/{thread_id}/messages", {"prompt": "continue"}),
+        ("GET", f"/v1/tasks/{thread_id}/messages", None),
+        ("POST", f"/v1/tasks/{thread_id}/queue/resume", None),
     ):
         response = await client.request(method, path, json=body)
         assert response.status_code == 404, (path, response.text)
@@ -1134,7 +936,7 @@ async def test_a_submission_key_reaches_the_store_with_a_fingerprint(
 ):
     """The ``Idempotency-Key`` header becomes the job's submission key."""
     response = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"}),
         headers={"Idempotency-Key": "submit-1"},
     )
@@ -1164,9 +966,9 @@ async def test_a_blank_submission_key_is_refused_before_anything_is_stored(
     create = on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"})
 
     answers = [
-        await client.post("/v1/agent/jobs", json=create, headers=headers),
+        await client.post("/v1/tasks", json=create, headers=headers),
         await _send(client, store, job_id, {"prompt": "and then"}, headers=headers),
-        await client.post(f"/v1/agent/jobs/{job_id}/fork", headers=headers),
+        await client.post(f"/v1/turns/{job_id}/fork", headers=headers),
     ]
 
     assert [answer.status_code for answer in answers] == [422, 422, 422]
@@ -1221,7 +1023,7 @@ async def test_a_reused_key_under_different_content_is_a_409(
 
     monkeypatch.setattr(store, "create_job", conflict)
     response = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"}),
         headers={"Idempotency-Key": "submit-1"},
     )
@@ -1259,19 +1061,19 @@ async def test_a_create_resend_after_a_connection_disconnects_returns_the_first_
     body = _job_body(mcp_bindings=[_binding(row["id"])])
     headers = {"Idempotency-Key": "submit-1"}
 
-    first = await client.post("/v1/agent/jobs", json=body, headers=headers)
+    first = await client.post("/v1/tasks", json=body, headers=headers)
     assert first.status_code == 201, first.text
 
     assert (
         await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
     )
 
-    again = await client.post("/v1/agent/jobs", json=body, headers=headers)
+    again = await client.post("/v1/tasks", json=body, headers=headers)
     assert again.status_code == 201, again.text
     assert again.json()["id"] == first.json()["id"]
     assert len(store.jobs) == 1
 
-    fresh = await client.post("/v1/agent/jobs", json=body, headers={"Idempotency-Key": "submit-2"})
+    fresh = await client.post("/v1/tasks", json=body, headers={"Idempotency-Key": "submit-2"})
     assert fresh.status_code == 400, fresh.text
     assert len(store.jobs) == 1
 
@@ -1292,7 +1094,7 @@ async def test_selected_skills_are_snapshotted_and_delivered_only_to_worker(
     lookup = AsyncMock(return_value=rows)
     monkeypatch.setattr(store, "select_skills", lookup)
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
         headers={"Idempotency-Key": "skill-submit"},
     )
@@ -1309,7 +1111,7 @@ async def test_selected_skills_are_snapshotted_and_delivered_only_to_worker(
     # A resend must retain the first accepted content even if defaults changed.
     lookup.reset_mock()
     replay = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
         headers={"Idempotency-Key": "skill-submit"},
     )
@@ -1334,7 +1136,7 @@ async def test_selected_skills_are_snapshotted_and_delivered_only_to_worker(
 @pytest.mark.parametrize("selection,status", [([999], 400), ([5, 5], 400), ([0], 422)])
 async def test_invalid_skill_selections_never_create_jobs(client, store, selection, status):
     result = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -1349,6 +1151,36 @@ async def test_invalid_skill_selections_never_create_jobs(client, store, selecti
 
 
 # ── Returning a turn that never started ─────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("attempt_no", "goes_back"), [(2, True), (3, False)])
+async def test_the_control_plane_decides_whether_a_turn_is_tried_again(
+    store: FakeStorage, attempt_no: int, goes_back: bool
+):
+    """It answers and changes nothing. A turn whose lease is over is another's to decide."""
+    store.tries = Tries(attempt_no=attempt_no)
+    transport = ASGITransport(app=_build_app(store))
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        job_id = await _create_job(client)
+        claim = await client.post("/v1/agent/worker/claim", json=_claim_body("worker-1"))
+        auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+        path = f"/v1/agent/worker/jobs/{job_id}/start-failed"
+        before = dict(store.jobs[job_id])
+
+        answers = [
+            await client.post(path, json={"reason": "sandbox_stopped"}, headers=auth)
+            for _ in range(2)
+        ]
+        assert store.jobs[job_id] == before
+        assert (await client.post(path, json={"reason": "sandbox_stopped"})).status_code == 401
+        refused = await client.post(path, json={"reason": "Not a code"}, headers=auth)
+        assert refused.status_code == 422
+        store.jobs[job_id]["state"] = "queued"
+        late = await client.post(path, json={"reason": "sandbox_stopped"}, headers=auth)
+
+    assert [answer.json() for answer in answers] == [{"goes_back": goes_back}] * 2
+    assert (late.status_code, late.json()["detail"]["error"]["type"]) == (409, "lease_lost")
 
 
 @pytest.mark.asyncio
@@ -1492,7 +1324,7 @@ async def test_claim_loads_current_default_servers_and_skips_unavailable_ones(
     )
     paused = store.connect_mcp(user_id=_OWNER, label="Paused")
     store.mcp_connections[paused["id"]]["enabled"] = False
-    created = await client.post("/v1/agent/jobs", json=_job_body(runtime=runtime))
+    created = await client.post("/v1/tasks", json=_job_body(runtime=runtime))
     assert created.status_code == 201
     thread = created.json()["thread_id"]
     # The real repository creates these defaults on list; storage tests exercise
@@ -1540,7 +1372,7 @@ async def test_claim_puts_durable_memories_with_their_ids_before_the_task(
     monkeypatch.setattr(store, "task_memories", read, raising=False)
     monkeypatch.setattr(store, "mark_memories_used", mark, raising=False)
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
     )
     assert created.status_code == 201, created.text
@@ -1560,7 +1392,7 @@ async def test_unavailable_durable_memory_never_blocks_a_claim(client, store, mo
         store, "task_memories", AsyncMock(side_effect=RuntimeError("down")), raising=False
     )
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
     )
     assert created.status_code == 201, created.text

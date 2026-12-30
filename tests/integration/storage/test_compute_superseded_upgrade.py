@@ -10,10 +10,11 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.support.compute_resources import fence, operation, resource
 from tests.support.compute_rotation import ready_slot, rig, run_all
+from tests.support.storage import partial_storage
 
-from cloud_agent.application import compute_reconcile
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_setup import HostRelease
+from cloud_agent.application.compute import compute_reconcile
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_setup import HostRelease
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent_shared.shared_protocol import shared_deployment_capability
 
@@ -68,7 +69,7 @@ async def test_a_superseded_upgrade_ends_cancelled_and_keeps_why_it_waited(
             repository=repo,
             queue_inspection=AsyncMock(),
         ),
-        host_pool=host_pool_store.host_pool,
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
         bootstrap=bootstrap,
     )
     await reconciler.execute(claimed)

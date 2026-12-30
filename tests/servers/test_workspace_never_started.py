@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
@@ -13,11 +14,14 @@ from httpx import (
 )
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
+    _attach_shared_workspace,
     _build_app,
     _create_job,
     _send,
     store,
 )
+
+from cloud_agent.application.workspace import chat_workspace
 
 if TYPE_CHECKING:
     from tests.support.fake_storage import (
@@ -44,7 +48,7 @@ def _no_host_took_it(store: FakeStorage, monkeypatch) -> None:
 
 async def _workspace_answers(client: AsyncClient, job_id: str) -> dict[str, object]:
     """What each workspace request of the Terminal and Files tabs is answered."""
-    base = f"/v1/agent/jobs/{job_id}"
+    base = f"/v1/tasks/{job_id}"
     answers = {
         "list terminals": await client.get(f"{base}/terminals"),
         "open a terminal": await client.post(f"{base}/terminals", json={"rows": 24, "cols": 80}),
@@ -80,7 +84,7 @@ async def test_a_chat_stopped_while_queued_never_started_a_workspace(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
         job_id = await _create_job(client)
-        stopped = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+        stopped = await client.post(f"/v1/turns/{job_id}/cancel")
         assert stopped.json()["state"] == "cancelled"
         answers = await _workspace_answers(client, job_id)
 
@@ -96,7 +100,7 @@ async def test_an_earlier_turn_waits_with_the_chat_whose_next_turn_is_queued(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
         first = await _create_job(client)
-        stopped = await client.post(f"/v1/agent/jobs/{first}/cancel")
+        stopped = await client.post(f"/v1/turns/{first}/cancel")
         assert stopped.json()["state"] == "cancelled"
         sent = await _send(client, store, first, {"prompt": "try again"})
         assert sent.status_code == 201
@@ -128,3 +132,33 @@ async def test_a_queued_chat_files_tab_waits_as_its_terminal_does(store: FakeSto
     # The download answers that the chat has no retained workspace yet, as before.
     assert answers.pop("download")[1]["type"] == "workspace_unavailable"
     assert answers == dict.fromkeys(answers, terminal)
+
+
+@pytest.mark.parametrize("state", ["provisioning", "starting"])
+@pytest.mark.parametrize("stopped", [True, False])
+async def test_looking_at_the_files_makes_no_sandbox(
+    store: FakeStorage, monkeypatch, state: str, stopped: bool
+):
+    """A server has the chat but has not made its container, which only a turn may ask for."""
+    manager = AsyncMock()
+
+    async def host(*, job_id: str) -> dict[str, str]:
+        return {"host": "runner-test", "sandbox_manager_url": "http://sandbox-manager"}
+
+    monkeypatch.setattr(store, "host_for_job", host)
+    monkeypatch.setattr(chat_workspace, "sandbox_manager_for_host", lambda _host: manager)
+    async with AsyncClient(
+        transport=ASGITransport(app=_build_app(store)), base_url="http://test"
+    ) as client:
+        job_id = await _create_job(client)
+        if stopped:
+            assert (await client.post(f"/v1/turns/{job_id}/cancel")).status_code == 200
+        _attach_shared_workspace(store, job_id)
+        store.jobs[job_id]["thread_sandbox"].update(state=state, container_id=None)
+        answers = await _workspace_answers(client, job_id)
+
+    manager.send.assert_not_called()
+    expected = "workspace_not_started" if stopped else "workspace_not_ready"
+    assert {name: error["type"] for name, (_, error) in answers.items()} == dict.fromkeys(
+        answers, expected
+    )

@@ -1,16 +1,18 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Duration } from '@/components/ui/Duration';
 import { Term } from '@/components/ui/Term';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { say, type Message } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
 
 import { DetailSection, recordedAt } from './StepDetailParts';
 import { elapsedLabel, type RunFacts } from './runFacts';
 import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { Button } from '@/components/ui/Button';
 
 const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   queued: 'turnNavigation.state.queued',
@@ -28,7 +30,7 @@ type RestartProps = {
 
 /**
  * The turn's state and elapsed time, why it failed or stopped, what to do next, and the restart
- * button, which is aria-disabled rather than disabled so focus stays on it.
+ * button.
  */
 function RunSummary({
   turnNo,
@@ -38,23 +40,21 @@ function RunSummary({
   onRestart,
 }: { turnNo: number; facts: RunFacts } & RestartProps) {
   const t = useT();
-  const { state, startedAt, finishedAt, failureNote, guidance, restartable } = facts;
+  const { state, startedAt, finishedAt, failureNote, guidance, restart } = facts;
   return (
     <section
       aria-label={t('runDetails.summary', { number: turnNo })}
       className={`rounded-xl border p-4 ${
         state === 'failed'
-          ? 'border-red-200 bg-red-50/60 dark:border-red-500/25 dark:bg-red-500/5'
-          : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
+          ? 'border-status-error/30 bg-status-error-tint'
+          : 'border-border bg-surface-hover/60'
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {t('turnNavigation.turn', { turn: turnNo })}
-          </p>
+          <p className="text-xs text-muted">{t('turnNavigation.turn', { turn: turnNo })}</p>
           <h3
-            className={`mt-1 text-lg font-semibold ${state === 'failed' ? 'text-red-800 dark:text-red-300' : 'text-gray-900 dark:text-gray-100'}`}
+            className={`mt-1 text-lg font-semibold ${state === 'failed' ? 'text-status-error' : 'text-foreground'}`}
           >
             {state === 'failed' ? <ErrorIcon className="mr-1.5 align-[-0.125em]" /> : null}
             {state ? t(STATE_LABEL[state]) : t('runDetails.notRecorded')}
@@ -62,32 +62,25 @@ function RunSummary({
         </div>
         <div className="text-right">
           <p className="text-xs text-secondary">{t('runDetails.elapsed')}</p>
-          <p className="mt-1 text-sm font-medium tabular-nums text-gray-800 dark:text-gray-200">
+          <p className="mt-1 text-sm font-medium tabular-nums text-foreground">
             {elapsedLabel(startedAt, finishedAt, t)}
           </p>
         </div>
       </div>
       {failureNote ? (
-        <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-gray-800 [overflow-wrap:anywhere] dark:text-gray-200">
+        <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
           {failureNote}
         </p>
       ) : null}
-      {guidance ? (
-        <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">{guidance}</p>
-      ) : null}
-      {restartable ? (
+      {guidance ? <p className="mt-2 text-xs leading-relaxed text-secondary">{guidance}</p> : null}
+      {restart ? (
         <div className="mt-4">
           {restartError ? (
             <ErrorText className="text-[12px]">{say(t, restartError)}</ErrorText>
           ) : null}
-          <button
-            type="button"
-            onClick={onRestart}
-            aria-disabled={restarting || undefined}
-            className="ui-button ui-button-secondary text-[13px] ui-button-held"
-          >
+          <Button size="sm" busy={restarting || undefined} onClick={onRestart}>
             {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
-          </button>
+          </Button>
         </div>
       ) : null}
     </section>
@@ -97,6 +90,7 @@ function RunSummary({
 export function RunOverviewTab({
   turnNo,
   job,
+  attempts,
   facts,
   restarting,
   restartError,
@@ -107,13 +101,13 @@ export function RunOverviewTab({
   turnNo: number;
   /** The turn's row, when the page has it. */
   job?: AgentJobApi | null;
+  attempts: readonly AttemptLog[];
   facts: RunFacts;
   onOpenMeasurements: () => void;
   onOpenGitDiff: () => void;
 } & RestartProps) {
   const t = useT();
   const { turnFallback, startedAt, finishedAt, openUrl } = facts;
-  const attemptRows = job?.attempt_telemetry ?? [];
   return (
     <>
       <RunSummary
@@ -137,27 +131,27 @@ export function RunOverviewTab({
         </Fact>
       </Facts>
 
-      {attemptRows.length ? (
+      {attempts.length ? (
         <DetailSection title={t('runDetails.attempts')}>
           <ul className="space-y-1">
-            {attemptRows.map((attempt) => (
+            {attempts.map((attempt) => (
               <li
                 key={attempt.attempt_id}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded border border-gray-200 px-2.5 py-1.5 text-[12px] dark:border-white/10"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded border border-border px-2.5 py-1.5 text-[12px]"
               >
-                <span className="font-medium text-gray-800 dark:text-gray-200">
+                <span className="font-medium text-foreground">
                   {t('turnNavigation.attempt', { attempt: attempt.attempt_no })}
                 </span>
-                <span className="text-gray-500 dark:text-gray-400">
+                <span className="text-muted">
                   <Term tip={t('runDetails.continuityTip')}>
                     {attempt.continuity_mode ?? t('runDetails.noContinuity')}
                   </Term>
                 </span>
-                <span className="text-gray-500 dark:text-gray-400">
+                <span className="text-muted">
                   {attempt.context_status ?? t('runDetails.noContext')}
                 </span>
-                <span className="ml-auto tabular-nums text-gray-500 dark:text-gray-400">
-                  {formatDuration(attempt.duration_ms) ?? t('runDetails.noDuration')}
+                <span className="ml-auto tabular-nums text-muted">
+                  <Duration whole ms={attempt.duration_ms} none={t('runDetails.noDuration')} />
                 </span>
               </li>
             ))}
@@ -168,13 +162,9 @@ export function RunOverviewTab({
       <DetailSection title={t('stepDetails.tab.measurements')} onOpen={onOpenMeasurements} />
 
       <DetailSection title={t('runDetails.workspace')} about={t('runDetails.diffNote')}>
-        <button
-          type="button"
-          onClick={onOpenGitDiff}
-          className="ui-button ui-button-secondary text-[13px]"
-        >
+        <Button size="sm" onClick={onOpenGitDiff}>
           {t('runDetails.openDiff')}
-        </button>
+        </Button>
         {openUrl ? (
           <a
             href={openUrl}

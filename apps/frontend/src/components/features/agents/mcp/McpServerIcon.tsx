@@ -13,7 +13,7 @@ const SERVICE_ICONS: Record<string, string> = {
   linear: 'https://linear.app/favicon.ico',
   notion: 'https://www.notion.so/images/favicon.ico',
   figma: 'https://static.figma.com/app/icon/1/favicon.ico',
-  supabase: 'https://supabase.com/favicon/favicon-96x96.png',
+  supabase: 'https://supabase.com/favicon/apple-icon-180x180.png',
   sentry: 'https://sentry.io/favicon.ico',
 };
 const PUBLISHERS: Record<string, string> = {
@@ -43,7 +43,7 @@ export function McpServerIcon({
   return (
     <span
       aria-hidden="true"
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-100 bg-white text-sm font-semibold text-gray-700 dark:border-gray-200 dark:bg-gray-100 dark:text-gray-700"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-tile text-sm font-semibold text-tile-ink"
     >
       {src ? (
         // Registry assets are untrusted images, never inline SVG or HTML.

@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, RELEASE, harness
 
-from cloud_agent.application import compute_reconcile
-from cloud_agent.application.compute_setup import host_release_blocks_rotation
-from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
-from cloud_agent.schemas.compute import RenewalPolicy
+from cloud_agent.application.compute import compute_reconcile
+from cloud_agent.application.compute.compute_setup import host_release_blocks_rotation
+from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
+from cloud_agent.domain.compute_values import RenewalPolicy
 
 
 @pytest.mark.asyncio

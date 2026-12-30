@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -19,6 +18,7 @@ from tests.support.sandbox_restores import (
 
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.domain.projects import resolve_project_repositories
+from cloud_agent.domain.usage_sums import UsageSelection
 from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 
@@ -74,15 +74,8 @@ async def _chats(store: Storage, repo: str | None = None) -> dict[str, tuple]:
 
 async def _usage_runs(store: Storage, repo: str | None = None) -> int:
     """How many turns Usage counts."""
-    parts = store.admin_usage.run_sums(
-        repo=repo, max_runs=10, max_attempts=10, deadline=time.monotonic() + 30, **_window()
-    )
-    return sum(
-        row["run_count"]
-        for (sums, *_) in [part async for part in parts]
-        for row in sums
-        if row["level"] == "all"
-    )
+    usage = await store.admin_usage.sums(UsageSelection(repo=repo, **_window()), by=("model",))
+    return usage.total.run_count
 
 
 async def test_a_projects_chat_is_shown_and_found_by_its_repositories(job_store: Storage) -> None:

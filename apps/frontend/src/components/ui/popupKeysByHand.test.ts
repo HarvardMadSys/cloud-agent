@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { read, sources } from '@/styles/colorTestSupport';
+import { read, sources } from '@/design/tests/colorTestSupport';
 
 /**
  * Fails when a popup closes itself, a list answers the arrow keys, or a field tells an input
@@ -40,18 +40,17 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/ui/SuggestionInput.tsx': 'opens the list from its field',
       [`${AGENTS}/composer/Picker.tsx`]: 'opens the list from its button',
       [`${AGENTS}/composer/RunSettings.tsx`]: 'opens the panel from its button',
-      [`${AGENTS}/sidebar/AccountMenu.tsx`]: 'into a submenu and out of it',
-      [`${AGENTS}/sidebar/AgentsSidebar.tsx`]: 'from the search field to its results',
-      [`${AGENTS}/goal/useGoalCommand.ts`]: 'leaves Home and End to the message box',
+      [`${AGENTS}/sidebar/AccountMenuPanel.tsx`]: 'into a submenu and out of it',
+      [`${AGENTS}/sidebar/useSidebarSearch.ts`]: 'from the search field to its results',
+      [`${AGENTS}/composer/useGoalCommand.ts`]: 'leaves Home and End to the message box',
       // The home page is downloaded whole by a reader who signs out, so it brings no part of the
       // app with it (`first-load.spec.ts`).
       'components/features/landing/ProductWindowWorkspace.tsx': 'the tabs of a picture of the app',
-      'components/ui/ListField.tsx': 'from its input to its entries, and Alt moves an entry',
-      // Not lists: a value, a width, an order or a scroll position.
+      'components/ui/listEntries.tsx': 'from the field to its entries, and Alt moves an entry',
+      // Not lists: a value, a width or an order.
       'components/ui/AmountField.tsx': 'the next number up or down',
       'app/(agents)/admin/hosts/CapacityChart.tsx': 'a point on a chart',
       [`${AGENTS}/context/dashboard/ContextTrend.tsx`]: 'a point on a chart',
-      'components/ui/TableScrollbar.tsx': 'a scrollbar',
       [`${AGENTS}/useResizablePane.ts`]: 'the width of a pane',
       [`${AGENTS}/sidebar/useSidebarReorder.ts`]: 'Alt and an arrow move a row',
       'lib/scroll.ts': 'the keys that scroll',

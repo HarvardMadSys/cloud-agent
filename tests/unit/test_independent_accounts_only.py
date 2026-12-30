@@ -11,7 +11,6 @@ import importlib.util
 import re
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -22,16 +21,17 @@ from tests.support.owners import (
     account_record,
     use_session_secret,
 )
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import (
     LocalOwnerDirectory,
     OwnerDirectoryError,
 )
-from cloud_agent.application.job_admission import _admit_effort
-from cloud_agent.application.model_connections import model_connections_enabled
+from cloud_agent.application.messages.job_admission import _admit_effort
+from cloud_agent.application.models.model_connections import model_connections_enabled
 from cloud_agent.bootstrap.identity import bind_identity_source
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.schemas.jobs import AgentJobCreate
 
 pytestmark = pytest.mark.asyncio
@@ -65,10 +65,10 @@ async def test_the_app_serves_no_gateway_route():
     for removed in (
         "/v1/session/login",
         "/v1/session/callback",
-        "/v1/agent/model-preference",
-        "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/messages/{message_id}/request",
-        "/v1/agent/jobs/{job_id}/usage/refresh",
-        "/v1/agent/jobs/{job_id}/thread/model-ttft",
+        "/v1/model-preference",
+        "/v1/turns/{turn_id}/attempts/{attempt_id}/messages/{message_id}/request",
+        "/v1/turns/{turn_id}/usage/refresh",
+        "/v1/tasks/{task_id}/model-ttft",
     ):
         assert removed not in paths
     assert not [
@@ -76,7 +76,7 @@ async def test_the_app_serves_no_gateway_route():
         for path in paths
         if "oncall" in path or "llm-request" in path or path.endswith("/model-ttft")
     ]
-    assert not [path for path in paths if path.startswith("/admin/agent/steps")]
+    assert not [path for path in paths if path.startswith("/v1/admin/steps")]
 
 
 async def test_startup_needs_the_account_key(monkeypatch):
@@ -108,7 +108,8 @@ async def test_a_job_on_the_owners_connection_is_admitted(monkeypatch):
         model=CONNECTION_MODEL,
         model_connection_id=CONNECTION_ID,
     )
-    assert await _admit_effort(body, _OWNER, connections=FakeConnections()) is None
+    store = partial_storage(model_connections=FakeConnections())
+    assert await _admit_effort(body, _OWNER, store=store) is None
 
 
 async def test_an_account_that_cannot_sign_in_holds_nothing():
@@ -149,22 +150,16 @@ async def test_an_unreadable_store_is_no_verdict():
         await LocalOwnerDirectory(_Accounts()).agent_access("anyone")
 
 
-async def test_owner_directory_is_built_over_the_store_when_the_lifespan_did_not():
-    from cloud_agent.api.deps import get_owner_directory
+async def test_an_owner_check_answers_503_while_the_store_is_unreadable():
+    from cloud_agent.api.deps import require_agent_access
 
-    request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(storage=SimpleNamespace(local_accounts=object())))
-    )
-    owners = await get_owner_directory(request)
-    assert isinstance(owners, LocalOwnerDirectory)
-    assert await get_owner_directory(request) is owners
+    class _Accounts:
+        async def get_account(self, user_id):
+            raise ConnectionError("database down")
 
+        get_accounts = get_account
 
-async def test_owner_directory_without_a_store_refuses():
-    from cloud_agent.api.deps import get_owner_directory, require_agent_access
-
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
-    owners = await get_owner_directory(request)
+    owners = LocalOwnerDirectory(_Accounts())
     with pytest.raises(HTTPException) as refused:
         await require_agent_access(owners, "anyone")
     assert refused.value.status_code == 503

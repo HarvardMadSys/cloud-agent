@@ -9,7 +9,7 @@ import { expect, test } from './network-change';
 
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-  await page.route('**/api/v1/agent/model-connections', (route) =>
+  await page.route('**/api/v1/model-connections', (route) =>
     route.fulfill({
       json: connectionList([
         connectionView({
@@ -46,11 +46,11 @@ const labelEnd = (button: Locator) =>
 test('a short window brings the current page’s row into view and fades the end with more', async ({
   page,
 }) => {
-  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
-  await page.route('**/api/v1/agent/team-join-requests', (route) =>
+  await page.route('**/api/v1/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.route('**/api/v1/team-join-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
-  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.setViewportSize({ width: 1280, height: 420 });
   await page.goto('/settings/teams');
   const teams = menu(page).getByRole('link', { name: 'Teams' });
   await expect(teams).toHaveAttribute('aria-current', 'page');
@@ -66,8 +66,11 @@ test('a short window brings the current page’s row into view and fades the end
   await expect(fades).toHaveCount(1);
   expect((await box(fades)).bottom).toBe((await box(menu(page))).bottom);
 
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(fades).toHaveCount(0);
+  // A window with room for them all has nothing to fade.
+  for (const height of [700, 900]) {
+    await page.setViewportSize({ width: 1280, height });
+    await expect(fades).toHaveCount(0);
+  }
 });
 
 test('the bar of the current page slides to the one clicked, to the foot and back', async ({
@@ -93,7 +96,7 @@ test('the bar of the current page slides to the one clicked, to the foot and bac
 });
 
 test('a bar scrolled out of view leaves from the edge of the menu', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.setViewportSize({ width: 1280, height: 400 });
   await page.goto('/settings/my-settings');
   await expect(menu(page).getByRole('link', { name: 'General' })).toHaveAttribute(
     'aria-current',
@@ -115,7 +118,7 @@ test('a ghost button’s label ends where its column does', async ({ page }) => 
   const reset = page.getByRole('button', { name: 'Reset to defaults' });
   const column = await box(page.getByRole('region', { name: 'Navigation', exact: true }));
   expect(Math.abs((await labelEnd(reset)) - column.right)).toBeLessThan(1);
-  const disable = page.getByRole('button', { name: 'Disable shortcut for Search tasks' });
+  const disable = page.getByRole('button', { name: 'Disable shortcut for Search' });
   const single = await box(page.getByRole('switch', { name: 'Single-key shortcuts' }));
   expect(Math.abs((await labelEnd(disable)) - single.right)).toBeLessThan(1);
 });

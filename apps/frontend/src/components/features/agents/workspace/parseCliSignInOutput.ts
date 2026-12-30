@@ -37,12 +37,19 @@ const ANSI_PATTERN =
   /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 
 const URL_PATTERN = /https:\/\/[^\s"'<>()[\]]+/g;
-const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const TRAILING_PUNCTUATION = '.,;:!?';
+/** A line that can be the rest of a URL: one word, of the characters a URL is written with. */
+const URL_CONTINUATION = /^[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+$/;
+/** How many wrapped lines one URL takes up at most, after its first. */
+const MAX_URL_CONTINUATIONS = 6;
 
 // Common device-code renderings printed by OpenAI Codex, xAI Grok Build, and Meta Muse CLIs:
 // e.g. `Enter code: ABCD-1234`, `one-time code: A1B2-C3D4`, or standalone `ABCD-EFGH`.
+// The code is in capitals, so a sentence such as "The code expires in 15 minutes" names none.
 const LABELED_CODE_PATTERN =
-  /(?:one-time\s+code|device\s+code|verification\s+code|enter(?:\s+the)?\s+code|code)\s*[:：]?\s*([A-Z0-9]{3,5}-[A-Z0-9]{3,5}|[A-Z0-9]{6,10})\b/i;
+  /(?:[Cc]ode|CODE)\s*(?:[:：]\s*)?([A-Z0-9]{3,5}-[A-Z0-9]{3,5}|[A-Z0-9]{6,10})\b/;
+// A line with nothing but the code, as Codex and Grok Build print it. It can be letters alone.
+const CODE_LINE_PATTERN = /^[ \t]*([A-Z0-9]{4}-[A-Z0-9]{4,5})[ \t]*$/m;
 const HYPHENATED_CODE_PATTERN = /\b([A-Z0-9]{4}-[A-Z0-9]{4,5})\b/;
 
 export function signInFlowKind(runtime: string): SignInFlowKind {
@@ -66,32 +73,60 @@ function isAllowedVendorUrl(runtime: string, candidate: string): boolean {
   }
 }
 
+/** Whether a line ends in a URL that has a query, the only kind long enough to wrap. */
+function endsInQueryUrl(line: string): boolean {
+  const lastWord = line.split(/\s/).at(-1) ?? '';
+  const start = lastWord.indexOf('https://');
+  return start >= 0 && /[?&=]/.test(lastWord.slice(start + 'https://'.length));
+}
+
+/**
+ * Join an OAuth URL that a narrow terminal wrapped onto lines of its own, never a prose line like
+ * "Enter code:". One pass over the lines, since the output grows without limit and is read again
+ * with every chunk.
+ */
+function joinWrappedUrls(text: string): string {
+  const joined: string[] = [];
+  let continuations = 0;
+  let inUrl = false;
+  for (const line of text.split('\n')) {
+    if (
+      inUrl &&
+      continuations < MAX_URL_CONTINUATIONS &&
+      !line.startsWith('http') &&
+      URL_CONTINUATION.test(line)
+    ) {
+      joined[joined.length - 1] += line;
+      continuations += 1;
+    } else {
+      joined.push(line);
+      continuations = 0;
+      inUrl = endsInQueryUrl(line);
+    }
+  }
+  return joined.join('\n');
+}
+
+/** A loop, since a regular expression would try a long run of marks from each one of them. */
+function withoutTrailingPunctuation(url: string): string {
+  let end = url.length;
+  while (end > 0 && TRAILING_PUNCTUATION.includes(url[end - 1])) end -= 1;
+  return url.slice(0, end);
+}
+
 /**
  * Extract the latest allowed vendor URL and (for device-code CLIs) one-time code from PTY output.
  * Lines wrapped across narrow terminal columns are handled by scanning both raw and unwrapped text.
  */
 export function parseCliSignInOutput(runtime: string, rawText: string): ParsedCliSignIn {
   const cleanText = stripAnsi(rawText);
-  // Join hard-wrapped OAuth URL continuations when a query URL wraps across 2+ terminal lines
-  // onto lines with no spaces (never joining a normal prose line like "Enter code:").
-  let unwrapped = cleanText;
-  for (let pass = 0; pass < 6; pass += 1) {
-    const next = unwrapped.replace(
-      /(https:\/\/[^\s]*[?&=][^\s]*)\n([^\s]+)(?=\n|$)/g,
-      (match, left, right) =>
-        /^[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+$/.test(right) && !right.startsWith('http')
-          ? `${left}${right}`
-          : match,
-    );
-    if (next === unwrapped) break;
-    unwrapped = next;
-  }
+  const unwrapped = joinWrappedUrls(cleanText);
 
   let url: string | null = null;
   for (const source of [unwrapped, cleanText]) {
     const matches = source.match(URL_PATTERN) ?? [];
     for (const raw of matches) {
-      const candidate = raw.replace(TRAILING_PUNCTUATION, '');
+      const candidate = withoutTrailingPunctuation(raw);
       if (isAllowedVendorUrl(runtime, candidate)) {
         url = candidate;
       }
@@ -103,9 +138,12 @@ export function parseCliSignInOutput(runtime: string, rawText: string): ParsedCl
   if (signInFlowKind(runtime) === 'device-code') {
     // Strip URLs before scanning for codes so query parameters never masquerade as a user code.
     const withoutUrls = cleanText.replace(URL_PATTERN, ' ');
+    const line = withoutUrls.match(CODE_LINE_PATTERN);
     const labeled = withoutUrls.match(LABELED_CODE_PATTERN);
-    if (labeled?.[1]) {
-      code = labeled[1].toUpperCase();
+    if (line?.[1]) {
+      code = line[1];
+    } else if (labeled?.[1]) {
+      code = labeled[1];
     } else {
       const hyphenated = withoutUrls.match(HYPHENATED_CODE_PATTERN);
       if (hyphenated?.[1] && /[A-Z]/.test(hyphenated[1]) && /[0-9]/.test(hyphenated[1])) {

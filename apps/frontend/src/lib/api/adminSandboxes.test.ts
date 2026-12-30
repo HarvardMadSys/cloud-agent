@@ -14,7 +14,7 @@ describe('admin sandbox inventory client', () => {
   it('explicitly includes removed rows for inventory recovery', async () => {
     const fetch = vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(new Response('{}'));
     await getAdminSandboxes({ state: 'all', include_archived: true });
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes?state=all&include_archived=true');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/sandboxes?state=all&include_archived=true');
   });
 
   it('posts exactly the reviewed identity and activity fence to stop a sandbox', async () => {
@@ -29,7 +29,7 @@ describe('admin sandbox inventory client', () => {
     };
     const controller = new AbortController();
     expect(await stopAdminSandbox('sandbox/one', reviewed, controller.signal)).toEqual(response);
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes/sandbox%2Fone/stop');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/sandboxes/sandbox%2Fone/stop');
     expect(fetch.mock.calls[0][1]).toEqual({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -56,7 +56,7 @@ describe('admin sandbox inventory client', () => {
     expect(await deleteAdminSandbox('sandbox/one', reviewed, undefined, false, true)).toEqual(
       response,
     );
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes/sandbox%2Fone/delete?discard=true');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/sandboxes/sandbox%2Fone/delete?discard=true');
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual(reviewed);
   });
 
@@ -79,7 +79,7 @@ describe('admin sandbox inventory client', () => {
     expect(await deleteAdminSandbox('sandbox/one', reviewed, controller.signal, true)).toEqual(
       response,
     );
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes/sandbox%2Fone/delete?force=true');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/sandboxes/sandbox%2Fone/delete?force=true');
     expect(fetch.mock.calls[0][1]).toEqual({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -110,7 +110,7 @@ describe('admin sandbox inventory client', () => {
         response,
       );
       expect(fetch.mock.calls[0][0]).toBe(
-        `/admin/agent/sandboxes/sandbox%2Fone/archive${stale ? '?stale=true' : ''}`,
+        `/v1/admin/sandboxes/sandbox%2Fone/archive${stale ? '?stale=true' : ''}`,
       );
       expect(fetch.mock.calls[0][1]).toEqual({
         method: 'POST',
@@ -138,7 +138,7 @@ describe('admin sandbox inventory client', () => {
       await getAdminSandboxes({ cursor: 'opaque+cursor&next', limit: 100 }, controller.signal),
     ).toEqual(response);
     const url = new URL(fetch.mock.calls[0][0], 'https://agent.example');
-    expect(url.pathname).toBe('/admin/agent/sandboxes');
+    expect(url.pathname).toBe('/v1/admin/sandboxes');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       cursor: 'opaque+cursor&next',
       limit: '100',

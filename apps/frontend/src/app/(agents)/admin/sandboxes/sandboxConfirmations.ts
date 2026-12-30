@@ -13,9 +13,9 @@ type ConfirmationFlags = Pick<
   'deletionComplete' | 'deletionRetryExhausted' | 'staleInventoryEntry'
 >;
 
-/** How many member sessions share a sandbox: "1 session", "2 sessions". */
-export function sessionCount(count: number): string {
-  return `${count} ${count === 1 ? 'session' : 'sessions'}`;
+/** How many tasks share a sandbox: "1 task", "2 tasks". */
+export function taskCount(count: number): string {
+  return `${count} ${count === 1 ? 'task' : 'tasks'}`;
 }
 
 /** What a deleted sandbox leaves: its chat history, and its S3 archive unless it was discarded. */
@@ -31,8 +31,8 @@ export const RESUMED_DELETION =
 
 function stopConfirmation(sandbox: AdminSandbox): string {
   return (
-    `Stop the idle sandbox shared by ${sessionCount(sandbox.member_count)}? ` +
-    'Its workspace files are kept. New work is blocked until the host confirms the stop.'
+    `Stop the idle sandbox shared by ${taskCount(sandbox.member_count)}? ` +
+    'Its workspace files are kept. New work is blocked until the server confirms the stop.'
   );
 }
 
@@ -45,24 +45,24 @@ function deleteConfirmation(
   sandbox: AdminSandbox,
   deletionRetryExhausted: boolean,
 ): string {
-  const sessions = sessionCount(sandbox.member_count);
+  const tasks = taskCount(sandbox.member_count);
   const verified =
     'The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. ';
-  const destroyed =
-    'Workspace files and native session history on the host are destroyed and cannot be restored. Chat history remains.';
+  // What is lost stands in red over the phrase to type, and not here too.
+  const destroyed = 'Chat history remains.';
   const archived =
-    'Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history remains.';
+    'Workspace files and agent session history are uploaded to S3 and verified first. The agent’s sessions cannot be resumed. Chat history remains.';
   if (deletionRetryExhausted && !(kind === 'discard' && givesUpArchive(sandbox)))
-    return `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? ${RESUMED_DELETION}`;
+    return `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${tasks}? ${RESUMED_DELETION}`;
   if (kind === 'discard') {
     if (sandbox.state === 'running')
-      return `Permanently delete the sandbox shared by ${sessions} without uploading it to S3? ${verified}${destroyed}`;
-    const stopped = `Permanently delete the stopped sandbox shared by ${sessions} without uploading it to S3? ${destroyed}`;
-    return discardConfirmation(sandbox, sessions, stopped);
+      return `Permanently delete the sandbox shared by ${tasks} without uploading it to S3? ${verified}${destroyed}`;
+    const stopped = `Permanently delete the stopped sandbox shared by ${tasks} without uploading it to S3? ${destroyed}`;
+    return discardConfirmation(sandbox, tasks, stopped);
   }
   return sandbox.state === 'running'
-    ? `Archive to S3 and permanently delete the sandbox shared by ${sessions}? ${verified}${archived}`
-    : `Archive to S3 and permanently delete the stopped sandbox shared by ${sessions}? ${archived}`;
+    ? `Archive to S3 and permanently delete the sandbox shared by ${tasks}? ${verified}${archived}`
+    : `Archive to S3 and permanently delete the stopped sandbox shared by ${tasks}? ${archived}`;
 }
 
 /** Remove from inventory: a deleted sandbox, then a stale entry, then a stopped sandbox. */
@@ -72,14 +72,14 @@ function removeConfirmation(
   staleInventoryEntry: boolean,
 ): string {
   return deletionComplete
-    ? `Remove this deleted sandbox from the admin inventory? ${deletedRemains(sandbox)}`
+    ? `Remove this deleted sandbox from the list? ${deletedRemains(sandbox)}`
     : staleInventoryEntry
-      ? `Remove the stale sandbox entry shared by ${sessionCount(sandbox.member_count)} from the admin inventory? ` +
+      ? `Remove the entry of the sandbox shared by ${taskCount(sandbox.member_count)} from the list? ` +
         'No container or file is deleted, and nothing is archived to S3. ' +
-        'The entry returns when the host reports the sandbox running or new work resumes.'
-      : `Remove the stopped sandbox shared by ${sessionCount(sandbox.member_count)} from the admin inventory? ` +
-        'Workspace files, native sessions and chat history are kept. ' +
-        'The entry returns when one of its sessions resumes.';
+        'It returns when the server reports the sandbox running or new work resumes.'
+      : `Remove the stopped sandbox shared by ${taskCount(sandbox.member_count)} from the list? ` +
+        'Workspace files, agent sessions and chat history are kept. ' +
+        'It returns when one of its tasks resumes.';
 }
 
 /**
@@ -97,7 +97,7 @@ export function actionConfirmation(
   if (kind === 'recover')
     return (
       'The server first checks that S3 still has the checkpoint. The next message to ' +
-      `${sandbox.member_count === 1 ? 'its session' : `one of its ${sessionCount(sandbox.member_count)}`} ` +
+      `${sandbox.member_count === 1 ? 'its task' : `one of its ${taskCount(sandbox.member_count)}`} ` +
       'then restores the sandbox. Messages that already failed are not sent again.'
     );
   if (kind === 'archive') return removeConfirmation(sandbox, deletionComplete, staleInventoryEntry);

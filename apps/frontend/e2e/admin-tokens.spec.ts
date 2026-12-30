@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const OWNER = { account_id: '01KQGM0E6VEG598F', label: 'grace@example.test', deleted: false };
 // Built here, so that no committed file holds a string of a real token's shape.
@@ -60,6 +61,7 @@ const OWNER_ACCOUNT = {
   email_verified: true,
   status: 'active',
   is_admin: true,
+  admin_by_setting: false,
   waitlist: {
     status: 'approved',
     purpose: '',
@@ -130,7 +132,7 @@ const ENTRIES = [
     actor_label: null,
     target_type: 'admin_token',
     target_id: 'shared',
-    details: { method: 'GET', route: '/admin/agent/runner-hosts', window_s: 3600 },
+    details: { method: 'GET', route: '/v1/admin/hosts', window_s: 3600 },
   }),
   auditEntry(1, {
     action: 'agent.admin_token.create',
@@ -152,18 +154,8 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+  await new SettingsServer().route(page);
+  await page.route('**/api/v1/admin/hosts', (route) =>
     route.fulfill({
       json: {
         hosts: [],
@@ -176,9 +168,21 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
-    route.fulfill({ json: null }),
+  await page.route('**/api/v1/admin/overview/security-checks', (route) =>
+    route.fulfill({ json: { generated_at: '2026-12-21T08:00:00Z', checks: [] } }),
   );
+  await page.route('**/api/v1/admin/accounts?*', (route) =>
+    route.fulfill({ json: { accounts: [OWNER_ACCOUNT], total: 1, counts: {} } }),
+  );
+  await page.route('**/api/v1/admin/accounts/listed-administrators', (route) =>
+    route.fulfill({ json: { accounts: [], without_account: 0 } }),
+  );
+  await page.route('**/api/v1/admin/audit-log?*', (route) =>
+    route.fulfill({
+      json: { entries: [], next_before: null, write_failures: { count: 0, latest_at: null } },
+    }),
+  );
+  await new SettingsServer().route(page);
 });
 
 test.afterEach(noUnknownCalls);
@@ -203,7 +207,7 @@ for (const width of [1100, 404]) {
     await page.setViewportSize({ width, height: 760 });
     const created = token({ id: 'atk_04', name: 'server-rotation', scope: 'servers' });
     let tokens = TOKENS;
-    await page.route('**/api/admin/agent/admin-tokens', async (route) => {
+    await page.route('**/api/v1/admin/admin-tokens', async (route) => {
       if (route.request().method() === 'POST') {
         tokens = [created, ...TOKENS];
         await route.fulfill({ status: 201, json: { token: created, secret: SECRET } });
@@ -213,22 +217,32 @@ for (const width of [1100, 404]) {
         json: { tokens, default_expiry_days: 90, max_expiry_days: 365 },
       });
     });
+    // Where the list was until it got a page.
     await page.goto('/admin/settings?tab=admin-tokens');
-    const panel = page.getByRole('tabpanel', { name: 'Admin tokens' });
-    await expect(panel.getByRole('listitem', { name: 'deploy-bot' })).toBeVisible();
-    await expect(panel.getByRole('listitem', { name: 'nightly-servers' })).toContainText('Revoked');
-    const rotated = panel.getByRole('listitem', { name: 'fence-before-rotation' });
-    await expect(rotated).toContainText('Ended: the session secret was rotated');
-    await expect(rotated.getByRole('button')).toHaveText(['Revoke']);
+    await expect(page).toHaveURL(/\/admin\/security/);
+    const table = page.getByRole('table', { name: 'Admin tokens' });
+    const row = (name: string) =>
+      table.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) });
+    await expect(row('deploy-bot')).toBeInViewport();
+    await expect(row('nightly-servers')).toContainText('Revoked');
+    await expect(row('fence-before-rotation')).toContainText('Ended');
     await noSidewaysScroll(page);
-    await panel
-      .getByRole('heading', { name: 'Tokens' })
-      .evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: testInfo.outputPath('list.png') });
-    await rotated.evaluate((card) => card.scrollIntoView({ block: 'center' }));
-    await page.screenshot({ path: testInfo.outputPath('ended.png') });
 
-    await panel.getByRole('button', { name: 'Create token' }).click();
+    await row('fence-before-rotation').getByRole('button').first().click();
+    const details = page.getByRole('dialog', { name: 'fence-before-rotation' });
+    await expect(details).toContainText('Ended: the session secret was rotated');
+    await page.screenshot({ path: testInfo.outputPath('ended.png') });
+    await details.getByRole('button', { name: 'Revoke' }).click();
+    const revoke = page.getByRole('dialog', { name: 'Revoke fence-before-rotation?' });
+    await expect(revoke).toContainText('Its requests are refused already.');
+    await page.keyboard.press('Escape');
+    await expect(revoke).toHaveCount(0);
+    await expect(details).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(details).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Create token' }).click();
     const create = page.getByRole('dialog', { name: 'Create admin token' });
     await create.getByLabel('Name').fill('server-rotation');
     await create.getByLabel('Purpose').fill('Replaces servers whose lease ends.');
@@ -246,14 +260,14 @@ for (const width of [1100, 404]) {
     await expect(secret).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath('secret.png') });
     await secret.getByRole('button', { name: 'Done' }).click();
-    await expect(panel.getByRole('listitem', { name: 'server-rotation' })).toBeVisible();
+    await expect(row('server-rotation')).toBeVisible();
   });
 
   test(`the Audit log names a token and its owner, and warns about the shared token at ${width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 760 });
-    await page.route('**/api/admin/agent/audit-log*', (route) =>
+    await page.route('**/api/v1/admin/audit-log*', (route) =>
       route.fulfill({
         json: {
           entries: ENTRIES,
@@ -266,36 +280,42 @@ for (const width of [1100, 404]) {
       route.fulfill({ json: { accounts: [OWNER_ACCOUNT] } }),
     );
     await page.goto('/admin/audit');
-    const rows = page.getByRole('rowgroup');
-    const byToken = rows.filter({ hasText: 'Paused new work on gpu-node-a' });
-    await expect(byToken).toContainText('Admin token · deploy-bot');
+    const row = (text: string) => page.getByRole('row').filter({ hasText: text });
+    const byToken = row('Paused new work on gpu-node-a');
+    // The column goes on a phone, and a line under the row's name takes its place.
+    const actor = (of: typeof byToken) =>
+      width < 700 ? of.getByRole('rowheader') : of.getByRole('cell').first();
+    await expect(actor(byToken)).toContainText('deploy-bot');
+    await expect(actor(byToken)).toContainText('Admin token, owned by');
     const owner = { name: 'Grace Example grace@example.test' };
-    await expect(byToken.getByRole('link', owner)).toHaveAttribute(
+    await expect(actor(byToken).getByRole('link', owner)).toHaveAttribute(
       'href',
       `/admin/users/${OWNER.account_id}`,
     );
-    const shared = rows.filter({ hasText: 'Used the shared recovery token' });
-    await expect(shared.getByText('No person attached')).toBeVisible();
-    for (const row of [byToken, shared]) {
-      const actor = row.getByRole('rowheader').locator(':scope > span').first();
-      expect(await actor.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    const shared = row('Used the shared recovery token');
+    await expect(actor(shared).getByText('No person attached')).toBeVisible();
+    for (const cell of [actor(byToken), actor(shared)])
+      expect(await cell.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true,
       );
-    }
     await noSidewaysScroll(page);
     await page.screenshot({ path: testInfo.outputPath('audit.png'), fullPage: true });
 
-    const wraps = (row: typeof byToken) =>
-      row.locator('dl').evaluate((element) => element.scrollWidth <= element.clientWidth);
+    const drawer = page.getByRole('dialog');
+    const facts = drawer.locator('dl');
+    const wraps = () => facts.evaluate((element) => element.scrollWidth <= element.clientWidth);
     await byToken.getByRole('button', { name: /Paused new work/ }).click();
-    await expect(byToken.locator('dl').getByRole('link', owner)).toHaveAttribute(
+    await expect(facts.getByRole('link', owner)).toHaveAttribute(
       'href',
       `/admin/users/${OWNER.account_id}`,
     );
-    expect(await wraps(byToken)).toBe(true);
+    expect(await wraps()).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
     await shared.getByRole('button', { name: /Used the shared recovery token/ }).click();
-    await expect(shared).toContainText('No person is attached: anyone holding');
-    expect(await wraps(shared)).toBe(true);
+    await expect(facts).toContainText('No person attached');
+    await expect(facts).toContainText('Anyone holding the deployment’s ADMIN_TOKEN');
+    expect(await wraps()).toBe(true);
     await noSidewaysScroll(page);
     await page.screenshot({ path: testInfo.outputPath('audit-details.png'), fullPage: true });
   });

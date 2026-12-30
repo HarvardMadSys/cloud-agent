@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
-import { getAgentJob, getAgentJobThread } from '@/lib/api/agents';
+import { getAgentJob, getAgentJobThread, readTrajectoryPage } from '@/lib/api/agents';
 import { createAgentReadScope, type AgentReadScope } from '@/lib/api/agentReadScope';
 import { createShownTasks, type ShownTasks } from '@/lib/api/shownTasks';
 import {
@@ -18,7 +18,7 @@ import {
   onAgentRecordsChanged,
   PUSH_FALLBACK_POLL_MS,
   type AgentRecordsChange,
-} from './agentPush';
+} from './pushedRecords';
 import { createJobUsageReads, UNKEPT_JOB_USAGE, type JobUsageReads } from './jobUsageReads';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
 
@@ -42,8 +42,7 @@ const AgentReadContext = createContext<AgentReadScope>({
     options ? getAgentJobThread(jobId, options) : getAgentJobThread(jobId),
   shownTasks: NO_SHOWN_TASKS,
   prefetch: () => {},
-  takeEvents: () => undefined,
-  readEventsEarly: () => undefined,
+  readTrajectoryPage: (jobId, options) => readTrajectoryPage(jobId, options),
   invalidate: () => {},
 });
 const QuestionReadContext = createContext<QuestionReadScope>({

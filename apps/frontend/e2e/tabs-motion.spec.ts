@@ -5,11 +5,14 @@ import { expect, test } from './network-change';
 
 // The shared tabs and lists of sections: what marks the current item slides to the one chosen.
 
-async function openAdmin(page: Page, path: '/admin/settings' | '/admin/activity') {
+async function openAdmin(page: Page, path: '/setup' | '/admin/activity') {
   const { answer } = await heldAdministrator(page, 'few');
-  for (const read of [...readsOf('/admin/settings'), ...readsOf('/admin/sandboxes')])
+  for (const read of [...readsOf('/admin/settings/general'), ...readsOf('/admin/sandboxes')])
     await answer(read);
   await page.goto(path);
+  if (path !== '/setup') return;
+  await page.getByLabel('Administrator recovery token', { exact: true }).fill('fixture');
+  await page.getByRole('button', { name: 'Unlock setup' }).click();
 }
 
 /** Chooses `item` and tells, by the slide's own clock, where its ground starts and ends. */
@@ -48,12 +51,12 @@ for (const width of [1280, 390]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await openAdmin(page, '/admin/settings');
-    const list = page.getByRole('navigation', { name: 'Settings sections' });
-    const tab = (name: string) => list.getByRole('tab', { name, exact: true });
-    await expect(tab('General')).toHaveAttribute('aria-selected', 'true');
+    await openAdmin(page, '/setup');
+    const list = page.getByRole('navigation', { name: 'Subjects of the settings' });
+    const tab = (name: string) => list.getByRole('button', { name, exact: true });
+    await expect(tab('General')).toHaveAttribute('aria-pressed', 'true');
     // The last one is in another row where the list wraps, and further down where it does not.
-    for (const name of ['Admin tokens', 'Accounts']) {
+    for (const name of ['Alerts and logs', 'Sign-in']) {
       await settled(list);
       const { from, startsAt, endsAt, to } = await groundSlide(tab(name));
       for (const side of ['left', 'top', 'right'] as const) {
@@ -61,7 +64,7 @@ for (const width of [1280, 390]) {
         expect(Math.abs(endsAt[side] - to[side]), `${name} to ${side}`).toBeLessThan(1);
       }
       expect(Math.abs(to.top - from.top)).toBeGreaterThan(20);
-      await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+      await expect(tab(name)).toHaveAttribute('aria-pressed', 'true');
       await expect(list.locator('[data-travelling]')).toHaveCount(0);
     }
   });
@@ -71,7 +74,7 @@ test('the rule under a page’s views slides to the one chosen, and a narrow str
   page,
 }) => {
   await openAdmin(page, '/admin/activity');
-  const strip = page.getByRole('group', { name: 'Level' });
+  const strip = page.getByRole('group', { name: 'Lists' });
   const rule = strip.locator('[data-placed]');
   const under = async (name: string) => {
     const [line, tab] = await Promise.all([
@@ -81,23 +84,23 @@ test('the rule under a page’s views slides to the one chosen, and a narrow str
     return Math.abs(line!.x - tab!.x) + Math.abs(line!.width - tab!.width);
   };
   // Too narrow for the last one, which is cut off until it is chosen.
-  await strip.evaluate((element) => (element.style.width = '9rem'));
-  const sandboxes = strip.getByRole('button', { name: 'Sandboxes' });
-  await expect(sandboxes).not.toBeInViewport({ ratio: 1 });
+  await strip.evaluate((element) => (element.style.width = '4rem'));
+  const turns = strip.getByRole('button', { name: 'Turns' });
+  await expect(turns).not.toBeInViewport({ ratio: 1 });
   await expect(rule).not.toHaveAttribute('data-animate');
-  expect(await under('Sessions')).toBeLessThan(1);
-  await sandboxes.evaluate((button) => (button as HTMLElement).click());
+  expect(await under('Tasks')).toBeLessThan(1);
+  await turns.evaluate((button) => (button as HTMLElement).click());
   await expect(rule).toHaveAttribute('data-animate');
   await settled(strip);
-  expect(await under('Sandboxes')).toBeLessThan(1);
-  await expect(sandboxes).toBeInViewport({ ratio: 1 });
+  expect(await under('Turns')).toBeLessThan(1);
+  await expect(turns).toBeInViewport({ ratio: 1 });
 });
 
 test('with reduced motion the section’s ground is on the one chosen at once', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openAdmin(page, '/admin/settings');
-  const list = page.getByRole('navigation', { name: 'Settings sections' });
-  const tab = list.getByRole('tab', { name: 'Admin tokens' });
+  await openAdmin(page, '/setup');
+  const list = page.getByRole('navigation', { name: 'Subjects of the settings' });
+  const tab = list.getByRole('button', { name: 'Alerts and logs' });
   // Every change of the mark from the click until the tab is chosen and two frames are drawn.
   const travelled = await tab.evaluate(async (element) => {
     let marks = 0;
@@ -105,7 +108,7 @@ test('with reduced motion the section’s ground is on the one chosen at once', 
     observer.observe(element.parentElement!, { attributeFilter: ['data-travelling'] });
     (element as HTMLElement).click();
     const frame = () => new Promise(requestAnimationFrame);
-    while (element.getAttribute('aria-selected') !== 'true') await frame();
+    while (element.getAttribute('aria-pressed') !== 'true') await frame();
     await frame();
     await frame();
     observer.disconnect();

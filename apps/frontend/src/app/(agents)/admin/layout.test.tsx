@@ -13,7 +13,7 @@ import { usePreloadedAdminPages } from './usePreloadedAdminPages';
 // Tested in `adminPreload.test.tsx`; here it would read once the test is over.
 vi.mock('./usePreloadedAdminPages', () => ({ usePreloadedAdminPages: vi.fn() }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 
 const readAdminData = vi.fn();
 /** What another admin page would show at once. */

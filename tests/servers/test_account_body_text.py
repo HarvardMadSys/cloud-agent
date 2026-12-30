@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
@@ -105,6 +106,7 @@ _BODIES: list[tuple[str, str, dict[str, Any]]] = [
     # The provider's code and state, which the person's browser brings back to the web app.
     ("POST", "/v1/auth/provider/finish", {"code": "code-from-the-provider", "state": "S" * 43}),
     ("POST", "/v1/auth/provider/link", {"password": _PASSWORD, "phone_code": _CODE}),
+    ("POST", "/v1/auth/provider/open", {"password": _PASSWORD, "phone_code": _CODE}),
     # No text: its one field is the Terms checkbox.
     ("POST", "/v1/auth/provider/start", {"accepted_tos": True}),
 ]
@@ -152,8 +154,8 @@ def served() -> Iterator[tuple[Any, list[str]]]:
 
         app = create_app()
         asked: list[str] = []
-        for name in ("storage", "owners", "account_mailer", "sms_sender"):
-            setattr(app.state, name, _Untouchable(name, asked))
+        names = ("storage", "owners", "account_mailer", "sms_sender")
+        use_services(app, **{name: _Untouchable(name, asked) for name in names})
         yield app, asked
 
 
@@ -170,42 +172,35 @@ async def client(served: tuple[Any, list[str]]):
         yield http, asked
 
 
-def _spoiled_fields() -> list[Any]:
+async def test_a_spoiled_field_is_refused_before_anything_is_asked(
+    client: tuple[AsyncClient, list[str]],
+):
     """One text field of every body gets a NUL: one check walks the whole body for each route.
 
     Half a surrogate pair fails the one decoder all share.
     """
+    http, asked = client
     login = next(body for _, path, body in _BODIES if path == "/v1/auth/login")
-    return [
-        pytest.param(method, path, body, field, "nul", id=f"{method} {path} {field} nul")
+    spoiled = [
+        (method, path, body, field, "nul")
         for method, path, body in _BODIES
         for field in [name for name, value in body.items() if isinstance(value, str)][-1:]
-    ] + [pytest.param("POST", "/v1/auth/login", login, "password", "surrogate", id="surrogate")]
-
-
-@pytest.mark.parametrize(("method", "path", "body", "field", "spoiler"), _spoiled_fields())
-async def test_a_spoiled_field_is_refused_before_anything_is_asked(
-    client: tuple[AsyncClient, list[str]],
-    method: str,
-    path: str,
-    body: dict[str, Any],
-    field: str,
-    spoiler: str,
-):
-    http, asked = client
-    character, error = _SPOILERS[spoiler]
-    spoiled = {**body, field: body[field][:2] + character + body[field][2:]}
-
-    response = await http.request(
-        method,
-        path,
-        content=json.dumps(spoiled).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json() == {"detail": [{"loc": ["body", field], **error}]}
-    assert asked == []
+    ] + [("POST", "/v1/auth/login", login, "password", "surrogate")]
+    wrong = []
+    for method, path, body, field, spoiler in spoiled:
+        character, error = _SPOILERS[spoiler]
+        text = body[field][:2] + character + body[field][2:]
+        asked.clear()
+        response = await http.request(
+            method,
+            path,
+            content=json.dumps({**body, field: text}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        refusal = {"detail": [{"loc": ["body", field], **error}]}
+        if (response.status_code, asked) != (422, []) or response.json() != refusal:
+            wrong.append((method, path, field, spoiler, response.text, list(asked)))
+    assert not wrong
 
 
 def _gated(route: APIRoute) -> bool:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import subprocess
 import threading
-import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -25,13 +24,13 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.guest_observer_warmup import warm_guest_observer
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_BINARY,
     GuestObserverCursor,
     GuestObserverRuntimeError,
 )
-from cloud_agent_host.observe.guest_observer_warmup import warm_guest_observer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -191,10 +190,7 @@ def test_a_host_out_of_threads_leaves_the_start_to_the_prompt(controller, monkey
 @pytest.fixture
 def stopped_helper(tmp_path: Path) -> Iterator[_LocalObserver]:
     """A guest whose helper is not running yet: no status, and nothing publishing."""
-    helper = _LocalObserver(tmp_path)
-    helper.polling.clear()
-    time.sleep(0.05)
-    helper.status_path.unlink()
+    helper = _LocalObserver(tmp_path, running=False)
     try:
         yield helper
     finally:

@@ -6,13 +6,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from cloud_agent.attachments.models import AttachmentLimits
-from cloud_agent.goals.models import GoalLimits
-from cloud_agent.schemas.projects import NamedProjectResponse  # noqa: TC001
-from cloud_agent.skills.models import SkillLimits
-from cloud_agent.source_control.source_control_runtime import (
+from cloud_agent.domain.source_control import (
     LoadStatus,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
+from cloud_agent.schemas.attachments import AttachmentLimits
+from cloud_agent.schemas.goals import GoalLimits
+from cloud_agent.schemas.projects import NamedProjectResponse  # noqa: TC001
+from cloud_agent.schemas.skills import SkillLimits
 
 
 class ModelEffortOffer(BaseModel):
@@ -109,6 +109,14 @@ class AgentConfigResponse(BaseModel):
             "that one missing from `repos` may still be theirs."
         ),
     )
+    repos_withheld: bool = Field(
+        False,
+        description=(
+            "Whether `repos` is incomplete because an organization keeps its repositories back, by "
+            "its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say "
+            "which one and why."
+        ),
+    )
     repos_reading: bool = Field(
         False,
         description=(
@@ -143,9 +151,6 @@ class AgentConfigResponse(BaseModel):
         ge=0,
         description="Disabled connections with a model this owner could run once enabled.",
     )
-    runtime_reasoning_efforts: dict[str, list[str]] = Field(
-        default_factory=dict, description="Effort levels each runtime can express."
-    )
     default_model: str | None = Field(
         default=None,
         description="The newest turn's model while its connection still lists it; null means ask.",
@@ -171,7 +176,7 @@ class AgentConfigResponse(BaseModel):
     )
     kept_models: bool = Field(
         default=False,
-        description="Whether `/v1/agent/model-connections/kept-models` may have models to add.",
+        description="Whether `/v1/model-connections/kept-models` may have models to add.",
     )
     default_model_connection_id: str | None = Field(
         default=None, description="The connection `default_model` last ran on."
@@ -186,7 +191,7 @@ class AgentConfigResponse(BaseModel):
     )
     weather_enabled: bool = Field(
         default=False,
-        description="Whether `GET /v1/agent/weather` may have weather for the mascot to show.",
+        description="Whether `GET /v1/weather` may have weather for the mascot to show.",
     )
     vscode_enabled: bool = Field(
         default=False,

@@ -8,16 +8,16 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from tests.support.due_chats import advance_due
 
-from cloud_agent.accounts.agent_access import AgentAccess
+from cloud_agent.application.goals.controller import consume_wakeup
+from cloud_agent.application.goals.retry_policy import wakeup_backoff
+from cloud_agent.application.turns.advance import advance
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.pending_messages import SettleOutcome
-from cloud_agent.goals.controller import (
-    consume_wakeup,
-    continue_after_finish,
-    run_goal_wakeups,
-)
-from cloud_agent.goals.retry_policy import wakeup_backoff
 from cloud_agent.settings import integer_setting
+from cloud_agent.source_control.entitlement import GitHubReconnectRequired, RepoWithheld
+from cloud_agent.source_control.github_user_token import ADDRESS_CHANGED
 from cloud_agent.storage.repositories.goals import _action_columns
 
 pytestmark = pytest.mark.asyncio
@@ -159,24 +159,31 @@ class FakeWakeups:
         self.rows.append(row)
         return row
 
-    async def claim_wakeups(
-        self,
-        *,
-        thread_id: str | None = None,
-        max_queued_turns_per_user: int = 0,
-        limit: int = 8,
-        unchanged_since: int | None = None,
-    ) -> list[dict[str, Any]]:
-        """Lease what is due, oldest first: pending, unparked, past any backoff, unleased."""
+    def due(self) -> list[dict[str, Any]]:
+        """Pending, unparked, past any backoff, unleased."""
         now = self._store.clock
-        due = [
+        return [
             row
             for row in self.rows
             if row["state"] == "pending"
-            and (thread_id is None or row["thread_id"] == thread_id)
             and row["waiting_job_id"] is None
             and row["not_before"] <= now
             and (row["lease_expires_at"] is None or row["lease_expires_at"] < now)
+        ]
+
+    async def claim_wakeups(
+        self,
+        *,
+        thread_id: str,
+        limit: int = 8,
+        unchanged_since: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lease what is due, oldest first."""
+        now = self._store.clock
+        due = [
+            row
+            for row in self.due()
+            if row["thread_id"] == thread_id
             and (unchanged_since is None or row["updated_at"] <= unchanged_since)
         ][:limit]
         changed = next(self._changes)
@@ -271,15 +278,12 @@ class FakeGoals:
     async def has_pending_turn(self, *, thread_id: str, conn: Any | None = None) -> bool:
         return self._store.live_turn() is not None
 
+    async def has_due_message(self, *, thread_id: str, conn: Any) -> bool:
+        return False
+
     async def live_turn_id(self, *, thread_id: str, conn: Any | None = None) -> str | None:
         live = self._store.live_turn()
-        if live is not None:
-            # The read succeeded; whether the turn is still live for the *next*
-            # write is the race this models.
-            self._store.settle_live_turn()
-            return str(live["id"])
-        self._store.settle_live_turn()
-        return None
+        return None if live is None else str(live["id"])
 
     async def apply_action(
         self,
@@ -378,6 +382,13 @@ class FakeConversationQueries:
     def __init__(self, store: FakeStore) -> None:
         self._store = store
 
+    async def chats_to_advance(
+        self, *, limit: int, after: str | None, max_queued_turns_per_user: int
+    ) -> list[str]:
+        """The chats with a due wakeup; no case waits for a sweep to send a message."""
+        due = {row["thread_id"] for row in self._store.goal_wakeups.due()}
+        return sorted(chat for chat in due if after is None or chat > after)[:limit]
+
     async def latest_turn(self, *, thread_id: str) -> dict[str, Any] | None:
         newest = self._store.latest_turn()
         return None if newest is None else self._stamped(newest)
@@ -432,7 +443,12 @@ class FakePendingMessages:
     async def settle_queue(
         self, *, thread_id: str, prepared: Any = None, max_queued_turns_per_user: int = 0
     ) -> SettleOutcome:
-        if not self.waiting or self._store.live_turn() is not None:
+        if self._store.live_turn() is not None:
+            # The settlement found a turn live. Whether it still is for the write that follows is
+            # the race this models.
+            self._store.settle_live_turn()
+            return SettleOutcome(live=True)
+        if not self.waiting:
             return SettleOutcome()
         prompt = self.waiting.pop(0)
         self._store.input_seq += 1
@@ -463,10 +479,9 @@ class FakeStore:
         self.input_seq = input_seq
         #: How many automatic-round inserts fail before they are allowed through.
         self.fail_rounds = 0
-        #: The race that used to attach a wait to a job that had already ended:
-        #: the first read that finds a turn live settles it, so the read the
-        #: parking write makes finds nothing to wait for.
-        self.settle_live_turn_after_reads = 0
+        #: Whether the turn that a settlement finds live ends right after it, before the wakeup
+        #: is parked behind it.
+        self.live_turn_ends_next = False
         self.goal_wakeups = FakeWakeups(self)
         self.goals = FakeGoals(self)
         self.conversation_commands = FakeConversationCommands(self)
@@ -494,14 +509,10 @@ class FakeStore:
         )
 
     def settle_live_turn(self) -> None:
-        """Let the turn the last live read found settle, if a race was asked for."""
-        if not self.settle_live_turn_after_reads:
-            return
-        self.settle_live_turn_after_reads -= 1
-        if self.settle_live_turn_after_reads:
-            return
-        live = next((row for row in self.turns if row["state"] in ("queued", "running")), None)
-        if live is not None:
+        """Let the turn that was just found live end, if a race was asked for."""
+        live = self.live_turn()
+        if self.live_turn_ends_next and live is not None:
+            self.live_turn_ends_next = False
             live["state"] = "succeeded"
 
     def rounds(self) -> list[dict[str, Any]]:
@@ -519,21 +530,21 @@ class FakeStore:
 
 async def _consume(store: FakeStore) -> str:
     """Claim the next due wakeup and judge the goal, as the consumer loop does."""
-    claimed = await store.goal_wakeups.claim_wakeups()
+    claimed = await store.goal_wakeups.claim_wakeups(thread_id=THREAD_ID)
     assert claimed, "no wakeup was due"
     return await consume_wakeup(store=store, owners=store.owners, wakeup=claimed[0])
 
 
 async def test_an_expired_exhausted_worker_cannot_cancel_a_recovered_round():
     """A later successful lease holder wins over the old holder's failure cleanup."""
-    from cloud_agent.goals.controller import _retry_or_pause
+    from cloud_agent.application.goals.controller import _retry_or_pause
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
     row["attempts"] = MAX_WAKEUP_ATTEMPTS - 1
-    old = (await store.goal_wakeups.claim_wakeups())[0]
+    old = (await store.goal_wakeups.claim_wakeups(thread_id=THREAD_ID))[0]
     store.clock += 121
-    current = (await store.goal_wakeups.claim_wakeups())[0]
+    current = (await store.goal_wakeups.claim_wakeups(thread_id=THREAD_ID))[0]
     assert old["lease_owner"] != current["lease_owner"]
     assert (
         await consume_wakeup(store=store, owners=store.owners, wakeup=current) == "queue_work_round"
@@ -548,13 +559,13 @@ async def test_an_expired_exhausted_worker_cannot_cancel_a_recovered_round():
 
 async def test_an_expired_worker_cannot_release_or_finish_the_current_wakeup():
     """Both failure backoff and simple completion respect the lease owner."""
-    from cloud_agent.goals.controller import _retry_or_pause
+    from cloud_agent.application.goals.controller import _retry_or_pause
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
-    old = (await store.goal_wakeups.claim_wakeups())[0]
+    old = (await store.goal_wakeups.claim_wakeups(thread_id=THREAD_ID))[0]
     store.clock += 121
-    current = (await store.goal_wakeups.claim_wakeups())[0]
+    current = (await store.goal_wakeups.claim_wakeups(thread_id=THREAD_ID))[0]
     before = dict(row)
     await _retry_or_pause(store, old)
     # The simple "no goal" path must not mark the new holder's wakeup processed.
@@ -573,16 +584,16 @@ async def test_repository_outages_preserve_goal_scheduling_retries(monkeypatch):
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
     lookup = AsyncMock(side_effect=RepoAccessUnavailable("temporarily unavailable"))
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", lookup)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", lookup)
     for _ in range(MAX_WAKEUP_ATTEMPTS + 2):
-        assert await run_goal_wakeups(store=store, owners=store.owners) == 1
+        assert await advance_due(store, owners=store.owners) == 1
         assert row["state"] == "pending" and row["attempts"] == 0
         assert store.goal["state"] == "active"
         assert store.queued_rounds() == []
-        assert await run_goal_wakeups(store=store, owners=store.owners) == 0
+        assert await advance_due(store, owners=store.owners) == 0
         store.clock += 31
     lookup.side_effect = None
-    assert await run_goal_wakeups(store=store, owners=store.owners) == 1
+    assert await advance_due(store, owners=store.owners) == 1
     assert len(store.queued_rounds()) == 1
 
 
@@ -620,7 +631,7 @@ async def test_a_goal_on_a_renamed_repository_pauses_with_its_present_name(monke
     from cloud_agent.source_control.entitlement import RepoRenamed
 
     monkeypatch.setattr(
-        "cloud_agent.goals.controller.require_entitled_repo",
+        "cloud_agent.application.conversation_access.require_entitled_repo",
         AsyncMock(side_effect=RepoRenamed(REPO, "team/new")),
     )
     store, _ = _finished_round_store()
@@ -632,12 +643,34 @@ async def test_a_goal_on_a_renamed_repository_pauses_with_its_present_name(monke
     assert "no longer has access" not in store.goal["pause_detail"]
 
 
+@pytest.mark.parametrize(
+    ("refusal", "reason"),
+    [
+        (RepoWithheld, "Sign in to 'team'."),
+        (GitHubReconnectRequired, ADDRESS_CHANGED),
+    ],
+)
+async def test_a_goal_that_its_owner_can_bring_back_pauses_with_the_reason(
+    monkeypatch, refusal, reason
+):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(
+        "cloud_agent.application.conversation_access.require_entitled_repo",
+        AsyncMock(side_effect=refusal(reason)),
+    )
+    store, _ = _finished_round_store()
+
+    assert await _consume(store) == "pause"
+    assert (store.goal["pause_reason"], store.goal["pause_detail"]) == ("access_denied", reason)
+
+
 async def test_a_withdrawn_agent_access_pauses_the_goal_instead_of_queueing(monkeypatch):
     """An automatic round has no request of the owner's to be refused at."""
     from unittest.mock import AsyncMock
 
     lookup = AsyncMock()
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", lookup)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", lookup)
     store, _ = _finished_round_store()
     store.owners.allowed = False
 
@@ -656,13 +689,13 @@ async def test_an_unconfirmed_agent_access_retries_without_spending_the_goal():
     store.owners.unavailable = True
 
     for _ in range(MAX_WAKEUP_ATTEMPTS + 2):
-        assert await run_goal_wakeups(store=store, owners=store.owners) == 1
+        assert await advance_due(store, owners=store.owners) == 1
         assert row["state"] == "pending" and row["attempts"] == 0
         assert store.goal["state"] == "active"
         assert store.queued_rounds() == []
         store.clock += 31
     store.owners.unavailable = False
-    assert await run_goal_wakeups(store=store, owners=store.owners) == 1
+    assert await advance_due(store, owners=store.owners) == 1
     assert len(store.queued_rounds()) == 1
 
 
@@ -670,7 +703,7 @@ async def test_a_consumer_with_no_directory_queues_nothing():
     """A missing client cannot answer, so it cannot authorize a round either."""
     store, _ = _finished_round_store()
 
-    assert await run_goal_wakeups(store=store, owners=None) == 1
+    assert await advance_due(store, owners=None) == 1
 
     assert store.goal["state"] == "active"
     assert store.queued_rounds() == []
@@ -899,7 +932,7 @@ async def test_a_failing_consumer_backs_off_and_then_pauses_with_scheduling_fail
 
     for attempt in range(1, MAX_WAKEUP_ATTEMPTS + 1):
         store.clock += 3_600.0
-        assert await run_goal_wakeups(store=store, owners=store.owners) == 1
+        assert await advance_due(store, owners=store.owners) == 1
         row = store.wakeup(wakeup["id"])
         if attempt < MAX_WAKEUP_ATTEMPTS:
             assert row["state"] == "pending"
@@ -908,7 +941,7 @@ async def test_a_failing_consumer_backs_off_and_then_pauses_with_scheduling_fail
             assert row["lease_expires_at"] is None
             assert store.goal["state"] == "active"
             # The backoff is real: an immediate second pass finds nothing due.
-            assert await store.goal_wakeups.claim_wakeups() == []
+            assert await store.goal_wakeups.claim_wakeups(thread_id=THREAD_ID) == []
         else:
             assert row["state"] == "processed"
 
@@ -916,10 +949,14 @@ async def test_a_failing_consumer_backs_off_and_then_pauses_with_scheduling_fail
     assert store.rounds() == []
 
 
-async def _finish_drain(store: FakeStore) -> int:
-    """A finished turn's drain, over its own conversation."""
-    return await continue_after_finish(
-        store=store, job_id="job-1", thread_id=THREAD_ID, owners=store.owners
+async def _advance(store: FakeStore) -> None:
+    """What follows a finished turn, in its own conversation."""
+    await advance(
+        store,  # type: ignore[arg-type]
+        thread_id=THREAD_ID,
+        owners=store.owners,
+        github_app=None,
+        wait_for_goal=True,
     )
 
 
@@ -970,7 +1007,7 @@ async def test_an_exhausted_scheduling_failure_preserves_a_new_goal_authorizatio
 
     monkeypatch.setattr(store.conversation_commands, "create_goal_round", fail_after_owner_write)
 
-    assert await _finish_drain(store) == 1
+    await _advance(store)
 
     assert store.goal == current_goal
     assert [row["id"] for row in store.queued_rounds()] == ["current-round"]
@@ -1006,7 +1043,7 @@ async def test_an_unloaded_github_app_leaves_the_wakeup_unclaimed_until_it_loads
     app = RecoveringApp()
     for _ in range(MAX_WAKEUP_ATTEMPTS + 3):
         store.clock += 3_600.0
-        assert await run_goal_wakeups(store=store, owners=store.owners, github_app=app) == 0
+        await advance_due(store, owners=store.owners, github_app=app)
 
     row = store.wakeup(wakeup["id"])
     assert (row["state"], row["attempts"], row["lease_expires_at"]) == ("pending", 0, None)
@@ -1014,13 +1051,13 @@ async def test_an_unloaded_github_app_leaves_the_wakeup_unclaimed_until_it_loads
     assert store.rounds() == []
 
     app.loaded = True
-    assert await run_goal_wakeups(store=store, owners=store.owners, github_app=app) == 1
+    assert await advance_due(store, owners=store.owners, github_app=app) == 1
     assert store.wakeup(wakeup["id"])["state"] == "processed"
     assert len(store.rounds()) == 1
 
 
-async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
-    """The finish request decides this conversation's goal and leaves the rest queued."""
+async def test_a_chat_is_advanced_and_no_one_elses():
+    """The request that ends a turn decides this conversation's goal and leaves the rest queued."""
     store, own = _finished_round_store()
     others = [
         store.goal_wakeups.arm(
@@ -1034,27 +1071,22 @@ async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
     # Every one of them has been due for longer than this turn's own.
     store.goal_wakeups.rows = [*others, own]
 
-    assert (
-        await continue_after_finish(
-            store=store, job_id="job-2", thread_id=THREAD_ID, owners=store.owners
-        )
-        == 1
-    )
+    await _advance(store)
 
     assert store.wakeup(own["id"])["state"] == "processed"
     assert len(store.queued_rounds()) == 1
     for other in others:
         assert (other["state"], other["attempts"], other["lease_owner"]) == ("pending", 0, None)
-    # The reaper's pass names no conversation, and decides theirs.
-    assert await run_goal_wakeups(store=store, owners=store.owners) == 8
+    # The periodic sweep finds them all.
+    assert await advance_due(store, owners=store.owners) == 8
     assert {(other["state"], other["detail"]) for other in others} == {
         ("processed", "superseded goal")
     }
 
 
-async def test_a_pass_cut_short_spends_nothing_of_the_wakeups_it_never_reached(monkeypatch):
-    """The first wakeup uses up the pass's deadline; the rest stay due, unleased and unspent."""
-    from cloud_agent.goals import controller
+async def test_a_pass_cut_short_spends_nothing_of_any_wakeup(monkeypatch):
+    """The first few use up the pass's deadline, and are given back; the rest were not taken."""
+    from cloud_agent.application.goals import controller
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     rows = [
@@ -1062,38 +1094,31 @@ async def test_a_pass_cut_short_spends_nothing_of_the_wakeups_it_never_reached(m
         for index in range(8)
     ]
 
-    async def hang(**_kwargs: Any) -> str:
+    judged = []
+
+    async def hang(*, wakeup: dict[str, Any], **_kwargs: Any) -> str:
+        judged.append((wakeup["attempts"], wakeup["lease_owner"] is None))
         await asyncio.Event().wait()
         raise AssertionError("never set")
 
     monkeypatch.setattr(controller, "consume_wakeup", hang)
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(0.05):
-            await run_goal_wakeups(store=store, owners=store.owners)
+            await advance_due(store, owners=store.owners)
 
-    assert rows[0]["attempts"] == 1
-    assert [(row["attempts"], row["lease_owner"]) for row in rows[1:]] == [(0, None)] * 7
+    assert judged == [(1, False)] * 4
+    assert [(row["attempts"], row["lease_owner"] is None) for row in rows] == [(0, True)] * 8
 
 
-async def test_a_pass_consumes_at_most_eight_wakeups():
+async def test_one_look_at_a_chat_consumes_at_most_eight_wakeups():
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     for index in range(9):
         store.goal_wakeups.arm(trigger="turn", trigger_ref=f"job-{index}", goal_id="goal-other")
 
-    assert await run_goal_wakeups(store=store, owners=store.owners) == 8
-    assert await run_goal_wakeups(store=store, owners=store.owners) == 1
-    assert await run_goal_wakeups(store=store, owners=store.owners) == 0
-
-
-async def test_a_finish_without_a_conversation_drains_nothing():
-    """No conversation, no goal: nothing to claim, and no attempt spent."""
-    store, row = _finished_round_store()
-
-    assert (
-        await continue_after_finish(store=store, job_id="job-2", thread_id=None, owners=None) == 0
-    )
-
-    assert (row["state"], row["attempts"], row["lease_owner"]) == ("pending", 0, None)
+    await _advance(store)
+    assert len(store.goal_wakeups.due()) == 1
+    await _advance(store)
+    assert store.goal_wakeups.due() == []
 
 
 async def test_an_owner_wakeup_does_not_re_judge_the_turn_that_paused_the_goal():
@@ -1157,8 +1182,13 @@ async def test_a_stopped_round_is_judged_before_the_message_sent_after_it(
     assert store.queued_rounds() == []
 
 
-async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
-    """The registration can lose its race, and the loss must not be permanent."""
+@pytest.mark.parametrize(
+    ("waiting", "next_turn"), [([], "goal"), (["also update the changelog"], "human")]
+)
+async def test_a_turn_that_ends_before_the_goal_waits_for_it_is_followed_at_once(
+    waiting: list[str], next_turn: str
+):
+    """The end freed no wakeup, since none waited yet, so nothing would look at the goal again."""
     store = FakeStore(
         goal=goal_row(),
         turns=[
@@ -1167,15 +1197,21 @@ async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
         ],
         input_seq=2,
     )
+    store.pending_messages.waiting += waiting
     wakeup = store.goal_wakeups.arm(trigger="owner", trigger_ref="resume:2")
-    # The turn is live for the read that chooses it, and finished by the read
-    # the parking write makes.
-    store.settle_live_turn_after_reads = 1
+    store.live_turn_ends_next = True
 
-    assert await _consume(store) in ("wait", "queue_work_round")
+    decided = await _consume(store)
 
+    sent = store.latest_turn()
+    assert sent is not None
+    assert (sent["turn_source"], sent["state"], sent["turn_no"]) == (next_turn, "queued", 3)
     held = store.wakeup(wakeup["id"])
-    assert held["waiting_job_id"] is None, "a wakeup is never parked behind a finished turn"
+    if waiting:
+        # A person's message goes before the goal, which waits behind it.
+        assert (decided, held["waiting_job_id"]) == ("wait", sent["id"])
+    else:
+        assert (decided, held["state"]) == ("queue_work_round", "processed")
 
 
 async def test_a_completion_is_refused_when_a_person_spoke_while_it_was_decided():
@@ -1235,7 +1271,9 @@ async def test_a_completion_overtaken_by_a_message_waits_behind_its_turn(monkeyp
             messages.append(turn(id="job-3", state="queued", input_seq_at_create=2, turn_no=3))
             store.turns.append(messages[0])
 
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", a_message_lands_once)
+    monkeypatch.setattr(
+        "cloud_agent.application.conversation_access.require_entitled_repo", a_message_lands_once
+    )
 
     assert await _consume(store) == "wait"
 

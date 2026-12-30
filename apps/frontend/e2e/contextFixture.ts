@@ -1,8 +1,24 @@
 // A long conversation's Context data: several runs, a compaction part way, and a measured prefix.
 import type { Page } from '@playwright/test';
+import type {
+  CompositionEntryApi,
+  ContextPointApi,
+  DnaBandsApi,
+  ThreadContextApi,
+  TimingKind,
+} from '../src/lib/api/agents/context';
+import {
+  compositionEntry,
+  contextEvent,
+  contextPoint,
+  requestComposition,
+  threadContext,
+  threadTiming,
+} from '../src/test/threadContext';
+import { answer, attempt, call, text } from './turns';
 
 export const WINDOW = 200_000;
-export const KEYS = [
+const KEYS: ThreadContextApi['category_keys'] = [
   'user',
   'inject',
   'skill',
@@ -27,7 +43,7 @@ const spread = (seed: number) => {
 };
 
 function requests() {
-  const made = [];
+  const made: (ContextPointApi & { prompt_tokens: number })[] = [];
   let index = 0;
   let cats = [0, 3_100, 2_400, 0, 0, 0, 0, 0];
   let before: number | null = null;
@@ -46,15 +62,10 @@ function requests() {
       const prompt = itemized + SYSTEM + TOOLS + Math.round(itemized * 0.05);
       const read = step === 0 && index > 0 ? SYSTEM + TOOLS : Math.round((before ?? 0) * 0.98);
       const cached = compacted ? SYSTEM + TOOLS : Math.min(read, prompt - 400);
-      made.push({
-        index,
+      const point = contextPoint(index, {
         job_id: 'source',
         turn_no: run + 1,
-        attempt_id: run + 1,
-        seq: index + 1,
-        event_id: 1_000 + index,
         at: at(index),
-        prompt_tokens: prompt,
         cache_read_tokens: cached,
         cache_write_tokens: Math.round((prompt - cached) * 0.8),
         uncached_input_tokens: prompt - cached - Math.round((prompt - cached) * 0.8),
@@ -65,8 +76,8 @@ function requests() {
         after_compaction: compacted,
         categories: [...cats],
         step_ms: 2_000 + Math.round(spread(index + 5) ** 2 * 38_000),
-        usage_id: `r${index}`,
       });
+      made.push({ ...point, prompt_tokens: prompt });
       before = prompt;
       index += 1;
     }
@@ -76,121 +87,70 @@ function requests() {
 
 export const REQUESTS = requests();
 
-export function contextView(overrides: Record<string, unknown> = {}) {
-  const latest = REQUESTS[REQUESTS.length - 1];
-  const peak = REQUESTS.reduce((most, one) =>
-    one.prompt_tokens > most.prompt_tokens ? one : most,
-  );
+export function contextView(overrides: Partial<ThreadContextApi> = {}) {
   const compaction = REQUESTS[COMPACTED];
-  const totals = KEYS.map((key, k) => ({
+  const before = REQUESTS[COMPACTED - 1];
+  const shares = KEYS.map((key, k) => ({
     key,
-    tokens: REQUESTS[COMPACTED - 1].categories[k] + latest.categories[k],
+    tokens: before.categories[k] + REQUESTS[REQUESTS.length - 1].categories[k],
     items: 12 + k * 9,
   }));
-  return {
+  return threadContext({
     thread_id: 'thread-source',
     generated_at: at(REQUESTS.length + 3),
-    latest: { point: latest, compacted_after: false, turn_active: false },
-    peak,
-    turns: RUNS.map((count) => ({ state: 'succeeded', requests: count })),
+    turns: RUNS.map((requests, run) => ({
+      job_id: 'source',
+      turn_no: run + 1,
+      state: 'succeeded',
+      requests,
+    })),
     requests: REQUESTS,
-    compactions: [
-      {
-        job_id: 'source',
-        turn_no: compaction.turn_no,
-        attempt_id: compaction.attempt_id,
-        seq: compaction.seq,
-        event_id: compaction.event_id,
-        at: compaction.at,
-        source: 'claude_code',
-        trigger: 'auto',
-        pre_tokens: REQUESTS[COMPACTED - 1].prompt_tokens,
-        post_tokens: compaction.prompt_tokens,
-        completed: true,
-        observed_before: REQUESTS[COMPACTED - 1].prompt_tokens,
-        observed_after: compaction.prompt_tokens,
-      },
-    ],
-    coverage: {
-      attempts_observed: RUNS.length,
-      main_requests: REQUESTS.length,
-      subagent_requests: 7,
-    },
+    subagent_requests: 7,
     category_keys: KEYS,
-    tokens: {
-      recorded: totals,
-      recorded_total: totals.reduce((sum, one) => sum + one.tokens, 0),
+    recorded: {
+      shares,
+      total_tokens: shares.reduce((sum, one) => sum + one.tokens, 0),
       not_recorded: [],
-      turns_read: RUNS.length,
       turns: RUNS.length,
       truncated: false,
     },
     events: [
-      {
-        kind: 'injection',
-        source: 'platform_memory',
+      contextEvent({
         label: 'Project memories',
         names: ['conventions', 'deploy-notes'],
         items: 2,
         job_id: 'source',
-        turn_no: 1,
-        attempt_id: 1,
-        seq: 1,
-        event_id: 1_000,
         at: at(0),
         chars: 7_200,
         tokens: 1_800,
-        tokens_basis: 'estimate',
-        before_tokens: null,
-        after_tokens: null,
-        from_value: null,
-        to_value: null,
-        superseded: false,
-        copied: false,
-      },
-      {
+        next_request: 0,
+      }),
+      contextEvent({
         kind: 'compaction',
-        source: 'claude_code',
+        source: 'cli_compact_boundary',
         label: 'auto',
-        names: [],
-        items: null,
         job_id: 'source',
         turn_no: compaction.turn_no,
-        attempt_id: compaction.attempt_id,
-        seq: compaction.seq,
-        event_id: compaction.event_id,
+        span_id: `${compaction.turn_no}:900`,
         at: compaction.at,
-        chars: null,
-        tokens: null,
-        tokens_basis: 'cli',
-        before_tokens: REQUESTS[COMPACTED - 1].prompt_tokens,
+        before_tokens: before.prompt_tokens,
         after_tokens: compaction.prompt_tokens,
-        from_value: null,
-        to_value: null,
-        superseded: false,
-        copied: false,
-      },
+        observed_before: before.prompt_tokens,
+        observed_after: compaction.prompt_tokens,
+        next_request: COMPACTED,
+      }),
     ],
-    event_counts: { injection: 1, compaction: 1, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
     ...overrides,
-  };
+  });
 }
 
-const RECONSTRUCTED: Record<string, string> = {
-  user: 'user_messages',
-  inject: 'injected',
-  skill: 'skills',
-  summary: 'compaction_summary',
-};
-const LABELS: Record<string, string[]> = {
-  user_messages: ['Prompt'],
-  injected: ['Project memories', 'Attached files'],
-  skills: ['test-runner', 'release-notes'],
-  compaction_summary: ['Summary of runs 1 to 3'],
-  assistant: ['Answer'],
-  reasoning: ['Thinking'],
+const NAMES: Record<CompositionEntryApi['category'], (string | null)[]> = {
+  user: [null],
+  inject: ['Project memories', 'Attached files'],
+  skill: ['test-runner', 'release-notes'],
+  summary: [null],
+  assistant: [null],
+  reasoning: [null],
   tool_calls: ['Bash', 'Read', 'Edit', 'Grep'],
   tool_results: [
     'Bash: pytest -q',
@@ -199,45 +159,41 @@ const LABELS: Record<string, string[]> = {
     'Read: app/pricing.py',
   ],
 };
+/** What the model read is the input of its span, and what it wrote the output. */
+const READ: readonly CompositionEntryApi['category'][] = ['user', 'inject', 'skill', 'tool_calls'];
 
 export function composition(index: number) {
   const request = REQUESTS[index];
   const first = index >= COMPACTED ? COMPACTED : 0;
-  const entries: Record<string, unknown>[] = [];
-  const categories = KEYS.flatMap((key, k) => {
-    const name = RECONSTRUCTED[key] ?? key;
-    const tokens = request.categories[k];
-    if (tokens <= 0) return [];
-    const start = entries.length;
-    let left = tokens;
+  const entries: CompositionEntryApi[] = [];
+  for (const [k, category] of KEYS.entries()) {
+    let left = request.categories[k];
     for (let i = first; i <= index && left > 0; i += 1) {
-      const grown = REQUESTS[i].categories[k] - (i > first ? REQUESTS[i - 1].categories[k] : 0);
+      const { turn_no, categories } = REQUESTS[i];
+      const grown = categories[k] - (i > first ? REQUESTS[i - 1].categories[k] : 0);
       if (grown <= 0) continue;
-      const labels = LABELS[name];
-      entries.push({
-        category: name,
-        label: labels[i % labels.length],
-        event_id: 5_000 + i * 10 + k,
-        job_id: 'source',
-        turn_no: REQUESTS[i].turn_no,
-        tokens: Math.min(grown, left),
-        truncated: grown > 9_000,
-        preview:
-          'FAILED tests/test_checkout.py::test_empty_cart - ZeroDivisionError: division by zero',
-      });
+      const names = NAMES[category];
+      entries.push(
+        compositionEntry({
+          category,
+          name: names[i % names.length],
+          span_id: `${turn_no}:${100 + i * 10 + k}`,
+          side: READ.includes(category) ? 'input' : 'output',
+          job_id: 'source',
+          turn_no,
+          position: i * 10 + k,
+          tokens: Math.min(grown, left),
+          truncated: grown > 9_000,
+          preview:
+            'FAILED tests/test_checkout.py::test_empty_cart - ZeroDivisionError: division by zero',
+        }),
+      );
       left -= grown;
     }
-    const count = entries.length - start;
-    return [{ key: name, entries: count, chars: tokens * 4, tokens, truncated_entries: 0 }];
-  });
+  }
   // By size, as the server lists them.
-  entries.sort((a, b) => Number(b.tokens) - Number(a.tokens));
-  return {
-    request,
-    runtime: 'claude_code',
-    native: null,
-    native_relation: null,
-    native_status: 'not_collected',
+  entries.sort((a, b) => b.tokens - a.tokens);
+  return requestComposition(request, entries, {
     prefix: {
       system_chars: SYSTEM * 4,
       system_tokens: SYSTEM,
@@ -245,29 +201,20 @@ export function composition(index: number) {
       tool_count: 24,
       tool_tokens: TOOLS,
       tools: ['Bash', 'mcp__github__create_pull_request', 'Edit', 'Read', 'Grep', 'WebFetch'].map(
-        (label, i) => ({ label, tokens: 2_600 - i * 340 }),
+        (label, i) => ({ label, chars: 10_400 - i * 1_360, tokens: 2_600 - i * 340 }),
       ),
       tools_omitted: 18,
       other_prefixes: 2,
     },
-    platform: [],
-    reconstructed: {
-      categories,
-      entries,
-      entries_omitted: 0,
-      boundary: index >= COMPACTED ? { turn_no: 4 } : null,
-      excluded: {},
-      copied_turns: 0,
-      events_capped: false,
-    },
-  };
+    reconstructed: { boundary: index >= COMPACTED ? { turn_no: 4 } : null },
+  });
 }
 
-const TIMING_KINDS = ['reasoning', 'toolarg', 'tools', 'text', 'unsplit'] as const;
+const TIMING_KINDS: TimingKind[] = ['reasoning', 'toolarg', 'tools', 'text', 'unsplit'];
 
 export function timing() {
-  const segments = [];
-  const totals: Record<string, number> = {
+  const segments: { kind: TimingKind; start_ms: number; end_ms: number }[] = [];
+  const totals: Record<TimingKind, number> = {
     reasoning: 0,
     text: 0,
     toolarg: 0,
@@ -282,33 +229,24 @@ export function timing() {
     totals[kind] += ms;
     start += ms;
   }
-  return {
+  return threadTiming({
     active_ms: start,
     totals,
     executions: RUNS.length,
     tool_calls: 57,
-    tool_calls_unpaired: 0,
-    blocks: { thinking: 30, text: 30, tool_use: 30 },
+    blocks: { reasoning: 30, text: 30, toolarg: 30 },
     segments,
-    segments_merged: false,
-  };
+  });
 }
 
 export function stats() {
-  const sum = (pick: (one: (typeof REQUESTS)[number]) => number) =>
-    REQUESTS.reduce((total, one) => total + pick(one), 0);
+  const sum = (pick: (one: ContextPointApi) => number | null) =>
+    REQUESTS.reduce((total, one) => total + (pick(one) ?? 0), 0);
   const read = sum((one) => one.cache_read_tokens);
   const write = sum((one) => one.cache_write_tokens);
   const uncached = sum((one) => one.uncached_input_tokens);
   return {
-    thread_id: 'thread-source',
     turns: RUNS.length,
-    tool_calls: 57,
-    failed_tool_calls: 3,
-    wall_seconds: 1_380,
-    model_seconds: 720,
-    tool_seconds: 480,
-    first_output_seconds: 3.4,
     input_tokens: uncached,
     output_tokens: sum((one) => one.output_tokens),
     cache_read_tokens: read,
@@ -316,64 +254,52 @@ export function stats() {
     uncached_input_tokens: uncached,
     cache_hit_ratio: read / (read + write + uncached),
     output_tokens_per_second: 71.6,
-    tokens_source: 'runtime',
   };
 }
 
-/** Each stored item of a request, in order: the DNA view's bands. */
-function dna(from: number, to: number) {
+/** Each recorded item of a request, in order: the DNA view's bands. */
+function dna(from: number, to: number): DnaBandsApi {
   return {
-    requests: REQUESTS.slice(from, to + 1).map((request) => ({
-      index: request.index,
-      items: composition(request.index).reconstructed.entries.map((entry) => [
-        `e${entry.event_id}`,
+    requests: REQUESTS.slice(from, to + 1).map(({ index, span_id }) => ({
+      index,
+      span_id,
+      items: composition(index).reconstructed.entries.map((entry) => [
+        `${entry.span_id}:${entry.side}`,
         entry.category,
         entry.tokens,
       ]),
       folded_tokens: 0,
     })),
+    texts_capped: false,
   };
 }
 
-/** One attempt with its length, so that the runs' Elapsed is known. */
-function telemetry() {
-  const attempt = {
-    attempt_id: 1,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
+/** What the conversation did, with the length that its Elapsed is counted from. */
+export const ATTEMPT = attempt(
+  [
+    answer(
+      {
+        response_id: 'm1',
+        prompt_tokens: REQUESTS.at(-1)!.prompt_tokens!,
+        context_window: WINDOW,
+      },
+      { started_at: at(1) },
+    ),
+    call('Bash', { command: 'pytest -q' }, '142 passed', { started_at: at(1), duration_ms: 0 }),
+    text('The checkout tests pass.', { started_at: at(1) }),
+  ],
+  {
     duration_ms: Math.round(timing().active_ms * 1.06),
     tool_time_ms: timing().totals.tools,
-    tool_calls_truncated: false,
     tool_timing_exact: true,
-  };
-  return { jobs: [{ job_id: 'source', attempts: [attempt] }] };
-}
-
-/** The task's own events, which its Elapsed is counted for (`configure`'s `threadEvents`). */
-export const EVENTS = [
-  ['tool_use', { id: 'call-1', name: 'Bash', input: { command: 'pytest -q' } }],
-  ['tool_result', { tool_use_id: 'call-1', content: '142 passed' }],
-  ['message', { text: 'The checkout tests pass.', usage_id: 'm1' }],
-].map(([event_type, payload], index) => ({
-  id: index + 1,
-  seq: index + 1,
-  attempt_id: 1,
-  job_id: 'source',
-  turn_no: 1,
-  event_type,
-  payload,
-  created_at: at(1),
-}));
+  },
+);
 
 /** Serves the task `source` as this conversation. */
-export async function routeContext(page: Page, view: Record<string, unknown> = {}) {
-  await page.route('**/api/v1/agent/jobs/trajectory-telemetry', (route) =>
-    route.fulfill({ json: telemetry() }),
-  );
-  await page.route('**/api/v1/agent/jobs/source/thread/**', (route) => {
+export async function routeContext(page: Page, view: Partial<ThreadContextApi> = {}) {
+  await page.route('**/api/v1/tasks/source/**', (route) => {
     const url = new URL(route.request().url());
-    const path = url.pathname.split('/thread/')[1];
+    const path = url.pathname.split('/tasks/source/')[1];
     if (path === 'context') return route.fulfill({ json: contextView(view) });
     if (path === 'context/timing') return route.fulfill({ json: timing() });
     if (path === 'context/dna') {
@@ -381,10 +307,12 @@ export async function routeContext(page: Page, view: Record<string, unknown> = {
       return route.fulfill({ json: dna(bound('from'), bound('to')) });
     }
     if (path.startsWith('context/requests/')) {
-      return route.fulfill({ json: composition(Number(path.split('/').at(-1)) - 1_000) });
+      const spanId = decodeURIComponent(path.split('/').at(-1)!);
+      const { index } = REQUESTS.find((one) => one.span_id === spanId)!;
+      return route.fulfill({ json: composition(index) });
     }
     if (path === 'stats') return route.fulfill({ json: stats() });
-    if (path.startsWith('context') || path.startsWith('files')) {
+    if (path.startsWith('context') || path.startsWith('file-activity')) {
       return route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } });
     }
     return route.fallback();

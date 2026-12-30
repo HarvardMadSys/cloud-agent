@@ -1,17 +1,23 @@
-"""Postgres implementation of the native session-fork port."""
+"""Forking a native session into a new chat, beside its source or in a sandbox of its own.
+
+A fork is a multi-step operation with its own claim, materialization record,
+and failure cleanup; each step is exposed so the caller can be resumed at any
+point without forking twice.
+"""
 
 from __future__ import annotations
 
 import json
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution import CANCELLED, SUCCEEDED, TERMINAL_STATES
 from cloud_agent.domain.ids import new_job_id, new_sandbox_id, new_session_fork_id, new_thread_id
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
-from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused, SessionForkRepository
+from cloud_agent.domain.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_entry
 from cloud_agent.storage._sql.fork_notes import TELL_FORK_OF_RESTORES_SQL, next_turn_sql
+from cloud_agent.storage._sql.fork_queue import STALL_S, STALLED_PREPARING_SQL, UNCOORDINATED_SQL
 from cloud_agent.storage._sql.hosts import TAKES_NEW_SANDBOXES_SQL, refuse_start_on_revoked_host
 from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json, sandbox_row_to_dict
@@ -47,7 +53,7 @@ from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 from cloud_agent_shared.shared_protocol import WORKSPACE_COPY_CAPABILITY, chat_container_name
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Iterator, Sequence
     from datetime import datetime
 
     import asyncpg
@@ -125,21 +131,12 @@ _DELETE_CHILD_SQL = """
 """
 
 
-#: How long a Fork may go without a request, or stay given up, before it is failed.
-_STALL_S = 900.0
 #: Stalled Forks one pass of the reaper takes, all in one transaction.
 _STALLED_BATCH = 50
 
 #: The files as turn ``$2`` of chat ``$1`` left them: the point of the turn after it, among those
 #: there were at ``$3``.
 _FILES_AFTER_SQL = next_turn_sql("j.files_point", thread="$1", turn_no="$2", before="$3")
-
-#: Of a preparing Fork: the reaper fails it. A given-up one is due at a time that nothing moves.
-#: Its lease then covers only a request to end it, which may arrive after the Fork has failed.
-_STALLED_PREPARING_SQL = """(end_due_at <= NOW()
-    OR (end_due_at IS NULL AND updated_at < NOW() - make_interval(secs => {stall})
-        AND (coordinator_lease_expires_at IS NULL
-             OR coordinator_lease_expires_at <= clock_timestamp())))"""
 
 
 def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
@@ -283,6 +280,26 @@ async def _own_sandbox(conn: Any, operation: Any) -> str | None:
     return None if sandbox_id in {None, operation["sandbox_id"]} else str(sandbox_id)
 
 
+async def _lock_groups(conn: Any, operations: Sequence[Any]) -> None:
+    """Lock the sandboxes of these Forks in id order, as the removal of their host takes them.
+
+    The caller holds the memberships, which say what sandbox a child has.
+    """
+    await conn.execute(
+        """
+        SELECT id FROM agent_sandboxes WHERE id IN (
+            SELECT unnest($1::text[])
+            UNION
+            SELECT sandbox_id FROM agent_thread_sandbox_memberships
+            WHERE thread_id = ANY($2::text[])
+        )
+        ORDER BY id FOR NO KEY UPDATE
+        """,
+        [operation["sandbox_id"] for operation in operations],
+        [operation["target_thread_id"] for operation in operations],
+    )
+
+
 async def _release_groups(conn: Any, operation: Any) -> None:
     """End a failed Fork's use of its sandboxes, whose rows its caller may lock in id order."""
     own_sandbox_id = await _own_sandbox(conn, operation)
@@ -290,7 +307,7 @@ async def _release_groups(conn: Any, operation: Any) -> None:
         await conn.execute(REAP_STALLED_SESSION_FORKS_GROUP_SQL, sandbox_id)
 
 
-class PostgresSessionForkRepository(SessionForkRepository):
+class PostgresSessionForkRepository:
     """Forking a retained chat: prepare, materialize, finalize, reap."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -306,7 +323,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
             raise ForkRefused("idempotency_conflict")
         return result
 
-    @override
     async def prepare_session_fork(
         self,
         *,
@@ -317,10 +333,25 @@ class PostgresSessionForkRepository(SessionForkRepository):
         rewind: bool = False,
         own_workspace: bool = False,
     ) -> dict[str, Any] | None:
+        """Fence a settled native boundary and reserve an invisible child.
+
+        ``side_chat`` marks the child as a side chat of the source's
+        conversation (``agent_threads.side_chat_of``), which the owner's lists
+        leave out. A side chat of a side chat belongs to the same conversation.
+        ``rewind`` titles the child as an Edit & rewind rather than a Fork.
+        With ``own_workspace`` the child gets a sandbox of its own, for a copy of the files;
+        without it the child joins the source's. The sandbox of a Fork that fails goes the way of
+        any whose chats were all deleted.
+        A replay keeps the child its key made, marked and titled as it was.
+        Returns None when the owner has no such turn.
+
+        Raises:
+            ForkRefused: the turn, its conversation or its sandbox cannot be
+                forked now, or the key was used for another source turn.
+        """
         if not idempotency_key or len(idempotency_key) > 256 or "\x00" in idempotency_key:
             raise ValueError("session fork idempotency key is invalid")
-        operation_id = new_session_fork_id()
-        target_thread_id = new_thread_id()
+        operation_id, target_thread_id = new_session_fork_id(), new_thread_id()
         async with self._pool.acquire() as conn, _committing_refusals(conn):
             await lock_compute_entry(conn)
             # Serializes a request racing itself before either can miss the row below.
@@ -596,7 +627,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             return await self._session_fork_details(conn, operation_id)
 
-    @override
     async def establish_session_fork_residencies(
         self,
         *,
@@ -604,6 +634,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         coordinator_token: str,
         ttl_seconds: float,
     ) -> dict[str, Any] | None:
+        """Create/recover the two independent process credentials for a fork."""
         if not coordinator_token or len(coordinator_token) > 256 or "\x00" in coordinator_token:
             raise ValueError("session fork coordinator token is invalid")
         async with self._pool.acquire() as conn, conn.transaction():
@@ -714,7 +745,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 },
             }
 
-    @override
     async def claim_session_fork_materialization(
         self,
         *,
@@ -723,6 +753,16 @@ class PostgresSessionForkRepository(SessionForkRepository):
         lease_seconds: float,
         ending: bool = False,
     ) -> bool:
+        """Lease the one external native mutation for a PREPARING saga.
+
+        Idempotency-key insertion is serialized in :meth:`prepare_session_fork`,
+        but its HTTP handler necessarily leaves that transaction before minting
+        credentials and calling the host. This second durable fence prevents
+        two workers handling the same request from rotating both member
+        residencies and invoking the native fork concurrently. An abandoned
+        coordinator can be taken over after the bounded lease. A given-up Fork is
+        leased only with ``ending``, to a request that ends it on its host.
+        """
         if not coordinator_token or len(coordinator_token) > 256 or "\x00" in coordinator_token:
             raise ValueError("session fork coordinator token is invalid")
         if lease_seconds <= 0:
@@ -736,18 +776,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
             if locked is None:
                 return False
             claimed = await conn.fetchval(
-                """
+                f"""
                 UPDATE agent_session_forks
                 SET coordinator_token = $2,
                     coordinator_lease_expires_at = clock_timestamp() + make_interval(secs => $3),
                     updated_at = NOW()
                 WHERE id = $1 AND state = 'preparing'
-                  AND (
-                    coordinator_token IS NULL
-                    OR coordinator_lease_expires_at IS NULL
-                    OR coordinator_lease_expires_at <= clock_timestamp()
-                    OR coordinator_token = $2
-                  )
+                  AND ({UNCOORDINATED_SQL} OR coordinator_token = $2)
                   AND ($4 OR end_due_at IS NULL)
                 RETURNING 1
                 """,
@@ -758,13 +793,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
         return claimed is not None
 
-    @override
     async def release_session_fork_materialization(
         self,
         *,
         operation_id: str,
         coordinator_token: str,
     ) -> bool:
+        """Release a coordinator that failed before any host mutation began."""
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT id FROM agent_session_forks "
@@ -789,7 +824,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
         return released is not None
 
-    @override
     async def record_session_fork_materialized(
         self,
         *,
@@ -797,6 +831,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         coordinator_token: str,
         receipt: dict[str, Any],
     ) -> dict[str, Any] | None:
+        """Persist a validated host receipt before exposing the child chat."""
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
                 "SELECT * FROM agent_session_forks WHERE id = $1 FOR NO KEY UPDATE",
@@ -860,13 +895,21 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             if collision is not None:
                 return None
-            if own_sandbox_id is not None and (
-                not copy.get("container_id")
-                or not await conn.fetchval(
-                    RECORD_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, copy["container_id"]
+            if own_sandbox_id is not None:
+                if not copy.get("container_id"):
+                    return None
+                # Both members, then both groups, before any is written.
+                await lock_memberships(
+                    conn, [operation["source_thread_id"], operation["target_thread_id"]]
                 )
-            ):
-                return None
+                # Read without a lock above, and no earlier lock keeps the member as it was.
+                if await _own_sandbox(conn, operation) != own_sandbox_id:
+                    return None
+                await _lock_groups(conn, [operation])
+                if not await conn.fetchval(
+                    RECORD_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, copy["container_id"]
+                ):
+                    return None
             await conn.execute(
                 """
                 UPDATE agent_session_forks
@@ -899,8 +942,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             return await self._session_fork_details(conn, operation_id)
 
-    @override
     async def finalize_session_fork(self, *, operation_id: str) -> JobRow | None:
+        """Atomically create the visible child history and membership."""
         anchor_id: str | None = None
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
@@ -1076,8 +1119,14 @@ class PostgresSessionForkRepository(SessionForkRepository):
         async with self._pool.acquire() as conn:
             return await read_job(conn, anchor_id)
 
-    @override
     async def fail_unstarted_session_fork(self, *, operation_id: str, error: str) -> bool:
+        """Fail a PREPARING Fork that has minted no residency, and free its source chat.
+
+        The host is asked to fork only under both residencies, so without them it has nothing
+        to recover and no process to stop. Its hidden child is deleted, and a replay reads
+        ``error``. Returns False, and changes nothing, when residencies were ever minted, when
+        another coordinator holds the Fork, and when it is not PREPARING.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             failed = await conn.fetchrow(
                 """
@@ -1107,10 +1156,16 @@ class PostgresSessionForkRepository(SessionForkRepository):
             await conn.execute(_DELETE_CHILD_SQL, target)
         return True
 
-    @override
     async def fail_ended_session_fork(
         self, *, operation_id: str, coordinator_token: str, error: str
     ) -> bool:
+        """Fail a PREPARING Fork that its host has ended, and free its source chat.
+
+        For the coordinator that holds it, once the host has answered that nothing of the Fork
+        runs there or will. Both residencies are taken back, so the host's next heartbeat stops
+        a process that still holds one. Otherwise as `fail_unstarted_session_fork`. Returns
+        False, and changes nothing, when another coordinator has taken the Fork over.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             failed = await conn.fetchrow(
                 """
@@ -1136,10 +1191,16 @@ class PostgresSessionForkRepository(SessionForkRepository):
             await self._undo_failed_fork(conn, failed, removed=True)
         return True
 
-    @override
     async def note_session_fork_failure(
         self, *, operation_id: str, coordinator_token: str, error: str
     ) -> bool:
+        """Keep why a Fork failed that its host may still be making, or may have ended unheard.
+
+        The Fork is given up: it stays PREPARING, a replay reads ``error`` as its ``last_error``,
+        and no request can claim it but to end it. The first call sets when
+        `reap_stalled_session_forks` fails it, and nothing moves that time. Returns False, and
+        changes nothing, when another coordinator has taken the Fork over.
+        """
         async with self._pool.acquire() as conn:
             # Never due before the claim of the request that gave the Fork up would have run out:
             # until then its host may still be working on it.
@@ -1155,12 +1216,15 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 operation_id,
                 coordinator_token,
                 error,
-                _STALL_S,
+                STALL_S,
             )
         return noted is not None
 
-    @override
     async def given_up_session_forks(self) -> list[dict[str, Any]]:
+        """Forks `note_session_fork_failure` left PREPARING that no request holds.
+
+        Only those whose host is online, and that `reap_stalled_session_forks` does not fail yet.
+        """
         async with self._pool.acquire() as conn:
             # In no fixed order, so hosts that do not answer cannot keep the others out.
             rows = await conn.fetch(
@@ -1223,17 +1287,25 @@ class PostgresSessionForkRepository(SessionForkRepository):
         await conn.execute(_DELETE_CHILD_SQL, operation["target_thread_id"])
         return taken_back
 
-    @override
     async def reap_stalled_session_forks(
-        self, *, stall_seconds: float = _STALL_S
+        self, *, stall_seconds: float = STALL_S
     ) -> list[dict[str, Any]]:
+        """Recover durable native-fork receipts or fail an ambiguous attempt.
+
+        ``materialized`` has a validated host receipt and is safe to finalize.
+        A stale ``preparing`` operation has no receipt the control plane can
+        trust, so it is failed without exposing its hidden target. Its exact
+        source/target residency generations are lapsed for member-scoped host
+        cleanup; siblings are never touched. A given-up Fork is failed at the time
+        `note_session_fork_failure` set, whoever holds its lease then.
+        """
         actions: list[dict[str, Any]] = []
         async with self._pool.acquire() as conn, conn.transaction():
             candidates = await conn.fetch(
                 f"""
                 SELECT id FROM agent_session_forks
                 WHERE (state = 'materialized' AND updated_at < NOW() - make_interval(secs => $1))
-                   OR (state = 'preparing' AND {_STALLED_PREPARING_SQL.format(stall="$1")})
+                   OR (state = 'preparing' AND {STALLED_PREPARING_SQL.format(stall="$1")})
                 -- Any, so that ones that fail every time do not keep the rest waiting.
                 ORDER BY random() LIMIT $2
                 """,
@@ -1248,29 +1320,26 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 if operation is not None:
                     operations.append(operation)
-            # The conversations a pass tombstones below come before any member, in id order, as
-            # archiving or deleting several takes them.
-            targets = [
-                operation["target_thread_id"]
-                for operation in operations
-                if operation["state"] == "preparing"
-            ]
-            if targets:
+            stalled = [operation for operation in operations if operation["state"] == "preparing"]
+            if stalled:
+                # The conversations a pass tombstones below come before any member, in id order,
+                # as archiving or deleting several takes them.
                 await conn.execute(
                     "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) "
                     "ORDER BY id FOR NO KEY UPDATE",
-                    targets,
+                    [operation["target_thread_id"] for operation in stalled],
                 )
-            # Then every member it writes, in thread order, as a heartbeat takes them.
-            await lock_memberships(
-                conn,
-                [
-                    operation[column]
-                    for operation in operations
-                    if operation["state"] == "preparing"
-                    for column in ("source_thread_id", "target_thread_id")
-                ],
-            )
+                # Then every member it writes, in thread order, as a heartbeat takes them.
+                await lock_memberships(
+                    conn,
+                    [
+                        operation[column]
+                        for operation in stalled
+                        for column in ("source_thread_id", "target_thread_id")
+                    ],
+                )
+                # Then every group: the Forks are undone one after another below.
+                await _lock_groups(conn, stalled)
             for operation in operations:
                 if operation["state"] == "materialized":
                     item = dict(operation)
@@ -1290,7 +1359,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                         coordinator_lease_expires_at = NULL,
                         updated_at = NOW(), completed_at = NOW()
                     WHERE id = $1 AND state = 'preparing'
-                      AND {_STALLED_PREPARING_SQL.format(stall="$2")}
+                      AND {STALLED_PREPARING_SQL.format(stall="$2")}
                     RETURNING *
                     """,
                     operation["id"],

@@ -1,7 +1,11 @@
 // The reads behind Admin's tables, answered with none, a few or many rows, and held until a spec
 // lets each one go; and the layout shifts that follow.
-import type { Page } from '@playwright/test';
-import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
+import { expect, type Page } from '@playwright/test';
+import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
+import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
+import type { Configuration } from '../src/lib/api/adminConfiguration';
+import { autoscalingMember, autoscalingPool } from '../src/test/autoscaling';
+import { ADA, configurationOf } from '../src/test/settings';
 
 export type Size = 'none' | 'few' | 'many';
 
@@ -19,6 +23,7 @@ export function account(index: number) {
     email_verified: true,
     status: 'active',
     is_admin: index === 0,
+    admin_by_setting: false,
     waitlist: { ...reviewed, status: index % 7 === 1 ? 'pending' : 'approved', reviewed_at: null },
     created_at: iso(700),
     last_login_at: iso(30),
@@ -50,6 +55,13 @@ const accounts = (size: Size) => {
   };
 };
 
+const administrators = () => ({ accounts: [account(0)], total: 1, counts: {} });
+
+const listedAdministrators = (size: Size) => ({
+  accounts: size === 'many' ? [{ ...account(1), admin_by_setting: true }] : [],
+  without_account: size === 'many' ? 2 : 0,
+});
+
 const usage = (runs: number) => ({
   run_count: runs,
   totals: {
@@ -64,7 +76,7 @@ const usage = (runs: number) => ({
   active_runs: 0,
 });
 
-const sensitiveEvent = (index: number) => ({
+const auditEntry = (index: number) => ({
   id: index + 1,
   action: 'agent.local_account.suspend',
   category: 'accounts',
@@ -92,14 +104,34 @@ const sensitiveEvent = (index: number) => ({
   created_at: iso(index + 1),
 });
 
+const auditLog = (size: Size) => ({
+  entries: rows(size, 2, 5, auditEntry),
+  next_before: null,
+  write_failures: { count: 0, latest_at: null },
+});
+
 const overview = (size: Size) => ({
   generated_at: iso(0),
   pending_applications: {
     count: { none: 0, few: 1, many: 12 }[size],
     oldest_submitted_at: size === 'none' ? null : iso(240),
+    names: rows(size, 1, 3, (index) => `Researcher ${index}`),
   },
-  failed_turns: { count: { none: 0, few: 4, many: 87 }[size], since: iso(24), until: iso(0) },
-  sensitive_events: rows(size, 2, 8, sensitiveEvent),
+  turns: { running: { none: 0, few: 1, many: 14 }[size], waiting: size === 'many' ? 3 : 0 },
+  failed_turns: {
+    count: { none: 0, few: 4, many: 87 }[size],
+    since: iso(24),
+    until: iso(0),
+    most_on: size === 'none' ? null : { host: hostId(0), name: 'node-0', count: 2 },
+  },
+  unfinished_deletions: {
+    count: { none: 0, few: 1, many: 7 }[size],
+    oldest: rows(size, 1, 3, (index) => ({
+      sandbox_id: `sbx_${String(index).repeat(32)}`,
+      requested_at: iso(90 - index),
+    })),
+  },
+  sensitive_events: rows(size, 2, 6, auditEntry),
 });
 
 const securityChecks = (size: Size) => {
@@ -142,19 +174,66 @@ const securityChecks = (size: Size) => {
   };
 };
 
-const topUsers = (size: Size) => ({
-  since: iso(168),
-  until: iso(0),
-  generated_at: iso(0),
-  summary: usage({ none: 0, few: 9, many: 900 }[size]),
-  by_user: {
-    group_count: { none: 0, few: 2, many: 40 }[size],
-    groups: rows(size, 2, 5, (index) => ({ key: account(index).id, usage: usage(90 - index) })),
-    other: null,
-  },
-});
+/** The last seven days by UTC day, of which the first and last are only in part. */
+const week = (size: Size) => {
+  const day = 24 * HOUR;
+  const until = Date.now();
+  const since = until - 7 * day;
+  const first = Math.floor(since / day) * day;
+  const at = (time: number) => new Date(time).toISOString();
+  return {
+    summary: usage({ none: 0, few: 9, many: 900 }[size]),
+    days: Array.from({ length: 8 }, (_, index) => ({
+      date: at(first + index * day).slice(0, 10),
+      since: at(Math.max(since, first + index * day)),
+      until: at(Math.min(until, first + (index + 1) * day)),
+      usage: usage({ none: 0, few: index % 3, many: 40 + index * 21 }[size]),
+    })),
+    by_user: {
+      group_count: { none: 0, few: 2, many: 40 }[size],
+      groups: rows(size, 2, 5, (index) => ({ key: account(index).id, usage: usage(90 - index) })),
+      other: null,
+    },
+    by_model: { group_count: 0, groups: [], other: null },
+    provided_cost: {
+      first_day: at(since).slice(0, 10),
+      last_day: at(until).slice(0, 10),
+      cost_microusd: { none: 0, few: 420_000, many: 61_400_000 }[size],
+      requests: { none: 0, few: 9, many: 900 }[size],
+      estimated_requests: 0,
+      previous: {
+        first_day: at(since - 8 * day).slice(0, 10),
+        last_day: at(since - day).slice(0, 10),
+        cost_microusd: 0,
+        requests: 0,
+      },
+    },
+  };
+};
 
 const hostId = (index: number) => `compute-${pad(index)}`;
+
+export const leasePolicy = {
+  enabled: false,
+  renew_before_seconds: 3600,
+  extend_to_horizon_seconds: 14400,
+  stop_new_groups_before_seconds: 1800,
+  stop_claims_before_seconds: 300,
+  move_out_before_seconds: 7200,
+  reason: '',
+  rotation_enabled: false,
+  max_node_age_seconds: 604800,
+  node_types: [],
+  node_type_binding: 'phystype',
+};
+
+const isOffline = (index: number) => index % 4 === 3;
+
+/** The inventory and the pool tell the same of a host. */
+const hostState = (index: number) =>
+  isOffline(index)
+    ? { status: 'offline', last_heartbeat_at: iso(2) }
+    : { status: 'online', last_heartbeat_at: iso(0) };
 
 const servers = (size: Size) => ({
   allocations: rows(size, 1, 8, (index) => ({
@@ -164,27 +243,64 @@ const servers = (size: Size) => ({
     state: 'ready',
     external_id: `exp-${index}`,
     expires_at: iso(-140 - index),
+    expiration_known: true,
     observed_at: iso(0),
     created_at: iso(48),
     revision: 1,
-    allowed_actions: [],
+    allowed_actions: ['policy'],
     blocked_reasons: [],
     nodes: [{ id: `node-${index}`, name: `node-${index}`, hosts: [hostId(index)] }],
-    policy: {},
+    management_mode: 'observe',
+    policy: leasePolicy,
+    policy_revision: 1,
+    rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
+    creation: null,
   })),
   hosts: rows(size, 1, 8, (index) => ({
     host: hostId(index),
     compute_node_id: `node-${index}`,
     allocation_id: `alloc-${index}`,
     retained_groups: index,
-    status: index % 4 === 3 ? 'offline' : 'online',
+    running_sandboxes: Math.ceil(index / 2),
+    stopped_sandboxes: Math.floor(index / 2),
+    ...hostState(index),
   })),
   active_host: null,
   observed_at: iso(0),
 });
 
+const AT_MAXIMUM = {
+  last_decision: {
+    action: 'hold',
+    code: 'at_maximum',
+    message: 'Turns wait, but the pool is at its maximum number of servers (3).',
+  },
+};
+
+/** Off without servers, on with a few, and at its maximum with many. */
+const autoScaling = (size: Size) => ({
+  ...autoscalingPool(
+    { enabled: size !== 'none', max_hosts: 3 },
+    { observed_at: iso(0), ...(size === 'many' ? AT_MAXIMUM : {}) },
+  ),
+  members: rows(size, 1, 3, (index) => autoscalingMember(`alloc-${index}`)),
+});
+
+/** The versions each server starts new tasks with. */
+const VERSIONS = { 'claude-code': '2.1.0', codex: '0.150.0', kilo: '7.1.0' };
+
 const runnerHosts = (size: Size) => ({
-  hosts: rows(size, 1, 8, (index) => host({ host: hostId(index) })),
+  hosts: rows(size, 1, 8, (index) =>
+    host({
+      host: hostId(index),
+      ...hostState(index),
+      seconds_since_seen: isOffline(index) ? 7_200 : 0,
+      runtime_versions: VERSIONS,
+      runtime_versions_available: Object.fromEntries(
+        Object.entries(VERSIONS).map(([runtime, version]) => [runtime, [version]]),
+      ),
+    }),
+  ),
   active_host: null,
   execution_profile: 'trusted-v1',
   host_settings: {},
@@ -192,6 +308,79 @@ const runnerHosts = (size: Size) => ({
   runtime_versions: {},
   observed_at: iso(0),
 });
+
+/** Kilo Code only comes with the sandbox image, so nothing newer is ever offered. */
+const upgrades = (size: Size) => ({
+  runtimes: rows(size, 2, 2, (index) => {
+    const runtime = ['claude-code', 'codex'][index] as 'claude-code' | 'codex';
+    return {
+      runtime,
+      current_version: VERSIONS[runtime],
+      default_version: VERSIONS[runtime],
+      latest_version: ['2.1.9', VERSIONS.codex][index],
+      latest_error: null,
+      update_available: index === 0,
+      upgrade: null,
+      source: 'npm',
+      publisher: null,
+    };
+  }),
+  registry_waiting_on: [],
+});
+
+const UNMEASURED = {
+  sampled_at: null,
+  linux_boot_id: null,
+  cpu_percent: null,
+  cpu_logical_count: null,
+  cpu_window_seconds: null,
+  cpu_missing_reason: null,
+  memory_total_bytes: null,
+  memory_available_bytes: null,
+  memory_used_bytes: null,
+  memory_used_percent: null,
+  memory_missing_reason: null,
+};
+
+/**
+ * The first server's load in the last hour, one point a minute up to the reading `runnerHosts` has.
+ * With few servers it is new: only 20 of the 61 minutes were measured.
+ */
+const capacityHistory = (size: Size): AgentHostCapacityHistory => {
+  const now = capacity();
+  const total = now.memory_total_bytes!;
+  const until = Math.floor(Date.now() / 60_000) * 60_000;
+  const points = Array.from({ length: 61 }, (_, index) => {
+    const minutesAgo = 60 - index;
+    const at = new Date(until - minutesAgo * 60_000).toISOString();
+    if (size === 'few' && minutesAgo >= 20) return { bucket_at: at, ...UNMEASURED };
+    const used = now.memory_used_bytes! - minutesAgo * 0.2 * GIB;
+    return {
+      bucket_at: at,
+      sampled_at: at,
+      linux_boot_id: now.linux_boot_id,
+      cpu_percent: now.cpu_percent! + 20 * Math.sin(minutesAgo / 6),
+      cpu_logical_count: now.cpu_logical_count,
+      cpu_window_seconds: now.cpu_window_seconds,
+      cpu_missing_reason: null,
+      memory_total_bytes: total,
+      memory_available_bytes: total - used,
+      memory_used_bytes: used,
+      memory_used_percent: (100 * used) / total,
+      memory_missing_reason: null,
+    };
+  });
+  return {
+    host: hostId(0),
+    capacity_epoch: 'epoch-1',
+    since: points[0]!.bucket_at,
+    until: points.at(-1)!.bucket_at,
+    observed_at: iso(0),
+    resolution_seconds: 60,
+    semantics: 'sampled_observation',
+    points,
+  };
+};
 
 const modelStatus = (model: string, runtimes = ['claude-code', 'codex']) => ({
   model,
@@ -253,6 +442,25 @@ const modelUsage = () => ({
     estimated_requests: index,
   })),
   truncated: false,
+});
+
+const setups = (size: Size) => ({
+  setups: rows(size, 1, 6, (index) => ({
+    id: `setup-${index}`,
+    label: `Server ${index}`,
+    ready: true,
+    pending: false,
+    automatic: true,
+    servers: [],
+  })),
+});
+
+const setupStatus = () => ({
+  available: true,
+  blocked_reasons: [],
+  deployment_sha: 'c'.repeat(40),
+  revision: 1,
+  values_changed: false,
 });
 
 const operations = (size: Size) => ({
@@ -367,67 +575,110 @@ const tables = (size: Size) => ({
   })),
 });
 
-/** Registry categories by the section that shows them, in the registry's order. */
-const CATEGORIES = [
-  ['Appearance', 6],
-  ['Sign-in', 2],
-  ['Accounts', 24],
-  ['Attachments', 5],
-  ['Model sign-in', 7],
-  ['Bring your own subscription', 5],
-  ['Source control', 9],
-  ['Operations', 13],
-  ['Execution', 3],
-  ['Compute', 4],
-  ['Agent versions', 1],
-] as const;
-
-const MAIL_SETUP = {
-  key: 'sign_in',
-  label: 'Account mail links',
+/** Of a deployment that has no web address yet. */
+export const MAIL_NEEDED: NonNullable<Configuration['setup']> = {
   required: true,
-  needs_setup: true,
-  missing: [{ key: 'web_base_url', label: 'Web app URL' }],
+  groups: [
+    {
+      key: 'sign_in',
+      label: 'Account mail links',
+      required: true,
+      configured: false,
+      needs_setup: true,
+      missing: [{ key: 'web_base_url', label: 'Web address' }],
+    },
+  ],
+  bootstrap_missing: [],
 };
 
-export const settings = (required = false) => {
-  const definitions = CATEGORIES.flatMap(([category, count]) =>
-    Array.from({ length: count }, (_, index) => ({
-      key: `${category.toLowerCase().replaceAll(' ', '_')}.setting_${index}`,
-      label: `${category} setting ${index}`,
-      description: 'What the setting changes, in one sentence that may take a second line.',
-      category,
-      kind: 'string',
-      default: '',
-      secret: false,
-    })),
-  );
-  return {
-    revision: 1,
-    definitions,
-    values: Object.fromEntries(definitions.map(({ key }) => [key, ''])),
-    secret_configured: {},
-    setup: { required, groups: required ? [MAIL_SETUP] : [], bootstrap_missing: [] },
-  };
-};
+/** The settings of that deployment. */
+export const needingSetup = () => configurationOf({}, {}, MAIL_NEEDED);
 
-const ADMIN = '**/api/admin/agent';
+const adminTokens = (size: Size) => ({
+  tokens: rows(size, 2, 9, (index) => ({
+    id: `atk_${index}`,
+    name: `token-${index}`,
+    purpose: 'Reads the server pool for a dashboard.',
+    scope: ['read', 'deploy', 'servers'][index % 3],
+    owner: { account_id: account(0).id, label: 'Researcher 0', deleted: false },
+    created_at: iso(900 - index),
+    created_by: `admin:${account(0).id}`,
+    expires_at: iso(-2_000),
+    revoked_at: null,
+    revoked_by: null,
+    last_used_at: index % 2 ? null : iso(5),
+    last_used_ip: null,
+    state: index === 1 ? 'owner_not_admin' : 'active',
+  })),
+  default_expiry_days: 90,
+  max_expiry_days: 365,
+});
+
+/** When accounts were made administrators, as Security asks for it. */
+const grants = (size: Size) => ({
+  entries: rows(size, 1, 1, () => ({
+    ...auditEntry(0),
+    action: 'agent.local_account.grant_admin',
+    target_id: account(0).id,
+  })),
+  next_before: null,
+  write_failures: { count: 0, latest_at: null },
+});
+
+const RECENT = { none: 0, few: 2, many: 6 };
+
+const recentSaves = (size: Size) => ({
+  changes: Array.from({ length: RECENT[size] }, (_, index) => ({
+    id: 90 - index,
+    document: 'application',
+    host: null,
+    revision: 90 - index,
+    by: ADA,
+    at: '2026-12-10T12:00:00Z',
+    note: null,
+    key: 'site.app_name',
+    secret: false,
+    previous: `Agent ${index}`,
+    value: 'Agent',
+    final: null,
+    previous_cut: null,
+    value_final: null,
+    value_cut: null,
+    origin: 'save',
+    in_use: null,
+  })),
+  next_before: null,
+});
+
+const ADMIN = '**/api/v1/admin';
 
 /** Every read of the console, by the name a spec holds it under. */
 const READS = {
-  settings: [`${ADMIN}/settings`, () => settings()],
   queue: [`${ADMIN}/queue-status`, () => ({ alarm: '', queue: {} })],
   accounts: ['**/api/v1/admin/accounts?*', accounts],
+  administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
+  listed: ['**/api/v1/admin/accounts/listed-administrators', listedAdministrators],
+  /** Whom the search of the console finds. */
+  found: [
+    '**/api/v1/admin/accounts/lookup?q=*',
+    (size: Size) => ({ accounts: accounts(size).accounts.slice(0, 6) }),
+  ],
   overview: [`${ADMIN}/overview`, overview],
-  topUsers: [`${ADMIN}/overview/top-users`, topUsers],
+  week: [`${ADMIN}/usage?*`, week],
+  audit: [`${ADMIN}/audit-log*`, auditLog],
   security: [`${ADMIN}/overview/security-checks`, securityChecks],
   servers: [`${ADMIN}/servers`, servers],
-  hosts: [`${ADMIN}/runner-hosts`, runnerHosts],
+  hosts: [`${ADMIN}/hosts`, runnerHosts],
+  upgrades: [`${ADMIN}/runtime-upgrades`, upgrades],
+  capacityHistory: [`${ADMIN}/hosts/*/capacity-history?*`, capacityHistory],
   modelConnections: [`${ADMIN}/operator-model-connections`, modelConnections],
   modelUsage: [`${ADMIN}/operator-model-connections/*/usage?*`, modelUsage],
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
+  setups: [`${ADMIN}/compute-deployment-profiles`, setups],
+  setupStatus: [`${ADMIN}/compute-automatic-setup`, setupStatus],
   operations: [`${ADMIN}/compute-operations`, operations],
+  autoScaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoScaling],
   sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
   tables: [`${ADMIN}/database/tables`, tables],
   pgAdmin: [
@@ -435,7 +686,10 @@ const READS = {
     () => ({ enabled: true, available: true, url: 'https://pgadmin.example.test' }),
   ],
   backup: [`${ADMIN}/database-backup`, () => ({ enabled: true, available: true })],
-  archive: [`${ADMIN}/sandbox-archive-settings`, () => null],
+  grants: [`${ADMIN}/audit-log?*action=*_admin*`, grants],
+  tokens: [`${ADMIN}/admin-tokens`, adminTokens],
+  configuration: [`${ADMIN}/configuration`, () => configurationOf()],
+  recentSaves: [`${ADMIN}/configuration/history?*`, recentSaves],
 } satisfies Record<string, [string, (size: Size) => unknown]>;
 
 export type Read = keyof typeof READS;
@@ -445,18 +699,71 @@ export const answerTo = (read: Read, size: Size): unknown => READS[read][1](size
 
 /** The reads each page makes, besides the console's own two. */
 export const PAGES = {
-  '/admin': ['overview', 'topUsers', 'security', 'servers', 'hosts'],
+  '/admin': [
+    'overview',
+    'security',
+    'servers',
+    'hosts',
+    'operations',
+    'connections',
+    'autoScaling',
+    'audit',
+    'sandboxes',
+    'week',
+    'configuration',
+  ],
   '/admin/users': ['accounts'],
-  '/admin/hosts': ['providers', 'connections', 'servers', 'operations', 'hosts'],
-  '/admin/sandboxes': ['sandboxes', 'servers'],
+  '/admin/servers': [
+    'providers',
+    'connections',
+    'servers',
+    'operations',
+    'hosts',
+    'overview',
+    'sandboxes',
+    'autoScaling',
+  ],
+  '/admin/servers/alloc-0': [
+    'providers',
+    'connections',
+    'servers',
+    'operations',
+    'hosts',
+    'capacityHistory',
+  ],
+  '/admin/sandboxes': ['overview', 'sandboxes', 'servers'],
+  '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
+  '/admin/security': ['security', 'administrators', 'listed', 'grants', 'tokens'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
-  '/admin/settings': ['hosts', 'archive'],
+  '/admin/settings': ['hosts', 'servers', 'configuration', 'recentSaves', 'autoScaling'],
+  '/admin/settings/general': ['hosts', 'servers', 'configuration'],
+  '/admin/settings/servers': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'setupStatus',
+    'audit',
+  ],
+  '/admin/settings/auto-scaling': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'autoScaling',
+  ],
 } satisfies Record<string, Read[]>;
 
 export type AdminPath = keyof typeof PAGES;
 
-export const readsOf = (path: AdminPath): Read[] => ['queue', 'settings', ...PAGES[path]];
+export const readsOf = (path: AdminPath): Read[] => [
+  ...new Set<Read>(['queue', 'configuration', ...PAGES[path]]),
+];
 
 /**
  * Signs in an administrator whose every read waits for `answer`. `replies` replace what a read
@@ -467,10 +774,9 @@ export async function heldAdministrator(
   size: Size,
   replies: Partial<Record<Read, unknown>> = {},
 ) {
-  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**'])
-    await page.route(pattern, (route) =>
-      route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
-    );
+  await page.route('**/api/v1/admin/**', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+  );
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -504,6 +810,18 @@ export async function heldAdministrator(
       await Promise.all(held.get(read)!);
     },
   };
+}
+
+/**
+ * Timers of three seconds or more never fire. A page stops waiting for a read that hangs after
+ * that long, and a slow machine may hold the last answer back for longer.
+ */
+export async function withoutLongTimers(page: Page) {
+  await page.addInitScript(() => {
+    const setTimer = window.setTimeout.bind(window);
+    window.setTimeout = ((run: TimerHandler, delay = 0, ...rest: unknown[]) =>
+      setTimer(run, delay >= 3_000 ? 2 ** 30 : delay, ...rest)) as typeof window.setTimeout;
+  });
 }
 
 export interface Shift {
@@ -542,6 +860,13 @@ export async function watchShifts(page: Page) {
         });
     }).observe({ type: 'layout-shift', buffered: true });
   });
+}
+
+/** Nothing has moved since then, with what did in the message. */
+export async function expectStill(page: Page) {
+  const shifts = await page.evaluate(() => window.layoutShifts);
+  const total = shifts.reduce((sum, { value }) => sum + value, 0);
+  expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
 }
 
 /** Names the step the shifts after it are filed under, once what came before is painted. */

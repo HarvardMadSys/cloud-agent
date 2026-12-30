@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Fragment, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   SHORTCUT_ACTIONS,
@@ -19,9 +20,9 @@ import {
   type ShortcutBinding,
   isComposingText,
 } from '@/lib/keyboardShortcuts';
-import { useApplePlatform, useKeyboardShortcuts } from './keyboardShortcutPreferences';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { useSingleKeysPreference } from './singleKeysPreference';
+import { useApplePlatform, useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { useSingleKeysPreference } from '@/lib/singleKeysPreference';
 import '@/lib/i18n/dictionaries/settings';
 import '@/lib/i18n/dictionaries/trajectory';
 
@@ -39,7 +40,7 @@ function modifierName(apple: boolean): string {
 }
 
 const KEYCAP =
-  'inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border border-b-2 bg-surface px-1.5 font-sans text-xs font-medium text-foreground/80';
+  'inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border border-b-2 bg-surface px-1.5 font-sans text-xs font-medium text-secondary';
 
 /** A chord, one keycap per key; the plus signs are read, not drawn. */
 function Keys({ id, chord }: { id?: string; chord: string }) {
@@ -98,6 +99,7 @@ function ShortcutRow({
   return (
     <SettingsRow
       title={label}
+      about={action === 'search' ? t('settings.shortcuts.searchAbout') : undefined}
       description={
         recording && !error
           ? t('settings.shortcuts.invalid', { modifier: modifierName(apple) })
@@ -175,18 +177,18 @@ function ShortcutRow({
           )}
         </button>
       )}
-      <button
-        type="button"
+      <Button
+        look="ghost"
         disabled={disabled || !binding}
         aria-label={t('settings.shortcuts.disableAction', { action: label })}
         onClick={() => {
           onChange(null);
           finish();
         }}
-        className="ui-button ui-button-ghost ui-ghost-end disabled:cursor-not-allowed disabled:opacity-40"
+        className="ui-ghost-end disabled:cursor-not-allowed disabled:opacity-40"
       >
         {t('settings.shortcuts.disable')}
-      </button>
+      </Button>
     </SettingsRow>
   );
 }
@@ -207,17 +209,17 @@ export function KeyboardShortcutsSettings() {
         title={t('settings.shortcuts.navigation')}
         about={t('settings.shortcuts.recordingHelp', { modifier: modifierName(apple) })}
         action={
-          <button
-            type="button"
+          <Button
+            look="ghost"
             disabled={!userId || !customized}
             onClick={() => {
               update(DEFAULT_KEYBOARD_SHORTCUTS);
               setSingleKeys(true);
             }}
-            className="ui-button ui-button-ghost ui-ghost-end disabled:opacity-50"
+            className="ui-ghost-end disabled:opacity-50"
           >
             {t('settings.shortcuts.reset')}
-          </button>
+          </Button>
         }
       >
         <SettingsGroup>

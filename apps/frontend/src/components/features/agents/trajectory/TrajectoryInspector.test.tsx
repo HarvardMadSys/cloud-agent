@@ -1,516 +1,280 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { getAgentAttemptTelemetry } from '@/lib/api/agents';
-import type { AgentJobApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
-import { jobRow } from '@/test/agentJobs';
-import { event as storedEvent } from '@/test/storedEvents';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
+import { answer, attemptLog, call, happened, text, thinking } from '@/test/trajectories';
+import { InspectorHarness } from '@/test/trajectoryHarness';
 
-import { TrajectoryInspector } from './TrajectoryInspector';
-import type { InspectorSelection, RunTab, StepTab } from './trajectoryInspectorTabs';
-import type { StepFilter } from './trajectoryNavigation';
-import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
-import type { AgentJob } from '../types';
-
-vi.mock('@/lib/api/agents', () => ({
-  getAgentAttemptTelemetry: vi.fn(),
-  getAgentJobUsage: vi.fn(),
-}));
-
-beforeEach(() => {
-  vi.mocked(getAgentAttemptTelemetry).mockReset();
-  vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-    attempt_id: 1,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    started_at: null,
-    duration_ms: null,
-    resources: null,
-  });
-});
+import type { StepTab } from './trajectoryInspectorTabs';
 
 afterEach(cleanup);
 
-const event = (over: Parameters<typeof storedEvent>[0]) => storedEvent({ turn_no: 7, ...over });
+type Shown = Partial<Parameters<typeof InspectorHarness>[0]>;
 
-const CURRENT_JOB = {
-  id: 'ajob_1',
-  runtime: 'claude-code',
-  model: 'qwen-test',
-  turnNo: 7,
-} as AgentJob;
-
-function Harness({
-  events,
-  initial,
-  query = '',
-  onClearQuery = vi.fn(),
-  filter = null,
-  onClearFilter = vi.fn(),
-  jobs = [],
-}: {
-  events: StoredEvent[];
-  initial: InspectorSelection;
-  query?: string;
-  onClearQuery?: () => void;
-  filter?: StepFilter | null;
-  onClearFilter?: () => void;
-  jobs?: AgentJobApi[];
-}) {
-  const [selection, setSelection] = useState<InspectorSelection>(initial);
-  const steps = buildTrajectorySteps(events);
-  return (
-    <TrajectoryInspector
-      selection={selection}
-      steps={steps}
-      events={events}
-      jobs={jobs}
-      currentJob={CURRENT_JOB}
-      query={query}
-      onClearQuery={onClearQuery}
-      filter={filter}
-      onClearFilter={onClearFilter}
-      onSelectTab={(tab: StepTab | RunTab) =>
-        setSelection((current) =>
-          current.kind === 'step'
-            ? { ...current, tab: tab as StepTab }
-            : { ...current, tab: tab as RunTab },
-        )
-      }
-      onSelectStep={(key) => setSelection({ kind: 'step', stepKey: key, tab: 'summary' })}
-      onClose={vi.fn()}
-      onOpenGitDiff={vi.fn()}
-    />
-  );
+/** Opens the step of span `no` of the attempt. */
+function inspect(attempt: AttemptLog, no: number, tab: StepTab = 'summary', shown: Shown = {}) {
+  const selection = { kind: 'step', stepKey: `${attempt.attempt_id}:${no}`, tab } as const;
+  return render(<InspectorHarness attempts={[attempt]} selection={selection} {...shown} />);
 }
 
-const ASSISTANT_WITH_TOOL = [
-  event({
-    id: 1,
-    event_type: 'thinking',
-    payload: { text: 'checking the tree', usage_id: 'msg_1', usage: { output_tokens: 120 } },
-  }),
-  event({
-    id: 2,
-    event_type: 'tool_use',
-    payload: {
-      id: 't1',
-      name: 'Bash',
-      input: { command: 'pytest -q' },
-      usage_id: 'msg_1',
-      usage: { output_tokens: 120 },
-    },
-    created_at: '2026-08-19T10:00:00.000Z',
-  }),
-  event({
-    id: 3,
-    event_type: 'tool_result',
-    payload: { tool_use_id: 't1', content: '2 passed', exit_code: 0 },
-    created_at: '2026-08-19T10:00:02.000Z',
-  }),
-  event({
-    id: 4,
-    payload: { text: 'the tests pass', usage_id: 'msg_1', usage: { output_tokens: 120 } },
-  }),
-];
+const AT = '2026-08-19T10:00:00.000Z';
+const turn = (...[spans, fields]: Parameters<typeof attemptLog>) =>
+  attemptLog(spans, { turn_no: 7, ...fields });
+/** A turn with one call. */
+const calling = (fields: Partial<ToldSpan>, attempt: Partial<AttemptLog> = {}) =>
+  turn([call('Bash', { command: 'pytest -q' }, '2 passed', fields)], attempt);
 
-function toolKeyOf(events: StoredEvent[]): string {
-  const step = buildTrajectorySteps(events).find((candidate) => candidate.kind === 'tool');
-  return step?.key ?? '';
-}
+/** An answer that called a tool: the call is span 3. */
+const TESTED = turn(
+  answer(
+    1,
+    [
+      thinking('checking the tree'),
+      call('Bash', { command: 'pytest -q' }, '2 passed', {
+        started_at: AT,
+        duration_ms: 2000,
+        facts: { exit_code: 0 },
+      }),
+      text('the tests pass'),
+    ],
+    { response_id: 'msg_1', output_tokens: 120 },
+  ),
+);
 
-/** One sandbox measurement of the fixture's call, as the attempt records it. */
-function measuredCall(durationMs: number) {
-  return {
-    call_seq: 1,
-    tool_use_id: 't1',
-    tool_name: 'Bash',
-    timing_source: 'exact',
-    started_at: null,
-    duration_ms: durationMs,
-    sample_count: 0,
-    overlap_n: 1,
-    measured_span_ms: null,
-    cpu_usec_exclusive: null,
-    cpu_usec_shared: null,
-    mem_peak_exclusive_bytes: null,
-    mem_peak_shared_bytes: null,
-    process_count: 0,
-    process_cpu_usec: null,
-    process_mem_peak_bytes: null,
-    process_io_read_bytes: null,
-    process_io_write_bytes: null,
-    process_resources_partial: false,
-  };
-}
+const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
+const fact = (name: string) => screen.getByText(name, { selector: 'dt' }).nextElementSibling;
+const section = (title: string) =>
+  screen.getByRole('heading', { level: 4, name: title }).closest('section') as HTMLElement;
 
-function attemptTelemetry(toolCalls: Array<ReturnType<typeof measuredCall>>) {
-  return {
-    attempt_id: 1,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    started_at: null,
-    duration_ms: null,
-    resources: {
-      cpu_usec: null,
-      mem_peak_bytes: null,
-      mem_avg_bytes: null,
-      io_read_bytes: null,
-      io_write_bytes: null,
-      net_rx_bytes: null,
-      net_tx_bytes: null,
-      sample_count: 0,
-      coverage: 1,
-      sampler_version: null,
-      tool_time_ms: null,
-      tool_calls: toolCalls,
-      tool_calls_truncated: false,
-      process_observer: null,
-      process_observation_complete: false,
-      process_events_lost: 0,
-      processes_truncated: false,
-      processes: [],
-      turn_summary: null,
-    },
-  };
-}
+describe('an assistant message', () => {
+  it('has exactly Summary, Preview and Raw, with its recorded usage rather than the turn total', () => {
+    inspect(TESTED, 1);
 
-/** One call id stored twice in the same attempt, answered twice. */
-const REUSED_CALL = [
-  event({ id: 1, event_type: 'tool_use', payload: { id: 't1', name: 'Bash' } }),
-  event({ id: 2, event_type: 'tool_result', payload: { tool_use_id: 't1', content: 'first' } }),
-  event({ id: 3, event_type: 'tool_use', payload: { id: 't1', name: 'Bash' } }),
-  event({ id: 4, event_type: 'tool_result', payload: { tool_use_id: 't1', content: 'second' } }),
-];
-
-describe('TrajectoryInspector', () => {
-  it('gives an assistant message exactly Summary, Preview and Raw, with its recorded usage rather than the turn total', () => {
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{
-          kind: 'step',
-          stepKey: buildTrajectorySteps(ASSISTANT_WITH_TOOL)[0].key,
-          tab: 'summary',
-        }}
-      />,
-    );
-
-    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
-    expect(tabs).toEqual(['Summary', 'Preview', 'Raw']);
-    expect(screen.getByText(/Assistant · Run 7 · Step 1/)).toBeInTheDocument();
-    const tokens = screen.getByText('Output tokens').closest('div') as HTMLElement;
-    expect(within(tokens).getByText('120')).toBeInTheDocument();
-    expect(screen.getByText('msg_1')).toBeInTheDocument();
+    expect(tabs()).toEqual(['Summary', 'Preview', 'Raw']);
+    expect(screen.getByText('Assistant · Run 7 · Step 1')).toBeInTheDocument();
+    expect(fact('Output tokens')).toHaveTextContent(/^120$/);
+    expect(fact('Source')).toHaveTextContent('msg_1');
+    expect(screen.getByText('1 recorded thinking block')).toBeInTheDocument();
   });
 
-  it('gives a tool call exactly Summary, Payload, Result and Timing, and jumps from each summary section to its tab', () => {
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-      />,
-    );
+  it('keeps unrecorded usage empty rather than zero', () => {
+    inspect(turn([text('no usage here')]), 1);
 
-    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
-    expect(tabs).toEqual(['Summary', 'Payload', 'Result', 'Timing']);
-    expect(screen.getByText(/Tool · Run 7/)).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Preview' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
-    expect(screen.getByText('Hierarchy')).toBeInTheDocument();
-    expect(screen.getByText('Completed')).toBeInTheDocument();
+    expect(fact('Output tokens')).toHaveTextContent('Not recorded');
+    expect(screen.queryByText('Request timing')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reasoning tokens')).not.toBeInTheDocument();
+  });
+
+  it('shows its reasoning, words and calls in Preview, and opens a call from there', () => {
+    inspect(TESTED, 1);
+    fireEvent.click(within(section('Preview')).getByRole('button', { name: 'Open tab' }));
+
+    expect(screen.getByRole('tab', { name: 'Preview' })).toHaveFocus();
+    expect(screen.getByText('Thinking (recorded)').closest('details')).toHaveTextContent(
+      'checking the tree',
+    );
+    expect(screen.getByText('the tests pass')).toBeInTheDocument();
+    fireEvent.click(within(section('Tool calls')).getByRole('button', { name: /Bash.*pytest -q/ }));
+    expect(screen.getByText('Tool · Run 7 · Step 2')).toBeInTheDocument();
+  });
+});
+
+describe('a tool call', () => {
+  it('has exactly Summary, Payload, Result and Timing, and jumps from each summary section to its tab', () => {
+    inspect(TESTED, 3);
+
+    expect(tabs()).toEqual(['Summary', 'Payload', 'Result', 'Timing']);
+    expect(screen.getByText('Tool · Run 7 · Step 2')).toBeInTheDocument();
+    expect(fact('Status')).toHaveTextContent('Completed');
     expect(screen.getByText(/pytest -q/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 4, name: 'Payload' })).toBeNull();
-    const resultSection = screen
-      .getByRole('heading', { level: 4, name: 'Result' })
-      .closest('section') as HTMLElement;
 
-    fireEvent.click(within(resultSection).getByRole('button', { name: 'Open tab' }));
+    fireEvent.click(within(section('Result')).getByRole('button', { name: 'Open tab' }));
 
-    expect(screen.getByRole('tab', { name: 'Result' })).toHaveAttribute('aria-selected', 'true');
+    const result = screen.getByRole('tab', { name: 'Result' });
+    expect(result).toHaveAttribute('aria-selected', 'true');
+    // The pressed button went with its panel.
+    expect(result).toHaveFocus();
   });
 
   it('previews the arguments of a call it does not read', () => {
-    const events = [
-      event({ id: 1, payload: { text: 'Searching.', usage_id: 'm1' } }),
-      event({
-        id: 2,
-        event_type: 'tool_use',
-        payload: { id: 't1', name: 'Grep', input: { pattern: 'TODO' }, usage_id: 'm1' },
-      }),
-    ];
-    render(
-      <Harness
-        events={events}
-        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
-      />,
-    );
-    const payloadSection = screen
-      .getByRole('heading', { level: 4, name: 'Payload' })
-      .closest('section') as HTMLElement;
-    expect(within(payloadSection).getByText(/TODO/)).toBeInTheDocument();
+    inspect(turn(answer(1, [call('Grep', { pattern: 'TODO' }, null)])), 2);
+    expect(within(section('Payload')).getByText(/TODO/)).toBeInTheDocument();
   });
 
   it('jumps from Hierarchy to the assistant message that issued the call', () => {
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-      />,
-    );
-
+    inspect(TESTED, 3);
     fireEvent.click(screen.getByRole('button', { name: 'Assistant message ›' }));
-
-    expect(screen.getByText(/Assistant · Run 7 · Step 1/)).toBeInTheDocument();
+    expect(screen.getByText('Assistant · Run 7 · Step 1')).toBeInTheDocument();
   });
 
   it('refuses to invent a hierarchy when no parent identity was recorded', () => {
-    const events = [
-      event({ id: 1, payload: { text: 'before' } }),
-      event({
-        id: 2,
-        event_type: 'tool_use',
-        payload: { id: 't9', name: 'Read', input: { file: 'a.ts' } },
-      }),
-    ];
-    render(
-      <Harness
-        events={events}
-        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
-      />,
-    );
+    inspect(turn([text('before'), call('Read', { file: 'a.ts' }, null)]), 2);
 
-    expect(screen.getByText('Hierarchy').nextElementSibling).toHaveTextContent('Not recorded');
+    expect(fact('Hierarchy')).toHaveTextContent('Not recorded');
     expect(screen.queryByRole('button', { name: 'Assistant message ›' })).toBeNull();
   });
 
   it('keeps the arguments preview when the reading leaves an argument out', () => {
-    const events = [
-      event({ id: 1, payload: { text: 'Testing.', usage_id: 'm1' } }),
-      event({
-        id: 2,
-        event_type: 'tool_use',
-        payload: {
-          id: 't1',
-          name: 'Bash',
-          input: { command: 'pytest', timeout: 600000, run_in_background: true },
-          usage_id: 'm1',
-        },
-      }),
-    ];
-    render(
-      <Harness
-        events={events}
-        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
-      />,
-    );
-    const payloadSection = screen
-      .getByRole('heading', { level: 4, name: 'Payload' })
-      .closest('section') as HTMLElement;
-    expect(within(payloadSection).getByText(/run_in_background/)).toBeInTheDocument();
+    const input = { command: 'pytest', timeout: 600000, run_in_background: true };
+    inspect(turn([call('Bash', input, null)]), 1);
+    expect(within(section('Payload')).getByText(/run_in_background/)).toBeInTheDocument();
   });
 
   it('keeps the arguments preview for a task call it found no tasks in', () => {
-    const events = [
-      event({ id: 1, payload: { text: 'Planning.', usage_id: 'm1' } }),
-      event({
-        id: 2,
-        event_type: 'tool_use',
-        payload: { id: 't1', name: 'TodoWrite', input: { todos: 'not a list' }, usage_id: 'm1' },
-      }),
-    ];
-    render(
-      <Harness
-        events={events}
-        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
-      />,
-    );
-    expect(screen.getByRole('heading', { level: 4, name: 'Payload' })).toBeInTheDocument();
+    inspect(turn([call('TodoWrite', { todos: 'not a list' }, null)]), 1);
+    expect(section('Payload')).toBeInTheDocument();
   });
 
-  it('has no Schema tab, since no call records the definition it was given', () => {
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-      />,
-    );
-
-    expect(screen.queryByRole('tab', { name: 'Schema' })).toBeNull();
-    expect(screen.queryByText(/schema was not recorded/i)).toBeNull();
-  });
-
-  it('prefers the sandbox hooks when the attempt recorded exact timing', async () => {
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry([measuredCall(350)]));
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'timing' }}
-      />,
-    );
-
-    await waitFor(() => expect(screen.getByText('Tool execution hooks')).toBeInTheDocument());
-    expect(screen.getByText('350ms')).toBeInTheDocument();
-    // The step list shows the interval between the stored records, so the panel
-    // names that one beside the sandbox's own measurement.
-    expect(screen.getByText('Call to result', { selector: 'dt' }).nextSibling).toHaveTextContent(
-      /^2s$/,
-    );
-  });
-
-  it('measures a call only when the attempt recorded one measurement for it', async () => {
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(
-      attemptTelemetry([measuredCall(350), measuredCall(900)]),
-    );
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'timing' }}
-      />,
-    );
-
-    // Two readings for one call id name no single duration: the stored records' interval shows
-    // instead.
-    await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByText('Agent session timestamps')).toBeInTheDocument());
-    expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('2s');
-    expect(screen.queryByText('350ms')).not.toBeInTheDocument();
-    expect(screen.queryByText('900ms')).not.toBeInTheDocument();
-  });
-
-  it('attributes no measurement to a call whose records disagree', async () => {
-    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(attemptTelemetry([measuredCall(350)]));
-    const key = toolKeyOf(REUSED_CALL);
-    render(
-      <Harness events={REUSED_CALL} initial={{ kind: 'step', stepKey: key, tab: 'timing' }} />,
-    );
-
-    // The projection claims no duration here, so the sandbox's cannot put one back.
-    await waitFor(() => expect(getAgentAttemptTelemetry).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(1));
-    expect(screen.getByText('Duration').nextElementSibling).toHaveTextContent('Not recorded');
-    expect(screen.queryByText('350ms')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'About Timing source' }));
-    expect(screen.getByRole('dialog', { name: 'About Timing source' })).toHaveTextContent(
-      /records for this call disagree/,
-    );
-  });
-
-  it('keeps unrecorded assistant usage empty rather than zero', () => {
-    const events = [event({ id: 1, payload: { text: 'no usage here' } })];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
-
-    expect(screen.getByText('Output tokens').nextElementSibling).toHaveTextContent('Not recorded');
-    expect(screen.queryByText('Request timing')).not.toBeInTheDocument();
-    expect(screen.queryByText('Reasoning tokens')).not.toBeInTheDocument();
-    expect(screen.queryByText('Content tokens')).not.toBeInTheDocument();
-  });
-
-  it('marks a failed tool call and shows the exit code with its result', () => {
-    const events = [
-      event({
-        id: 1,
-        event_type: 'tool_use',
-        payload: { id: 't1', name: 'Bash', input: 'pytest' },
-      }),
-      event({
-        id: 2,
-        event_type: 'tool_result',
-        payload: { tool_use_id: 't1', content: '1 failed', exit_code: 1 },
-      }),
-    ];
-    const key = toolKeyOf(events);
-    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
-
-    expect(screen.getByText('Failed')).toBeInTheDocument();
+  it('marks a failed call and shows the exit code with its result', () => {
+    inspect(calling({ output: '1 failed', state: 'failed', facts: { exit_code: 1 } }), 1);
+    expect(fact('Status')).toHaveTextContent('Failed');
 
     fireEvent.click(screen.getByRole('tab', { name: 'Result' }));
 
     expect(screen.getByText('1 failed')).toBeInTheDocument();
-    expect(screen.getByText('Exit code')).toBeInTheDocument();
+    expect(fact('Exit code')).toHaveTextContent(/^1$/);
   });
 
   it('says an empty result is empty rather than missing', () => {
-    const events = [
-      event({ id: 1, event_type: 'tool_use', payload: { id: 't1', name: 'Bash', input: 'true' } }),
-      event({ id: 2, event_type: 'tool_result', payload: { tool_use_id: 't1', content: '' } }),
-    ];
-    render(
-      <Harness
-        events={events}
-        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'result' }}
-      />,
-    );
-
+    inspect(calling({ output: null }), 1, 'result');
     expect(screen.getByText('Tool completed with no output.')).toBeInTheDocument();
   });
 
-  it('reports a stored payload as truncated instead of implying it is whole', () => {
-    const events = [
-      event({
-        id: 1,
-        event_type: 'tool_result',
-        payload: {
-          tool_use_id: 't1',
-          content: 'head',
-          truncated: true,
-          original_payload_bytes: 900000,
-        },
-      }),
-    ];
-    render(
-      <Harness
-        events={events}
-        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'result' }}
-      />,
-    );
+  it('says of its arguments and its result, each on its own, that they were cut', () => {
+    const cut = /Truncated by the platform/;
+    inspect(calling({ facts: { output_truncated: true } }), 1, 'result');
+    expect(screen.getByText(cut)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Payload' }));
+    expect(screen.queryByText(cut)).toBeNull();
+    cleanup();
 
-    expect(screen.getByText(/Truncated by the platform/)).toBeInTheDocument();
+    inspect(calling({ facts: { input_truncated: true } }), 1, 'payload');
+    expect(screen.getByText(cut)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Result' }));
+    expect(screen.queryByText(cut)).toBeNull();
   });
 
-  it('says when the current search hides the selected step', () => {
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
-    const onClearQuery = vi.fn();
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-        query="nothing-matches-this"
-        onClearQuery={onClearQuery}
-      />,
+  it('shows what a running call has printed so far', () => {
+    inspect(calling({ state: 'open', output: 'collected 3' }, { status: 'running' }), 1, 'result');
+
+    expect(screen.getByRole('group', { name: 'Output so far' })).toHaveTextContent('collected 3');
+    expect(screen.queryByText(/has ended without storing a result/)).toBeNull();
+  });
+
+  it('tells a call that never came back from one that was cancelled while its attempt went on', () => {
+    const ended = /The attempt that issued this call has ended/;
+    inspect(calling({ state: 'open', output: null }), 1, 'result');
+    expect(screen.getByText('Result was not recorded.')).toBeInTheDocument();
+    expect(screen.getByText(ended)).toBeInTheDocument();
+    cleanup();
+
+    inspect(calling({ state: 'stopped', output: null }, { status: 'running' }), 1, 'result');
+    expect(screen.getByText('Result was not recorded.')).toBeInTheDocument();
+    expect(screen.queryByText(ended)).toBeNull();
+  });
+
+  it.each([
+    ['a list', ['a.ts', { line: 3 }]],
+    ['an object', { error: { code: 'ENOENT' }, tried: ['a.ts'] }],
+    ['nothing', null],
+    ['no words', ''],
+    ['false', false],
+  ])('shows arguments and a result that are %s as they were recorded', (_name, value) => {
+    inspect(turn([call('mcp__files__stat', value, value)]), 1);
+    for (const tab of ['Summary', 'Payload', 'Result', 'Timing']) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      expect(document.body).not.toHaveTextContent('[object Object]');
+      expect(document.body).not.toHaveTextContent('undefined');
+    }
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Payload' }));
+    const said = value === null ? 'Payload was not recorded.' : 'Nothing was recorded.';
+    if (value === null || value === '') expect(screen.getByText(said)).toBeInTheDocument();
+    else {
+      const shown = screen.getByRole('group', { name: 'Arguments' }).textContent!;
+      expect(JSON.parse(shown)).toEqual(value);
+      fireEvent.click(screen.getByRole('tab', { name: 'Result' }));
+      expect(screen.getByRole('group', { name: 'Result' })).toHaveTextContent(
+        shown.replace(/\s+/g, ' '),
+      );
+    }
+  });
+});
+
+describe('the timing of a call', () => {
+  const timed = (fields: Partial<ToldSpan>) =>
+    inspect(calling({ started_at: AT, ...fields }), 1, 'timing');
+
+  it('is what the sandbox measured, beside the time between the call and its result', () => {
+    timed({ clock: 'exact', duration_ms: 350, facts: { read_ms: 2000 } });
+
+    expect(fact('Duration')).toHaveTextContent(/^350ms$/);
+    const callToResult = screen.getByText('Call to result', { selector: 'dt' });
+    expect(callToResult.nextSibling).toHaveTextContent(/^2s$/);
+    expect(fact('Started')).not.toHaveTextContent('Not recorded');
+    expect(fact('Finished')).toBeInTheDocument();
+    expect(fact('Timing source')).toHaveTextContent('Tool execution hooks');
+    fireEvent.click(screen.getByRole('button', { name: 'About Timing source' }));
+    expect(screen.getByRole('dialog', { name: 'About Timing source' })).toHaveTextContent(
+      'Measured by sandbox hooks around the call.',
     );
+  });
+
+  it('is the time between the two as they were read, where nothing measured it', () => {
+    timed({ duration_ms: 2000 });
+
+    expect(fact('Duration')).toHaveTextContent(/^2s$/);
+    expect(fact('Timing source')).toHaveTextContent('Agent session timestamps');
+    expect(screen.queryByText('Call to result')).toBeNull();
+  });
+
+  it('says when only the storing of the records was timed', () => {
+    timed({ clock: 'stored', duration_ms: 2000 });
+    expect(fact('Timing source')).toHaveTextContent('When the records were stored');
+  });
+
+  it('ends when a command that goes on in the background came back', () => {
+    timed({ state: 'open', facts: { returned_ms: 1200 } });
+    expect(fact('Duration')).toHaveTextContent(/^1\.2s$/);
+    expect(fact('Finished')).toBeInTheDocument();
+  });
+
+  it('says of work without a recorded end that the run left it running', () => {
+    timed({ state: 'open', facts: { task_id: 'b1', returned_ms: 1200 } });
+    expect(fact('Background work')).toHaveTextContent('Left running');
+    expect(screen.queryByText('Background work ended')).toBeNull();
+  });
+
+  it('claims nothing where nothing was recorded', () => {
+    timed({ started_at: null });
+
+    expect(fact('Started')).toHaveTextContent('Not recorded');
+    expect(fact('Duration')).toHaveTextContent('Not recorded');
+    expect(fact('Timing source')).toHaveTextContent('Not recorded');
+    expect(screen.queryByText('Finished')).toBeNull();
+  });
+});
+
+describe('a step the list hides or lost', () => {
+  it('says when the current search hides it', () => {
+    const onClearQuery = vi.fn();
+    inspect(TESTED, 3, 'summary', { query: 'nothing-matches-this', onClearQuery });
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
 
     expect(onClearQuery).toHaveBeenCalled();
   });
 
-  it('says when the list’s filter chip hides the selected step, and only then', () => {
-    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
+  it('says when the list’s filter chip hides it, and only then', () => {
     const onClearFilter = vi.fn();
-    const view = render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-        filter="model"
-        onClearFilter={onClearFilter}
-      />,
-    );
+    const view = inspect(TESTED, 3, 'summary', { filter: 'model', onClearFilter });
 
     expect(screen.getByRole('note')).toHaveTextContent(
       'This step does not match the Assistant filter. Show all steps',
@@ -520,143 +284,13 @@ describe('TrajectoryInspector', () => {
     expect(screen.getByRole('button', { name: 'Close details' })).toHaveFocus();
 
     view.unmount();
-    render(
-      <Harness
-        events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-        filter="tools"
-      />,
-    );
+    inspect(TESTED, 3, 'summary', { filter: 'tools' });
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
-  function renderEventStep(jobs: AgentJobApi[] = []) {
-    const events = [event({ id: 1, event_type: 'mystery', attempt_id: 48213, payload: { x: 1 } })];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(
-      <Harness
-        events={events}
-        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
-        jobs={jobs}
-      />,
-    );
-  }
-
-  it('numbers the attempt that recorded an event within its turn', () => {
-    renderEventStep([
-      jobRow({
-        id: 'ajob_1',
-        attempt_telemetry: [
-          {
-            attempt_id: 48213,
-            attempt_no: 1,
-            continuity_mode: null,
-            context_status: null,
-            started_at: null,
-            duration_ms: null,
-          },
-        ],
-      }),
-    ]);
-
-    expect(screen.getByText('Attempt').nextElementSibling).toHaveTextContent(/^1$/);
-    expect(screen.queryByText('48213')).not.toBeInTheDocument();
-  });
-
-  it('keeps unknown event types readable with a Summary and a Raw view, and calls the attempt by its id when the page has no number for it', () => {
-    renderEventStep();
-
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
-    expect(screen.getByText(/Event · Run 7/)).toBeInTheDocument();
-    expect(screen.getByText('Attempt ID').nextElementSibling).toHaveTextContent(/^48213$/);
-    expect(screen.queryByText('Attempt')).not.toBeInTheDocument();
-  });
-
-  it('reads the harness a lifecycle event reported', () => {
-    const events = [
-      event({
-        id: 1,
-        event_type: 'lifecycle',
-        payload: {
-          phase: 'init',
-          model: 'glm-5.1',
-          runtime_version: '2.1.220',
-          harness: {
-            tools: ['Bash', 'Read', 'mcp__relay__search'],
-            mcp_servers: [{ name: 'relay', status: 'connected' }],
-            permission_mode: 'bypassPermissions',
-          },
-        },
-      }),
-    ];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
-
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'System prompt',
-      'Tools',
-    ]);
-    expect(screen.getByRole('tab', { name: 'System prompt' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(screen.getByText('The runtime does not report its system prompt.')).toBeInTheDocument();
-    expect(screen.getByText('2.1.220')).toBeInTheDocument();
-    expect(screen.getByText('bypassPermissions')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Tools' }));
-    expect(screen.getByText('Bash')).toBeInTheDocument();
-    expect(screen.getByText('mcp__relay__search')).toBeInTheDocument();
-    expect(screen.getByText('connected')).toBeInTheDocument();
-    const listed = 'About Names the CLI listed (3)';
-    fireEvent.click(screen.getByRole('button', { name: listed }));
-    expect(screen.getByRole('dialog', { name: listed })).toHaveTextContent(
-      /does not report what each tool accepts/,
-    );
-  });
-
-  it('says when the platform kept only part of the reported tool list', () => {
-    const events = [
-      event({
-        id: 1,
-        event_type: 'lifecycle',
-        payload: { phase: 'init', harness: { tools: ['Bash'], tools_truncated: true } },
-      }),
-    ];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'tools' }} />);
-
-    expect(screen.getByText('Only the first 1 tool name was stored.')).toBeInTheDocument();
-  });
-
-  it('opens no harness view for a report the platform truncated to text', () => {
-    const events = [
-      event({
-        id: 1,
-        event_type: 'lifecycle',
-        payload: { phase: 'init', harness: '{"tools": ["Bash"]}', truncated: true },
-      }),
-    ];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
-
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
-    expect(screen.queryByText(/reported no system prompt/)).not.toBeInTheDocument();
-  });
-
-  it('says a session start that reported no harness is why the view is absent', () => {
-    const events = [
-      event({
-        id: 1,
-        event_type: 'lifecycle',
-        payload: { phase: 'init', session_id: 'pi-a' },
-      }),
-    ];
-    const key = buildTrajectorySteps(events)[0].key;
-    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
-
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
-    expect(screen.getByText(/reported no system prompt or tool list/)).toBeInTheDocument();
+  it('says that a step is gone', () => {
+    inspect(TESTED, 99);
+    expect(screen.getByText('This step is no longer in the stored trajectory.')).toBeVisible();
   });
 });
 
@@ -668,75 +302,38 @@ describe('TrajectoryInspector in Chinese', () => {
 
   afterEach(() => localStorage.clear());
 
-  it('calls an attempt it has no number for by its id in Chinese', () => {
+  function inspectInChinese(attempt: AttemptLog, no: number, tab: StepTab = 'summary') {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const events = [event({ id: 1, event_type: 'mystery', attempt_id: 48213, payload: { x: 1 } })];
-    render(
+    const selection = { kind: 'step', stepKey: `1:${no}`, tab } as const;
+    return render(
       <LocaleProvider>
-        <Harness
-          events={events}
-          initial={{ kind: 'step', stepKey: buildTrajectorySteps(events)[0].key, tab: 'summary' }}
-        />
+        <InspectorHarness attempts={[attempt]} selection={selection} />
       </LocaleProvider>,
     );
+  }
 
-    expect(screen.getByText('尝试 ID').nextElementSibling).toHaveTextContent(/^48213$/);
-    expect(screen.queryByText('运行')).not.toBeInTheDocument();
-  });
+  it('names a tool step, its tabs and its details', async () => {
+    inspectInChinese(TESTED, 3);
 
-  it('names a tool step, its tabs and its details in Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <Harness
-          events={ASSISTANT_WITH_TOOL}
-          initial={{ kind: 'step', stepKey: toolKeyOf(ASSISTANT_WITH_TOOL), tab: 'summary' }}
-        />
-      </LocaleProvider>,
-    );
-
-    const tabs = await screen.findByRole('tablist', { name: '步骤详情视图' });
-    expect(
-      within(tabs)
-        .getAllByRole('tab')
-        .map((tab) => tab.textContent),
-    ).toEqual(['摘要', '载荷', '结果', '计时']);
+    const list = await screen.findByRole('tablist', { name: '步骤详情视图' });
+    expect(tabs()).toEqual(['摘要', '载荷', '结果', '计时']);
     expect(screen.getByText(/^工具 · 第 7 次运行 · 第 \d+ 步$/)).toBeInTheDocument();
-    expect(screen.getByText('状态')).toBeInTheDocument();
-    expect(screen.getByText('已完成')).toBeInTheDocument();
+    expect(fact('状态')).toHaveTextContent('已完成');
     expect(screen.getByRole('button', { name: '关闭详情' })).toHaveAttribute(
       'title',
       '关闭详情（Esc）',
     );
 
-    fireEvent.click(within(tabs).getByRole('tab', { name: '计时' }));
-    expect(await screen.findByText('计时来源')).toBeInTheDocument();
-    expect(screen.getByText('Agent 会话时间戳')).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole('tab', { name: '计时' }));
+    expect(fact('计时来源')).toHaveTextContent('Agent 会话时间戳');
   });
 
-  it('names a subagent’s steps and the way back to its call in Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const events = [
-      event({
-        id: 1,
-        event_type: 'tool_use',
-        payload: { id: 'task_1', name: 'Agent', input: { description: 'Audit', prompt: 'Look.' } },
-      }),
-      event({ id: 2, payload: { text: 'Found dead code', parent_tool_use_id: 'task_1' } }),
-      event({
-        id: 3,
-        event_type: 'tool_result',
-        payload: { tool_use_id: 'task_1', content: 'Done' },
-      }),
-    ];
-    render(
-      <LocaleProvider>
-        <Harness
-          events={events}
-          initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
-        />
-      </LocaleProvider>,
-    );
+  it('names a subagent’s steps and the way back to its call', async () => {
+    const delegated = turn([
+      call('Agent', { description: 'Audit', prompt: 'Look.' }, 'Done'),
+      text('Found dead code', { agent: 1 }),
+    ]);
+    inspectInChinese(delegated, 1);
 
     const activity = (await screen.findByText('子 Agent 活动')).closest('section')!;
     fireEvent.click(within(activity).getByText('子 Agent 消息'));
@@ -745,30 +342,16 @@ describe('TrajectoryInspector in Chinese', () => {
     expect(await screen.findByRole('heading', { name: 'Agent' })).toBeInTheDocument();
   });
 
-  it('names a call the records left unnamed, and an unpaired result, in Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const events = [
-      event({ id: 1, event_type: 'tool_use', payload: { id: 't1', input: { x: 1 } } }),
-      event({
-        id: 2,
-        event_type: 'tool_result',
-        payload: { tool_use_id: 'lost', content: 'stray' },
-      }),
-    ];
-    const [unnamed, unpaired] = buildTrajectorySteps(events);
-    const { unmount } = render(
-      <LocaleProvider>
-        <Harness events={events} initial={{ kind: 'step', stepKey: unnamed.key, tab: 'timing' }} />
-      </LocaleProvider>,
-    );
+  it('names a call the records left unnamed, and a result of no call', async () => {
+    const attempt = turn([
+      call('Bash', { x: 1 }, null, { name: null }),
+      happened('tool_result', {}, { output: 'stray' }),
+    ]);
+    const { unmount } = inspectInChinese(attempt, 1, 'timing');
     expect(await screen.findByRole('heading', { name: '工具' })).toBeInTheDocument();
     unmount();
 
-    render(
-      <LocaleProvider>
-        <Harness events={events} initial={{ kind: 'step', stepKey: unpaired.key, tab: 'timing' }} />
-      </LocaleProvider>,
-    );
+    inspectInChinese(attempt, 2, 'timing');
     expect(await screen.findByRole('heading', { name: '工具结果' })).toBeInTheDocument();
   });
 });

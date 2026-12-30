@@ -59,6 +59,53 @@ def test_a_jpeg_holding_several_pictures_is_accepted_as_its_first():
         assert image.convert("RGB").getpixel((0, 0))[0] > 200  # the first picture, red
 
 
+def exif(*entries):
+    """EXIF data that turns the picture by 90 degrees, with ``entries`` in front."""
+    turned = struct.pack("<HHIHH", 0x0112, 3, 1, 6, 0)
+    directory = struct.pack("<H", len(entries) + 1) + b"".join(entries) + turned + bytes(4)
+    return b"Exif\0\0II*\0" + struct.pack("<I", 8) + directory
+
+
+@pytest.mark.parametrize("format", ["PNG", "JPEG", "WEBP"])
+@pytest.mark.parametrize(
+    "entries",
+    [
+        pytest.param((), id="well-formed"),
+        # ImageWidth, a number, stored as text.
+        pytest.param((struct.pack("<HHI4s", 0x0100, 2, 4, b"abc\0"),), id="malformed"),
+    ],
+)
+def test_a_picture_is_turned_upright_whatever_else_its_exif_holds(format, entries):
+    output = io.BytesIO()
+    sideways = Image.new("RGB", (64, 32), "blue")
+    sideways.paste("red", (0, 0, 32, 32))
+    sideways.save(output, format=format, exif=exif(*entries))
+    result = sanitize_profile_image(data_url(output.getvalue(), f"image/{format.lower()}"))
+    with Image.open(io.BytesIO(base64.b64decode(result.split(",", 1)[1]))) as image:
+        assert image.size == (32, 64)
+        assert image.info == {}
+        red, _, blue, _ = image.getpixel((16, 8))
+        assert red > 200 > blue  # the left half, now on top
+
+
+@pytest.mark.parametrize("format", ["PNG", "JPEG", "WEBP"])
+@pytest.mark.parametrize("damaged", [b"II*\0", b"not EXIF"])
+def test_a_picture_whose_exif_cannot_be_read_is_kept_as_it_lies(format, damaged):
+    output = io.BytesIO()
+    Image.new("RGB", (64, 32), "red").save(output, format=format, exif=b"Exif\0\0" + damaged)
+    result = sanitize_profile_image(data_url(output.getvalue(), f"image/{format.lower()}"))
+    with Image.open(io.BytesIO(base64.b64decode(result.split(",", 1)[1]))) as image:
+        assert image.size == (64, 32)
+
+
+def test_a_transparent_colour_stays_transparent():
+    output = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(output, format="PNG", transparency=(0, 0, 255))
+    result = sanitize_profile_image(data_url(output.getvalue()))
+    with Image.open(io.BytesIO(base64.b64decode(result.split(",", 1)[1]))) as image:
+        assert image.getpixel((0, 0))[3] == 0
+
+
 @pytest.mark.parametrize(
     "value",
     [

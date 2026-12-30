@@ -18,10 +18,10 @@ from tests.servers.test_model_relay import _Caller, _OpenStream, _placeholder, _
 from tests.support.db import db_config
 
 from cloud_agent import settings
-from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.app import create_model_relay_app
 from cloud_agent.bootstrap import lifespan
+from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.storage.assembly import Storage
 
 if TYPE_CHECKING:
@@ -125,7 +125,7 @@ async def relay(pool: asyncpg.Pool, link, monkeypatch) -> AsyncIterator[_Relay]:
         """One running turn, whose use goes to the listener's own storage."""
 
         async def record_operator_request(self, **charge: Any) -> None:
-            await app.state.storage.operator_models.record_operator_request(**charge)
+            await app.state.services.storage.operator_models.record_operator_request(**charge)
 
     async def provider(request: httpx.Request) -> httpx.Response:
         await request.aread()

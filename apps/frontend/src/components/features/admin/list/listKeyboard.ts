@@ -35,10 +35,24 @@ export function useSearchKey(field: RefObject<HTMLInputElement>) {
 /** Marks the control that opens a row (`RowName`). */
 export const ROW_OPENER = 'data-row-opener';
 
-/** The control that opens a row, by the row's key: what a drawer gives the focus back to. */
-export const rowOpener = (key: string): RefObject<HTMLElement> => ({
+/**
+ * What the drawer of a row gives the focus back to: the control that opens the row, by its key.
+ * Where `list`, the `name` of its `ListTable`, does not have that row, it is the first one's, and
+ * without rows the `heading`: the page's (`ListHead`), or that of the list's own section.
+ */
+export const rowOpener = (
+  key: string,
+  list: string,
+  heading = 'h1[tabindex]',
+): RefObject<HTMLElement> => ({
   get current() {
-    return document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"] [${ROW_OPENER}]`);
+    const rows = `[data-list="${CSS.escape(list)}"] [data-row`;
+    const own = `${rows}="${CSS.escape(key)}"] [${ROW_OPENER}]`;
+    for (const place of [own, `${rows}] [${ROW_OPENER}]`, heading]) {
+      const found = document.querySelector<HTMLElement>(place);
+      if (found) return found;
+    }
+    return null;
   },
 });
 

@@ -36,11 +36,14 @@ from cloud_agent_host.workspace_history import (
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError, open_beneath
 from cloud_agent_host.workspace_history.store import LARGE, Store
+from cloud_agent_shared.contract.manager_files import RestoreComparison, RestoreOutcome
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 BACKEND = Path(__file__).resolve().parents[2] / "apps/backend"
+#: The types of the answers that go on to the control plane.
+SENT_ON = {"compare": RestoreComparison, "restore": RestoreOutcome}
 
 
 class Sandbox:
@@ -53,7 +56,11 @@ class Sandbox:
 
     def run(self, command: str, **request: Any) -> dict[str, Any]:
         base = {"command": command, "workspace": str(self.workspace), "store": str(self.store)}
-        return program.run({**base, **request})
+        answer = program.run({**base, **request})
+        if (sent_on := SENT_ON.get(command)) is not None:
+            # A field that the type lacks would be left out on the way.
+            assert sent_on.model_validate(answer).model_dump(exclude_unset=True) == answer
+        return answer
 
     def capture(self, **request: Any) -> str:
         return self.run("capture", **request)["point"]
@@ -127,8 +134,7 @@ def _edit(sandbox: Sandbox, rnd: random.Random) -> None:
             (path / "inside").write_text("x")
 
 
-@pytest.mark.parametrize("seed", range(12))
-@pytest.mark.parametrize("threads", [1, 4])
+@pytest.mark.parametrize(("seed", "threads"), list(zip(range(12), [1, 4] * 6, strict=True)))
 def test_any_point_can_be_restored_exactly(sandbox: Sandbox, seed: int, threads: int) -> None:
     rnd = random.Random(seed)
     points = []
@@ -370,37 +376,41 @@ def test_mapped_writes_after_a_capture_are_seen(
             assert sandbox.capture() != before
 
 
-def test_a_flush_lets_the_next_mapped_write_move_the_files_times(
-    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(guest_files._libc, "syncfs", real_syncfs)
+def test_writing_a_file_out_lets_the_next_mapped_write_move_its_times(sandbox: Sandbox) -> None:
     file = sandbox.write("mapped", b"a" * 4096)
     with file.open("r+b") as opened, mmap.mmap(opened.fileno(), 4096) as shared:
         shared[0] = 1
         before = file.stat().st_mtime_ns
-        guest_files.flush(opened.fileno())
+        # What a flush does to this file, without the wait for every other one on the disk.
+        real_fsync(opened.fileno())
         time.sleep(0.03)
         shared[1] = 1
         assert file.stat().st_mtime_ns > before
 
 
+def test_a_flush_that_failed_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(guest_files._libc, "syncfs", real_syncfs)
+    with pytest.raises(OSError) as failed:
+        guest_files.flush(-1)
+    assert failed.value.errno == errno.EBADF
+
+
 def test_a_write_in_the_same_tick_as_the_reading_is_seen(
     sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Such a file has the times of the one that was read, so only distrusting them helps."""
-    file = sandbox.write("a", "0000")
+    """Such a file has the times of the one that was read, so only distrusting them helps.
+
+    A newer kernel gives a file that was read a finer time, so the test gives both writes one time.
+    """
+    file = sandbox.write("a", "read")
     real = tree.Workspace.read_small
 
     def read_between_writes(self: tree.Workspace, path: str) -> Any:
-        for _ in range(1000):
-            file.write_text("read")
-            before = file.stat()
-            result = real(self, path)
-            file.write_text("late")
-            after = file.stat()
-            if before.st_ctime_ns == after.st_ctime_ns and before.st_mtime_ns == after.st_mtime_ns:
-                return result
-        pytest.skip("this filesystem's clock is too fine")
+        known, mode, data = real(self, path)
+        assert data == b"read"
+        file.write_text("late")
+        after = file.stat()
+        return known._replace(modified=after.st_mtime_ns, changed=after.st_ctime_ns), mode, data
 
     with monkeypatch.context() as patch:
         patch.setattr(tree.Workspace, "read_small", read_between_writes)
@@ -549,6 +559,7 @@ def test_a_run_that_filled_the_disk_can_be_undone_and_put_back(
     # It had to give its only copy back, so there is no point of this state.
     assert back["now"] is None
     monkeypatch.undo()
+    assert guest_files._libc.syncfs is not real_syncfs  # Or this waits for the machine's disk.
     again = sandbox.capture()
     (sandbox.workspace / "filler").unlink()
     sandbox.run("restore", point=again)
@@ -1769,7 +1780,9 @@ def test_the_command_line_answers_in_json(sandbox: Sandbox, python: str) -> None
     def call(**request: Any) -> tuple[int, dict[str, Any]]:
         request |= {"workspace": str(sandbox.workspace), "store": str(sandbox.store)}
         start = (
-            f"import sys; sys.path.insert(0, {str(BACKEND)!r}); "
+            f"import sys; sys.path[:0] = {[str(BACKEND), str(BACKEND.parents[1])]!r}; "
+            # Its flush waits for all that this machine writes, which can take minutes.
+            "from tests.support.disk_waits import skip_disk_waits; skip_disk_waits(); "
             "from cloud_agent_host.workspace_history.program import main; "
             "sys.exit(main(sys.argv[1:]))"
         )

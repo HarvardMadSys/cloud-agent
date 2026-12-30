@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.application import compute_acquisition, compute_steps
-from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
+from cloud_agent.application.compute import compute_acquisition, compute_steps
+from cloud_agent.application.compute.compute_creation_progress import BOOT_LIMIT
 from cloud_agent.ports.external.compute_provider import (
     ProviderCapabilities,
     ProviderError,
@@ -207,7 +207,7 @@ async def test_an_administrators_server_stops_with_an_alert_and_what_to_do(monke
     diagnostic = h.operation["result"]["provider_diagnostic"]
     assert diagnostic["provider_reason_code"] == "boot_timeout"
     assert (
-        "choose Remove server and Force removal"
+        "choose Remove server here and tick that the machine is gone"
         in (h.repository.finish_operation.await_args.kwargs["message"])
     )
     h.provider.release.assert_not_awaited()

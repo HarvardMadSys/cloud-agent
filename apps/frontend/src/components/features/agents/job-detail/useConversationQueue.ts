@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import type { ComposerDraftSnapshot, ComposerDraftStore } from '../composer/useComposerDraft';
 import { usePendingMessages, type PendingQueue } from '../composer/usePendingMessages';
-import { showTurn } from '../conversation/turnAddress';
+import { showTurn } from '@/components/features/agents/turnAddress';
 import { isActiveJobState } from '../conversationJob';
-import { hasLiveWork } from '../goal/liveWork';
+import { hasLiveWork } from '@/components/features/agents/liveWork';
 import type { AgentJob, AttachedFile } from '../types';
 import type { OutgoingMessageView } from './OutgoingMessage';
 
@@ -82,7 +82,7 @@ export function useOutgoingMessage({
 }: {
   job: AgentJob;
   queue: Pick<PendingQueue, 'messages' | 'latestJobState'>;
-  draft: Pick<ComposerDraftStore, 'hold' | 'acknowledge' | 'restore'>;
+  draft: Pick<ComposerDraftStore, 'hold'>;
   followLatest: () => void;
 }) {
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
@@ -92,39 +92,39 @@ export function useOutgoingMessage({
   }, [shownTurn]);
   const waiting = shownTurn ? null : outgoing;
 
-  /** `attachments` are the files `request` sends with the draft. */
-  async function send(
-    sent: ComposerDraftSnapshot,
-    request: Promise<ThreadMessageResultApi>,
-    attachments: AttachedFile[] = [],
-  ) {
+  /** The draft being sent, until it has gone or failed. */
+  const begun = useRef<Outgoing | null>(null);
+  // An earlier message still waiting for its turn to be read keeps its place.
+  const settle = (next: Outgoing | null) => {
+    const message = begun.current;
+    setOutgoing((current) => (current === null || current === message ? next : current));
+  };
+
+  /** The draft is on its way, with `attachments`. */
+  function begin(sent: ComposerDraftSnapshot, attachments: AttachedFile[]) {
     const message: Outgoing = { prompt: sent.value.trim(), attachments, sending: true };
+    begun.current = message;
     // The queue read can be older than the turn a waiting message started.
     const startsTurn =
       !waiting &&
       !hasLiveWork(job) &&
       queue.messages.length === 0 &&
       !isActiveJobState(queue.latestJobState);
-    // An earlier message still waiting for its turn to be read keeps its place.
-    const settle = (next: Outgoing | null) =>
-      setOutgoing((current) => (current === null || current === message ? next : current));
-    if (startsTurn) {
-      draft.hold(sent);
-      setOutgoing(message);
-      followLatest();
-    }
-    try {
-      const result = await request;
-      draft.acknowledge(sent);
-      // A message the server queued is the queue's card now.
-      const turn = result.pending ? null : result.job;
-      settle(turn ? { ...message, sending: false, jobId: turn.id, turnNo: turn.turn_no } : null);
-      return result;
-    } catch (cause) {
-      draft.restore(sent);
-      settle(null);
-      throw cause;
-    }
+    if (!startsTurn) return;
+    draft.hold(sent);
+    setOutgoing(message);
+    followLatest();
   }
-  return { shown: waiting, send };
+
+  function went(result: ThreadMessageResultApi) {
+    // A message the server queued is the queue's card now.
+    const turn = result.pending ? null : result.job;
+    settle(
+      turn && begun.current
+        ? { ...begun.current, sending: false, jobId: turn.id, turnNo: turn.turn_no }
+        : null,
+    );
+  }
+
+  return { shown: waiting, begin, went, failed: () => settle(null) };
 }

@@ -131,7 +131,11 @@ describe('the task box', () => {
 
   it('takes a suggestion’s opening words on a line of their own, with the caret after them', async () => {
     vi.mocked(getInsights).mockResolvedValue({
-      avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
+      avatar: {
+        data_url: 'data:image/svg+xml,<svg></svg>',
+        species: 'pikachu',
+        style: 'illustrated',
+      },
       suggestions: [
         { id: 'reproduction', title: '', reason: '', action: '', count: 2 },
         { id: 'verification', title: '', reason: '', action: '', count: 2 },

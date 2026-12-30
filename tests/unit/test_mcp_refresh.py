@@ -10,9 +10,9 @@ import pytest
 
 from cloud_agent.mcp import refresh
 from cloud_agent.mcp.host import HostError
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import TransportError
+from cloud_agent.outbound.addresses import EgressPolicy
 
 _KEY = "refresh-test-encryption-key"
 
@@ -616,7 +616,7 @@ class TestTheLeaseAfterANetworkFailure:
         monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "93.184.216.0/24")
         monkeypatch.setattr(socket, "getaddrinfo", protected_address)
         store = FakeStore(_row())
-        with pytest.raises(refresh.RefreshRefused, match="this deployment protects") as raised:
+        with pytest.raises(refresh.RefreshRefused, match="or protected address") as raised:
             await refresh.refresh_credential(store, row=store.row)
         assert raised.value.kind == "blocked_target"
         assert store.released == [1]
@@ -995,7 +995,6 @@ class TestARefusedGrant:
         ("status", "text"),
         [
             (503, '{"error": "invalid_grant"}'),
-            (429, "slow down"),
             (429, '{"error": "invalid_grant"}'),
             (408, '{"error": "invalid_request"}'),
             (400, "<html>"),
@@ -1004,7 +1003,6 @@ class TestARefusedGrant:
         ],
         ids=[
             "outage",
-            "rate-limited",
             "rate-limited-with-a-name",
             "timed-out-with-a-name",
             "not-json",

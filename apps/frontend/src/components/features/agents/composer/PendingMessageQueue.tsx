@@ -2,14 +2,16 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { usePhone } from '@/lib/phoneScreen';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { formatFileSize } from '@/lib/metricFormat';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 
-import { useAddedFade } from '../conversation/useArrivals';
+import { useAddedFade } from '@/components/features/agents/useArrivals';
 import { isComposerSubmit } from './composerKeys';
 import { sameSkills } from './messageChoices';
 import { sameChoice, turnChoice } from './modelSource';
@@ -110,10 +112,16 @@ function ownRunReason(
   return null;
 }
 
-/** Whether the list is shut: as the reader last chose, else shut on a compact card. */
-function useFold(compact: boolean) {
+/**
+ * Whether the list is shut: as the reader last chose, else shut on a compact card or a phone. One
+ * message `alone` on a phone is a line itself, with no heading to open it by. Another that comes
+ * while the reader is `editing` one there leaves the list open.
+ */
+function useFold(onCompactCard: boolean, count: number, alone: boolean, editing: boolean) {
+  const phone = usePhone();
+  const compact = onCompactCard || (phone && count > 1 && !editing);
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const shut = chosen ?? compact;
+  const shut = !(phone && alone) && (chosen ?? compact);
   return {
     shut,
     /** The reader opened the list here, so it arrives; one drawn open is simply there. */
@@ -153,13 +161,47 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next;
 }
 
-/** A narrow queue leaves the action's word to its icon and tooltip. */
+/** Adds the message to the run. A phone has room for its short name only. */
+function SendNowButton({
+  reason,
+  busy,
+  disabled,
+  onClick,
+}: {
+  /** Why the message has to start a run of its own. */
+  reason: string | null;
+  busy: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const t = useT();
+  const phone = usePhone();
+  return (
+    <ActionButton
+      action="send-now"
+      label={t(phone ? 'queue.sendNowShort' : 'queue.sendNowLabel')}
+      title={reason ?? t('queue.sendNow')}
+      word={t(phone ? 'queue.sendNowShort' : 'queue.sendNow')}
+      busy={busy}
+      disabled={disabled || reason !== null}
+      onClick={onClick}
+    />
+  );
+}
+
+/** Before the one message a phone shows, in place of the list's heading. */
+function NextMark({ shown }: { shown: boolean }) {
+  const t = useT();
+  return shown ? <span className="hidden text-muted phone:inline">{t('queue.next')} </span> : null;
+}
+
+/**
+ * A narrow queue leaves the action's word to its icon and tooltip. On a phone Send now, which is
+ * how a message joins the run there, has its word in place of its icon.
+ */
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 const ACTION_BUTTON =
-  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10 ui-button-held';
-const TEXT_BUTTON = 'ui-button ui-button-ghost ui-button-compact';
-const PRIMARY_BUTTON = 'ui-button ui-button-primary ui-button-compact';
-const OUTLINE_BUTTON = 'ui-button ui-button-secondary ui-button-compact';
+  'inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary phone:h-11 phone:min-w-10 phone:text-sm phone:font-medium phone:text-foreground ui-press ready:hover:bg-border ready:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 ui-button-held';
 
 const ACTION_ICONS = {
   edit: <PencilIcon size={12} />,
@@ -185,6 +227,7 @@ function ActionButton({
   disabled: boolean;
   onClick: () => void;
 }) {
+  const said = action === 'send-now';
   return (
     <button
       type="button"
@@ -198,8 +241,10 @@ function ActionButton({
       }}
       className={ACTION_BUTTON}
     >
-      {ACTION_ICONS[action]}
-      <span aria-hidden="true" className={ACTION_WORD}>
+      <span className={`contents ${said ? 'phone:hidden' : 'phone:text-base'}`}>
+        {ACTION_ICONS[action]}
+      </span>
+      <span aria-hidden="true" className={`${ACTION_WORD} ${said ? 'phone:inline' : ''}`}>
         {word}
       </span>
     </button>
@@ -210,7 +255,7 @@ function ActionButton({
 function OnHold({ disabled, onContinue }: { disabled: boolean; onContinue: () => void }) {
   const t = useT();
   return (
-    <p className="flex flex-wrap items-center gap-x-2 pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400">
+    <p className="flex flex-wrap items-center gap-x-2 pb-0.5 text-[12px] leading-4 text-status-warning">
       {t('queue.onHold')}
       <button
         type="button"
@@ -227,8 +272,8 @@ function OnHold({ disabled, onContinue }: { disabled: boolean; onContinue: () =>
 
 /**
  * The messages waiting behind the running turn. Opening the editor holds a message (the queue will
- * not send past it); saving or cancelling lets it go again. A change another tab made first is
- * shown, never overwritten, and the owner's draft is kept.
+ * not send past it); saving or cancelling lets it go again, but cancelling leaves a refused message
+ * held. A change another tab made first is shown, never overwritten, and the owner's draft is kept.
  */
 export function PendingMessageQueue({
   queue,
@@ -250,7 +295,6 @@ export function PendingMessageQueue({
 }) {
   const t = useT();
   const listId = useId();
-  const fold = useFold(compact);
   const [editors, setEditors] = useQueueEditors(queue.messages);
   const [notice, setNotice] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -289,6 +333,12 @@ export function PendingMessageQueue({
     async (message: PendingMessageApi, prompt: string | null) => {
       const editor = editors[message.id];
       if (!editor || editor.saving) return;
+      if (prompt === null && isRefused(message)) {
+        // Its hold is the refusal's, not the editor's: let go, it would be sent again unchanged.
+        forgetEditor(message.id);
+        setEditors((current) => without(current, message.id));
+        return;
+      }
       if (prompt !== null && !prompt.trim()) {
         setEditors((current) => ({
           ...current,
@@ -379,6 +429,8 @@ export function PendingMessageQueue({
 
   const count = queue.messages.length;
   const listed = count > 0 || orphans.length > 0;
+  const alone = count === 1 && orphans.length === 0 && !queue.pausedReason;
+  const fold = useFold(compact, count, alone, Object.keys(editors).length > 0);
   const shown = listed || Boolean(queue.pausedReason || queue.refreshError);
 
   // Whether the queue was read by the last update, for the tray's motion.
@@ -402,7 +454,7 @@ export function PendingMessageQueue({
     <section
       aria-label={t('queue.region')}
       data-testid="pending-message-queue"
-      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-surface shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] dark:border-white/10"
+      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-border bg-surface shadow-queue phone:rounded-2xl"
     >
       {queue.refreshError && (
         <RetryNotice
@@ -413,7 +465,12 @@ export function PendingMessageQueue({
           onRetry={() => void queue.refresh()}
         />
       )}
-      <div className="flex min-h-[30px] items-center gap-2 px-3 pt-1">
+      {/* On a phone one message that waits is a line of its own, which says what it is. */}
+      <div
+        className={`flex min-h-[30px] items-center gap-2 px-3 pt-1 phone:min-h-11 phone:py-0 ${
+          alone ? 'phone:hidden' : ''
+        }`}
+      >
         {listed ? (
           <>
             <button
@@ -421,7 +478,7 @@ export function PendingMessageQueue({
               aria-expanded={!fold.shut}
               aria-controls={listId}
               onClick={fold.toggle}
-              className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-secondary ui-press-wide hover:text-foreground"
+              className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-secondary ui-press-wide hover:text-foreground phone:min-h-11 phone:text-sm"
             >
               <DisclosureChevron open={!fold.shut} />
               {count === 1 ? t('queue.countOne') : t('queue.countMany', { count: String(count) })}
@@ -431,22 +488,20 @@ export function PendingMessageQueue({
         ) : null}
         {queue.pausedReason ? (
           <div role="status" className="ml-auto flex min-w-0 items-center gap-2">
-            <span className="truncate text-xs text-amber-600 dark:text-amber-400">
+            <span className="truncate text-xs text-status-warning">
               {t(`queue.paused.${queue.pausedReason}`)}
             </span>
-            <button
-              type="button"
+            <Button
+              size="compact"
               data-action="resume"
               aria-label={t('queue.resumeLabel')}
               disabled={disabled}
-              aria-disabled={queue.resuming}
-              onClick={() => {
-                if (!queue.resuming) void resume();
-              }}
-              className={`shrink-0 ${OUTLINE_BUTTON} ui-button-held`}
+              held={queue.resuming}
+              onClick={() => void resume()}
+              className="shrink-0"
             >
               {t('queue.resume')}
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>
@@ -467,14 +522,12 @@ export function PendingMessageQueue({
                 <li
                   key={message.id}
                   data-message-id={message.id}
-                  className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
+                  className="my-0.5 rounded-lg bg-surface-hover/60 px-2 py-2"
                 >
                   {message.prompt !== editor.original ? (
                     <p className="mb-1.5 flex min-w-0 gap-1.5 text-[12px] text-secondary">
                       <span className="shrink-0">{t('queue.latest')}</span>
-                      <span className="truncate text-gray-700 dark:text-gray-200">
-                        {message.prompt}
-                      </span>
+                      <span className="truncate text-foreground">{message.prompt}</span>
                     </p>
                   ) : null}
                   {refused ? (
@@ -505,31 +558,33 @@ export function PendingMessageQueue({
                       event.preventDefault();
                       void settle(message, editor.draft);
                     }}
-                    className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 max-md:[@media(pointer:coarse)]:text-base/5 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
+                    className="w-full resize-none rounded-md border border-border bg-surface px-2 py-1.5 text-xs leading-5 text-foreground max-md:[@media(pointer:coarse)]:text-base/5 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
                   />
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">
                       {t('queue.editHint')}
+                      <span className="[@media(pointer:coarse)]:hidden">
+                        {` · ${t('queue.editKeys')}`}
+                      </span>
                     </span>
-                    <button
-                      type="button"
+                    <Button
+                      look="ghost"
+                      size="compact"
                       data-action="cancel"
-                      aria-disabled={editor.saving}
+                      held={editor.saving}
                       onClick={() => void settle(message, null)}
-                      className={`${TEXT_BUTTON} ui-button-held`}
                     >
                       {t('queue.cancelEdit')}
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      look="primary"
+                      size="compact"
                       data-action="save"
-                      aria-disabled={editor.saving}
-                      aria-busy={editor.saving}
+                      busy={editor.saving}
                       onClick={() => void settle(message, editor.draft)}
-                      className={`${PRIMARY_BUTTON} ui-button-held`}
                     >
                       {editor.saving ? t('queue.saving') : t('queue.save')}
-                    </button>
+                    </Button>
                   </div>
                   {editor.note ? (
                     <ErrorText role="alert" className="mt-1.5 text-[12px]">
@@ -544,13 +599,14 @@ export function PendingMessageQueue({
               <li
                 key={message.id}
                 data-message-id={message.id}
-                className="group flex items-start gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-gray-100/70 dark:hover:bg-white/[0.05]"
+                className="group flex items-start gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-surface-hover phone:gap-0 phone:py-0 phone:pr-0"
               >
                 <div className="min-w-0 flex-1">
                   <p
                     title={message.prompt}
-                    className="truncate text-xs leading-6 text-gray-700 dark:text-gray-200"
+                    className="truncate text-xs leading-6 text-secondary phone:text-sm phone:leading-[44px]"
                   >
+                    <NextMark shown={alone} />
                     {message.prompt}
                   </p>
                   {refused ? (
@@ -562,10 +618,7 @@ export function PendingMessageQueue({
                     <OnHold disabled={disabled || busy} onContinue={() => void letGo(message)} />
                   ) : null}
                   {notes[message.id] ? (
-                    <p
-                      role="status"
-                      className="pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400"
-                    >
+                    <p role="status" className="pb-0.5 text-[12px] leading-4 text-status-warning">
                       {notes[message.id]}
                     </p>
                   ) : null}
@@ -573,7 +626,7 @@ export function PendingMessageQueue({
                 {files ? (
                   <span
                     title={files}
-                    className="flex h-6 shrink-0 items-center gap-0.5 text-[12px] text-muted"
+                    className="flex h-6 shrink-0 items-center gap-0.5 text-[12px] text-muted phone:h-11"
                   >
                     <QueueIcon name="attachment" />
                     {message.attachments?.length}
@@ -582,12 +635,12 @@ export function PendingMessageQueue({
                 {sending ? (
                   <span
                     title={t('queue.state.sendingTitle')}
-                    className="flex h-6 shrink-0 items-center text-[12px] text-sky-600 dark:text-sky-400"
+                    className="flex h-6 shrink-0 items-center text-[12px] text-status-info phone:h-11 phone:pr-2"
                   >
                     {t('queue.state.sending')}
                   </span>
                 ) : null}
-                <div className="flex h-6 shrink-0 items-center gap-0.5">
+                <div className="flex h-6 shrink-0 items-center gap-0.5 phone:h-11">
                   <ActionButton
                     action="edit"
                     label={t('queue.editLabel')}
@@ -607,17 +660,10 @@ export function PendingMessageQueue({
                     onClick={() => void remove(message)}
                   />
                   {queue.canSendNow ? (
-                    <ActionButton
-                      action="send-now"
-                      label={t('queue.sendNowLabel')}
-                      title={ownRunReason(message, files, liveTurn, t) ?? t('queue.sendNow')}
-                      word={t('queue.sendNow')}
+                    <SendNowButton
+                      reason={ownRunReason(message, files, liveTurn, t)}
                       busy={busy}
-                      disabled={
-                        locked ||
-                        message.state !== 'queued' ||
-                        ownRunReason(message, files, liveTurn, t) !== null
-                      }
+                      disabled={locked || message.state !== 'queued'}
                       onClick={() => void sendNow(message)}
                     />
                   ) : null}
@@ -629,7 +675,7 @@ export function PendingMessageQueue({
             <li
               key={id}
               data-message-id={id}
-              className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
+              className="my-0.5 rounded-lg bg-surface-hover/60 px-2 py-2"
             >
               <p className="text-[12px] text-secondary">{t('queue.gone')}</p>
               <textarea
@@ -637,16 +683,16 @@ export function PendingMessageQueue({
                 readOnly
                 value={editors[id].draft}
                 aria-label={t('queue.editLabel')}
-                className="mt-1.5 w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-600 dark:border-white/10 dark:bg-gray-950 dark:text-gray-300"
+                className="mt-1.5 w-full resize-none rounded-md border border-border bg-surface px-2 py-1.5 text-xs leading-5 text-secondary"
               />
               <div className="mt-1 flex justify-end">
-                <button
-                  type="button"
+                <Button
+                  look="ghost"
+                  size="compact"
                   onClick={() => setEditors((current) => without(current, id))}
-                  className={TEXT_BUTTON}
                 >
                   {t('queue.dismiss')}
-                </button>
+                </Button>
               </div>
             </li>
           ))}

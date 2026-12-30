@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, override
+from typing import Any
 
-from cloud_agent.domain.audited_changes import audited_changes
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
+from cloud_agent.domain.compute_forms import SERVER_SETUP, flattened
+from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.schemas.compute import PROVIDER_DEFAULTS
-from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.compute_document import ComputeDocument, setup_values
+from cloud_agent.storage._sql.configuration import compare, save_documents
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import (
@@ -20,11 +20,11 @@ from cloud_agent.storage.repositories.compute._common import (
 )
 
 
-class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class ProfilesMixin(ComputeRepositoryBase):
     """Deployment profiles, their host releases, and provider defaults."""
 
-    @override
     async def list_deployment_profiles(self) -> list[dict[str, Any]]:
+        """List profile metadata without bundles, plaintext inputs or ciphertext."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """SELECT id,label,configuration,source_sha256,revision,created_at,updated_at
@@ -32,8 +32,8 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
         return [_row(row) for row in rows]
 
-    @override
     async def get_deployment_profile(self, profile_id: str) -> dict[str, Any] | None:
+        """Read one trusted profile including its bundle and encrypted inputs."""
         async with self._pool.acquire() as conn:
             return _optional_row(
                 await conn.fetchrow(
@@ -41,7 +41,6 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 )
             )
 
-    @override
     async def save_deployment_profile(
         self,
         *,
@@ -52,6 +51,7 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         source_sha256: str,
         secret_ciphertext: str,
     ) -> dict[str, Any]:
+        """Create one profile. A host release may later advance its commit and bundle."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """INSERT INTO agent_compute_deployment_profiles
@@ -69,10 +69,21 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_EXISTS)
         return _row(row)
 
-    @override
     async def remove_deployment_profile(
         self, *, profile_id: str, expected_revision: int
     ) -> dict[str, Any]:
+        """Delete a setup nothing uses or may still deploy from; return its metadata.
+
+        A server's snapshot names the stored setup rather than holding its
+        bundle, inputs and keys, so nothing deploys from a removed setup
+        again. A server keeps its setup until it has ended and no acquisition,
+        upgrade or rotation of it is in flight (the deploys
+        ``advance_host_release`` waits for). A setup the saved automatic
+        setup request is still preparing stays until that run activates it or
+        a new request replaces it. The fence is the one that admits a server
+        or an autoscaling reservation to a setup, so none can take it
+        meanwhile.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             row = await conn.fetchrow(
@@ -93,7 +104,6 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
         return profile
 
-    @override
     async def advance_host_release(
         self,
         *,
@@ -108,6 +118,13 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int,
         worker_id: str,
     ) -> None:
+        """Move one release's stored bundles and live snapshots onto a new commit.
+
+        Profiles and allocations that another deployment is already using stay
+        on their current bytes. Tunnel credentials and install directories stay.
+        An autoscaling route's snapshot moves with its stored profile, and the
+        calling allocation must end on the new revision.
+        """
         if previous_sha == deployment_sha and previous_digest == source_sha256:
             return
         async with self._pool.acquire() as conn, conn.transaction():
@@ -202,7 +219,6 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if recorded is not True:
                 raise StorageConflict(ConflictCode.HOST_RELEASE_NOT_RECORDED)
 
-    @override
     async def activate_automatic_profiles(
         self,
         *,
@@ -210,6 +226,11 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         request_id: str,
         request_fingerprint: str,
     ) -> None:
+        """Atomically admit provisioned slots while keeping release inputs immutable.
+
+        The saved setup request is marked completed in the same transaction, when it is
+        the one these slots belong to.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             rows = await conn.fetch(
@@ -242,8 +263,19 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 request_id,
             )
 
-    @override
+    async def compute_defaults_revision(self) -> int:
+        """How often a saved compute default changed: a provider's form, the SSH key, Server setup.
+
+        A change whose record could not be written stands and is counted too.
+        Read it before the values: they may be newer than the revision, never older.
+        """
+        async with self._pool.acquire() as conn:
+            return await conn.fetchval(
+                "SELECT compute_defaults_revision FROM agent_runner_policy WHERE id"
+            )
+
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
+        """Return the saved non-secret form defaults for one provider."""
         async with self._pool.acquire() as conn:
             stored = await conn.fetchval(
                 "SELECT compute_defaults FROM agent_runner_policy WHERE id"
@@ -252,78 +284,50 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         value = defaults.get(provider_id)
         return dict(value) if isinstance(value, dict) else {}
 
-    @override
     async def sign_in_key(self) -> str | None:
+        """The saved SSH key every server signs in with, if one is named."""
         async with self._pool.acquire() as conn:
             named = await conn.fetchval(
                 "SELECT compute_defaults ->> 'ssh_connection_id' FROM agent_runner_policy WHERE id"
             )
         return named or None
 
-    @override
-    async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> str:
-        async with self._pool.acquire() as conn, conn.transaction():
-            await lock_runner_policy(conn, exclusive=True)
-            status = await conn.fetchval(
-                """SELECT status FROM agent_compute_connections
-                   WHERE id=$1 AND provider_id='existing_ssh' FOR SHARE""",
-                connection_id,
-            )
-            if status is None:
-                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
-            if status != "verified" and await conn.fetchval(
-                "SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id"
-            ):
-                raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
-            previous = await conn.fetchval(
-                """SELECT compute_defaults ->> 'ssh_connection_id'
-                   FROM agent_runner_policy WHERE id FOR UPDATE"""
-            )
-            if connection_id == previous:
-                return connection_id
-            await conn.execute(
-                """UPDATE agent_runner_policy
-                SET compute_defaults=jsonb_set(
-                        compute_defaults, '{ssh_connection_id}', to_jsonb($1::text)
-                    ),
-                    updated_at=NOW()
-                WHERE id""",
-                connection_id,
-            )
-            await insert_audit_row(
-                conn,
-                action="agent.compute.ssh_key.set",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                details={
-                    "changes": {"ssh_connection_id": {"previous": previous, "value": connection_id}}
-                },
-            )
-        return connection_id
+    async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
+        """Refuse a request that ``save_setup_request`` would refuse for a change by somebody else.
 
-    @override
-    async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
-    ) -> dict[str, Any]:
+        The run asks before it signs in to a machine. The save compares again.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_runner_policy(conn, exclusive=True)
-            previous = await _replace_defaults(conn, provider_id, defaults)
-            form = PROVIDER_DEFAULTS.get(provider_id)
-            unset = form().model_dump(mode="json") if form else None
-            if changes := audited_changes(previous or {}, defaults, unset=unset):
-                await insert_audit_row(
-                    conn,
-                    action=f"agent.compute.{provider_id}_defaults.set",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    details={"changes": changes},
+            await compare(conn, ComputeDocument(_edit_of(saved, reviewed_revision)))
+
+    async def save_setup_request(
+        self,
+        saved: dict[str, Any],
+        *,
+        reviewed_revision: int | None = None,
+        actor_id: str,
+        admin_ip: str,
+    ) -> None:
+        """Keep Server setup's request, under ``automatic_setup``, as the next run's defaults.
+
+        A changed input raises the defaults' revision and is recorded in the same transaction.
+        The id of the run and the commit it installs are no inputs. With ``reviewed_revision``
+        it raises ``ConfigurationChanged`` where somebody else changed an input since.
+
+        The request names the control-plane machine's SSH key, and is saved
+        only while that key exists. A removal holds the runner policy shared
+        (through ``lock_compute_entry``) while it checks that nothing names
+        the key, so it either finishes first and this refuses, or sees this
+        request. The key is read at the path the removal checks.
+        """
+        edit = _edit_of(saved, reviewed_revision)
+        async with self._pool.acquire() as conn, conn.transaction():
+            if edit.changes:
+                await save_documents(
+                    conn, [ComputeDocument(edit)], actor_id=actor_id, admin_ip=admin_ip
                 )
-        return dict(defaults)
-
-    @override
-    async def save_setup_request(self, saved: dict[str, Any]) -> None:
-        async with self._pool.acquire() as conn, conn.transaction():
-            await lock_runner_policy(conn, exclusive=True)
+            else:
+                await lock_runner_policy(conn, exclusive=True)
             named = _named_ssh_key(saved)
             if named is not None and not await conn.fetchval(
                 """SELECT 1 FROM agent_compute_connections
@@ -331,29 +335,20 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 named,
             ):
                 raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
-            await _replace_defaults(conn, "automatic_setup", saved)
+            # The run these values are for. Its id and the commit it installs are no values.
+            await conn.execute(
+                """UPDATE agent_runner_policy
+                SET compute_defaults=jsonb_set(compute_defaults,'{automatic_setup}',$1::jsonb),
+                    updated_at=NOW()
+                WHERE id""",
+                _json(saved),
+            )
 
 
-async def _replace_defaults(
-    conn: Any, name: str, defaults: dict[str, Any]
-) -> dict[str, Any] | None:
-    """Save one entry of the compute defaults; return the one it replaced.
-
-    The caller holds the runner policy lock exclusively.
-    """
-    stored = await conn.fetchval(
-        "SELECT compute_defaults FROM agent_runner_policy WHERE id FOR UPDATE"
-    )
-    current = load_json(stored) or {}
-    previous = current.get(name)
-    if previous != defaults:
-        current[name] = defaults
-        await conn.execute(
-            """UPDATE agent_runner_policy
-            SET compute_defaults=$1::jsonb,updated_at=NOW() WHERE id""",
-            _json(current),
-        )
-    return previous
+def _edit_of(saved: dict[str, Any], reviewed_revision: int | None) -> Edit:
+    """The settings that Server setup's request saves."""
+    values = flattened(setup_values(saved), f"{SERVER_SETUP.name}.")
+    return Edit("compute", values, reviewed_revision=reviewed_revision)
 
 
 def _named_ssh_key(saved: dict[str, Any]) -> str | None:

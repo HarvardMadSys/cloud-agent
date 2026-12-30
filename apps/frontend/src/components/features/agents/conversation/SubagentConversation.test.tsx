@@ -11,7 +11,7 @@ const agent = buildActivityOverview([
   {
     kind: 'tool_use',
     tool: 'Agent',
-    id: 'toolu_scan',
+    spanId: '1:1',
     detail: 'Scan the repository',
     input: { description: 'Scan the repository', prompt: 'List the dead code.' },
     resultState: 'waiting',
@@ -95,7 +95,7 @@ describe('SubagentConversation', () => {
     const read: AgentEvent = {
       kind: 'tool_use',
       tool: 'Read',
-      id: 'toolu_read',
+      spanId: '1:2',
       detail: 'src/app.ts',
       input: { file_path: 'src/app.ts' },
       resultState: 'waiting',

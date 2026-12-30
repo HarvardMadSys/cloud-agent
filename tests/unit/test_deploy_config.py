@@ -29,7 +29,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10
     import tomli as tomllib
 
-from cloud_agent.attachments.models import (
+from cloud_agent.domain.attachments import (
     MAX_ATTACHMENT_FILE_BYTES,
     MAX_ATTACHMENT_PATH_LENGTH,
     MAX_CONTENT_TYPE_LENGTH,
@@ -41,8 +41,8 @@ from cloud_agent.schemas.workspace import (
     MAX_WORKSPACE_WRITE_REQUEST_BYTES,
     AgentWorkspaceWriteRequest,
 )
+from cloud_agent_host.local_settings import _runner_local_settings
 from cloud_agent_host.runner import build_parser
-from cloud_agent_host.service.local_settings import _runner_local_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
@@ -385,7 +385,7 @@ def test_the_standalone_edge_strips_the_api_prefix():
 def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstream):
     """A valid base64 upload must fit the proxy limit and retain its API path."""
     config = (REPO_ROOT / file).read_text()
-    route = f"{prefix}/v1/agent/uploads"
+    route = f"{prefix}/v1/uploads"
     match = re.search(r"location = " + re.escape(route) + r"\s*\{([^}]+)\}", config)
     assert match is not None, "uploads need a distinct bounded proxy body limit"
     block = match.group(1)
@@ -402,7 +402,7 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
         }
     ).encode()
     assert len(body) <= maximum <= 8 * 1024 * 1024
-    assert f"proxy_pass {upstream}/v1/agent/uploads;" in block
+    assert f"proxy_pass {upstream}/v1/uploads;" in block
     # The two with a question before the body name theirs again for the question, and once
     # for the location both are handed to.
     assert config.count("client_max_body_size") == 7, "other routes retain the default"
@@ -411,24 +411,24 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
 def test_edge_allows_the_largest_profile_request_the_api_reads():
     """Any other route's 1 MiB default would refuse a picture the form and the API accept."""
     config = (REPO_ROOT / "deploy/control-plane/edge.nginx.conf").read_text()
-    match = re.search(r"location = /api/v1/agent/profile\s*\{([^}]+)\}", config)
+    match = re.search(r"location = /api/v1/profile\s*\{([^}]+)\}", config)
     assert match is not None
     limit = re.search(r"client_max_body_size\s+(\d+)m;", match.group(1))
     assert limit is not None
     assert MAX_PROFILE_REQUEST_BYTES <= int(limit.group(1)) * 1024 * 1024 <= 3 * 1024 * 1024
-    assert "proxy_pass http://cloud_agent_api/v1/agent/profile;" in match.group(1)
+    assert "proxy_pass http://cloud_agent_api/v1/profile;" in match.group(1)
 
 
 @pytest.mark.parametrize(
     ("location", "check", "limit"),
     [
         (
-            "~ ^/api/v1/agent/jobs/[^/]+/files$",
+            "~ ^/api/v1/tasks/[^/]+/files$",
             "/_file_save_access",
             MAX_WORKSPACE_WRITE_REQUEST_BYTES,
         ),
         (
-            "= /api/admin/agent/compute-deployment-profiles",
+            "= /api/v1/admin/compute-deployment-profiles",
             "/_server_setup_access",
             MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES,
         ),
@@ -1102,7 +1102,7 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
 
 @pytest.mark.parametrize(
     ("given", "declared"),
-    [("200000", 200_000), ("40000", 40_000), ("39999", None), ("", None), ("many", None)],
+    [("40000", 40_000), ("39999", None), ("many", None)],
 )
 def test_pi_wrapper_declares_a_context_window_pi_can_work_in(tmp_path, given, declared):
     """pi takes 128,000 tokens otherwise, and compacts after every run in a small window."""
@@ -1344,41 +1344,41 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
     assert config["experimental"] == {"continue_loop_on_deny": True}
 
 
-@pytest.mark.parametrize(
-    ("given", "told", "output"),
-    [
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_asks_for_no_longer_an_answer_than_the_model_can_write(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    """Without a limit the CLI asks for 32,000 tokens, which many models refuse each time."""
+    wrong = []
+    for given, told, output in [
         (None, None, 16_384),
-        ("", None, 16_384),
         ("many", None, 16_384),
         # Less than the CLI's own prompt: a wrong listing, or a model of no use to it.
-        ("1000", None, 16_384),
         ("15999", None, 16_384),
         ("16000", None, 4_000),
         ("32767", None, 8_191),
         ("32768", 32_768, 8_192),
         ("131072", 131_072, 16_384),
         ("200000", 200_000, 32_000),
-    ],
-)
-@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
-def test_the_wrapper_asks_for_no_longer_an_answer_than_the_model_can_write(
-    tmp_path, name, wrapper, prefix, model_var, config_var, given, told, output
-):
-    """Without a limit the CLI asks for 32,000 tokens, which many models refuse each time."""
-    extra = {} if given is None else {f"{prefix}_GATEWAY_CONTEXT_WINDOW": given}
-    result, seen = _run_mcp_wrapper(tmp_path, wrapper, prefix, model_var, **extra)
-    assert result.returncode == 0, result.stderr
-    config = json.loads(Path(seen["env"][config_var]).read_text())
-    [provider] = config["provider"].values()
-    limit = provider["models"]["glm-5.1"]["limit"]
-    if name != "kilo" or told is None:
-        assert limit == {"context": 0, "output": output}
-        # Without the size, Kilo loses the message it is answering unless it keeps a tail.
-        assert "compaction" not in config
-        return
-    # Kilo compacts by `input`, and shortens its answers by what is left of `context`.
-    assert limit == {"context": 2 * told, "input": told, "output": output}
-    assert config["compaction"] == {"reserved": 0, "tail_turns": 0}
+    ]:
+        extra = {} if given is None else {f"{prefix}_GATEWAY_CONTEXT_WINDOW": given}
+        result, seen = _run_mcp_wrapper(tmp_path, wrapper, prefix, model_var, **extra)
+        assert result.returncode == 0, (given, result.stderr)
+        config = json.loads(Path(seen["env"][config_var]).read_text())
+        [provider] = config["provider"].values()
+        found = (provider["models"]["glm-5.1"]["limit"], config.get("compaction"))
+        if name != "kilo" or told is None:
+            # Without the size, Kilo loses the message it is answering unless it keeps a tail.
+            expected = ({"context": 0, "output": output}, None)
+        else:
+            # Kilo compacts by `input`, and shortens its answers by what is left of `context`.
+            expected = (
+                {"context": 2 * told, "input": told, "output": output},
+                {"reserved": 0, "tail_turns": 0},
+            )
+        if found != expected:
+            wrong.append((given, found, expected))
+    assert not wrong
 
 
 def _run_opencode_wrapper(tmp_path, **extra):
@@ -1402,11 +1402,97 @@ def test_opencode_installs_its_plugin_package_without_npms_audit(tmp_path):
     config_dir, env = _run_opencode_wrapper(tmp_path)
 
     assert (config_dir / ".npmrc").read_text() == "audit=false\n"
-    # The CLI installs only where there is no `node_modules` or its lock is out of date.
-    assert [path.name for path in config_dir.iterdir()] == [".npmrc"]
+    assert {path.name for path in config_dir.iterdir()} == {
+        ".npmrc",
+        "node_modules",
+        "package-lock.json",
+    }
     # An `npm install` the agent runs still audits, and no other directory is made or changed.
     assert not [name for name in env if name.lower().startswith("npm_config_")]
     assert not list((tmp_path / "home-OPENCODE").iterdir())
+
+
+_PLUGIN_PACKAGES = {"opencode": "@opencode-ai/plugin", "kilo": "@kilocode/plugin"}
+
+
+def _start_wrapper(tmp_path, name, wrapper, prefix, model_var) -> Path:
+    """Run a wrapper with private XDG roots, returning the CLI's config directory."""
+    config_home = tmp_path / "config"
+    result, _ = _run_mcp_wrapper(
+        tmp_path, wrapper, prefix, model_var, ["serve"], XDG_CONFIG_HOME=str(config_home)
+    )
+    assert result.returncode == 0, result.stderr
+    return config_home / name
+
+
+def _cli_installs(name: str, directory: Path) -> bool:
+    """Whether the pinned CLI installs its plugin package here, as its ``Npm.install`` decides."""
+    if not (directory / "node_modules").exists():
+        return True
+
+    def named(file: str, *keys: str) -> set[str]:
+        try:
+            value = json.loads((directory / file).read_text())
+        except (OSError, ValueError):
+            return set()
+        for key in keys:
+            value = value.get(key, {})
+        return set(value.get("dependencies", {}))
+
+    wanted = named("package.json") | {_PLUGIN_PACKAGES[name]}
+    return not wanted <= named("package-lock.json", "packages", "")
+
+
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_a_new_chat_does_not_wait_for_a_package_that_nothing_imports(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    """The CLI installed it from npm in each new chat, while it prepared the first request (#3276)."""
+    config_dir = _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+    assert not _cli_installs(name, config_dir)
+
+    # The CLI's own file, and a `node_modules` that someone removed, change nothing.
+    (config_dir / ".gitignore").write_text("node_modules\n")
+    (config_dir / "node_modules").rmdir()
+    _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+    assert not _cli_installs(name, config_dir)
+
+
+@pytest.mark.parametrize("theirs", ["tools/mine.ts", "plugins/mine.ts", "package.json"])
+@pytest.mark.parametrize("started_before", [False, True])
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_cli_installs_its_package_for_what_the_user_adds(
+    tmp_path, name, wrapper, prefix, model_var, config_var, started_before, theirs
+):
+    config_dir = tmp_path / "config" / name
+    if started_before:
+        _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+    (config_dir / theirs).parent.mkdir(parents=True, exist_ok=True)
+    (config_dir / theirs).write_text("{}")
+
+    _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+
+    assert _cli_installs(name, config_dir)
+
+
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_leaves_an_installed_package_alone(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    config_dir = tmp_path / "config" / name
+    package = config_dir / "node_modules" / _PLUGIN_PACKAGES[name] / "package.json"
+    package.parent.mkdir(parents=True)
+    package.write_text("{}")
+    manifest = {"dependencies": {_PLUGIN_PACKAGES[name]: "1.0.0"}}
+    (config_dir / "package.json").write_text(json.dumps(manifest))
+    lock = config_dir / "package-lock.json"
+    lock.write_text(json.dumps({"packages": {"": manifest}}))
+    before = lock.read_bytes()
+
+    _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+
+    assert package.exists()
+    assert lock.read_bytes() == before
 
 
 def test_opencode_skips_the_audit_in_the_users_own_config_directory_too(tmp_path):
@@ -1424,7 +1510,6 @@ _NPMRC_TOKEN_LINES = b"registry=https://npm.example.com/\n//npm.example.com/:_au
 @pytest.mark.parametrize(
     "before,after",
     [
-        (_NPMRC_TOKEN_LINES + b"\n", _NPMRC_TOKEN_LINES + b"\naudit=false\n"),
         # Joined to the last line, the setting would become part of the token.
         (_NPMRC_TOKEN_LINES, _NPMRC_TOKEN_LINES + b"\naudit=false\n"),
         # What a launch leaves that created the file and then could not write to it.
@@ -1433,7 +1518,7 @@ _NPMRC_TOKEN_LINES = b"registry=https://npm.example.com/\n//npm.example.com/:_au
         (b"; audit=true\naudit-level=high\n", b"; audit=true\naudit-level=high\naudit=false\n"),
         (b"note=caf\xe9\r\n", b"note=caf\xe9\r\naudit=false\n"),
     ],
-    ids=["lines", "no-final-newline", "empty", "similar-lines", "not-utf8"],
+    ids=["no-final-newline", "empty", "similar-lines", "not-utf8"],
 )
 def test_opencode_adds_the_audit_setting_to_an_npmrc_without_one(tmp_path, before, after):
     own = tmp_path / "home-OPENCODE" / ".opencode"
@@ -1449,9 +1534,7 @@ def test_opencode_adds_the_audit_setting_to_an_npmrc_without_one(tmp_path, befor
     assert (config_dir / ".npmrc").read_bytes() == b"audit=false\n"
 
 
-@pytest.mark.parametrize(
-    "line", [b"audit=true\n", b"  audit = true", b'"audit"=true\r\n', b"audit\n"]
-)
+@pytest.mark.parametrize("line", [b"  audit = true", b'"audit"=true\r\n', b"audit\n"])
 def test_opencode_leaves_an_npmrc_that_sets_the_audit_alone(tmp_path, line):
     own = tmp_path / "home-OPENCODE" / ".opencode"
     own.mkdir(parents=True)

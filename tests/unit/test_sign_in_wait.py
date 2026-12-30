@@ -24,20 +24,23 @@ from tests.support.supervisor_stand_ins import (
 )
 from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 
-from cloud_agent_host import kept_logins
+from cloud_agent_host import control_plane_client, kept_logins
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.kept_logins import sync_kept_login, take_new_sign_in
+from cloud_agent_host.kept_logins import sync_kept_login
 from cloud_agent_host.manager_api.context import supervisor_error
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, required_vendor
 from cloud_agent_host.supervisor import member_sign_ins
+from cloud_agent_host.supervisor.member_sign_ins import take_new_sign_in
 from cloud_agent_host.turn import shared_live_attempt, sign_in_wait
+from cloud_agent_shared.contract.manager_members import ACTIVATION_UNKNOWN
+from cloud_agent_shared.contract.manager_start import SIGN_IN_REQUIRED, SignInNeeded
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
     KEPT_LOGIN_NEW,
@@ -71,7 +74,13 @@ _ON_A_PLAN = {
 
 
 def _refused(finished: int) -> SandboxManagerError:
-    return SandboxManagerError(503, _REFUSAL, owner_readable=True, sign_ins=finished)
+    return SandboxManagerError(
+        503,
+        _REFUSAL,
+        owner_readable=True,
+        refusal=SIGN_IN_REQUIRED,
+        facts=SignInNeeded(sign_ins=finished),
+    )
 
 
 class _Host:
@@ -91,7 +100,7 @@ class _Host:
         self.answers: list[Exception] = []
         self.heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=90)
         clock = SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)
-        for module in (shared_live_attempt, sign_in_wait, attempt_lease):
+        for module in (shared_live_attempt, sign_in_wait, attempt_lease, control_plane_client):
             monkeypatch.setattr(module, "time", clock)
         monkeypatch.setattr(shared_live_attempt, "require_residency_connection", lambda *_: None)
 
@@ -147,6 +156,11 @@ class _Host:
         )
         return result, control, finish
 
+    def told_the_control_plane(self) -> list[dict[str, Any]]:
+        """What the host said of its turn beside the log."""
+        calls = self.control.append_event.call_args_list
+        return [call.kwargs["news"] for call in calls if call.kwargs.get("news")]
+
     def phases(self) -> list[dict[str, Any]]:
         events = [call.args[0] for call in self.control.append_event.call_args_list]
         return [
@@ -174,6 +188,10 @@ def test_the_turn_goes_on_by_itself_once_its_owner_signed_in(monkeypatch) -> Non
     assert expires_at.utcoffset() == timedelta(0)
     assert waiting == {"runtime": "codex"}
     assert signed_in == {"phase": "subscription_signed_in", "runtime": "codex"}
+    assert host.told_the_control_plane() == [
+        {"waiting_for_sign_in": True},
+        {"waiting_for_sign_in": False},
+    ]
     # The same attempt and the same prompt: nothing is given back or admitted twice.
     control.admit_chat_turn.assert_called_once()
     assert control.admit_chat_turn.call_args.kwargs["residency_generation"] == 12
@@ -456,7 +474,7 @@ def test_a_copy_does_not_wait_for_a_start_for_ever(monkeypatch) -> None:
     state = SimpleNamespace(
         lock=nullcontext(), member=lambda _thread: (SimpleNamespace(spec=None), member)
     )
-    monkeypatch.setattr(kept_logins, "TAKE_WAIT_S", 0.01)
+    monkeypatch.setattr(member_sign_ins, "COPY_WAIT_S", 0.01)
     with (
         _starting(state, member),
         pytest.raises(SessionBusy),
@@ -676,19 +694,17 @@ def test_an_unknown_chat_or_an_old_lease_is_a_lost_lease(manager) -> None:
         manager.supervisor.sign_in_wait("athr_gone", "lease")
     with pytest.raises(SandboxManagerError) as refused:
         manager.client.sign_in_wait("athr_gone", token="lease")
-    assert (refused.value.status_code, refused.value.conflict) == (409, "activation_unknown")
+    assert (refused.value.status_code, refused.value.refusal) == (409, ACTIVATION_UNKNOWN)
 
 
 def test_the_refusal_says_the_count_and_is_told_apart_from_any_other() -> None:
-    from cloud_agent_host.sandbox_manager_client import _sign_ins
-
     refusal = SubscriptionSignInRequired(required_vendor("codex"))
     refusal.sign_ins = 3
     answer = supervisor_error(refusal)
     assert answer.status_code == 503
     sent = httpx.Response(503, headers=answer.headers)
-    assert _sign_ins(sent) == 3
-    assert _sign_ins(httpx.Response(503)) is None
+    assert SignInNeeded.read(sent.headers) == SignInNeeded(sign_ins=3)
+    assert SignInNeeded.read(httpx.Response(503).headers) is None
 
 
 # ── a newer sign-in and a live process ─────────────────────────────────────
@@ -761,8 +777,8 @@ class _LiveChat:
                 return {**found, "context_status": found["context_status"] or "live"}
 
             supervisor.ensure_shared_resident.side_effect = answer
-            supervisor.settle_shared.side_effect = lambda thread, **kwargs: {
-                **manager.client.settle_shared(thread, **kwargs),
+            supervisor.send_step.side_effect = lambda *step, **options: {
+                **manager.client.send_step(*step, **options),
                 "native_session_id": "native-existing",
             }
 

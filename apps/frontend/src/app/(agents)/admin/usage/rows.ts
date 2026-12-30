@@ -10,7 +10,7 @@ import type {
 } from '@/lib/api/adminUsage';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
 import { number } from '../shared';
 import { reportedTokens, share } from './dashboard';
 
@@ -45,8 +45,8 @@ export function rankingRows(breakdown: AdminUsageBreakdown, noun: RankedNoun): R
 }
 
 /**
- * What People says about an account that cannot run agents now. The account's own state comes
- * first: suspending or closing one withdraws its access too.
+ * Why an account cannot run agents now, in the words of its own page. The account's own state
+ * comes first: suspending or closing one withdraws its access too.
  */
 export function accountStatus(
   account: AdminUsageAccount | undefined,
@@ -59,13 +59,13 @@ export function accountStatus(
     return { label: accountAdminEn['adminAccounts.state.deleted'], tone: 'neutral' };
   }
   if (account.admission === 'revoked') {
-    return { label: accountAdminEn['adminAccounts.filter.revoked'], tone: 'error' };
+    return { label: accountAdminEn['adminAccounts.access.revoked'], tone: 'error' };
   }
   if (account.admission === 'pending') {
-    return { label: accountAdminEn['adminAccounts.filter.pending'], tone: 'info' };
+    return { label: accountAdminEn['adminAccounts.access.pending'], tone: 'warning' };
   }
   if (account.admission === 'rejected') {
-    return { label: accountAdminEn['adminAccounts.filter.rejected'], tone: 'error' };
+    return { label: accountAdminEn['adminAccounts.access.rejected'], tone: 'error' };
   }
   return null;
 }
@@ -104,15 +104,27 @@ function costHeader({ firstDay, lastDay }: RankedCosts): string {
 
 type Cell = string | number | null;
 
+/** What the page is held to, or all turns of its window. */
+export type ShareBase = 'selection' | 'all turns';
+
 interface RankingFile {
   noun: RankedNoun;
   rows: RankingRow[];
   whole: AdminUsageAggregate;
   accounts?: Record<string, AdminUsageAccount>;
   costs?: RankedCosts | null;
+  /** What a share is of. */
+  base?: ShareBase;
 }
 
-export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile): string {
+export function rankingCsv({
+  noun,
+  rows,
+  whole,
+  accounts,
+  costs,
+  base = 'selection',
+}: RankingFile): string {
   const users = noun === 'user';
   const header: Cell[] = [
     users ? 'User' : 'Model',
@@ -121,7 +133,7 @@ export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile):
     'Tokens',
     'Input tokens',
     'Output tokens',
-    'Share of selection (%)',
+    `Share of ${base} (%)`,
     ...(costs ? [costHeader(costs)] : []),
   ];
   const lines = rows.map((row): Cell[] => {
@@ -137,7 +149,7 @@ export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile):
       ...(costs ? [cost === undefined ? null : dollars(cost)] : []),
     ];
   });
-  return `${[header, ...lines].map((line) => line.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  return csvFile([header, ...lines]);
 }
 
 export function rankingFileName(noun: RankedNoun, filters: AdminUsageFilters): string {

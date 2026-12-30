@@ -62,12 +62,12 @@ async def http(pool, monkeypatch):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         team = await store.teams.create_team(_OWNER, name="Platform", request_key="parameters")
         environment = await client.post(
-            "/v1/agent/environments",
+            "/v1/environments",
             json={"name": "Development", "repo": _REPO, "revision": 0, "setup_script": ""},
         )
         assert environment.status_code == 201, environment.text
         job = await client.post(
-            "/v1/agent/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {"repo": _REPO, "task_prompt": "fix it", "model": "glm-5.1", "base_sha": "a" * 40}
             ),
@@ -79,20 +79,20 @@ async def http(pool, monkeypatch):
 @pytest.mark.parametrize(
     "path",
     [
-        "/admin/agent/teams?q=Plat%00form",
-        "/admin/agent/teams/{team}%00",
-        "/admin/agent/teams/{team}/audit-events?before=" + WIDE,
-        "/v1/agent/teams/{team}%00",
-        "/v1/agent/teams/{team}/audit-events?before=" + WIDE,
-        "/v1/agent/environments/{env}%00",
-        "/v1/agent/environments/{env}/versions?before=" + WIDE,
-        "/v1/agent/jobs/{job}%00",
-        "/v1/agent/jobs/{job}/events?after=" + WIDE,
-        "/v1/agent/skills/" + WIDE,
-        "/admin/agent/audit-log?since=" + EARLY,
-        "/admin/agent/audit-log?until=" + LATE,
-        "/admin/agent/profiling-runs?since=" + EARLY,
-        "/admin/agent/profiling-runs?since=" + LATE,
+        "/v1/admin/teams?q=Plat%00form",
+        "/v1/admin/teams/{team}%00",
+        "/v1/admin/teams/{team}/audit-events?before=" + WIDE,
+        "/v1/teams/{team}%00",
+        "/v1/teams/{team}/audit-events?before=" + WIDE,
+        "/v1/environments/{env}%00",
+        "/v1/environments/{env}/versions?before=" + WIDE,
+        "/v1/turns/{job}%00",
+        "/v1/tasks/{job}/trajectory?after=" + WIDE,
+        "/v1/skills/" + WIDE,
+        "/v1/admin/audit-log?since=" + EARLY,
+        "/v1/admin/audit-log?until=" + LATE,
+        "/v1/admin/profiling-runs?since=" + EARLY,
+        "/v1/admin/profiling-runs?since=" + LATE,
     ],
 )
 async def test_a_parameter_postgres_cannot_take_is_refused(
@@ -111,7 +111,7 @@ async def test_text_that_reads_as_a_wide_integer_is_still_text(
     """Only a parameter the route reads as an integer is held to a ``bigint``."""
     client, _ids = http
 
-    response = await client.get(f"/admin/agent/teams?q={WIDE}")
+    response = await client.get(f"/v1/admin/teams?q={WIDE}")
 
     assert response.status_code == 200, response.text
     assert response.json()["teams"] == []

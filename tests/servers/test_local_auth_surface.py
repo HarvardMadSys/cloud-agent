@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SessionAccounts, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
@@ -36,7 +37,7 @@ async def client(monkeypatch):
     from cloud_agent.app import create_app
 
     app = create_app()
-    app.state.owners = _NoDirectory()
+    use_services(app, owners=_NoDirectory())
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
     ) as http:
@@ -149,6 +150,6 @@ async def test_a_gateway_session_signs_nobody_in(client):
     )
     assert response.status_code == 401
     response = await client.get(
-        "/v1/agent/profile", headers={"authorization": f"Bearer {gateway_session}"}
+        "/v1/profile", headers={"authorization": f"Bearer {gateway_session}"}
     )
     assert response.status_code == 401

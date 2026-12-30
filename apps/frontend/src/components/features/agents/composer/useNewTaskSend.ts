@@ -1,16 +1,17 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { createAgentJob } from '@/lib/api/agents';
 import type { AgentJobApi, CreateAgentJobRequest, GoalInputApi } from '@/lib/api/agents';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { APIError, worded } from '@/lib/utils/errors';
 import { useAgentReads } from '../AgentReadProvider';
 import type { useAttachments } from '../attachments/useAttachments';
 import { clearReturnDraft } from '../githubReturn';
 import { openCreatedTask } from '../taskOpening';
 import { newTaskRequest, type NewTaskChoices } from './newTaskRequest';
-import type { ComposerDraftStore } from './useComposerDraft';
+import type { useSentText } from './useSentText';
 
 /** The environment was edited, removed or taken away after New task read it. */
 const ENVIRONMENT_REFUSALS = {
@@ -18,15 +19,18 @@ const ENVIRONMENT_REFUSALS = {
   environment_not_found: 'composer.environmentChanged',
 } as const;
 
+/** The page of the task takes this one away; until then the text in the box must not go again. */
+const pageIsReplaced = () => new Promise<never>(() => {});
+
 /**
  * What New task sends: the task, or a `/goal` objective, as one create request with exactly what
- * the controls show; then it opens the task created.
+ * the controls show; then it opens the task created. Under the box, `error` is one line for all
+ * of the page: `fail` puts there, in words, what else went wrong, or takes away what it says.
  */
 export function useNewTaskSend({
   userId,
   task,
-  draftStore,
-  mounted,
+  sendText,
   attachments,
   choices,
   branch,
@@ -35,15 +39,13 @@ export function useNewTaskSend({
   pluginsBlocked,
   pluginBlockedReason,
   setGoalHint,
-  setSubmitting,
-  setError,
   rereadEnvironments,
+  moveTo,
   t,
 }: {
   userId?: string;
   task: string;
-  draftStore: ComposerDraftStore;
-  mounted: { readonly current: boolean };
+  sendText: ReturnType<typeof useSentText>['send'];
   attachments: ReturnType<typeof useAttachments>;
   choices: Omit<NewTaskChoices, 'attachments' | 'branch'>;
   /** The branch picked from the list, which is read for `branchOptionsRepo`. */
@@ -54,14 +56,17 @@ export function useNewTaskSend({
   pluginsBlocked: boolean;
   pluginBlockedReason: string | undefined;
   setGoalHint: (hint: string | null) => void;
-  setSubmitting: (submitting: boolean) => void;
-  setError: (error: string | null) => void;
   /** Read the environments again, so that the next Run names their current versions. */
   rereadEnvironments: () => void;
+  /** Opens the page of the task created. */
+  moveTo: (task: AgentJobApi) => void;
   t: Translator;
 }) {
-  const router = useRouter();
   const reads = useAgentReads();
+  const mounted = useMountedRef();
+  const { busy, error, run, fail } = useAction<'task'>((cause, name) =>
+    name === 'task' ? say(t, failure(cause, 'composer.startFailed')) : String(cause),
+  );
 
   function requestBody(prompt: string, goal?: GoalInputApi): CreateAgentJobRequest {
     return newTaskRequest(
@@ -78,12 +83,12 @@ export function useNewTaskSend({
   }
 
   function create(prompt: string, goal?: GoalInputApi): Promise<AgentJobApi> {
-    return attachments
-      .whileSending(createAgentJob(requestBody(prompt, goal), { account: userId }))
-      .catch((cause: unknown) => {
-        if (cause instanceof APIError && cause.code in ENVIRONMENT_REFUSALS) rereadEnvironments();
-        return worded(ENVIRONMENT_REFUSALS)(cause);
-      });
+    return sendText(() =>
+      attachments.whileSending(createAgentJob(requestBody(prompt, goal), { account: userId })),
+    ).catch((cause: unknown) => {
+      if (cause instanceof APIError && cause.code in ENVIRONMENT_REFUSALS) rereadEnvironments();
+      return worded(ENVIRONMENT_REFUSALS)(cause);
+    });
   }
 
   /**
@@ -93,10 +98,8 @@ export function useNewTaskSend({
    */
   async function applyGoalObjective(objective: string): Promise<void> {
     if (pluginsBlocked) throw new Error(pluginBlockedReason);
-    const snapshot = draftStore.capture();
     setGoalHint(null);
     const job = await create(objective, { objective });
-    draftStore.acknowledge(snapshot);
     openCreated(job, objective);
   }
 
@@ -110,23 +113,17 @@ export function useNewTaskSend({
     if (!mounted.current) return;
     reads.prefetch(job.id, { opening: true });
     openCreatedTask(job, sent, { firstMessage });
-    router.push(`/${job.id}`);
+    moveTo(job);
   }
 
   /** Create the task the box holds. */
   async function sendTask() {
-    setSubmitting(true);
-    setError(null);
-    try {
-      const snapshot = draftStore.capture();
+    await run(async () => {
       const job = await create(task.trim());
-      draftStore.acknowledge(snapshot);
       openCreated(job, task.trim(), true);
-    } catch (cause: unknown) {
-      setError(say(t, failure(cause, 'composer.startFailed')));
-      setSubmitting(false);
-    }
+      if (mounted.current) await pageIsReplaced();
+    }, 'task');
   }
 
-  return { applyGoalObjective, sendTask };
+  return { applyGoalObjective, sendTask, submitting: busy !== false, error, fail };
 }

@@ -33,7 +33,6 @@ const team: Team = {
   role: 'owner',
   revision: 4,
   member_count: 2,
-  owner_user_id: 'alice',
   created_at: '2026-10-15T00:00:00Z',
 };
 
@@ -77,7 +76,7 @@ describe('team API client', () => {
   it('sends the revision the page read with every change that can conflict', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify(team)));
     await renameTeam(team, 'Infra');
-    expect(lastCall().path).toBe('/v1/agent/teams/ateam_1');
+    expect(lastCall().path).toBe('/v1/teams/ateam_1');
     expect(JSON.parse(String(lastCall().init.body))).toEqual({
       name: 'Infra',
       expected_revision: 4,
@@ -88,7 +87,7 @@ describe('team API client', () => {
       expected_revision: 4,
     });
     await setTeamMemberRole(team, 'bob/admin', 'admin');
-    expect(lastCall().path).toBe('/v1/agent/teams/ateam_1/members/bob%2Fadmin/role');
+    expect(lastCall().path).toBe('/v1/teams/ateam_1/members/bob%2Fadmin/role');
     expect(lastCall().init.method).toBe('PATCH');
     expect(JSON.parse(String(lastCall().init.body))).toEqual({
       role: 'admin',
@@ -97,7 +96,7 @@ describe('team API client', () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(new Response(null, { status: 204 }));
     await deleteTeam(team);
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/teams/ateam_1?expected_revision=4',
+      path: '/v1/teams/ateam_1?expected_revision=4',
       init: { method: 'DELETE' },
     });
   });
@@ -108,7 +107,7 @@ describe('team API client', () => {
     expect(lastCall().init.cache).toBe('no-store');
     vi.mocked(fetchWithAuth).mockResolvedValue(new Response(null, { status: 204 }));
     await removeMember('ateam_1', 'user/../x');
-    expect(lastCall().path).toBe('/v1/agent/teams/ateam_1/members/user%2F..%2Fx');
+    expect(lastCall().path).toBe('/v1/teams/ateam_1/members/user%2F..%2Fx');
   });
 
   it('surfaces a refusal from a no-content route as an error', async () => {
@@ -128,7 +127,7 @@ describe('team API client', () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify({ id: 'atjr_1' })));
     const token = 'A'.repeat(43);
     await claimInvitation(token);
-    expect(lastCall().path).toBe('/v1/agent/team-invitations/claim');
+    expect(lastCall().path).toBe('/v1/team-invitations/claim');
     expect(lastCall().path).not.toContain(token);
     expect(JSON.parse(String(lastCall().init.body))).toEqual({ token });
   });

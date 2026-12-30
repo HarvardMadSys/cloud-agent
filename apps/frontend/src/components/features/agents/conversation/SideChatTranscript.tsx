@@ -7,7 +7,7 @@ import type { ConversationTurnDescription } from './conversationTurnNavigation';
 import { LiveAgentStatus } from './LiveAgentStatus';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import type { ThreadHistoryControl } from './useThreadHistory';
+import type { ThreadHistoryControl } from '@/components/features/agents/reading/useThreadHistory';
 
 export function SideChatTranscript({
   history,
@@ -25,7 +25,7 @@ export function SideChatTranscript({
   presentation?: TranscriptPresentation;
 }) {
   return (
-    <div className="flex-1 px-5 pt-3">
+    <div className="flex-1 px-5 pt-3 phone:px-4">
       <ThreadHistoryButton history={history} />
       {active &&
         turns.map((turn) => (
@@ -36,7 +36,6 @@ export function SideChatTranscript({
             presentation={presentation}
             live={turn === liveTurn}
             running={turn === liveTurn && current ? { job: current } : undefined}
-            startedAt={turn.jobId === current?.id ? current.startedAt : turn.startedAt}
           />
         ))}
       {turns.length && current && ownerRunNote(current) ? (

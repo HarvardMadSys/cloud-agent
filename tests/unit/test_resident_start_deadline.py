@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import threading
 import time
-from dataclasses import replace
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 from tests.support.supervisor_stand_ins import (
     StandInManager,
     StandInTransport,
@@ -21,10 +22,11 @@ from tests.unit.test_live_sessions import _live, _LiveProcess
 from tests.unit.test_plugin_installation import _PLUGINS
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
-from cloud_agent_host import resident_transport, session_lifecycle
+from cloud_agent_host import session_lifecycle
+from cloud_agent_host.cli_connection import SubscriptionBaseUrl
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.resident_transport import ResidentTransportFactory
-from cloud_agent_host.runtimes import SubscriptionBaseUrl
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.session_lifecycle import SessionBusy, resident_start_deadline
@@ -104,7 +106,7 @@ def test_a_start_is_given_up_just_before_the_runner_gives_up(monkeypatch, plugin
 
     def answer(request: httpx.Request) -> httpx.Response:
         waited.append(request.extensions["timeout"]["read"])
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
     client = SandboxManagerClient("http://sandbox-manager", "secret")
     client._client.close()

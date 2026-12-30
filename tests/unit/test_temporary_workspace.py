@@ -29,11 +29,11 @@ from tests.unit.test_goal_controller import FakeOwners
 from tests.unit.test_runner_host_settings import _JOB
 
 from cloud_agent.api.environments import RuntimeRefreshInput, refresh_runtime_environment
-from cloud_agent.goals.controller import _check_access
+from cloud_agent.application.goals.controller import _check_access
 from cloud_agent.memory.agent_memory import claim_agent_memories as _claim_agent_memories
-from cloud_agent_host.turn import source_preparation
-from cloud_agent_host.turn.source_preparation import prepare_temporary_worktree
-from cloud_agent_host.workspace_git import run_git, run_git_metadata
+from cloud_agent_host import source_preparation
+from cloud_agent_host.source_preparation import prepare_temporary_worktree
+from cloud_agent_host.workspace.workspace_git import run_git, run_git_metadata
 from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
 )
@@ -229,12 +229,10 @@ def test_the_runner_builds_a_temporary_workspace_instead_of_cloning(monkeypatch)
         max_bytes=1 << 30,
     )
     imported: list[bytes] = []
-    manager = Mock()
-    manager.import_archive.side_effect = lambda _spec, _path, archive: imported.append(
-        archive.read()
-    )
+    files = Mock()
+    files.import_archive.side_effect = lambda _spec, _path, archive: imported.append(archive.read())
 
-    assert prefetch.import_into(manager, Mock()) == TEMPORARY_WORKSPACE_BASE_SHA
+    assert prefetch.import_into(files, Mock()) == TEMPORARY_WORKSPACE_BASE_SHA
 
     with tarfile.open(fileobj=io.BytesIO(imported[0])) as archive:
         head = next(member for member in archive.getmembers() if member.name.endswith(".git/HEAD"))
@@ -252,17 +250,17 @@ def test_a_missing_temporary_base_is_rebuilt_not_cloned(monkeypatch) -> None:
     """A workspace that lost its base gets the same empty commit back, as a bundle."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", _refuse_clone)
     bundles: list[dict[str, Any]] = []
-    manager = Mock()
+    files = Mock()
 
     def capture_bundle(_spec, bundle, **kwargs):
         bundles.append({"bytes": bundle.read(), **kwargs})
         bundle.seek(0)
 
-    manager.import_base_bundle.side_effect = capture_bundle
+    files.import_base_bundle.side_effect = capture_bundle
 
     imported = source_preparation.import_retained_base(
         request=source_preparation.SourceRequest.for_job(_TEMPORARY_JOB),
-        manager=manager,
+        files=files,
         spec=Mock(),
         backend=Mock(),
     )
@@ -293,7 +291,7 @@ async def test_a_goal_in_a_temporary_workspace_checks_no_repository(monkeypatch)
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("a temporary workspace has no repository to check")
 
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", refuse)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", refuse)
     gateway = FakeOwners()
     turn = {
         "id": "ajob_1",
@@ -349,7 +347,7 @@ async def test_a_temporary_workspace_refreshes_its_runtime_variables(monkeypatch
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("a temporary workspace has no repository to check")
 
-    monkeypatch.setattr("cloud_agent.api.environments.require_entitled_repo", refuse)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", refuse)
     store = _environment_store(None)
 
     result = await refresh_runtime_environment(
@@ -366,7 +364,7 @@ async def test_a_repository_workspace_still_rechecks_its_repository(monkeypatch)
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise RepoNotAllowed("withdrawn")
 
-    monkeypatch.setattr("cloud_agent.api.environments.require_entitled_repo", refuse)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", refuse)
     store = _environment_store("owner/repo")
 
     with pytest.raises(HTTPException) as refused:

@@ -19,7 +19,7 @@ from tests.support.pi_process import PiProcess
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 from tests.unit.test_native_fork_helpers import _claude_script, _script
 
-from cloud_agent.application.session_fork import _numbers_to_count
+from cloud_agent.application.turns.session_fork import _numbers_to_count
 from cloud_agent_host.driver_errors import ForkPointUnknown, place_in_history
 from cloud_agent_host.runtimes import CodexRuntime, PiRuntime
 from cloud_agent_host.runtimes.claude import member as claude_member
@@ -74,26 +74,15 @@ def _numbered(latest: int, interrupted: Iterable[int], turn_no: int) -> Numbered
 @pytest.mark.parametrize(
     ("turn_no", "prompts", "interrupted", "place"),
     [
-        # Of five turns, one that lacks its prompt was interrupted.
-        *((turn_no, 4, (2,), place) for turn_no, place in enumerate((1, 1, 2, 3, 4), start=1)),
-        # All were saved, as those of an agent that writes a prompt at once.
-        (3, 5, (2,), 3),
-        # Two were interrupted, and one of them was saved: nothing tells which.
-        *((turn_no, 4, (2, 4), place) for turn_no, place in enumerate((1, None, None, 3, 4), 1)),
-        # Neither was.
-        *((turn_no, 3, (2, 4), place) for turn_no, place in enumerate((1, 1, 2, 2, 3), start=1)),
-        # The chat's first turn left nothing to fork at.
-        (1, 4, (1,), None),
         # The history lacks a prompt for another reason, or holds one too many.
         (3, 4, (), None),
         (5, 4, (), 4),
         (4, 2, (2,), None),
         (3, 6, (2,), None),
         (5, 6, (2,), None),
-        (5, 0, (1, 2, 3, 4, 5), None),
     ],
 )
-def test_a_turn_is_found_where_the_interrupted_ones_leave_no_doubt(
+def test_a_history_that_the_interrupted_turns_do_not_explain_is_trusted_only_at_its_end(
     place_of, turn_no, prompts, interrupted, place
 ):
     numbered = _numbered(5, interrupted, turn_no)

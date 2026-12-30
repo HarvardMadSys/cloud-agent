@@ -29,13 +29,13 @@ from cloud_agent.api._local_auth import (
     client_bucket,
     email_codes_available,
     enforce_rate_limits,
-    local_accounts,
     local_flows,
     local_session_user,
     mail_available,
     rate_limit_wait,
     refusal_response,
     require_json,
+    required_storage,
     signup_enabled,
     sms_sender,
     unresolved_windows,
@@ -50,7 +50,7 @@ from cloud_agent.api._local_browser import (
 )
 from cloud_agent.api.deps import get_client_ip, get_owner_directory, resolve_agent_access
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts.accounts import (
     AccountDeleted,
     AccountSuspended,
     EmailNotVerified,
@@ -61,10 +61,10 @@ from cloud_agent.application.accounts import (
     require_strong_password,
     require_usable_signup,
 )
-from cloud_agent.application.sign_in_provider import offered_provider
+from cloud_agent.application.accounts.sign_in_provider import creates_accounts, offered_provider
 from cloud_agent.deployment.site_content import site_content
+from cloud_agent.domain.account_records import BrowserFull
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import (
     AuthConfigResponse,
     AuthOptionsResponse,
@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection
 
     from cloud_agent.api._local_auth import RateRule
-    from cloud_agent.application.accounts import EmailLink, LocalAccountFlows
+    from cloud_agent.application.accounts.accounts import EmailLink, LocalAccountFlows
 
 logger = get_logger(__name__)
 
@@ -172,7 +172,7 @@ async def record_sign_in(
     so only the first of its kind from an address in fifteen minutes is recorded.
     """
     try:
-        if not limited and await local_accounts(request).hit_rate_limit(
+        if not limited and await required_storage(request).local_accounts.hit_rate_limit(
             bucket="login_event",
             key_hash=rate_limit_key(
                 "login_event", f"{method}\x00{failure}\x00{client_bucket(request) or ''}"
@@ -181,7 +181,7 @@ async def record_sign_in(
             limit=1,
         ):
             return
-        await local_accounts(request).record_login_event(
+        await required_storage(request).local_accounts.record_login_event(
             account_id=account_id,
             method=method,
             identifier=identifier,
@@ -212,7 +212,7 @@ async def signed_in_response(
 
 async def _setup_pending(request: Request) -> bool:
     try:
-        return await local_accounts(request).setup_pending()
+        return await required_storage(request).local_accounts.setup_pending()
     except Exception:
         return False
 
@@ -259,7 +259,9 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
         setup_required=await _setup_pending(request),
         max_accounts_per_browser=MAX_ACCOUNTS_PER_BROWSER,
         sign_in_provider=offer,
-        provider_signup_enabled=offer is not None and signup_flag_enabled(),
+        provider_signup_enabled=(
+            offer is not None and signup_flag_enabled() and creates_accounts()
+        ),
     )
 
 
@@ -295,10 +297,12 @@ async def require_signup_consent(request: Request, body: SignupRequest) -> None:
         raise typed_error(400, "captcha_failed", "Captcha verification failed.")
 
 
-def signup_rules(request: Request) -> list[RateRule]:
+def signup_rules(request: Request, *, vouched: bool = False) -> list[RateRule]:
     """The sign-up windows: per address, or one shared budget when there is no address.
 
-    ``accounts.signup_require_resolved_ip`` refuses the latter outright instead.
+    ``accounts.signup_require_resolved_ip`` refuses a sign-up with no address outright instead.
+    ``vouched`` sign-ups, those of a sign-in provider's people, have windows of their own per
+    address, and count against the shared budget like any other when there is none.
     """
     address = client_bucket(request)
     if address is None or address == "unknown":
@@ -317,6 +321,13 @@ def signup_rules(request: Request) -> list[RateRule]:
                 DAY,
                 integer_setting("accounts.unresolved_signup_per_day"),
             ),
+        ]
+    if vouched:
+        per_hour = integer_setting("accounts.provider_signup_per_hour")
+        per_day = integer_setting("accounts.provider_signup_per_day")
+        return [
+            ("provider_signup_ip", address, HOUR, per_hour),
+            ("provider_signup_ip_day", address, DAY, per_day),
         ]
     return [
         ("signup_ip", address, HOUR, integer_setting("accounts.signup_per_hour")),
@@ -354,7 +365,7 @@ async def sign_up(
         created = outcome.account.id if outcome.account is not None else None
         remember_signup(response, created, request.cookies)
     if outcome.account is not None:
-        await local_accounts(request).record_account_audit(
+        await required_storage(request).local_accounts.record_account_audit(
             action="agent.local_account.signup",
             actor_id="anonymous",
             admin_ip=get_client_ip(request),
@@ -605,7 +616,7 @@ async def create_setup_admin(
     Only a wrong code counts against the per-address limit, so junk from a shared address
     cannot lock the operator out; the code's 60 random bits make guessing hopeless.
     """
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     login_name = normalize_login_name(body.login_name)
     require_strong_password(body.password)
     pending = await accounts.setup_code(new_setup_code())

@@ -12,7 +12,7 @@ async function openTooLarge(page: Page) {
     code: '??',
     path: `logs/run-${String(index).padStart(4, '0')}.log`,
   }));
-  await page.route('**/api/v1/agent/jobs/source/git/metadata*', (route) => {
+  await page.route('**/api/v1/tasks/source/git/metadata*', (route) => {
     const counted = new URL(route.request().url()).searchParams.has('changes_limit');
     reads.push(counted ? 'count' : 'list');
     return route.fulfill({
@@ -26,7 +26,7 @@ async function openTooLarge(page: Page) {
       },
     });
   });
-  await page.route('**/api/v1/agent/jobs/source/git', (route) => {
+  await page.route('**/api/v1/tasks/source/git', (route) => {
     reads.push('full');
     return route.fulfill({
       status: 413,
@@ -40,7 +40,7 @@ async function openTooLarge(page: Page) {
       },
     });
   });
-  await page.route('**/api/v1/agent/jobs/source/files**', (route) =>
+  await page.route('**/api/v1/tasks/source/files**', (route) =>
     route.fulfill({ json: { source: 'workspace', path: '', kind: 'directory', entries: [] } }),
   );
   await page.goto('/source');
@@ -112,7 +112,7 @@ test.describe('the count before its first answer', () => {
     const asked = new Promise<void>((resolve) => {
       answer = resolve;
     });
-    await page.route('**/api/v1/agent/jobs/source/git/metadata*', async (route) => {
+    await page.route('**/api/v1/tasks/source/git/metadata*', async (route) => {
       await asked;
       await route.fulfill({
         json: {

@@ -9,6 +9,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container import member_preparation
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET, MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -18,16 +19,17 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ChatSandboxSpec,
     claude_member_config_dir,
 )
+from cloud_agent_host.container.guest_observer_warmup import warm_guest_observer
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
-from cloud_agent_host.member_setup import member_preparation
 from cloud_agent_host.observe import guest_observer, tool_windows
 from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
 
 if TYPE_CHECKING:
     import builtins
+    from collections.abc import Callable
 
     from cloud_agent_host.container.census_channel import CensusChannels
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
+    from cloud_agent_host.container.member_preparation import MemberPreparation
     from cloud_agent_host.observe.guest_observer_locks import (
         GuestObserverLocks,
         GuestObserverState,
@@ -412,8 +414,6 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
 
     def warm_guest_observer(self, spec: ChatSandboxSpec, container_id: str) -> None:
         """Start a just-proven Kata guest's observer before its first prompt needs it."""
-        from cloud_agent_host.observe.guest_observer_warmup import warm_guest_observer
-
         warm_guest_observer(self, spec, container_id)
 
     def begin_guest_observation(
@@ -491,10 +491,19 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         self,
         spec: ChatSandboxSpec,
         cursor: guest_observer.GuestObserverCursor | None,
+        *,
+        before_release: Callable[[guest_observer.GuestObservation], None] | None = None,
     ) -> guest_observer.GuestObservation:
-        """Drain and read exactly one cursor's bounded member event slice."""
+        """Drain and read exactly one cursor's bounded member event slice.
+
+        ``before_release`` is given the slice while the cursor still keeps the journal from
+        rotating, for a caller that has more of it to read.
+        """
         try:
-            return self._guest_observer_controller(spec).finish(cursor)
+            observation = self._guest_observer_controller(spec).finish(cursor)
+            if before_release is not None:
+                before_release(observation)
+            return observation
         finally:
             if cursor is not None:
                 with self._guest_observers.container(spec.container_name) as observers:

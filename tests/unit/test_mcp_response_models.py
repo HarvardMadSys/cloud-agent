@@ -13,10 +13,11 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.services import use_services
 from tests.unit.test_mcp_connections_api import _OWNER, FakeStore, _client, _seed
 
 from cloud_agent.api import mcp_connections
-from cloud_agent.application import mcp_connection_inputs as inputs
+from cloud_agent.application.integrations import mcp_connection_inputs as inputs
 from cloud_agent.mcp import config_import
 from cloud_agent.mcp.package_pins import pin_import
 
@@ -62,7 +63,7 @@ def test_templates_are_sent_as_written(monkeypatch, browser_sign_in) -> None:
     client_credentials = ("client-id", "client-secret") if browser_sign_in else None
     monkeypatch.setattr(mcp_connections, "_github_browser_client", lambda: client_credentials)
     with _client(FakeStore()) as client:
-        response = client.get("/v1/agent/mcp/connections")
+        response = client.get("/v1/mcp/connections")
     assert response.status_code == 200
     templates = mcp_connections._templates()
     assert {"location", "launch"} <= set().union(*templates)
@@ -74,7 +75,7 @@ def test_a_connection_is_sent_with_its_enum_values() -> None:
     store = FakeStore()
     _seed(store, status="error", error_kind="needs_authorization")
     with _client(store) as client:
-        [sent] = client.get("/v1/agent/mcp/connections").json()["connections"]
+        [sent] = client.get("/v1/mcp/connections").json()["connections"]
     assert {key: sent[key] for key in ("transport", "location", "auth_kind", "status")} == {
         "transport": "streamable-http",
         "location": "remote",
@@ -95,7 +96,7 @@ def test_a_listing_takes_its_counts_from_the_database(monkeypatch) -> None:
     full_read = AsyncMock(side_effect=AssertionError("a stored list was read"))
     monkeypatch.setattr(store, "get_mcp_capabilities", full_read)
     with _client(store) as client:
-        sent = client.get("/v1/agent/mcp/connections").json()["connections"]
+        sent = client.get("/v1/mcp/connections").json()["connections"]
     shown = [{key: view[key] for key in (*server, *counts)} for view in sent]
     assert shown == [{**server, **counts}, {**dict.fromkeys(server), **dict.fromkeys(counts, 0)}]
     summaries.assert_awaited_once_with(connection_ids=[read, new])
@@ -107,7 +108,7 @@ def test_a_chat_reads_what_its_servers_offer_at_once(monkeypatch) -> None:
     first, second, off = _seed(store), _seed(store), _seed(store, enabled=False)
     store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
     with _client(store) as client:
-        path = "/v1/agent/mcp/threads/thread-1/bindings"
+        path = "/v1/tasks/thread-1/mcp-bindings"
         for connection_id in (first, second, off):
             body = {"connection_id": connection_id, "alias": f"server-{connection_id}"}
             assert client.put(f"{path}/{connection_id}", json=body).status_code == 200
@@ -133,7 +134,7 @@ def test_a_chat_without_servers_reads_no_connections(monkeypatch) -> None:
     connections = AsyncMock(return_value=[])
     monkeypatch.setattr(store, "list_mcp_connections", connections)
     with _client(store) as client:
-        sent = client.get("/v1/agent/mcp/threads/thread-1/bindings").json()
+        sent = client.get("/v1/tasks/thread-1/mcp-bindings").json()
     assert sent == {"bindings": []}
     connections.assert_not_awaited()
 
@@ -143,7 +144,7 @@ def test_capabilities_keep_the_form_the_selection_dialog_reads() -> None:
     connection_id = _seed(store)
     store.capabilities[connection_id] = _snapshot(connection_id)
     with _client(store) as client:
-        response = client.get(f"/v1/agent/mcp/connections/{connection_id}/capabilities")
+        response = client.get(f"/v1/mcp/connections/{connection_id}/capabilities")
     assert response.status_code == 200
     _same(response.json(), _CAPABILITIES)
 
@@ -155,7 +156,7 @@ def test_a_binding_sends_its_policies_and_capabilities_as_stored() -> None:
     store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
     with _client(store) as client:
         written = client.put(
-            f"/v1/agent/mcp/threads/thread-1/bindings/{connection_id}",
+            f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
             json={
                 "connection_id": connection_id,
                 "alias": "docs",
@@ -164,7 +165,7 @@ def test_a_binding_sends_its_policies_and_capabilities_as_stored() -> None:
                 "prompts": {"summarize": "allow"},
             },
         )
-        read = client.get("/v1/agent/mcp/threads/thread-1/bindings")
+        read = client.get("/v1/tasks/thread-1/mcp-bindings")
     assert written.status_code == read.status_code == 200
     assert written.json() == read.json()
     (binding,) = read.json()["bindings"]
@@ -211,9 +212,7 @@ _PASTE = json.dumps(
 
 def test_an_import_preview_is_sent_as_the_drafts_summarize_it() -> None:
     with _client(FakeStore()) as client:
-        response = client.post(
-            "/v1/agent/mcp/connections/import", json={"text": _PASTE, "save": False}
-        )
+        response = client.post("/v1/mcp/connections/import", json={"text": _PASTE, "save": False})
     assert response.status_code == 200
     result = asyncio.run(pin_import(config_import.parse_import(_PASTE)))
     result = inputs.without_unusable(result, {}, [])
@@ -233,8 +232,7 @@ def test_an_import_preview_is_sent_as_the_drafts_summarize_it() -> None:
 
 def test_an_empty_catalog_keeps_its_envelope() -> None:
     with _client(FakeStore()) as client:
-        client.app.state.mcp_catalog = None
-        response = client.get("/v1/agent/mcp/catalog")
+        response = client.get("/v1/mcp/catalog")
     assert response.status_code == 200
     _same(
         response.json(),
@@ -256,7 +254,7 @@ def test_catalog_entries_are_served_as_stored() -> None:
             }
 
     with _client(FakeStore()) as client:
-        client.app.state.mcp_catalog = _Catalog()
-        response = client.get("/v1/agent/mcp/catalog")
+        use_services(client.app, mcp_catalog=_Catalog())
+        response = client.get("/v1/mcp/catalog")
     assert response.status_code == 200
     _same(response.json(), _Catalog().search())

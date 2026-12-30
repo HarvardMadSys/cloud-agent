@@ -17,20 +17,16 @@ from typing import Any, Final
 from cloud_agent_shared.event_payloads import nested_past
 from cloud_agent_shared.operation_profiling import (
     BOUNDARIES_BY_OPERATION,
-    COVERAGE_HOST_STARTUP,
     COVERAGE_SERVER_REQUEST,
     MAX_ATTRIBUTE_CHARS,
     MAX_REMOTE_STAGES,
     MAX_RUN_ID_CHARS,
-    MAX_SPANS,
     RUN_ID_PATTERN,
-    STARTUP_OPERATION,
     TARGET_KEYS,
     V3_MILESTONE_FIELDS,
     V3_OPERATIONS,
     V3_OUTCOMES,
     V3_RECORD_FIELDS,
-    V3_SPAN_FIELDS,
     V3_STAGE_FIELDS,
 )
 from cloud_agent_shared.storable_fields import BIGINT_MAX, INTEGER_MAX
@@ -40,6 +36,9 @@ MAX_RECORD_BYTES: Final = 64 * 1024
 
 #: Deepest a record may nest: twice what stages with their children and attributes reach.
 MAX_RECORD_DEPTH: Final = 32
+
+#: The most stages, or milestones, that a record may have.
+MAX_STAGES: Final = 128
 
 #: Longest a stored measurement id may be.
 MAX_MEASUREMENT_ID_CHARS: Final = 64
@@ -54,16 +53,7 @@ ALLOWED_FACTS: Final = frozenset(
         "operation",
         "outcome",
         "failure_stage",
-        "startup_path",
-        "container_action",
-        "resident_action",
-        "context_status",
-        "workspace_action",
-        "runtime_id",
-        "runtime_version",
-        "execution_profile",
         "host",
-        "worker_id",
         "job_id",
         "thread_id",
         "sandbox_id",
@@ -86,6 +76,10 @@ ALLOWED_FACTS: Final = frozenset(
 MAX_STAGE_DEPTH: Final = 4
 
 
+#: What a run may name. Nothing records ``attempt.startup``, whose stages are in the trajectory, but
+#: a deployment's configuration and the runs that are stored may name it beside the others.
+_RUN_OPERATIONS: Final = V3_OPERATIONS | {"attempt.startup"}
+
 #: The producer name of an operation this process roots itself.
 CONTROL_PLANE_PRODUCER: Final = "control-plane"
 
@@ -103,8 +97,6 @@ class Owner:
     thread_id: str | None = None
     sandbox_id: str | None = None
     host_id: str | None = None
-    attempt_id: int | None = None
-    lease_generation: int | None = None
 
 
 @dataclass
@@ -125,10 +117,6 @@ class StoredMeasurement:
     outcome: str
     collection_complete: bool
     end_to_end_complete: bool
-    startup_path: str | None
-    runtime_id: str | None
-    runtime_version: str | None
-    execution_profile: str | None
     observed_at: datetime
     record: dict[str, Any]
     payload_hash: str
@@ -240,9 +228,8 @@ def sanitize_facts(facts: Any) -> dict[str, Any]:
 def _validate_structure(record: Mapping[str, Any]) -> None:
     """Refuse a record whose collections are missing, malformed or oversized."""
     for key, limit in (
-        ("stages", MAX_SPANS),
-        ("spans", MAX_SPANS),
-        ("milestones", MAX_SPANS),
+        ("stages", MAX_STAGES),
+        ("milestones", MAX_STAGES),
         ("missing_fragments", MAX_REMOTE_STAGES),
         ("missing_producers", MAX_REMOTE_STAGES),
         ("truncated_fragments", MAX_REMOTE_STAGES),
@@ -252,14 +239,10 @@ def _validate_structure(record: Mapping[str, Any]) -> None:
             raise MeasurementRejected(f"{key} must be a list")
         if len(value) > limit:
             raise MeasurementRejected(f"{key} exceeds {limit} entries")
-    for key in ("stages", "spans"):
-        for item in record.get(key) or []:
-            if not isinstance(item, Mapping):
-                raise MeasurementRejected(f"{key} entries must be objects")
     for item in record.get("stages") or []:
+        if not isinstance(item, Mapping):
+            raise MeasurementRejected("stages entries must be objects")
         _validate_stage(item, depth=0)
-    for item in record.get("spans") or []:
-        _validate_span(item)
     for item in record.get("milestones") or []:
         _validate_milestone(item)
     for key in (
@@ -315,21 +298,6 @@ def _validate_stage(item: Mapping[str, Any], *, depth: int) -> None:
         _validate_stage(child, depth=depth + 1)
 
 
-def _validate_span(item: Mapping[str, Any]) -> None:
-    """Validate one local span."""
-    _non_empty_text(item.get("span_id"), name="span.span_id")
-    _non_empty_text(item.get("name"), name="span.name")
-    _non_negative_int(item.get("ordinal"), name="span.ordinal")
-    _non_negative_int(item.get("start_offset_us"), name="span.start_offset_us")
-    _non_negative_int(item.get("duration_us"), name="span.duration_us", optional=True)
-    _non_empty_text(item.get("outcome"), name="span.outcome")
-    _non_empty_text(item.get("parent_span_id"), name="span.parent_span_id", optional=True)
-    if "truncated" in item and not isinstance(item["truncated"], bool):
-        raise MeasurementRejected("span.truncated must be a boolean")
-    if "attributes" in item and not isinstance(item["attributes"], Mapping):
-        raise MeasurementRejected("span.attributes must be an object")
-
-
 def _validate_milestone(item: Any) -> None:
     """Validate one milestone's name, offset, and source."""
     if not isinstance(item, Mapping):
@@ -340,7 +308,7 @@ def _validate_milestone(item: Any) -> None:
 
 
 def _contains_truncated(items: Any) -> bool:
-    """Return whether a nested stage or span says its duration was truncated."""
+    """Return whether a nested stage says its duration was truncated."""
     if not isinstance(items, list):
         return False
     for item in items:
@@ -356,21 +324,14 @@ def _completeness_contradictions(
     *,
     outcome: str,
     truncated: bool,
-    dropped: int,
     boundary_frozen: bool | None,
 ) -> list[str]:
     """Name the evidence in a complete-claiming record that says otherwise."""
     contradictory: list[str] = []
     if outcome == "incomplete":
         contradictory.append("incomplete outcome")
-    if (
-        truncated
-        or _contains_truncated(record.get("stages"))
-        or _contains_truncated(record.get("spans"))
-    ):
+    if truncated or _contains_truncated(record.get("stages")):
         contradictory.append("truncated timing")
-    if dropped:
-        contradictory.append("dropped spans")
     if boundary_frozen is False:
         contradictory.append("unfrozen boundary")
     for key in ("missing_fragments", "missing_producers", "truncated_fragments"):
@@ -395,11 +356,6 @@ def _validate_completeness(
     boundary_frozen = record.get("boundary_frozen")
     if boundary_frozen is not None and not isinstance(boundary_frozen, bool):
         raise MeasurementRejected("boundary_frozen must be a boolean")
-    dropped = record.get("dropped_spans", 0)
-    if not isinstance(dropped, int) or isinstance(dropped, bool) or dropped < 0:
-        raise MeasurementRejected("dropped_spans must be a non-negative integer")
-    if dropped > MAX_SPANS:
-        raise MeasurementRejected(f"dropped_spans exceeds {MAX_SPANS}")
     if end_to_end_complete and not collection_complete:
         raise MeasurementRejected(
             "end_to_end_complete cannot be true when collection is incomplete"
@@ -410,7 +366,6 @@ def _validate_completeness(
         record,
         outcome=outcome,
         truncated=truncated,
-        dropped=dropped,
         boundary_frozen=boundary_frozen,
     )
     if contradictory:
@@ -424,21 +379,16 @@ def _validate_operation(record: Mapping[str, Any]) -> tuple[str, str, str, str]:
         raise MeasurementRejected(f"unknown operation: {operation}")
     producer = _require(record, "producer", limit=MAX_ATTRIBUTE_CHARS)
     coverage_scope = str(record.get("coverage_scope") or "")
-    expected_producer = "runner" if operation == STARTUP_OPERATION else CONTROL_PLANE_PRODUCER
-    expected_scope = (
-        COVERAGE_HOST_STARTUP if operation == STARTUP_OPERATION else COVERAGE_SERVER_REQUEST
-    )
-    if producer != expected_producer:
+    if producer != CONTROL_PLANE_PRODUCER:
         raise MeasurementRejected(
-            f"operation {operation!r} must be rooted by {expected_producer!r}"
+            f"operation {operation!r} must be rooted by {CONTROL_PLANE_PRODUCER!r}"
         )
-    if coverage_scope != expected_scope:
+    if coverage_scope != COVERAGE_SERVER_REQUEST:
         raise MeasurementRejected(
-            f"operation {operation!r} must use coverage_scope {expected_scope!r}"
+            f"operation {operation!r} must use coverage_scope {COVERAGE_SERVER_REQUEST!r}"
         )
     request_kind = str(_fact(record, "request_kind") or "")
     allowed_request_kinds = {
-        "attempt.startup": {"attempt.startup"},
         "files.list": {"files.list"},
         "files.open": {"files.open"},
         "terminal.open": {
@@ -462,18 +412,11 @@ def _validate_operation(record: Mapping[str, Any]) -> tuple[str, str, str, str]:
     return operation, producer, coverage_scope, request_kind
 
 
-def _validate_outcome(record: Mapping[str, Any], operation: str) -> str:
-    """Check the outcome is known and one this operation can end with."""
+def _validate_outcome(record: Mapping[str, Any]) -> str:
+    """Check the outcome is known."""
     outcome = _require(record, "outcome")
     if outcome not in V3_OUTCOMES:
         raise MeasurementRejected(f"unknown outcome: {outcome}")
-    allowed_outcomes = (
-        {"dispatched", "failed", "cancelled", "lease_lost", "incomplete"}
-        if operation == STARTUP_OPERATION
-        else {"completed", "failed", "cancelled", "incomplete", "superseded"}
-    )
-    if outcome not in allowed_outcomes:
-        raise MeasurementRejected(f"operation {operation!r} cannot use outcome {outcome!r}")
     return outcome
 
 
@@ -511,7 +454,6 @@ def _sanitized_record(record: Mapping[str, Any]) -> dict[str, Any]:
     sanitized["facts"] = sanitize_facts(record.get("facts"))
     for key, allowed in (
         ("stages", V3_STAGE_FIELDS),
-        ("spans", V3_SPAN_FIELDS),
         ("milestones", V3_MILESTONE_FIELDS),
     ):
         if key in sanitized and isinstance(sanitized[key], list):
@@ -538,7 +480,7 @@ def validate_measurement(
         raise MeasurementRejected(f"unsupported schema_version: {schema_version!r}")
 
     operation, producer, coverage_scope, request_kind = _validate_operation(record)
-    outcome = _validate_outcome(record, operation)
+    outcome = _validate_outcome(record)
     _validate_structure(record)
 
     duration_us, boundary_version, collection_complete, end_to_end_complete = _validate_timing(
@@ -551,10 +493,6 @@ def validate_measurement(
         end_to_end_complete=end_to_end_complete,
     )
 
-    startup = {
-        key: None if (value := _fact(record, key)) is None else str(value)[:MAX_ATTRIBUTE_CHARS]
-        for key in ("startup_path", "runtime_id", "runtime_version", "execution_profile")
-    }
     sanitized = _sanitized_record(record)
 
     return StoredMeasurement(
@@ -572,7 +510,6 @@ def validate_measurement(
         outcome=outcome,
         collection_complete=collection_complete,
         end_to_end_complete=end_to_end_complete,
-        **startup,
         observed_at=_timestamp(record, "observed_at"),
         record=sanitized,
         # Over the record as it will be stored, so a retry of one record compares equal.
@@ -660,7 +597,7 @@ def validate_run(run: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(raw_operations, list) or not raw_operations:
         raise MeasurementRejected("run.operations must be a non-empty list")
     operations = [str(item) for item in raw_operations]
-    unknown = sorted(name for name in operations if name not in V3_OPERATIONS)
+    unknown = sorted(name for name in operations if name not in _RUN_OPERATIONS)
     if unknown:
         raise MeasurementRejected(f"run names unknown operations: {', '.join(unknown)}")
     normalized_target = _normalized_target(run)

@@ -61,7 +61,7 @@ describe('session history API', () => {
         ),
       );
       await setAgentSessionsArchived(['thread-1'], false);
-      expect(fetch).toHaveBeenLastCalledWith('/v1/agent/sessions/archive', {
+      expect(fetch).toHaveBeenLastCalledWith('/v1/tasks/archive', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ thread_ids: ['thread-1'], archived: false }),
@@ -83,7 +83,7 @@ describe('session history API', () => {
       expect(changed).toHaveBeenCalledTimes(1);
       fetch.mockResolvedValueOnce(new Response(JSON.stringify({ thread_ids: ['thread-1'] })));
       await deleteAgentSessions(['thread-1']);
-      expect(fetch).toHaveBeenLastCalledWith('/v1/agent/sessions/delete', {
+      expect(fetch).toHaveBeenLastCalledWith('/v1/tasks/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ thread_ids: ['thread-1'] }),

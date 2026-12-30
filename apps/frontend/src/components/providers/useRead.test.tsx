@@ -276,3 +276,18 @@ it('reads only while it is active, and lets no read land that was out when it st
   expect(view.result.current.data).toEqual(['one', 'two']);
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+it('gives a change its answer, or why there is none, also once the view has gone', async () => {
+  for (const [end, expected] of [
+    [() => sent.at(-1)!.answer(['two']), { status: 'fulfilled', value: ['two'] }],
+    [() => sent.at(-1)!.refuse(offline), { status: 'rejected', reason: offline }],
+  ] as const) {
+    const view = await open();
+    await sent.at(-1)!.answer(['one']);
+    let ended: Promise<PromiseSettledResult<string[]>[]>;
+    act(() => void (ended = Promise.allSettled([view.shown().refreshOrThrow()])));
+    view.unmount();
+    await end();
+    expect(await ended!).toEqual([expected]);
+  }
+});

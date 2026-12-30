@@ -1,11 +1,4 @@
-"""Detect a stranded queue during ordinary operation, and alert the operator's webhook.
-
-The webhook is an address a person chose, so each address its host resolves to must be
-
-public. That is checked when the URL is saved and before every delivery, whose
-
-connection is pinned to the addresses just checked and follows no redirect.
-"""
+"""Detect a stranded queue during ordinary operation, and alert the operator's webhook."""
 
 from __future__ import annotations
 
@@ -17,54 +10,27 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-import httpx
-
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.loop_passes import pass_recorder
-from cloud_agent.mcp.net_policy import protected_policy
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
+from cloud_agent.providers.alert_webhook import deliver_alert, delivery_failure
 from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
-from cloud_agent.settings import integer_setting, number_setting, setting_env
+from cloud_agent.settings import integer_setting, number_setting
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
 if TYPE_CHECKING:
-    from cloud_agent.mcp.net_policy import NormalizedEndpoint
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = logging.getLogger(__name__)
-ENV_ALERT_WEBHOOK = "AGENT_ALERT_WEBHOOK_URL"
-#: How long resolving the webhook's host may take, and then its answer.
-WEBHOOK_TIMEOUT_S = 5
 
-
-class WebhookRefused(ValueError):
-    """The webhook would reach an address the platform does not POST to."""
-
-
-async def guard_webhook(url: str) -> NormalizedEndpoint:
-    """The webhook as it will be dialled, once every address of its host passed the policy.
-
-    The addresses are pinned for the request that follows in this task.
-    """
-    try:
-        async with asyncio.timeout(WEBHOOK_TIMEOUT_S):
-            return await guard_target(url, protected_policy(allow_plain_http=True))
-    except TransportError as exc:
-        raise WebhookRefused(str(exc)) from None
-    except TimeoutError:
-        raise WebhookRefused("the webhook's host was not resolved in time") from None
-
-
-#: The deployment cannot hand any turn to a host: its host and worker signing key is empty, and
+#: The deployment cannot hand any turn to a host: its server signing key is empty, and
 #: every claim is refused.
 EXECUTION_UNCONFIGURED = "execution_unconfigured"
 
 
 #: What an operator is told to do about it, in the log line.
 _UNCONFIGURED_FIX = (
-    "no agent turn can start: the host and worker signing key is empty; save it in "
-    "Admin > Settings (Host and worker signing key)"
+    "no agent turn can start: the server signing key is empty; save it in "
+    "Admin > Settings > Security (Server signing key)"
 )
 
 
@@ -100,12 +66,18 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
         return "queued_without_storage"
     if snapshot.get("restore_failing"):
         return "sandbox_restore_failing"
+    # Last: it lasts until somebody acts, and must not hide a fault of the pool.
+    if snapshot.get("host_removed"):
+        return "queued_for_removed_host"
     return ""
 
 
-#: What an alarm's end is reported as when it says nothing of the queue. This one ends too when the
-#: waiting messages are cancelled, with the sandbox still in its checkpoint.
-_RECOVERY_EVENTS = {"sandbox_restore_failing": "sandbox_restore_not_waited_for"}
+#: What an alarm's end is reported as when it says nothing of the queue. These end too when the
+#: waiting messages are cancelled, with the sandbox still in its checkpoint or on the removed host.
+_RECOVERY_EVENTS = {
+    "sandbox_restore_failing": "sandbox_restore_not_waited_for",
+    "queued_for_removed_host": "removed_host_not_waited_for",
+}
 
 #: How long one look at the queue answers every reader: it takes the runner policy's lock.
 QUEUE_STATUS_TTL_S = 15.0
@@ -127,6 +99,8 @@ class QueueStatus:
     checked_at: datetime
     #: Those that turns wait for and that take none until their update.
     servers_to_update: tuple[str, ...] = ()
+    #: Those that turns wait for and that were removed.
+    removed_servers: tuple[str, ...] = ()
 
 
 class QueueStatusReader:
@@ -145,7 +119,7 @@ class QueueStatusReader:
         self._refusing_seen: tuple[str, ...] = ()
         self._asking: asyncio.Task[None] | None = None
 
-    async def status(self, store: HostPoolRepository | None) -> QueueStatus:
+    async def status(self, store: Storage | None) -> QueueStatus:
         """The last look if it is younger than the TTL, otherwise a new one."""
         async with self._lock:
             due = self._status is None or time.monotonic() - self._read_at >= self._ttl
@@ -157,15 +131,13 @@ class QueueStatusReader:
                 self._read_at = time.monotonic()
             return self._status
 
-    async def _ask(self, store: HostPoolRepository) -> None:
+    async def _ask(self, store: Storage) -> None:
         self._refusing = await _refusing_hosts(store)
 
 
-async def _queue_health(
-    store: HostPoolRepository, refusing_hosts: tuple[str, ...]
-) -> dict[str, int]:
+async def _queue_health(store: Storage, refusing_hosts: tuple[str, ...]) -> dict[str, int]:
     async with asyncio.timeout(15):
-        return await store.queue_health(
+        return await store.host_pool.queue_health(
             expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
             queue_alert_after_s=number_setting("queue_alert_after_s"),
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
@@ -174,14 +146,14 @@ async def _queue_health(
         )
 
 
-async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
+async def _refusing_hosts(store: Storage) -> tuple[str, ...]:
     """The servers turns wait for that refuse our credential; none when that cannot be read.
 
     Such a server is online and takes no turn until it is updated, however many run elsewhere.
     """
     try:
         async with asyncio.timeout(15):
-            hosts = await store.hosts_waited_for()
+            hosts = await store.host_pool.hosts_waited_for()
             refused = await asyncio.gather(*(refuses_our_credential(host) for host in hosts))
     except Exception:
         logger.warning("queue_servers_read_failed", exc_info=True)
@@ -189,7 +161,23 @@ async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
     return tuple(str(h["host"]) for h, refuses in zip(hosts, refused, strict=True) if refuses)
 
 
-async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
+async def _removed_hosts(store: Storage, snapshot: dict[str, int]) -> tuple[str, ...]:
+    """The removed servers that the counted turns wait for; none when they cannot be read."""
+    if not snapshot.get("host_removed"):
+        return ()
+    try:
+        async with asyncio.timeout(15):
+            return tuple(
+                await store.host_pool.removed_hosts_waited_for(
+                    queue_alert_after_s=number_setting("queue_alert_after_s")
+                )
+            )
+    except Exception:
+        logger.warning("queue_removed_servers_read_failed", exc_info=True)
+        return ()
+
+
+async def _look(store: Storage | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
     configuration = execution_configuration()
     try:
         counts = await _queue_health(store, refusing_hosts) if store is not None else {}
@@ -205,51 +193,11 @@ async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...
         queue=snapshot,
         checked_at=datetime.now(UTC),
         servers_to_update=refusing_hosts if snapshot.get("update_outstanding") else (),
+        removed_servers=() if store is None else await _removed_hosts(store, snapshot),
     )
 
 
-async def deliver_alert(event: str, snapshot: dict[str, int]) -> None:
-    """Deliver counts only to the operator-configured webhook, if present."""
-    await _post(
-        {
-            "text": f"Cloud Agent: {event}",
-            "event": event,
-            "deployment_sha": os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
-            "queue": snapshot,
-        }
-    )
-
-
-async def deliver_event(event: str, details: dict[str, str]) -> None:
-    """Deliver one named event with identifiers and reason codes, never remote output."""
-    summary = ", ".join(f"{key}={value}" for key, value in details.items())
-    await _post(
-        {
-            "text": f"Cloud Agent: {event}" + (f" ({summary})" if summary else ""),
-            "event": event,
-            "deployment_sha": os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
-            "details": details,
-        }
-    )
-
-
-async def _post(payload: dict[str, object]) -> None:
-    url = (setting_env(ENV_ALERT_WEBHOOK) or "").strip()
-    if not url:
-        return
-    endpoint = await guard_webhook(url)
-    async with httpx.AsyncClient(
-        timeout=WEBHOOK_TIMEOUT_S,
-        follow_redirects=False,
-        transport=pinned_transport(verify=shared_tls_context()),
-    ) as client:
-        response = await client.post(endpoint.url, json=payload)
-        response.raise_for_status()
-
-
-async def monitor_queue(
-    store: HostPoolRepository, *, interval_seconds: float | None = None
-) -> None:
+async def monitor_queue(store: Storage, *, interval_seconds: float | None = None) -> None:
     """Report persistent failures, recovery and a bounded reminder.
 
     Two consecutive observations suppress one transient database failure. A failed delivery
@@ -259,6 +207,8 @@ async def monitor_queue(
     previous = ""
     observed = ""
     last_sent = 0.0
+    #: The kind of error the queue cannot be read for now.
+    unread: type[Exception] | None = None
     succeeded = pass_recorder()
     _report_unconfigured_execution()
     while True:
@@ -272,9 +222,18 @@ async def monitor_queue(
         try:
             snapshot = {**await _queue_health(store, refusing), **execution_configuration()}
             event = queue_alarm(snapshot)
+            unread = None
             succeeded()
-        except Exception:
+        except Exception as exc:
             event = "queue_health_unavailable"
+            if type(exc) is not unread:
+                logger.warning(
+                    "the queue could not be read; it is read again, with another warning only for "
+                    "another kind of error",
+                    exc_info=True,
+                    extra={"event": "queue_monitor_read_failed"},
+                )
+            unread = type(exc)
         if event != observed:
             observed = event
             continue
@@ -282,6 +241,7 @@ async def monitor_queue(
             not event or time.monotonic() - last_sent < number_setting("queue_alert_cooldown_s")
         ):
             continue
+        removed = await _removed_hosts(store, snapshot)
         notification = event or _RECOVERY_EVENTS.get(previous, "queue_recovered")
         logger.log(
             logging.ERROR if event else logging.INFO,
@@ -292,13 +252,13 @@ async def monitor_queue(
                 "event": notification,
                 "queue": snapshot,
                 "servers_to_update": list(refusing) if snapshot.get("update_outstanding") else [],
+                "removed_servers": list(removed),
             },
         )
         try:
             await deliver_alert(notification, snapshot)
         except Exception as exc:
-            # Webhook URLs often contain credentials: never log the client's message or traceback.
-            logger.warning("operational alert delivery failed (%s)", type(exc).__name__)
+            logger.warning("operational alert delivery failed (%s)", delivery_failure(exc))
             continue
         previous = event
         last_sent = time.monotonic()

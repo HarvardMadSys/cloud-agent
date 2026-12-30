@@ -11,6 +11,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     ChatSandboxSpec,
 )
+from cloud_agent_host.container.environment_process import ActionUser, EnvironmentProcess
 from cloud_agent_host.container.sandbox import (
     DownloadsRead,
     SandboxBackend,
@@ -19,6 +20,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxSpec,
     TerminalProcess,
 )
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.network.network_guard import GUARD_RECHECK_S
 
 if TYPE_CHECKING:
@@ -135,25 +137,26 @@ class RetainedChatBackend(SandboxBackend):
         self, *, phase: str, script: str, env: dict[str, str]
     ) -> SandboxProcess:
         """Run an environment phase under its own non-root identity."""
-        from cloud_agent_host.environment_process import EnvironmentProcess
-
         return EnvironmentProcess(self, phase=phase, script=script, env=env)
 
     def spawn_terminal(self, spec: SandboxSpec, *, rows: int, cols: int) -> TerminalProcess:
         """Open an interactive PTY in this chat's retained workspace."""
         if not _in_workspace(spec.workdir):
             raise SandboxError("retained terminal must run in the chat workspace")
-        return self.manager.spawn_terminal(
+        user = None
+        if "AGENT_ACTION_UID" in spec.env:
+            user = ActionUser(self, int(spec.env["AGENT_ACTION_UID"]))
+        return self.manager.terminals.spawn(
             self.spec,
             env=spec.env,
             workdir=spec.workdir,
             rows=rows,
             cols=cols,
             argv=spec.argv if len(spec.argv) > 1 or spec.member_slot is not None else None,
-            user_uid=int(spec.env["AGENT_ACTION_UID"]) if "AGENT_ACTION_UID" in spec.env else None,
+            user=user,
             member_slot=spec.member_slot,
         )
 
-    def preflight(self) -> None:
-        """Use the container backend checks without probing a host bind mount."""
-        self.manager.backend.preflight()
+    def check_ready(self) -> None:
+        """Run the whole ``preflight`` on the container backend behind this chat, network included."""
+        preflight(self.manager.backend)

@@ -1,14 +1,12 @@
-"""PostgreSQL thread-event and session query behavior."""
+"""PostgreSQL session query behavior."""
 
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.agent_jobs import (
-    claim_job as _claim,
     create_job as _create_job,
     reserve_shared_chat as _reserve_shared_chat,
 )
@@ -23,51 +21,6 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-
-async def test_thread_events_span_every_turn_and_page(job_pool, job_store: Storage):
-    """A thread's complete log stays ordered and pageable across follow-ups."""
-    first = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    for kind in ("tool_use", "tool_result", "message"):
-        await job_store.attempt_commands.append_event(
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            event_type=kind,
-            payload={"marker": kind},
-        )
-    await job_store.attempt_commands.transition(
-        job_id=first["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state="failed",
-        detail="synthetic first-turn failure",
-    )
-    second = await append_follow_up(
-        job_pool, parent_job_id=first["id"], user_id="user-1", prompt="and the docs"
-    )
-    assert second is not None
-
-    whole = await job_store.execution_queries.list_thread_events_after(
-        job_id=second["id"], user_id="user-1"
-    )
-    assert whole is not None
-    events, more = whole
-    assert [event["event_type"] for event in events] == ["tool_use", "tool_result", "message"]
-    assert all(event["turn_no"] == 1 for event in events)
-    assert json.loads(events[0]["payload_json"]) == {"marker": "tool_use"}
-    assert more is False
-
-    page = await job_store.execution_queries.list_thread_events_after(
-        job_id=second["id"], user_id="user-1", limit=2
-    )
-    assert page == (events[:2], True)
-    rest = await job_store.execution_queries.list_thread_events_after(
-        job_id=second["id"], user_id="user-1", after_id=events[1]["id"]
-    )
-    assert rest == (events[2:], False)
 
 
 async def test_session_pages_count_threads_and_keep_long_conversation_titles(
@@ -453,15 +406,7 @@ async def test_session_mutations_are_atomic_owner_scoped_and_irreversible(
         await job_store.conversation_queries.get_thread_for_job(job_id=mine["id"], user_id="user-1")
         is None
     )
-    assert (
-        await job_store.execution_queries.list_thread_events_after(
-            job_id=mine["id"], user_id="user-1"
-        )
-        is None
-    )
-    assert (
-        await job_store.execution_queries.thread_stats(job_id=mine["id"], user_id="user-1") is None
-    )
+    assert await job_store.trajectories.conversation(mine["id"], user_id="user-1") is None
     assert (
         await job_store.conversation_commands.set_thread_archived(
             job_id=mine["id"], user_id="user-1", archived=False
@@ -583,7 +528,6 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
         job_id=source["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     await job_store.conversation_commands.set_thread_archived(

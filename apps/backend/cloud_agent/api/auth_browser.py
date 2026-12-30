@@ -16,9 +16,9 @@ from fastapi import APIRouter, Depends, Request, Response
 from cloud_agent.accounts.session_cookie import expire_local_session_cookies
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
-    local_accounts,
     local_session_user,
     require_json,
+    required_storage,
 )
 from cloud_agent.api._local_browser import (
     MAX_ACCOUNTS_PER_BROWSER,
@@ -94,7 +94,7 @@ async def switch_account(
         raise typed_error(
             401, "session_ended", "This account's session has ended. Please sign in again."
         )
-    if not await local_accounts(request).set_browser_active(
+    if not await required_storage(request).local_accounts.set_browser_active(
         browser_id=browser.id, account_id=member.account.id
     ):
         raise typed_error(401, "not_signed_in", "That account is not signed in on this browser.")
@@ -124,6 +124,6 @@ async def sign_out_everywhere_here(request: Request, response: Response) -> OkRe
     """Sign every account out of this browser and drop its cookie."""
     browser = await current_browser(request)
     if browser is not None:
-        await local_accounts(request).revoke_browser(browser_id=browser.id)
+        await required_storage(request).local_accounts.revoke_browser(browser_id=browser.id)
     expire_local_session_cookies(response)
     return OkResponse()

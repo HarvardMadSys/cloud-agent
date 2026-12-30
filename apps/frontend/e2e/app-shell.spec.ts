@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { noUnknownCalls } from './fixture';
+import { SettingsServer } from './settingsServer';
 
 // Beside an open list there is no header: the list holds the name, the toggle and the account. A
 // slim header holds them while the list is folded and on a phone.
@@ -12,7 +13,7 @@ const AREAS = [
 ] as const;
 
 async function asAdministrator(page: Page) {
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/session/me', (route) =>
@@ -23,17 +24,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/v1/admin/accounts?*', (route) =>
     route.fulfill({ json: { accounts: [], total: 0, counts: {} } }),
   );
@@ -206,13 +197,14 @@ test.describe('at a laptop width', () => {
 test.describe('at a phone width', () => {
   test.use({ viewport: { width: 404, height: 685 } });
 
-  test('every area keeps the toggle, the name and the account menu in one header row', async ({
+  test('Tasks and Admin keep the toggle, the name and the account menu in one header row', async ({
     page,
   }) => {
     await asAdministrator(page);
     const seen = [];
     const marked = [];
-    for (const [, route] of AREAS) {
+    // Settings have their page's name in the bar (`phone-settings.spec.ts`).
+    for (const [, route] of AREAS.slice(0, 2)) {
       await page.goto(route);
       seen.push(await shell(page));
       marked.push(await markedArea(page));
@@ -223,18 +215,17 @@ test.describe('at a phone width', () => {
     expect(tasks.brand.in).toBe('header');
     expect(tasks.account.in).toBe('header');
     for (const area of seen) expect(area).toEqual(tasks);
-    expect(marked).toEqual([[], ['Admin'], ['My settings']]);
+    expect(marked).toEqual([[], ['Admin']]);
 
     await page.goto('/');
     await toggle(page).click();
     const drawer = page.locator('#agents-sidebar');
     await expect(drawer).toBeVisible();
-    const open = await shell(page);
-    expect(open.toggle).toEqual(tasks.toggle);
-    expect(open.brand).toEqual(tasks.brand);
-    expect(open.account.in).toBe('list');
-    expect((await drawer.boundingBox())!.y).toBe(52);
-    await expect(drawer.getByRole('link').first()).toHaveAccessibleName('New task');
+    // The list's own head is where the page's bar was.
+    expect((await drawer.boundingBox())!.y).toBe(0);
+    await expect(drawer.getByRole('heading', { name: 'Tasks' })).toBeInViewport();
+    await expect(drawer.getByRole('button', { name: /^Account menu/ })).toBeInViewport();
+    await expect(drawer.getByRole('link', { name: 'New task', exact: true })).toBeInViewport();
   });
 });
 
@@ -245,7 +236,7 @@ test.describe('at the narrowest width', () => {
     page,
   }) => {
     await asAdministrator(page);
-    await page.goto('/settings/keyboard-shortcuts');
+    await page.goto('/');
     const header = (await page.getByRole('banner').boundingBox())!;
     expect(header.width).toBe(320);
     for (const control of [toggle(page), account(page), page.locator('header a[href="/"]')]) {

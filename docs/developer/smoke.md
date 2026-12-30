@@ -42,7 +42,7 @@ plane generates its other keys into its settings
 from the database, or saved connections and settings cannot be decrypted.
 
 - [ ] Confirm the site address in first-run setup (`/setup/administrator`), or
-      set **Web app URL** and **Public API URL** under Admin → Settings →
+      set **Web address** and **API address** under Admin → Settings →
       General. The
       app is served at the root of its hostname, with the API at `/api`.
 - [ ] Add the host with Admin → Servers → **Add server**, which writes its
@@ -80,13 +80,13 @@ readiness needs; activation waits for the host in section 4.
 ## 4. Enroll the host
 
 - [ ] With infrastructure admin access, call
-      `POST /admin/agent/runner-hosts/enroll-token` with the `host` name, and
+      `POST /v1/admin/hosts/enroll-token` with the `host` name, and
       put the single-use token it shows into the host's private configuration.
 - [ ] Deploy with `deploy/host/deploy.sh` for the same release. It attests the
       sandbox image, starts the tunnels and sandbox manager, probes the MCP
       relay and publishes the completed-generation marker; starting the
       runner's containers by hand does not pass this gate.
-- [ ] `GET /admin/agent/runner-hosts` shows a fresh heartbeat, the expected
+- [ ] `GET /v1/admin/hosts` shows a fresh heartbeat, the expected
       deployment capability and a reachable sandbox manager URL; check the
       reverse route from the control plane.
 - [ ] Finish control-plane activation; its readiness check passes for this

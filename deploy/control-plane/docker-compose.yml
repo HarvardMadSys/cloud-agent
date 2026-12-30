@@ -130,7 +130,7 @@ services:
       AGENT_SMTP_USERNAME: ${AGENT_SMTP_USERNAME:-}
       AGENT_SMTP_PASSWORD: ${AGENT_SMTP_PASSWORD:-}
       AGENT_SMTP_FROM: ${AGENT_SMTP_FROM:-}
-      # Initial values of Admin → Settings → Accounts, imported once.
+      # Initial values of Sign-in in Admin → Settings, imported once.
       AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION: ${AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION:-true}
       AGENT_LOCAL_SIGNUP_APPROVAL: ${AGENT_LOCAL_SIGNUP_APPROVAL:-manual}
       AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY: ${AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY:-true}
@@ -305,7 +305,7 @@ services:
     restart: unless-stopped
     logging: *logging
     # As the GitHub relay's: up to 1,000 requests in flight (`_LIMITS` in
-    # api/mcp_relay.py), two sockets each.
+    # relays/mcp/relay.py), two sockets each.
     ulimits:
       nofile:
         soft: 65536
@@ -367,13 +367,13 @@ services:
       - "10"
     # Docker kills after ten seconds by default. This covers the ten above, then
     # up to six for the pull requests not recorded yet
-    # (api/_github_relay_records.py) and up to thirty for a token renewal in
+    # (relays/github/records.py) and up to thirty for a token renewal in
     # flight. A relay with nothing left to do stops sooner.
     stop_grace_period: 1m
     restart: unless-stopped
     logging: *logging
     # A relayed request holds two sockets, and the relay may hold 1,000
-    # connections to GitHub (`_UPSTREAM_LIMITS` in api/github_relay.py), past
+    # connections to GitHub (`UPSTREAM_LIMITS` in relays/forwarding.py), past
     # the 1,024 descriptors a container can otherwise start with.
     ulimits:
       nofile:
@@ -431,13 +431,13 @@ services:
       - "10"
     # Docker kills after ten seconds by default. This covers the ten above, up to
     # twenty-three for recording what the cut requests used
-    # (api/_model_relay_charges.py), and ten for a database that does not answer.
+    # (relays/model/charges.py), and ten for a database that does not answer.
     # A relay with nothing left to do stops sooner.
     stop_grace_period: 1m
     restart: unless-stopped
     logging: *logging
     # As the GitHub relay's: up to 1,000 requests in flight (`MAX_IN_FLIGHT` in
-    # api/_model_relay_limits.py), two sockets each.
+    # relays/limits.py), two sockets each.
     ulimits:
       nofile:
         soft: 65536
@@ -453,6 +453,9 @@ services:
       AGENT_CONTROL_TOKEN_SECRET: ${AGENT_CONTROL_TOKEN_SECRET:-}
       # Addresses a provider's Base URL may never resolve to.
       AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
+      # A provider on this machine, and its address on a network an override joins
+      # this service to. Unset, every provider is reached at its public address.
+      AGENT_MODEL_RELAY_DIRECT_ROUTE: ${AGENT_MODEL_RELAY_DIRECT_ROUTE:-}
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
     volumes:

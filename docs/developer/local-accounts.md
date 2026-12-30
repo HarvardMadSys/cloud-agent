@@ -8,23 +8,65 @@ their account there ([below](#signing-in-with-another-service)); what they get
 is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
-its application state, account state, teams, last sign-in and last activity,
-and **Review** opens an account's actions, note,
-[limit on running turns](operations.md#running-turns-per-user) and sign-in
-history. Each
-account also has a page of its own, `/admin/users/<account id>`, which its name
-in the list opens and which shows the same, and below it what the account has
-connected ([below](#what-an-account-has-connected)). An application waiting for
-review says how many days it has waited since it was sent. Its review names the
-other accounts that already have the name it gave, compared without case or
-extra spaces, administrators first, by the email, login name or phone each signs
-in with: a name is chosen freely at sign-up. The action menu starts on
-_Choose an action…_ with the button disabled, for an application waiting for
-review as for any other account, so nothing is approved or taken away until you
-choose. **Withdrawn** lists the active
+its access, account state, first team, last activity and the day it joined.
+Ordered by _Recently signed in_, it shows the last sign-in in place of that day.
+A row opens the account's own page, `/admin/users/<account id>`, with its facts,
+notes, [limit on running turns](operations.md#running-turns-per-user), its turns
+and tokens of the last 7 days, what it has connected
+([below](#what-an-account-has-connected)), and its history: the decision about
+its access, its application and, on request, its sign-ins. **Change access**
+holds every action that the service would take: not what ends an administrator's
+own access, nor what the **Always administrators** list
+[gives back](#the-first-administrator). The (i) beside the state then says why.
+Each asks first, naming the account, with Cancel focused. All but erasing carry
+the version of the account that was asked about, and the service refuses them if
+that has changed.
+
+The page of an application waiting for review has **Decline** and **Approve
+access** in place of that menu, and what to decide by: when it was sent, whether
+the address is verified, the reason given, whether the address's domain is on
+the [sign-up list](#identity-and-admission), and the other accounts that already
+have the name it gave, compared without case or extra spaces, administrators
+first, by the email, login name or phone each signs in with: a name is chosen
+freely at sign-up. For somebody who applies again it also names who decided the
+last time, and the Audit log has when, what and why. The arrows go to the
+application before and after it, in the order of the view it was opened from and
+within the first 50. Once one is decided, the next one opens, unless a note, the
+suspension message or the limit has been changed and not saved: leaving the page
+then asks first.
+
+The limit on running turns, the note for administrators and the suspension
+message are changed where they stand, as [a setting is](operations.md#editing-settings):
+**Review** lists what was changed, **Save** saves all of it in one request, and
+**Undo** puts it back. A change that somebody else made to the account meanwhile
+does not hold up the save, unless it is of the same value: the review then asks
+which one to keep.
+
+If the answer to an action is lost, or does not come within 30 seconds, the
+account is read again and the question says what it is now. The action may have
+been done all the same. Once the page has been left, a message says how the
+action ended; the one of an erasure leads to the account's entries in the Audit
+log, which have the keys of what was kept in storage.
+
+Under **Waiting**, applications can be ticked and approved or declined together.
+The question names each account ticked with the reason it gave, the accounts with
+the same name, and those left out, each with the reason: a suspended or closed
+account, or an email that is not verified. Each
+account is decided as it was when it was ticked: the service refuses one that has
+changed since, and the dialog says which and why. Another view, search or filter
+starts with none ticked, and an account that has left the list is no longer
+ticked, which the bar says.
+
+The accounts are decided one after another. The rest are not tried once one goes
+30 seconds without an answer, administrator access is refused or the session
+ends; the dialog lists what was done, what was not and why. Leaving the page
+stops after the request that is out, and a message says how many were done,
+failed and not tried. Closing the tab asks first.
+
+**Withdrawn** lists the active
 accounts whose access was withdrawn; suspending and closing an account
 withdraw access too, and those accounts are under **Suspended** and
-**Closed**. **Last
+**Closed**, with **None** for their access. **Last
 active** is the latest of the account's last sign-in, the last turn it started
 (a goal's automatic rounds excluded) and the last change the audit log records
 it making, as an administrator or to its own account. A session lasts 30 days
@@ -47,7 +89,8 @@ it out. A card shows the email in full, and the full ID with a Copy button. The
 card opens when the pointer rests on the name, when the name has keyboard focus,
 and on a click or tap on the initial, which is how a touch screen opens it; Escape or a press
 elsewhere closes it. People's rows keep their own columns, with the same
-initial, card and same-name mark. Where an ID is shortened, for an account
+initial, card and same-name mark; there the name opens the account, and only the
+pointer or the initial opens the card. Where an ID is shortened, for an account
 without a name or one that no longer exists, the page keeps its last six
 characters, as `…K8W9YZ`: an account ID begins with the time the account was
 made, so accounts imported together share its start. A mark beside a name says
@@ -59,9 +102,12 @@ page has read, so no page reads every account.
 ## How a request is admitted
 
 Every protected owner or administration request, and `/v1/session/me`, reads
-the account's current state from this database through the account directory
-(`cloud_agent/accounts/directory.py`). Nothing is cached, no other service is
-asked, and no account ID leaves the service.
+the account's current state from this database: an owner request with its
+session, any other through the account directory
+(`cloud_agent/accounts/directory.py`). A request whose large body is read after
+its first check reads the session and the account again once the body is in.
+Nothing is cached between requests, no other service is asked, and no account ID
+leaves the service.
 
 | Permission | Granted when | Allows |
 | --- | --- | --- |
@@ -106,34 +152,34 @@ reconnects and is admitted again. An MCP OAuth callback that returns after the
 account lost `agent.use` is refused without consuming the authorization.
 
 Work with no request behind it reads the account directory too
-(`application/owner_access.py`): a goal's automatic round, a waiting message
+(`application/conversation_access.py`): a goal's automatic round, a waiting message
 sent when the turn ahead of it ends, and every turn when a host claims it. A
 refusal pauses the goal, holds the message or ends the turn, each with a reason
 the owner can read. When the account store cannot answer, none of them goes
 ahead: the goal and the message wait for the next check, and the claim returns
 to the queue without spending an attempt.
 
-Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent_access.py),
+Code: [`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py),
 [`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py),
 [`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py) and
 [`api/session.py`](../../apps/backend/cloud_agent/api/session.py).
 
 ## Admin tokens
 
-The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
+The admin API (`/v1/admin/*`) admits three credentials:
 
 - **An administrator's session.** The Audit log names the administrator.
 - **A named admin token**, for automation such as a deployment holding the host
   fence, a job that adds and removes servers, or a monitor that reads the pool.
-  The Audit log names it as `Admin token · <name> · owned by <owner>`, and
-  links to the owner.
+  The Audit log gives its name, with **Admin token, owned by** its owner under
+  it, and links to the owner.
 - **The deployment's `ADMIN_TOKEN`**, the operator's recovery access. It
   belongs to no person: the Audit log names it **Shared recovery token**, with
   the warning **No person attached**.
 
 ### Named tokens
 
-An administrator creates one in **Admin → Settings → Admin tokens** with a
+An administrator creates one in **Admin → Security** with a
 name, a purpose, a scope and an expiry, and owns it. The secret is shown once,
 with a copy button; the database keeps only its HMAC, keyed from
 `AGENT_LOCAL_SESSION_SECRET` as sessions are, so rotating that secret ends
@@ -194,23 +240,24 @@ no named token reaches with any method:
 | --- | --- |
 | `/v1/admin/accounts` | Account administration: approve, reject, revoke, suspend, restore, close, erase, administrator and team changes, notes, sign-in events, sign-up domains, what an action would reach and the accounts linked at an issuer |
 | `/v1/admin/account-mail` | Mail to accounts |
-| `/admin/agent/teams` | Each team's people, by name and email |
-| `/admin/agent/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
-| `/admin/agent/admin-tokens` | The tokens themselves |
-| `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
-| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/trajectory` | What people wrote |
+| `/v1/admin/teams` | Each team's people, by name and email |
+| `/v1/admin/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
+| `/v1/admin/admin-tokens` | The tokens themselves |
+| `/v1/admin/pgadmin` | pgAdmin opens the database as its owner |
+| `/v1/admin/tasks`, `/v1/admin/sandboxes/{sandbox_id}/history` | What people wrote |
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
-SSH key.
+SSH key. The Overview gives a named token how many people wait for approval,
+without their names.
 
 The writes each scope allows:
 
 | Scope | Writes |
 | --- | --- |
 | `read` | None |
-| `deploy` | `POST /admin/agent/runner-hosts/{host}/drain` and `/undrain`: the [deployment fence](deployment-reliability.md) |
-| `servers` | Those two, and `POST /admin/agent/runner-hosts/enroll-token`, `PUT /admin/agent/runner-hosts/active`, `PUT /admin/agent/runner-hosts/{host}/slots`, `POST /admin/agent/runner-hosts/{host}/remove`, `DELETE /admin/agent/runner-hosts/{host}`, `POST /admin/agent/servers`, `POST /admin/agent/servers/check`, `DELETE /admin/agent/servers/{allocation_id}`, `POST /admin/agent/compute-allocations/import`, `POST /admin/agent/compute-allocations/{allocation_id}/extend`, `/rotate` and `/retire`, `PATCH /admin/agent/compute-allocations/{allocation_id}/policy`, and `POST /admin/agent/compute-operations/{operation_id}/retry`, `/cancel`, `/resolve` and `/confirm-absent` |
+| `deploy` | `POST /v1/admin/hosts/{host}/drain` and `/undrain`: the [deployment fence](deployment-reliability.md) |
+| `servers` | Those two, and `POST /v1/admin/hosts/enroll-token`, `PUT /v1/admin/hosts/active`, `PUT /v1/admin/hosts/{host}/slots`, `POST /v1/admin/hosts/{host}/remove`, `DELETE /v1/admin/hosts/{host}`, `POST /v1/admin/servers`, `POST /v1/admin/servers/check`, `DELETE /v1/admin/servers/{allocation_id}`, `POST /v1/admin/compute-allocations/import`, `POST /v1/admin/compute-allocations/{allocation_id}/extend`, `/rotate` and `/retire`, `PATCH /v1/admin/compute-allocations/{allocation_id}/policy`, and `POST /v1/admin/compute-operations/{operation_id}/retry`, `/cancel`, `/resolve` and `/confirm-absent` |
 
 Every other write needs an administrator's session or `ADMIN_TOKEN`: settings,
 server and sandbox settings, cloud accounts and SSH keys, sandboxes,
@@ -262,13 +309,13 @@ accounts.
 | `AGENT_LOCAL_SESSION_SECRET` | At least 32 random bytes. Keys the stored hashes of sessions, emailed tokens and abuse counters. The `keys` service generates it on a new installation with the bundled database. |
 | `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | Required at startup. Encrypts personal model keys and other stored credentials, each in its own domain. A new deployment generates it into its settings. |
 | `AGENT_MODEL_CONNECTIONS_ENABLED` | On unless `0`, `false` or `no`. When off, no model can be set up and no new turn starts, on any connection. |
-| `AGENT_WEB_BASE_URL` | Seeds the **Web app URL** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |
-| `AGENT_PUBLIC_API_URL` | Seeds the **Public API URL** setting, beside it: this API's public address, which OAuth callbacks name. |
+| `AGENT_WEB_BASE_URL` | Seeds the **Web address** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |
+| `AGENT_PUBLIC_API_URL` | Seeds the **API address** setting, beside it: this API's public address, which OAuth callbacks name. |
 
-Everything else is under **Admin → Settings → Accounts**, imported once from
+Everything else is under **Sign-in** and **Email and SMS** in **Admin → Settings**, imported once from
 its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
 email verification, the approval policy (`manual`, or `domains` with the
-signup domain list), administrator notices and email addresses, the Terms of
+**Domains that need no approval**), administrator notices and email addresses, the Terms of
 Service, the session lifetime, the sign-in and sign-up limits, the email
 transport (SMTP or Tencent SES), phone sign-in with Tencent
 SMS, and Turnstile. Secrets are encrypted and never shown again. While
@@ -280,7 +327,7 @@ The web server must reach the same control plane (`AGENT_CONTROL_PLANE_URL`);
 it reads `GET /v1/auth/config` and `GET /v1/auth/options` to learn what its
 sign-in pages offer, and `GET /v1/session/me` to render a page for the reader
 who asked for it. Hosts need nothing for accounts beyond their
-control-plane, MCP and model-relay tunnels. In **Admin → Settings → Compute →
+control-plane, MCP and model-relay tunnels. In **Admin → Settings → Servers →
 Server setup**, administrators select only the control-plane machine.
 
 ### The first administrator
@@ -297,10 +344,10 @@ same from the command line. The password is read from standard input or a
 prompt, never from the arguments:
 
 ```bash
-python -m cloud_agent.accounts.bootstrap_admin --create-login-name ops < password.txt
-python -m cloud_agent.accounts.bootstrap_admin --create-email a@lab.edu --member
-python -m cloud_agent.accounts.bootstrap_admin --find-email admin@example.org
-python -m cloud_agent.accounts.bootstrap_admin --account-id <id> --approve
+python -m cloud_agent.deployment.bootstrap_admin --create-login-name ops < password.txt
+python -m cloud_agent.deployment.bootstrap_admin --create-email a@lab.edu --member
+python -m cloud_agent.deployment.bootstrap_admin --find-email admin@example.org
+python -m cloud_agent.deployment.bootstrap_admin --account-id <id> --approve
 ```
 
 `--create-*` makes a verified, approved account, which is an administrator
@@ -309,7 +356,7 @@ an administrator; add `--approve` to approve its application first, since
 only an approved account can administer. Each step is the audited action the
 administration API uses, with the actor `deployment-bootstrap`.
 
-An account whose proven email is on the **administrator email addresses**
+An account whose proven email is listed in the **Always administrators**
 setting (seeded by `AGENT_LOCAL_ADMIN_EMAILS`) is approved and made an
 administrator when it signs in. Proven means that a link sent to the address
 was followed (verification, an address change or a password reset), or that
@@ -346,8 +393,8 @@ The file holds password hashes: keep it readable by its owner only, copy it
 over SSH, and delete it after the import. Then, on the control plane:
 
 ```bash
-python -m cloud_agent.accounts.import_accounts users.jsonl          # dry run
-python -m cloud_agent.accounts.import_accounts users.jsonl --apply
+python -m cloud_agent.deployment.import_accounts users.jsonl          # dry run
+python -m cloud_agent.deployment.import_accounts users.jsonl --apply
 ```
 
 Without `--apply` nothing is written. Both report how many accounts are (or
@@ -373,18 +420,21 @@ under their own form, which stays the main way in, and the sign-in page shows
 it with the form rather than a moment later; where email and phone sign-up are
 both closed, it is the sign-up page's only button. The browser goes to the
 provider's authorization page, where the person signs in there and continues.
-The provider sends the browser back to `<web app URL>/sign-in/provider` with a
+The provider sends the browser back to `<web address>/sign-in/provider` with a
 one-time code, which the control plane exchanges for a signed token naming the
 person's account at the provider (its subject). It is the authorization code
 flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 
 - **The first time**, no account here is linked to that subject, so one is
   created, linked and signed in. Continuing accepts the Terms. The account has
-  no email, phone or password until its owner adds one. With **Approve new
-  accounts** on, it is approved at once, audited as `sign-in-provider`;
+  no email, phone or password until its owner adds one. With **Approve sign-ups
+  from this provider automatically** on, it is approved at once, audited as `sign-in-provider`;
   otherwise the approval policy applies as to any verified account, and under
   `manual` the person applies from the waiting-list page. While public sign-up
-  is off (`accounts.signup_enabled`) no account is created. Whether a mail
+  is off (`accounts.signup_enabled`) no account is created, and none while
+  **Allow sign-up with this provider** is off: Continue then signs in only to linked accounts,
+  answers 403 `provider_not_linked_here` to anyone else, and the sign-up page
+  does not offer it. Whether a mail
   transport is set does not matter: nothing is mailed, so where email sign-up
   is closed for want of one the sign-up page still offers **Continue**.
 - **After that**, the linked account signs in, from any browser, with the
@@ -396,12 +446,42 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   account. Nothing is linked because an email or any other detail matches:
   someone with an account who presses Continue instead gets a second account,
   so the sign-in page says to link from Account settings.
+- **Where the same service also makes accounts for models**
+  ([one click](operations.md#one-click-where-the-provider-makes-the-account)),
+  an owner has one account there
+  ([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+  account a setup makes is linked to its owner, unless they linked one
+  already. Linking an account asks its owner, on the provider's page, to allow
+  an API key too: their models then use that account, and a connection an
+  earlier setup saved moves to it. **Account settings** shows this under the
+  link: **Allow** for an account linked without that permission, and **Open
+  account** for the one the models use. For an account a setup made, that opens
+  the provider's page where the owner gives it an email and a password. Until
+  they first sign in here with it, it does not count as a way in.
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
-  its phone. It ends the account's other sessions. A closed account keeps its link, as it keeps its other
-  identifiers, so Continue answers `account_deleted` until an administrator
-  erases the account; erasing frees the provider account to make a new one.
+  its phone. It ends the account's other sessions. A phone counts only while
+  phone sign-in is on. An account whose last review rejected or revoked it
+  cannot unlink (409 `sign_in_method_kept`), so its owner cannot start over with
+  a new account.
+- **A closed account** keeps its link, as it keeps its other identifiers, so
+  Continue answers `account_deleted` until an administrator erases the account;
+  erasing frees the provider account to make a new one. Someone who made a
+  second account by mistake can delete it and then link the provider from the
+  first. The link moves if the owner closed the account, it has no email, login
+  name or phone, no administrator had rejected or revoked it, and it holds no
+  work: no conversation, skill, team or connection other than to models, only a
+  profile and settings.
+  Such an empty account can no longer be reopened, since nothing signs in to it.
+  Any other closed account keeps its link and can be restored.
+- **Linking a provider account that another account holds** is refused with the
+  way out: `provider_identity_linked` (delete that account first),
+  `provider_identity_in_use` (unlink it there first, after adding another way to
+  sign in where it has none), `provider_identity_not_accepted` (that account was
+  rejected or revoked and keeps the link: apply again with it, or ask an
+  administrator) or `provider_identity_out_of_use` (that account is closed or suspended, and an
+  administrator can restore or erase it).
 - **An account that signs in only with the provider** confirms its own changes
   (a first password, an email, a phone number, deletion) by having signed in
   within the last ten minutes. Otherwise its owner signs out, continues with the provider
@@ -409,16 +489,17 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   its id where deleting it asks for its identifier, and in Admin unless the
   provider names an email.
 
-Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
-the button shows, the authorization page URL, the token URL, the keys URL, the
-issuer, and the client id (`cloud-agent` by default), and whether to **Approve
-new accounts**. Each URL must be HTTPS, without a
-query or fragment. Register `<web app URL>/sign-in/provider` with the provider
-as an allowed redirect, exactly. The web app URL must be set too, to the
-address people use: the browser always comes back to it, so a sign-in started
-at another address the deployment answers on first moves the browser to the
-same page there. With any of
-these empty or unusable nothing is offered, and the routes answer 404
+Configure it under **Admin → Settings → Sign-in → Single sign-on**: the name
+the button shows, the authorization page, the token address, the keys address,
+the issuer, and the client id (`cloud-agent` by default). Two switches decide
+about new people: **Allow sign-up with this provider** (on by default) and
+**Approve sign-ups from this provider automatically** (off by default). Each
+URL must be HTTPS, without a query or fragment. Register `<web
+address>/sign-in/provider` with the provider as an allowed redirect, exactly.
+The web address must be set too, to the address people use: the browser always
+comes back to it, so a sign-in started at another address the deployment
+answers on first moves the browser to the same page there. With any of these
+empty or unusable nothing is offered, and the routes answer 404
 `sign_in_provider_unavailable`. None of these settings has an environment
 variable. Each sign-in's PKCE verifier is kept encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` until the browser comes back.
@@ -479,7 +560,7 @@ off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
-**Require email verification** (Admin → Settings → Accounts, on by default)
+**Verify email addresses** (Admin → Settings → Sign-in, on by default)
 decides how a new email address is verified. Off, sign-up accepts it at once,
 as `policy`, and sends no link, so sign-up works without mail; the address
 proves nothing until a link sent to it is followed. Accounts created while it
@@ -521,9 +602,17 @@ With the `domains` policy, an account whose proven email domain is on the
 list (exactly, or under a `*.` entry) is approved, audited as
 `signup-policy`, as soon as it is verified. With an empty list every verified
 account is approved, phone accounts included; otherwise a phone account, which
-has no domain, waits for review. The policy never approves an account that was
-rejected or whose access was withdrawn: when it applies again, it waits for an
-administrator.
+has no domain, waits for review. The list is the setting **Domains that need no
+approval** (`accounts.signup_domains`), which **Settings → Sign-in** shows while
+the policy is `domains`. An entry is a domain such as `example.edu`, or
+`*.example.edu` for its subdomains without the domain itself; it is saved in lower
+case, and an international one in its `xn--` form. A change of the list or of the
+policy counts for every account that is verified after it was saved, as one of
+**Approve sign-ups from this provider automatically** does. While the saved settings
+cannot be read, no account is verified, and an emailed link or code still works
+afterwards. The audit record of a change names the domains it added and removed. The
+policy never approves an account that was rejected or whose access was withdrawn:
+when it applies again, it waits for an administrator.
 
 The administrator flag grants nothing on its own, and granting it never
 approves an account. Suspension revokes the account's sessions, clears the
@@ -637,7 +726,7 @@ replica and keyed by hashes of the normalized identifier:
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
 | Verification codes | 5 checks per code; 10 per account in a day; 20 wrong per account, ever; 30 per address in an hour |
-| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
+| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour; 50 new accounts per address in an hour and 100 in a day (settings), in place of the sign-up limits. A new account whose address cannot be told counts against the budget sign-ups share |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
 A request from a loopback, private or link-local address is a proxy's or a
@@ -688,19 +777,23 @@ repeating a password or token.
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
+| `GET /v1/auth/provider/account`, `POST /v1/auth/provider/open` | Whether the linked account serves the owner's models: `{models}` is `given`, `needed` or `off`. `open` (`{password?, phone_code?}`) answers `{authorization_url}`, where the owner opens that account; 409 `provider_not_linked` when it does not |
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
-| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
+| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `admin`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; `admin_by_setting` says that its proven email is in `accounts.admin_emails`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
+| `GET /v1/admin/accounts/listed-administrators` | The accounts at an address of `accounts.admin_emails` that are no administrators yet, and `without_account`, how many of its addresses no account has |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
+| `GET /v1/admin/accounts/lookup` | Accounts without what the list adds (teams, last activity, counts): those behind up to 200 `id`s, in the order asked, or the newest `limit` (20 at most) that `q` finds in the list. Exactly one of `id` and `q`, else 422 `invalid_lookup` |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
-| `PATCH /v1/admin/accounts/{id}/running-turns` | The account's own [limit on running turns](operations.md#running-turns-per-user), at `expected_version`: `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it as `running_turns`, with the setting as `default_limit` (`null` for no limit) |
-| `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a closed account owns |
-| `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
+| `PATCH /v1/admin/accounts/{id}/values` | What administrators set for one account, saved together or not at all at `expected_version`. `running_turns` is its own [limit on running turns](operations.md#running-turns-per-user): `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it with the setting as `default_limit` (`null` for no limit). `admin_note` is never shown to the account; `suspension_message` is shown at sign-in. A value left out stays as it is. `null` clears a value, and so does an empty text; without its own limit the account follows the setting. A value that is as it was is not recorded, and where nothing differs the version stays. An erased account takes none (409). `note`, of at most 300 characters, says why in the audit log |
+| `GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | Sign-in history, erasure, and the teams a closed account owns |
+| `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=`, `GET /v1/admin/accounts/github-tokens` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts; how many users have a GitHub token saved, which the review of a new GitHub API address counts. All only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
-| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
-| `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
-| `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
+| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The domains that need no approval, as the page before the setting asks for them. They write the setting, and go in a later release |
+| `GET /v1/admin/accounts/login-events?before=`, `DELETE /v1/admin/accounts/login-events` | How many sign-in events are older than a moment, and when the oldest of all was; deleting them. The deletion takes exactly one of `before`, `older_than_days`, which counts back from now, and `account_id`, for all of one account; 400 `invalid_purge` otherwise, and for a `before` within the last day |
+| `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, `GET /audience`, create (`request_key?`, 409 `request_key_reused`), list, detail and cancel |
+| `GET`/`POST /v1/admin/admin-tokens`, `POST /v1/admin/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
 
 Mail links carry their token in the URL fragment (`/verify-email#token=…`,
 `/reset-password#token=…`), which a browser never sends to a server, so it
@@ -725,9 +818,9 @@ reset would not take away. Each code is bound to the change it confirms
 | Change | Rules |
 |---|---|
 | Password | Change it, or set a phone or provider account's first one. The Account page offers a first password only once the account has an email or login name to sign in with: from then on every change asks for the password, never for a phone code, and only an email can reset a forgotten one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
-| Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
-| Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it |
-| Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions |
+| Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof, and each request counts against the mail limits |
+| Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it. The provider link counts as a way in only while the deployment offers that provider. An account whose last review rejected or revoked it keeps its number (409 `sign_in_method_kept`) |
+| Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions; not after a rejection or revocation, as for the phone |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is closed, as an administrator closes one (below) |
 | Language | Kept with the account; the latest choice wins, including one made in this browser while signed out. One account's choice never moves to another account in the same browser |
 
@@ -810,10 +903,18 @@ snapshots once their rows are gone. Ids in columns that name a person without ow
 (team owners and creators, team audit actors and targets, invitation creators,
 join-request deciders) stay, and resolve to nobody.
 
+The services' logs are personal data, and erasing an account does not reach them.
+Their lines name tasks, conversations and sandboxes by id, and a conversation's
+id leads to its owner, through other lines and on GitHub, where its branch is
+named after it. They end when Docker deletes them, which keeps at most five files
+of 100 MB for each service ([The edge and request
+logs](operations.md#the-edge-and-request-logs)), or when whoever keeps them
+longer deletes them.
+
 ### What an action reaches
 
-Under the action menu, **Compare Withdraw access, Suspend, Close and Erase**
-opens this table:
+In the question that each of these four asks, **Compare Withdraw access,
+Suspend, Close and Erase** opens this table:
 
 | | Withdraw access | Suspend | Close | Erase |
 |---|---|---|---|---|
@@ -833,27 +934,48 @@ other members. A count of zero is said in words, such as _No running turns_. The
 confirm button waits for each count; if the count fails, the confirmation says
 so and the action can still be confirmed.
 
-**Erase account** lists what erasure still waits for, marked: turns not yet
-stopped, a termination pass not yet finished, sandboxes not deleted,
-environment runs waiting for their host to clean up, environment actions still
-running, and teams other members use. It also lists what erasure settles: the
-teams the account owns alone, which are deleted, the team environments it made,
-which stay with their teams, the sandbox archives and environment
-snapshots that stay in the bucket, the servers asked to delete any copies moved
-sandboxes left there, and the files that stay on removed servers.
+**Erase permanently**, in the menu of a closed account, lists what erasure still
+waits for, marked: turns not yet stopped, a termination pass not yet finished,
+sandboxes not deleted, environment runs waiting for their host to clean up,
+environment actions still running, and teams other members use. It also lists
+what erasure settles: the teams the account owns alone, which are deleted, the
+team environments it made, which stay with their teams, the sandbox archives and
+environment snapshots that stay in the bucket, the servers asked to delete any
+copies moved sandboxes left there, and the files that stay on removed servers.
 The counts are read again after a team is handed over or an erasure is refused,
-and every 5 seconds while the account's work is still being stopped (turns,
-the termination pass, running sandboxes, host cleanup or environment actions),
-until nothing of it is left or the panel closes. Both reads write nothing, and
-each action checks again when it applies.
+and every 5 seconds while the account's work is still being stopped (turns, the
+termination pass, running sandboxes, host cleanup or environment actions), until
+nothing of it is left or the question closes. Both reads write nothing, and each
+action checks again when it applies.
 
 ## Mail to accounts
 
-Administrators mail active or suspended accounts, chosen by account state and
-application state, with a ready-made message (maintenance, announcement) or a
-subject and a Markdown body (raw HTML is not rendered). They preview the
-recipient count and the message, send a test to themselves, then send now or
-at a chosen time, confirming the count. Any change asks for a new preview.
+Administrators mail active or suspended accounts under **Admin → Users →
+Announcements**, chosen by account state and application state, with a
+ready-made message (maintenance, new feature) or a subject and a Markdown body
+(raw HTML is not rendered). The page previews the message and counts its
+recipients as it is written. They send a test to themselves, then send now or
+at a chosen time: the page previews the message once more and asks them to
+confirm the count. A message that has not gone out yet can be cancelled on its
+own page, which also shows its text, how many the mail server accepted, and what
+became of it at each address, those not confirmed first.
+
+An accepted email may still be returned or filtered later. One that is not confirmed was
+refused, or the connection broke before the answer, so it may have arrived. A recipient
+whose address is no longer in use by the time the message goes out is skipped. One whose
+account is erased before the message is finished is counted as erased, and its outcome is
+not kept. The counts are stored when a message is finished, so a later erasure does not
+change them.
+
+A create can carry a `request_key`, which its caller chooses for one message and
+repeats when it tries again. A create whose key is known answers with the message
+that exists, as it stands now, and mails nobody again; with another subject, text,
+audience or time it is refused with `request_key_reused`. With `repeat_only` a create whose
+key is not known is refused with `not_created` and makes nothing. The page sends one key for each
+draft, so a send whose answer was lost can be repeated. When the chosen time has passed
+since, it asks with `repeat_only`. A create without a key makes a
+message each time.
+
 The recipients are fixed when the message is created, and only verified
 addresses receive it. A message the transport would refuse is refused at
 preview, with the reason: Tencent SES sends only approved templates, and a
@@ -895,7 +1017,7 @@ transaction. From that commit, every new owner request, claim, goal round,
 waiting message, residency establishment and residency heartbeat is refused,
 so an attempt admitted earlier cannot start or extend a residency.
 
-`terminate_owner_access` (`application/owner_termination.py`) then stops the
+`terminate_owner_access` (`application/accounts/owner_termination.py`) then stops the
 running work through the paths that already end work safely. It cancels
 queued turns, asks running turns to stop, pauses waiting messages and active
 goals, cancels environment tests and prebuilds, stops environment actions,
@@ -935,7 +1057,7 @@ Bring that server back, correct its address, or remove it.
 |---|---|
 | New requests, claims, goal rounds, waiting messages, residency establishment and heartbeats | Refused from the commit |
 | Open owner event, change and terminal streams | Re-checked every 30 s (`LOCAL_STREAM_RECHECK_S`), between frames |
-| A running turn | Asked to stop by the first pass; it stops at its host's next event upload (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
+| A running turn | Asked to stop by the first pass; it stops at its host's next upload of the turn's log (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
 | Resident member processes | Closed by a pass, or at the host's next residency heartbeat, which no longer extends them |
 | Group terminals and environment actions | Killed by a pass; retried at each check until the host acknowledges |
 
@@ -944,7 +1066,7 @@ Bring that server back, correct its address, or remove it.
 An account's page lists every stored credential the account holds, so an
 administrator can see what a suspended or withdrawn account could still use if
 it got access back. `GET /v1/admin/accounts/{id}/credentials`
-([`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py))
+([`application/accounts/account_credentials.py`](../../apps/backend/cloud_agent/application/accounts/account_credentials.py))
 answers administrators only, like the other account routes, and writes no
 audit row, as no other read of an account does. Its read selects no secret
 column, and nothing on the page uses, changes or revokes a credential.
@@ -991,7 +1113,7 @@ accounts do not get separate provider quotas: keys from one provider account
 share its allowance. Cloud Agent's sandbox and concurrency limits are
 separate.
 
-`GET /v1/agent/config` lists the provided sources and the owner's usable
+`GET /v1/config` lists the provided sources and the owner's usable
 connections, and sets `model_connection_required: true` when neither offers a
 model. A task records its model ID and connection ID, and follow-ups, queued
 turns, goals, Fork and residency keep that source; an unavailable connection
@@ -1031,7 +1153,7 @@ which each meets on its own: one still answering when it passes is unread,
 and the other's read stands. A listing that fails leaves its APIs unknown and
 never fails the save. **Refresh reasoning levels**, under a connection's
 **Details** in **Settings → Models**
-(`POST /v1/agent/model-connections/{id}/refresh-efforts`), reads them again
+(`POST /v1/model-connections/{id}/refresh-efforts`), reads them again
 for its verified models with the saved key, spending one of the owner's
 hourly checks. It writes only the levels, answers 409 if the connection
 changed meanwhile, and closes no process. A listing it cannot read, or that
@@ -1067,7 +1189,7 @@ A provided connection has no refresh: a model's levels are read when it is
 verified, that is, when the connection is created or gets a new key or Base
 URL, and when **Read models again** adds the model.
 
-`GET /v1/agent/config` gives the composer, per model and agent, the levels it
+`GET /v1/config` gives the composer, per model and agent, the levels it
 offers besides Auto (`model_efforts`, with a status and reason): the declared
 levels of the API the turn calls upstream (Chat Completions on a translated
 turn) that the agent's pinned CLI can send (`runtime_catalog`), in the agent's
@@ -1101,7 +1223,7 @@ no level. The level is part of a member process's launch identity, so a turn
 at another level starts a new one.
 
 Code: [`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),
-[`application/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/model_connection_efforts.py)
+[`application/models/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/models/model_connection_efforts.py)
 and [`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py).
 
 ## Data model and tests

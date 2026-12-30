@@ -8,13 +8,16 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.host_calls import Asked, HostOf
 from tests.support.owners import CONNECTION_ID, TEST_PROVIDER_KEY, connection_row
 from tests.support.refusals import raises_http
+from tests.support.session_requests import fork_receipt
 
 from cloud_agent.api import worker
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.schemas.workers import WorkerSandboxResidencyRequest
 from cloud_agent.tokens import ENV_SIGNING_SECRET
+from cloud_agent_shared.contract.manager_sessions import FORK_SESSION
 
 pytestmark = pytest.mark.asyncio
 
@@ -204,23 +207,19 @@ async def test_a_fork_retried_after_its_request_was_cut_off_binds_both_members_a
     store = _fork_store()
     launches: list[tuple[str, str]] = []
 
-    async def fork(_source_thread_id, **kwargs):
+    async def fork(asked: Asked) -> dict[str, Any]:
+        sent = FORK_SESSION.body(asked.request)
         launches.append(
-            tuple(kwargs[f"{role}_launch"]["credential"] for role in ("source", "target"))
+            tuple(sent[f"{role}_launch"]["credential"] for role in ("source", "target"))
         )
         if len(launches) == 1:
             raise asyncio.CancelledError
-        return {"operation_id": kwargs["operation_id"]}
+        return fork_receipt(asked.path["thread_id"], sent)
 
     monkeypatch.setattr(
         session_fork,
         "sandbox_manager_for_job",
-        AsyncMock(
-            return_value=SimpleNamespace(
-                register_shared_sandbox=AsyncMock(return_value={"ok": True}),
-                fork_shared_session=fork,
-            )
-        ),
+        AsyncMock(return_value=HostOf({FORK_SESSION: fork})),
     )
 
     with pytest.raises(asyncio.CancelledError):
@@ -243,7 +242,7 @@ async def test_a_fork_whose_turn_has_no_connection_is_refused_before_any_host_ca
     monkeypatch.setattr(
         session_fork,
         "sandbox_manager_for_job",
-        AsyncMock(return_value=SimpleNamespace(fork_shared_session=fork)),
+        AsyncMock(return_value=HostOf({FORK_SESSION: fork})),
     )
     source_job = {**_FORK["source_job"], "model_connection_id": None}
 

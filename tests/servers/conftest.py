@@ -6,10 +6,12 @@ from typing import Any
 
 import pytest
 
-from cloud_agent.api import model_connections as api
-from cloud_agent.application import model_connection_save as save
-from cloud_agent.application.model_connection_check import _status_category
-from cloud_agent.application.model_connection_efforts import EffortRead
+from cloud_agent.application.models import (
+    model_connection_save as save,
+    owner_model_connections as owned,
+)
+from cloud_agent.application.models.model_connection_check import _status_category
+from cloud_agent.application.models.model_connection_efforts import EffortRead
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 
@@ -60,5 +62,5 @@ def listings(monkeypatch) -> _Listings:
     """No server test reads a real provider's listing; each read is recorded."""
     fake = _Listings()
     monkeypatch.setattr(save, "read_effort_facts", fake)
-    monkeypatch.setattr(api, "read_effort_facts", fake, raising=False)
+    monkeypatch.setattr(owned, "read_effort_facts", fake)
     return fake

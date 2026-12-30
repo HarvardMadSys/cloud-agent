@@ -14,7 +14,7 @@ import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 
 import { TaskComposer } from './TaskComposer';
-import { announceModelConnectionsChanged } from './modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 import { chooseIn, chosen, composerControl } from '@/test/runSettings';
@@ -186,6 +186,63 @@ describe('TaskComposer model sources', () => {
       model_connection_id: CONNECTION,
     });
     expect(body).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('says that no model is chosen yet, and leads to the list', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ default_model: null, default_model_connection_id: null }),
+    );
+    render(<TaskComposer />);
+    const line = await screen.findByText('No model is chosen yet.');
+    expect(line.closest('[role="status"]')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
+    const models = within(await screen.findByRole('dialog')).getByRole('listbox', {
+      name: 'Model',
+    });
+    fireEvent.click(within(models).getByRole('option', { name: 'shared · Other provider' }));
+    expect(screen.queryByText('No model is chosen yet.')).not.toBeInTheDocument();
+    expect(chosen('Model')).toHaveAccessibleName('shared · Other provider');
+  });
+
+  it.each([
+    ['a model is chosen', {}],
+    ['the chosen one is unavailable', { default_model: 'retired' }],
+    [
+      'the service cannot start a task',
+      {
+        default_model: null,
+        default_model_connection_id: null,
+        github_load_status: 'unavailable' as const,
+      },
+    ],
+    [
+      'a connection has to be set up first',
+      { default_model: null, model_connections: [], model_connection_required: true },
+    ],
+    [
+      'only a plan offers models, and a connection has to be set up first',
+      {
+        default_model: null,
+        default_model_connection_id: null,
+        model_connections: [],
+        model_connection_required: true,
+        subscription_sources: [
+          {
+            id: 'sub_claude-code',
+            name: 'Claude',
+            agent: 'Claude Code',
+            models: ['opus'],
+            model_runtimes: { opus: ['claude-code'] },
+            model_efforts: {},
+          },
+        ],
+      },
+    ],
+  ])('says nothing of choosing a model while %s', async (_, overrides) => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config(overrides));
+    render(<TaskComposer />);
+    await screen.findByRole('button', { name: 'Agent, model and reasoning' });
+    expect(screen.queryByText('No model is chosen yet.')).not.toBeInTheDocument();
   });
 
   it('keeps a personal pick and its source in the draft across a visit', async () => {

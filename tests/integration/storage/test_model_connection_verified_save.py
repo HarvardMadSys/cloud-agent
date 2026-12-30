@@ -19,15 +19,15 @@ from tests.support.model_connections import (
 from cloud_agent.api import model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application import model_connection_check as check
-from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.application.models import model_connection_check as check
+from cloud_agent.application.models.model_connections import model_connection_cipher
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-PATH = "/v1/agent/model-connections"
+PATH = "/v1/model-connections"
 _KEY = "sk-fixture-owner-key-0123456789"
 _FAILS = {
     "checked_at": "2026-10-28T00:00:00+00:00",

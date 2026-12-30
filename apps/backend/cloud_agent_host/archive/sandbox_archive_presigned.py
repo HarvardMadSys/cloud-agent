@@ -38,6 +38,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     S3_READ_TIMEOUT_S,
     S3_TOTAL_MAX_ATTEMPTS,
 )
+from cloud_agent_shared.sandbox_archive_settings import MAX_SIGNED_EXPIRES_S
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -49,11 +50,6 @@ ARCHIVE_RELAY_URL: Final = f"http://archive-relay:{ARCHIVE_RELAY_PORT}{ARCHIVE_R
 #: The header the sandbox manager's own routes read its token from.
 MANAGER_TOKEN_HEADER: Final = "X-Agent-Workspace-Token"
 
-#: **Mirrors** of ``MAX_ARCHIVE_OPERATIONS`` and ``ARCHIVE_REQUEST_EXPIRES_S`` in
-#: ``cloud_agent.schemas.archive_requests``: this package runs on hosts, which have no control-plane
-#: code. ``test_sandbox_archive_presigned.py`` checks that the two agree.
-MAX_SIGNED_OPERATIONS: Final = 128
-MAX_SIGNED_EXPIRES_S: Final = 300
 #: The most of one object's calls signed in one request.
 SIGNING_WINDOW: Final = 32
 #: A request signed ahead is sent only while at least this much of it remains.

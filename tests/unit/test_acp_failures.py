@@ -19,13 +19,13 @@ from tests.unit.test_acp_session import (
     _update,
 )
 
+from cloud_agent_host.cli_events.normalized_event import ERROR, MESSAGE
 from cloud_agent_host.drivers import DriverError, TurnInput, TurnResult
-from cloud_agent_host.runtimes.events import ERROR, MESSAGE
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
 if TYPE_CHECKING:
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 _DONE = _answer("prompt-3", {"stopReason": "end_turn"})
 _FAILED = "\n\N{WARNING SIGN} agent executor error: generating and executing: "

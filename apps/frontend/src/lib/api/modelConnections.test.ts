@@ -37,7 +37,7 @@ describe('model connection API client', () => {
     );
 
     const [path, init] = vi.mocked(fetchWithAuth).mock.calls[0];
-    expect(path).toBe(`/v1/agent/model-connections/${connection.id}/recheck`);
+    expect(path).toBe(`/v1/model-connections/${connection.id}/recheck`);
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ model: 'vendor/model-a' });
     expectRequestsMatchContract();

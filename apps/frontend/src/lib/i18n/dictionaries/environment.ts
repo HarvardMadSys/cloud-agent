@@ -1,7 +1,6 @@
-export const environmentEn = {
-  'environment.title': 'Environment',
-  'environment.configure': 'Configure environment',
-  'environment.new': 'New environment',
+import { english } from '../english';
+
+export const environmentEn = english({
   'environment.loading': 'Loading…',
   'environment.loadFailed':
     'Environments could not be loaded. You can still run the task with the repository default, or retry.',
@@ -76,6 +75,9 @@ export const environmentEn = {
     'This environment has been removed. The workspace keeps the version it started with.',
   'environment.newVersionAvailable':
     'A newer version of this environment is saved. This workspace keeps version {revision}.',
+  'environment.newGlobalsAvailable':
+    'Your personal global variables were changed after this task started.',
+  'environment.newWorkspaceValues': 'Start a new task with the latest values',
   'environment.newWorkspace': 'Start a new task with the latest version',
   'environment.actions': 'Actions',
   'environment.run': 'Run',
@@ -90,4 +92,4 @@ export const environmentEn = {
   'environment.editSaved': 'Edit saved environment',
   'environment.openTeamSaved': 'Open team environment',
   'environment.createForRepository': 'Create an environment for this repository',
-};
+});

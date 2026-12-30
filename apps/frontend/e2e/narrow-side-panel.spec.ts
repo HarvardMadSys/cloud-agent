@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { box, noUnknownCalls } from './fixture';
+import { box, noUnknownCalls, openWorkspace, taskActions } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -44,7 +44,7 @@ async function expectFocusHeldBy(page: Page, count: number) {
   }
 }
 
-async function openWorkspace(page: Page) {
+async function open(page: Page) {
   await page.goto('/source');
   const toggle = page.getByRole('button', { name: 'Open workspace' });
   await toggle.click();
@@ -63,7 +63,7 @@ test.describe('at 884 px', () => {
   test('the workspace is a sheet at the window’s edge over the dimmed page, and gives it back', async ({
     page,
   }) => {
-    const { toggle, sheet } = await openWorkspace(page);
+    const { toggle, sheet } = await open(page);
 
     expect(await box(sheet)).toEqual({ x: 884 - 560, y: 0, width: 560, height: 685 });
     await expect(sheet).toHaveAttribute('aria-modal', 'true');
@@ -89,7 +89,7 @@ test.describe('at 884 px', () => {
   });
 
   test('a click on the dimmed page closes the sheet', async ({ page }) => {
-    const { toggle, sheet } = await openWorkspace(page);
+    const { toggle, sheet } = await open(page);
 
     await page.mouse.click(100, 400);
 
@@ -98,7 +98,7 @@ test.describe('at 884 px', () => {
   });
 
   test('the Context view stays the current one under the sheet', async ({ page }) => {
-    await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) =>
+    await page.route('**/api/v1/tasks/source/context**', (route) =>
       route.fulfill({ status: 404, json: { detail: 'No context' } }),
     );
     await page.goto('/source');
@@ -127,17 +127,25 @@ test.describe('at 884 px', () => {
 test.describe('at 404 px', () => {
   test.use({ viewport: { width: 404, height: 685 } });
 
-  test('the workspace covers the window, and its close button gives the page back', async ({
+  test('a part of the workspace covers the page under the bar, whose back gives it back', async ({
     page,
   }) => {
-    const { toggle, sheet } = await openWorkspace(page);
+    await page.goto('/source');
+    await openWorkspace(page, 'Changes');
+    const part = page.getByRole('region', { name: 'Task workspace' });
+    await settled(part);
 
-    expect(await box(sheet)).toEqual({ x: 0, y: 0, width: 404, height: 685 });
-    await expectFocusHeldBy(page, 8);
+    const bar = await box(page.locator('header.app-bar'));
+    const under = bar.y + bar.height;
+    expect(await box(part)).toEqual({ x: 0, y: under, width: 404, height: 685 - under });
+    await expect(page.getByRole('heading', { level: 1, name: 'Changes' })).toBeFocused();
+    // The conversation stays under it, out of reach.
+    const covered = page.locator('[inert]').filter({ has: page.locator('[data-conversation]') });
+    await expect(covered).toHaveCount(1);
 
-    await sheet.getByRole('button', { name: 'Close sidebar' }).click();
-    await expect(sheet).toBeHidden();
-    await expect(toggle).toBeFocused();
+    await page.getByRole('button', { name: 'Back to chat' }).click();
+    await expect(part).toBeHidden();
+    await expect(taskActions(page)).toBeFocused();
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   });
 });
@@ -178,14 +186,14 @@ const PATCH = [
 ].join('\n');
 
 async function scratchTask(page: Page) {
-  await page.route(/\/api\/v1\/agent\/jobs\/source(\/thread)?(\?|$)/, async (route) => {
+  await page.route(/\/api\/v1\/turns\/source(\/thread)?(\?|$)/, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     if (Array.isArray(body.jobs))
       body.jobs = body.jobs.map((job: object) => ({ ...job, repo: null }));
     await route.fulfill({ response, json: { ...body, repo: null } });
   });
-  await page.route('**/api/v1/agent/jobs/source/git', (route) =>
+  await page.route('**/api/v1/tasks/source/git', (route) =>
     route.fulfill({
       json: {
         available: true,
@@ -198,7 +206,7 @@ async function scratchTask(page: Page) {
       },
     }),
   );
-  await page.route('**/api/v1/agent/jobs/source/files**', (route) => {
+  await page.route('**/api/v1/tasks/source/files**', (route) => {
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
     const root = {
       source: 'workspace',
@@ -229,9 +237,8 @@ for (const width of [884, 404]) {
     }) => {
       await scratchTask(page);
       await page.goto('/source');
-      await page.getByRole('button', { name: 'Open workspace' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Task workspace' });
-      await sheet.getByRole('tab', { name: /^Git/ }).click();
+      await openWorkspace(page, 'Changes');
+      const sheet = page.locator('#job-workspace-pane');
       const git = sheet.getByLabel('Git workspace');
 
       await expect(git.getByRole('tab', { name: /^preview$/i })).toHaveAttribute(

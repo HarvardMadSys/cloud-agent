@@ -15,8 +15,8 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 
-from cloud_agent.application import session_fork
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.application.turns import session_fork
+from cloud_agent.domain.session_fork import ForkRefused
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
@@ -39,7 +39,7 @@ async def _forked_with(
         raise ForkRefused("host_removed")
 
     monkeypatch.setattr(store, "prepare_session_fork", _prepare)
-    response = await client.post(f"/v1/agent/jobs/{source_id}/fork", **request)
+    response = await client.post(f"/v1/turns/{source_id}/fork", **request)
     assert response.status_code == 409
     return seen
 
@@ -85,9 +85,7 @@ async def test_an_edit_and_rewind_says_so_to_the_store(
 async def test_a_fork_request_with_an_unknown_purpose_is_refused(client: AsyncClient) -> None:
     source_id = await _create_job(client)
 
-    response = await client.post(
-        f"/v1/agent/jobs/{source_id}/fork", json={"side_chat": "sometimes"}
-    )
+    response = await client.post(f"/v1/turns/{source_id}/fork", json={"side_chat": "sometimes"})
 
     assert response.status_code == 422
 

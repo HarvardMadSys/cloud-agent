@@ -8,26 +8,12 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from typing import Any
 
     import asyncpg
 
 
 logger = get_logger(__package__)
-
-
-def _changed_settings(
-    stored: Mapping[str, Any], changes: Mapping[str, int | None]
-) -> dict[str, Any]:
-    """Apply an admin's change to stored settings: set each value, or drop it on None."""
-    updated = dict(stored)
-    for key, value in changes.items():
-        if value is None:
-            updated.pop(key, None)
-        else:
-            updated[key] = value
-    return updated
 
 
 class HostPoolBase:
@@ -52,4 +38,6 @@ class HostPoolBase:
         host["config_reports"] = load_json(host.get("config_reports")) or {}
         if "capacity_snapshot" in host:
             host["capacity_snapshot"] = load_json(host["capacity_snapshot"])
+        if "cpu_logical_count" in host:
+            host["cpu_logical_count"] = load_json(host["cpu_logical_count"])
         return host

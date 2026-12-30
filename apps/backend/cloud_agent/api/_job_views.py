@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, cast, get_args
 
 from cloud_agent.domain.execution import QUEUED, RUNNING, SUCCEEDED
 from cloud_agent.domain.sandbox_group import GroupState
-from cloud_agent.goals.models import GoalView
-from cloud_agent.schemas.events import EVENT_TYPE_PATTERN
+from cloud_agent.schemas.goals import GoalView
 from cloud_agent.schemas.jobs import (
     BASE_REF_METADATA_KEY,
     AgentJobResponse,
@@ -18,12 +16,6 @@ from cloud_agent.schemas.jobs import (
 from cloud_agent.schemas.mcp import McpBindingSummary
 from cloud_agent.schemas.messages import AgentPendingMessageAttachment, AgentPendingMessageResponse
 from cloud_agent.schemas.projects import ThreadRepositoryView
-from cloud_agent.schemas.resources import (
-    AgentAttemptSummary,
-    AttemptResources,
-    ProcessObservation,
-    ToolCallResources,
-)
 from cloud_agent_shared.event_payloads import flattened_event_payload
 from cloud_agent_shared.git.branches import branch_name_for
 from cloud_agent_shared.runtime_catalog import runtime_forks
@@ -34,14 +26,6 @@ if TYPE_CHECKING:
     from typing import Any
 
     from cloud_agent.schemas.jobs import NativeForkBlocker
-
-
-_EVENT_PAGE_SIZE = 500
-
-
-# The SSE writer validates on its own: a stored event type must not be able to
-# break out of the ``event:`` field and inject frames into the owner's stream.
-_SAFE_EVENT_TYPE = re.compile(EVENT_TYPE_PATTERN)
 
 
 def _iso(value: Any) -> str | None:
@@ -57,44 +41,6 @@ def _attempt_duration_ms(telemetry: dict[str, Any] | None) -> int | None:
     if started is None or finished is None:
         return None
     return max(0, int((finished - started).total_seconds() * 1000))
-
-
-def _attempt_resources(telemetry: dict[str, Any] | None) -> AttemptResources | None:
-    """Shape the resource rollup, or None when no accounting record was reported."""
-    if not telemetry or telemetry.get("sampler_version") is None:
-        return None
-    return AttemptResources(
-        cpu_usec=telemetry.get("cpu_usec"),
-        mem_peak_bytes=telemetry.get("mem_peak_bytes"),
-        mem_avg_bytes=telemetry.get("mem_avg_bytes"),
-        io_read_bytes=telemetry.get("io_read_bytes"),
-        io_write_bytes=telemetry.get("io_write_bytes"),
-        net_rx_bytes=telemetry.get("net_rx_bytes"),
-        net_tx_bytes=telemetry.get("net_tx_bytes"),
-        sample_count=telemetry.get("sample_count") or 0,
-        coverage=float(telemetry.get("coverage") or 0.0),
-        sampler_version=telemetry.get("sampler_version"),
-        tool_time_ms=telemetry.get("tool_time_ms"),
-        tool_calls=[ToolCallResources(**call) for call in telemetry.get("tool_calls") or []],
-        tool_calls_truncated=bool(telemetry.get("tool_calls_truncated")),
-        process_observer=telemetry.get("process_observer"),
-        process_observation_complete=bool(telemetry.get("process_observation_complete")),
-        process_events_lost=int(telemetry.get("process_events_lost") or 0),
-        processes_truncated=bool(telemetry.get("processes_truncated")),
-        processes=[ProcessObservation(**process) for process in telemetry.get("processes") or []],
-    )
-
-
-def _attempt_summary_response(telemetry: dict[str, Any]) -> AgentAttemptSummary:
-    """Shape one attempt without losing its identity at the API boundary."""
-    return AgentAttemptSummary(
-        attempt_id=telemetry["attempt_id"],
-        attempt_no=telemetry["attempt_no"],
-        continuity_mode=telemetry.get("continuity_mode"),
-        context_status=telemetry.get("context_status"),
-        started_at=_iso(telemetry.get("started_at")),
-        duration_ms=_attempt_duration_ms(telemetry),
-    )
 
 
 def _goal_view(goal: dict[str, Any] | None) -> GoalView | None:
@@ -171,7 +117,6 @@ def native_fork_blocker(
 def _job_response(
     job: Mapping[str, Any],
     telemetry: dict[str, Any] | None = None,
-    attempt_telemetry: list[dict[str, Any]] | None = None,
 ) -> AgentJobResponse:
     """Shape a store job row for the owner-facing API."""
     # A row stored before ``MAX_JOB_METADATA_DEPTH`` may nest deeper than a response can.
@@ -257,14 +202,9 @@ def _job_response(
         workspace_pull_requests=[
             AgentPullRequestSummary(**pr) for pr in (sandbox.get("workspace_pull_requests") or [])
         ],
-        workspace_epoch=sandbox.get("workspace_epoch"),
         started_at=_iso((telemetry or {}).get("started_at")),
         finished_at=_iso((telemetry or {}).get("finished_at")),
         duration_ms=_attempt_duration_ms(telemetry),
-        resources=_attempt_resources(telemetry),
-        attempt_telemetry=[
-            _attempt_summary_response(attempt) for attempt in (attempt_telemetry or [])
-        ],
     )
 
 

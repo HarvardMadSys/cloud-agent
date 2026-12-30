@@ -1,0 +1,87 @@
+@layer base {
+  /*
+   * A finger has no pointer to show what it is over, so a control answers the press itself: it is
+   * tinted while held, over whatever ground it has. That replaces the flash that phones draw over
+   * a link, and a second press soon after the first is a press, not a zoom.
+   */
+  @media (pointer: coarse) {
+    html {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :where(a, button, summary, label, [role='button'], [role='option'], [role^='menuitem']) {
+      touch-action: manipulation;
+    }
+
+    /* `html` outweighs preflight's rule for a button, and no class. */
+    html
+      :where(a[href], button, summary, [role='button'], [role='option'], [role^='menuitem']):where(
+        :active:not(:disabled, [aria-disabled='true'], :has(:is(a, button):active))
+      ) {
+      background-image: linear-gradient(
+        rgb(var(--ui-foreground) / 0.07),
+        rgb(var(--ui-foreground) / 0.07)
+      );
+    }
+  }
+}
+
+@layer components {
+  @media (pointer: coarse) {
+    /* A menu opens with the focus on its first row. Under a finger that row would look chosen. */
+    [role^='menuitem']:focus:not(:focus-visible, :active, [aria-checked='true']) {
+      background-color: transparent;
+    }
+
+    .ui-button,
+    .ui-icon-button,
+    .ui-tab,
+    .ui-input {
+      min-height: 44px;
+    }
+
+    .ui-icon-button {
+      min-width: 44px;
+    }
+
+    .ui-icon-button.ui-ghost-end {
+      margin-inline-end: calc((var(--ui-glyph, 1rem) - 44px) / 2);
+    }
+
+    .ui-icon-button-row {
+      --ui-reach: 10px;
+      margin-block: -13px;
+    }
+
+    /* A finger gets 44px, and the row stays as tall as its words: the margins
+       lay the rest over the space around it. */
+    .ui-button-quiet {
+      min-width: 44px;
+    }
+
+    .ui-quiet-row .ui-button-quiet {
+      margin-block: -8px;
+    }
+
+    .ui-quiet-row {
+      gap: 16px 0;
+    }
+
+    .ui-quiet-group:first-child {
+      margin-inline-start: -11px;
+    }
+  }
+
+  /* 16px text keeps mobile Safari from zooming when a field is focused. A size set by a utility
+     beats this one, so a field smaller for a mouse says so in a class above. */
+  @media (pointer: coarse) and (max-width: 767px) {
+    .ui-input,
+    .account-form .ui-input {
+      font-size: 16px;
+    }
+
+    .ui-input-code {
+      line-height: 1.25rem;
+    }
+  }
+}

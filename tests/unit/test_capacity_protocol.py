@@ -20,13 +20,14 @@ from cloud_agent.schemas.capacity_protocol import (
     HostCapacityReport,
     admin_capacity_view,
     bucket_for,
+    first_history_point,
     history_point_grid,
     history_point_write_from_block,
     history_window,
     parse_capacity_block,
 )
 from cloud_agent.schemas.hosts import HostHeartbeatRequest
-from cloud_agent_host.observe.sandbox_inventory import OTHER_STATES
+from cloud_agent_host.container.sandbox_inventory import OTHER_STATES
 from cloud_agent_shared import host_capacity
 
 SAMPLE_ID = "00000000-0000-4000-8000-000000000001"
@@ -88,9 +89,8 @@ def test_an_absent_block_is_not_an_error() -> None:
     assert parse_capacity_block(None) is None
 
 
-@pytest.mark.parametrize(
-    "block",
-    [
+def test_an_unusable_block_is_dropped() -> None:
+    blocks: list[object] = [
         "not-an-object",
         {"schema_version": 2, "sample_id": SAMPLE_ID},
         capacity_block(schema_version=99),
@@ -104,10 +104,8 @@ def test_an_absent_block_is_not_an_error() -> None:
         capacity_block(memory_total_bytes=None, missing={"cpu": None, "memory": None}),
         capacity_block(cpu_window_seconds=None),
         capacity_block(linux_boot_id=None),
-    ],
-)
-def test_an_unusable_block_is_dropped(block: object) -> None:
-    assert parse_capacity_block(block) is None
+    ]
+    assert [block for block in blocks if parse_capacity_block(block) is not None] == []
 
 
 def test_an_oversized_block_is_refused_before_parsing() -> None:
@@ -402,7 +400,6 @@ def test_a_cpu_gap_does_not_hide_the_memory_point() -> None:
     assert points[0].cpu_missing_reason == "warming_up"
     assert points[0].memory_used_bytes == 512
     assert points[0].memory_used_percent == pytest.approx(50.0)
-    assert points[0].memory_used_bytes == 512
 
 
 def test_the_window_ends_at_the_last_complete_minute() -> None:
@@ -417,6 +414,25 @@ def test_the_window_ends_at_the_last_complete_minute() -> None:
     assert all(point.sampled_at is None for point in points)
     assert len(points) == HISTORY_RANGES["1h"] // 60 + 1
     assert since == until - timedelta(hours=1)
+
+
+@pytest.mark.parametrize(
+    ("asked", "begins"),
+    [
+        (None, "11:33"),
+        ("2026-09-11T12:30:40+00:00", "12:30"),
+        ("2026-09-11T14:30:40+02:00", "12:30"),
+        ("0001-01-01T00:00:00+14:00", "11:33"),
+        ("9999-12-31T23:59:59-12:00", "12:33"),
+    ],
+)
+def test_the_points_begin_at_a_minute_of_the_window(asked: str | None, begins: str) -> None:
+    since, until = history_window(
+        now=datetime(2026, 9, 11, 12, 34, 20, tzinfo=UTC), seconds=HISTORY_RANGES["1h"]
+    )
+    points_since = None if asked is None else datetime.fromisoformat(asked)
+    first = first_history_point(points_since=points_since, since=since, until=until)
+    assert first == datetime.fromisoformat(f"2026-09-11T{begins}:00+00:00")
 
 
 # ── Storage: a sub-block that can fail without taking the host with it ──
@@ -489,9 +505,10 @@ def test_a_runner_with_no_storage_capability_reads_as_not_reported() -> None:
     assert view.inventory is not None
 
 
-@pytest.mark.parametrize(
-    "storage",
-    [
+def test_a_malformed_storage_sub_block_costs_only_the_storage_field() -> None:
+    """CPU, memory and the inventory are independent facts about a live host."""
+    wrong = []
+    for storage in [
         storage_block(total_bytes=True),
         storage_block(total_bytes="107374182400"),
         storage_block(total_bytes=-1),
@@ -500,18 +517,17 @@ def test_a_runner_with_no_storage_capability_reads_as_not_reported() -> None:
         storage_block(target="bad\x00target"),
         {"source": "linux_overlay_root_statvfs", "total_bytes": 100 * GIB},
         "not-an-object",
-    ],
-)
-def test_a_malformed_storage_sub_block_costs_only_the_storage_field(storage: object) -> None:
-    """CPU, memory and the inventory are independent facts about a live host."""
-    report = parse_capacity_block(capacity_block(storage=storage))
-
-    assert report is not None
-    assert report.storage is None
-    assert report.missing.storage == "invalid_sample"
-    assert report.cpu_percent == pytest.approx(37.2)
-    assert report.memory_total_bytes == 137_438_953_472
-    assert report.inventory.running == 3
+    ]:
+        report = parse_capacity_block(capacity_block(storage=storage))
+        if report is None or (
+            report.storage,
+            report.missing.storage,
+            report.cpu_percent,
+            report.memory_total_bytes,
+            report.inventory.running,
+        ) != (None, "invalid_sample", 37.2, 137_438_953_472, 3):
+            wrong.append((storage, report))
+    assert not wrong
 
 
 def block_without_the_missing_map(**overrides: object) -> dict:

@@ -1,10 +1,10 @@
 import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, withQuery } from './request';
 
-const RUNS = '/admin/agent/profiling-runs';
-const MEASUREMENTS = '/admin/agent/measurements';
-const WRITER = '/admin/agent/measurement-writer';
-const CONTROL = '/admin/agent/profiling-control';
+const RUNS = '/v1/admin/profiling-runs';
+const MEASUREMENTS = '/v1/admin/measurements';
+const WRITER = '/v1/admin/measurement-writer';
+const CONTROL = '/v1/admin/profiling-control';
 
 export type ProfilingRun = ApiSchemas['ProfilingRun'];
 

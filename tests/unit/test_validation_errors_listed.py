@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi.testclient import TestClient
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api._parameters import MAX_PERSON_BODY_ENTRIES
 from cloud_agent.api._sensitive_routes import (
@@ -32,7 +32,9 @@ from cloud_agent.api._sensitive_routes import (
     MAX_MESSAGE_CHARS,
 )
 from cloud_agent.api.deps import get_owner_directory
+from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.app import create_app, create_mcp_app
+from cloud_agent.domain.agent_access import AgentAccess
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -47,7 +49,7 @@ LONG = "K" * 100_000
 ROUTES: dict[str, tuple[str, str, dict[str, str], dict[str, Any]]] = {
     "owner": (
         "POST",
-        "/v1/agent/skills",
+        "/v1/skills",
         {},
         {"name": "review", "description": "Review.", "instructions": "Read it."},
     ),
@@ -57,10 +59,10 @@ ROUTES: dict[str, tuple[str, str, dict[str, str], dict[str, Any]]] = {
         {},
         {"identifier": "person@example.edu", "password": "Correct1Horse"},
     ),
-    "environment": ("POST", "/v1/agent/environments", {}, {"name": "env", "revision": 0}),
+    "environment": ("POST", "/v1/environments", {}, {"name": "env", "revision": 0}),
     "administrator": (
         "PUT",
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         {"Authorization": f"Bearer {ADMIN_TOKEN}"},
         {"settings": {}},
     ),
@@ -79,12 +81,14 @@ def client() -> Iterator[TestClient]:
         use_session_secret(patch)
         patch.setenv("ADMIN_TOKEN", ADMIN_TOKEN)
         app = create_app()
+        use_services(app)
         app.dependency_overrides[get_owner_directory] = _Gateway
         app.dependency_overrides[authenticate_agent_owner] = lambda: {
             "user_id": "user-owner",
             "role": "free",
             "authenticated": True,
         }
+        app.dependency_overrides[authenticate_host] = lambda: "host-a"
         yield TestClient(app, raise_server_exceptions=False)
 
 
@@ -158,7 +162,7 @@ def test_errors_nested_in_a_body_are_listed_in_the_order_validation_found_them(
     }
 
     response = client.post(
-        "/v1/agent/environments",
+        "/v1/environments",
         content=json.dumps(body).encode(),
         headers=JSON,
     )
@@ -177,7 +181,7 @@ def test_a_refused_value_is_not_repeated_however_large(client: TestClient) -> No
     # holds the rest: one more is refused whole, before validation.
     body = {"unknown": dict.fromkeys(_unknown(MAX_PERSON_BODY_ENTRIES - 1), 0)}
 
-    response = client.post("/v1/agent/skills", content=json.dumps(body).encode(), headers=JSON)
+    response = client.post("/v1/skills", content=json.dumps(body).encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == [
@@ -205,7 +209,7 @@ def test_a_long_key_is_cut_in_every_location_that_names_it(client: TestClient) -
     body = {"text": "x", "server_secrets": {LONG: {f"name_{i}": 0 for i in range(errors)}}}
 
     response = client.post(
-        "/v1/agent/mcp/connections/import", content=json.dumps(body).encode(), headers=JSON
+        "/v1/mcp/connections/import", content=json.dumps(body).encode(), headers=JSON
     )
 
     assert response.status_code == 422, response.text
@@ -224,9 +228,7 @@ def test_a_deep_location_keeps_its_first_steps(client: TestClient) -> None:
     for _ in range(depth):
         value = {"k": value}
 
-    response = client.post(
-        "/v1/agent/skills", content=json.dumps({"name": value}).encode(), headers=JSON
-    )
+    response = client.post("/v1/skills", content=json.dumps({"name": value}).encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
     (entry,) = response.json()["detail"]
@@ -235,16 +237,16 @@ def test_a_deep_location_keeps_its_first_steps(client: TestClient) -> None:
 
 
 def test_a_long_message_is_cut(client: TestClient) -> None:
-    """A validator's message can name what it refused."""
-    body = {"settings": {LONG: 1}}
+    """A message can name what it refused, here the kind of an operation."""
+    body = {"bucket": "archives", "operations": [{"action": LONG}]}
 
-    response = client.put(
-        "/admin/agent/host-settings", content=json.dumps(body).encode(), headers=ADMIN
+    response = client.post(
+        "/v1/agent/host/archive-requests", content=json.dumps(body).encode(), headers=JSON
     )
 
     assert response.status_code == 422, response.text
     (entry,) = response.json()["detail"]
-    assert entry["loc"] == ["body", "settings"]
+    assert entry["loc"] == ["body", "operations", 0]
     assert len(entry["msg"]) == MAX_MESSAGE_CHARS + len(CUT)
     assert entry["msg"].endswith("K" + CUT)
     assert len(response.content) < MAX_MESSAGE_CHARS + 200

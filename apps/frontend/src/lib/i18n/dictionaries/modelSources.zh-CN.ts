@@ -3,6 +3,7 @@ import type { modelSourcesEn } from './modelSources';
 export const modelSourcesZhCN: Record<keyof typeof modelSourcesEn, string> = {
   'modelSource.setupTitle': '连接自己的模型后即可开始任务',
   'modelSource.setupDescription': '填写 FreeInference 或其他服务商的 Base URL、API key 和模型 ID。',
+  'modelSource.setupDescriptionFirst': '你需要一个模型服务商的 API key。',
   'modelSource.setupDescriptionProvided': '本部署提供的 {name} 目前没有此账号可用的模型。',
   'modelSource.setupAction': '设置模型连接',
   'modelSource.connectionOffTitle': '启用模型连接后即可开始任务',

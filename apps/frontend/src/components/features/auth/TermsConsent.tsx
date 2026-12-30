@@ -6,6 +6,7 @@
 // follow the text, each with its own box, and Agree waits for all of them.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { ModalLayer } from '@/components/ui/DialogFrame';
 import { CheckIcon } from '@/components/ui/icons';
@@ -140,7 +141,7 @@ function ExternalTerms({ url }: { url: string }) {
     <div className="space-y-4 text-[15px] leading-7">
       <p>{t('terms.externalIntro')}</p>
       <a
-        className="ui-button ui-button-secondary inline-flex"
+        className={`${buttonClass('secondary')} inline-flex`}
         href={url}
         target="_blank"
         rel="noopener noreferrer"
@@ -261,21 +262,14 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
           {hintFor(consent, t)}
         </p>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
-          <button
-            type="button"
-            className="ui-button ui-button-secondary"
-            onClick={consent.disagree}
-          >
-            {t('terms.disagreeButton')}
-          </button>
-          <button
-            type="button"
-            className="ui-button ui-button-primary"
+          <Button onClick={consent.disagree}>{t('terms.disagreeButton')}</Button>
+          <Button
+            look="primary"
             disabled={!consent.reached || !consent.complete}
             onClick={consent.agree}
           >
             {t('terms.agreeButton')}
-          </button>
+          </Button>
         </div>
       </div>
     </ModalLayer>
@@ -330,14 +324,9 @@ export function TermsConsent({ consent }: { consent: TermsConsentState }) {
           </p>
         </div>
       </div>
-      <button
-        ref={consent.opener}
-        type="button"
-        className="ui-button ui-button-secondary shrink-0"
-        onClick={consent.show}
-      >
+      <Button ref={consent.opener} className="shrink-0" onClick={consent.show}>
         {consent.agreed ? t('terms.readAgain') : t('terms.read')}
-      </button>
+      </Button>
       {consent.open && <TermsDialog consent={consent} scroll={scroll} />}
     </div>
   );

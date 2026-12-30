@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, get_args
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -15,19 +15,24 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_owner_directory, get_storage, require_store
 from cloud_agent.api.errors import error_detail, typed_error
-from cloud_agent.profile.user_avatar import generate_user_avatar
+from cloud_agent.profile.user_avatar import account_companion, generate_user_avatar
 from cloud_agent.profile.user_profile import (
     MAX_PROFILE_REQUEST_BYTES,
     PROFILE_IMAGE_CHOICE,
+    ChooseCompanion,
+    CompanionChoice,
+    CompanionChoices,
+    CompanionResponse,
     ProfileConflict,
     ProfileResponse,
     UpdateProfile,
     sanitize_profile_image,
 )
+from cloud_agent.schemas.user_profile import CompanionSpecies
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.user_profile import UserProfileRepository
     from cloud_agent.schemas.user_profile import ProfileView
+    from cloud_agent.storage.assembly import Storage
 
 #: The type of the 422 that refuses the picture, and nothing else.
 IMAGE_REFUSED = "invalid_profile_image"
@@ -60,21 +65,23 @@ class _SaveProfileRoute(_ProfileRoute, AdmittedBodyRoute):
     read_s: ClassVar[float] = 120.0
 
 
-router = APIRouter(prefix="/v1/agent/profile", tags=["profile"], route_class=_ProfileRoute)
+router = APIRouter(prefix="/v1/profile", tags=["profile"], route_class=_ProfileRoute)
 
 
-class _ProfileStorage(Protocol):
-    """The profile surface reaches only its owner's display-profile repository."""
-
-    user_profile: UserProfileRepository
+def _companion(user_id: str, chosen: CompanionSpecies | None) -> CompanionResponse:
+    return CompanionResponse(
+        companion=account_companion(user_id, chosen),
+        companion_chosen=chosen is not None,
+        companion_data_url=generate_user_avatar(user_id, companion=chosen).data_url,
+    )
 
 
 def _response(saved: ProfileView, *, user_id: str, email: str) -> ProfileResponse:
-    """Answer with the saved fields, the email and the account's fixed companion."""
+    """Answer with the saved fields, the email and the account's companion."""
     return ProfileResponse(
-        **saved.model_dump(),
+        **saved.model_dump(exclude={"companion"}),
+        **_companion(user_id, saved.companion).model_dump(),
         email=email,
-        companion_data_url=generate_user_avatar(user_id).data_url,
     )
 
 
@@ -90,7 +97,7 @@ async def _email(owners: LocalOwnerDirectory, user_id: str) -> str:
 @router.get("", response_model=ProfileResponse)
 async def read_profile(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProfileStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> ProfileResponse:
     """Read the signed-in owner's display profile and current account email."""
@@ -99,10 +106,41 @@ async def read_profile(
     return _response(saved, user_id=user["user_id"], email=email)
 
 
+@router.get("/companions", response_model=CompanionChoices)
+async def read_companions(
+    user: dict[str, Any] = Depends(require_agent_owner),
+) -> CompanionChoices:
+    """Draw every companion with this account's pose and expression."""
+    return CompanionChoices(
+        companions=[
+            CompanionChoice(
+                companion=species,
+                data_url=generate_user_avatar(user["user_id"], companion=species).data_url,
+            )
+            for species in get_args(CompanionSpecies)
+        ]
+    )
+
+
+@router.put("/companion", response_model=CompanionResponse)
+async def choose_companion(
+    body: ChooseCompanion,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: Storage | None = Depends(get_storage),
+) -> CompanionResponse:
+    """Save the owner's choice.
+
+    The last choice wins. It leaves the profile's revision alone, so a form open on the names
+    can still be saved.
+    """
+    await require_store(store).user_profile.choose_companion(user["user_id"], body.companion)
+    return _companion(user["user_id"], body.companion)
+
+
 async def save_profile(
     body: UpdateProfile,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProfileStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> ProfileResponse:
     """Persist names and a sanitized picture at the profile revision the owner read."""

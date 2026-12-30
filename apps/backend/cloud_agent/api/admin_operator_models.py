@@ -9,12 +9,10 @@ the old state; a new key does not, as no process holds it.
 
 from __future__ import annotations
 
-import asyncio
-import hmac
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
-from fastapi import Depends, HTTPException, Query, Request, Response
+from fastapi import Depends, Query, Request, Response
 from pydantic import Field
 
 from cloud_agent.api._admin_router import admin_router
@@ -25,45 +23,20 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.api.errors import error_detail, typed_error
+from cloud_agent.api.errors import typed_error
 from cloud_agent.api.model_connections import (
     _VERIFY_RESPONSES,
     ModelStatusView,
     _ConnectionRoute,
     _Fields,
-    verification_failed,
 )
-from cloud_agent.application.model_connection_check import (
-    CHECK_MESSAGES,
-    CheckStop,
-    ListedModel,
-    discover_listing,
+from cloud_agent.application.models.model_connection_status import connection_statuses
+from cloud_agent.application.models.model_connections import model_connections_enabled
+from cloud_agent.application.models.operator_model_connections import (
+    OperatorModelConnections,
+    SavedEdit,
 )
-from cloud_agent.application.model_connection_save import (
-    VerificationRefused,
-    VerificationTimedOut,
-    edited_checks,
-    plan_edit,
-    repeated_checks,
-    unfinished_models,
-    verify_endpoint,
-)
-from cloud_agent.application.model_connection_status import connection_statuses, verification_status
-from cloud_agent.application.model_connections import (
-    model_connections_enabled,
-    operator_connection_cipher,
-)
-from cloud_agent.application.operator_models import (
-    invalidate_operator_connection,
-    new_operator_connection_id,
-)
-from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.model_connections import (
-    ModelConnectionConflict,
-    ModelConnectionModelTaken,
-    taken_model,
-)
-from cloud_agent.domain.operator_models import listed_prices, model_notes
+from cloud_agent.domain.operator_models import model_notes
 from cloud_agent.schemas.config import ProvidedModelNote
 from cloud_agent.schemas.operator_models import (
     OperatorModelConnectionList,
@@ -73,39 +46,18 @@ from cloud_agent.schemas.operator_models import (
     OperatorModelUsageResponse,
     OperatorModelUsageRow,
 )
-from cloud_agent_shared.model_connections import (
-    MAX_API_KEY_CHARS,
-    MAX_MODELS,
-    is_operator_connection_id,
-)
+from cloud_agent_shared.model_connections import MAX_API_KEY_CHARS
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from cloud_agent.application.model_connection_save import EditPlan
     from cloud_agent.domain.operator_models import ModelPrices
-    from cloud_agent.ports import (
-        AuditRepository,
-        HostPoolRepository,
-        LocalAccountRepository,
-        OperatorModelRepository,
-        ResidencyRepository,
-    )
+    from cloud_agent.storage.assembly import Storage
 
 _MAX_USAGE_ROWS = 2000
 _MAX_USAGE_DAYS = 92
 
 
-class _Storage(Protocol):
-    audit: AuditRepository
-    host_pool: HostPoolRepository
-    local_accounts: LocalAccountRepository
-    operator_models: OperatorModelRepository
-    residency: ResidencyRepository
-
-
 router = admin_router(
-    "/admin/agent/operator-model-connections",
+    "/v1/admin/operator-model-connections",
     tags=["operator-model-connections"],
     route_class=_ConnectionRoute,
 )
@@ -158,166 +110,14 @@ def _view(row: dict[str, Any], prices: dict[str, ModelPrices]) -> OperatorModelC
     )
 
 
-async def _answer(store: _Storage, row: dict[str, Any]) -> OperatorModelConnectionView:
+async def _answer(store: Storage, row: dict[str, Any]) -> OperatorModelConnectionView:
     prices = await store.operator_models.operator_prices(connection_ids=[row["id"]])
     return _view(row, prices[row["id"]])
 
 
-def _cipher() -> Any:
-    try:
-        return operator_connection_cipher()
-    except CredentialCipherError:
-        raise typed_error(
-            503,
-            "operator_model_connections_unconfigured",
-            "Provided models need the deployment's settings encryption key.",
-        ) from None
-
-
-async def _live(store: _Storage, connection_id: str) -> dict[str, Any]:
-    row = (
-        await store.operator_models.get_operator_connection(connection_id=connection_id)
-        if is_operator_connection_id(connection_id)
-        else None
-    )
-    if row is None or row.get("deleted_at") is not None:
-        raise typed_error(
-            404, "operator_model_connection_not_found", "Provided model connection not found."
-        )
-    return row
-
-
-def _require_enabled() -> None:
-    if not model_connections_enabled():
-        raise typed_error(
-            403,
-            "model_connections_disabled",
-            "This deployment has model connections switched off.",
-        )
-
-
-def _taken(name: str) -> HTTPException:
-    return typed_error(
-        409,
-        "operator_model_connection_name_taken",
-        f"A provided connection is already named {name}.",
-    )
-
-
-def _changed() -> HTTPException:
-    return typed_error(
-        409,
-        "operator_model_connection_changed",
-        "The connection changed while this was being saved. Nothing was saved; try again.",
-    )
-
-
-async def _model_taken(store: _Storage, models: list[str], *, other_than: str = "") -> None:
-    """Refuse a model another provided connection lists, before anything is verified."""
-    rows = await store.operator_models.list_operator_connections()
-    taken = taken_model(models, rows, other_than=other_than)
-    if taken is not None:
-        raise _provided_elsewhere(*taken)
-
-
-def _provided_elsewhere(model: str, name: str) -> HTTPException:
-    return HTTPException(
-        409,
-        error_detail(
-            "operator_model_model_taken",
-            f"{model} is already provided by {name}.",
-            taken={"model": model, "connection": name},
-        ),
-    )
-
-
-async def _name_taken(store: _Storage, name: str, *, other_than: str = "") -> bool:
-    rows = await store.operator_models.list_operator_connections()
-    return any(row["name"].lower() == name.lower() and row["id"] != other_than for row in rows)
-
-
-#: How long a listing is read for a request that may verify its models next: with
-#: ``SILENT_TIMEOUT_S``, less than proxies commonly wait for an answer.
-_LISTING_TIMEOUT_S = 15.0
-
-
-async def _listing(*, base_url: str, api_key: str) -> list[ListedModel]:
-    """What the provider lists for this key, or the refusal that saves nothing."""
-    try:
-        async with asyncio.timeout(_LISTING_TIMEOUT_S):
-            listed = await discover_listing(base_url=base_url, api_key=api_key)
-    except CheckStop as stop:
-        raise typed_error(
-            422,
-            "operator_model_listing_failed",
-            "The provider's model list could not be read with this key: "
-            + CHECK_MESSAGES[stop.category],
-        ) from None
-    except TimeoutError:
-        raise typed_error(
-            422,
-            "operator_model_listing_failed",
-            "The provider's model list could not be read with this key: "
-            + CHECK_MESSAGES["unreachable"],
-        ) from None
-    if not listed:
-        raise typed_error(
-            422, "operator_model_listing_empty", "The provider lists no model for this key."
-        )
-    if len(listed) > MAX_MODELS:
-        raise typed_error(
-            422,
-            "operator_model_listing_too_long",
-            f"The provider lists {len(listed)} models for this key, and a provided "
-            f"connection offers at most {MAX_MODELS}. Limit the key at the provider to "
-            "the models this deployment should provide.",
-        )
-    return listed
-
-
-async def _store_listing(store: _Storage, connection_id: str, listed: list[ListedModel]) -> None:
-    """Keep the prices and context size the provider's listing gives each model."""
-    await store.operator_models.set_operator_prices(
-        connection_id=connection_id,
-        prices={entry.id: listed_prices(entry.pricing) for entry in listed},
-        context_lengths={entry.id: entry.context_length for entry in listed},
-    )
-
-
-async def _verified(
-    *, base_url: str, api_key: str, models: list[str], again: Sequence[str] = ()
-) -> dict[str, dict[str, Any]]:
-    """Every model's facts at this endpoint, or the HTTP refusal that saves nothing.
-
-    It is refused if no agent can use any of ``models``, whatever the check of ``again``, which
-    are listed already, finds.
-    """
-    try:
-        results = await verify_endpoint(
-            base_url=base_url, api_key=api_key, models=[*models, *again], every=False
-        )
-    except VerificationTimedOut:
-        raise typed_error(
-            504,
-            "model_connection_verification_timeout",
-            "Verification took too long. Nothing was saved; check the Base URL and try again.",
-        ) from None
-    except VerificationRefused as refused:
-        results = refused.results
-    statuses = [verification_status(model, results[model]) for model in models]
-    if statuses and not any(status["runtimes"] for status in statuses):
-        raise verification_failed(
-            "No model this key lists could be verified for any agent. Nothing was saved."
-            if not again
-            else "No model this key lists anew could be verified for any agent. Nothing was saved.",
-            VerificationRefused(statuses),
-        )
-    return results
-
-
 async def _audit(
     request: Request,
-    store: _Storage,
+    store: Storage,
     actor: str,
     action: str,
     row: dict[str, Any],
@@ -334,7 +134,7 @@ async def _audit(
 
 @router.get("", response_model=OperatorModelConnectionList)
 async def list_connections(
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionList:
     """Every provided connection, with its models, their prices and their verification."""
     store = require_store(store)
@@ -357,34 +157,12 @@ async def create_connection(
     request: Request,
     body: OperatorModelConnectionCreate,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Read what the key lists, verify it, then add the connection, disabled."""
-    _require_enabled()
+    OperatorModelConnections.require_enabled()
     store = require_store(store)
-    cipher = _cipher()
-    if await _name_taken(store, body.name):
-        raise _taken(body.name)
-    listed = await _listing(base_url=body.base_url, api_key=body.api_key)
-    models = [entry.id for entry in listed]
-    await _model_taken(store, models)
-    checks = await _verified(base_url=body.base_url, api_key=body.api_key, models=models)
-    try:
-        row = await store.operator_models.create_operator_connection(
-            values={
-                "id": new_operator_connection_id(),
-                "name": body.name,
-                "base_url": body.base_url,
-                "models": models,
-                "api_key_ciphertext": cipher.encrypt(body.api_key),
-                "model_checks": checks,
-            }
-        )
-    except ModelConnectionConflict:
-        raise _taken(body.name) from None
-    except ModelConnectionModelTaken as taken:
-        raise _provided_elsewhere(taken.model, taken.name) from None
-    await _store_listing(store, row["id"], listed)
+    row = await OperatorModelConnections(store).create(**body.model_dump())
     await _audit(
         request,
         store,
@@ -396,15 +174,6 @@ async def create_connection(
     return await _answer(store, row)
 
 
-def _same_key(row: dict[str, Any], key: str) -> bool:
-    """Whether ``key`` is the stored one, so re-entering it rotates nothing."""
-    try:
-        stored = _cipher().decrypt(str(row["api_key_ciphertext"]))
-    except (CredentialCipherError, HTTPException):
-        return False
-    return hmac.compare_digest(stored.encode(), key.encode())
-
-
 @router.patch(
     "/{connection_id}", response_model=OperatorModelConnectionView, responses=_VERIFY_RESPONSES
 )
@@ -413,7 +182,7 @@ async def update_connection(
     connection_id: str,
     body: OperatorModelConnectionUpdate,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Rename, rotate the key of, move, enable or disable a provided connection.
 
@@ -421,52 +190,13 @@ async def update_connection(
     needs the key sent alongside it, the stored one included.
     """
     store = require_store(store)
-    row = await _live(store, connection_id)
-    requested: dict[str, Any] = body.model_dump(exclude_unset=True, include={"name", "base_url"})
-    base_url = requested.get("base_url") or row["base_url"]
-    if base_url != row["base_url"] and body.api_key is None:
-        # Checked before any provider call: the stored key is never sent to an endpoint it was
-        # not saved with.
-        raise typed_error(
-            422,
-            "operator_model_connection_key_required",
-            "Enter the API key to save a changed Base URL.",
-        )
-    new_key = (
-        body.api_key if body.api_key is not None and not _same_key(row, body.api_key) else None
+    saved = await OperatorModelConnections(store).edit(
+        connection_id,
+        requested=body.model_dump(exclude_unset=True, exclude={"api_key"}),
+        api_key=body.api_key,
     )
-    listed: list[ListedModel] | None = None
-    if new_key is not None or base_url != row["base_url"]:
-        _require_enabled()
-        listed = await _listing(
-            base_url=base_url, api_key=new_key if new_key is not None else _key(row)
-        )
-        requested["models"] = [entry.id for entry in listed]
-        await _model_taken(
-            store,
-            [model for model in requested["models"] if model not in row["models"]],
-            other_than=row["id"],
-        )
-    plan = plan_edit(row, requested=requested, new_key=new_key)
-    settings = (
-        {"enabled": body.enabled}
-        if body.enabled is not None and body.enabled != bool(row["enabled"])
-        else {}
-    )
-    if settings.get("enabled") is True:
-        _require_enabled()
-    name = plan.changes.get("name")
-    if name is not None and await _name_taken(store, name, other_than=row["id"]):
-        raise _taken(name)
-    try:
-        updated = await _commit(store, row, plan, settings)
-    except ModelConnectionConflict:
-        raise _taken(str(name)) from None
-    if listed is not None:
-        await _store_listing(store, connection_id, listed)
-    await invalidate_operator_connection(store, connection_id=connection_id)
-    await _audit_update(request, store, actor, updated, plan, settings)
-    return await _answer(store, updated)
+    await _audit_update(request, store, actor, saved)
+    return await _answer(store, saved.row)
 
 
 @router.post(
@@ -478,26 +208,17 @@ async def refresh_models(
     request: Request,
     connection_id: str,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Read the provider's listing again with the stored key, and follow it.
 
     Models whose last check could not finish are checked again.
     """
-    _require_enabled()
+    OperatorModelConnections.require_enabled()
     store = require_store(store)
-    row = await _live(store, connection_id)
-    listed = await _listing(base_url=row["base_url"], api_key=_key(row))
-    models = [entry.id for entry in listed]
-    await _model_taken(
-        store, [model for model in models if model not in row["models"]], other_than=row["id"]
-    )
-    plan = plan_edit(row, requested={"models": models}, new_key=None)
-    again = [model for model in unfinished_models(row) if model in models]
-    updated = await _commit(store, row, plan, {}, again=again)
-    await _store_listing(store, connection_id, listed)
-    await _audit_update(request, store, actor, updated, plan, {})
-    return await _answer(store, updated)
+    saved = await OperatorModelConnections(store).refresh_models(connection_id)
+    await _audit_update(request, store, actor, saved)
+    return await _answer(store, saved.row)
 
 
 @router.put("/{connection_id}/model-notes", response_model=OperatorModelConnectionView)
@@ -506,105 +227,35 @@ async def set_model_notes(
     connection_id: str,
     body: OperatorModelNotesUpdate,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Say what each model is for, and recommend some; replaces every note at once."""
     store = require_store(store)
-    row = await _live(store, connection_id)
-    unknown = sorted(set(body.notes) - set(row["models"]))
-    if unknown:
-        raise typed_error(
-            422,
-            "operator_model_note_unknown_model",
-            f"{unknown[0]} is not a model this connection lists.",
-        )
-    notes = model_notes(
-        {model: note.model_dump() for model, note in body.notes.items()}, list(row["models"])
+    row, changed = await OperatorModelConnections(store).set_notes(
+        connection_id, {model: note.model_dump() for model, note in body.notes.items()}
     )
-    if notes == model_notes(row.get("model_notes"), list(row["models"])):
+    if not changed:
         return await _answer(store, row)
-    updated = await store.operator_models.set_operator_model_notes(
-        connection_id=connection_id, notes=notes
-    )
-    if updated is None:
-        await _live(store, connection_id)
-        raise _changed()
     await _audit(
         request,
         store,
         actor,
         "agent.operator_model_connection.update",
-        updated,
+        row,
         {"changed": ["model_notes"]},
     )
-    return await _answer(store, updated)
-
-
-async def _commit(
-    store: _Storage,
-    row: dict[str, Any],
-    plan: EditPlan,
-    settings: dict[str, Any],
-    *,
-    again: Sequence[str] = (),
-) -> dict[str, Any]:
-    """Apply an edit in one write: what it adds is verified first, the rest needs no provider call.
-
-    The listed models of ``again`` are checked again too, after those it adds.
-    """
-    connection_id = row["id"]
-    changes = {**plan.changes, **settings}
-    if plan.verify or again:
-        fresh = await _verified(
-            base_url=plan.changes.get("base_url", row["base_url"]),
-            api_key=plan.new_key if plan.new_key is not None else _key(row),
-            models=plan.verify,
-            again=again,
-        )
-        if again:
-            fresh = repeated_checks(row, list(again), fresh)
-        if plan.new_key is not None:
-            changes["api_key_ciphertext"] = _cipher().encrypt(plan.new_key)
-        try:
-            updated = await store.operator_models.commit_verified_operator_update(
-                connection_id=connection_id,
-                expected=row,
-                changes=changes,
-                model_checks=edited_checks(row, plan, fresh),
-            )
-        except ModelConnectionModelTaken as taken:
-            raise _provided_elsewhere(taken.model, taken.name) from None
-    elif not changes:
-        return row
-    else:
-        updated = await store.operator_models.update_operator_connection(
-            connection_id=connection_id, changes=changes
-        )
-    if updated is None:
-        await _live(store, connection_id)
-        raise _changed()
-    return updated
-
-
-def _key(row: dict[str, Any]) -> str:
-    try:
-        return str(_cipher().decrypt(row["api_key_ciphertext"]))
-    except CredentialCipherError:
-        raise typed_error(
-            503, "operator_model_connections_unconfigured", "The stored key cannot be read."
-        ) from None
+    return await _answer(store, row)
 
 
 async def _audit_update(
     request: Request,
-    store: _Storage,
+    store: Storage,
     actor: str,
-    row: dict[str, Any],
-    plan: EditPlan,
-    settings: dict[str, Any],
+    saved: SavedEdit,
 ) -> None:
     """One row per kind of change: the key, enabling or disabling, and everything else."""
-    if plan.new_key is not None:
+    row = saved.row
+    if saved.key_rotated:
         await _audit(
             request,
             store,
@@ -613,17 +264,17 @@ async def _audit_update(
             row,
             {"api_key": "[redacted]"},
         )
-    if "enabled" in settings:
+    if "enabled" in saved.changes:
         await _audit(
             request,
             store,
             actor,
             "agent.operator_model_connection.enable"
-            if settings["enabled"]
+            if saved.changes["enabled"]
             else "agent.operator_model_connection.disable",
             row,
         )
-    changed = sorted(set(plan.changes) - {"enabled"})
+    changed = sorted(set(saved.changes) - {"enabled"})
     if changed:
         await _audit(
             request,
@@ -640,18 +291,16 @@ async def delete_connection(
     request: Request,
     connection_id: str,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete a provided connection: its key is erased and its running processes are closed."""
     store = require_store(store)
-    row = await _live(store, connection_id)
-    await store.operator_models.delete_operator_connection(connection_id=connection_id)
-    await invalidate_operator_connection(store, connection_id=connection_id)
+    row = await OperatorModelConnections(store).delete(connection_id)
     await _audit(request, store, actor, "agent.operator_model_connection.delete", row)
     return Response(status_code=204)
 
 
-async def _emails(store: _Storage, account_ids: list[str]) -> dict[str, str]:
+async def _emails(store: Storage, account_ids: list[str]) -> dict[str, str]:
     """Each account's email where it has one; an unreadable directory answers none."""
     if not account_ids:
         return {}
@@ -666,11 +315,11 @@ async def usage(
     connection_id: str,
     start: date | None = Query(None, alias="from"),
     end: date | None = Query(None, alias="to"),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelUsageResponse:
     """What each account used of each model per UTC day, at the listed prices of the time."""
     store = require_store(store)
-    await _live(store, connection_id)
+    await OperatorModelConnections(store).live(connection_id)
     today = datetime.now(UTC).date()
     last = end or today
     refused = typed_error(

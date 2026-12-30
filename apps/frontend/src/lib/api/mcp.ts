@@ -101,7 +101,7 @@ type McpLaunchRequest = ApiSchemas['TemplateLaunch'] & {
 };
 
 export async function listMcpConnections(): Promise<McpConnectionsApi> {
-  return requestJson('/v1/agent/mcp/connections');
+  return requestJson('/v1/mcp/connections');
 }
 
 export async function listMcpCatalog(
@@ -109,20 +109,17 @@ export async function listMcpCatalog(
   offset = 0,
   recommended = false,
 ): Promise<McpCatalogApi> {
-  return requestJson(withQuery('/v1/agent/mcp/catalog', { search, offset, recommended }));
+  return requestJson(withQuery('/v1/mcp/catalog', { search, offset, recommended }));
 }
 
 export async function createMcpConnection(
   body: CreateMcpConnectionRequest,
 ): Promise<McpConnectionApi> {
-  return requestJson('/v1/agent/mcp/connections', jsonRequest('POST', body));
+  return requestJson('/v1/mcp/connections', jsonRequest('POST', body));
 }
 
 export async function previewMcpImport(text: string): Promise<McpImportPreviewApi> {
-  return requestJson(
-    '/v1/agent/mcp/connections/import',
-    jsonRequest('POST', { text, save: false }),
-  );
+  return requestJson('/v1/mcp/connections/import', jsonRequest('POST', { text, save: false }));
 }
 
 /** `locations` names each draft the user confirmed and where it runs; the save adds no other. */
@@ -132,7 +129,7 @@ export async function saveMcpImport(
   serverSecrets?: Record<string, Record<string, string>>,
 ): Promise<McpImportPreviewApi> {
   return requestJson(
-    '/v1/agent/mcp/connections/import',
+    '/v1/mcp/connections/import',
     jsonRequest('POST', {
       text,
       save: true,
@@ -149,7 +146,7 @@ let lastTest: Promise<unknown> = Promise.resolve();
 /** Calls no business tool; the outcome is recorded on the connection. */
 export async function testMcpConnection(connectionId: number): Promise<McpTestResultApi> {
   const test = lastTest.then(() =>
-    requestJson<McpTestResultApi>(`/v1/agent/mcp/connections/${connectionId}/test`, {
+    requestJson<McpTestResultApi>(`/v1/mcp/connections/${connectionId}/test`, {
       method: 'POST',
     }),
   );
@@ -160,7 +157,7 @@ export async function testMcpConnection(connectionId: number): Promise<McpTestRe
 /** For a pasted URL that reported that it needs authorization. */
 export async function enableMcpOAuth(connection: McpConnectionApi): Promise<McpConnectionApi> {
   return requestJson(
-    `/v1/agent/mcp/connections/${connection.id}`,
+    `/v1/mcp/connections/${connection.id}`,
     jsonRequest('PATCH', {
       expected_config_revision: connection.config_revision,
       auth_kind: 'oauth',
@@ -173,14 +170,14 @@ export async function setMcpConnectionEnabled(
   enabled: boolean,
 ): Promise<McpConnectionApi> {
   return requestJson(
-    `/v1/agent/mcp/connections/${connectionId}/enabled`,
+    `/v1/mcp/connections/${connectionId}/enabled`,
     jsonRequest('PUT', { enabled }),
   );
 }
 
 /** Keeps a tombstone and clears the credential. */
 export async function disconnectMcpConnection(connectionId: number): Promise<void> {
-  await requestOk(`/v1/agent/mcp/connections/${connectionId}`, { method: 'DELETE' });
+  await requestOk(`/v1/mcp/connections/${connectionId}`, { method: 'DELETE' });
 }
 
 /**
@@ -193,7 +190,7 @@ export async function authorizeMcpConnection(
   clientSecret?: string,
 ): Promise<McpAuthorizeApi> {
   return requestJson(
-    `/v1/agent/mcp/connections/${connectionId}/authorize`,
+    `/v1/mcp/connections/${connectionId}/authorize`,
     jsonRequest(
       'POST',
       clientId
@@ -207,11 +204,11 @@ export async function authorizeMcpConnection(
 export async function getMcpConnectionCapabilities(
   connectionId: number,
 ): Promise<McpCapabilityApi[]> {
-  return requestJson(`/v1/agent/mcp/connections/${connectionId}/capabilities`);
+  return requestJson(`/v1/mcp/connections/${connectionId}/capabilities`);
 }
 
 export async function getMcpThreadBindings(threadId: string): Promise<McpBindingsApi> {
-  return requestJson(`/v1/agent/mcp/threads/${encodeURIComponent(threadId)}/bindings`);
+  return requestJson(`/v1/tasks/${encodeURIComponent(threadId)}/mcp-bindings`);
 }
 
 export async function updateMcpThreadBinding(
@@ -219,7 +216,7 @@ export async function updateMcpThreadBinding(
   binding: McpBindingRequest,
 ): Promise<McpBindingsApi> {
   return requestJson(
-    `/v1/agent/mcp/threads/${encodeURIComponent(threadId)}/bindings/${binding.connection_id}`,
+    `/v1/tasks/${encodeURIComponent(threadId)}/mcp-bindings/${binding.connection_id}`,
     jsonRequest('PUT', binding),
   );
 }

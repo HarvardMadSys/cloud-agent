@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
-from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
-from cloud_agent.ports.sandbox import LostRestorePoint, SandboxRepository
+from cloud_agent.domain.sandbox_group import DeletionState, GroupState, LostRestorePoint, sql_list
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.hosts import CONTINUABLE_GROUP_SQL
 from cloud_agent.storage._sql.sandbox_transitions import RETURN_LOST_GROUP_TO_CHECKPOINT_SQL
@@ -46,15 +45,14 @@ async def _restore_point(conn: Any, sandbox_id: str) -> LostRestorePoint | None:
     )
 
 
-class LostRestoreMixin(SandboxRepositoryBase, SandboxRepository):
+class LostRestoreMixin(SandboxRepositoryBase):
     """Have a lost sandbox restored again for an administrator."""
 
-    @override
     async def lost_restore_point(self, *, sandbox_id: str) -> LostRestorePoint | None:
+        """The checkpoint of a lost sandbox that a host could restore it from, if it has one."""
         async with self._pool.acquire() as conn:
             return await _restore_point(conn, sandbox_id)
 
-    @override
     async def return_lost_to_checkpoint(
         self,
         *,
@@ -66,6 +64,12 @@ class LostRestoreMixin(SandboxRepositoryBase, SandboxRepository):
         actor_id: str,
         admin_ip: str,
     ) -> str:
+        """Have a lost sandbox wait in ``checkpoint_id`` again, and audit it.
+
+        The next message to one of its chats restores it, as after its host was
+        removed. Refused for any sandbox that is not lost, is being or has been
+        deleted, changed since it was reviewed, or has no chat left to resume.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
             # The rows a deletion of the group locks, in its order: in another, the two could
@@ -100,7 +104,7 @@ class LostRestoreMixin(SandboxRepositoryBase, SandboxRepository):
                 return "no_session"
             await conn.execute(RETURN_LOST_GROUP_TO_CHECKPOINT_SQL, sandbox_id)
             details = {"checkpoint_id": checkpoint_id}
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_restore_allowed",

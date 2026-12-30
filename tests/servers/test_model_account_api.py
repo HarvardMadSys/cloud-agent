@@ -25,15 +25,15 @@ from cloud_agent import settings
 from cloud_agent.api import model_connections as connections_api, model_sign_in as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application import (
+from cloud_agent.application.models import (
     growing_connection,
     model_connection_check as check,
     model_sign_in as flow,
 )
-from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.application.models.model_connections import model_connection_cipher
 from cloud_agent.domain.errors import Unavailable
 
-ACCOUNT = "/v1/agent/model-sign-in/account"
+ACCOUNT = "/v1/model-sign-in/account"
 _ISSUED_KEY = "pk-issued-for-the-made-account-0123456789"
 #: Drawn per run: a fixed value here would read as a committed credential.
 _SECRET = secrets.token_urlsafe(32)
@@ -107,7 +107,10 @@ def endpoint(monkeypatch) -> AccountEndpoint:
         return None
 
     monkeypatch.setattr(flow, "guard_base_url", public)
-    monkeypatch.setattr(flow, "pinned_transport", lambda **_: httpx.MockTransport(account.handler))
+    monkeypatch.setattr(
+        "cloud_agent.outbound.clients.pinned_transport",
+        lambda **_: httpx.MockTransport(account.handler),
+    )
     return account
 
 
@@ -146,7 +149,7 @@ async def test_one_click_sends_the_secret_and_a_random_handle_and_saves_a_verifi
 ):
     store = _Store()
     async with await _client(_app(store)) as client:
-        offered = (await client.get("/v1/agent/model-connections")).json()
+        offered = (await client.get("/v1/model-connections")).json()
     # The offer says the provider makes the account.
     assert offered["sign_in"] == {
         "name": "Example Inference",
@@ -187,7 +190,7 @@ async def test_one_click_sends_the_secret_and_a_random_handle_and_saves_a_verifi
 
     # Set up now: the Models page offers nothing more, and a second click refuses.
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         again = await client.post(ACCOUNT)
     assert listed["sign_in"] is None
     assert again.status_code == 409
@@ -200,9 +203,7 @@ async def test_an_owner_is_always_the_same_handle_and_two_owners_are_two(endpoin
     first = await _set_up(store)
     assert first.status_code == 201, first.text
     async with await _client(_app(store)) as client:
-        deleted = await client.delete(
-            f"/v1/agent/model-connections/{first.json()['connection']['id']}"
-        )
+        deleted = await client.delete(f"/v1/model-connections/{first.json()['connection']['id']}")
     assert deleted.status_code == 204, deleted.text
 
     again = await _set_up(store)
@@ -374,10 +375,8 @@ async def test_where_the_provider_makes_accounts_the_trip_refuses_and_the_other_
 ):
     store = _Store()
     async with await _client(_app(store)) as client:
-        started = await client.post("/v1/agent/model-sign-in")
-        finished = await client.post(
-            "/v1/agent/model-sign-in/finish", json={"code": "c", "state": "s"}
-        )
+        started = await client.post("/v1/model-sign-in")
+        finished = await client.post("/v1/model-sign-in/finish", json={"code": "c", "state": "s"})
     assert started.status_code == 404
     assert _error(started) == "model_sign_in_unavailable"
     assert finished.status_code == 404
@@ -412,7 +411,7 @@ async def test_without_the_secret_its_origin_or_the_web_app_nothing_is_offered_o
     _configure(**overrides)
     store = _Store()
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         response = await client.post(ACCOUNT)
     assert listed["sign_in"] is None
     assert response.status_code == 404

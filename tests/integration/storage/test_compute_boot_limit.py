@@ -7,11 +7,12 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.support.audit import BY_ADMIN
 from tests.support.compute_rotation import rig
+from tests.support.configuration import CLOUDLAB_POOL, save_pool
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_creation_progress import BOOT_LIMIT
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -182,7 +183,8 @@ async def test_the_pool_releases_its_server_that_never_boots_and_adds_another(
     assert [member["state"] for member in pool["members"]] == ["released"]
 
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     )
     await autoscaler.reconcile()
     await _pause_ends(host_pool_db)
@@ -227,7 +229,8 @@ async def test_a_release_cut_short_after_its_answer_keeps_its_reason_and_is_coun
     # Its answer is replayed; the DELETE is not sent again.
     assert r.cloud.released == list(r.cloud.experiments)
     await CloudLabAutoscaler(
-        repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     ).reconcile()
     assert (await _failures(r))["count"] == 1
 
@@ -248,8 +251,7 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
     await _look(r, host_pool_db, waited=BOOT_LIMIT)
     alert = AsyncMock()
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo,
-        host_pool=host_pool_store.host_pool,
+        store=partial_storage(compute_resources=r.repo, host_pool=host_pool_store.host_pool),
         expected_deployment_sha="",
         alert=alert,
     )
@@ -268,12 +270,8 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
             """UPDATE agent_cloudlab_autoscaling_runtime
                SET last_decision=jsonb_set(last_decision,'{failed_servers,unplaced}','5')"""
         )
-    await r.repo.update_cloudlab_autoscaling(
-        expected_revision=pool["policy"]["revision"],
-        policy={**pool["policy"], "max_hosts": 2},
-        profile_snapshots={"slot-a": {"id": "slot-a"}},
-        **BY_ADMIN,
-    )
+    larger = {"max_hosts": 2, "deployment_profiles": "slot-a, slot-b"}
+    await save_pool(host_pool_store, {**CLOUDLAB_POOL, **larger})
     # The released server's record is still there, and is not counted again.
     await autoscaler.reconcile()
 
@@ -312,7 +310,8 @@ async def test_the_pool_releases_a_server_that_never_registers_its_keys(
     assert r.cloud.released == [external_id]
     assert r.nodes.calls == []
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     )
     await autoscaler.reconcile()
     await _pause_ends(host_pool_db)
@@ -331,8 +330,7 @@ async def test_a_pool_whose_servers_fail_at_once_waits_between_them_and_stops_un
     await _pool(r, host_pool_db)
     alert = AsyncMock()
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo,
-        host_pool=host_pool_store.host_pool,
+        store=partial_storage(compute_resources=r.repo, host_pool=host_pool_store.host_pool),
         expected_deployment_sha="",
         alert=alert,
     )
@@ -373,7 +371,8 @@ async def test_a_pool_without_a_cooldown_still_pauses_after_each_failure(
     async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_cloudlab_autoscaling_policy SET cooldown_seconds=0")
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     )
 
     assert (await _look(r, host_pool_db))["state"] == "failed"
@@ -430,7 +429,7 @@ async def test_a_server_whose_nodes_are_never_listed_ends_like_one_that_never_bo
         if event == "compute_server_boot_timeout":
             told.append(details["reason"])
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     r = await _stuck(host_pool_store, hosts, monkeypatch)
     await _look(r, host_pool_db)
     if pooled:

@@ -12,7 +12,7 @@ export function AdminSetupNotice() {
     <ConsoleNotice
       tone="setup"
       text={`Administrator setup required${features.length > 0 ? `: ${features.join(', ')}.` : '.'}`}
-      href="/admin/settings"
+      href="/admin/settings?show=setup"
       action="Complete missing settings"
     />
   );

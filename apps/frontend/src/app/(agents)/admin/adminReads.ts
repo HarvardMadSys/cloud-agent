@@ -4,13 +4,15 @@ import { CancelledError, queryOptions, useQuery, type QueryClient } from '@tanst
 import { useEffect } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration, SetupState } from '@/lib/api/adminConfiguration';
 import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatus';
 import { isUnanswered } from '@/lib/api/serverReach';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
+import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
+import { configuration } from './reads/settings';
 import { accessDenied } from './shared';
 
 // The two answers that every admin page shows something of: the deployment's settings, for the
@@ -19,17 +21,14 @@ import { accessDenied } from './shared';
 // the background. A failed read keeps the answer before it; a refused one empties it, as signing
 // out does.
 //
-// A change this tab makes is shown at once (`saveAdminSettings`, `settingsChanged`). Another
-// administrator's arrives with the next background read, or when the Settings page opens, which
-// always reads the settings itself.
+// A change this tab makes is read at once (`settingsChanged`). Another administrator's arrives with
+// the next background read, or once the settings pages have read it (`useSettingsRevision`).
 
 /** The settings answer is large, and a page needs only its setup status. */
 export const ADMIN_SETTINGS_REFRESH_MS = 5 * 60_000;
 export const ADMIN_QUEUE_REFRESH_MS = 60_000;
 /** Longer than the API client may wait before it repeats a read that was refused for its rate. */
 export const ADMIN_READ_LIMIT_MS = 60_000;
-/** How long the server is given to finish a change whose answer will not come. */
-export const ADMIN_UNANSWERED_CHANGE_MS = 5_000;
 
 type Account = string | undefined;
 
@@ -37,7 +36,7 @@ const ADMIN_READS = 'admin-reads';
 const accountReads = (account: Account) => [ADMIN_READS, account ?? null];
 
 /** Gives a read up after a while, since every later view would wait for the same one. */
-async function withinLimit<T>(
+export async function withinLimit<T>(
   read: (signal: AbortSignal) => Promise<T>,
   dropped: AbortSignal,
 ): Promise<T> {
@@ -87,23 +86,30 @@ function sharedRead<T>(
   });
 }
 
-/** `recoveryToken` reads them for administrator setup, which has no session. */
-export function adminSettingsQuery(account: Account, recoveryToken?: string) {
-  return sharedRead(account, 'settings', ADMIN_SETTINGS_REFRESH_MS, (signal) =>
-    getAgentAdminSettings(signal, recoveryToken),
+/** Sent as the settings pages send theirs, so that one request answers both. */
+export function adminSettingsQuery(account: Account) {
+  return sharedRead(account, 'settings', ADMIN_SETTINGS_REFRESH_MS, () =>
+    configuration.read(account),
   );
 }
 
-function adminQueueQuery(account: Account) {
+export function adminQueueQuery(account: Account) {
   return sharedRead(account, 'queue-status', ADMIN_QUEUE_REFRESH_MS, getAdminQueueStatus);
 }
 
-const setupOf = (settings: AgentAdminSettings) => settings.setup;
+const setupOf = ({ setup }: Configuration) => setup;
 
 /** Undefined until the settings are read, or when they cannot be. */
-export function useAdminSetup(): AgentAdminSettings['setup'] {
+export function useAdminSetup(): SetupState | undefined {
   const query = adminSettingsQuery(useSignedInAccount());
   return useQuery({ ...query, select: setupOf }, appQueryClient).data;
+}
+
+/** The settings as the notices have them, for what a page shows beside its own reads. */
+export function useAdminSettings(): { data: Configuration | null; loading: boolean } {
+  const query = adminSettingsQuery(useSignedInAccount());
+  const { data, isFetching } = useQuery(query, appQueryClient);
+  return { data: data ?? null, loading: isFetching };
 }
 
 /** Undefined until the queue is read, or when it cannot be. */
@@ -152,9 +158,8 @@ export async function readAdminSettings(
   client: QueryClient,
   account: Account,
   signal: AbortSignal,
-  recoveryToken?: string,
-): Promise<AgentAdminSettings> {
-  const query = { ...adminSettingsQuery(account, recoveryToken), staleTime: 0 };
+): Promise<Configuration> {
+  const query = { ...adminSettingsQuery(account), staleTime: 0 };
   const answers = () => client.getQueryState(query.queryKey)?.dataUpdateCount ?? 0;
   const before = answers();
   for (;;) {
@@ -170,38 +175,33 @@ export async function readAdminSettings(
   }
 }
 
-/**
- * Sends a save of the settings and shares its answer. Until it arrives the shared answers count as
- * old, and a read begun before it is dropped, since it may hold the settings from before the save.
- */
-export async function saveAdminSettings(
-  client: QueryClient,
-  account: Account,
-  signal: AbortSignal,
-  send: () => Promise<AgentAdminSettings>,
-): Promise<void> {
-  const { queryKey } = adminSettingsQuery(account);
-  void client.cancelQueries({ queryKey });
-  void client.invalidateQueries({ queryKey: accountReads(account), refetchType: 'none' });
-  try {
-    const saved = await send();
-    void client.cancelQueries({ queryKey });
-    // Not kept once the session it was made in has ended, nor over a later save already read.
-    client.setQueryData(queryKey, (current) =>
-      current && current.revision > saved.revision ? current : current && saved,
-    );
-    void client.invalidateQueries({ queryKey: adminQueueQuery(account).queryKey });
-  } catch (cause) {
-    settingsChangeFailed(account, signal, cause, client);
-    throw cause;
-  }
+/** For Refresh, on a page that shows them: asks for the settings once, for all that share them. */
+export function refreshSettings(account: Account) {
+  void appQueryClient.invalidateQueries({ queryKey: adminSettingsQuery(account).queryKey });
 }
 
-/** Once the settings may have changed by another route, such as creating the GitHub App. */
+/** Once this tab has changed the settings, or may have, as by creating the GitHub App. */
 export function settingsChanged(account: Account, client: QueryClient = appQueryClient) {
   const reads = { queryKey: accountReads(account) };
   void client.cancelQueries(reads);
   void client.invalidateQueries(reads);
+}
+
+const revisionOf = ({ documents }: Configuration) => documents.application?.revision ?? 0;
+
+/** Shows a later revision of the settings that a page has read to all that share them. */
+export function useSettingsRevision(revision: number | undefined) {
+  const account = useSignedInAccount();
+  useEffect(() => {
+    if (revision === undefined) return;
+    const { queryKey } = adminSettingsQuery(account);
+    const shared = appQueryClient.getQueryState(queryKey);
+    if (!shared?.data || shared.fetchStatus === 'fetching') return;
+    if (revisionOf(shared.data) >= revision) return;
+    const kept = configuration.last(account);
+    if (kept && revisionOf(kept) >= revision) appQueryClient.setQueryData(queryKey, kept);
+    else settingsChanged(account);
+  }, [account, revision]);
 }
 
 /**
@@ -212,8 +212,8 @@ export function settingsChanged(account: Account, client: QueryClient = appQuery
  */
 export function settingsChangeFailed(
   account: Account,
-  signal: AbortSignal,
   cause: unknown,
+  signal?: AbortSignal,
   client: QueryClient = appQueryClient,
 ) {
   const reads = { queryKey: accountReads(account) };
@@ -222,7 +222,7 @@ export function settingsChangeFailed(
       .getQueryCache()
       .findAll(reads)
       .forEach((query) => query.reset());
-  } else if (signal.aborted || isUnanswered(cause)) {
+  } else if (signal?.aborted || isUnanswered(cause)) {
     void client.invalidateQueries({ ...reads, refetchType: 'none' });
     setTimeout(() => settingsChanged(account, client), ADMIN_UNANSWERED_CHANGE_MS);
   } else {

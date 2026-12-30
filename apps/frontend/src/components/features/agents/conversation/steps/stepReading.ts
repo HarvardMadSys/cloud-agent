@@ -2,8 +2,7 @@
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
-import { backgroundTaskId } from '../../adapt/backgroundCommands';
-import { asParsedRecord, firstText } from '../../trajectory/payload';
+import { asParsedRecord, firstText } from '@/lib/payload';
 import type { ToolUseEvent } from '../../types';
 import { parseToolActivity, recordedDelegationReply, toolKey } from '../toolActivity';
 import { activityTitle } from '../ToolActivityDetails';
@@ -100,6 +99,48 @@ function patchShape(input: Record<string, unknown>): CallShape | undefined {
   };
 }
 
+interface ChangedFile {
+  path: string;
+  verb: FileVerb;
+  added: number;
+  removed: number;
+}
+
+/** One file of a change by Codex, with its diff, or its whole text where it is new or gone. */
+function codexChange(change: unknown): ChangedFile | undefined {
+  const { path, kind, diff } = asRecord(change);
+  if (typeof path !== 'string') return undefined;
+  const text = typeof diff === 'string' ? diff : '';
+  const { type } = asRecord(kind);
+  if (type === 'add') return { path, verb: 'create', added: linesOf(text).length, removed: 0 };
+  if (type === 'delete') return { path, verb: 'delete', added: 0, removed: linesOf(text).length };
+  // Before its first hunk, a diff's lines with a sign are the names of the file.
+  const lines = linesOf(text.slice(Math.max(0, text.search(/^@@/m))));
+  const signed = (sign: string) => lines.filter((line) => line.startsWith(sign)).length;
+  return { path, verb: 'edit', added: signed('+'), removed: signed('-') };
+}
+
+function codexShape({ changes }: Record<string, unknown>): CallShape | undefined {
+  const files = (Array.isArray(changes) ? changes : []).flatMap(
+    (change) => codexChange(change) ?? [],
+  );
+  if (files.length === 0) return undefined;
+  const verbs = new Set(files.map(({ verb }) => verb));
+  return {
+    kind: 'patch',
+    verb: verbs.size === 1 ? files[0].verb : 'edit',
+    paths: files.map(({ path }) => path),
+    added: files.reduce((sum, { added }) => sum + added, 0),
+    removed: files.reduce((sum, { removed }) => sum + removed, 0),
+  };
+}
+
+const PATCHES = new Map<string, (input: Record<string, unknown>) => CallShape | undefined>([
+  ['apply_patch', patchShape],
+  ['patch', patchShape],
+  ['filechange', codexShape],
+]);
+
 /** Only Claude Code records that a write made the file. */
 function madeFile(event: ToolUseEvent): boolean {
   if (event.resultState !== 'received') return false;
@@ -139,7 +180,8 @@ function shapeOf(event: ToolUseEvent, reading: ToolCallReading | null, icon: Too
   const verb = fileVerb(event, key);
   const path = pathOf(input);
   if (verb && path) return { kind: 'file', verb, path };
-  if (key === 'apply_patch' || key === 'patch') return patchShape(input) ?? { kind: 'other' };
+  const patchOf = PATCHES.get(key);
+  if (patchOf) return patchOf(input) ?? { kind: 'other' };
   if (icon === 'command') return { kind: 'command' };
   if (icon === 'subagent' || icon === 'tasks') return { kind: 'delegation' };
   return { kind: icon === 'search' || icon === 'web' ? icon : 'other' };
@@ -385,7 +427,7 @@ function receivedResult(
 ): string | undefined {
   const output = callOutput(event);
   if (shape.kind === 'command') {
-    if (backgroundTaskId(event)) return backgroundResult(event, t);
+    if (event.taskId) return backgroundResult(event, t);
     return output ? commandLine(output, t) : undefined;
   }
   if (shape.kind === 'file' && shape.verb === 'read') return readResult(event, output, t);
@@ -426,16 +468,12 @@ function resultOf(
 }
 
 function isRunning(event: ToolUseEvent): boolean {
-  return event.resultState === 'waiting' && !event.stoppedByOwner && !callFailed(event);
+  return event.resultState === 'waiting' && !event.stoppedByOwner;
 }
 
 /** The cases `toolResultLabel` calls received: any other has words of its own. */
 function wasReceived(event: ToolUseEvent): boolean {
-  if (event.stoppedByOwner) return false;
-  return (
-    event.resultState === 'received' ||
-    (event.resultState === undefined && event.output !== undefined)
-  );
+  return event.resultState === 'received' && !event.stoppedByOwner;
 }
 
 function readCall(event: ToolUseEvent, t: Translator): StepReading {

@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import toast, { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
+import { expectReady, held } from '@/test/heldRequest';
 import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
 
 const api = vi.hoisted(() => ({
@@ -77,8 +80,16 @@ function pinned(title: string) {
       screen.getByRole('link', { name: new RegExp(`^${title}`) }),
     );
 }
+const page = (
+  <>
+    <AgentsSidebar />
+    <Toaster toastOptions={{ removeDelay: 0 }} />
+  </>
+);
 let rows: AgentConversationApi[];
 beforeEach(() => {
+  // The toaster asks it about reduced motion.
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
   localStorage.clear();
   api.pathname = '/';
   api.get.mockRejectedValue(new Error('No selection'));
@@ -114,7 +125,9 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  act(() => toast.remove());
   cleanup();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -246,6 +259,90 @@ describe('standalone pinned section', () => {
       expect(document.getElementById('project-owner%2Fquiet')).toContainElement(
         screen.getByRole('link', { name: 'Pinned quiet task' }),
       ),
+    );
+  });
+
+  it.each([
+    { item: 'Pin task', failure: 'Could not pin the task.' },
+    { item: 'Unpin task', failure: 'Could not unpin the task.' },
+  ] as const)(
+    'holds each of two rows until its own $item is answered, and names the one that failed',
+    async ({ item, failure }) => {
+      const pins = item === 'Pin task';
+      rows = ['First task', 'Second task'].map((id) => conversation(id, 'owner/recent', !pins));
+      const [first, second] = [held<unknown>(), held<unknown>()];
+      const request = pins ? api.pin : api.unpin;
+      request.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      render(page);
+      await screen.findByRole('link', { name: /First task/ });
+      const more = (title: string) =>
+        screen.getByRole('button', { name: `More actions for ${title}` });
+      chooseRowAction('First task', item);
+      chooseRowAction('Second task', item);
+      expect(more('First task')).toHaveAttribute('aria-disabled', 'true');
+      expect(more('Second task')).toHaveAttribute('aria-disabled', 'true');
+
+      // The service gives no reason of its own.
+      await first.refuse(new Error(''));
+      expectReady(more('First task'));
+      expect(more('Second task')).toHaveAttribute('aria-disabled', 'true');
+      const notice = screen.getByText(failure).closest('[role="alert"]');
+      expect(notice).toHaveTextContent(`${failure}First taskRetry`);
+
+      const pinned_at = pins ? '2026-09-10T12:00:00Z' : null;
+      rows[1].job.pinned_at = pinned_at;
+      await second.answer({ pinned_at });
+      await waitFor(() => expectReady(more('Second task')));
+      expect(screen.queryByRole('region', { name: 'Pinned' })?.textContent ?? '').toContain(
+        pins ? 'Second task' : 'First task',
+      );
+    },
+  );
+
+  it('gives focus back to the row after a Retry that was clicked and refused', async () => {
+    api.pin
+      .mockRejectedValueOnce(new Error('refused'))
+      .mockRejectedValueOnce(new Error('refused again'));
+    render(page);
+    const row = await screen.findByRole('link', { name: /^Regular task/ });
+    const quick = within(row.closest<HTMLElement>('[aria-busy]')!).getByRole('button', {
+      name: 'Pin task',
+    });
+    act(() => quick.focus());
+    fireEvent.click(quick, { detail: 1 });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    act(() => retry.focus());
+    fireEvent.click(retry, { detail: 1 });
+    await screen.findByText('refused again');
+    const again = screen.getByRole('button', { name: 'Retry' });
+    act(() => again.focus());
+    fireEvent.keyDown(again, { key: 'Escape' });
+    expect(row).toHaveFocus();
+  });
+
+  it('leaves the open task alone, in name and in place, when another is pinned', async () => {
+    rows.push(conversation('Open task', 'owner/recent', false));
+    api.pathname = '/Open task';
+    render(page);
+    await screen.findByRole('link', { name: /Regular task/ });
+    // The sidebar forgets the row it knew, and the lists have not been read again.
+    api.list.mockReturnValue(new Promise(() => {}));
+    act(() => announceAgentSessionsChanged({ threadIds: ['Regular task'] }));
+
+    api.pin.mockRejectedValueOnce(new Error('refused'));
+    chooseRowAction('Regular task', 'Pin task');
+    const notice = (await screen.findByText('refused')).closest('[role="alert"]');
+    expect(notice).toHaveTextContent(/^refusedRegular taskRetry$/);
+
+    api.pin.mockResolvedValueOnce({ pinned_at: '2026-09-10T12:00:00Z' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(api.pin).toHaveBeenLastCalledWith('Regular task');
+    await waitFor(() => expect(screen.queryByText('refused')).toBeNull());
+    await waitFor(() =>
+      expectReady(screen.getByRole('button', { name: 'More actions for Regular task' })),
+    );
+    expect(screen.getByRole('region', { name: 'Pinned' })).not.toContainElement(
+      screen.getByRole('link', { name: /Open task/ }),
     );
   });
 

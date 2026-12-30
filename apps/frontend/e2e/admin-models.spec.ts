@@ -7,7 +7,7 @@ import { expect, test } from './network-change';
 // The page of the model connections a deployment provides: what each offers, what it was used for,
 // and one change at a time.
 
-const CONNECTIONS = '**/api/admin/agent/operator-model-connections';
+const CONNECTIONS = '**/api/v1/admin/operator-model-connections';
 /** One word, which no line can break by itself. */
 const WIDE = 'aNameThatIsWiderThanAPhone'.repeat(4);
 
@@ -37,15 +37,15 @@ test('the address of the old settings tab opens the page, which leads to its set
     .locator('#agents-workspace header')
     .getByRole('link', { name: 'Settings', exact: true })
     .click();
-  await expect(page.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText('Model sign-in setting 0')).toBeVisible();
-  await expect(page.getByText('Bring your own subscription setting 0')).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/settings\/models$/);
+  await expect(page.getByText('Authorization page')).toBeVisible();
+  await expect(page.getByText('Codex with a ChatGPT plan')).toBeVisible();
 });
 
 test('a search in Settings leads to the page', async ({ page }) => {
   await page.goto('/admin/settings');
-  await page.getByRole('searchbox', { name: 'Search settings' }).fill('provided models');
-  await page.getByRole('link', { name: 'Open Provided models in Models' }).click();
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('provided models');
+  await page.getByRole('link', { name: 'Provided models' }).click();
   await expect(page).toHaveURL(/\/admin\/models$/);
   await expect(provider(page)).toContainText('Estimated cost in the last 7 days: $48.20');
 });

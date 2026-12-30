@@ -8,13 +8,15 @@ from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_resources import resource
 from tests.support.compute_workflow import rig, run_next
 from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.compute import public_operation
-from cloud_agent.schemas.compute import RenewalPolicy, UpdateComputePolicy
+from cloud_agent.domain.compute_values import RenewalPolicy
+from cloud_agent.schemas.compute import UpdateComputePolicy
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -83,7 +85,7 @@ async def test_an_extension_that_keeps_failing_lets_its_server_go_on_and_can_be_
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     r = await rig(host_pool_store, hosts, monkeypatch)
     assert (await run_next(r))["state"] == "succeeded"
     allocation = await r.repo.get_allocation(r.op["allocation_id"])
@@ -211,6 +213,7 @@ async def test_a_server_only_observed_during_the_upgrade_keeps_its_machine(
                 policy=RenewalPolicy(**policy),
                 management_mode=mode,
             ),
+            **BY_ADMIN,
         )
 
     renewed = {"enabled": True, "reason": "keep", "extend_to_horizon_seconds": 86400}

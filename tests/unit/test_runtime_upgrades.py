@@ -10,8 +10,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from cloud_agent.application import runtime_upgrades
-from cloud_agent.application.runtime_upgrades import (
+from cloud_agent.application.compute import runtime_upgrades
+from cloud_agent.application.compute.runtime_upgrades import (
     REGISTRY_CACHE_S,
     STATE_DOWNLOADING,
     STATE_FAILED,
@@ -122,17 +122,9 @@ def test_a_vendor_release_is_installed_only_from_this_page():
 # ── the version rules, shared with install-runtimes.sh ───────────────────
 
 
-@pytest.mark.parametrize(
-    "version",
-    ["2.1", "latest", "^2.1.220", "2.1.220 "],
-)
-def test_only_an_exact_version_is_accepted(version):
-    assert not is_exact_version(version)
-
-
-@pytest.mark.parametrize("version", ["2.1.300", "1.19.0-beta.1"])
-def test_exact_versions_are_accepted(version):
-    assert is_exact_version(version)
+def test_only_an_exact_version_is_accepted():
+    versions = ["2.1.300", "1.19.0-beta.1", "2.1", "latest", "^2.1.220", "2.1.220 "]
+    assert [v for v in versions if is_exact_version(v)] == ["2.1.300", "1.19.0-beta.1"]
 
 
 @pytest.mark.parametrize(
@@ -300,18 +292,15 @@ def test_the_default_is_shown_only_when_every_online_host_agrees():
     assert default_version("claude-code", [_host("a"), disagree]) is None
 
 
-@pytest.mark.parametrize(
-    ("candidate", "current", "newer"),
-    [
+def test_newer_compares_versions_numerically():
+    cases = [
         ("2.1.220", "2.1.220", False),
         ("2.10.0", "2.9.9", True),
         ("2.1.300", "2.1.300-beta.1", True),
         ("2.1.300", None, True),
         (None, "2.1.220", False),
-    ],
-)
-def test_newer_compares_versions_numerically(candidate, current, newer):
-    assert is_newer(candidate, current) is newer
+    ]
+    assert [(new, old, is_newer(new, old)) for new, old, _ in cases] == cases
 
 
 # ── asking npm ────────────────────────────────────────────────────────────
@@ -430,9 +419,9 @@ def test_a_package_deprecated_as_a_whole_still_lists_every_release_and_says_why(
     assert note == moved["deprecated"]
 
 
-@pytest.mark.parametrize("document", [None, {"versions": []}, {"versions": {"1.0.0": 1}}])
-def test_an_unreadable_package_document_lists_nothing(document):
-    assert stable_versions(document) == ([], None)
+def test_an_unreadable_package_document_lists_nothing():
+    documents = [None, {"versions": []}, {"versions": {"1.0.0": 1}}]
+    assert [stable_versions(document) for document in documents] == [([], None)] * 3
 
 
 async def test_the_version_list_is_read_abbreviated_once_an_hour_and_once_at_a_time():

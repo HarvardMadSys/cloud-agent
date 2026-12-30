@@ -10,7 +10,8 @@ import {
   type RefObject,
 } from 'react';
 import { useLocale, useT } from '@/components/providers';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { Button, buttonClass } from '@/components/ui/Button';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
 import {
   SLIDING_INDICATOR,
@@ -22,8 +23,7 @@ import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 import { ActivityIcon } from '../conversation/ActivityWindow';
 import { BoxesIcon } from '../conversation/SubagentPane';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
-import type { ActivityKind } from './JobActivityPane';
-import type { JobDetailPanels } from './useJobDetailPanels';
+import type { ActivityKind, JobDetailPanels } from './useJobDetailPanels';
 import { usePrepareView } from './viewPreparation';
 
 // The controls of the task header's second row. Each has a place that keeps its width whether the
@@ -31,7 +31,7 @@ import { usePrepareView } from './viewPreparation';
 // Changes show from the start, so Chat's row has no empty place. Room kept for a longer count is
 // drawn only where it parts two groups: beside Stop, not between two controls that belong together.
 
-const VIEW_LABELS = {
+export const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
   trajectory: 'jobPage.view.trajectory',
   context: 'jobPage.view.context',
@@ -41,7 +41,7 @@ const VIEW_LABELS = {
  * Every tab has the regular weight, so it keeps its width when it becomes current. Until the
  * sliding rule is placed, and in forced colours, the current tab draws the rule itself. Below 38rem
  * the tabs give up width so that the controls stay in their row: the space between them first, then
- * the ends of the longer words (`agent-view-tabs` in `globals.css`).
+ * the ends of the longer words (`agent-view-tabs` in `task-header.css`).
  */
 export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'>) {
   const t = useT();
@@ -135,7 +135,7 @@ function useHiddenPlace(shown: boolean) {
 /**
  * A place for a control that comes and goes, as wide as the widest of its control and `sizes`,
  * which share its grid cell. A header too narrow to keep the place gives none to a hidden control
- * or an `empty` one, nor to one `onComposer` (`agent-conversation-slot` in `globals.css`).
+ * or an `empty` one, nor to one `onComposer` (`agent-conversation-slot` in `task-header.css`).
  */
 export function HeaderSlot({
   shown,
@@ -226,8 +226,9 @@ export function ChangesSlot({ count, onOpen }: { count: ShownChangeCount; onOpen
   );
 }
 
-const STOP_BUTTON =
-  'ui-button ui-button-secondary min-h-9 min-w-9 whitespace-nowrap text-[13px] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+const STOP_PLACE =
+  'min-h-9 min-w-9 whitespace-nowrap [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+const STOP_SIZE = `${buttonClass('secondary', 'sm')} ${STOP_PLACE}`;
 
 function StopFace({ label, shortcut }: { label: string; shortcut: boolean }) {
   return (
@@ -286,26 +287,26 @@ export function StopSlot({
     };
   }, [live, said]);
   const sizes = [
-    <span key="stop" className={STOP_BUTTON}>
+    <span key="stop" className={STOP_SIZE}>
       <StopFace label={t('jobPage.stop')} shortcut />
     </span>,
-    <span key="stopping" className={`agent-conversation-stopping-size ${STOP_BUTTON}`}>
+    <span key="stopping" className={`agent-conversation-stopping-size ${STOP_SIZE}`}>
       <StopFace label={t('jobPage.stopping')} shortcut={false} />
     </span>,
   ];
   return (
     <HeaderSlot shown={live} sizes={sizes}>
       {/* Held while it stops, not disabled: a browser takes focus from a disabled control. */}
-      <button
+      <Button
+        size="sm"
         ref={button}
-        type="button"
-        onClick={held ? undefined : onStop}
-        aria-disabled={held || undefined}
+        onClick={onStop}
+        held={held || undefined}
         title={t('jobPage.stopTitle')}
-        className={`${STOP_BUTTON} ui-button-held w-full`}
+        className={`${STOP_PLACE} w-full`}
       >
         <StopFace label={t(held ? 'jobPage.stopping' : 'jobPage.stop')} shortcut={!held} />
-      </button>
+      </Button>
     </HeaderSlot>
   );
 }

@@ -11,10 +11,11 @@ import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
-import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
+import { sidebarFoldStorageKey } from '@/lib/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
 import { TaskListSettings } from '@/components/features/settings/TaskListSettings';
+import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
@@ -62,7 +63,7 @@ vi.mock('@/components/features/auth/ProtectedRoute', () => ({
 
 // What the layout tells the first-run answer: whether the page is out of sight.
 const firstRun = vi.hoisted(() => ({ pageHidden: undefined as boolean | undefined }));
-vi.mock('@/components/features/agents/firstRun', () => ({
+vi.mock('@/components/features/agents/composer/firstRun', () => ({
   FirstRunProvider: ({
     children,
     pageHidden,
@@ -172,8 +173,16 @@ function rail(): HTMLElement {
   return found;
 }
 
+/** jsdom does not know `inert`. */
+const inReach = (element: HTMLElement) => element.closest('[inert]') === null;
+
+/** On a phone with the list open, the strip of the page beside it. */
 function toggle(): HTMLElement {
-  return screen.getByRole('button', { name: /(Collapse|Expand) task list/ });
+  const [found, ...more] = screen
+    .getAllByRole('button', { name: /(Collapse|Expand) task list/ })
+    .filter(inReach);
+  expect(more).toEqual([]);
+  return found!;
 }
 
 describe('AgentsLayout sidebar collapse', () => {
@@ -348,7 +357,7 @@ describe('AgentsLayout sidebar collapse', () => {
       const view = render(page('/job-1'));
       const listToggle = () =>
         screen.getByRole('button', { name: /^(Collapse|Expand) (task list|(set|adm)\w+ \w+)$/ });
-      for (const route of ['/job-1', '/admin/hosts', '/settings/plugins', '/admin/users', '/']) {
+      for (const route of ['/job-1', '/admin/servers', '/settings/plugins', '/admin/users', '/']) {
         view.rerender(page(route));
         const list = document.getElementById('agents-sidebar');
         if (folded === '0') {
@@ -367,7 +376,7 @@ describe('AgentsLayout sidebar collapse', () => {
         }
       }
 
-      view.rerender(page('/admin/hosts'));
+      view.rerender(page('/admin/servers'));
       fireEvent.click(listToggle());
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(folded === '0' ? '1' : '0');
       view.rerender(page('/job-1'));
@@ -658,11 +667,11 @@ describe('AgentsLayout mobile task list', () => {
     expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Expand settings navigation' }));
     expect(screen.getByTestId('settings-sidebar-stub')).toBeVisible();
-    expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
+    expect(inReach(screen.getByRole('main'))).toBe(false);
     await waitFor(() => expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveFocus());
     fireEvent.click(screen.getByRole('link', { name: 'Plugins & MCPs' }));
     expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
-    expect(screen.getByRole('main')).toBeVisible();
+    expect(inReach(screen.getByRole('main'))).toBe(true);
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
   });
 
@@ -670,11 +679,11 @@ describe('AgentsLayout mobile task list', () => {
     renderLayout();
     fireEvent.click(screen.getByRole('button', { name: 'Expand task list' }));
     const workspace = document.getElementById('agents-workspace')!;
-    expect(workspace).toHaveAttribute('hidden');
+    expect(inReach(workspace)).toBe(false);
 
     fireEvent.click(screen.getByRole('link', { name: 'Skip to workspace' }));
 
-    expect(workspace).not.toHaveAttribute('hidden');
+    expect(inReach(workspace)).toBe(true);
     await waitFor(() => expect(workspace).toHaveFocus());
   });
 
@@ -685,11 +694,11 @@ describe('AgentsLayout mobile task list', () => {
     expect(skip).toHaveClass('sr-only', 'focus:not-sr-only', 'focus:px-4', 'focus:py-3');
   });
 
-  it('starts with the composer visible and the task list closed on a narrow screen, with the account menu in the header only while closed', () => {
+  it('starts with the composer visible and the task list closed on a narrow screen, and opens the list under the page and its header', () => {
     renderLayout();
 
-    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 767px)');
-    expect(screen.getByRole('main')).toBeVisible();
+    expect(window.matchMedia).toHaveBeenCalledWith(COMPACT_QUERY);
+    expect(inReach(screen.getByRole('main'))).toBe(true);
     expect(screen.getByText('Task composer')).toBeVisible();
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
     expect(toggle()).toHaveAccessibleName('Expand task list');
@@ -698,13 +707,9 @@ describe('AgentsLayout mobile task list', () => {
     expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('account-menu-header'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand task list' }));
-    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
-    expect(screen.getByRole('banner')).toContainElement(toggle());
-    expect(screen.getByRole('banner')).not.toContainElement(screen.getByTestId('sidebar-stub'));
-    expect(
-      screen.getByRole('banner').compareDocumentPosition(screen.getByTestId('sidebar-stub')) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(inReach(screen.getByRole('banner'))).toBe(false);
+    expect(screen.getByRole('banner')).not.toContainElement(toggle());
+    expect(inReach(screen.getByTestId('sidebar-stub'))).toBe(true);
   });
 
   it.each(['1'])(
@@ -717,37 +722,36 @@ describe('AgentsLayout mobile task list', () => {
       fireEvent.click(toggle());
 
       expect(screen.getByTestId('sidebar-stub')).toBeVisible();
-      expect(workspace).not.toBeVisible();
-      expect(workspace).toHaveAttribute('hidden');
-      expect(screen.queryByRole('main')).not.toBeInTheDocument();
+      expect(inReach(workspace)).toBe(false);
+      expect(inReach(screen.getByRole('main'))).toBe(false);
       expect(toggle()).toHaveAccessibleName('Collapse task list');
       expect(toggle()).toHaveAttribute('aria-expanded', 'true');
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
 
       fireEvent.click(toggle());
 
-      expect(workspace).toBeVisible();
+      expect(inReach(workspace)).toBe(true);
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
     },
   );
 
-  // The page stays mounted under the open list, Getting started checklist
-  // included, so the sidebar's row is told to show the next step meanwhile.
+  // The page stays mounted under the open list, with the examples of a first
+  // visit, so the sidebar's row is told to show the next step meanwhile.
   it('tells the first-run answer the page is hidden while the task list covers it', () => {
     renderLayout();
     expect(firstRun.pageHidden).toBe(false);
 
     fireEvent.click(toggle());
-    expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
+    expect(inReach(screen.getByRole('main'))).toBe(false);
     expect(firstRun.pageHidden).toBe(true);
 
     fireEvent.click(toggle());
-    expect(screen.getByRole('main')).toBeVisible();
+    expect(inReach(screen.getByRole('main'))).toBe(true);
     expect(firstRun.pageHidden).toBe(false);
   });
 
-  it('closes the task list with Escape, returning focus to its toggle without stopping the run it covers', () => {
+  it('closes the task list with Escape, returning focus to its toggle without stopping the run it covers', async () => {
     // What JobDetail mounts for a running conversation: Escape stops its turn.
     function RunningConversation() {
       useJobRunActions({ job: { id: 'ajob_1', state: 'running' } as AgentJob, onError: () => {} });
@@ -766,8 +770,8 @@ describe('AgentsLayout mobile task list', () => {
 
     expect(cancelAgentJob).not.toHaveBeenCalled();
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-    expect(screen.getByRole('main')).toBeVisible();
-    expect(toggle()).toHaveFocus();
+    expect(inReach(screen.getByRole('main'))).toBe(true);
+    await waitFor(() => expect(toggle()).toHaveFocus());
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -781,12 +785,12 @@ describe('AgentsLayout mobile task list', () => {
 
     const firstTaskLink = screen.getByRole('link', { name: 'New task' });
     expect(firstTaskLink).toHaveFocus();
-    expect(workspace).not.toBeVisible();
+    expect(inReach(workspace)).toBe(false);
 
     fireEvent.keyDown(firstTaskLink, { key: 'b', ctrlKey: true });
 
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-    expect(workspace).toBeVisible();
+    expect(inReach(workspace)).toBe(true);
     await waitFor(() => expect(workspace).toHaveFocus());
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
   });
@@ -821,9 +825,7 @@ describe('AgentsLayout mobile task list', () => {
 
       expect(input).toHaveFocus();
       expect(screen.getByRole('dialog', { name: 'Skills' })).toBeVisible();
-      expect(workspace).toBeVisible();
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-      expect(toggle()).toHaveAttribute('aria-expanded', 'false');
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
 
       fireEvent.keyDown(input, { key: 'Tab' });
@@ -834,7 +836,7 @@ describe('AgentsLayout mobile task list', () => {
       workspace.focus();
       fireEvent.keyDown(workspace, { key: 'b', ...modifier });
       expect(screen.getByRole('link', { name: 'New task' })).toHaveFocus();
-      expect(workspace).not.toBeVisible();
+      expect(inReach(workspace)).toBe(false);
     },
   );
 
@@ -854,7 +856,7 @@ describe('AgentsLayout mobile task list', () => {
     fireEvent.click(toggle());
 
     expect(input).toHaveFocus();
-    expect(screen.getByRole('main')).toBeVisible();
+    expect(inReach(screen.getByRole('main'))).toBe(true);
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
 
     dialog.removeAttribute('open');
@@ -896,7 +898,7 @@ describe('AgentsLayout mobile task list', () => {
     expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
 
     expect(screen.getByTestId('sidebar-stub')).toBeVisible();
-    expect(screen.queryByRole('main')).not.toBeInTheDocument();
+    expect(inReach(screen.getByRole('main'))).toBe(false);
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
     expect(search).toHaveFocus();
   });
@@ -911,7 +913,7 @@ describe('AgentsLayout mobile task list', () => {
       fireEvent.click(screen.getByRole('link', { name: linkName }));
 
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-      expect(screen.getByRole('main')).toBeVisible();
+      expect(inReach(screen.getByRole('main'))).toBe(true);
       expect(toggle()).toHaveAttribute('aria-expanded', 'false');
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBeNull();
       await waitFor(() => expect(workspace).toHaveFocus());
@@ -927,7 +929,7 @@ describe('AgentsLayout mobile task list', () => {
 
       resizeToMobile(false);
 
-      expect(screen.getByRole('main')).toBeVisible();
+      expect(inReach(screen.getByRole('main'))).toBe(true);
       expect(toggle()).toHaveAttribute('aria-expanded', String(preference === '0'));
       if (preference === '0') expect(screen.getByTestId('sidebar-stub')).toBeVisible();
       else expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
@@ -935,7 +937,7 @@ describe('AgentsLayout mobile task list', () => {
 
       resizeToMobile(true);
 
-      expect(screen.getByRole('main')).toBeVisible();
+      expect(inReach(screen.getByRole('main'))).toBe(true);
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
       expect(toggle()).toHaveAttribute('aria-expanded', 'false');
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);

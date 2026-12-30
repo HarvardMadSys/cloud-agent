@@ -6,7 +6,7 @@ import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/l
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { rangeSpan } from './usagePresent';
+import { rangeSpan } from '@/lib/api/usagePresent';
 
 const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
   today: 'usage.range.today',
@@ -23,7 +23,6 @@ const BUCKET_NOTE: Record<UsageRange['bucket'], TranslationKey> = {
 
 /** Refusals the server types, in the reader's words. */
 const ERROR_KEY: Partial<Record<string, TranslationKey>> = {
-  usage_query_too_large: 'usage.error.tooLarge',
   usage_response_too_large: 'usage.error.responseTooLarge',
   usage_temporarily_unavailable: 'usage.error.unavailable',
 };

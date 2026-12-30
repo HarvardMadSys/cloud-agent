@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.background_loops import end_loops, start_loop
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
-from cloud_agent.application.owner_termination import (
+from cloud_agent.application.accounts.owner_termination import (
     ENFORCEMENT_DEADLINE_S,
     ENFORCEMENT_INTERVAL_S,
 )
@@ -174,7 +175,7 @@ async def test_a_reaper_step_that_never_ends_is_cut_off_and_the_next_ones_run(
     bench: _Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(attempts, "REAP_PASS_DEADLINE_S", 0.01)
-    monkeypatch.setattr(attempts, "_reap_offline_hosts", lambda _store: _hangs())
+    monkeypatch.setattr(attempts, "_reap_offline_hosts", lambda *_args: _hangs())
     purged = asyncio.Event()
 
     async def purge(_store: Any) -> None:
@@ -295,6 +296,30 @@ async def test_a_round_succeeds_only_when_all_its_passes_did(
     assert await _successes(lambda: run_every(0.001, good, failing)) == 0
 
 
+async def test_wakes_start_a_round_at_once_and_those_during_a_round_start_one_more() -> None:
+    wake, rounds = asyncio.Event(), 0
+
+    async def work() -> None:
+        nonlocal rounds
+        rounds += 1
+        if rounds == 1:
+            for _ in range(5):
+                wake.set()
+
+    loop = asyncio.create_task(run_every(3600, _pass(work), wake=wake))
+    await asyncio.sleep(0.01)
+    assert rounds == 0
+
+    for _ in range(5):
+        wake.set()
+    await asyncio.sleep(0.05)
+
+    # The one that was asked for, and one more for what the first may have looked at too early.
+    assert rounds == 2
+    loop.cancel()
+    await asyncio.gather(loop, return_exceptions=True)
+
+
 async def test_a_task_beside_the_loop_reports_only_what_the_loop_hands_it() -> None:
     async def report(succeeded: Callable[[], None]) -> None:
         succeeded()
@@ -323,7 +348,7 @@ def _capacity(work: Callable[[], Awaitable[None]]) -> Coroutine[Any, Any, None]:
         await work()
         return 0
 
-    store: Any = SimpleNamespace(prune_capacity_history=prune)
+    store: Any = SimpleNamespace(host_capacity=SimpleNamespace(prune_capacity_history=prune))
     return capacity_history.prune_host_capacity_history(store, interval_seconds=0.001)
 
 
@@ -338,7 +363,9 @@ def _queue_monitor(work: Callable[[], Awaitable[None]]) -> Coroutine[Any, Any, N
         return {}
 
     store: Any = SimpleNamespace(queue_health=health)
-    return operational_health.monitor_queue(store, interval_seconds=0.001)
+    return operational_health.monitor_queue(
+        partial_storage(host_pool=store), interval_seconds=0.001
+    )
 
 
 def _profiling(work: Callable[[], Awaitable[None]]) -> Coroutine[Any, Any, None]:

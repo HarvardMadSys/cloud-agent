@@ -62,7 +62,7 @@ describe('streamAgentChanges', () => {
     await expect(streamAgentChanges(opts)).resolves.toBe('aborted');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/changes',
+      '/v1/changes',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(opts.onSync).toHaveBeenNthCalledWith(1, true);
@@ -78,6 +78,54 @@ describe('streamAgentChanges', () => {
     });
     expect(opts.onHint).toHaveBeenCalledTimes(4);
     expect(opts.onDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the quiet time of the first hello alone', async () => {
+    vi.useFakeTimers();
+    try {
+      const hello = 'event: hello\ndata: {"live":true,"quiet_ms":5000}\n\n';
+      vi.mocked(fetchWithAuth)
+        .mockResolvedValueOnce(sse(hello, 'event: resync\ndata: {"live":true}\n\n'))
+        .mockResolvedValueOnce(sse(hello));
+      const controller = new AbortController();
+      const opts = options(controller);
+      opts.onDisconnect = vi
+        .fn()
+        .mockImplementationOnce(() => undefined)
+        .mockImplementationOnce(() => controller.abort());
+
+      const done = streamAgentChanges(opts);
+      await vi.runAllTimersAsync();
+
+      await expect(done).resolves.toBe('aborted');
+      // The stream's own gap and the reconnection after a break come without one.
+      expect(vi.mocked(opts.onSync).mock.calls).toEqual([[true, 5000], [true], [true]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives no quiet time once a first try failed: the page may have lost its reads too', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(fetchWithAuth)
+        .mockRejectedValueOnce(new TypeError('network'))
+        .mockResolvedValueOnce(sse('event: hello\ndata: {"live":true,"quiet_ms":5000}\n\n'));
+      const controller = new AbortController();
+      const opts = options(controller);
+      opts.onDisconnect = vi
+        .fn()
+        .mockImplementationOnce(() => undefined)
+        .mockImplementationOnce(() => controller.abort());
+
+      const done = streamAgentChanges(opts);
+      await vi.runAllTimersAsync();
+
+      await expect(done).resolves.toBe('aborted');
+      expect(vi.mocked(opts.onSync).mock.calls).toEqual([[true]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([404, 401])('stops when the deployment answers %i', async (status) => {

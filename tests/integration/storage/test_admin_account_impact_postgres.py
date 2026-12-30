@@ -15,6 +15,7 @@ from tests.support.local_accounts import (
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.domain.accounts import AccountTransitionRefused
+from cloud_agent.source_control.github_app import GITHUB_API
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -385,3 +386,35 @@ async def test_the_accounts_an_issuer_change_unlinks_are_counted(storage, pool):
         "provider_only": 0,
         "includes_you": False,
     }
+
+
+async def test_only_users_with_a_saved_github_token_are_counted(storage):
+    async def connect(login: str, number: int, token: str | None) -> str:
+        user = await make_account(storage, f"{login}@example.edu")
+        await storage.source_control.connect_github_account(
+            user_id=user,
+            github_user_id=number,
+            login=login,
+            installations=[],
+            connected_to=GITHUB_API,
+            access_token_ciphertext=token,
+        )
+        return user
+
+    count = storage.admin_account_impact.github_tokens
+    assert await count() == 0
+    await connect("ada", 1, "sealed-ada")
+    ben = await connect("ben", 2, "sealed-ben")
+    # Connected before tokens were kept.
+    await connect("cleo", 3, None)
+    assert await count() == 2
+    # GitHub refused it, so it is forgotten and the connection stays.
+    assert await storage.source_control.clear_github_tokens(
+        user_id=ben, access_token_ciphertext="sealed-ben"
+    )
+    assert await count() == 1
+    # A deleted account keeps its rows until it is erased, and connects nothing again.
+    dora = await connect("dora", 4, "sealed-dora")
+    assert await count() == 2
+    await act(storage, dora, "delete")
+    assert await count() == 1

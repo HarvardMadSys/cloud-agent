@@ -13,23 +13,36 @@ is why these are tests and not a comment.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from contextlib import AsyncExitStack
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import asyncpg
 import httpx
 import pytest
 from fastapi import FastAPI
+from tests.support.host_calls import terminal
 from tests.support.owners import use_session_secret
+from tests.support.session_requests import REGISTERED
+from tests.support.storage import partial_storage
 
-from cloud_agent.api._workspace_access import _registered_sandbox_manager
 from cloud_agent.app import lifespan
-from cloud_agent.ports.sandbox import TerminalControlRoute
+from cloud_agent.application.workspace.chat_workspace import registered_host
+from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_files import OPEN_PATH, WorkspacePathRequest
+from cloud_agent_shared.contract.manager_sessions import STOP_TURN, SharedStopTurnRequest
+from cloud_agent_shared.contract.manager_terminals import CLOSE_TERMINAL
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 _KEY = "-----BEGIN RSA PRIVATE KEY-----\nnot-a-real-key\n-----END RSA PRIVATE KEY-----"
 
@@ -64,7 +77,7 @@ async def test_the_lifespan_owns_its_pools(monkeypatch) -> None:
     url = "https://api.github.example/repos"
 
     async with lifespan(app, background=False):
-        shared = app.state.http
+        shared = app.state.services.http
         assert not shared.is_closed
         # What the client does with every answer it receives.
         shared.cookies.extract_cookies(
@@ -263,6 +276,21 @@ async def test_idle_sweep_expires_missed_removals_but_keeps_active_requests(
         assert not sandbox_manager_routing._PROBE_CACHE
 
 
+_FOLDER = {"path": "", "kind": "directory", "entries": []}
+#: What the manager below answers to other requests than those for a folder.
+_SAID: dict[bytes, dict[str, Any]] = {
+    b"/terminals/": terminal(),
+    b"/register": REGISTERED,
+    b"/stop-turn": {"interrupted": True},
+}
+
+
+def _folder(client: SandboxManagerClient, chat: str) -> Awaitable[Any]:
+    """The listing of a chat's workspace, which takes one of its places."""
+    asked = WorkspacePathRequest(path="")
+    return client.send(OPEN_PATH, asked, workspace_id=chat)
+
+
 class _SilentManager:
     """A sandbox manager on a loopback port. Requests to ``route`` end only once ``answer`` is set."""
 
@@ -282,7 +310,13 @@ class _SilentManager:
                     self.open += 1
                     await self.answer.wait()
                     self.open -= 1
-                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                answer = next(
+                    (said for route, said in _SAID.items() if route in head.split(b"\r\n", 1)[0]),
+                    _FOLDER,
+                )
+                body = json.dumps(answer).encode()
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: %d\r\n\r\n" % len(body))
+                writer.write(body)
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):
             return
@@ -305,15 +339,18 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
         client = sandbox_manager_routing._client_for(_row("host-a", f"http://127.0.0.1:{port}"))
         count_start = AsyncMock(return_value=27)
         reads = [
-            asyncio.create_task(client.with_start_fence(count_start).files("athr_one", ""))
+            asyncio.create_task(_folder(client.with_start_fence(count_start), "athr_one"))
             for _ in range(120)
         ]
         try:
             await manager.opened(8)
             await client.health()
-            await client.stop_shared_turn("athr_two", owner="attempt:2")
-            await client.delete_terminal("athr_one", "term_a")
-            reads.append(asyncio.create_task(client.files("athr_two", "")))
+            stop = SharedStopTurnRequest(owner="attempt:2")
+            await client.send(STOP_TURN, stop, thread_id="athr_two")
+            await client.send(
+                CLOSE_TERMINAL, NoFields(), workspace_id="athr_one", terminal_id="term_a"
+            )
+            reads.append(asyncio.create_task(_folder(client, "athr_two")))
             await manager.opened(9)
             assert manager.open == 9, "one chat took more connections than its places"
             # The manager never hears of a read that gives up while it waits here.
@@ -323,7 +360,7 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
                 read.cancel()
             await asyncio.gather(*reads, return_exceptions=True)
             manager.answer.set()
-            assert await client.files("athr_one", "") == {}
+            assert (await _folder(client, "athr_one")).model_dump(exclude_unset=True) == _FOLDER
         finally:
             manager.answer.set()
             for read in reads:
@@ -412,18 +449,19 @@ async def test_registrations_of_many_chats_leave_connections_for_every_other_cal
         host = _row("host-a", url)
         client = sandbox_manager_routing._client_for(host)
         requests = [
-            asyncio.create_task(_registered_sandbox_manager(*_chat(chat, host)))
+            asyncio.create_task(registered_host(*_chat(chat, host)))
             for chat in range(26)
             for _ in range(4)
         ]
         try:
             await manager.opened(16)
             await client.health()
-            await client.stop_shared_turn("athr_0", owner="attempt:2")
+            stop = SharedStopTurnRequest(owner="attempt:2")
+            await client.send(STOP_TURN, stop, thread_id="athr_0")
             assert manager.open == 16, "one server's registrations took more than their places"
             # Another server has places of its own.
             elsewhere = _chat(26, _row("host-b", url))
-            requests.append(asyncio.create_task(_registered_sandbox_manager(*elsewhere)))
+            requests.append(asyncio.create_task(registered_host(*elsewhere)))
             await manager.opened(17)
             manager.answer.set()
             assert all(await asyncio.gather(*requests))
@@ -441,15 +479,15 @@ async def test_host_removal_retires_only_after_completion(monkeypatch, outcome, 
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from cloud_agent.application.host_commands import HostCommands
+    from cloud_agent.application.compute.host_commands import HostCommands
 
     retirement = Mock()
     monkeypatch.setattr(
-        "cloud_agent.application.host_commands.retire_sandbox_manager_hosts", retirement
+        "cloud_agent.application.compute.host_commands.retire_sandbox_manager_hosts", retirement
     )
-    await HostCommands(SimpleNamespace(remove_host=AsyncMock(return_value=outcome))).remove(
-        host="host-a"
-    )
+    await HostCommands(
+        partial_storage(host_pool=SimpleNamespace(remove_host=AsyncMock(return_value=outcome)))
+    ).remove(host="host-a")
     assert retirement.call_args_list == ([((["host-a"],), {})] if retired else [])
 
 
@@ -465,13 +503,17 @@ async def test_host_forget_retires_only_after_deletion(monkeypatch, outcome, ret
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from cloud_agent.application.host_commands import HostCommandError, HostCommands
+    from cloud_agent.application.compute.host_commands import HostCommandError, HostCommands
 
     retirement = Mock()
     monkeypatch.setattr(
-        "cloud_agent.application.host_commands.retire_sandbox_manager_hosts", retirement
+        "cloud_agent.application.compute.host_commands.retire_sandbox_manager_hosts", retirement
     )
-    command = HostCommands(SimpleNamespace(forget_runner_host=AsyncMock(return_value=outcome)))
+    command = HostCommands(
+        partial_storage(
+            host_pool=SimpleNamespace(forget_runner_host=AsyncMock(return_value=outcome))
+        )
+    )
     if outcome == "deleted":
         await command.forget("host-a")
     else:
@@ -491,10 +533,13 @@ async def test_reaper_retires_completed_host_removals(monkeypatch) -> None:
     monkeypatch.setattr(sandbox_manager_routing, "retire_sandbox_manager_hosts", retirement)
     monkeypatch.setattr(sandbox_manager_routing, "sweep_sandbox_manager_clients", sweep)
     await _reap_offline_hosts(
-        SimpleNamespace(
-            reap_offline_hosts=AsyncMock(return_value=[]),
-            finish_host_removals=AsyncMock(return_value=["gone"]),
-        )
+        partial_storage(
+            host_pool=SimpleNamespace(
+                reap_offline_hosts=AsyncMock(return_value=[]),
+                finish_host_removals=AsyncMock(return_value=["gone"]),
+            )
+        ),
+        Mock(),
     )
     retirement.assert_called_once_with(["gone"])
     sweep.assert_called_once_with()

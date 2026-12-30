@@ -1,25 +1,37 @@
 'use client';
 
-import type { ComponentProps, ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode } from 'react';
 import { Callout } from '@/components/ui/Callout';
+import type { ChoiceItem } from '@/components/ui/choiceItems';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { TabStrip, type TabLink } from '@/components/ui/TabStrip';
 import { LIST_AREA } from './listFolds';
-import { clockTime } from './listTime';
+import { clockTime } from '../dates';
 import { useListWords } from './listWords';
 
 /** The top of a list's page: its title, its actions, and the tabs of the lists it has. */
-export function ListHead({
+export function ListHead<T extends string>({
   tabs,
   ...header
 }: Omit<ComponentProps<typeof PageHeader>, 'back' | 'mark'> & {
-  tabs?: { label: string; items: readonly TabLink[]; current: string };
+  /** With `onChange` they switch between lists of this page, and with links lead to other pages. */
+  tabs?:
+    | { label: string; items: readonly TabLink[]; current: string; onChange?: undefined }
+    | {
+        label: string;
+        items: readonly ChoiceItem<T>[];
+        current: T;
+        onChange: (value: T) => void;
+      };
 }) {
+  // It takes the focus where a drawer closes over a list without rows (`rowOpener`).
+  const title = useRef<HTMLHeadingElement>(null);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <PageHeader {...header} />
-      {tabs ? <TabStrip kind="link" {...tabs} /> : null}
+      <PageHeader titleRef={title} {...header} />
+      {tabs?.onChange ? <TabStrip kind="pressed" {...tabs} /> : null}
+      {tabs && !tabs.onChange ? <TabStrip kind="link" {...tabs} /> : null}
     </div>
   );
 }

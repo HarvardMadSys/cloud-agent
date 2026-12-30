@@ -55,7 +55,7 @@ FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968d
 # refused, so every job died at its first turn.
 # Build arguments only so labels and install paths come from one value; the host
 # deploy refuses an override. The image carries exactly these versions; others
-# are downloaded from Admin -> Settings -> Agent versions.
+# are downloaded from Admin -> Agents.
 ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.174.0
 ARG PI_VERSION=0.73.1
@@ -203,7 +203,7 @@ RUN python3 -m venv /opt/uv \
 # Kilo's reviewed build is mounted for this RUN alone: copied in, it would be a
 # layer of about 170 MB that every host pulls.
 # Muse Code and Antigravity are in no image, because their terms do not allow
-# it. A server downloads them (cloud_agent_host.runtime_downloads), and each
+# it. A server downloads them (cloud_agent_host.cli_versions.runtime_downloads), and each
 # chat's copy is activated under a directory that must already exist, root's
 # alone (cloud_agent_host.member_setup.runtime_install).
 COPY deploy/sandbox/install-runtimes.sh /tmp/install-runtimes.sh

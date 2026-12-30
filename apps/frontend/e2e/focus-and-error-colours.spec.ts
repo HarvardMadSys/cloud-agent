@@ -1,6 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { configure, noUnknownCalls, release, state } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, text } from './turns';
 
 const REPLY = 'I read [the contributing guide](https://example.com/contributing) first.';
 const PROMPT = 'Run the tests again';
@@ -22,17 +23,7 @@ async function style(element: Locator, ...properties: string[]): Promise<Record<
 
 test.beforeEach(async ({ request, page }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  const message = {
-    id: 1,
-    attempt_id: 1,
-    seq: 1,
-    event_type: 'message',
-    payload: { text: REPLY },
-    created_at: '2026-10-17T00:00:01Z',
-    job_id: 'source',
-    turn_no: 1,
-  };
-  await configure(request, { threadEvents: { source: [message] } });
+  await configure(request, { attempts: [attempt([text(REPLY)])] });
 });
 
 test.afterEach(noUnknownCalls);
@@ -99,7 +90,9 @@ for (const theme of ['light', 'dark'] as const) {
         'box-shadow': expect.stringContaining(`${focus} 0px 0px 0px 1px`),
       });
     const send = composer.locator('.ui-button-primary');
-    expect((await style(send, 'background-color'))['background-color']).toBe(accent);
+    expect((await style(send, 'background-color'))['background-color']).toBe(
+      await token(page, 'accent-fill'),
+    );
 
     const files = await page.evaluateHandle(() => {
       const transfer = new DataTransfer();
@@ -133,7 +126,7 @@ for (const theme of ['light', 'dark'] as const) {
 }
 
 test('a field in error keeps its red border inside the focus ring', async ({ page }) => {
-  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.route('**/api/v1/teams', (route) => route.fulfill({ json: { teams: [] } }));
   await page.goto('/settings/environments');
   await page.getByRole('button', { name: 'New environment', exact: true }).click();
   const name = page.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true });

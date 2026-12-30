@@ -19,7 +19,7 @@ from cloud_agent.mcp.registry import mcp_cipher
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OWNER = "user-mcp-import-again"
-_IMPORT = "/v1/agent/mcp/connections/import"
+_IMPORT = "/v1/mcp/connections/import"
 _ADDED = "already added; to add it a second time, give this entry another name"
 _KEPT = (
     "already added, and it keeps the key stored with it; to use another key, "

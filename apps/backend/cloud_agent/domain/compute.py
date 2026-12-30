@@ -15,6 +15,7 @@ from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+from cloud_agent.domain.admin_tokens import administrator
 from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent_shared.ssh_access import host_key_fingerprint
 
@@ -30,8 +31,53 @@ _REJECTED_RECHECK_LEAST_SECONDS = 300
 CREDENTIAL_REJECTED_REASON = {
     "code": "credential_rejected",
     "message": (
-        "The provider rejected this credential. Save a working one with Edit account, "
-        "then press Check."
+        "The provider rejected this credential. Edit the account to save a working one, "
+        "then check it."
+    ),
+}
+#: The token was entered for another address than the provider's setting names now, so nothing is sent
+#: with it. This is worked out at each read and never stored: a change of the address, and the way
+#: back, count at once, and the stored status keeps what the provider last said.
+CONNECTION_NEEDS_TOKEN = "needs_token"
+#: Nothing is asked of the provider for the servers of such an account, apart from their few reads.
+CONNECTION_UNUSABLE = frozenset({CONNECTION_REJECTED, CONNECTION_NEEDS_TOKEN})
+CREDENTIAL_ADDRESS_CHANGED = "credential_address_changed"
+#: Why a request to the provider failed because of the account's credential.
+CREDENTIAL_FAILURES = frozenset(
+    {
+        CREDENTIAL_ADDRESS_CHANGED,
+        "credential_invalid",
+        "credential_unavailable",
+        "permission_denied",
+        "secret_store_unavailable",
+    }
+)
+
+
+def credential_reason(status: Any, entered_for: str | None) -> dict[str, str] | None:
+    """Why an account's credential is not used, as its servers and the account itself say it."""
+    if status == CONNECTION_REJECTED:
+        return dict(CREDENTIAL_REJECTED_REASON)
+    return needs_token_reason(entered_for) if status == CONNECTION_NEEDS_TOKEN else None
+
+
+def needs_token_reason(entered_for: str | None) -> dict[str, str]:
+    """Says that the token is needed again; ``entered_for`` is the address it was entered for."""
+    why = (
+        "The account's token was entered for another CloudLab API address"
+        if entered_for
+        else "It is not known which CloudLab API address the account's token was entered for"
+    )
+    message = f"{why}, so it is not sent. Edit the account to enter the token again."
+    return {"code": CREDENTIAL_ADDRESS_CHANGED, "message": message}
+
+
+#: Without the setup it was made with, nobody can prove a server empty, which a release requires.
+NOT_SET_UP_HERE_REASON = {
+    "code": "inventory_unavailable",
+    "message": (
+        "Cloud Agent did not set up this server, so it cannot release it. Release it at its "
+        "provider."
     ),
 }
 
@@ -135,7 +181,7 @@ def bootstrap_reasons(codes: Iterable[str]) -> list[dict[str, str]]:
 
 
 SSH_KEY_REQUIRED = (
-    "Choose the SSH key new servers sign in with, under SSH key in Settings → Compute."
+    "Choose the SSH key new servers sign in with, under SSH key in Settings → Servers."
 )
 
 
@@ -162,6 +208,21 @@ def fingerprint(kind: str, parameters: dict[str, Any]) -> str:
 #: Why a move's replacement may hold the last copy of the Host's files: the old server has ended, or
 #: the Host there no longer answers. Cancelling the move deletes that copy.
 LastCopyReason = Literal["source_ended_copy_kept", "source_silent_copy_kept"]
+
+#: What a server's release still waits for, or first reads anew. The admin console has words for
+#: each.
+ReleaseBlock = Literal[
+    "unmanaged_scope",
+    "placement_pinned",
+    "deployment_drain_active",
+    "retained_groups_present",
+    "workspace_operations_present",
+    "active_attempts_present",
+    "forks_present",
+    "inventory_unverified",
+    "observation_stale",
+    "host_observation_stale",
+]
 SOURCE_ENDED_COPY_KEPT: LastCopyReason = "source_ended_copy_kept"
 #: How to end a server that a move left with a copy. Its Docker is stopped and has the copied
 #: containers, so a release of it waits, or stops at them.
@@ -528,8 +589,8 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
         configuration = record.get("configuration")
         result.update(ssh_key_facts(configuration if isinstance(configuration, dict) else {}))
     status = record.get("status")
-    if status == CONNECTION_REJECTED:
-        result["blocked_reasons"] = [dict(CREDENTIAL_REJECTED_REASON)]
+    if reason := credential_reason(status, record.get("entered_for")):
+        result["blocked_reasons"] = [reason]
     elif status != "verified":
         result["blocked_reasons"] = [
             {
@@ -785,7 +846,7 @@ def public_inventory(value: Any) -> list[dict[str, Any]]:
     return scans
 
 
-#: Where a release's proof came from; see ``cloud_agent.application.compute_release``.
+#: Where a release's proof came from; see ``cloud_agent.application.compute.compute_release``.
 _RELEASE_EVIDENCE_SOURCES = {
     "delete_acknowledged",
     "provider_terminal",
@@ -867,6 +928,12 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
     if evidence is not None:
         result["result"]["release_evidence"] = evidence
     result["blocked_reasons"] = internal.get("blocked_reasons", [])
+    target = (record.get("parameters") or {}).get("target_expires_at")
+    if record.get("kind") == "extend" and target:
+        result["extension"] = {
+            "target_expires_at": target,
+            "asked_by": administrator(record.get("requested_by")),
+        }
     result["allowed_actions"] = []
     # The reason a cancel must name, because it deletes what may be the last copy of a Host.
     result["cancel_acknowledgement"] = None
@@ -898,3 +965,128 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
 def provisioned_storage_path(provider_id: str) -> str | None:
     """The sandbox storage path a provider's new nodes prepare themselves, if any."""
     return CHAMELEON_SANDBOX_STORAGE_PATH if provider_id == "chameleon" else None
+
+
+def validate_sandbox_storage_path(value: str) -> str:
+    """Require a dedicated absolute storage directory without traversal.
+
+    The host verifies the directory is an existing mount before deploying.
+    Docker and containerd keep their default paths and store their data in
+    this mount's ``docker`` and ``containerd`` child directories.
+    """
+    if not re.fullmatch(r"/[a-zA-Z0-9/_-]+", value) or "//" in value:
+        raise ValueError("Sandbox storage must be an absolute path without traversal")
+    value = value.rstrip("/") or "/"
+    system_roots = {
+        "/",
+        "/bin",
+        "/boot",
+        "/dev",
+        "/etc",
+        "/home",
+        "/lib",
+        "/lib64",
+        "/media",
+        "/mnt",
+        "/opt",
+        "/proc",
+        "/root",
+        "/run",
+        "/sbin",
+        "/srv",
+        "/sys",
+        "/tmp",
+        "/usr",
+        "/var",
+        "/var/lib",
+    }
+    protected_roots = (
+        "/bin",
+        "/boot",
+        "/dev",
+        "/etc",
+        "/lib",
+        "/lib64",
+        "/proc",
+        "/run",
+        "/sbin",
+        "/sys",
+        "/usr",
+        "/var/lib/docker",
+        "/var/lib/containerd",
+        "/var/lib/cloud-agent",
+        "/var/lib/hybridinference",
+    )
+    if value in system_roots or any(
+        value == root or value.startswith(root + "/") for root in protected_roots
+    ):
+        raise ValueError("Choose a dedicated sandbox storage directory")
+    return value
+
+
+#: Why the lease settings of a node that is being prepared, or was left, are not changed.
+LEASE_IS_ON_THE_OTHER_NODE = (
+    "This node belongs to a server that is on its other node. Change the lease there: it goes "
+    "along when the server moves."
+)
+
+
+def replacement_refusal(
+    allocation: Mapping[str, Any], *, provider_replaces: bool
+) -> tuple[str, str] | None:
+    """Why a server's node cannot be replaced, as a code and its words.
+
+    A Host moves only between nodes this control plane creates and can trust unseen.
+    """
+    if (
+        allocation.get("mode") != "provision"
+        or not provider_replaces
+        or not allocation.get("deployment_profile")
+    ):
+        return (
+            "rotation_unsupported",
+            "Only a server this control plane provisioned, with a deployment profile, can move.",
+        )
+    if (allocation.get("configuration") or {}).get("host_key_source") != "registration":
+        return (
+            "rotation_needs_registration",
+            "Replacement nodes must register their own host keys; "
+            "set SSH host-key checking to registration for this server.",
+        )
+    return None
+
+
+def chosen_configuration(configuration: Mapping[str, Any] | None) -> dict[str, Any]:
+    """What an administrator chose of what auto-scaling asks its provider for.
+
+    That each server registers its own host keys is no choice: it is said when a server is added.
+    An earlier release stored it with the policy too, where nothing reads it.
+    """
+    return {key: of for key, of in (configuration or {}).items() if key != "host_key_source"}
+
+
+def pool_checks(
+    current: Mapping[str, Any], policy: Mapping[str, Any]
+) -> tuple[bool, frozenset[str]]:
+    """What a save of the auto-scaling policy asks for: a usable account, and which setups.
+
+    A pool that is on needs all of them. One that is off adds no server, so only what the save newly
+    chooses is checked: what cannot be used any more may be why the pool is turned off.
+    """
+    if policy["enabled"]:
+        return True, frozenset(policy["deployment_profiles"])
+    # A field that is empty is the same as none.
+    asked, before = (
+        {
+            key: value
+            for key, value in chosen_configuration(one["configuration"]).items()
+            if value not in (None, {})
+        }
+        for one in (policy, current)
+    )
+    chosen = asked != before or any(
+        current[key] != policy[key] for key in ("provider_id", "connection_id")
+    )
+    return chosen, frozenset(policy["deployment_profiles"]) - frozenset(
+        current["deployment_profiles"]
+    )

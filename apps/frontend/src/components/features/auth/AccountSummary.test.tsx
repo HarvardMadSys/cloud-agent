@@ -26,6 +26,8 @@ const PROFILE: UserProfile = {
   last_name: '',
   image_data_url: null,
   revision: 1,
+  companion: 'pikachu',
+  companion_chosen: false,
   companion_data_url: 'data:image/svg+xml,<svg id="jason-companion"></svg>',
 };
 // Each test signs in as an account of its own: profiles are kept per account.

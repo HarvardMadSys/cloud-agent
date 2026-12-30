@@ -20,11 +20,9 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DialectRuntime
-from cloud_agent_host.resident_transport import (
-    ResidentLaunch,
-    ResidentTransport,
-    ResidentTransportFactory,
-)
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_host.resident.resident_transport import ResidentTransport, ResidentTransportFactory
 from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,
@@ -32,7 +30,6 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.shared_session_state import (
     FORK_TOKEN,
-    SharedMemberManifest,
     SharedSessionState,
     _Group,
     _Member,
@@ -152,7 +149,6 @@ class ForkService:
         """
         with self._state.lock:
             group, source = self._state.member(source_thread_id)
-        self._lifecycle.recover_start_archive_completion(group)
         with self._state.lock:
             self._require_source_locked(group, source, "before fork admission")
             if operation_id in self._ended:

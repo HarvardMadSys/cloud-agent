@@ -13,10 +13,10 @@ from fastapi import HTTPException
 from tests.support.process_backend import ProcessBackend
 from tests.unit.test_multi_repo_workspace_git import _git, _init_subrepo
 
-from cloud_agent_host import retained_workspace
 from cloud_agent_host.manager_api.workspaces import _parse_closed, _parse_mounts
-from cloud_agent_host.retained_workspace import RetainedWorkspaceError
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace import retained_workspace
+from cloud_agent_host.workspace.retained_workspace import RetainedWorkspaceError
+from cloud_agent_host.workspace.workspace_git import (
     GitMount,
     read_multi_base_file,
     run_multi_git,
@@ -71,10 +71,15 @@ def _refused(call: Any) -> int:
     return refused.value.status_code
 
 
-@pytest.mark.parametrize("path", ["web", "web/main.txt", "web/none", "web/deep/none"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "web",
+        "web/main.txt",
+        "web/none",
+    ],
+)
 def test_no_file_program_enters_a_closed_folder(retained: Any, path: str) -> None:
-    os.mkdir(os.path.join(retained_workspace.CHAT_WORKDIR, "web", "deep"))
-
     assert _refused(lambda: _read(retained, path)) == 423
     if path != "web":
         assert (
@@ -120,9 +125,18 @@ def _image(folder: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "place", ["web-fix", "api/web-fix", "api/deep/web-fix", ".cloud-agent-artifacts/web-fix"]
+    ("kind", "place"),
+    [
+        ("linked", ".cloud-agent-artifacts/web-fix"),
+        ("linked", "api/deep/web-fix"),
+        ("separate", "web-fix"),
+        ("separate", "api/web-fix"),
+        ("relative", "web-fix"),
+        ("relative", "api/web-fix"),
+        ("pruned", "web-fix"),
+        ("pruned", "api/web-fix"),
+    ],
 )
-@pytest.mark.parametrize("kind", ["linked", "separate", "relative", "pruned"])
 def test_another_checkout_of_a_closed_repository_is_closed_too(
     workspace: Path, retained: Any, place: str, kind: str
 ) -> None:

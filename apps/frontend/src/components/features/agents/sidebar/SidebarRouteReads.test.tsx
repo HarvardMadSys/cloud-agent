@@ -5,12 +5,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
 import type { AgentProjectApi } from '@/lib/api/agents/threads';
 import { jobRow } from '@/test/agentJobs';
+import { readNothingAhead } from '@/test/readNothingAhead';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   projects: vi.fn(),
   get: vi.fn(),
   thread: vi.fn(),
+  changes: vi.fn(),
   pathname: '/',
 }));
 // The account menu loads the profile and has its own tests.
@@ -51,6 +53,10 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentJob: api.get,
   getAgentJobThread: api.thread,
 }));
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
+  fetchWithAuth: api.changes,
+}));
 vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({ user_id: 'alice', receipts: [], next_cursor: null })),
   saveAgentReadReceipts: vi.fn(async () => ({ user_id: 'alice', receipts: [], next_cursor: null })),
@@ -62,6 +68,7 @@ import {
   receiveThreadChange,
   resetAgentPush,
   setAgentPushLive,
+  useAgentChangeStream,
 } from '../agentPush';
 
 function conversation(id: string): AgentConversationApi {
@@ -100,6 +107,8 @@ const project = (fields: Partial<AgentProjectApi> = {}): AgentProjectApi => ({
   membership_token: 'members',
   ...fields,
 });
+
+readNothingAhead();
 
 beforeEach(() => {
   resetAgentPush();
@@ -278,4 +287,83 @@ it('adds the project another tab starts a conversation in, and drops it once tha
   );
   await waitFor(() => expect(folders()).toEqual(['owner/repo']));
   expect(api.projects).toHaveBeenCalledTimes(2);
+});
+
+/** The API's change stream: it knows when the owner's last change was, and pushes later ones. */
+function changeStream() {
+  const encoder = new TextEncoder();
+  const connections: ReadableStreamDefaultController<Uint8Array>[] = [];
+  let changedAt = -10_000;
+  api.changes.mockImplementation(
+    async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: (connection) => void connections.push(connection),
+        }),
+      ),
+  );
+  const send = (event: string, data: object) =>
+    act(async () =>
+      connections
+        .at(-1)!
+        .enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)),
+    );
+  return {
+    connections,
+    changed: () => (changedAt = performance.now()),
+    hello: () => send('hello', { live: true, quiet_ms: Math.floor(performance.now() - changedAt) }),
+    push: (data: object) => send('thread', data),
+  };
+}
+
+/** Open the page: the sidebar reads its lists while the change stream still connects. */
+async function opened() {
+  function Page() {
+    useAgentChangeStream('alice');
+    return <AgentsSidebar />;
+  }
+  render(<Page />);
+  await screen.findByRole('link', { name: 'Task b' });
+  await waitFor(() => expect(api.changes).toHaveBeenCalledOnce());
+  await act(async () => {});
+}
+/** Longer than changes are held to be delivered together. */
+const delivered = () => act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+const pinB = () => pins.set('b', '2026-09-02T00:00:00Z');
+
+it('reads the lists once as the page opens, and shows what changes from then on', async () => {
+  const stream = changeStream();
+  await opened();
+  const reads = [api.list.mock.calls.length, api.projects.mock.calls.length];
+  await stream.hello();
+  await delivered();
+  expect([api.list.mock.calls.length, api.projects.mock.calls.length]).toEqual(reads);
+
+  pinB();
+  await stream.push({ id: 'thread-b', revision: 1, title: 'Task b', pinned_at: pins.get('b') });
+  expect(await screen.findByRole('region', { name: 'Pinned' })).toBeInTheDocument();
+});
+
+it('shows a change made after the first read and before the stream was up', async () => {
+  const stream = changeStream();
+  await opened();
+  pinB();
+  stream.changed();
+  await delivered();
+  expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument();
+  await stream.hello();
+  expect(await screen.findByRole('region', { name: 'Pinned' })).toBeInTheDocument();
+});
+
+it('reads the lists again after a break, whatever the stream says of it', async () => {
+  const stream = changeStream();
+  await opened();
+  await stream.hello();
+  await delivered();
+  // No quiet time is taken for a connection that comes after a break.
+  pinB();
+  await act(async () => stream.connections[0].close());
+  await waitFor(() => expect(stream.connections).toHaveLength(2), { timeout: 3_000 });
+  await stream.hello();
+  expect(await screen.findByRole('region', { name: 'Pinned' })).toBeInTheDocument();
 });

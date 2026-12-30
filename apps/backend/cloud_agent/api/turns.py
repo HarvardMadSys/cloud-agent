@@ -2,13 +2,14 @@
 
 A message is sent through one route whatever the conversation is doing: idle, it becomes the
 next turn in the same request; busy, it waits in the thread's queue
-(`application.pending_messages`). Fork's own orchestration is `application.session_fork`.
+(`application.messages.pending_messages`). Fork's own orchestration is
+`application.turns.session_fork`.
 """
 
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Annotated, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import (
     APIRouter,
@@ -29,8 +30,11 @@ from cloud_agent.api._job_views import (
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._progress_answer import answer_with_progress
+from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import ThreadOfTask, TurnId  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
+    get_github_app,
     get_job_event_signal,
     get_owner_directory,
     get_source_control,
@@ -39,18 +43,15 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import error_detail, no_such_thread_error, typed_error
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
-from cloud_agent.application import send_now as send_now_delivery
-from cloud_agent.application.follow_ups import prepare_follow_up, refuse_session_reset
-from cloud_agent.application.pending_messages import (
-    prepared_head,
-    settle_queue,
-    settle_queue_when_possible,
-)
-from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
+from cloud_agent.application.messages import send_now as send_now_delivery
+from cloud_agent.application.messages.follow_ups import prepare_follow_up, refuse_session_reset
+from cloud_agent.application.messages.pending_messages import prepared_head
+from cloud_agent.application.turns.advance import advance
+from cloud_agent.application.turns.session_fork import ForkHostFailed, fork_settled_turn
 from cloud_agent.domain.conversation_refusals import ClientRequestConflict, PendingMessageConflict
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
-from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
+from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.logging_utils import get_logger
@@ -68,57 +69,34 @@ from cloud_agent.schemas.messages import (
     AgentThreadQueueResponse,
 )
 from cloud_agent.settings import integer_setting
-from cloud_agent.source_control.source_control_runtime import (
-    SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent.source_control.source_control_runtime import (  # noqa: TC001 — FastAPI resolves them.
+    GitHubAppSource,
+    SourceControlRuntime,
 )
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
+from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.manager_sessions import (
+    ANSWER_QUESTION,
+    READ_QUESTIONS,
+    SaidOfInput,
+    SharedQuestionAnswerRequest,
+    SharedQuestionsRequest,
+)
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Iterator
+    from collections.abc import Iterator
 
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        AttachmentRepository,
-        ConversationCommands,
-        ConversationQueries,
-        HostPoolRepository,
-        ModelConnectionRepository,
-        PendingMessageRepository,
-        ResidencyRepository,
-        SandboxRepository,
-        SessionForkRepository,
-        SkillRepository,
-        SourceControlRepository as SourceControlPort,
-    )
-    from cloud_agent.ports.environments import EnvironmentBindingRepository
+    from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _TurnsStorage(Protocol):
-    attachments: AttachmentRepository
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    host_pool: HostPoolRepository
-    model_connections: ModelConnectionRepository
-    pending_messages: PendingMessageRepository
-    residency: ResidencyRepository
-    sandbox: SandboxRepository
-    session_fork: SessionForkRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
-
-    @property
-    def environments(self) -> EnvironmentBindingRepository:
-        """Environment persistence needed by this flow."""
-        ...
 
 
 @contextmanager
@@ -137,13 +115,12 @@ def _attaching_the_current_message() -> Iterator[None]:
         ) from exc
 
 
-async def _owned_latest_turn(
-    job_store: _TurnsStorage, thread_id: str, user: dict[str, Any]
-) -> JobRow:
+async def _owned_latest_turn(job_store: Storage, thread_id: str, user: dict[str, Any]) -> JobRow:
     """The owner's conversation's newest turn, or 404 for anyone else's or a deleted one."""
     latest = await job_store.conversation_queries.latest_turn(thread_id=thread_id)
     if latest is None or latest["user_id"] != user["user_id"] or latest.get("deleted_at"):
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     return latest
 
 
@@ -154,11 +131,17 @@ def _question_unreachable() -> HTTPException:
     )
 
 
-@router.get("/threads/{thread_id}/questions", response_model=AgentThreadQuestionsResponse)
+def _invalid_question() -> HTTPException:
+    return typed_error(
+        502, "invalid_question_response", "The agent returned an invalid question. Try again."
+    )
+
+
+@router.get("/tasks/{task_id}/questions", response_model=AgentThreadQuestionsResponse)
 async def get_thread_questions(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadQuestionsResponse:
     """Read the live attempt's native questions, including after a page reload."""
     job_store = require_store(store)
@@ -171,27 +154,24 @@ async def get_thread_questions(
     if sandbox_manager is None:
         raise _question_unreachable()
     try:
-        pending = await sandbox_manager.pending_shared_questions(
-            thread_id, owner=f"attempt:{attempt_id}"
-        )
+        asking = SharedQuestionsRequest.model_construct(owner=f"attempt:{attempt_id}")
+        pending = await sandbox_manager.send(READ_QUESTIONS, asking, thread_id=thread_id)
     except SandboxManagerError as exc:
-        raise _question_unreachable() from exc
+        raise (_invalid_question() if exc.unreadable else _question_unreachable()) from exc
     try:
         return AgentThreadQuestionsResponse.model_validate(
-            {"job_id": result.job_id, "attempt_id": attempt_id, "questions": pending["questions"]}
+            {"job_id": result.job_id, "attempt_id": attempt_id, "questions": pending.questions}
         )
-    except (KeyError, TypeError, ValidationError) as exc:
-        raise typed_error(
-            502, "invalid_question_response", "The agent returned an invalid question. Try again."
-        ) from exc
+    except ValidationError as exc:
+        raise _invalid_question() from exc
 
 
-@router.post("/threads/{thread_id}/questions", response_model=AgentQuestionAnswerResponse)
+@router.post("/tasks/{task_id}/questions", response_model=AgentQuestionAnswerResponse)
 async def answer_thread_question(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: AgentQuestionAnswer,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentQuestionAnswerResponse:
     """Answer only the native request belonging to the attempt the owner saw."""
     job_store = require_store(store)
@@ -211,23 +191,26 @@ async def answer_thread_question(
     if sandbox_manager is None:
         raise _question_unreachable()
     try:
-        answer = await sandbox_manager.answer_shared_question(
-            thread_id,
-            owner=f"attempt:{body.attempt_id}",
-            request_id=body.request_id,
-            answers=body.answers,
-            reject=body.reject,
+        answer = await sandbox_manager.send(
+            ANSWER_QUESTION,
+            SharedQuestionAnswerRequest.model_construct(
+                owner=f"attempt:{body.attempt_id}",
+                request_id=body.request_id,
+                answers=body.answers,
+                reject=body.reject,
+            ),
+            reading=SaidOfInput,
+            thread_id=thread_id,
         )
     except SandboxManagerError as exc:
         raise _question_unreachable() from exc
     return AgentQuestionAnswerResponse(
-        accepted=answer.get("accepted") is True,
-        reason=answer.get("reason") if answer.get("accepted") is not True else None,
+        accepted=answer.accepted is True, reason=None if answer.accepted else answer.reason
     )
 
 
 async def _queue_result(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     user: dict[str, Any],
@@ -238,9 +221,7 @@ async def _queue_result(
 ) -> AgentThreadMessageResult:
     """What a queue action left behind: the turn it started and the message still waiting."""
     job = (
-        _job_response(
-            await _owned_job(job_store.conversation_queries, str(outcome.job["id"]), user)
-        )
+        _job_response(await _owned_job(job_store, str(outcome.job["id"]), user))
         if outcome.job is not None
         else None
     )
@@ -262,9 +243,7 @@ async def _queue_result(
             # The message was accepted; this only looks for what it became.
             replayed = None
         if replayed is not None:
-            job = _job_response(
-                await _owned_job(job_store.conversation_queries, str(replayed["id"]), user)
-            )
+            job = _job_response(await _owned_job(job_store, str(replayed["id"]), user))
     return AgentThreadMessageResult(
         pending=_pending_response(pending) if pending is not None else None,
         job=job,
@@ -272,63 +251,8 @@ async def _queue_result(
     )
 
 
-async def _settled(settling: Awaitable[SettleOutcome], thread_id: str) -> SettleOutcome:
-    """Settle after an owner's queue change; a failure leaves it for the sweep.
-
-    The change has committed, so a failure must not become a 500 the owner would retry.
-    """
-    try:
-        return await settling
-    except Exception:
-        logger.warning(
-            "agent_pending_queue_settle_failed",
-            extra={"event": "agent_pending_queue_settle_failed", "thread_id": thread_id},
-            exc_info=True,
-        )
-        return SettleOutcome()
-
-
-async def _settle(
-    job_store: _TurnsStorage,
-    *,
-    thread_id: str,
-    owners: Any,
-    app_credentials: Any | None,
-    prepared: PreparedHead | None = None,
-) -> SettleOutcome:
-    settling = settle_queue(
-        job_store,
-        thread_id=thread_id,
-        owners=owners,
-        app_credentials=app_credentials,
-        prepared=prepared,
-    )
-    return await _settled(settling, thread_id)
-
-
-async def _settle_without_app(
-    job_store: _TurnsStorage,
-    *,
-    thread_id: str,
-    owners: Any,
-    source_control: SourceControlRuntime | None,
-) -> SettleOutcome:
-    """Settle after a queue change that must not wait for the GitHub App.
-
-    Withdrawing or holding a message needs no App: refused, it would be sent once the App is
-    back. While the App is unavailable the turn's ending is acted on, but nothing is sent.
-    """
-    settling = settle_queue_when_possible(
-        job_store,
-        thread_id=thread_id,
-        owners=owners,
-        github_app=None if source_control is None else source_control.github,
-    )
-    return await _settled(settling, thread_id)
-
-
 async def _made_by_key(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     user: dict[str, Any],
     client_request_id: str | None,
@@ -353,25 +277,24 @@ async def _made_by_key(
             return None
         made = {"job_id": job["id"]}
     return AgentThreadMessageResult(
-        job=_job_response(
-            await _owned_job(job_store.conversation_queries, str(made["job_id"]), user)
-        )
+        job=_job_response(await _owned_job(job_store, str(made["job_id"]), user))
     )
 
 
 @router.post(
-    "/threads/{thread_id}/messages",
+    "/tasks/{task_id}/messages",
     response_model=AgentThreadMessageResult,
     status_code=201,
     responses={429: {"description": "The owner has as many turns waiting to start as allowed."}},
 )
 async def submit_thread_message(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: AgentThreadMessageCreate,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
     """Send a message: the next turn now if nothing is running, otherwise queued.
@@ -393,6 +316,7 @@ async def submit_thread_message(
             user=user,
             job_store=job_store,
             app_credentials=app_credentials,
+            github_app=github_app,
             owners=owners,
         )
     except ClientRequestConflict as exc:
@@ -409,7 +333,7 @@ async def submit_thread_message(
 
 
 async def _same_message_under_key(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     body: AgentThreadMessageCreate,
@@ -436,7 +360,7 @@ async def _same_message_under_key(
         if same and sorted(pending.attachment_ids or []) == files:
             return AgentThreadMessageResult(pending=pending)
         return None
-    job = _job_response(await _owned_job(job_store.conversation_queries, held["job_id"], user))
+    job = _job_response(await _owned_job(job_store, held["job_id"], user))
     if "inputs" in held:
         # Only a message without files goes into a running turn.
         same = body.prompt in held["inputs"] and not files
@@ -451,8 +375,9 @@ async def _submit_message(
     idempotency_key: str | None,
     *,
     user: dict[str, Any],
-    job_store: _TurnsStorage,
+    job_store: Storage,
     app_credentials: Any | None,
+    github_app: GitHubAppSource | None,
     owners: Any,
 ) -> AgentThreadMessageResult:
     """Make the message, or answer with what an earlier send under this key made."""
@@ -516,9 +441,7 @@ async def _submit_message(
         # A guarded action created its turn atomically, or a concurrent send with this key got
         # there first.
         return AgentThreadMessageResult(
-            job=_job_response(
-                await _owned_job(job_store.conversation_queries, str(submitted["job_id"]), user)
-            )
+            job=_job_response(await _owned_job(job_store, str(submitted["job_id"]), user))
         )
     message = submitted["message"]
     logger.info(
@@ -529,11 +452,11 @@ async def _submit_message(
             "message_id": message["id"],
         },
     )
-    outcome = await _settle(
+    outcome = await advance(
         job_store,
         thread_id=thread_id,
         owners=owners,
-        app_credentials=app_credentials,
+        github_app=github_app,
         prepared=prepared_head(message, parent_job_id=str(latest["id"]), resolved=prepared),
     )
     return await _queue_result(
@@ -547,11 +470,11 @@ async def _submit_message(
     )
 
 
-@router.get("/threads/{thread_id}/messages", response_model=AgentThreadQueueResponse)
+@router.get("/tasks/{task_id}/messages", response_model=AgentThreadQueueResponse)
 async def get_thread_queue(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadQueueResponse:
     """The conversation's waiting messages and its newest turn, without the transcript."""
     job_store = require_store(store)
@@ -573,7 +496,7 @@ async def get_thread_queue(
 
 
 async def _waiting_message(
-    job_store: _TurnsStorage, thread_id: str, message_id: str, user_id: str
+    job_store: Storage, thread_id: str, message_id: str, user_id: str
 ) -> dict[str, Any] | None:
     """The message as it waits now, or ``None`` once it does not."""
     queue = await job_store.pending_messages.queue_state(thread_id=thread_id, user_id=user_id)
@@ -581,14 +504,15 @@ async def _waiting_message(
     return next((message for message in messages if message["id"] == message_id), None)
 
 
-@router.patch("/threads/{thread_id}/messages/{message_id}", response_model=AgentThreadMessageResult)
+@router.patch("/tasks/{task_id}/messages/{message_id}", response_model=AgentThreadMessageResult)
 async def edit_thread_message(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     message_id: str,
     body: AgentPendingMessageUpdate,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
     """Change a waiting message, at the revision the caller read.
@@ -639,24 +563,21 @@ async def edit_thread_message(
             revision=body.revision,
             changes=changes,
         )
-    outcome = await _settle_without_app(
-        job_store, thread_id=thread_id, owners=owners, source_control=source_control
-    )
+    # Without the App the change stands, and what is in line waits for it.
+    outcome = await advance(job_store, thread_id=thread_id, owners=owners, github_app=github_app)
     return await _queue_result(
         job_store, thread_id=thread_id, user=user, outcome=outcome, message_id=message_id
     )
 
 
-@router.delete(
-    "/threads/{thread_id}/messages/{message_id}", response_model=AgentThreadMessageResult
-)
+@router.delete("/tasks/{task_id}/messages/{message_id}", response_model=AgentThreadMessageResult)
 async def delete_thread_message(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     message_id: str,
     revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
-    source_control: SourceControlRuntime | None = Depends(get_source_control),
+    store: Storage | None = Depends(get_storage),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
     """Withdraw a waiting message, at the revision the caller read.
@@ -670,10 +591,8 @@ async def delete_thread_message(
         await job_store.pending_messages.delete_message(
             thread_id=thread_id, user_id=user["user_id"], message_id=message_id, revision=revision
         )
-    # The message may have been what stopped the line.
-    outcome = await _settle_without_app(
-        job_store, thread_id=thread_id, owners=owners, source_control=source_control
-    )
+    # The message may have been what stopped the line. Without the App what is left waits for it.
+    outcome = await advance(job_store, thread_id=thread_id, owners=owners, github_app=github_app)
     return await _queue_result(job_store, thread_id=thread_id, user=user, outcome=outcome)
 
 
@@ -687,13 +606,13 @@ def _mid_turn_input_unsupported() -> HTTPException:
 
 
 async def _hand_over_in_order(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     job_id: str,
     message: dict[str, Any] | None,
     owners: Any,
-    app_credentials: Any | None,
+    github_app: GitHubAppSource | None,
     signal: JobEventSignal | None = None,
 ) -> None:
     """Deliver ``message`` once a host has the turn, and then those sent into it later.
@@ -713,11 +632,11 @@ async def _hand_over_in_order(
                 await send_now_delivery.deliver_waiting(job_store, job_id=job_id, outcomes=outcomes)
         finally:
             if any(outcome.requeued for outcome in outcomes):
-                await _settle(
+                await advance(
                     job_store,
                     thread_id=thread_id,
                     owners=owners,
-                    app_credentials=app_credentials,
+                    github_app=github_app,
                 )
     except Exception:
         logger.warning(
@@ -728,17 +647,19 @@ async def _hand_over_in_order(
 
 
 @router.post(
-    "/threads/{thread_id}/messages/{message_id}/send-now",
+    "/tasks/{task_id}/messages/{message_id}/send-now",
     response_model=AgentThreadMessageResult,
 )
 async def send_pending_message_now(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     message_id: str,
     body: AgentPendingMessageSendNow,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: Any = Depends(get_owner_directory),
-    app_credentials: Any | None = Depends(get_agent_app_credentials),
+    # A 503 while the App cannot be loaded, since this asks for a turn now.
+    _app: Any | None = Depends(get_agent_app_credentials),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     signal: JobEventSignal | None = Depends(get_job_event_signal),
 ) -> AgentThreadMessageResult:
     """Send one waiting message into the live turn.
@@ -762,8 +683,8 @@ async def send_pending_message_now(
             revision=body.revision,
         )
     if began.get("idle"):
-        outcome = await _settle(
-            job_store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
+        outcome = await advance(
+            job_store, thread_id=thread_id, owners=owners, github_app=github_app
         )
         return await _queue_result(
             job_store, thread_id=thread_id, user=user, outcome=outcome, message_id=message_id
@@ -777,7 +698,7 @@ async def send_pending_message_now(
                 job_id=str(began["job_id"]),
                 message=message,
                 owners=owners,
-                app_credentials=app_credentials,
+                github_app=github_app,
                 signal=signal,
             )
         )
@@ -812,7 +733,7 @@ async def send_pending_message_now(
                 job_id=str(began["job_id"]),
                 message=None,
                 owners=owners,
-                app_credentials=app_credentials,
+                github_app=github_app,
             )
         )
     if handoff.reason is None:
@@ -825,11 +746,11 @@ async def send_pending_message_now(
         )
     # The turn may have ended meanwhile. If this owner put the message back, settle it now.
     outcome = (
-        await _settle(
+        await advance(
             job_store,
             thread_id=thread_id,
             owners=owners,
-            app_credentials=app_credentials,
+            github_app=github_app,
         )
         if handoff.requeued
         else SettleOutcome()
@@ -841,12 +762,14 @@ async def send_pending_message_now(
     return result
 
 
-@router.post("/threads/{thread_id}/queue/resume", response_model=AgentThreadMessageResult)
+@router.post("/tasks/{task_id}/queue/resume", response_model=AgentThreadMessageResult)
 async def resume_thread_queue(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
-    app_credentials: Any | None = Depends(get_agent_app_credentials),
+    store: Storage | None = Depends(get_storage),
+    # A 503 while the App cannot be loaded, since this asks for a turn now.
+    _app: Any | None = Depends(get_agent_app_credentials),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
     """Continue a paused queue from its first message."""
@@ -857,14 +780,12 @@ async def resume_thread_queue(
         "agent_pending_queue_resumed",
         extra={"event": "agent_pending_queue_resumed", "thread_id": thread_id},
     )
-    outcome = await _settle(
-        job_store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
-    )
+    outcome = await advance(job_store, thread_id=thread_id, owners=owners, github_app=github_app)
     return await _queue_result(job_store, thread_id=thread_id, user=user, outcome=outcome)
 
 
 @router.post(
-    "/jobs/{job_id}/fork",
+    "/turns/{turn_id}/fork",
     response_model=AgentForkResponse,
     status_code=201,
     responses={
@@ -879,12 +800,12 @@ async def resume_thread_queue(
     },
 )
 async def fork_agent_job(
-    job_id: str,
+    job_id: TurnId,
     request: Request,
     body: AgentForkRequest | None = None,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentForkResponse | Response:
     """Fork one settled turn into a new chat, with a copy of the files unless they are shared.
 
@@ -893,7 +814,7 @@ async def fork_agent_job(
     is titled as an Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.
     """
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     asked = body or AgentForkRequest.model_validate({})
 
     async def fork(report: ReportProgress | None) -> AgentForkResponse:

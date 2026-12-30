@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from cloud_agent.application.model_connection_check import check_connection
+from cloud_agent.application.models.model_connection_check import check_connection
 
 
 async def _public_address(_host: str, _port: int) -> list[str]:

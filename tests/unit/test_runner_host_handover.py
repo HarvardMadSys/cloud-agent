@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 import pytest
+from tests.support.process_backend import recorded_preflight
 from tests.unit.test_runner_host_service import (
     FakeHandle,
     _delivered_job,
@@ -18,9 +19,8 @@ from tests.unit.test_runner_host_service import (
     service,  # noqa: F401 - the pytest fixture
 )
 
-from cloud_agent_host import runtime_qualification
 from cloud_agent_host.network.network_guard import VERIFICATION_KEY
-from cloud_agent_host.service import host_service, runner_stop, turn_launch
+from cloud_agent_host.service import host_service, runner_stop, runtime_qualification, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 from cloud_agent_host.turn import turn_child
 from cloud_agent_shared.egress import network_from_env
@@ -66,7 +66,7 @@ def test_a_child_with_the_hosts_verdict_checks_only_the_network(monkeypatch, ver
         VERIFICATION_KEY: _verified_rules(),
     }
     monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-    monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
+    monkeypatch.setattr(turn_child, "preflight", recorded_preflight(backend, events))
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
 
     def adopt(actual, received):
@@ -349,7 +349,7 @@ def test_the_host_hands_each_turn_the_guard_its_startup_check_verified(service, 
 
     events: list[str] = []
     backend = ContainerBackend(image="sandbox", sandbox_network=_NETWORK)
-    monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
+    monkeypatch.setattr(host_service, "preflight", recorded_preflight(backend, events))
     monkeypatch.setattr(backend, "version_stamp", lambda **_: {})
     monkeypatch.setattr(host_service, "HostQualification", _qualifications([False], events))
 

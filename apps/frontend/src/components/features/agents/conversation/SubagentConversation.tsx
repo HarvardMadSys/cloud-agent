@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
+import { Duration } from '@/components/ui/Duration';
 import {
   subagentDurationMs,
   subagentFinalMessage,
@@ -11,12 +12,12 @@ import {
 } from './activityOverview';
 import { EventList } from './ChatMessages';
 import { UserMessage } from './MessageBubbles';
-import type { InspectEvent } from './steps/types';
+import type { InspectCall } from './steps/types';
 import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { formatDuration } from '@/lib/metricFormat';
 import { useFollowEnd } from '@/lib/useFollowEnd';
+import { SUBAGENT_INK } from '@/design/colors/trajectory';
 import type { AgentEvent, AgentJob } from '../types';
 import { subagentNow } from './subagentNow';
 
@@ -31,7 +32,7 @@ export function SubagentConversation({
   job,
   presentation,
   onBack,
-  onInspectEvent,
+  onInspectCall,
 }: {
   agent: OverviewSubagent;
   events: AgentEvent[];
@@ -40,7 +41,7 @@ export function SubagentConversation({
   job?: AgentJob;
   presentation?: TranscriptPresentation;
   onBack: () => void;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }) {
   const t = useT();
   const { activity, reply } = agent;
@@ -61,7 +62,6 @@ export function SubagentConversation({
 
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
-  const duration = formatDuration(subagentDurationMs(agent));
   const calls = events.filter((event) => event.kind === 'tool_use').length;
   const meta = [
     activity.agentType,
@@ -76,7 +76,7 @@ export function SubagentConversation({
 
   return (
     <section aria-label={t('subagent.region', { title })} className="flex-1">
-      <header className="sticky top-0 z-10 -mx-1 -mt-4 mb-3 border-b border-gray-200 bg-gray-50 px-1 pb-3 pt-4 dark:border-white/10 dark:bg-gray-950">
+      <header className="sticky top-0 z-10 -mx-1 -mt-4 mb-3 border-b border-border bg-surface-muted px-1 pb-3 pt-4">
         <button
           ref={backRef}
           type="button"
@@ -86,20 +86,22 @@ export function SubagentConversation({
           {t('subagent.back')}
         </button>
         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex items-center gap-1 text-[12px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
-            <ToolIcon kind="subagent" className="text-violet-600 dark:text-violet-400" />
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] font-medium uppercase tracking-wide ${SUBAGENT_INK}`}
+          >
+            <ToolIcon kind="subagent" />
             {t('subagent.badge')}
           </span>
           <h2 className="min-w-0 break-words text-sm font-semibold text-foreground">{title}</h2>
           {status ? <Status value={status} /> : null}
-          {duration ? (
-            <span className="text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
-              {duration}
-            </span>
-          ) : null}
+          <Duration
+            whole
+            ms={subagentDurationMs(agent)}
+            className="text-[12px] tabular-nums text-muted"
+          />
         </div>
         {meta.length ? (
-          <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
             {meta.map((value) => (
               <span key={value}>{value}</span>
             ))}
@@ -112,7 +114,7 @@ export function SubagentConversation({
           <p className="ml-auto w-fit max-w-[88%] text-[12px] text-secondary">
             {t('subagent.fromMain')}
           </p>
-          <UserMessage text={activity.prompt} />
+          <UserMessage text={activity.prompt} markdown />
         </div>
       ) : null}
 
@@ -123,7 +125,7 @@ export function SubagentConversation({
           completed={status === 'completed'}
           live={now !== null}
           now={now}
-          onInspectEvent={onInspectEvent}
+          onInspectCall={onInspectCall}
           jobId={jobId}
           finalMessage={subagentFinalMessage(agent, events)}
         />

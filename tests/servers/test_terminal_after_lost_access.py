@@ -17,7 +17,9 @@ from tests.servers.test_project_workspace_access import (  # noqa: F401 - shared
 from tests.support.fake_storage import _OWNER
 from tests.support.jobs import _TerminalSessionSandboxManager
 
-from cloud_agent.api import _terminal_access, _workspace_repositories, workspace as agent_workspace
+from cloud_agent.api import workspace as agent_workspace
+from cloud_agent.application import conversation_access
+from cloud_agent.application.workspace import chat_terminals
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control.entitlement import GitHubReconnectRequired
@@ -45,13 +47,13 @@ def host(monkeypatch: pytest.MonkeyPatch) -> Callable[[], _TerminalSessionSandbo
 
 async def _type(open_chat: _Chat) -> httpx.Response:
     return await open_chat.client.post(
-        f"/v1/agent/jobs/{open_chat.job_id}/terminals/term_1/input", json={"data": "bHMK"}
+        f"/v1/tasks/{open_chat.job_id}/terminals/term_1/input", json={"data": "bHMK"}
     )
 
 
 async def _resize(open_chat: _Chat) -> httpx.Response:
     return await open_chat.client.post(
-        f"/v1/agent/jobs/{open_chat.job_id}/terminals/term_1/resize", json={"rows": 30, "cols": 90}
+        f"/v1/tasks/{open_chat.job_id}/terminals/term_1/resize", json={"rows": 30, "cols": 90}
     )
 
 
@@ -84,7 +86,7 @@ async def test_input_is_refused_and_the_terminal_closed_once_a_repository_is_los
     assert (await send(open_chat)).status_code == 200
     assert len(open_chat.github.requests) == asked
 
-    monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
     # The next one starts the check, and does not wait for it.
     assert (await send(open_chat)).status_code == 200
     await _until(lambda: "delete" in _said(manager))
@@ -96,7 +98,7 @@ async def test_input_is_refused_and_the_terminal_closed_once_a_repository_is_los
     assert f"'owner/{names[-1]}'" in _error(refused)[1]
     assert _said(manager) == ["list", "delete"]
     # The owner can still close one.
-    closed = await open_chat.client.delete(f"/v1/agent/jobs/{open_chat.job_id}/terminals/term_1")
+    closed = await open_chat.client.delete(f"/v1/tasks/{open_chat.job_id}/terminals/term_1")
     assert closed.status_code == 200
 
 
@@ -108,13 +110,13 @@ async def test_input_goes_on_for_a_while_when_github_does_not_answer(
     open_chat = await chat("api", "web")
     manager = host()
     assert (await _type(open_chat)).status_code == 200
-    monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
     open_chat.credentials.forget_user(_OWNER)
     open_chat.answer_502(2)
 
     assert (await _type(open_chat)).status_code == 200
 
-    monkeypatch.setattr(_terminal_access, "UNANSWERED_S", 0.0)
+    monkeypatch.setattr(chat_terminals, "UNANSWERED_S", 0.0)
     assert (await _type(open_chat)).status_code == 503
     # GitHub may give the access back, so the terminal is kept.
     assert _said(manager) == ["input", "input"]
@@ -131,7 +133,7 @@ async def test_a_terminal_is_kept_for_an_owner_who_has_to_reconnect(
     async def reconnect(*_asked: Any, **_with: Any) -> None:
         raise GitHubReconnectRequired("Reconnect GitHub")
 
-    monkeypatch.setattr(_workspace_repositories, "require_entitled_repo", reconnect)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", reconnect)
 
     assert (await _type(open_chat)).status_code == 403
     assert _said(manager) == []
@@ -161,7 +163,7 @@ async def test_the_stream_ends_and_the_terminal_closes_without_input(
 ) -> None:
     open_chat = await chat("api", "web")
     manager = host()
-    monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
     # The session and the admission, which are asked before, have tests of their own.
     monkeypatch.setattr(
         agent_workspace, "owner_stream_guard", lambda _request, _user, still_held: still_held
@@ -195,7 +197,7 @@ async def test_the_stream_ends_and_the_terminal_closes_without_input(
 
 
 async def test_input_goes_on_while_the_recheck_runs(monkeypatch: pytest.MonkeyPatch) -> None:
-    access = _terminal_access.TerminalAccess()
+    access = chat_terminals.TerminalAccess()
     asked: list[int] = []
     answer = asyncio.Event()
 
@@ -205,8 +207,8 @@ async def test_input_goes_on_while_the_recheck_runs(monkeypatch: pytest.MonkeyPa
             await answer.wait()
 
     await access.recheck("u", "t", check)
-    now = _terminal_access.time.monotonic()
-    monkeypatch.setattr(_terminal_access.time, "monotonic", lambda: now + 61)
+    now = chat_terminals.time.monotonic()
+    monkeypatch.setattr(chat_terminals.time, "monotonic", lambda: now + 61)
     async with asyncio.timeout(5):
         for _key in range(3):
             await access.recheck("u", "t", check)
@@ -221,14 +223,14 @@ def silent_github(monkeypatch: pytest.MonkeyPatch) -> Callable[[], asyncio.Event
 
     def hang() -> asyncio.Event:
         answers = asyncio.Event()
-        real = _workspace_repositories.require_entitled_repo
+        real = conversation_access.require_entitled_repo
 
         async def held(*asked: Any, **known: Any) -> Any:
             await answers.wait()
             return await real(*asked, **known)
 
-        monkeypatch.setattr(_workspace_repositories, "require_entitled_repo", held)
-        monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+        monkeypatch.setattr(conversation_access, "require_entitled_repo", held)
+        monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
         return answers
 
     return hang
@@ -236,7 +238,7 @@ def silent_github(monkeypatch: pytest.MonkeyPatch) -> Callable[[], asyncio.Event
 
 async def _open(open_chat: _Chat) -> httpx.Response:
     return await open_chat.client.post(
-        f"/v1/agent/jobs/{open_chat.job_id}/terminals/open", json={"rows": 24, "cols": 80}
+        f"/v1/tasks/{open_chat.job_id}/terminals/open", json={"rows": 24, "cols": 80}
     )
 
 
@@ -249,7 +251,7 @@ async def test_a_terminal_opened_before_github_fell_silent_takes_input_and_shows
     open_chat = await chat("api", "web")
     manager = host()
     assert (await _open(open_chat)).status_code == 200
-    monkeypatch.setattr(agent_workspace, "ATTACH_WAIT_S", 0.05)
+    monkeypatch.setattr(chat_terminals, "ATTACH_WAIT_S", 0.05)
     monkeypatch.setattr(
         agent_workspace, "owner_stream_guard", lambda _request, _user, still_held: still_held
     )
@@ -282,14 +284,14 @@ async def test_a_page_reconnects_for_a_while_when_github_does_not_answer(
     open_chat = await chat("api")
     host()
     assert (await _open(open_chat)).status_code == 200
-    monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
     open_chat.credentials.forget_user(_OWNER)
     open_chat.answer_502(1)
 
     assert (await open_chat.get("terminals/term_1/stream")).status_code == 200
     assert (await _open(open_chat)).status_code == 503
 
-    monkeypatch.setattr(_terminal_access, "UNANSWERED_S", 0.0)
+    monkeypatch.setattr(chat_terminals, "UNANSWERED_S", 0.0)
     assert (await open_chat.get("terminals/term_1/stream")).status_code == 503
 
 
@@ -301,7 +303,7 @@ async def test_a_page_that_reconnects_after_the_loss_is_refused(
     open_chat = await chat("api")
     manager = host()
     assert (await _open(open_chat)).status_code == 200
-    monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
     open_chat.delete("api")
     manager.calls.clear()
 

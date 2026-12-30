@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ownerFailureMessage } from '../adapt/jobState';
@@ -32,9 +33,7 @@ export function GitReadChip({ read }: { read: GitRead }) {
   const t = useT();
   const key = chipKey(read);
   return key ? (
-    <span className="rounded bg-gray-100 dark:bg-white/5 px-2 py-1 text-[12px] text-secondary">
-      {t(key)}
-    </span>
+    <span className="rounded bg-surface-hover px-2 py-1 text-[12px] text-secondary">{t(key)}</span>
   ) : null;
 }
 
@@ -58,20 +57,14 @@ export function GitReadNotice({
   }
   return (
     <div className="px-5 py-10 text-center">
-      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-        {t('gitPanel.tooLarge')}
-      </p>
+      <p className="text-sm font-medium text-foreground">{t('gitPanel.tooLarge')}</p>
       <p className="mt-1 text-xs leading-5 text-secondary">
         {t(scratch ? 'gitPanel.tooLargeNextScratch' : 'gitPanel.tooLargeNext')}
       </p>
       {onShowFiles ? (
-        <button
-          type="button"
-          onClick={onShowFiles}
-          className="ui-button ui-button-secondary mt-4 text-[13px]"
-        >
+        <Button size="sm" onClick={onShowFiles} className="mt-4">
           {t('gitPanel.openFiles')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

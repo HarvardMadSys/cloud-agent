@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from cloud_agent.api._sensitive_routes import SensitiveRoute
-from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute import LEASE_IS_ON_THE_OTHER_NODE, ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
@@ -26,7 +26,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "release it first."
     ),
     ConflictCode.DEPLOYMENT_PROFILE_PENDING: (
-        "This setup is still being prepared; finish it, or start a new setup, first."
+        "This setup is still being prepared; under Server setup, try again or prepare with "
+        "other settings first."
     ),
     ConflictCode.DEPLOYMENT_PROFILE_REMOVED: "This server setup was removed; choose another one.",
     ConflictCode.CONNECTION_IN_USE: (
@@ -35,12 +36,12 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.SETUP_CONNECTION_IN_USE: (
         "Server setup's saved settings reach the control-plane machine with this "
-        "SSH key, for a setup still being prepared and for the next run; run "
-        "Configure automatically with another key first."
+        "SSH key, for a setup still being prepared and for the next run; "
+        "prepare again with another key first."
     ),
     ConflictCode.DEFAULTS_CONNECTION_IN_USE: (
         "Every server signs in with this SSH key; choose another under SSH key in "
-        "Settings → Compute first."
+        "Settings → Servers first."
     ),
     ConflictCode.RESOURCE_ALREADY_MANAGED: "This resource already belongs to a managed allocation.",
     ConflictCode.OPERATION_NOT_RESOLVABLE: "This operation can no longer adopt an external result.",
@@ -52,6 +53,7 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.RECORD_NOT_FOUND: "The resource no longer exists.",
     ConflictCode.ALLOCATION_NOT_FOUND: "The allocation does not exist.",
+    ConflictCode.ALLOCATION_WITHOUT_ITS_HOST: LEASE_IS_ON_THE_OTHER_NODE,
     ConflictCode.OPERATION_NOT_FOUND: "The operation does not exist.",
     ConflictCode.REVISION_CONFLICT: "The resource changed; review its current configuration.",
     ConflictCode.IDEMPOTENCY_CONFLICT: "This request ID belongs to different parameters.",
@@ -70,7 +72,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.OPERATION_IN_FLIGHT: "The operation is running; wait for its result.",
     ConflictCode.RESOURCE_RELEASE_REQUIRED: (
-        "Release cloud resources or disable attached hosts before removing this server's records."
+        "Release this server first. If it is an attached one that cannot be released, use Remove "
+        "server first."
     ),
     ConflictCode.HOST_STILL_REPORTING: (
         "A Host on this server reported in the last 10 minutes, so its machine is not gone. "
@@ -119,14 +122,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "deletes that copy. Read the move again, then cancel it and confirm the deletion."
     ),
     ConflictCode.DEPLOYMENT_PROFILE_RESERVED: "The deployment profile is reserved for autoscaling.",
-    ConflictCode.AUTOSCALING_PROFILE_IN_USE: (
-        "A selected deployment profile is already used by a manual resource."
-    ),
     ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE: (
         "No reserved deployment profile is available for another host."
-    ),
-    ConflictCode.AUTOSCALING_PROVIDER_IN_USE: (
-        "Release every autoscaled server before the pool grows with another provider."
     ),
     ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED: (
         "The autoscaling account and the SSH key every server signs in with must be verified."
@@ -135,12 +132,15 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "Pause autoscaling and resolve any running acquisition before changing this connection."
     ),
     ConflictCode.AUTOSCALING_PLACEMENT_PINNED: (
-        "Set host placement to Automatic before enabling or running autoscaling."
+        "Set the server for new sandboxes to Any server before auto-scaling is on."
     ),
     ConflictCode.AUTOSCALING_RUNTIME_CONFLICT: (
         "Autoscaling state changed; the controller will retry from a fresh snapshot."
     ),
     ConflictCode.AUTOSCALING_DISABLED: "Autoscaling is paused.",
+    ConflictCode.AUTOSCALING_NOTHING_TO_RETRY: (
+        "There is nothing to try again: no server of the pool failed since it last started anew."
+    ),
     ConflictCode.AUTOSCALING_ACQUIRE_BLOCKED: (
         "A previous autoscaling acquisition needs administrator attention."
     ),

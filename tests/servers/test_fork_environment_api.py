@@ -16,6 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     client,
     store,
 )
+from tests.support.session_requests import fork_receipt
 
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
@@ -63,7 +64,8 @@ class _Host:
             return httpx.Response(200, json={"ok": True})
         if action == "register":
             self.registering()
-            return self.refusals.get(action, httpx.Response(200, json={"ok": True}))
+            known = {"ok": True, "sandbox_id": "asbx_shared", "member_count": 1}
+            return self.refusals.get(action, httpx.Response(200, json=known))
         self.requests.append((action, request.headers.get(START_FENCE_HEADER)))
         if action == "prepare":
             self.preparing.set()
@@ -71,14 +73,10 @@ class _Host:
         if action in self.refusals:
             return self.refusals[action]
         if action == "fork":
-            receipt = {
-                "operation_id": json.loads(request.content)["operation_id"],
-                "target_native_session_id": "native-session-child",
-                "source_process_generation": 2,
-                "target_process_generation": 1,
-            }
-            return httpx.Response(200, json=receipt)
-        return httpx.Response(200, json={"steps": []})
+            source = request.url.path.split("/")[2]
+            return httpx.Response(200, json=fork_receipt(source, json.loads(request.content)))
+        prepared = {"binding_id": "aebd_one", "container_id": "c1", "boot_id": "b1", "steps": []}
+        return httpx.Response(200, json=prepared)
 
 
 @pytest.fixture
@@ -120,7 +118,7 @@ async def _settled_chat(
 
 
 async def _fork(client: AsyncClient, job_id: str, key: str) -> httpx.Response:
-    return await client.post(f"/v1/agent/jobs/{job_id}/fork", headers={"Idempotency-Key": key})
+    return await client.post(f"/v1/turns/{job_id}/fork", headers={"Idempotency-Key": key})
 
 
 async def test_a_fork_names_its_start_fence_when_it_prepares_the_environment(
@@ -134,6 +132,16 @@ async def test_a_fork_names_its_start_fence_when_it_prepares_the_environment(
     assert forked.status_code == 201, forked.text
     assert host.requests[0] == ("prepare", str(_FENCE))
     assert [action for action, _fence in host.requests] == ["prepare", "fork"]
+
+
+async def test_a_fork_goes_on_although_the_preparations_answer_cannot_be_read(
+    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch, host: _Host
+) -> None:
+    """The host answers when the environment is ready, and the Fork needs no more of it."""
+    job_id = await _settled_chat(client, store, monkeypatch)
+    host.refusals["prepare"] = httpx.Response(200, json={"steps": "none"})
+
+    assert (await _fork(client, job_id, "one")).status_code == 201
 
 
 async def test_a_host_that_cannot_prepare_the_environment_fails_the_fork_with_its_reason(
@@ -269,7 +277,7 @@ async def test_a_client_that_reads_a_stream_hears_of_a_fork_before_it_is_made(
 ) -> None:
     """A proxy gives up a request that is not answered while its files are copied."""
     job_id = await _settled_chat(client, store, monkeypatch)
-    path = f"/v1/agent/jobs/{job_id}/fork"
+    path = f"/v1/turns/{job_id}/fork"
     streaming = {"Accept": "text/event-stream"}
 
     made = await client.post(path, headers={**streaming, "Idempotency-Key": "one"})
@@ -309,7 +317,7 @@ async def test_a_team_left_during_a_fork_is_named_in_the_stream_as_in_a_plain_an
     )
 
     answer = await client.post(
-        f"/v1/agent/jobs/{job_id}/fork", headers={"Accept": accept, "Idempotency-Key": "one"}
+        f"/v1/turns/{job_id}/fork", headers={"Accept": accept, "Idempotency-Key": "one"}
     )
 
     status, body = answer.status_code, answer.text

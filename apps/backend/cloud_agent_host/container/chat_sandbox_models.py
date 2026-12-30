@@ -77,6 +77,9 @@ OWNED_LABELS = frozenset(
     }
 )
 
+#: The local repository of the images that checkpoints are taken into and restored from.
+CHECKPOINT_IMAGE_REPOSITORY = "freeinference-checkpoint"
+
 MEMBER_UID_BASE = 11001
 
 #: Private tmpfs mounts: the sandbox UID's activation state, and one per member slot.
@@ -89,6 +92,13 @@ BROWSER_SERVICE_UID = 10002
 #: The sandbox MCP gateway's user; slot N's sandbox MCP servers run as MCP_RUNNER_UID_BASE + N.
 MCP_SERVICE_UID = 10003
 MCP_RUNNER_UID_BASE = 12001
+#: The tmpfs that Docker, and Kata in its guest, gives every container. Every user can create in it,
+#: and only a file's owner can remove it.
+SHARED_TMPFS = "/dev/shm"
+
+#: A Kata guest's root-only tmpfs, on every Kata container: the guest observer keeps its journal
+#: there, and guest root's helpers take the locks there that no sandbox process may hold.
+GUEST_OBSERVER_ROOT = "/run/freeinference-observer"
 
 CHAT_WORKDIR = "/workspace"
 #: Where uploaded files land, root-owned and read-only to the sandbox. Outside the worktree on
@@ -100,6 +110,12 @@ CLAUDE_SHARED_PROJECTS_DIR = f"{CHAT_STATE_DIR}/claude/projects"
 #: path, with ``-`` for every character that is not an ASCII letter or digit, and every
 #: member's ``projects`` links to the group's shared root.
 CLAUDE_MEMORY_DIR = f"{CLAUDE_SHARED_PROJECTS_DIR}/{CHAT_WORKDIR.replace('/', '-')}/memory"
+
+
+def checkpoint_image_reference(sandbox_id: str, checkpoint_id: str) -> str:
+    """The one local name a checkpoint image has, on the host that took it or restores it."""
+    sandbox_hash = hashlib.sha256(sandbox_id.encode("utf-8")).hexdigest()[:32]
+    return f"{CHECKPOINT_IMAGE_REPOSITORY}/{sandbox_hash}:{checkpoint_id}"
 
 
 def _member_state_dir(slot_id: int, thread_id: str, collection: str) -> str:
@@ -371,6 +387,14 @@ class ChatSandboxSpec:
         )
 
 
+def validate_member_identity(spec: ChatSandboxSpec, *, slot_id: int, user_uid: int) -> None:
+    """Refuse a member slot that ``spec`` does not have, or a UID that is not that member's."""
+    if not 0 <= slot_id < spec.resident_slot_capacity:
+        raise ValueError("resident slot is outside this shared sandbox")
+    if user_uid != MEMBER_UID_BASE + slot_id:
+        raise ValueError("resident slot does not match its member uid")
+
+
 @dataclass(frozen=True)
 class ChatSandboxInspection:
     """Trusted view of one inspected chat container."""
@@ -389,6 +413,40 @@ class ChatSandboxInspection:
     tmpfs: tuple[str, ...] = ()
     started_at: str = ""
     pids_limit: int | None = None
+
+
+@dataclass(frozen=True)
+class UnreadableSandbox:
+    """A container that exists and that could not be read or must not be used, and why.
+
+    Its identity is what ``docker container ls`` reported, so it holds whatever the reason.
+    """
+
+    container_id: str
+    name: str
+    sandbox_id: str
+    generation: str
+    reason: str
+
+    @property
+    def identity(self) -> tuple[str, str]:
+        """The group and generation its labels name, as its bridge's labels do."""
+        return self.sandbox_id, self.generation
+
+
+@dataclass(frozen=True)
+class SandboxListing:
+    """Every retained container of the host: ``readable`` with its state, or ``unreadable``."""
+
+    readable: tuple[ChatSandboxInspection, ...] = ()
+    unreadable: tuple[UnreadableSandbox, ...] = ()
+
+    @property
+    def container_ids(self) -> frozenset[str]:
+        """The ids of all of them: only a container missing here is gone."""
+        return frozenset(
+            item.container_id for items in (self.readable, self.unreadable) for item in items
+        )
 
 
 @dataclass

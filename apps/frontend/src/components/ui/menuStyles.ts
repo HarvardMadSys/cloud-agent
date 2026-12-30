@@ -17,7 +17,11 @@ export const MENU_COMPOSER =
 
 export const MENU_SCROLL = `min-h-0 flex-1 ${SCROLL_AREA} p-1.5 outline-none`;
 
-export const MENU_HEADING = 'px-2.5 pb-1 pt-2 text-[12px] font-medium text-secondary';
+/** The name of a whole panel, over its rows. */
+export const MENU_TITLE = 'px-2.5 pb-1 pt-2 text-[12px] font-medium text-secondary';
+
+/** The name of a group of rows, in the brand's crimson as in the sidebars. */
+export const MENU_HEADING = 'px-2.5 pb-1 pt-2 text-[12px] font-medium text-accent';
 
 export const MENU_LABEL = 'px-3.5 pb-1 pt-3 text-xs font-medium text-secondary';
 
@@ -31,7 +35,7 @@ export const MENU_EMPTY = 'px-2.5 py-5 text-center text-[13px] text-secondary';
 export const MENU_EMPTY_START = 'px-2.5 py-5 text-left text-[13px] text-secondary';
 
 const MENU_FOOTER_ACTION_BASE =
-  'flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none active:bg-border [@media(pointer:coarse)]:min-h-11';
+  'flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ready:hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none ready:active:bg-border [@media(pointer:coarse)]:min-h-11';
 
 export const MENU_FOOTER_ACTION = `${MENU_FOOTER_ACTION_BASE} text-foreground`;
 
@@ -42,7 +46,7 @@ export const MENU_FOOTER_ACTION_ACCENT = `${MENU_FOOTER_ACTION_BASE} text-accent
  * `aria-disabled` rows opt back out.
  */
 const SUPPRESS_HIGHLIGHT =
-  'disabled:hover:bg-transparent disabled:focus:bg-transparent disabled:active:bg-transparent aria-disabled:hover:bg-transparent aria-disabled:focus:bg-transparent aria-disabled:active:bg-transparent disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'disabled:hover:bg-transparent disabled:focus:bg-transparent disabled:active:bg-transparent aria-disabled:hover:bg-transparent aria-disabled:focus:bg-transparent aria-disabled:active:bg-transparent disabled:cursor-not-allowed disabled:opacity-50 ui-button-held';
 
 export function menuRowClass({
   selected = false,
@@ -63,7 +67,7 @@ export function menuRowClass({
 } = {}): string {
   const base =
     'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11';
-  if (disabled) return `${base} cursor-not-allowed text-muted opacity-50`;
+  if (disabled) return `${base} ui-button-held cursor-not-allowed text-muted opacity-50`;
   // A row is too wide to scale, so a press answers with the tint one step past its hover.
   const hover = interactive
     ? destructive

@@ -1,4 +1,4 @@
-import type { AgentRecordsChange } from '../agentPush';
+import type { AgentRecordsChange } from '../pushedRecords';
 
 /**
  * How often a conversation's activity alone re-reads the sidebar's lists: every reply a running

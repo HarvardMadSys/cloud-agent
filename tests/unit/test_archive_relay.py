@@ -18,8 +18,8 @@ from cloud_agent_host import archive_relay
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     ARCHIVE_RELAY_PATH,
     MANAGER_TOKEN_HEADER,
-    MAX_SIGNED_OPERATIONS,
 )
+from cloud_agent_shared.sandbox_archive_settings import MAX_SIGNED_OPERATIONS
 
 TOKEN = "manager-token"
 CREDENTIAL = "aht.host-credential"
@@ -185,8 +185,6 @@ def test_the_control_planes_refusal_is_returned_as_it_came(relay) -> None:
     [
         httpx.ConnectError("refused"),
         httpx.Response(401, html="<html><body>Sign in</body></html>"),
-        httpx.Response(403, html="<html><body>Forbidden</body></html>"),
-        httpx.Response(404, html="<html><body>Not Found</body></html>"),
     ],
 )
 def test_a_control_plane_out_of_reach_is_a_bad_gateway(

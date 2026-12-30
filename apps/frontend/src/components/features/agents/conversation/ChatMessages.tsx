@@ -4,15 +4,15 @@ import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/Disclosur
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { ThreadTurn } from './ThreadTurn';
-import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
 import { messageBlockKey, type ConversationTurnDescription } from './conversationTurnNavigation';
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
 import type { RunState } from '../runState';
-import type { AgentEvent, AgentJob } from '../types';
+import type { AgentEvent, AgentJob, CallResult } from '../types';
 import { LiveAgentStatus, liveStatusOf, type LiveStatus } from './LiveAgentStatus';
 import { AssistantMessage, UserMessage } from './MessageBubbles';
-import { ForkIcon } from './messageIcons';
+import { ForkIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { GoalReportNote } from '../goal/GoalRoundNote';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -29,7 +29,7 @@ import type {
   ChatBlock,
   ChatRow,
   EventChatRow,
-  InspectEvent,
+  InspectCall,
   WorkStretchBlock,
 } from './steps/types';
 import { WorkStretch, stretchAnchors, type LostFocus } from './steps/WorkStretch';
@@ -38,8 +38,8 @@ import { TurnPrompt } from './TurnPrompt';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
 import { endedWithoutReply } from './turnReply';
-import { useSteerStep } from '../job-detail/conversationMetrics';
-import { SteerBadge } from '../trajectory/SteerBadge';
+import { SteerBadge } from '../SteerBadge';
+import { useSteerStep } from '../steerStep';
 
 /** The job of the running turn. Without `run`, its status is only what the live note says. */
 export interface RunningTurn {
@@ -113,11 +113,9 @@ interface EventListProps {
   running?: RunningTurn;
   /** What it does now, for a subagent's list, which reads nothing out. */
   now?: LiveStatus | null;
-  /** When the turn's newest run started, as its row says. */
-  startedAt?: string | null;
   /** The first turn of the owner's first conversation: milestones say what they mean. */
   firstRun?: boolean;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }
 
 /**
@@ -132,9 +130,8 @@ export function EventList({
   live = false,
   running,
   now = null,
-  startedAt,
   firstRun = false,
-  onInspectEvent,
+  onInspectCall,
   finalMessage = -1,
   renderEvent = (event, index, blockKey) => (
     <EventRow {...{ event, blockKey, firstRun }} endsTurn={index === finalMessage} />
@@ -178,21 +175,15 @@ export function EventList({
     if (row.kind === 'reasoning') return <ReasoningLine key={row.key} row={row} />;
     if (row.kind === 'setup') {
       const { phases, state, anchors } = row;
-      return (
-        <SandboxSetupRow
-          key={row.key}
-          {...{ phases, state, anchors, jobId, startedAt, firstRun }}
-        />
-      );
+      return <SandboxSetupRow key={row.key} {...{ phases, state, anchors, firstRun }} />;
     }
     const step = {
       openByDefault: presentation === 'detailed',
-      jobId,
-      onInspectEvent,
+      onInspectCall,
       liveTool: drawsLiveCall(row, status?.tool) ? status?.tool : undefined,
     };
     return row.kind === 'subagent' ? (
-      <SubagentStep key={row.key} row={row} {...step} />
+      <SubagentStep key={row.key} row={row} jobId={jobId} {...step} />
     ) : (
       <StepRow key={row.key} row={row} {...step} />
     );
@@ -241,31 +232,22 @@ function SteerMessage({
   event: Extract<AgentEvent, { kind: 'user_message' }>;
   blockKey?: string;
 }) {
-  const duringStep = useSteerStep(event.sourceEventId);
+  const duringStep = useSteerStep(event.spanId);
   return (
     <UserMessage
       text={event.text}
       blockKey={blockKey}
-      badge={
-        <SteerBadge
-          steer={{ duringStep: duringStep ?? null }}
-          pending={duringStep === undefined}
-          inChat
-        />
-      }
+      badge={<SteerBadge steer={{ duringStep }} inChat />}
     />
   );
 }
 
-/** The word after a result no call could take; only a failed one says so in red. */
-function unmatchedOutcome(
-  event: Extract<AgentEvent, { kind: 'tool_result' }>,
-  t: ReturnType<typeof useT>,
-): string {
-  if (event.cancelled) return ` · ${t('transcript.callCancelled')}`;
-  if (event.skipped) return ` · ${t('transcript.callSkipped')}`;
-  return event.isError ? ` · ${t('transcript.callFailed')}` : '';
-}
+/** The word after a result no call could take, unless it was only received. */
+const UNMATCHED_OUTCOMES: Partial<Record<CallResult, TranslationKey>> = {
+  cancelled: 'transcript.callCancelled',
+  skipped: 'transcript.callSkipped',
+  failed: 'transcript.callFailed',
+};
 
 function EventRowView({
   event,
@@ -320,20 +302,21 @@ function EventRowView({
   }
   if (event.kind === 'user_message') return <SteerMessage event={event} blockKey={blockKey} />;
   if (event.kind === 'tool_result') {
+    const outcome = UNMATCHED_OUTCOMES[event.resultState];
     return (
       <details
         data-block-key={blockKey}
-        className="my-1 rounded-lg border border-gray-200 dark:border-white/10 bg-surface"
+        className="my-1 rounded-lg border border-border bg-surface"
       >
         <summary
-          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.isError && !event.cancelled ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'}`}
+          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.resultState === 'failed' ? 'text-status-error' : 'text-secondary'}`}
         >
           <DisclosureChevron />
           {t('transcript.unmatchedResult')}
-          {unmatchedOutcome(event, t)}
+          {outcome ? ` · ${t(outcome)}` : null}
         </summary>
-        <pre className="m-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 px-3 py-2.5 font-mono text-xs text-gray-200">
-          {event.text || EMPTY_TOOL_OUTPUT}
+        <pre className="m-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted px-3 py-2.5 font-mono text-xs text-foreground">
+          {event.text || t('transcript.noOutputText')}
         </pre>
       </details>
     );
@@ -356,13 +339,11 @@ interface HistoryTurnProps {
   onOpenRun?: (jobId: string, turnNo: number) => void;
   onOpenMeasurements?: (jobId: string, turnNo: number) => void;
   presentation?: TranscriptPresentation;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
   results?: ReactNode;
   className?: string;
   live?: boolean;
   running?: RunningTurn;
-  /** When the turn's newest run started: the newest turn's own job says it. */
-  startedAt?: string | null;
 }
 
 export function HistoryTurn(props: HistoryTurnProps) {
@@ -378,12 +359,11 @@ export function historyTurnParts({
   onOpenRun,
   onOpenMeasurements,
   presentation,
-  onInspectEvent,
+  onInspectCall,
   results,
   className,
   live = false,
   running,
-  startedAt = turn.startedAt,
 }: HistoryTurnProps): TurnParts {
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
@@ -432,8 +412,7 @@ export function historyTurnParts({
         completed={isSuccessfulState(turn.state)}
         live={live}
         running={running}
-        startedAt={startedAt}
-        onInspectEvent={onInspectEvent}
+        onInspectCall={onInspectCall}
         renderEvent={(event, index, blockKey) => (
           <EventRow
             event={event}

@@ -224,7 +224,7 @@ class _Chat:
         if self.world.fails(0.2):
             return
         try:
-            copy = host_kept.take_new_sign_in(
+            copy = member_sign_ins.take_new_sign_in(
                 self.state,  # type: ignore[arg-type]
                 self,  # type: ignore[arg-type]
                 self.name,

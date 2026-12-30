@@ -9,7 +9,6 @@ import { deferred } from '@/test/deferred';
 import { fakePollTimers } from '@/test/pollTimers';
 import { setPageHidden } from '@/test/pageVisibility';
 import ComputeResources from './ComputeResources';
-import { PROVIDERS_UNREAD } from './InventoryActions';
 
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -32,12 +31,16 @@ vi.mock('@/lib/api/compute', async (original) => ({
     blocked_reasons: [],
   })),
 }));
-vi.mock('./AddComputeServer', () => ({
-  default: ({ onOperation }: { onOperation: (operation: unknown) => void }) => (
+vi.mock('./OperationsDrawer', () => ({
+  OperationsDrawer: ({
+    inventory,
+  }: {
+    inventory: { keepOperation: (operation: unknown) => void };
+  }) => (
     <button
       type="button"
       onClick={() =>
-        onOperation({
+        inventory.keepOperation({
           id: 'operation-1',
           kind: 'provision',
           state: 'running',
@@ -47,7 +50,7 @@ vi.mock('./AddComputeServer', () => ({
         })
       }
     >
-      Submit server
+      Cancel
     </button>
   ),
 }));
@@ -77,27 +80,6 @@ it('reads nothing while the page is hidden, and each list once when it is shown 
   for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   for (const read of reads) expect(read).toHaveBeenCalledTimes(3);
-});
-
-it('stops offering Add server when a later read of the providers fails, and says where to retry', async () => {
-  fakePollTimers();
-  vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
-    ssh_connection_id: null,
-    providers: [{ id: 'existing_ssh', label: 'Existing server' } as never],
-    deployment_profiles: [],
-    secret_store_configured: true,
-  });
-  render(<ComputeResources onHostsChanged={vi.fn()} />);
-  const add = () => screen.getByRole('button', { name: 'Add server' });
-  await waitFor(() => expect(add()).toHaveClass('ui-button-primary'));
-
-  vi.mocked(api.getComputeProviders).mockRejectedValueOnce(new Error('Providers unavailable'));
-  await act(async () => vi.advanceTimersByTimeAsync(10_000));
-  expect(add()).toHaveAttribute('aria-disabled', 'true');
-  expect(add()).toHaveAccessibleDescription(PROVIDERS_UNREAD);
-  // The control the reason names is there, under the button.
-  const retry = screen.getByRole('button', { name: 'Refresh resource state' });
-  expect(add().compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 function snapshot(observedAt: string): ComputeServerSnapshot {
@@ -133,21 +115,13 @@ it('replaces a read that has not answered within the limit', async () => {
 
 it('reads again after a change rather than wait for a read sent before it', async () => {
   const before = deferred<ComputeServerSnapshot>();
-  vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
-    ssh_connection_id: null,
-    providers: [{ id: 'existing_ssh', label: 'Existing server' } as never],
-    deployment_profiles: [],
-    secret_store_configured: true,
-  });
   vi.mocked(api.getComputeServers)
     .mockReturnValueOnce(before.promise)
     .mockResolvedValueOnce(snapshot('after'));
   const onInventory = vi.fn();
   render(<ComputeResources onHostsChanged={vi.fn()} onInventory={onInventory} />);
-  const add = screen.getByRole('button', { name: 'Add server' });
-  await waitFor(() => expect(add).toHaveClass('ui-button-primary'));
-  fireEvent.click(add);
-  fireEvent.click(await screen.findByRole('button', { name: 'Submit server' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Operations' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
 
   await waitFor(() => expect(onInventory).toHaveBeenCalledExactlyOnceWith(snapshot('after')));
   await act(async () => before.resolve(snapshot('before')));

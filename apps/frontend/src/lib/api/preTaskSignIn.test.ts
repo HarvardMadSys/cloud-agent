@@ -43,6 +43,9 @@ afterEach(() => {
 const ATTACHED = 'event: attached\ndata: {"seq":9}\n\n';
 const output = (seq: number, text: string) =>
   `id: ${seq}\nevent: output\ndata: ${JSON.stringify({ seq, data: btoa(text) })}\n\n`;
+/** Output of raw bytes, so that a character can be split. */
+const bytes = (seq: number, ...values: number[]) => output(seq, String.fromCharCode(...values));
+const RESET = 'event: reset\ndata: {"seq":2,"reason":"output_truncated"}\n\n';
 const exit = (seq: number, code: number) =>
   `id: ${seq}\nevent: exit\ndata: ${JSON.stringify({ seq, exit_code: code })}\n\n`;
 
@@ -71,6 +74,24 @@ describe('streamPreTaskSignIn', () => {
     expect(seen).toEqual(['open ', 'the link', ' done']);
     expect(onExit).toHaveBeenCalledExactlyOnceWith(0);
     expect(paths.map((path) => path.split('after=')[1])).toEqual(['0', '2', '2', '2']);
+  });
+
+  it('reads a character split over two chunks, also when the stream drops between them', async () => {
+    // Two box-drawing characters of three bytes each, as `btoa` takes them.
+    const [first, second, third] = ['\xe2\x95', '\xad\xe2', '\x94\x80'];
+    answers = [output(1, first) + output(2, second), output(3, third) + exit(4, 0)];
+    const { seen, done } = stream();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(seen.join('')).toBe('╭─');
+  });
+
+  it('does not complete a character with what follows dropped output', async () => {
+    answers = [bytes(1, 0xc3) + RESET + bytes(3, 0xa9, 0x61) + exit(4, 0)];
+    const { seen, done } = stream();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(seen.join('')).toBe('\ufffda');
   });
 
   it('fails when the session is gone', async () => {

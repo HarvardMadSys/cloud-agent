@@ -41,10 +41,15 @@ def test_a_transient_failure_of_an_archived_request_is_retried_with_backoff() ->
     assert (first.retry_scheduled, first.delay_seconds, first.terminal_reason) == (True, 60, None)
     assert third.delay_seconds == 240
     assert first.error == "upload timed out"
-    # The backoff stops at its cap.
-    late = decide_deletion_failure(_failure(retry_count=DELETION_RETRY_MAX_ATTEMPTS - 1))
-    assert late.delay_seconds == min(60 * 2 ** (DELETION_RETRY_MAX_ATTEMPTS - 2), 3600)
-    assert late.delay_seconds <= DELETION_RETRY_MAX_SECONDS
+
+
+def test_each_failure_doubles_the_wait_up_to_an_hour() -> None:
+    waits = [
+        decide_deletion_failure(_failure(retry_count=spent)).delay_seconds
+        for spent in range(1, DELETION_RETRY_MAX_ATTEMPTS + 1)
+    ]
+    assert waits == [60, 120, 240, 480, 960, 1920, DELETION_RETRY_MAX_SECONDS, None]
+    assert DELETION_RETRY_MAX_SECONDS == 3600
 
 
 @pytest.mark.parametrize(

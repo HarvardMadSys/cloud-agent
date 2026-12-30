@@ -8,26 +8,35 @@ one typed ``X | Omitted`` is left out rather than sent as null.
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
 
 from cloud_agent.domain.compute import (
     LastCopyReason,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    ReleaseBlock,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent.domain.compute_values import (
+    RenewalPolicy,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.audit import (
     AuditActorType,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent.schemas.compute import (
-    ChameleonDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    CloudLabDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    RenewalPolicy,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 
 AcquisitionMode = Literal["attach", "provision"]
+ComputeOperationState = Literal[
+    "pending", "running", "waiting", "blocked", "succeeded", "failed", "unknown", "cancelled"
+]
 #: Left out of a response, never sent as null.
 Omitted = SkipJsonSchema[None]
+ComputeDefaultsRevision = Annotated[
+    int,
+    Field(
+        description="Raised by one with each change of a provider's defaults, the SSH key or the "
+        "Server setup values."
+    ),
+]
 
 
 class ComputeBlockedReason(BaseModel):
@@ -88,6 +97,7 @@ class ComputeProfileName(BaseModel):
 class ComputeCatalog(BaseModel):
     """The providers, ready server setups and the SSH key every server signs in with."""
 
+    revision: ComputeDefaultsRevision
     providers: list[ComputeProvider]
     deployment_profiles: list[ComputeProfileName]
     secret_store_configured: bool
@@ -162,54 +172,53 @@ class ComputeDeploymentProfileResponse(BaseModel):
 
 
 class ComputeSetupMachineAddress(BaseModel):
-    """Where a machine answers SSH; empty when this deployment does not say."""
+    """Where a machine answers SSH; empty when nothing says so."""
 
     address: str
+    port: int | Omitted = None
+    username: str | Omitted = None
 
 
 class ComputeAutomaticSetupMachineDefaults(BaseModel):
-    """The control-plane machine's address, as this deployment says."""
+    """What the first setup starts from: the values saved for it, and where the control plane is.
+
+    The address is the saved one, or else what this deployment says.
+    """
 
     control: ComputeSetupMachineAddress
+    slots: int | Omitted = None
+    chat_network_pool: str | Omitted = None
+    dns_server: str | Omitted = None
+    protected_cidrs: list[str] | Omitted = None
 
 
 class ComputeAutomaticSetupStatus(BaseModel):
     """Whether automatic server setup can run, and the inputs of one already asked for.
 
-    ``machine_defaults`` is sent before any setup was asked for; ``defaults`` and
-    ``pending_request_id`` after.
+    ``machine_defaults`` is sent before any setup was asked for; ``defaults``,
+    ``pending_request_id``, ``finished_request_ids`` and ``values_changed``, whether a value was
+    saved since, after.
     """
 
+    revision: ComputeDefaultsRevision
+    # COMPAT(remove-after=2027-01-31): no page from before 2026-12-31 is open, which asks this
+    # before a run names the revision as ``reviewed_revision``.
+    compares_revision: Literal[True] = True
     available: bool
     deployment_sha: str | None
     blocked_reasons: list[ComputeBlockedReason]
     machine_defaults: ComputeAutomaticSetupMachineDefaults | Omitted = None
     defaults: dict[str, Any] | Omitted = None
     pending_request_id: str | None = None
+    #: The runs known to have finished: the last one, and every one that still has a setup.
+    finished_request_ids: list[str] | Omitted = None
+    values_changed: bool | Omitted = None
 
 
 class ComputeAutomaticSetupResponse(BaseModel):
     """The server setups automatic setup made, in slot order."""
 
     profiles: list[ComputeProfileName]
-
-
-class ComputeSignInKey(BaseModel):
-    """The SSH key every server and Server setup's machine sign in with."""
-
-    ssh_connection_id: str
-
-
-class CloudLabDefaultsResponse(BaseModel):
-    """Every saved CloudLab default."""
-
-    defaults: CloudLabDefaults
-
-
-class ChameleonDefaultsResponse(BaseModel):
-    """Every saved Chameleon default."""
-
-    defaults: ChameleonDefaults
 
 
 class CloudLabPreferredNode(BaseModel):
@@ -275,8 +284,23 @@ class ComputeRotation(BaseModel):
     last: ComputeRotationLast | None
 
 
+class ComputeCreation(BaseModel):
+    """The operation that adds a server, until it succeeds or the server's release is asked for."""
+
+    id: str
+    kind: Literal["acquire", "import"]
+    state: ComputeOperationState
+    message: str
+    blocked_reasons: list[ComputeBlockedReason]
+    can_retry: bool
+
+
 class ComputeAllocation(BaseModel):
-    """A server: its provider resource, lifecycle policy and what an administrator may do."""
+    """A server: its provider resource, lifecycle policy and what an administrator may do.
+
+    ``extendable_from`` is sent where the provider extends a lease only near its end. An extension
+    asked for earlier waits until then.
+    """
 
     id: str
     name: str
@@ -289,13 +313,18 @@ class ComputeAllocation(BaseModel):
     external_id: str | None
     expires_at: datetime | None
     expiration_known: bool
+    extendable_from: datetime | Omitted = None
     observed_at: datetime | None
     check_interval_seconds: int | None
     policy: RenewalPolicy
     created_at: datetime | None
     predecessor_id: str | None
     rotation: ComputeRotation
+    creation: ComputeCreation | None
     revision: int
+    policy_revision: int = Field(
+        ..., description="Of the document lease: it counts the changes of policy and mode alone."
+    )
     management_mode: Literal["observe", "manage"]
     desired_state: Literal["present", "absent"]
     allowed_actions: list[Literal["remove", "policy", "extend", "retire", "rotate"]]
@@ -310,7 +339,12 @@ class ComputeAllocationResponse(BaseModel):
 
 
 class ComputeServerHost(BaseModel):
-    """A runner Host, and whether it takes new work."""
+    """A runner Host, and whether it takes new work.
+
+    ``running_sandboxes`` and ``stopped_sandboxes`` count what the Sandboxes page lists under each.
+    ``retained_groups`` counts every sandbox that a release has to settle, also one that never
+    started.
+    """
 
     host: str
     status: str
@@ -325,6 +359,8 @@ class ComputeServerHost(BaseModel):
     physical_host: str | None
     sandbox_manager_url: str | None
     retained_groups: int
+    running_sandboxes: int
+    stopped_sandboxes: int
     allows_new_groups: bool
     allows_claims: bool
 
@@ -338,16 +374,32 @@ class ComputeServerSnapshot(BaseModel):
     observed_at: datetime
 
 
+class ComputeOperationActor(BaseModel):
+    """The administrator who asked for an operation."""
+
+    actor_id: str
+    actor_type: AuditActorType
+    actor_account_id: str | None
+
+
+class ComputeExtension(BaseModel):
+    """The lease end that an extension asks for; ``asked_by`` is null for an automatic renewal."""
+
+    target_expires_at: datetime
+    asked_by: ComputeOperationActor | None
+
+
 class ComputeOperation(BaseModel):
-    """The progress of one resource operation, without its private inputs."""
+    """The progress of one resource operation, without its private inputs.
+
+    Only an extension of a lease sends ``extension``.
+    """
 
     id: str
     request_id: str
     kind: str
     allocation_id: str | None
-    state: Literal[
-        "pending", "running", "waiting", "blocked", "succeeded", "failed", "unknown", "cancelled"
-    ]
+    state: ComputeOperationState
     step: str
     message: str
     created_at: datetime
@@ -356,6 +408,7 @@ class ComputeOperation(BaseModel):
     blocked_reasons: list[ComputeBlockedReason]
     allowed_actions: list[Literal["retry", "cancel", "resolve", "confirm_absent"]]
     cancel_acknowledgement: LastCopyReason | None
+    extension: ComputeExtension | Omitted = None
 
 
 class ComputeOperationResponse(BaseModel):
@@ -394,6 +447,13 @@ class ComputeRetirementNode(BaseModel):
     hosts: list[str]
 
 
+class ComputeReleaseBlock(BaseModel):
+    """What the release of a server waits for, or first reads anew."""
+
+    code: ReleaseBlock
+    message: str
+
+
 class ComputeRetirementImpact(BaseModel):
     """Everything releasing a server ends, and what still stops it."""
 
@@ -405,4 +465,4 @@ class ComputeRetirementImpact(BaseModel):
     retained_groups: int
     global_active_host: str | None
     allowed_actions: list[Literal["retire"]]
-    blocked_reasons: list[ComputeBlockedReason]
+    blocked_reasons: list[ComputeReleaseBlock]

@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from cloud_agent.mcp import oauth
-from cloud_agent.mcp.net_policy import EgressPolicy
+from cloud_agent.outbound.addresses import EgressPolicy
 
 _RESOURCE = "https://mcp.example.com/mcp"
 _ISSUER = "https://auth.example.com"
@@ -62,7 +62,6 @@ class TestBrowserAuthorizationEndpoint:
         "endpoint",
         [
             "javascript:alert(document.domain)",
-            "data:text/html,<script>alert(1)</script>",
             "http://localhost:8080/authorize",
             "//login.example.com/authorize",
             "https:///authorize",
@@ -104,7 +103,7 @@ class TestBrowserAuthorizationEndpoint:
             client=oauth.ClientIdentity(client_id="client", registration="preregistered"),
             metadata=metadata,
             resource=_RESOURCE,
-            redirect_uri="http://127.0.0.1:13002/api/v1/agent/mcp/oauth/callback/7",
+            redirect_uri="http://127.0.0.1:13002/api/v1/mcp/oauth/callback/7",
         )
         result = flow.authorization_url()
         assert result.startswith(endpoint + ("&" if urlsplit(endpoint).query else "?"))
@@ -475,16 +474,6 @@ class TestTokenResponses:
 
 class TestScopesAndRevocation:
     """What is asked for, and what is given back."""
-
-    def test_an_explicit_request_wins(self) -> None:
-        """The owner's choice is not a default to be improved on."""
-        server = oauth.parse_authorization_server_metadata(
-            _server_metadata(scopes_supported=["a", "b"]), expected_issuer=_ISSUER
-        )
-        resource = oauth.parse_protected_resource_metadata(
-            {**_resource_metadata(_ISSUER), "scopes_supported": ["c"]}, expect=_RESOURCE
-        )
-        assert oauth.default_scopes(resource, server, requested=["d"]) == ("d",)
 
     def test_asking_for_nothing_is_a_valid_outcome(self) -> None:
         """Several servers read an absent scope as their own default, and

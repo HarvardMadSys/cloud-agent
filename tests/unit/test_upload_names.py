@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 
-from cloud_agent.attachments.models import AttachmentError, safe_attachment_path
+from cloud_agent.domain.attachments import AttachmentError, safe_attachment_path
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-from cloud_agent_host.container.chat_sandbox_workspace import SKIPPED_UPLOADS_NOTE
 from cloud_agent_host.container.sandbox import ContainerBackend
-from cloud_agent_host.upload_import import import_uploads
+from cloud_agent_host.container.sandbox_files import SKIPPED_UPLOADS_NOTE
+from cloud_agent_host.turn.upload_import import import_uploads
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -86,7 +86,7 @@ def start_turn(tmp_path, monkeypatch):
     uploads = tmp_path / "uploads"
     uploads.mkdir()
     manager = ChatSandboxManager(ContainerBackend(image="img"))
-    monkeypatch.setattr(manager, "exact", _Docker(uploads))
+    monkeypatch.setattr(manager.files, "exact", _Docker(uploads))
 
     def start(files: dict[str, bytes], *, attached: int) -> dict[str, bytes]:
         import_uploads(
@@ -107,7 +107,7 @@ def start_turn(tmp_path, monkeypatch):
                 }
             ),
             control=_Control(files),
-            manager=manager,
+            files=manager.files,
             spec=SimpleNamespace(container_name="sandbox"),
             fresh_container=False,
             container_id="container-1",

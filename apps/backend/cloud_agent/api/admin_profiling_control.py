@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, HTTPException, Request
 
@@ -43,6 +43,7 @@ from cloud_agent.schemas.measurement_views import (
     ProfilingControlSnapshot,
     published,
 )
+from cloud_agent.workers.process_services import MainServices, services_of
 from cloud_agent_shared.operation_profiling import (
     ENV_PROFILING_MODE,
     MODE_ADMIN,
@@ -52,28 +53,25 @@ from cloud_agent_shared.operation_profiling import (
 )
 from cloud_agent_shared.storable_fields import BIGINT_MAX
 
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
+
 logger = get_logger(__name__)
 
 
-class _ControlStorage(Protocol):
-    profiling_control: Any
-    host_pool: Any
-    audit: Any
+router = admin_router("/v1/admin")
 
 
-router = admin_router("/admin/agent")
-
-
-def _service(store: _ControlStorage) -> ProfilingControlService:
+def _service(store: Storage) -> ProfilingControlService:
     return ProfilingControlService(
-        control=store.profiling_control,
+        store=store,
         deployment=profiling_control_deployment(),
     )
 
 
 @router.get("/profiling-control", **published(ProfilingControlSnapshot))
 async def get_profiling_control(
-    store: _ControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> dict[str, Any]:
     """Return the control mode, the current experiment and what has confirmed it."""
     mode = profile_mode()
@@ -104,7 +102,7 @@ async def get_profiling_control(
 async def start_profiling_run(
     request: Request,
     payload: dict[str, Any],
-    store: _ControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> dict[str, Any]:
     """Create and start one measurement experiment."""
@@ -146,7 +144,7 @@ async def stop_profiling_run(
     run_id: str,
     request: Request,
     payload: dict[str, Any],
-    store: _ControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> dict[str, Any]:
     """Stop the named experiment."""
@@ -169,7 +167,7 @@ async def stop_profiling_run(
 
 async def _settle(
     request: Request,
-    store: _ControlStorage,
+    store: Storage,
     admin_id: str,
     command: Literal["start", "stop"],
     result: Refusal | ControlCommandResult,
@@ -219,15 +217,12 @@ async def _settle(
 
 def _wake_policy_loop(request: Request) -> None:
     """Have this process read the control row now; others find it at their next pass."""
-    worker = getattr(request.app.state, "profiling_policy_worker", None)
-    if worker is not None:
-        worker.wake()
-    snapshots = getattr(request.app.state, "host_policy_snapshots", None)
-    if snapshots is not None:
-        snapshots.invalidate()
+    services = services_of(request.app, MainServices)
+    services.profiling_policy_worker.wake()
+    services.host_policy_snapshots.invalidate()
 
 
-async def _known_hosts(store: _ControlStorage) -> list[str] | None:
+async def _known_hosts(store: Storage) -> list[str] | None:
     """Return the enrolled host names, or ``None`` when they cannot be read.
 
     ``None`` skips the check: a pool that cannot be read must not turn every

@@ -4,12 +4,13 @@
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import type { UserFilters } from './filters';
 
+/** In the words of the views and of the column Access. */
 export const FILTERS = [
   { value: '', label: 'adminAccounts.filter.all' },
-  { value: 'pending', label: 'adminAccounts.filter.pending' },
-  { value: 'approved', label: 'adminAccounts.filter.approved' },
+  { value: 'pending', label: 'adminAccounts.count.waiting' },
+  { value: 'approved', label: 'adminAccounts.count.approved' },
   { value: 'rejected', label: 'adminAccounts.filter.rejected' },
-  { value: 'revoked', label: 'adminAccounts.filter.revoked' },
+  { value: 'revoked', label: 'adminAccounts.count.withdrawn' },
   { value: 'not_applied', label: 'adminAccounts.filter.notApplied' },
 ] as const;
 export const STATES = [
@@ -22,28 +23,28 @@ export const SORTS = [
   { value: 'created', label: 'adminAccounts.sort.created' },
   { value: 'last_login', label: 'adminAccounts.sort.lastLogin' },
 ] as const;
+export const DENSITIES = [
+  { value: 'comfortable', label: 'adminAccounts.density.comfortable' },
+  { value: 'compact', label: 'adminAccounts.density.compact' },
+] as const;
 
 /**
- * The counts above the table; each one shows the accounts it counts. Withdrawn
- * is access taken from an account that is still active: suspending or closing
- * an account withdraws its access too, and those have views of their own.
+ * The counts above the table; each one shows the accounts it counts. For Withdrawn see
+ * `endedWithAccount`: those accounts have views of their own.
  */
 export const COUNT_VIEWS: {
   key: string;
   label: TranslationKey;
   status: UserFilters['status'];
   state: UserFilters['state'];
-  /** It counts most accounts, so its number is the longest. */
-  most?: boolean;
 }[] = [
-  { key: 'all', label: 'adminAccounts.count.all', status: '', state: '', most: true },
+  { key: 'all', label: 'adminAccounts.count.all', status: '', state: '' },
   { key: 'admission:pending', label: 'adminAccounts.count.waiting', status: 'pending', state: '' },
   {
     key: 'admission:approved',
     label: 'adminAccounts.count.approved',
     status: 'approved',
     state: '',
-    most: true,
   },
   {
     key: 'admission:revoked,status:active',

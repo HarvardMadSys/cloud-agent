@@ -4,9 +4,9 @@ Hosts hold no S3 credential: the control plane signs one request per operation, 
 exact object the host is entitled to now (the signing is
 :mod:`cloud_agent.sandbox_archive.archive_signer`). By the object's key:
 
-* *Writes* go to a lifecycle archive (in the namespace pinned to the host) or a
-  checkpoint of a sandbox the host holds at that generation, or to the environment
-  snapshot it was assigned to build.
+* *Writes* go to a checkpoint of a sandbox the host holds at that generation, or to the
+  environment snapshot it was assigned to build. A host of an earlier release also writes
+  lifecycle archives of such a sandbox, in the namespace pinned to the host.
 * A checkpoint is *read* only by the host restoring its group under a live lease, at the
   recorded key and version.
 * A snapshot is read only by a host running a live attempt that may start from it, at
@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from cloud_agent.schemas.archive_requests import (
     AbortArchiveMultipartUpload,
@@ -56,7 +56,6 @@ from cloud_agent_shared.sandbox_archive_settings import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from cloud_agent.ports.host_pool import HostPoolRepository
     from cloud_agent.schemas.archive_requests import ArchiveOperation
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -129,8 +128,32 @@ def plan_operation(operation: ArchiveOperation, policy: SandboxArchivePolicy) ->
     )
 
 
+class _HostEntitlements(Protocol):
+    """What this module asks of ``Storage.host_pool``."""
+
+    async def building_snapshot(
+        self, *, host: str, owner_sha256: str, snapshot_id: str
+    ) -> bool: ...
+
+    async def holds_sandbox(self, *, host: str, sandbox_sha256: str, generation: int) -> bool: ...
+
+    async def restoring_checkpoint(
+        self, *, host: str, key: str, version_id: str | None
+    ) -> bool: ...
+
+    async def usable_snapshot(
+        self, *, host: str, snapshot_id: str, key: str, version_id: str | None
+    ) -> bool: ...
+
+    async def deleting_snapshot(
+        self, *, host: str, snapshot_id: str, key: str, version_id: str | None
+    ) -> bool: ...
+
+    async def pin_archive_namespace(self, *, host: str, namespace_sha256: str) -> bool: ...
+
+
 async def entitlement_refusal(
-    access: HostPoolRepository, host: str, planned: PlannedOperation
+    access: _HostEntitlements, host: str, planned: PlannedOperation
 ) -> str | None:
     """Why ``host`` may not make ``planned`` now, or ``None`` when it may; it only reads."""
     target = planned.target
@@ -163,7 +186,7 @@ async def entitlement_refusal(
 
 
 async def first_refusal(
-    access: HostPoolRepository, host: str, planned: Sequence[PlannedOperation]
+    access: _HostEntitlements, host: str, planned: Sequence[PlannedOperation]
 ) -> tuple[PlannedOperation, str] | None:
     """The first operation ``host`` may not make, with the reason; ``None`` when it may make all.
 
@@ -184,9 +207,11 @@ async def first_refusal(
 
 
 async def _namespace_refusal(
-    access: HostPoolRepository, host: str, planned: Sequence[PlannedOperation]
+    access: _HostEntitlements, host: str, planned: Sequence[PlannedOperation]
 ) -> tuple[PlannedOperation, str] | None:
     """Hold a granted batch's lifecycle keys to the host's one namespace, recording a first."""
+    # COMPAT(remove-after=2027-01-31): hosts of earlier releases took an archive before a new
+    # chat's first prompt and at each stop. Later ones write no lifecycle key.
     lifecycle = [operation for operation in planned if operation.target.kind == "lifecycle"]
     if not lifecycle:
         return None

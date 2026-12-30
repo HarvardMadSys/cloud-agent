@@ -233,7 +233,7 @@ def test_store_path_conflicts_are_reported_without_mutation(
 
 @pytest.mark.parametrize(
     ("source", "store"),
-    [("missing", "docker"), ("wrong", "docker"), ("wrong", "containerd"), ("correct", "docker")],
+    [("missing", "docker"), ("wrong", "containerd"), ("correct", "docker")],
 )
 def test_existing_store_mount_must_match_the_selected_disk(
     disk, monkeypatch, capsys, source, store

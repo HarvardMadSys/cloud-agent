@@ -3,11 +3,16 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Suspense, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { onTaskPage } from '@/components/features/agents/conversation/turnAddress';
+import { onTaskPage } from '@/components/features/agents/turnAddress';
 import { openSection } from '@/components/features/agents/sectionOpening';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
+import { DeferredArchiveOutline } from './DeferredArchiveOutline';
 import { SectionStage } from './SectionStage';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './admin/AdminOutline';
+import '@/components/features/agents/sidebar/ArchiveOutline';
+import '@/components/features/agents/job-detail/TaskOpeningView';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 /** The route the router is at, which stays while a section is on its way. */
@@ -55,8 +60,10 @@ function Shell() {
 
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
 
-// The shell downloads it once it knows an administrator, before a link to Admin can be pressed.
+// The shell downloads the first once it knows an administrator, before a link to Admin can be
+// pressed, and the second once it is idle.
 beforeAll(() => DeferredAdminOutline.load());
+beforeAll(() => DeferredArchiveOutline.load());
 beforeEach(() => {
   Element.prototype.scrollTo = vi.fn();
   segments = ['ajob_1'];

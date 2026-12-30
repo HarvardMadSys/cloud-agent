@@ -10,7 +10,7 @@ from tests.support.sandbox_manager_stand_ins import ArchiveController, SharedSup
 from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
-from cloud_agent_host.environment_tests import environment_run_spec
+from cloud_agent_host.environment.environment_run import environment_run_spec
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 
@@ -82,7 +82,12 @@ class SnapshotController(ArchiveController):
             raise SandboxError("the bucket refused")
 
 
-def snapshot_manager(controller: SnapshotController, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+def snapshot_manager(
+    controller: SnapshotController,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    supervisor: type[SharedSupervisor] = SharedSupervisor,
+) -> FastAPI:
     """The app of a manager with ``controller``, which holds the stopped container of ``run-1``."""
     spec = environment_run_spec("run-1", 3, None)
 
@@ -102,7 +107,7 @@ def snapshot_manager(controller: SnapshotController, monkeypatch: pytest.MonkeyP
     return create_app(
         backend=ContainerBackend(image="img"),
         token=TOKEN,
-        shared_session_supervisor=SharedSupervisor(  # type: ignore[arg-type]
+        shared_session_supervisor=supervisor(  # type: ignore[arg-type]
             archive_policy=ControllerArchivePolicy(controller)  # type: ignore[arg-type]
         ),
         sandbox_archive_controller=controller,  # type: ignore[arg-type]

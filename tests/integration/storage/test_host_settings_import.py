@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.db import db_config
 
 from cloud_agent.domain.host_pool import hash_secret
@@ -46,17 +46,16 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(up
     assert first["settings_desired"] == {"agent_timeout_s": 10800, "chat_idle_timeout_s": 600}
     assert await _imported(upgrade_store, "runner-a")
     runtime = RuntimeSettings(legacy)
-    runtime.apply(merge_admin_values(await hosts.host_settings(), first["settings_desired"]))
+    runtime.apply(merge_admin_values((await hosts.host_settings())[1], first["settings_desired"]))
     assert runtime.turn_settings()["agent_timeout_s"] == 10800
 
-    await hosts.set_runner_host_settings(
-        host="runner-a", changes={"agent_timeout_s": None, "chat_idle_timeout_s": None}, **BY_ADMIN
-    )
+    cleared = {"agent_timeout_s": None, "chat_idle_timeout_s": None}
+    await save_settings(upgrade_store, "server", cleared, target="runner-a")
     later = await hosts.record_host_heartbeat(
         host="runner-a", credential_hash=credential, settings_local=legacy
     )
     assert later["settings_desired"] == {}
-    runtime.apply(merge_admin_values(await hosts.host_settings(), later["settings_desired"]))
+    runtime.apply(merge_admin_values((await hosts.host_settings())[1], later["settings_desired"]))
     assert runtime.turn_settings() == default_values(RUNNER_SETTING_KEYS)
 
 
@@ -130,11 +129,10 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
     await hosts.record_host_heartbeat(host="runner-a", settings_local=runner_local)
     assert not await _imported(upgrade_store, "runner-a")
 
-    changes = {"agent_timeout_s": None, "terminal_max_sessions": None}
-    if global_change:
-        await hosts.set_host_settings(changes=changes, **BY_ADMIN)
-    else:
-        await hosts.set_runner_host_settings(host="runner-a", changes=changes, **BY_ADMIN)
+    saved = {"agent_timeout_s": 900, "terminal_max_sessions": 32}
+    for changes in (saved, dict.fromkeys(saved)):
+        document, target = ("servers", None) if global_change else ("server", "runner-a")
+        await save_settings(upgrade_store, document, changes, target=target)
     assert not await _imported(upgrade_store, "runner-a")
 
     full_local = {
@@ -146,7 +144,7 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
     row = await hosts.record_host_heartbeat(host="runner-a", settings_local=full_local)
     assert row["settings_desired"] == {"terminal_idle_ttl_s": 900}
     assert await _imported(upgrade_store, "runner-a")
-    effective = merge_admin_values(await hosts.host_settings(), row["settings_desired"])
+    effective = merge_admin_values((await hosts.host_settings())[1], row["settings_desired"])
     assert effective["agent_timeout_s"] == 7200
     assert effective["terminal_max_sessions"] == 64
     assert effective["terminal_idle_ttl_s"] == 900
@@ -156,8 +154,8 @@ async def test_global_reset_protects_future_hosts_without_discarding_other_legac
     upgrade_store,
 ):
     hosts = upgrade_store.host_pool
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
+    await save_settings(upgrade_store, "servers", {"agent_timeout_s": 900}, reviewed=0)
+    await save_settings(upgrade_store, "servers", {"agent_timeout_s": None}, reviewed=1)
     await hosts.register_host(host="new-runner", credential_hash=hash_secret("legacy"))
     row = await hosts.record_host_heartbeat(
         host="new-runner",
@@ -197,6 +195,6 @@ async def test_a_host_reports_the_registry_it_downloads_from(upgrade_store):
     assert listed["runner-a"]["config_reports"]["runtime_registry_url"] == (
         "https://npm.example.org"
     )
-    # The Agent versions page reads it from its own snapshot.
+    # The Agents page reads it from its own snapshot.
     _, _, snapshot = await hosts.runtime_upgrade_snapshot()
     assert snapshot[0]["config_reports"] == {"runtime_registry_url": "https://npm.example.org"}

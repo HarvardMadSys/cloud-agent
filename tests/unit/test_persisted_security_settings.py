@@ -10,12 +10,12 @@ from starlette.datastructures import Headers
 from cloud_agent import settings, tokens
 from cloud_agent.accounts.config import session_cookie_is_secure
 from cloud_agent.api.deps import get_client_ip
-from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     SandboxManagerUrlRefused,
     validate_sandbox_manager_url,
 )
+from cloud_agent.settings import default_execution_profile
 from cloud_agent.source_control.source_control import SourceControlCipher
 
 
@@ -116,15 +116,15 @@ def test_pgadmin_uses_saved_urls_and_a_saved_reset_ignores_stale_environment(mon
     config = pgadmin_config()
     assert config is not None
     assert str(config.upstream) == "http://database-tools:5050"
-    assert config.public_url == "https://agents.example/agents/api/admin/agent/pgadmin"
+    assert config.public_url == "https://agents.example/agents/api/v1/admin/pgadmin"
     encoded.update(
         settings.encode_changes(
-            {"pgadmin_public_url": "https://proxy.example/separate/admin/agent/pgadmin"}
+            {"pgadmin_public_url": "https://proxy.example/separate/v1/admin/pgadmin"}
         )
     )
     settings.apply_settings(2, encoded)
     config = pgadmin_config()
     assert config is not None
-    assert config.public_url == "https://proxy.example/separate/admin/agent/pgadmin"
+    assert config.public_url == "https://proxy.example/separate/v1/admin/pgadmin"
     settings.apply_settings(3, {**encoded, **settings.encode_changes({"pgadmin_url": None})})
     assert pgadmin_config() is None

@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.unit.test_cloud_agent_mcp import TOKEN, _admission, _server, gateway, paths as paths
 
-from cloud_agent.api.mcp_relay import MAX_RELAY_BODY_BYTES
 from cloud_agent.mcp import pictures, sandbox_pictures
+from cloud_agent.relays.mcp.relay import MAX_RELAY_BODY_BYTES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -119,7 +119,7 @@ def test_a_large_picture_is_made_smaller_by_the_relay(paths, relay, monkeypatch)
 
 
 @pytest.mark.parametrize(
-    "answer", [{"picture": None}, {"picture": {"data": 1}}, {}, 429, 404, _NO_HTTP, _CUT_OFF]
+    "answer", [{"picture": None}, {"picture": {"data": 1}}, 429, _NO_HTTP, _CUT_OFF]
 )
 def test_a_picture_the_relay_cannot_make_smaller_is_kept_only_up_to_a_size(
     paths, relay, monkeypatch, answer

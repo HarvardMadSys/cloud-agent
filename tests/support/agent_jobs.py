@@ -23,6 +23,8 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.storage.assembly import Storage
 
 
@@ -49,13 +51,14 @@ async def create_job(store: Storage, **overrides) -> dict:
     return await store.conversation_commands.create_job(**params)
 
 
-async def job_events(store: Storage, job_id: str, *, after_id: int = 0) -> list[dict]:
-    """The job's events after ``after_id``, each with its ``payload`` parsed."""
-    events, _ = await store.execution_queries.list_events_after(job_id=job_id, after_id=after_id)
-    return [
-        {**event, "payload": event["payload_json"] and json.loads(event["payload_json"])}
-        for event in events
-    ]
+async def job_events(pool: asyncpg.Pool, job_id: str) -> list[dict]:
+    """The events stored for the job, oldest first, each with its ``payload`` parsed."""
+    rows = await pool.fetch(
+        "SELECT id, attempt_id, seq, event_type, payload FROM agent_job_events "
+        "WHERE job_id = $1 ORDER BY id",
+        job_id,
+    )
+    return [{**row, "payload": row["payload"] and json.loads(row["payload"])} for row in rows]
 
 
 async def settled(pool, store: Storage, job_id: str) -> None:
@@ -82,6 +85,16 @@ async def expire_attempt(pool, store: Storage, attempt_id: int) -> None:
             "WHERE id = $1",
             attempt_id,
         )
+
+
+async def give_back(store: Storage, claim: dict) -> bool:
+    """Hand a claim back whose turn a host may claim again at once, unlike in production."""
+    return await store.attempt_commands.release_claim(
+        job_id=claim["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        retry_after_seconds=0,
+    )
 
 
 async def as_released_by(pool, attempt_id: int, release: str) -> None:
@@ -128,6 +141,7 @@ async def claim_job(
     expected_deployment_sha: str | None = None,
     max_running_turns_per_user: int = 0,
     running_turn_exceptions: bool = False,
+    writes_records: bool = False,
 ) -> dict | None:
     """Claim through the enrolled shared-session contract used in production."""
     credential = (
@@ -163,6 +177,7 @@ async def claim_job(
         expected_deployment_sha=expected_deployment_sha,
         max_running_turns_per_user=max_running_turns_per_user,
         running_turn_exceptions=running_turn_exceptions,
+        writes_records=writes_records,
     )
 
 

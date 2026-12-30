@@ -1,19 +1,10 @@
+import type { StateTone } from '@/design/colors/states';
 import type { RunState } from './runState';
 
 /**
- * The colour of a run's state in the task header's status pill. A sidebar row's mark takes the same
- * ones for what waits or failed, and keeps running quiet (`ConversationStatusIcon`).
+ * The colour of a run's state in the task header's status pill: its dot, and the ground under it.
+ * A sidebar row's mark takes the same colours (`StatusGlyph`).
  */
-type StateTone = 'live' | 'success' | 'warning' | 'error' | 'quiet';
-
-export const TONE_FILL: Record<StateTone, string> = {
-  live: 'bg-status-info',
-  success: 'bg-status-success',
-  warning: 'bg-status-warning',
-  error: 'bg-status-error',
-  quiet: 'bg-muted',
-};
-
 export const RUN_STATE_TONES: Record<RunState, StateTone> = {
   queued: 'quiet',
   settingUp: 'live',
@@ -21,12 +12,13 @@ export const RUN_STATE_TONES: Record<RunState, StateTone> = {
   starting: 'live',
   awaitingFirst: 'live',
   thinking: 'live',
+  retrying: 'quiet',
   runningTool: 'live',
   answerWait: 'warning',
   finishing: 'live',
   stopping: 'quiet',
   done: 'success',
-  stopped: 'warning',
+  stopped: 'quiet',
   signIn: 'warning',
   failed: 'error',
 };

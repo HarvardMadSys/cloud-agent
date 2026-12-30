@@ -10,13 +10,15 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
 import httpx
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.manager_address import manager_transport, never_sandbox_manager
+from cloud_agent.sandbox_manager.sandbox_commands import register_group
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -28,8 +30,6 @@ from cloud_agent.tokens import SigningKeyMissing, sandbox_manager_token, signing
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from cloud_agent.ports import HostPoolRepository
-
 logger = get_logger(__name__)
 
 #: Hosts a sandbox manager URL may name; empty means any. A bare hostname admits that host on any
@@ -37,8 +37,11 @@ logger = get_logger(__name__)
 ENV_SANDBOX_MANAGER_HOSTS = "AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS"
 
 
-class SandboxManagerUrlRefused(ValueError):
+class SandboxManagerUrlRefused(Refused):
     """A host reported a sandbox manager address this deployment will not talk to."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid", "invalid_sandbox_manager_url", message)
 
 
 def _origin(scheme: str, hostname: str, port: int | None) -> str:
@@ -142,7 +145,7 @@ def sandbox_manager_configuration_error(host: dict[str, Any] | None) -> str | No
     except SandboxManagerUrlRefused:
         return (
             "The owning host's sandbox manager URL is invalid or refused by the host allowlist. "
-            "Check its advertised URL and the Sandbox manager host allowlist in Admin Settings."
+            "Check its advertised URL and Allowed sandbox manager addresses in Admin Settings."
         )
     if not url:
         return (
@@ -151,7 +154,7 @@ def sandbox_manager_configuration_error(host: dict[str, Any] | None) -> str | No
         )
     if not signing_key_configured():
         return (
-            "The control plane has no host and worker signing key, which the owning host's "
+            "The control plane has no server signing key, which the owning host's "
             "sandbox manager credential comes from. Restore it in Admin Settings."
         )
     return None
@@ -283,26 +286,39 @@ def sandbox_manager_for_host(host: dict[str, Any]) -> SandboxManagerClient | Non
     return _client_for(host)
 
 
+class _WorkHosts(Protocol):
+    """What this module asks of ``Storage.host_pool``."""
+
+    async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None: ...
+
+    async def host_for_job(self, *, job_id: str) -> dict[str, Any] | None: ...
+
+
 async def sandbox_manager_for_attempt(
-    store: HostPoolRepository | None, attempt_id: int | None
+    hosts: _WorkHosts | None, attempt_id: int | None
 ) -> SandboxManagerClient | None:
     """Resolve the enrolled host sandbox manager holding ``attempt_id``'s container."""
-    if store is not None and attempt_id is not None:
-        host = await store.host_for_attempt(attempt_id=attempt_id)
+    if hosts is not None and attempt_id is not None:
+        host = await hosts.host_for_attempt(attempt_id=attempt_id)
         if host is not None:
             return _client_for(host)
     return None
 
 
 async def sandbox_manager_for_job(
-    store: HostPoolRepository | None, job_id: str | None
+    hosts: _WorkHosts | None, job_id: str | None
 ) -> SandboxManagerClient | None:
     """Resolve the sandbox manager for a job, via its current attempt's host."""
-    if store is not None and job_id:
-        host = await store.host_for_job(job_id=job_id)
+    if hosts is not None and job_id:
+        host = await hosts.host_for_job(job_id=job_id)
         if host is not None:
             return _client_for(host)
     return None
+
+
+def container_not_made(sandbox: Mapping[str, Any]) -> bool:
+    """Whether no host has said yet that it made the group's container."""
+    return sandbox.get("state") in {"provisioning", "starting"} and not sandbox.get("container_id")
 
 
 async def hydrate_shared_sandbox_manager(
@@ -321,8 +337,11 @@ async def hydrate_shared_sandbox_manager(
         # No container to alias yet: a manager may only recreate it from the restoring turn's
         # checkpoint.
         return sandbox_manager
+    if container_not_made(sandbox):
+        # The registration would make the container, and only a turn's own request may.
+        return sandbox_manager
     if sandbox_manager is not None:
-        await sandbox_manager.register_shared_sandbox(sandbox)
+        await register_group(sandbox_manager, sandbox)
     return sandbox_manager
 
 

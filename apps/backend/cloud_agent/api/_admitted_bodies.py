@@ -20,7 +20,10 @@ from fastapi.routing import APIRoute
 
 from cloud_agent.api._body_limits import payload_too_large, read_bounded_body
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
+from cloud_agent.api.deps import check_caller_anew
 from cloud_agent.api.errors import error_response, typed_error
+from cloud_agent.api.services import ApiServices
+from cloud_agent.workers.process_services import services_of
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Coroutine
@@ -74,14 +77,6 @@ class LargeBodies:
             places.release()
 
 
-def _large_bodies(request: Request) -> LargeBodies:
-    state = request.app.state
-    if not hasattr(state, "large_bodies"):
-        state.large_bodies = LargeBodies()
-    places: LargeBodies = state.large_bodies
-    return places
-
-
 def _may_be_large(request: Request) -> bool:
     declared = request.headers.get("content-length", "")
     return not declared.isdecimal() or int(declared) > LARGE_BODY_BYTES
@@ -119,7 +114,9 @@ class AdmittedBodyRoute(APIRoute):
     """Confirm the caller, then read at most ``body_limit`` bytes, then parse them.
 
     A subclass names its route's own check in ``admit``; the route declares it as well, for its
-    value. A large body holds one of its places until the route has answered.
+    value. The route's own check reads the session and the account anew, since either may have
+    ended, or the browser switched accounts, while the body arrived. A large body holds one of its places until the route has
+    answered.
     """
 
     admit: ClassVar[Callable[..., Any]]
@@ -153,13 +150,14 @@ class AdmittedBodyRoute(APIRoute):
             )
             if solved.errors:
                 raise RequestValidationError(solved.errors)
-            places = _large_bodies(request)
+            places = services_of(request.app, ApiServices).large_bodies
             async with (
                 places.place(self.places, self.place_wait_s)
                 if _may_be_large(request)
                 else nullcontext(None)
             ):
                 refusal = await self._read(request)
+                check_caller_anew(request)
                 return refusal or await handler(request)
 
         return admitted

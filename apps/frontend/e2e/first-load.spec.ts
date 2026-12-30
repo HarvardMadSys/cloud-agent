@@ -1,23 +1,32 @@
 import type { Page } from '@playwright/test';
 import { routeAdmin } from './adminTabFixtures';
-import { fileList, firstLoad, part } from './buildParts';
+import { fileList, firstLoad, part, sentTwice } from './buildParts';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
 // What a page downloads before it can be used, read from the build that the specs run against. A
 // step up is most often one import that brings a whole feature with it: put the feature behind
 // `onDemand` or `next/dynamic`, or move the shared piece to a file of its own. Raise a limit only
-// for code that the page needs at once, and lower it when the page shrinks well below it.
+// for code that the page needs at once, and lower it when the page shrinks well below it. Next's
+// screens for an error and for an unknown address count, since every page downloads them.
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 327_786],
-  ['a task', '/(agents)/[jobId]/page', 523_154],
+  ['New task', '/(agents)/page', 319_883],
+  ['a task', '/(agents)/[jobId]/page', 505_203],
+  ['the sign-in page', '/login/page', 172_392],
+  ['a page of the settings', '/(agents)/admin/settings/(subjects)/[subject]/page', 337_400],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);
   });
 }
+
+// `sendLayoutsOnce` in `next.config.js` gives the root layout, the shell and the admin layout a
+// file each for this. A layout that fails here needs one too.
+test('no page is sent a module twice with the layouts around it', () => {
+  expect(sentTwice()).toEqual([]);
+});
 
 // VS Code's files take some 220 bytes of it, more or less with their names. A build without them
 // has the lower limit, so that what passes there passes with them too.
@@ -54,10 +63,10 @@ const nextStep = (page: Page) =>
 /** Somebody without a task, whose steps are known after `until`. Counts the reads of them. */
 async function routeNewcomer(page: Page, until: Promise<void> = Promise.resolve()) {
   let reads = 0;
-  await page.route('**/api/v1/agent/conversations?*', (route) =>
+  await page.route('**/api/v1/search/tasks?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     reads += 1;
     await until;
     const config = await (await route.fetch()).json();
@@ -67,20 +76,20 @@ async function routeNewcomer(page: Page, until: Promise<void> = Promise.resolve(
   return () => reads;
 }
 
-test('notifications come once the page is open, and the next step only for a newcomer', async ({
+test('notifications and the outline of Archived come once the page is open, and the next step only for a newcomer', async ({
   page,
 }) => {
-  const notifications = part('AgentNotifications');
+  const soon = [...part('AgentNotifications'), ...part('ArchiveOutline')];
   const row = part('GettingStarted');
   const requested = new Set<string>();
   page.on('request', (request) => {
-    const file = [...notifications, ...row].find((name) => request.url().endsWith(name));
+    const file = [...soon, ...row].find((name) => request.url().endsWith(name));
     if (file) requested.add(file);
   });
   const missing = (files: string[]) => files.filter((file) => !requested.has(file));
 
   await page.goto('/');
-  await expect.poll(() => missing(notifications)).toEqual([]);
+  await expect.poll(() => missing(soon)).toEqual([]);
   // Nor a little later, with what the page fetches ahead.
   await page.waitForTimeout(1_000);
   expect(missing(row)).toEqual(row);
@@ -192,7 +201,7 @@ test('the environment editor says that its download failed, over the page, and t
   page,
 }) => {
   const editor = part('EnvironmentDialog');
-  await page.route('**/api/v1/agent/environments?**', (route) =>
+  await page.route('**/api/v1/environments?**', (route) =>
     route.fulfill({
       json: {
         environments: [],

@@ -8,8 +8,10 @@ export type EnvironmentVariable = Pick<
   ApiSchemas['SavedVariableView'],
   'name' | 'secret' | 'phase' | 'value'
 > &
+  /** `is_set` is false for an empty value, which is all that tells of a Secret's. */
+  Partial<Pick<ApiSchemas['SavedVariableView'], 'is_set'>> &
   Partial<Pick<ApiSchemas['RuntimeVariableView'], 'source'>>;
-export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
+export interface VariableEdit extends Omit<EnvironmentVariable, 'value' | 'is_set'> {
   operation: 'keep' | 'replace' | 'remove';
   value?: string | null;
   original_name?: string;
@@ -17,6 +19,8 @@ export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
   original_secret?: boolean;
   /** A Secret's is never known here. */
   original_value?: string;
+  /** A Secret that was saved without a value. */
+  original_empty?: boolean;
 }
 /**
  * Leaves out what a save would be refused for: removing a row that was never saved, and removing a
@@ -93,7 +97,7 @@ async function call<T>(
   key?: string,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetchWithAuth(`/v1/agent/${path}`, {
+  const response = await fetchWithAuth(`/v1/${path}`, {
     method,
     signal,
     cache: 'no-store',
@@ -181,9 +185,10 @@ export const copyEnvironment = (
     { revision, repo, name, ...(teamId ? { team_id: teamId } : {}) },
     key,
   );
-export const getEnvironmentHistory = (id: string, global = false) =>
+/** The newest 50 versions, or the newest 50 of those before the revision `before`. */
+export const getEnvironmentHistory = (id: string, global = false, before?: number) =>
   call<{ versions: EnvironmentVersion[] }>(
-    `${global ? 'environment-globals' : `environments/${id}`}/versions`,
+    `${global ? 'environment-globals' : `environments/${id}`}/versions${before ? `?before=${before}` : ''}`,
   );
 export const restoreEnvironment = (
   id: string,
@@ -252,12 +257,21 @@ export const getEnvironmentRun = (id: string, signal?: AbortSignal) =>
 export const cancelEnvironmentRun = (id: string) =>
   call<EnvironmentRun>(`environment-runs/${id}/cancel`, 'POST');
 export const getWorkspaceEnvironment = (jobId: string, signal?: AbortSignal) =>
-  call<EnvironmentBinding>(`jobs/${jobId}/thread/environment`, 'GET', undefined, undefined, signal);
-export const retryWorkspaceEnvironment = (jobId: string) =>
-  call<unknown>(`jobs/${jobId}/thread/environment/retry`, 'POST');
+  call<EnvironmentBinding>(`tasks/${jobId}/environment`, 'GET', undefined, undefined, signal);
+/** The scripts run before the answer, and an edge proxy gives up a silent request long before. */
+export async function retryWorkspaceEnvironment(jobId: string): Promise<unknown> {
+  const ask = await import('./progressAnswer').then(
+    ({ fetchWithProgress }) =>
+      (path: string, init: RequestInit) =>
+        fetchWithProgress(path, init, () => undefined),
+    () => fetchWithAuth,
+  );
+  const path = `/v1/tasks/${jobId}/environment/retry`;
+  return jsonOrThrow(await ask(path, { method: 'POST', cache: 'no-store' }));
+}
 export const startEnvironmentAction = (jobId: string, actionId: string, key: string) =>
   call<ActionRunView>(
-    `jobs/${jobId}/thread/environment/actions/${actionId}/runs`,
+    `tasks/${jobId}/environment/actions/${actionId}/runs`,
     'POST',
     undefined,
     key,
@@ -268,8 +282,8 @@ export const stopEnvironmentAction = (id: string) =>
   call<ActionRunView>(`environment-action-runs/${id}/stop`, 'POST');
 
 export const refreshWorkspaceRuntime = (jobId: string, runtime_revision: number) =>
-  call<ApiSchemas['RuntimeRefreshed']>(`jobs/${jobId}/thread/environment/runtime`, 'POST', {
+  call<ApiSchemas['RuntimeRefreshed']>(`tasks/${jobId}/environment/runtime`, 'POST', {
     runtime_revision,
   });
 export const skipWorkspaceStart = (jobId: string) =>
-  call<ApiSchemas['StartSkipped']>(`jobs/${jobId}/thread/environment/skip-start`, 'POST');
+  call<ApiSchemas['StartSkipped']>(`tasks/${jobId}/environment/skip-start`, 'POST');

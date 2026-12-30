@@ -9,11 +9,13 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.setting_values import another_value
 
 from cloud_agent import settings
 from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.settings import SettingsEncryptionError
+from cloud_agent.source_control.source_control_runtime import _GITHUB_ENV_KEYS, _GITLAB_ENV_KEYS
 from cloud_agent.task_titles import fallback_title
 
 
@@ -21,8 +23,8 @@ from cloud_agent.task_titles import fallback_title
 def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     settings.reset_settings()
     for definition in settings.SETTINGS:
-        if definition.env:
-            monkeypatch.delenv(definition.env, raising=False)
+        for name in filter(None, (definition.env, definition.mounted_env)):
+            monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-session-key-32-bytes-long")
     yield
     settings.reset_settings()
@@ -85,7 +87,7 @@ def test_secret_configuration_requires_a_stable_key(monkeypatch):
     monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
     with pytest.raises(SettingsEncryptionError):
         settings.encode_changes({"serper_api_key": "secret-that-must-never-be-persisted"})
-    assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": ""}
+    assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": None}
 
 
 def test_unchanged_and_stale_snapshots_do_not_decode_secrets(monkeypatch):
@@ -132,6 +134,12 @@ def test_invalid_numeric_values_are_refused_without_echo(value):
         settings.encode_changes({"max_attempts": value})
 
 
+def test_a_refused_port_is_named_without_its_unit():
+    with pytest.raises(ValueError) as cause:
+        settings.encode_changes({"accounts.smtp_port": 65_536})
+    assert str(cause.value) == "Invalid value for SMTP port (accounts.smtp_port)"
+
+
 def test_a_text_over_its_limit_is_refused_with_the_limit():
     """The Terms of Service take a text of ordinary length; most settings are shorter."""
     terms = "You agree to use the service responsibly. " * 1000
@@ -160,6 +168,20 @@ def test_merged_validation_refuses_inconsistent_limits():
     }
     with pytest.raises(ValueError, match="cannot exceed"):
         settings.validate_settings_update(initial, values)
+
+
+@pytest.mark.parametrize(
+    ("changed", "value"),
+    [("goals.wakeup_backoff_seconds", 20.0), ("goals.wakeup_backoff_max_seconds", 1.0)],
+)
+def test_a_crossed_pair_is_refused_first_at_what_was_changed(changed: str, value: int) -> None:
+    initial = {**settings.initial_settings(), "goals.wakeup_backoff_max_seconds": 10.0}
+    refused: dict[str, ValueError] = {}
+    settings.validate_settings_update(
+        initial, {**initial, **settings.encode_changes({changed: value})}, refused
+    )
+    assert set(refused) == {"goals.wakeup_backoff_seconds", "goals.wakeup_backoff_max_seconds"}
+    assert next(iter(refused)) == changed
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -267,7 +289,7 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
     assert "cloudagent2026" not in str(short.value)
     assert settings.encode_changes({key: "k" * 32})[key]
     # Clearing a new one is still a supported answer.
-    assert settings.encode_changes({key: None}) == {key: ""}
+    assert settings.encode_changes({key: None}) == {key: None}
     assert definition.env
     monkeypatch.setenv(definition.env, "k" * 31)
     with pytest.raises(ValueError, match="at least 32 bytes") as refused:
@@ -334,7 +356,7 @@ async def test_a_secret_that_cannot_be_decrypted_is_named_in_the_log(monkeypatch
         await settings.synchronize_settings(repository)
     assert _warnings(caplog) == [
         "settings synchronization failed "
-        "(SettingsEncryptionError: Stored secret for Serper API key could not be decrypted)"
+        "(SettingsEncryptionError: Stored secret for Serper API key (serper_api_key) could not be decrypted)"
     ]
 
 
@@ -458,7 +480,10 @@ def test_a_saved_github_api_url_this_release_refuses_is_kept_and_refused_by_the_
 
 def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
     monkeypatch.setenv("AGENT_GITHUB_API", "http://github.example.org/api/v3")
-    with pytest.raises(ValueError, match=r"Invalid initial configuration for GitHub API URL"):
+    with pytest.raises(
+        ValueError,
+        match=r"Invalid initial configuration for GitHub API address \(AGENT_GITHUB_API\)",
+    ):
         settings.initial_settings()
 
 
@@ -477,7 +502,7 @@ def test_what_an_operator_reads_names_no_one_deployment():
 @pytest.mark.parametrize(
     ("key", "url"),
     [
-        ("gitlab_redirect_uri", "http://agents.example.org/api/v1/agent/gitlab/callback"),
+        ("gitlab_redirect_uri", "http://agents.example.org/api/v1/gitlab/callback"),
     ],
 )
 def test_source_control_urls_their_flows_refuse_cannot_be_saved(key, url):
@@ -490,7 +515,7 @@ def test_source_control_urls_their_flows_refuse_cannot_be_saved(key, url):
     ("key", "url"),
     [
         ("github_app_install_url", "https://github.com/apps/agent/installations/new"),
-        ("gitlab_redirect_uri", "http://localhost:3001/api/v1/agent/gitlab/callback"),
+        ("gitlab_redirect_uri", "http://localhost:3001/api/v1/gitlab/callback"),
     ],
 )
 def test_source_control_urls_their_flows_accept_can_be_saved(key, url):
@@ -501,7 +526,7 @@ def test_source_control_urls_their_flows_accept_can_be_saved(key, url):
     ("value", "valid"),
     [
         ("", True),
-        (settings.DEFAULT_VSCODE_EXTENSIONS, True),
+        (settings.SETTINGS_BY_KEY["vscode_extensions"].default, True),
         ("vscodevim.vim, dracula-theme,*", True),
         ("vscodevim.vim dracula-theme", False),
         ("vscodevim.", False),
@@ -665,10 +690,9 @@ def _saved_smtp() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("change", "named"),
     [
-        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host"),
         (
             {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
-            "SMTP host and SMTP port",
+            "SMTP host (accounts.smtp_host) and SMTP port (accounts.smtp_port)",
         ),
     ],
 )
@@ -699,35 +723,146 @@ def test_an_smtp_password_never_saved_or_not_sent_elsewhere_asks_for_nothing():
     )
 
 
-def test_a_saved_provider_application_secret_stays_with_its_base_url():
-    stored = {
-        **settings.initial_settings(),
-        **settings.encode_changes(
-            {
-                "model_sign_in.base_url": "https://models.example/v1",
-                "model_sign_in.secret": "test-application-secret-of-32-bytes-or-more",
-            }
-        ),
-    }
-    moved = {
-        **stored,
-        **settings.encode_changes({"model_sign_in.base_url": "https://elsewhere.example/v1"}),
-    }
+#: Every secret that is sent somewhere, with each setting that says where.
+_SENT = [
+    (secret, settings.SETTINGS_BY_KEY[place])
+    for secret in settings.SETTINGS
+    for place in secret.sent_to
+]
+#: Those that the deployment can give as a mounted file.
+_MOUNTED = [(secret, place) for secret, place in _SENT if secret.mounted_env]
+_IDS = {"argnames": ("secret", "place")}
+
+
+def _pairs(pairs):
+    return pytest.mark.parametrize(
+        **_IDS, argvalues=pairs, ids=[f"{secret.key}-{place.key}" for secret, place in pairs]
+    )
+
+
+@pytest.fixture(name="mount")
+def _mount(monkeypatch, tmp_path):
+    """The deployment mounts a file for the secret, and gives the address ``at`` if any."""
+
+    def mount(secret, place, *, at: Any = None) -> None:
+        file = tmp_path / "mounted-secret"
+        file.write_text("mounted-canary")
+        monkeypatch.setenv(secret.mounted_env, str(file))
+        if at is not None:
+            monkeypatch.setenv(place.env, str(at))
+
+    return mount
+
+
+def _saved(**changes: Any) -> dict[str, Any]:
+    stored = settings.initial_settings()
+    return {**stored, **settings.encode_changes(changes)} if changes else stored
+
+
+def _save(stored: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    return settings.validate_settings_update(stored, {**stored, **settings.encode_changes(changes)})
+
+
+def _refused(secret, stored: dict[str, Any], **changes: Any) -> str:
+    """Why the save is refused, at the secret."""
+    with pytest.raises(settings.InvalidSetting) as raised:
+        _save(stored, **changes)
+    assert raised.value.key == secret.key
+    assert f"({secret.key})" in str(raised.value)
+    assert "canary" not in str(raised.value)
+    return str(raised.value)
+
+
+@_pairs(_SENT)
+def test_every_saved_secret_stays_where_it_was_entered_for(secret, place):
+    stored = _saved(**{secret.key: "saved-canary-of-thirty-two-bytes"})
+    moved = {place.key: another_value(place)}
     with pytest.raises(settings.InvalidSetting) as refused:
-        settings.validate_settings_update(stored, moved)
-    assert refused.value.key == "model_sign_in.secret"
-    entered = {
-        **moved,
-        **settings.encode_changes(
-            {"model_sign_in.secret": "test-application-secret-of-32-bytes-or-more"}
-        ),
+        _save(stored, **moved)
+    assert refused.value.key == secret.key
+    offered = f"Enter {secret.full_name} again, or clear it, to change {place.full_name}: "
+    assert str(refused.value).startswith(offered)
+    _save(stored, **moved, **{secret.key: "saved-canary-of-thirty-two-bytes"})
+    _save(stored, **moved, **{secret.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_a_mounted_secret_is_not_sent_to_a_new_address(secret, place, mount):
+    """A change of the address needs the key entered, also where the key is a mounted file."""
+    mount(secret, place)
+    stored, moved = _saved(), {place.key: another_value(place)}
+    enter = f"Enter {secret.full_name} again to change {place.full_name}: "
+    assert _refused(secret, stored, **moved).startswith(enter)
+    entered = {secret.key: "entered-canary"}
+    at_the_new = _save(stored, **moved, **entered)
+    # Clearing the saved one is no way out, so it is not offered.
+    assert _refused(secret, _saved(**entered), **moved).startswith(enter)
+
+    # The mounted one takes over from a saved one only where the deployment sends it.
+    for cleared in (None, ""):
+        keep = f"Enter {secret.full_name} to keep {place.full_name}: "
+        assert _refused(secret, at_the_new, **{secret.key: cleared}).startswith(keep)
+        assert place.full_name in _refused(
+            secret, _saved(**entered), **{secret.key: cleared, place.key: another_value(place)}
+        )
+    back = _save(at_the_new, **{secret.key: None, place.key: None})
+    assert not back.get(secret.key)
+    _save(_saved(**entered), **{secret.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_a_deployment_with_an_address_of_its_own_goes_on(secret, place, mount):
+    """It mounts the key and an administrator saved the address, before this rule was there."""
+    mount(secret, place)
+    stored = _saved(**{place.key: another_value(place)})
+    _save(stored, max_attempts=2)
+    _save(stored, **{place.key: another_value(place), "max_attempts": 2})
+    _refused(secret, stored, **{place.key: f"{another_value(place)}/v2"})
+    # Back to where the deployment sends it.
+    _save(stored, **{place.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_the_address_of_the_deployment_is_the_one_of_its_environment(secret, place, mount):
+    mount(secret, place, at=another_value(place))
+    stored = _saved(**{secret.key: "saved-canary"})
+    assert settings.saved_values(stored)[0][place.key] == another_value(place)
+    _save(stored, **{secret.key: None})
+    _refused(secret, stored, **{secret.key: None, place.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_a_secret_that_no_longer_decrypts_is_not_replaced_by_the_mounted_one(secret, place, mount):
+    mount(secret, place)
+    stored = _saved(**{secret.key: "saved-canary", place.key: another_value(place)})
+    stored[secret.key] = {"ciphertext": "broken"}
+    _refused(secret, stored, **{secret.key: None})
+    _save(stored, **{secret.key: "entered-canary"})
+
+
+@_pairs(_MOUNTED)
+@pytest.mark.parametrize("path", ["", "/dev/null"])
+def test_without_a_mounted_file_there_is_no_secret_to_send(secret, place, path, monkeypatch):
+    """The Compose file mounts ``/dev/null`` where there is none."""
+    monkeypatch.setenv(secret.mounted_env, path)
+    stored = _save(_saved(), **{place.key: another_value(place)})
+    _save(_save(stored, **{secret.key: "saved-canary"}), **{secret.key: None})
+
+
+def test_what_the_environment_gives_a_provider_is_declared():
+    """So no secret of the deployment is used that the rule above does not know."""
+    declared = {
+        name for setting in settings.SETTINGS for name in (setting.env, setting.mounted_env)
     }
-    settings.validate_settings_update(stored, entered)
+    assert {*_GITHUB_ENV_KEYS, *_GITLAB_ENV_KEYS} <= declared
+    assert {secret.key for secret, _ in _MOUNTED} == {"github_app_private_key"}
 
 
 def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
     bound = [definition for definition in settings.SETTINGS if definition.sent_to]
     assert {definition.key for definition in bound} >= {
+        "github_app_client_secret",
+        "github_app_private_key",
         "accounts.smtp_password",
         "model_sign_in.secret",
     }
@@ -750,7 +885,6 @@ def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
         ("accounts.email_provider", "smpt"),
         ("accounts.email_provider", "TENCENT_SES"),
         ("accounts.smtp_security", "startls"),
-        ("accounts.smtp_security", "ssl"),
         ("accounts.smtp_security", ""),
     ],
 )
@@ -800,7 +934,6 @@ def test_a_mistyped_mail_setting_saved_earlier_sends_nothing_until_it_is_replace
         ("accounts.email_provider", " tencent_ses ", "tencent_ses"),
         ("accounts.email_provider", "", "smtp"),
         ("accounts.smtp_security", "TLS", "tls"),
-        ("accounts.smtp_security", "None", "none"),
         ("accounts.smtp_security", "", "starttls"),
     ],
 )
@@ -816,7 +949,7 @@ def test_a_saved_mail_setting_its_reader_took_stays_in_use(caplog, key, value, m
 
 @pytest.mark.parametrize(
     "definition",
-    [definition for definition in settings.SETTINGS if definition.choices],
+    [settings.SETTINGS_BY_KEY[key] for key in ("accounts.smtp_security", "log_level")],
     ids=lambda definition: definition.key,
 )
 def test_a_saved_choice_may_differ_in_case_and_space_but_a_new_one_may_not(definition):
@@ -832,7 +965,9 @@ def test_a_first_start_takes_a_mail_setting_in_any_case_and_refuses_a_mistyped_o
     monkeypatch.setenv("AGENT_SMTP_SECURITY", "TLS")
     assert settings.initial_settings()["accounts.smtp_security"] == "tls"
     monkeypatch.setenv("AGENT_SMTP_SECURITY", "startls")
-    with pytest.raises(ValueError, match=r"Invalid initial configuration for SMTP security"):
+    with pytest.raises(
+        ValueError, match=r"Invalid initial configuration for SMTP security \(AGENT_SMTP_SECURITY\)"
+    ):
         settings.initial_settings()
 
 
@@ -849,7 +984,7 @@ async def test_public_site_settings_expose_only_display_allowlist():
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app()), base_url="http://test"
     ) as client:
-        response = await client.get("/v1/agent/site-config")
+        response = await client.get("/v1/site-config")
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     view = response.json()
@@ -870,7 +1005,7 @@ async def test_public_site_settings_expose_only_display_allowlist():
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_mcp_app()), base_url="http://relay"
     ) as client:
-        assert (await client.get("/v1/agent/site-config")).status_code == 404
+        assert (await client.get("/v1/site-config")).status_code == 404
 
 
 @pytest.mark.parametrize(

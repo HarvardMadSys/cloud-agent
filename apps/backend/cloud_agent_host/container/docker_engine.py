@@ -43,6 +43,10 @@ DEFAULT_SOCKET = "/var/run/docker.sock"
 _INSPECT_PATHS = {"container": "/containers/{}/json", "network": "/networks/{}"}
 
 
+class DockerTimedOut(SandboxError):
+    """Docker gave no answer in time, which says nothing of the object it was asked about."""
+
+
 class _DeadlineSocket(socket.socket):
     """A socket whose receives all end by one deadline (monotonic), however slowly bytes arrive."""
 
@@ -89,7 +93,7 @@ class DockerEngine:
     ) -> subprocess.CompletedProcess[str] | None:
         """The CLI's answer to a plain inspect ``argv``, or ``None`` to run the CLI.
 
-        Raises :class:`SandboxError` when the daemon does not answer within ``timeout``; it would
+        Raises :class:`DockerTimedOut` when the daemon does not answer within ``timeout``; it would
         hang the CLI too.
         """
         path = _INSPECT_PATHS.get(argv[1]) if len(argv) > 3 and argv[2] == "inspect" else None
@@ -143,14 +147,14 @@ class DockerEngine:
     def _get(self, path: str, *, deadline: float) -> tuple[int, object] | None:
         """One GET's status and decoded body, or ``None`` when it cannot be read."""
         if deadline <= time.monotonic():
-            raise SandboxError("Docker lifecycle command failed: the Engine API timed out")
+            raise DockerTimedOut("Docker lifecycle command failed: the Engine API timed out")
         connection = _EngineConnection(self.socket_path, deadline=deadline)
         try:
             connection.request("GET", f"/v{API_VERSION}{path}")
             response = connection.getresponse()
             status, data = response.status, response.read()
         except TimeoutError as exc:
-            raise SandboxError(f"Docker lifecycle command failed: {exc}") from exc
+            raise DockerTimedOut(f"Docker lifecycle command failed: {exc}") from exc
         except (OSError, http.client.HTTPException):
             return None
         finally:
@@ -186,6 +190,8 @@ def run_docker(
                 argv[-1],
                 extra={"event": "docker_removal_hung", "removed": argv[-1]},
             )
+        if isinstance(exc, subprocess.TimeoutExpired):
+            raise DockerTimedOut(f"Docker lifecycle command failed: {exc}") from exc
         raise SandboxError(f"Docker lifecycle command failed: {exc}") from exc
 
 

@@ -6,10 +6,17 @@
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
-import { accountPage } from './UserTable';
+import { accountPage } from './accountStates';
 import { accountName, markedLabel } from './naming';
 
-export function SameNameNotice({ account }: { account: AccountEntry }) {
+export function SameNameNotice({
+  account,
+  linked = true,
+}: {
+  account: AccountEntry;
+  /** Off while something is under way that leaving the page would end. */
+  linked?: boolean;
+}) {
   const t = useT();
   const same = account.same_name;
   const name = accountName(account);
@@ -26,12 +33,16 @@ export function SameNameNotice({ account }: { account: AccountEntry }) {
       <ul className="space-y-1">
         {same.accounts.map((other) => (
           <li key={other.id} className="flex min-w-0 items-center gap-1.5">
-            <Link
-              href={accountPage({ id: other.id })}
-              className="ui-focus-ring truncate rounded text-accent hover:underline"
-            >
-              {markedLabel(other, t)}
-            </Link>
+            {linked ? (
+              <Link
+                href={accountPage({ id: other.id })}
+                className="ui-focus-ring truncate rounded text-accent hover:underline [@media(pointer:coarse)]:py-3"
+              >
+                {markedLabel(other, t)}
+              </Link>
+            ) : (
+              <span className="truncate">{markedLabel(other, t)}</span>
+            )}
             {other.is_admin && (
               <span className="shrink-0 text-xs font-normal tracking-normal text-secondary">
                 {t('adminAccounts.adminBadge')}
@@ -40,10 +51,10 @@ export function SameNameNotice({ account }: { account: AccountEntry }) {
           </li>
         ))}
       </ul>
-      {same.total > same.accounts.length && (
+      {linked && same.total > same.accounts.length && (
         <Link
           href={`/admin/users?${new URLSearchParams({ q: name }).toString()}`}
-          className="ui-focus-ring inline-block rounded font-medium text-accent hover:underline"
+          className="ui-focus-ring inline-block rounded font-medium text-accent hover:underline [@media(pointer:coarse)]:py-3"
         >
           {t('adminAccounts.sameNameSearch', { name })}
         </Link>

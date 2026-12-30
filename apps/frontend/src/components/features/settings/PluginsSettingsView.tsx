@@ -6,7 +6,7 @@ import {
   type McpAuthorizationResult,
 } from '@/components/features/agents/mcp/McpConnectionsSection';
 import { SkillsSection } from '@/components/features/agents/skills/SkillsSection';
-import { SettingsPage } from './SettingsPage';
+import { SettingsPage } from '@/components/ui/SettingsPage';
 import '@/lib/i18n/dictionaries/settings';
 
 export function PluginsSettingsView({
@@ -17,10 +17,11 @@ export function PluginsSettingsView({
   const t = useT();
   return (
     <SettingsPage title={t('settings.plugins')}>
-      <div id="settings-mcp">
+      <div id="settings-mcp" className="peer">
         <McpConnectionsSection authorizationResult={authorizationResult} />
       </div>
-      <div id="settings-skills">
+      {/* A phone shows them once the servers over them are read: these would push them down. */}
+      <div id="settings-skills" className="phone:peer-has-[[data-loading]]:invisible">
         <SkillsSection />
       </div>
     </SettingsPage>

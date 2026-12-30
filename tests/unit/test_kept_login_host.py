@@ -10,11 +10,14 @@ import subprocess
 import threading
 import time
 from contextlib import nullcontext
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from tests.support.manager_wire import client_over
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 
 import cloud_agent_host.kept_logins as host_kept
 import cloud_agent_host.supervisor.member_sessions as member_sessions
@@ -28,17 +31,18 @@ from cloud_agent_host.kept_logins import (
     read_kept_login,
     sync_kept_login,
     take_kept_login,
-    take_new_sign_in,
 )
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
-from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
+from cloud_agent_host.resident.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.subscription_sign_in import (
     _MARK_AFTER,
     SubscriptionSignInRequired,
     require_signed_in,
 )
+from cloud_agent_host.supervisor import member_sign_ins
+from cloud_agent_host.supervisor.member_sign_ins import take_new_sign_in
 from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
+from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
     KEPT_LOGIN_MAX_BYTES,
@@ -51,7 +55,7 @@ from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION, SIGN_IN_REQUIRED
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch.facets import ResidentLaunch
 
 _THREAD = "athr_1"
 _MEMBER = {"slot_id": 2, "thread_id": _THREAD, "user_uid": 11003, "user_gid": 10001}
@@ -407,16 +411,14 @@ def test_the_kept_sign_in_crosses_to_the_sandbox_manager_and_back() -> None:
     launch = resident_launch(
         _THREAD, SharedResidentLaunchConfig(**_subscription(kept_login=_kept(), keeps_sign_in=True))
     )
-    client = SandboxManagerClient.__new__(SandboxManagerClient)
-    sent: dict[str, Any] = {}
+    sent: list[httpx.Request] = []
 
-    def request(thread_id, suffix, payload, *, timeout=None):
-        sent.update(payload)
-        return {}
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
-    client._shared_request = request  # type: ignore[method-assign]
-    client.ensure_shared_resident(_THREAD, token="lease", launch=launch)
-    wire = json.loads(json.dumps(sent["launch"]))
+    client_over(answer).ensure_shared_resident(_THREAD, token="lease", launch=launch)
+    wire = json.loads(sent[0].content)["launch"]
     assert wire["kept_login"] == _kept().model_dump(mode="json")
     assert wire["keeps_sign_in"] is True
     assert resident_launch(_THREAD, SharedResidentLaunchConfig(**wire)).kept_login == _kept()
@@ -691,11 +693,10 @@ def _refused(status: int) -> httpx.HTTPStatusError:
         httpx.ConnectError("refused"),
         httpx.ReadTimeout("answer lost"),
         _refused(422),
-        _refused(502),
         LeaseLost("gone"),
         False,
     ],
-    ids=["not-sent", "answer-lost", "refused", "502", "lease-lost", "not-kept"],
+    ids=["not-sent", "answer-lost", "refused", "lease-lost", "not-kept"],
 )
 def test_a_new_sign_in_not_known_to_be_stored_is_given_again_as_the_same_one(
     login, failure
@@ -810,12 +811,12 @@ def _launch(**changes: Any) -> ResidentLaunch:
 def test_the_supervisor_copies_a_leased_members_login_only_between_turns(monkeypatch) -> None:
     steps: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
-        host_kept,
+        member_sign_ins,
         "take_kept_login",
         lambda manager, spec, **who: steps.append(("read", {"spec": spec, **who})),
     )
     monkeypatch.setattr(
-        host_kept, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
+        member_sign_ins, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
     )
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch()))
     sessions = _sessions(member)

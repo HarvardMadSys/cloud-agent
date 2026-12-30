@@ -16,13 +16,12 @@ function call(id: number, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
   return {
     kind: 'tool_use',
     tool: 'Bash',
-    id: `call_${id}`,
     detail: `step ${id}`,
     input: { command: `step ${id}`, description: `Do step ${id}` },
     output: ['done'],
     resultState: 'received',
     attemptNo: 1,
-    sourceEventId: id,
+    spanId: `1:${id}`,
     ...change,
   };
 }
@@ -34,13 +33,13 @@ const said = (id: number, text: string): AgentEvent => ({
   kind: 'message',
   text,
   attemptNo: 1,
-  sourceEventId: id,
+  spanId: `1:${id}`,
 });
 const thought = (id: number): AgentEvent => ({
   kind: 'thinking',
   text: 'Consider the parser.',
   attemptNo: 1,
-  sourceEventId: id,
+  spanId: `1:${id}`,
 });
 
 function thinking(change: Partial<AgentJob> = {}): AgentJob {
@@ -88,7 +87,7 @@ describe('what the running agent does, read out', () => {
       expect(regions()).toEqual([region]);
       expect(region).toHaveTextContent('Running step 2');
 
-      const retry: AgentEvent = { kind: 'model_retry', attempt: 1, attemptNo: 1, sourceEventId: 3 };
+      const retry: AgentEvent = { kind: 'model_retry', attempt: 1, attemptNo: 1, spanId: '1:3' };
       rerender(view([...before, call(2), retry], thinking(), level));
       expect(regions()).toEqual([region]);
       // The row of the retried request says what the run waits for.
@@ -134,7 +133,7 @@ describe('a call a running subagent makes', () => {
       at: '2026-12-22T09:59:00Z',
       ...change,
     });
-  const nested = waiting(2, { parentToolUseId: 'call_1' });
+  const nested = waiting(2, { starter: '1:1' });
   const row = () => screen.getByRole('button', { name: /Review the backend/ });
   /** The words at the end of the list, which show only where no row says them. */
   const endLine = () => regions()[0].closest('.sr-only') === null;
@@ -150,7 +149,7 @@ describe('a call a running subagent makes', () => {
     expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
     fireEvent.click(row());
 
-    rerender(view([launch(), call(2, { parentToolUseId: 'call_1' })], thinking(), 'standard'));
+    rerender(view([launch(), call(2, { starter: '1:1' })], thinking(), 'standard'));
     expect(row()).not.toHaveTextContent('Do step 2');
   });
 
@@ -217,7 +216,7 @@ describe('the live line in Compact', () => {
     expect(within(container).queryByRole('button')).toBeNull();
     expect(container).toHaveTextContent('Thinking…');
     expect(anchors()).toEqual(
-      [`${jobId}:e1`, `${jobId}:e2`].map((key) => expect.stringContaining(key)),
+      [`${jobId}:e1:1`, `${jobId}:e1:2`].map((key) => expect.stringContaining(key)),
     );
 
     rerender(view([thought(1), thought(2), waiting(3)], calling(waiting(3)), 'compact'));
@@ -230,15 +229,15 @@ describe('the live line in Compact', () => {
 
 describe('a subagent’s call drawn outside the row of its start', () => {
   it('says so in its tooltip and its name', () => {
-    render(view([call(4, { parentToolUseId: 'toolu_gone' })], thinking(), 'standard'));
+    render(view([call(4, { starter: '1:99' })], thinking(), 'standard'));
     const row = screen.getByRole('button', { name: /^Do step 4 Subagent tool/ });
-    expect(row).toHaveAttribute('title', expect.stringContaining('Delegated by toolu_gone'));
+    expect(row).toHaveAttribute('title', 'Bash: step 4 · Subagent tool');
     expect(within(row).getByText('Subagent tool')).toHaveClass('sr-only');
   });
 
   it('is not said of a call under that row, nor of the agent’s own', () => {
     const start = call(1, { tool: 'Agent', input: { description: 'Review it', prompt: 'Go.' } });
-    render(view([start, call(2, { parentToolUseId: 'call_1' }), call(3)], thinking(), 'detailed'));
+    render(view([start, call(2, { starter: '1:1' }), call(3)], thinking(), 'detailed'));
     expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
     expect(screen.queryByText('Subagent tool')).toBeNull();
   });

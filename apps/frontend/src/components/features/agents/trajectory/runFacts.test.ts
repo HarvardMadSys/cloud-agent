@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { jobRow } from '@/test/agentJobs';
 
 import { elapsedLabel, runFacts } from './runFacts';
@@ -12,6 +12,9 @@ const t: Translator = (key) => key;
 
 const TOO_LARGE =
   "source checkout (1.2 GiB including its Git objects) exceeds this host's 1 GiB retained import size limit";
+
+const failedRow = (fields: Partial<AgentJobApi>) =>
+  jobRow({ state: 'failed', task_prompt: 'Add checkout', ...fields });
 
 /** The turn the page has loaded. */
 function loadedTurn(overrides: Partial<AgentJob> = {}): AgentJob {
@@ -63,10 +66,7 @@ describe('runFacts', () => {
       openUrl: 'https://github.com/acme/widgets/pull/7',
       failureNote: undefined,
       guidance: null,
-      repo: 'acme/widgets',
-      prompt: 'Add checkout',
-      model: 'gpt-observed',
-      restartable: false,
+      restart: null,
     });
   });
 
@@ -78,6 +78,7 @@ describe('runFacts', () => {
       finishedAt: '2026-08-20T09:05:00.000Z',
       prUrl: 'https://github.com/acme/widgets/pull/9',
       prompt: ' Add checkout ',
+      modelConnectionId: 'mc_1',
     });
 
     expect(runFacts(null, loaded, t)).toEqual({
@@ -88,10 +89,13 @@ describe('runFacts', () => {
       openUrl: 'https://github.com/acme/widgets/pull/9',
       failureNote: 'The sandbox failed while running this response.',
       guidance: null,
-      repo: 'acme/widgets',
-      prompt: 'Add checkout',
-      model: 'qwen-test',
-      restartable: true,
+      restart: {
+        repo: 'acme/widgets',
+        task_prompt: 'Add checkout',
+        runtime: 'claude-code',
+        model: 'qwen-test',
+        model_connection_id: 'mc_1',
+      },
     });
   });
 
@@ -105,10 +109,7 @@ describe('runFacts', () => {
         openUrl: undefined,
         failureNote: undefined,
         guidance: null,
-        repo: undefined,
-        prompt: '',
-        model: undefined,
-        restartable: false,
+        restart: null,
       });
     }
   });
@@ -148,7 +149,7 @@ describe('runFacts', () => {
 
   describe('failure note', () => {
     it("says why a failed or stopped row ended in its owner's words", () => {
-      const failed = jobRow({ state: 'failed', detail: 'agent reported an error: quota exceeded' });
+      const failed = failedRow({ detail: 'agent reported an error: quota exceeded' });
       expect(runFacts(failed, null, t).failureNote).toBe('quota exceeded');
       const stopped = jobRow({ state: 'cancelled', detail: 'cancelled by owner' });
       expect(runFacts(stopped, null, t).failureNote).toBe(
@@ -157,9 +158,7 @@ describe('runFacts', () => {
     });
 
     it('says a failed row recorded no reason, and a stopped one says nothing', () => {
-      expect(runFacts(jobRow({ state: 'failed' }), null, t).failureNote).toBe(
-        'runDetails.failureMissing',
-      );
+      expect(runFacts(failedRow({}), null, t).failureNote).toBe('runDetails.failureMissing');
       expect(runFacts(jobRow({ state: 'cancelled' }), null, t).failureNote).toBeUndefined();
     });
 
@@ -182,7 +181,7 @@ describe('runFacts', () => {
 
   describe('guidance', () => {
     it('explains a lost context first, whatever the state', () => {
-      expect(runFacts(jobRow({ state: 'failed', native_state: 'lost' }), null, t).guidance).toBe(
+      expect(runFacts(failedRow({ native_state: 'lost' }), null, t).guidance).toBe(
         'runDetails.contextLost',
       );
       expect(
@@ -198,9 +197,7 @@ describe('runFacts', () => {
 
     it('reads a lost context from the row alone when there is one', () => {
       const loaded = loadedTurn({ state: 'failed', nativeState: 'lost' });
-      expect(
-        runFacts(jobRow({ state: 'failed', native_state: 'ready' }), loaded, t).guidance,
-      ).toBeNull();
+      expect(runFacts(failedRow({ native_state: 'ready' }), loaded, t).guidance).toBeNull();
     });
 
     it.each([
@@ -228,7 +225,7 @@ describe('runFacts', () => {
     ] as const)('tells a turn that failed with %j (cause %j) %s', (detail, cause, key) => {
       const facts = cause
         ? runFacts(null, loadedTurn({ state: 'failed', failureCause: cause }), t)
-        : runFacts(jobRow({ state: 'failed', detail }), null, t);
+        : runFacts(failedRow({ detail }), null, t);
       expect(facts.guidance).toBe(key);
     });
 
@@ -241,35 +238,65 @@ describe('runFacts', () => {
 
   describe('restart', () => {
     const failed = {
-      state: 'failed',
       repo: 'acme/widgets',
       task_prompt: 'Add',
+      runtime: 'codex',
       model: 'm',
+      model_connection_id: 'mc_1',
     } as const;
+    const restartOf = (row: Partial<AgentJobApi>) =>
+      runFacts(failedRow({ ...failed, ...row }), null, t).restart;
 
-    it('restarts a failed turn with its project key, trimmed prompt and model', () => {
-      const facts = runFacts(jobRow({ ...failed, repo: null, task_prompt: '  Add  ' }), null, t);
-      expect(facts).toMatchObject({
-        repo: TEMPORARY_WORKSPACE,
-        prompt: 'Add',
+    it('sends a failed turn again with its agent, connection, branch and skills', () => {
+      const skills = [{ id: 7, name: 'review', description: '', revision: 2 }];
+      expect(
+        restartOf({
+          task_prompt: '  Add  ',
+          base_ref: 'release',
+          reasoning_effort: 'high',
+          skills,
+        }),
+      ).toEqual({
+        repo: 'acme/widgets',
+        task_prompt: 'Add',
+        runtime: 'codex',
         model: 'm',
-        restartable: true,
+        model_connection_id: 'mc_1',
+        reasoning_effort: 'high',
+        base_ref: 'release',
+        skill_ids: [7],
+      });
+      // Chosen without skills, it gets none, not the account's defaults.
+      expect(restartOf({ skills: [] })).toMatchObject({ skill_ids: [] });
+    });
+
+    it('names a workspace without a repository, a project and an own plan as the server does', () => {
+      expect(restartOf({ repo: null })).toMatchObject({ repo: null });
+      const project = restartOf({ repo: null, project_id: 'proj_1', base_ref: 'main' });
+      expect(project).toMatchObject({ project_id: 'proj_1' });
+      expect(project).not.toHaveProperty('base_ref');
+      expect(restartOf({ model_connection_id: 'sub_codex' })).toMatchObject({
+        model_connection_id: 'sub_codex',
       });
     });
 
     it('offers no restart for a turn that did not fail', () => {
       for (const state of ['queued', 'running', 'succeeded', 'cancelled'] as const) {
-        expect(runFacts(jobRow({ ...failed, state }), null, t).restartable).toBe(false);
+        expect(restartOf({ state })).toBeNull();
       }
     });
 
-    it('offers no restart without a prompt or a model to send again', () => {
-      expect(runFacts(jobRow({ ...failed, task_prompt: '   ' }), null, t).restartable).toBe(false);
-      expect(runFacts(jobRow({ ...failed, model: '' }), null, t).restartable).toBe(false);
-      const unprompted = loadedTurn({ state: 'failed', prompt: undefined });
-      expect(runFacts(null, unprompted, t)).toMatchObject({ prompt: '', restartable: false });
-      const unnamed = loadedTurn({ state: 'failed', repo: '' });
-      expect(runFacts(null, unnamed, t)).toMatchObject({ repo: '', restartable: false });
+    it('offers no restart where the turn cannot be sent again as it was', () => {
+      expect(restartOf({ task_prompt: '   ' })).toBeNull();
+      expect(restartOf({ model: '' })).toBeNull();
+      expect(restartOf({ model_connection_id: null })).toBeNull();
+      expect(restartOf({ thread_preview: true })).toBeNull();
+      expect(restartOf({ turn_source: 'goal' })).toBeNull();
+      const attachments = [{ id: 1, path: 'a.txt', size_bytes: 1, content_type: '' }];
+      expect(restartOf({ attachments })).toBeNull();
+      const source = { state: 'failed', modelConnectionId: 'mc_1' } as const;
+      expect(runFacts(null, loadedTurn({ ...source, prompt: undefined }), t).restart).toBeNull();
+      expect(runFacts(null, loadedTurn({ ...source, repo: '' }), t).restart).toBeNull();
     });
   });
 });
@@ -278,6 +305,9 @@ describe('elapsedLabel', () => {
   it('says how long the turn ran', () => {
     expect(elapsedLabel('2026-08-19T09:00:00.000Z', '2026-08-19T09:02:00.000Z', t)).toBe('2m');
     expect(elapsedLabel('2026-08-19T09:00:00.000Z', '2026-08-19T09:00:00.000Z', t)).toBe('0ms');
+    expect(elapsedLabel('2026-08-19T09:00:00.000Z', '2026-08-19T10:48:10.000Z', t)).toBe(
+      '1h 48m 10s',
+    );
   });
 
   it('says the time was not recorded without both ends in order', () => {

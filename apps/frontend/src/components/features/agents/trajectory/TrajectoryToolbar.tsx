@@ -8,11 +8,9 @@ import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { DownloadIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
+import { Button } from '@/components/ui/Button';
 import { ShowKeysButton, StepFilterChips } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
-
-const BUTTON =
-  'ui-focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] text-muted ui-press hover:bg-surface-hover hover:text-foreground';
 
 export function TrajectoryToolbar({
   searchRef,
@@ -30,6 +28,7 @@ export function TrajectoryToolbar({
   subagentFilter,
   onSubagentFilterChange,
   onDownload,
+  downloading,
   onShowKeys,
 }: {
   /** The search field, which `/` focuses. */
@@ -51,6 +50,7 @@ export function TrajectoryToolbar({
   subagentFilter: string;
   onSubagentFilterChange?: (value: string) => void;
   onDownload: () => void;
+  downloading: boolean;
   onShowKeys: () => void;
 }) {
   const t = useT();
@@ -79,23 +79,27 @@ export function TrajectoryToolbar({
           />
         ) : null}
         {inRange !== null ? (
-          <button type="button" onClick={onClearRange} className={BUTTON}>
+          <Button look="ghost" size="sm" onClick={onClearRange} className="shrink-0">
             {t('trajectory.inRange', { count: inRange, total })}
-          </button>
+          </Button>
         ) : matching !== total ? (
           <span className="shrink-0 text-[12px] tabular-nums text-muted">
             {t('trajectory.matching', { count: matching, total })}
           </span>
         ) : null}
-        <button
-          type="button"
+        <Button
+          look="ghost"
+          size="sm"
+          busy={downloading || undefined}
           onClick={onDownload}
           title={t('trajectory.downloadLogTitle')}
-          className={BUTTON}
+          className="shrink-0 [@media(pointer:coarse)]:min-w-11"
         >
           <DownloadIcon size={14} />
-          <span className="trajectory-toolbar-word">{t('taskActions.downloadLog')}</span>
-        </button>
+          <span className="trajectory-toolbar-word">
+            {t(downloading ? 'taskActions.downloadingLog' : 'taskActions.downloadLog')}
+          </span>
+        </Button>
         <ShowKeysButton singleKeys={singleKeys} onShowKeys={onShowKeys} />
       </div>
     </div>

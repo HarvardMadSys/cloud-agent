@@ -191,23 +191,25 @@ SANDBOX_CACHE = "type=gha,scope=sandbox-amd64"
 GENERAL = {"lint", "test", "check", "web-build", "docs-build"}
 
 
-@pytest.mark.parametrize("fork", [True, False], ids=["fork", "same-repository"])
-def test_only_this_repositorys_pull_requests_reach_a_pool_and_only_for_general_jobs(
-    fork: bool,
-) -> None:
+def test_only_this_repositorys_pull_requests_reach_a_pool_and_only_for_general_jobs() -> None:
     """A fork's code runs on a VM made for it; a branch's general jobs use `chameleon`.
 
     The organization gets 20 hosted VMs at once, and pull requests queued for
     them while the pool stood idle.
     """
+    wrong = []
     for name, job in _document()["jobs"].items():
         if name == "kata":
             continue  # Its explicit PR exclusion is checked below.
         for cell in _cells(job):
             hosted = "ubuntu-24.04-arm" if cell.get("arch") == "arm64" else "ubuntu-24.04"
-            pool = not fork and name in GENERAL
-            expected = POOLS_ONLINE["general"] if pool else [hosted]
-            assert _runner_labels(job, "pull_request", cell, fork=fork) == expected, (name, cell)
+            for fork in (True, False):
+                pool = not fork and name in GENERAL
+                expected = POOLS_ONLINE["general"] if pool else [hosted]
+                labels = _runner_labels(job, "pull_request", cell, fork=fork)
+                if labels != expected:
+                    wrong.append((name, cell, "fork" if fork else "same repository", labels))
+    assert not wrong
 
 
 def test_a_dependabot_pull_request_stays_off_the_pool() -> None:
@@ -251,16 +253,16 @@ def test_a_pull_request_on_the_pool_saves_no_dependency_cache() -> None:
     assert checked == GENERAL
 
 
-@pytest.mark.parametrize("online", [True, False], ids=["pools-online", "pools-offline"])
-@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted(
-    event: str, online: bool
-) -> None:
-    pools = POOLS_ONLINE if online else POOLS_OFFLINE
+def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted() -> None:
+    wrong = []
     for name, job in _document()["jobs"].items():
         for cell in _cells(job):
-            expected = _trusted_labels(name, cell, pools)
-            assert _runner_labels(job, event, cell, pools_online=online) == expected, (name, cell)
+            for event in ("push", "workflow_dispatch"):
+                for online, pools in ((True, POOLS_ONLINE), (False, POOLS_OFFLINE)):
+                    labels = _runner_labels(job, event, cell, pools_online=online)
+                    if labels != _trusted_labels(name, cell, pools):
+                        wrong.append((name, cell, event, f"online={online}", labels))
+    assert not wrong
 
 
 #: A GitHub-hosted VM of each architecture, the only runners publication uses.
@@ -384,10 +386,7 @@ def test_the_gate_waits_for_every_ci_job() -> None:
         assert f"${{{{ needs.{need}.result }}}}" in report["env"]["RESULTS"], need
 
 
-@pytest.mark.parametrize(
-    ("event", "cancels"), [("pull_request", True), ("push", False), ("workflow_dispatch", False)]
-)
-def test_only_a_pull_request_cancels_its_run_in_progress(event: str, cancels: bool) -> None:
+def test_only_a_pull_request_cancels_its_run_in_progress() -> None:
     """A dev push waits for the run in progress instead of cancelling it.
 
     A pull request's new head supersedes the old one. A dev run is what releases
@@ -399,7 +398,8 @@ def test_only_a_pull_request_cancels_its_run_in_progress(event: str, cancels: bo
     assert concurrency["group"] == "ci-${{ github.event_name }}-${{ github.ref }}"
     decides = concurrency["cancel-in-progress"]
     assert isinstance(decides, str), "a fixed value cannot treat the events differently"
-    assert _expression(decides, event, {}) is cancels
+    cancels = {"pull_request": True, "push": False, "workflow_dispatch": False}
+    assert {event: _expression(decides, event, {}) for event in cancels} == cancels
 
 
 def test_every_ci_job_stops_within_an_hour() -> None:
@@ -543,8 +543,7 @@ _PINNED = re.compile(r"[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}")
 _PINNED_LINE = re.compile(r"(?:-\s+)?uses:\s+\S+@[0-9a-f]{40} # v\d+(?:\.\d+)*")
 
 
-@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_every_action_is_pinned_to_a_commit(workflow: Path) -> None:
+def test_every_action_is_pinned_to_a_commit() -> None:
     """A tag can be moved to other code; a commit cannot.
 
     Publication runs these actions beside `packages: write`, `contents: write`
@@ -553,30 +552,40 @@ def test_every_action_is_pinned_to_a_commit(workflow: Path) -> None:
     commit, and a comment names the release it is, which is how a person or an
     update tool knows what to move it to.
     """
-    text = workflow.read_text()
-    jobs = yaml.safe_load(text)["jobs"].values()
-    references = [job["uses"] for job in jobs if "uses" in job]
-    references += [step["uses"] for job in jobs for step in job.get("steps", []) if "uses" in step]
-    assert references, f"{workflow.name} uses no action; the check would prove nothing"
-    remote = [reference for reference in references if not reference.startswith("./")]
-    for reference in remote:
-        assert _PINNED.fullmatch(reference), f"{workflow.name}: {reference} is not a commit"
-    lines = [
-        line.strip() for line in text.splitlines() if re.match(r"\s*(?:-\s+)?uses:\s+(?!\./)", line)
-    ]
-    assert len(lines) == len(remote)
-    for line in lines:
-        assert _PINNED_LINE.fullmatch(line), f"{workflow.name}: {line!r} names no release"
+    problems = []
+    for workflow in WORKFLOWS:
+        text = workflow.read_text()
+        jobs = yaml.safe_load(text)["jobs"].values()
+        references = [job["uses"] for job in jobs if "uses" in job]
+        references += [
+            step["uses"] for job in jobs for step in job.get("steps", []) if "uses" in step
+        ]
+        assert references, f"{workflow.name} uses no action; the check would prove nothing"
+        remote = [reference for reference in references if not reference.startswith("./")]
+        problems += [
+            f"{workflow.name}: {reference} is not a commit"
+            for reference in remote
+            if not _PINNED.fullmatch(reference)
+        ]
+        lines = [
+            line.strip()
+            for line in text.splitlines()
+            if re.match(r"\s*(?:-\s+)?uses:\s+(?!\./)", line)
+        ]
+        assert len(lines) == len(remote), workflow.name
+        problems += [
+            f"{workflow.name}: {line!r} names no release"
+            for line in lines
+            if not _PINNED_LINE.fullmatch(line)
+        ]
+    assert not problems, "\n".join(problems)
 
 
 def _syncs(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if re.match(r"\s*uv sync\b", line)]
 
 
-@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_every_uv_install_is_the_ci_pin_and_every_sync_refuses_a_stale_lock(
-    workflow: Path,
-) -> None:
+def test_every_uv_install_is_the_ci_pin_and_every_sync_refuses_a_stale_lock() -> None:
     """A bare `uv sync` re-resolves a uv.lock that no longer matches pyproject.toml.
 
     The images install the committed lock as it stands, so a job that tested a
@@ -590,27 +599,53 @@ def test_every_uv_install_is_the_ci_pin_and_every_sync_refuses_a_stale_lock(
     every install names the one version CI pins, whether or not its job syncs,
     and each job that syncs installs it once, so all of them judge the lock alike.
     """
-    document = yaml.safe_load(workflow.read_text())
-    syncing, installing = [], []
-    for name, job in document["jobs"].items():
-        steps = job.get("steps", [])
-        installs = [step for step in steps if "astral-sh/setup-uv@" in str(step.get("uses", ""))]
-        for step in installs:
-            assert step.get("with", {}).get("version") == "${{ env.UV_VERSION }}", (
-                f"{workflow.name}: {name}"
-            )
-        installing += installs
-        syncs = [command for step in steps for command in _syncs(str(step.get("run", "")))]
-        for command in syncs:
-            assert "--locked" in command.split(), f"{workflow.name}: {command}"
-        if syncs:
-            syncing.append(name)
-            assert len(installs) == 1, f"{workflow.name}: {name}"
-    if installing:
-        assert document["env"]["UV_VERSION"] == _document()["env"]["UV_VERSION"]
-    if workflow.name in {"ci.yml", "publish.yml", "pr-caches.yml"}:
-        assert syncing, f"{workflow.name} no longer syncs; the check would prove nothing"
-        assert installing, f"{workflow.name} installs no uv; the check would prove nothing"
+    problems = []
+    for workflow in WORKFLOWS:
+        document = yaml.safe_load(workflow.read_text())
+        syncing, installing = [], []
+        for name, job in document["jobs"].items():
+            where = f"{workflow.name}: {name}"
+            steps = job.get("steps", [])
+            installs = [s for s in steps if "astral-sh/setup-uv@" in str(s.get("uses", ""))]
+            for step in installs:
+                if step.get("with", {}).get("version") != "${{ env.UV_VERSION }}":
+                    problems.append(f"{where} installs another uv than CI pins")
+            installing += installs
+            syncs = [command for step in steps for command in _syncs(str(step.get("run", "")))]
+            problems += [f"{where}: {sync}" for sync in syncs if "--locked" not in sync.split()]
+            if syncs:
+                syncing.append(name)
+                if len(installs) != 1:
+                    problems.append(f"{where} syncs and installs uv {len(installs)} times")
+        if installing and document["env"]["UV_VERSION"] != _document()["env"]["UV_VERSION"]:
+            problems.append(f"{workflow.name} pins another uv than ci.yml")
+        if workflow.name in {"ci.yml", "publish.yml", "pr-caches.yml"}:
+            assert syncing, f"{workflow.name} no longer syncs; the check would prove nothing"
+            assert installing, f"{workflow.name} installs no uv; the check would prove nothing"
+    assert not problems, "\n".join(problems)
+
+
+def test_every_uv_command_of_ci_runs_the_images_python() -> None:
+    """uv prefers the newest Python that a runner has to the one the workflow installs.
+
+    It reads ``UV_PYTHON``, so the workflow that tests and the one that fills its caches set that
+    one name for their whole run, and nothing in them names another version.
+    """
+    root = WORKFLOW.parents[2]
+    shipped = {
+        version
+        for path in (root / "deploy").rglob("Dockerfile*")
+        for version in re.findall(r"^FROM python:(\d+\.\d+)", path.read_text(), re.MULTILINE)
+    }
+    assert len(shipped) == 1
+    for name in ("ci.yml", "pr-caches.yml"):
+        workflow = WORKFLOW.with_name(name)
+        text = workflow.read_text()
+        assert {yaml.safe_load(text)["env"]["UV_PYTHON"]} == shipped, workflow.name
+        assert len(re.findall(r"\bUV_PYTHON\s*[:=]", text)) == 1, workflow.name
+        installed = re.findall(r"uv python install (.*)", text)
+        assert set(installed) <= {"${{ env.UV_PYTHON }}"}, workflow.name
+        assert not re.search(r"python-version|uv (?:run|sync|venv)\b[^\n]* --python\b", text)
 
 
 def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
@@ -622,8 +657,7 @@ def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
         assert "--locked" in command.split(), command
 
 
-@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_no_checkout_leaves_its_token_for_the_steps_after_it(workflow: Path) -> None:
+def test_no_checkout_leaves_its_token_for_the_steps_after_it() -> None:
     """A persisted token is one every later step can read and use.
 
     actions/checkout keeps it in a credentials file that git reads in the
@@ -632,15 +666,21 @@ def test_no_checkout_leaves_its_token_for_the_steps_after_it(workflow: Path) -> 
     or `contents: write`. No job fetches or pushes after its checkout but
     sync-main's, and that push is handed the token itself (below).
     """
-    checkouts = [
-        (name, step)
-        for name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
-        for step in job.get("steps", [])
-        if str(step.get("uses", "")).startswith("actions/checkout@")
-    ]
-    assert checkouts, f"{workflow.name} checks nothing out; the check would prove nothing"
-    for name, step in checkouts:
-        assert step.get("with", {}).get("persist-credentials") is False, (workflow.name, name)
+    keeping = []
+    for workflow in WORKFLOWS:
+        checkouts = [
+            (name, step)
+            for name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
+            for step in job.get("steps", [])
+            if str(step.get("uses", "")).startswith("actions/checkout@")
+        ]
+        assert checkouts, f"{workflow.name} checks nothing out; the check would prove nothing"
+        keeping += [
+            (workflow.name, name)
+            for name, step in checkouts
+            if step.get("with", {}).get("persist-credentials") is not False
+        ]
+    assert not keeping
 
 
 _RECORDING_GIT = r"""#!/bin/sh
@@ -1058,10 +1098,7 @@ def _self_hosted_routes(document: dict) -> list[tuple[str, dict, str, dict]]:
     ]
 
 
-@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
-def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp(
-    path: Path,
-) -> None:
+def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp() -> None:
     """A sudo step is unreachable wherever its job lands on a persistent runner.
 
     Every runner account on a machine shares its sticky /tmp. A file another
@@ -1069,23 +1106,27 @@ def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp
     so the step fails on whichever account comes second. RUNNER_TEMP belongs to
     one runner process, and mktemp picks a fresh name.
     """
-    guarded = 0
-    for name, job, event, cell in _self_hosted_routes(yaml.safe_load(path.read_text())):
-        for step in job.get("steps", []):
-            script = _script(step)
-            where = (path.name, name, step.get("name"), event, cell.get("name"))
-            assert not SHARED_TMP.search(script), where
-            if not SUDO.search(script):
-                continue
-            assert "if" in step, where
-            reachable = _expression(step["if"], event, cell, runner_environment="self-hosted")
-            assert reachable is False, where
-            guarded += 1
-    if path == WORKFLOW:
-        # The SDK cleanup that `artifacts` runs only on its hosted sandbox cell,
-        # seen through the image cells that run on a pool: the check above did
-        # see the step it exists for.
-        assert guarded > 0
+    problems, guarded = [], set()
+    for path in WORKFLOWS:
+        for name, job, event, cell in _self_hosted_routes(yaml.safe_load(path.read_text())):
+            for step in job.get("steps", []):
+                script = _script(step)
+                where = (path.name, name, step.get("name"), event, cell.get("name"))
+                if SHARED_TMP.search(script):
+                    problems.append(("a fixed name in /tmp", *where))
+                if not SUDO.search(script):
+                    continue
+                if "if" not in step or (
+                    _expression(step["if"], event, cell, runner_environment="self-hosted")
+                    is not False
+                ):
+                    problems.append(("sudo", *where))
+                guarded.add(path)
+    assert not problems
+    # The SDK cleanup that `artifacts` runs only on its hosted sandbox cell,
+    # seen through the image cells that run on a pool: the check above did
+    # see the step it exists for.
+    assert WORKFLOW in guarded
 
 
 @pytest.mark.parametrize(

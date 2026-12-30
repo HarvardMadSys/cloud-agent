@@ -24,7 +24,7 @@ async def test_project_refresh_token_is_optional_and_forwarded(client, store, mo
         row["membership_token"] = token
     read = AsyncMock(return_value=[row])
     monkeypatch.setattr(store, "list_projects", read)
-    response = await client.get("/v1/agent/projects")
+    response = await client.get("/v1/task-groups")
     assert response.status_code == 200
     assert response.json()["projects"][0]["refresh_token"] == token
     assert response.json()["projects"][0]["membership_token"] == token

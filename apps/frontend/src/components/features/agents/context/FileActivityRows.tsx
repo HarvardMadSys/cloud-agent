@@ -6,6 +6,7 @@ import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { Button } from '@/components/ui/Button';
 import type { Translator } from '@/lib/i18n/translate';
 import {
   getAgentFileOperations,
@@ -13,10 +14,9 @@ import {
   type FileOperationApi,
   type FileOperationsPageApi,
 } from '@/lib/api/agents';
-import { relativeTime } from '@/components/features/usage/usagePresent';
+import { relativeTime } from '@/lib/api/usagePresent';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import {
-  BASIS_LABEL,
   KIND_LABEL,
   KIND_MARK,
   STATUS_LABEL,
@@ -28,8 +28,8 @@ import {
   splitPath,
 } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHANGE_INK } from '@/design/colors/changes';
+import { CHIP } from '@/design/colors/chips';
 
 const OPERATIONS_PAGE = 40;
 
@@ -140,10 +140,10 @@ function RowSummary({ row, nowMs }: { row: FileActivityRowApi; nowMs: number }) 
           <span className="sr-only">{warning}</span>
         </span>
       ) : null}
-      <Count value={row.reads} label={t('files.filter.read')} colour={CHIP.slate} />
-      <Count value={row.writes} label={t('files.filter.written')} colour={CHIP.emerald} />
-      <Count value={row.searches} label={t('files.filter.searched')} colour={CHIP.amber} />
-      <Count value={row.images} label={t('files.filter.images')} colour={CHIP.pink} />
+      <Count value={row.reads} label={t('files.filter.read')} colour={CHIP.graphite} />
+      <Count value={row.writes} label={t('files.filter.written')} colour={CHIP.green} />
+      <Count value={row.searches} label={t('files.filter.searched')} colour={CHIP.gold} />
+      <Count value={row.images} label={t('files.filter.images')} colour={CHIP.rose} />
       {churn ? (
         <span
           className="whitespace-nowrap"
@@ -281,9 +281,6 @@ function operationDetail(operation: FileOperationApi, t: Translator): string {
   if (operation.clipped) parts.push(t('files.ops.clipped'));
   if (operation.subagent) parts.push(t('files.ops.subagent'));
   if (operation.superseded) parts.push(t('files.ops.superseded'));
-  if (operation.path === null) {
-    parts.push(`${t('files.ops.unknownScope')} (${t(BASIS_LABEL[operation.path_basis])})`);
-  }
   return parts.join(' · ');
 }
 
@@ -301,10 +298,9 @@ function OperationRow({
   const { t, locale } = useLocale();
   const churn = operationChurn(operation);
   const at = operation.at ? relativeTime(operation.at, nowMs, locale) : t('files.noTime');
-  const step = operation.result_event_id ?? operation.event_id;
   return (
     <li
-      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 py-0.5 text-[12px] hover:bg-surface-hover"
+      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 text-[12px] hover:bg-surface-hover"
       data-status={operation.status}
     >
       <span className="w-11 shrink-0 text-secondary" title={operation.action}>
@@ -341,22 +337,26 @@ function OperationRow({
         </span>
       ) : null}
       <span className="ml-auto flex shrink-0 gap-0.5">
-        <button
-          type="button"
+        <Button
+          look="text"
           onClick={() =>
-            onOpenPoint({ jobId: operation.job_id, turnNo: operation.turn_no, eventId: step })
+            onOpenPoint({
+              jobId: operation.job_id,
+              turnNo: operation.turn_no,
+              spanId: operation.span_id,
+            })
           }
-          className="ui-focus-ring rounded px-1 text-[12px] text-secondary hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="px-1"
         >
           {t('files.ops.step')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          look="text"
           onClick={() => onOpenTurn(operation.job_id, operation.turn_no)}
-          className="ui-focus-ring rounded px-1 text-[12px] text-secondary hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="px-1"
         >
           {t('files.ops.turnLink')}
-        </button>
+        </Button>
       </span>
     </li>
   );

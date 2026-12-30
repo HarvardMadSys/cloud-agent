@@ -9,11 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.environments.environments import (
     EnvironmentBusy,
     EnvironmentChanged,
@@ -21,14 +20,12 @@ from cloud_agent.environments.environments import (
     EnvironmentEncryptionError,
     EnvironmentNotFound,
 )
-from cloud_agent.ports.environments import EnvironmentRepository
+from cloud_agent.settings import default_execution_profile
 from cloud_agent.storage._sql.environment_snapshots import (
     lock_environment_snapshots,
     lock_team_environment_snapshots,
 )
 from cloud_agent.storage.repositories.environments._common import _id, _json
-from cloud_agent.storage.repositories.environments.bindings import BindingsMixin
-from cloud_agent.storage.repositories.environments.catalogue import CatalogueMixin
 from cloud_agent.storage.repositories.environments.edits import EditsMixin
 from cloud_agent.storage.repositories.environments.installations import (
     optional_setup_fingerprint,
@@ -100,9 +97,7 @@ async def retire_changed_snapshots(
         )
 
 
-class PostgresEnvironmentRepository(
-    CatalogueMixin, EditsMixin, RunsMixin, BindingsMixin, EnvironmentRepository
-):
+class PostgresEnvironmentRepository(EditsMixin, RunsMixin):
     """Serialize configuration changes and bindings per owner over one pool."""
 
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
@@ -197,7 +192,6 @@ class PostgresEnvironmentRepository(
         row = {**row, "revision": revision}
         return await self._environment_public(conn, row)
 
-    @override
     async def create_environment_run(
         self,
         user_id: str,
@@ -208,6 +202,7 @@ class PostgresEnvironmentRepository(
         key: str | None,
         ref: str | None = None,
     ) -> dict[str, Any]:
+        """Queue one isolated test per owner with an immutable binding."""
         fingerprint = hashlib.sha256(
             json.dumps([selection, ref], sort_keys=True).encode()
         ).hexdigest()
@@ -248,8 +243,8 @@ class PostgresEnvironmentRepository(
         await self._wakes.committed(environment_runs=(row["id"],))
         return self._environment_run_view(row)
 
-    @override
     async def bind_current_environment(self, user_id: str, environment_id: str) -> tuple[str, str]:
+        """Freeze a configuration as a task would; return the binding and repository."""
         async with self._pool.acquire() as conn, conn.transaction():
             env = await self._environment_row(conn, user_id, environment_id)
             if env["repo"] is None:

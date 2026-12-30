@@ -9,5 +9,5 @@ export type AgentNotificationStateApi = Sent<ApiSchemas['AgentNotificationStateR
 export async function getAgentNotificationState(
   cursor?: string,
 ): Promise<AgentNotificationStateApi> {
-  return requestJson(withQuery('/v1/agent/notifications/state', { limit: 200, cursor }));
+  return requestJson(withQuery('/v1/notifications/state', { limit: 200, cursor }));
 }

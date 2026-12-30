@@ -34,15 +34,15 @@ POSITIVE_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "ports_positive" / "narrow
 EXPECTED_CASES = (
     (
         "missing member",
-        r'incompatible type "NotAnAttemptStore"; expected "AttemptCommands"',
+        r'incompatible type "NotASecretResolver"; expected "SecretResolver"',
     ),
     (
         "wrong keyword, every member present",
-        r'incompatible type "WrongSignature"; expected "AttemptCommands"',
+        r'incompatible type "WrongSignature"; expected "SecretResolver"',
     ),
     (
         "row offered where a capability was required",
-        r'incompatible type "dict\[str, Any\]"; expected "HostPoolRepository"',
+        r'incompatible type "dict\[str, Any\]"; expected "PostgresComputeResourceRepository"',
     ),
 )
 

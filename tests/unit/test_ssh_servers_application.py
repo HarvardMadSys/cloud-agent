@@ -17,10 +17,12 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
+from tests.support.host_calls import AnswersCalls, Asked, HostOf, answers
 
-from cloud_agent.application import ssh_servers as app
-from cloud_agent.application.ssh_servers import CheckFailed
+from cloud_agent.application.integrations import ssh_servers as app
+from cloud_agent.application.integrations.ssh_servers import CheckFailed
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_environment import APPLY_SSH_ACCESS
 
 _HOST_KEY = (
     ed25519.Ed25519PrivateKey.generate()
@@ -337,16 +339,17 @@ def test_the_agent_is_told_its_servers_as_data(monkeypatch) -> None:
     assert app.prompt_with_ssh_servers("task", app.servers_for_thread(None, "athr_a")) == "task"
 
 
-class _Client:
+class _Client(AnswersCalls):
     def __init__(self, fail: Exception | None = None) -> None:
         self.calls: list[tuple[str, Any]] = []
         self.fail = fail
 
-    async def sync_ssh_access(self, workspace_id, access):
-        self.calls.append((workspace_id, access))
+    @answers(APPLY_SSH_ACCESS)
+    async def sync_ssh_access(self, asked: Asked):
+        self.calls.append((asked.workspace_id, asked.request.access))
         if self.fail is not None:
             raise self.fail
-        return {"newest": True}
+        return {"newest": True, "running": True}
 
 
 async def test_a_change_is_pushed_to_every_running_group_it_reaches(monkeypatch) -> None:
@@ -436,11 +439,12 @@ async def test_push_batches_states_and_delivers_healthy_hosts_during_a_stalled_p
                 if g["origin_thread_id"] in thread_ids
             }
 
-    class Client:
+    class Client(AnswersCalls):
         def __init__(self, host):
             self.host = host
 
-        async def sync_ssh_access(self, chat, access):
+        @answers(APPLY_SSH_ACCESS)
+        async def sync_ssh_access(self, asked: Asked):
             nonlocal active, peak
             active += 1
             peak = max(peak, active)
@@ -450,10 +454,11 @@ async def test_push_batches_states_and_delivers_healthy_hosts_during_a_stalled_p
                 if self.host == "h0":
                     await asyncio.sleep(3600)
                 await asyncio.sleep(0.001)
-                delivered.append(chat)
+                delivered.append(asked.workspace_id)
             finally:
                 active -= 1
                 by_host[self.host] -= 1
+            return {"newest": True, "running": True}
 
     monkeypatch.setattr(app, "sandbox_manager_for_host", lambda group: Client(group["host"]))
     monkeypatch.setattr(app, "_PUSH_BATCH_SIZE", 8)
@@ -491,7 +496,7 @@ async def test_push_pass_deadline_cancels_and_joins_delivery_tasks(monkeypatch):
         ssh_group_states=AsyncMock(return_value={"t": {**state, "sandbox_id": "s"}}),
     )
     monkeypatch.setattr(
-        app, "sandbox_manager_for_host", lambda _: SimpleNamespace(sync_ssh_access=blocked)
+        app, "sandbox_manager_for_host", lambda _: HostOf({APPLY_SSH_ACCESS: blocked})
     )
     monkeypatch.setattr(app, "_PUSH_PASS_TIMEOUT_S", 0.02)
     await app.push_ssh_access(SimpleNamespace(ssh_servers=repo))

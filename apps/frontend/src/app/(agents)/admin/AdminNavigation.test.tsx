@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminSectionAt } from '@/components/features/admin/adminSections';
 import { AdminNavigation } from './AdminNavigation';
 
-const settings = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: settings }));
+const settings = vi.hoisted(() => vi.fn((): Promise<unknown> => new Promise(() => {})));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: settings }));
 const queue = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: queue }));
 
@@ -26,16 +26,26 @@ describe('AdminNavigation', () => {
     expect(screen.queryByRole('navigation', { name: 'Admin sections' })).not.toBeInTheDocument();
   });
 
-  it('reads no settings for a setup notice on Settings itself', () => {
-    settings.mockClear();
+  it('says on every page, Settings too, that something has to be set up', async () => {
+    settings.mockResolvedValueOnce({
+      setup: { required: true, groups: [], bootstrap_missing: [] },
+    });
     render(<AdminNavigation current="settings" />);
-    expect(settings).not.toHaveBeenCalled();
+    expect(await screen.findByText('Administrator setup required.')).toBeVisible();
   });
 
   it('reads the queue', () => {
     queue.mockClear();
     render(<AdminNavigation current="users" />);
     expect(queue).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves both notices to the Overview, which has a line for each', () => {
+    queue.mockClear();
+    settings.mockClear();
+    render(<AdminNavigation current="overview" />);
+    expect(queue).not.toHaveBeenCalled();
+    expect(settings).not.toHaveBeenCalled();
   });
 });
 
@@ -44,7 +54,7 @@ describe('adminSectionAt', () => {
     for (const [pathname, key, label] of [
       ['/admin', 'overview', 'Overview'],
       ['/admin/users/teams/team_1', 'users', 'Users'],
-      ['/admin/hosts', 'servers', 'Servers'],
+      ['/admin/servers', 'servers', 'Servers'],
       ['/admin/servers', 'servers', 'Servers'],
       ['/admin/conversations/thread_1', 'activity', 'Activity'],
       ['/admin/runs/job_1', 'activity', 'Activity'],

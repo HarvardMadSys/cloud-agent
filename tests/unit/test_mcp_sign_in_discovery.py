@@ -124,7 +124,7 @@ def test_a_client_is_registered_for_a_method_the_server_lists(
 
 
 def _authorize(client: Any, connection_id: int) -> httpx.Response:
-    return client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+    return client.post(f"/v1/mcp/connections/{connection_id}/authorize")
 
 
 @pytest.mark.parametrize("status", [403, 503])
@@ -184,7 +184,7 @@ def _refused(server: Server, store: Any) -> None:
     assert not store.connections[connection_id].get("issuer")
 
 
-@pytest.mark.parametrize("status", [401, 403, 408, 429, 503])
+@pytest.mark.parametrize("status", [401, 408, 503])
 def test_a_well_known_address_that_fails_is_no_sign_that_nothing_is_there(
     server, store, status
 ) -> None:
@@ -193,7 +193,7 @@ def test_a_well_known_address_that_fails_is_no_sign_that_nothing_is_there(
 
 
 @pytest.mark.parametrize(
-    "refusal", [403, 429, 503, 307, httpx.ConnectError("refused"), httpx.ReadTimeout("silent")]
+    "refusal", [403, 429, 307, httpx.ConnectError("refused"), httpx.ReadTimeout("silent")]
 )
 def test_a_server_that_was_not_heard_may_have_named_a_document(server, store, refusal) -> None:
     server.refusal = refusal

@@ -6,18 +6,21 @@ import asyncio
 
 import pytest
 from tests.integration.storage.test_unadmitted_turn_sandbox import _first_turn
-from tests.support.agent_jobs import reserve_shared_chat
+from tests.support.agent_jobs import give_back, reserve_shared_chat
+from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import (
+    claim_shared,
     follow_up_turn,
     fork_of,
     hosts_can_copy_workspaces,
     materialized,
+    reserve_follow_up,
     run_turn,
 )
 
-from cloud_agent.application.file_restores import record_ended_restore
-from cloud_agent.application.sandbox_incidents import sandbox_notes
-from cloud_agent.ports.file_restores import asked_at, was_given_up
+from cloud_agent.application.workspace.file_restores import record_ended_restore
+from cloud_agent.application.workspace.sandbox_incidents import sandbox_notes
+from cloud_agent.domain.file_restores import asked_at, was_given_up
 from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -92,7 +95,7 @@ async def test_a_run_after_an_unanswered_restore_brings_its_end(job_store):
     assert (await _begin(job_store, job, sandbox_id)).outdated
     for _ in range(2):
         row = await record_ended_restore(
-            job_store.file_restores,
+            job_store,
             "r1",
             {"error": "unfinished_restore", "before": BEFORE},
             thread_id=job["thread_id"],
@@ -210,9 +213,7 @@ async def test_the_agents_are_told_what_changed(job_store, told):
     await job_store.file_restores.finish(
         restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=told
     )
-    notes = await sandbox_notes(
-        job_store.sandbox_incidents, {**job, **claim, "thread_id": job["thread_id"]}
-    )
+    notes = await sandbox_notes(job_store, {**job, **claim, "thread_id": job["thread_id"]})
     text = notes.incidents_text()
     if not told:
         assert text == ""
@@ -223,9 +224,7 @@ async def test_the_agents_are_told_what_changed(job_store, told):
 
 
 async def _told(job_store, job, claim) -> str:
-    notes = await sandbox_notes(
-        job_store.sandbox_incidents, {**job, **claim, "thread_id": job["thread_id"]}
-    )
+    notes = await sandbox_notes(job_store, {**job, **claim, "thread_id": job["thread_id"]})
     return notes.incidents_text()
 
 
@@ -347,6 +346,24 @@ async def test_a_fork_is_told_of_the_restores_its_conversation_does_not_know(
     heard = await _forked_and_told(job_store, monkeypatch, runs[run - 1], files, meanwhile=later)
     assert heard == told + ([4] if files == "shared" else [])
     assert await _heard(job_store, runs[0]["thread_id"]) == [1, 2, 3, 4], "nothing was sent here"
+
+
+async def test_a_fork_at_a_point_is_told_of_a_restore_between_two_claims_of_the_next_run(
+    job_pool, job_store, monkeypatch
+):
+    """The claim that ran took the point, so its files have been through the restore."""
+    hosts_can_copy_workspaces(monkeypatch)
+    first, claim, sandbox = await reserve_shared_chat(job_store)
+    await run_turn(job_store, first, claim, sandbox)
+    job = await append_follow_up(
+        job_pool, parent_job_id=first["id"], user_id=first["user_id"], prompt="and then"
+    )
+    assert await give_back(job_store, await claim_shared(job_store))
+    await _restore(job_store, first, sandbox["sandbox_id"], 1)
+    claim, reserved = await reserve_follow_up(job_store, job, sandbox)
+    await run_turn(job_store, job, claim, reserved, context_status="live")
+    await _restore(job_store, first, sandbox["sandbox_id"], 2)
+    assert await _forked_and_told(job_store, monkeypatch, first, "point") == [1]
 
 
 @pytest.mark.parametrize("files", ["shared", "now"])

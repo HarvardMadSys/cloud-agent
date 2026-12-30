@@ -131,6 +131,12 @@ INSTALL_WAIT_S = 150.0
 SILENT_WAIT_S = 10.0
 #: One tool call. Browser actions and builds can be slow; the CLIs allow 26 minutes.
 CALL_TIMEOUT_S = 1500.0
+#: An answer that takes this long begins as an event stream, with a comment each time it has
+#: passed again: OpenCode ends a request that has received nothing for five minutes.
+KEEP_ALIVE_S = 15.0
+#: The same once the caller has closed its sending side. It may still read, and only a write that
+#: fails tells the two apart.
+LEFT_KEEP_ALIVE_S = 1.0
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 BROWSER_PLACEHOLDER = "${CLOUD_AGENT_BROWSER_CDP}"
 BROWSER_LAUNCHER = "/usr/local/bin/cloud-agent-browser"
@@ -730,7 +736,10 @@ class Backend:
         self.active = 0
         self.tools: list[dict[str, Any]] | None = None
         self.lock = asyncio.Lock()
+        #: How often the server has said that its tools changed.
+        self.tool_changes = 0
         self._listing: asyncio.Task[list[dict[str, Any]]] | None = None
+        self._ensuring: asyncio.Task[None] | None = None
         #: When ``_listing`` began, by the monotonic clock.
         self.listing_since = 0.0
         #: Whether this start's failure is journalled already (``left_out``).
@@ -748,7 +757,9 @@ class Backend:
 
     @property
     def idle_for(self) -> float:
-        return 0.0 if self.active else time.monotonic() - self.last_used
+        # A list counts as a call: it may have just started the server again.
+        listing = self._listing is not None and not self._listing.done()
+        return 0.0 if self.active or listing else time.monotonic() - self.last_used
 
     async def ensure(self) -> None:
         async with self.lock:
@@ -862,6 +873,10 @@ class Backend:
                         reply["error"] = {"code": -32601, "message": "not supported"}
                     await self._write(reply)
                     continue
+                if message.get("method") == "notifications/tools/list_changed":
+                    self.tools = None
+                    self.tool_changes += 1
+                    continue
                 future = self.pending.pop(message.get("id"), None) if "id" in message else None
                 if future is not None and not future.done():
                     future.set_result(message)
@@ -898,13 +913,16 @@ class Backend:
                 future.set_exception(GatewayError(f"{self.spec.alias}: the server exited"))
         self.pending.clear()
 
-    async def _write(self, message: dict[str, Any]) -> None:
+    def _send(self, message: dict[str, Any]) -> asyncio.StreamWriter:
         process = self.process
         if process is None or process.stdin is None or process.returncode is not None:
             raise GatewayError(f"{self.spec.alias}: the server is not running")
         process.stdin.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
+        return process.stdin
+
+    async def _write(self, message: dict[str, Any]) -> None:
         with contextlib.suppress(ConnectionError):
-            await process.stdin.drain()
+            await self._send(message).drain()
 
     async def _notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         message: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
@@ -912,25 +930,38 @@ class Backend:
             message["params"] = params
         await self._write(message)
 
-    async def _request(self, method: str, params: dict[str, Any], *, timeout: float) -> Any:
+    async def _request(
+        self, method: str, params: dict[str, Any], *, timeout: float
+    ) -> dict[str, Any]:
         request_id = self.next_id
         self.next_id += 1
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self.pending[request_id] = future
-        await self._write({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
         try:
+            await self._write(
+                {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+            )
             reply = await asyncio.wait_for(future, timeout)
         except TimeoutError:
-            self.pending.pop(request_id, None)
-            with contextlib.suppress(GatewayError):
-                await self._notify(
-                    "notifications/cancelled", {"requestId": request_id, "reason": "timed out"}
-                )
+            self._give_up(request_id, "timed out")
             raise GatewayError(f"{self.spec.alias}: {method} timed out") from None
+        except asyncio.CancelledError:
+            self._give_up(request_id, "the caller left")
+            raise
         if "error" in reply:
             error = reply["error"] if isinstance(reply["error"], dict) else {}
             raise RemoteError(error.get("code", -32603), str(error.get("message", "error")))
-        return reply.get("result", {})
+        result = reply.get("result", {})
+        if not isinstance(result, dict):
+            raise GatewayError(f"{self.spec.alias}: {method} returned no object")
+        return result
+
+    def _give_up(self, request_id: int, reason: str) -> None:
+        """Tell the server that nobody waits for this answer, without waiting for it to read so."""
+        self.pending.pop(request_id, None)
+        params = {"requestId": request_id, "reason": reason}
+        with contextlib.suppress(GatewayError):
+            self._send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": params})
 
     def listing(self) -> asyncio.Task[list[dict[str, Any]]]:
         """This server's tool list, being read; a caller that stops waiting leaves it running.
@@ -964,25 +995,40 @@ class Backend:
 
     async def list_tools(self) -> list[dict[str, Any]]:
         await self.ensure()
-        if self.tools is None:
-            tools: list[dict[str, Any]] = []
+        tools = self.tools
+        if tools is None:
+            changes = self.tool_changes
+            tools = []
             cursor = None
             for _ in range(50):
                 params = {"cursor": cursor} if cursor else {}
                 result = await self._request("tools/list", params, timeout=START_TIMEOUT_S)
-                tools.extend(tool for tool in result.get("tools", []) if isinstance(tool, dict))
+                page = result.get("tools")
+                if page is None:  # some servers without tools answer null
+                    page = []
+                if not isinstance(page, list):
+                    raise GatewayError(f"{self.spec.alias}: tools/list returned no list of tools")
+                tools.extend(tool for tool in page if isinstance(tool, dict))
                 cursor = result.get("nextCursor")
                 if not cursor:
                     break
-            self.tools = tools
+            if changes == self.tool_changes:
+                self.tools = tools
         self.last_used = time.monotonic()
-        return self.tools
+        return tools
+
+    async def _ensure_for_a_call(self) -> None:
+        """``ensure``, which goes on when the caller leaves: an install would begin again."""
+        if self._ensuring is None or self._ensuring.done():
+            self._ensuring = asyncio.get_running_loop().create_task(self.ensure())
+            self._ensuring.add_done_callback(lambda task: task.cancelled() or task.exception())
+        await asyncio.shield(self._ensuring)
 
     async def call_tool(self, name: str, arguments: Any) -> Any:
         # Counted from before the start, so the server is not retired meanwhile.
         self.active += 1
         try:
-            await self.ensure()
+            await self._ensure_for_a_call()
             return await self._request(
                 "tools/call", {"name": name, "arguments": arguments or {}}, timeout=CALL_TIMEOUT_S
             )
@@ -1018,6 +1064,23 @@ def peer_uid(writer: asyncio.StreamWriter) -> int | None:
     except (OSError, AttributeError):
         return None
     return struct.unpack("3i", credentials)[1]
+
+
+async def _closed(reader: asyncio.StreamReader) -> bool:
+    """Wait for the peer to end its side; whether that was an error, so that it reads no more."""
+    try:
+        while await reader.read(64 * 1024):
+            pass
+    except OSError:
+        return True
+    return False
+
+
+async def _end(*tasks: asyncio.Task[Any]) -> None:
+    """Cancel these tasks and wait until they have ended."""
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 class Runner:
@@ -1262,6 +1325,22 @@ class Runner:
         except GatewayError as exc:
             return {"error": {"code": -32603, "message": str(exc)}}
 
+    async def _answer(
+        self, request: dict[str, Any], reader: asyncio.StreamReader
+    ) -> dict[str, Any] | None:
+        """The reply to ``request``, or ``None`` if the gateway closed the connection first.
+
+        It does so when the CLI gave the call up. The server is told, so that one which works on
+        one call at a time is free for the next.
+        """
+        reply = asyncio.create_task(self.handle(request))
+        left = asyncio.create_task(_closed(reader))
+        try:
+            await asyncio.wait((reply, left), return_when=asyncio.FIRST_COMPLETED)
+            return reply.result() if reply.done() else None
+        finally:
+            await _end(reply, left)
+
     async def _serve_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -1271,7 +1350,9 @@ class Runner:
                 return
             line = await reader.readline()
             request = json.loads(line) if line else None
-            reply = await self.handle(request) if isinstance(request, dict) else {}
+            reply = await self._answer(request, reader) if isinstance(request, dict) else {}
+            if reply is None:
+                return
             writer.write(json.dumps(reply, separators=(",", ":")).encode() + b"\n")
             await writer.drain()
         except (ConnectionError, ValueError, asyncio.LimitOverrunError):
@@ -1412,6 +1493,8 @@ class Gateway:
         #: The digest of the tool lists last reported for each slot's admission.
         self.reported: dict[tuple[int, str], str] = {}
         self._reports: set[asyncio.Task[None]] = set()
+        #: The tool calls being answered: by member, MCP session and JSON-RPC id.
+        self.calls: dict[tuple[str, str, str], asyncio.Task[Any]] = {}
 
     # -- reporting tools to the owner's settings ---------------------------
 
@@ -1506,14 +1589,32 @@ class Gateway:
             return self._json(_rpc_error(None, -32700, "parse error"))
         if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
             return self._json(_rpc_error(None, -32600, "one JSON-RPC 2.0 message per request"))
-        if "id" not in message:
-            return HttpResponse("202 Accepted")  # notifications, responses: nothing to do
         method = message.get("method")
+        caller = (admission.token_sha256, request.headers.get("mcp-session-id", ""))
+        if "id" not in message:
+            if method == "notifications/cancelled":
+                self._cancel(caller, message.get("params"))
+            return HttpResponse("202 Accepted")  # notifications, responses
         _log(f"slot {admission.slot}: {method if isinstance(method, str) else '?'}")
-        response = self._json(await self.dispatch(admission, message, token))
+        call, task = (*caller, json.dumps(message["id"])), asyncio.current_task()
+        # Without a session, the ids of two CLIs may be the same.
+        if method == "tools/call" and task is not None and caller[1]:
+            self.calls[call] = task
+        try:
+            response = self._json(await self.dispatch(admission, message, token))
+        finally:
+            if self.calls.get(call) is task:
+                del self.calls[call]
         if method == "initialize":
             response.headers["Mcp-Session-Id"] = secrets.token_urlsafe(16)
         return response
+
+    def _cancel(self, caller: tuple[str, str], params: Any) -> None:
+        """End a call its CLI gave up. Some say so and leave the request itself open."""
+        request_id = params.get("requestId") if isinstance(params, dict) else None
+        task = self.calls.get((*caller, json.dumps(request_id)))
+        if task is not None:
+            task.cancel()
 
     @staticmethod
     def _json(message: dict[str, Any]) -> HttpResponse:
@@ -1574,13 +1675,51 @@ class Gateway:
 
     # -- lifecycle --------------------------------------------------------
 
+    async def _answer(
+        self, request: HttpRequest, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """Write the answer to ``request``, or end the work on it when the caller leaves.
+
+        One that takes long is sent as an event stream where the caller takes one, so that no
+        CLI ends the request for its silence. A caller that takes none and closes its side in
+        order is not known to have left, and the work goes on.
+        """
+        answer = asyncio.create_task(self.handle(request))
+        left = asyncio.create_task(_closed(reader))
+        streams = "text/event-stream" in request.headers.get("accept", "").lower()
+        begun = False
+        try:
+            while True:
+                pause = LEFT_KEEP_ALIVE_S if left.done() else KEEP_ALIVE_S
+                waiting = {answer} if left.done() else {answer, left}
+                await asyncio.wait(waiting, timeout=pause, return_when=asyncio.FIRST_COMPLETED)
+                if answer.done():
+                    break
+                if left.done() and left.result():
+                    return
+                if streams:
+                    writer.write(b"" if begun else STREAM_HEAD)
+                    begun = True
+                    writer.write(b": the tool is still running\n\n")
+                    await writer.drain()  # ConnectionError once the caller is gone
+            # A call its CLI gave up has no answer (MCP, "Cancellation").
+            response = HttpResponse("202 Accepted") if answer.cancelled() else answer.result()
+            if not begun:
+                writer.write(encode_http_response(response))
+            elif response.body:
+                writer.write(b"event: message\ndata: " + response.body + b"\n\n")
+        finally:
+            await _end(answer, left)
+
     async def _serve_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         try:
             request = await read_http_request(reader)
-            response = await self.handle(request) if request else HttpResponse("400 Bad Request")
-            writer.write(encode_http_response(response))
+            if request is None:
+                writer.write(encode_http_response(HttpResponse("400 Bad Request")))
+            else:
+                await self._answer(request, reader, writer)
             await writer.drain()
         except (ConnectionError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
             pass
@@ -1727,6 +1866,14 @@ async def _read_chunked(reader: asyncio.StreamReader) -> bytes | None:
             raise ConnectionError("request too large")
         body += await reader.readexactly(size)
         await reader.readexactly(2)
+
+
+#: How an answer that takes long begins. Its end is the end of the connection. Refusals and
+#: ``initialize``, which have a status or headers of their own, are answered at once.
+STREAM_HEAD = (
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+    b"Connection: close\r\nCache-Control: no-store\r\n\r\n"
+)
 
 
 def encode_http_response(response: HttpResponse) -> bytes:

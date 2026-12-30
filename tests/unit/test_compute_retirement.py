@@ -13,17 +13,20 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from tests.support.deletions import discarded
+from tests.support.host_calls import listed_sandbox
 from tests.unit.test_compute_reconcile import NOW, REF, TARGET, harness, observed
 
-from cloud_agent.application import compute_extension
+from cloud_agent.application.compute import compute_extension
 from cloud_agent.domain.compute import public_operation
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
 )
 from cloud_agent.ports.external.host_bootstrap import HostInventory
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.schemas.compute import RenewalPolicy
+from cloud_agent_shared.contract.manager_host import HeldSandbox
 
 
 @pytest.mark.asyncio
@@ -135,7 +138,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -237,7 +240,7 @@ async def test_a_release_alerts_from_the_ninth_incomplete_list_until_somebody_wa
     h.operation["result"]["incomplete_reads"] = before
     h.provider.inspect.return_value = _UNLISTED
     deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None])
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
 
     with pytest.raises(asyncio.CancelledError):
         await h.reconciler.execute(h.operation)
@@ -322,7 +325,7 @@ async def test_a_committed_release_is_not_said_to_be_cancellable(monkeypatch, al
 
     assert alerts == [_WAITS]
     assert "cancel" not in message
-    assert "remove the server by force" in message
+    assert "choose Remove server and tick that it is" in message
     assert public_operation(h.operation, release_committed=True)["allowed_actions"] == []
 
 
@@ -406,23 +409,33 @@ async def test_retry_settles_retirement_already_observed_terminal(monkeypatch):
 
 
 def _left_behind_container():
-    return {
-        "sandbox_id": "asbx_moved",
-        "generation": 1,
-        "container_id": "container-old",
-        "origin_thread_id": "athr_moved",
-        "running": False,
-    }
+    return listed_sandbox(
+        sandbox_id="asbx_moved", container_id="container-old", origin_thread_id="athr_moved"
+    )
+
+
+def _authorized(container, request_id):
+    """The row that authorizes the removal of ``container``."""
+    kept = ("sandbox_id", "generation", "container_id", "origin_thread_id")
+    return {**{key: container[key] for key in kept}, "request_id": request_id}
+
+
+def _row(container):
+    """What the control plane reads of ``container``."""
+    return {name: container[name] for name in HeldSandbox.model_fields}
+
+
+def _listing(*containers):
+    return {"sandboxes": list(containers)}
 
 
 def _left_behind(h, *, removal=None):
     """A Host holding one stopped container its moved group left behind."""
     container = _left_behind_container()
-    h.sandbox_manager.list_sandboxes = AsyncMock(side_effect=[[container], []])
-    h.sandbox_manager.discard_sandbox_deletion = AsyncMock(side_effect=removal)
-    authorized = {key: container[key] for key in container if key != "running"}
+    h.sandbox_manager.listing = AsyncMock(side_effect=[_listing(container), _listing()])
+    h.sandbox_manager.discard = AsyncMock(side_effect=removal or discarded)
     h.repository.authorize_superseded_removals = AsyncMock(
-        return_value=[{**authorized, "request_id": "superseded-recorded"}]
+        return_value=[_authorized(container, "superseded-recorded")]
     )
     h.repository.record_superseded_removal = AsyncMock()
     # The durable count follows what was confirmed.
@@ -430,16 +443,6 @@ def _left_behind(h, *, removal=None):
         side_effect=lambda **_: h.repository.record_superseded_removal.await_count
     )
     h.bootstrap.inventory.return_value = HostInventory(complete=True)
-
-    def receipt(_thread_id, payload):
-        return {
-            "request_id": payload["request_id"],
-            "container_id": payload["expected_container_id"],
-            "deleted": True,
-        }
-
-    if removal is None:
-        h.sandbox_manager.discard_sandbox_deletion.side_effect = receipt
     return container
 
 
@@ -459,12 +462,12 @@ async def test_release_removes_what_moved_groups_left_behind_then_releases(monke
     assert h.operation["step"] == "released"
     assert h.operation["result"]["superseded_removed"] == 1
     h.repository.authorize_superseded_removals.assert_awaited_once_with(
-        host="compute-nodeid", containers=[container], operation_id=h.operation["id"]
+        host="compute-nodeid", containers=[_row(container)], operation_id=h.operation["id"]
     )
-    thread_id, payload = h.sandbox_manager.discard_sandbox_deletion.await_args.args
-    assert thread_id == "athr_moved"
+    [asked] = h.sandbox_manager.discard.await_args.args
+    assert asked.path == {"thread_id": "athr_moved"}
     # Sent under the request id the authorization recorded.
-    assert payload == {
+    assert asked.request.model_dump() == {
         "request_id": "superseded-recorded",
         "generation": 1,
         "expected_container_id": "container-old",
@@ -637,7 +640,7 @@ async def test_release_keeps_a_container_still_needed_and_stops_for_attention(mo
 
     assert h.operation["state"] == "blocked"
     assert h.operation["result"]["blocked_reasons"][0]["code"] == "retained_groups_present"
-    h.sandbox_manager.discard_sandbox_deletion.assert_not_awaited()
+    h.sandbox_manager.discard.assert_not_awaited()
     h.repository.commit_release.assert_not_awaited()
     h.provider.release.assert_not_awaited()
 
@@ -654,7 +657,7 @@ async def test_release_never_offers_a_running_container_for_removal(monkeypatch)
     h.repository.authorize_superseded_removals.assert_awaited_once_with(
         host="compute-nodeid", containers=[], operation_id=h.operation["id"]
     )
-    h.sandbox_manager.discard_sandbox_deletion.assert_not_awaited()
+    h.sandbox_manager.discard.assert_not_awaited()
     assert h.operation["state"] == "blocked"
 
 
@@ -672,14 +675,14 @@ async def test_a_removal_that_does_not_answer_is_retried_as_the_same_request(mon
     )
     h.repository.commit_release.assert_not_awaited()
     h.repository.record_superseded_removal.assert_not_awaited()
-    first = h.sandbox_manager.discard_sandbox_deletion.await_args.args[1]["request_id"]
+    first = h.sandbox_manager.discard.await_args.args[0].request.request_id
     assert first == "superseded-recorded"
 
     h.operation.update(state="running", step="pending")
-    h.sandbox_manager.list_sandboxes.side_effect = None
-    h.sandbox_manager.list_sandboxes.return_value = [_left_behind_container()]
+    h.sandbox_manager.listing.side_effect = None
+    h.sandbox_manager.listing.return_value = _listing(_left_behind_container())
     await h.reconciler.execute(h.operation)
-    assert h.sandbox_manager.discard_sandbox_deletion.await_args.args[1]["request_id"] == first
+    assert h.sandbox_manager.discard.await_args.args[0].request.request_id == first
 
 
 @pytest.mark.asyncio
@@ -691,24 +694,17 @@ async def test_a_removal_whose_answer_was_lost_is_confirmed_before_release(monke
     await h.reconciler.execute(h.operation)
     assert h.operation["state"] == "waiting"
 
-    def receipt(_thread_id, payload):
-        return {
-            "request_id": payload["request_id"],
-            "container_id": payload["expected_container_id"],
-            "deleted": True,
-        }
-
     h.operation.update(state="running", step="pending")
-    h.sandbox_manager.list_sandboxes.side_effect = None
-    h.sandbox_manager.list_sandboxes.return_value = []
-    h.sandbox_manager.discard_sandbox_deletion.side_effect = receipt
+    h.sandbox_manager.listing.side_effect = None
+    h.sandbox_manager.listing.return_value = _listing()
+    h.sandbox_manager.discard.side_effect = discarded
     await h.reconciler.execute(h.operation)
 
     assert h.operation["state"] == "succeeded"
     assert h.operation["result"]["superseded_removed"] == 1
     assert h.repository.authorize_superseded_removals.await_args.kwargs["containers"] == []
-    first, second = h.sandbox_manager.discard_sandbox_deletion.await_args_list
-    assert first.args[1]["request_id"] == second.args[1]["request_id"] == "superseded-recorded"
+    sent = [call.args[0].request for call in h.sandbox_manager.discard.await_args_list]
+    assert [discard.request_id for discard in sent] == ["superseded-recorded"] * 2
     h.repository.record_superseded_removal.assert_awaited_once_with(
         request_id="superseded-recorded"
     )
@@ -722,26 +718,19 @@ async def test_removals_confirmed_before_another_fails_still_count(monkeypatch):
     second = {**first, "sandbox_id": "asbx_other", "container_id": "container-other"}
     _left_behind(h)
     h.repository.authorize_superseded_removals.return_value = [
-        {
-            **{k: v for k, v in c.items() if k != "running"},
-            "request_id": "superseded-" + c["sandbox_id"],
-        }
-        for c in (first, second)
+        _authorized(container, "superseded-" + container["sandbox_id"])
+        for container in (first, second)
     ]
     answers = iter([None, SandboxManagerError(503, "busy")])
 
-    def removal(_thread_id, payload):
+    def removal(asked):
         answer = next(answers, None)
         if answer is not None:
             raise answer
-        return {
-            "request_id": payload["request_id"],
-            "container_id": payload["expected_container_id"],
-            "deleted": True,
-        }
+        return discarded(asked)
 
-    h.sandbox_manager.list_sandboxes = AsyncMock(return_value=[first, second])
-    h.sandbox_manager.discard_sandbox_deletion = AsyncMock(side_effect=removal)
+    h.sandbox_manager.listing = AsyncMock(return_value=_listing(first, second))
+    h.sandbox_manager.discard = AsyncMock(side_effect=removal)
 
     await h.reconciler.execute(h.operation)
     assert h.operation["state"] == "waiting"
@@ -751,7 +740,7 @@ async def test_removals_confirmed_before_another_fails_still_count(monkeypatch):
     h.repository.authorize_superseded_removals.return_value = [
         h.repository.authorize_superseded_removals.return_value[1]
     ]
-    h.sandbox_manager.list_sandboxes = AsyncMock(side_effect=[[second], []])
+    h.sandbox_manager.listing = AsyncMock(side_effect=[_listing(second), _listing()])
     await h.reconciler.execute(h.operation)
 
     assert h.operation["state"] == "succeeded"
@@ -782,12 +771,8 @@ async def test_a_host_refusing_the_removal_stops_the_release_for_attention(monke
 async def test_an_unconfirmed_removal_does_not_count_as_one(monkeypatch, receipt):
     h = harness(monkeypatch, kind="retire", identified=True)
 
-    def answer(_thread_id, payload):
-        return {
-            "request_id": payload["request_id"],
-            "container_id": payload["expected_container_id"],
-            **receipt,
-        }
+    def answer(asked):
+        return {**discarded(asked), **receipt}
 
     _left_behind(h, removal=answer)
 
@@ -802,7 +787,7 @@ async def test_an_unconfirmed_removal_does_not_count_as_one(monkeypatch, receipt
 async def test_a_container_still_there_after_removal_still_blocks_the_release(monkeypatch):
     h = harness(monkeypatch, kind="retire", identified=True)
     container = _left_behind(h)
-    h.sandbox_manager.list_sandboxes.side_effect = [[container], [container]]
+    h.sandbox_manager.listing.side_effect = [_listing(container), _listing(container)]
 
     await h.reconciler.execute(h.operation)
 

@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_rotation import (
     HOST_KEY,
     FakeCloud,
@@ -18,11 +19,14 @@ from tests.support.compute_rotation import (
     rotation_of,
     successor_of,
 )
+from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_release import NEVER_CREATED
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_release import NEVER_CREATED
+from cloud_agent.application.compute.compute_resources import ComputeCommands
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
@@ -38,7 +42,7 @@ from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistry,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import RenewalPolicy, RotateComputeRequest, UpdateComputePolicy
+from cloud_agent.schemas.compute import RotateComputeRequest, UpdateComputePolicy
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -166,7 +170,7 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
         [ComputeProviderRegistration(id="cloudlab", label="Fixture", provider=cloud, fields=())]
     )
     commands = ComputeCommands(
-        repository=repository,
+        store=partial_storage(compute_resources=repository),
         registry=registry,
         secrets=ComputeSecretStore(repository, key="x" * 32),
     )
@@ -178,24 +182,26 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
         return_value={name: _profile(name) for name in ("slot-a", "slot-b")}
     )
     nodes = StatefulNodes(hosts)
-    sandbox_manager = SimpleNamespace(
-        health=AsyncMock(return_value={}), list_sandboxes=AsyncMock(return_value=[])
-    )
+    sandbox_manager = OwningHost()
     for module in (
         "compute_reconcile",
         "compute_retirement",
         "compute_rotation",
     ):
         monkeypatch.setattr(
-            f"cloud_agent.application.{module}.sandbox_manager_for_host",
+            f"cloud_agent.application.compute.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
     # No Host release is configured: the scheduler only renews and moves.
     monkeypatch.setattr(
-        "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
+        "cloud_agent.application.compute.compute_reconcile.load_control_plane_host_release",
         lambda: None,
     )
-    reconciler = ComputeReconciler(commands=commands, host_pool=hosts, bootstrap=nodes)
+    reconciler = ComputeReconciler(
+        commands=commands,
+        store=partial_storage(compute_resources=repository, host_pool=hosts),
+        bootstrap=nodes,
+    )
     request_id = str(uuid4())
     first = await repository.create_allocation_operation(
         request_id=request_id,
@@ -243,6 +249,7 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
     await commands.update_policy(
         r.allocation_id,
         UpdateComputePolicy(expected_revision=allocation["revision"], policy=policy),
+        **BY_ADMIN,
     )
     return r
 
@@ -441,7 +448,7 @@ async def test_a_move_whose_types_all_lack_capacity_releases_them_and_stops(
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch, node_types=node_types)
     r.cloud.portal.update(dict.fromkeys(refused_types, NO_CAPACITY))
     await move(r)
@@ -832,7 +839,7 @@ async def test_a_replacement_without_its_nodes_leaves_time_for_another(
     assert (await rotation_of(r, r.allocation_id))["result"]["candidate"]["id"] == first
 
     later = datetime.now(UTC) + timedelta(minutes=minutes)
-    monkeypatch.setattr("cloud_agent.application.compute_rotation._now", lambda: later)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_rotation._now", lambda: later)
     await settle(r, host_pool_db, passes=8)
 
     attempts = (await rotation_of(r, r.allocation_id))["result"].get("attempts") or []

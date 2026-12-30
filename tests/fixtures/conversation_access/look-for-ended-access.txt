@@ -1,0 +1,19 @@
+== all granted
+ended the work of 0
+turn human queued
+== account withdrawn
+ended the work of 1
+turn human cancelled
+== account unknown
+ended the work of 0
+turn human queued
+== account store silent
+ended the work of 0
+turn human queued
+== everything lost
+ended the work of 1
+turn human cancelled
+== account withdrawn, then silent
+ended the work of 0
+turn human queued
+log agent_owner_access_termination_failed

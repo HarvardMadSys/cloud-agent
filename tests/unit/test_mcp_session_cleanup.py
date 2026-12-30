@@ -180,9 +180,9 @@ async def test_maintenance_keeps_a_session_only_while_its_attempts_read_names_it
     """The fenced read decides; which attempts and bindings it refuses, the store's tests pin."""
     built, (current,) = await _opened(monkeypatch, "job:1")
     read = AsyncMock(return_value={("job", 1, 0): {7}} if named else {})
-    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    credentials = SimpleNamespace(live_mcp_connections=read)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
-    await mcp_runtime.reap_host_sessions(store)
+    await mcp_runtime.reap_host_sessions(credentials)
     read.assert_awaited_once_with({("job", 1, 0)})
     assert current.transport.closed is not named
     await mcp_runtime.close_host()
@@ -209,13 +209,13 @@ async def test_maintenance_asks_one_fenced_read_for_every_attempt_in_a_pass(monk
     attempts = {(f"job-{attempt}", attempt + 1, 3) for attempt in range(10)}
     live = {fence: set(range(10)) for fence in attempts}
     read = AsyncMock(side_effect=lambda asked: {fence: set(live[fence]) for fence in asked})
-    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    credentials = SimpleNamespace(live_mcp_connections=read)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
-    await mcp_runtime.reap_host_sessions(store)
+    await mcp_runtime.reap_host_sessions(credentials)
     read.assert_awaited_once_with(attempts)
     assert len(built._sessions) == 100
     live[("job-0", 1, 3)].discard(0)
-    await mcp_runtime.reap_host_sessions(store)
+    await mcp_runtime.reap_host_sessions(credentials)
     assert read.await_count == 2
     assert len(built._sessions) == 99
     await built.aclose()
@@ -229,9 +229,9 @@ async def test_a_session_the_passs_read_did_not_cover_is_answered_by_its_own(mon
     covered = [key for key in keys if key.member != "job-2:3"]
     monkeypatch.setattr(built, "session_keys", lambda: covered)
     read = AsyncMock(side_effect=lambda asked: {fence: {0, 1} for fence in asked})
-    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    credentials = SimpleNamespace(live_mcp_connections=read)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
-    await mcp_runtime.reap_host_sessions(store)
+    await mcp_runtime.reap_host_sessions(credentials)
     assert [call.args[0] for call in read.await_args_list] == [
         {("job-0", 1, 3), ("job-1", 2, 3)},
         {("job-2", 3, 3)},
@@ -244,9 +244,9 @@ async def test_a_member_that_names_no_attempt_is_kept_and_left_out_of_the_read(m
     """Its check fails, as its own read failed before, and no other session's does."""
     built, (diagnostic, ended) = await _opened(monkeypatch, "diagnostic", "job:1")
     read = AsyncMock(return_value={})
-    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    credentials = SimpleNamespace(live_mcp_connections=read)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
-    await mcp_runtime.reap_host_sessions(store)
+    await mcp_runtime.reap_host_sessions(credentials)
     read.assert_awaited_once_with({("job", 1, 0)})
     assert not diagnostic.transport.closed
     assert ended.transport.closed
@@ -257,16 +257,16 @@ async def test_after_a_failed_read_the_pass_reads_no_more_and_reaps_nothing(monk
     """A failed authority lookup is not evidence of revocation, and one is enough for a pass."""
     built, sessions = await _opened(monkeypatch, *(f"job-{index}:1" for index in range(9)))
     read = AsyncMock(side_effect=[RuntimeError("database restarting"), {}])
-    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    credentials = SimpleNamespace(live_mcp_connections=read)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
     with caplog.at_level(logging.WARNING, logger=host.logger.name):
-        await mcp_runtime.reap_host_sessions(store)
+        await mcp_runtime.reap_host_sessions(credentials)
     read.assert_awaited_once()
     assert not any(item.transport.closed for item in sessions)
     logged = [record.getMessage() for record in caplog.records]
     assert logged.count("agent_mcp_session_reap_failed") == len(sessions)
     assert "agent_mcp_session_reap_timed_out" not in logged
-    await mcp_runtime.reap_host_sessions(store)
+    await mcp_runtime.reap_host_sessions(credentials)
     read.assert_awaited_with({(f"job-{index}", 1, 0) for index in range(9)})
     assert read.await_count == 2
     assert all(item.transport.closed for item in sessions)
@@ -282,9 +282,9 @@ async def test_a_check_the_pass_answered_before_its_read_failed_is_still_decided
     monkeypatch.setattr(built, "session_keys", lambda: covered)
     answer = {("job-0", 1, 3): {0, 1}, ("job-2", 3, 3): {0}}
     read = AsyncMock(side_effect=[answer, RuntimeError("database restarting"), {}])
-    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    credentials = SimpleNamespace(live_mcp_connections=read)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
-    await mcp_runtime.reap_host_sessions(store)
+    await mcp_runtime.reap_host_sessions(credentials)
     assert [call.args[0] for call in read.await_args_list] == [
         {("job-0", 1, 3), ("job-2", 3, 3)},
         {("job-1", 2, 3)},
@@ -309,9 +309,9 @@ async def test_a_read_its_checks_timeout_cancels_fails_the_pass_as_one_that_rais
             await asyncio.Event().wait()
         return {}
 
-    store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
+    credentials = SimpleNamespace(live_mcp_connections=read)
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
-    await asyncio.wait_for(mcp_runtime.reap_host_sessions(store), timeout=1)
+    await asyncio.wait_for(mcp_runtime.reap_host_sessions(credentials), timeout=1)
     assert reads == 1
     assert not any(item.transport.closed for item in sessions)
     await built.aclose()
@@ -381,9 +381,12 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
     app = FastAPI()
     async with lifespan(app, background=False):
         await asyncio.wait_for(started.wait(), timeout=0.5)
-        assert loop_names(app.state.background_loops) == ["settings_task", "mcp_maintenance_task"]
+        assert loop_names(app.state.services.background_loops) == [
+            "settings_task",
+            "mcp_maintenance_task",
+        ]
         assert not current.transport.closed
-    assert app.state.background_loops.task("mcp_maintenance_task").cancelled()
+    assert app.state.services.background_loops.task("mcp_maintenance_task").cancelled()
     assert current.transport.closed
 
 

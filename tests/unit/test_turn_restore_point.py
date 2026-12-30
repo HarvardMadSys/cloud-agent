@@ -11,9 +11,8 @@ from tests.unit.test_agent_runner import _LEASE_TTL_S, _run_shared_boundary_case
 
 from cloud_agent.api import _job_views
 from cloud_agent.schemas.workers import WorkerSandboxAdmissionRequest
-from cloud_agent_host.control_plane_client import ControlPlane
+from cloud_agent_host.control_plane_client import ControlPlane, RestorePoint
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.turn.restore_point import RestorePoint
 
 _DONE = {"kind": "result", "status": "completed"}
 _ANSWER = {"point": "0123456789abcdef", "reason": None}

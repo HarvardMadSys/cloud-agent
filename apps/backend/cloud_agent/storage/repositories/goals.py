@@ -1,22 +1,25 @@
-"""Postgres implementation of the conversation-goal port.
+"""A conversation's completion goal.
+
+An owner sets and clears it through the API, and the platform advances its state from a finished
+turn's report. Neither may edit the objective on the platform's behalf, so
+:meth:`PostgresGoalRepository.set_goal` alone takes one.
 
 Every write is fenced by the goal's ``revision``: an owner editing and the platform applying a
 finished turn's decision may not silently overwrite each other. A write that leaves an active
-goal with something to do records a wakeup in the same transaction.
+goal with something to do records a wakeup in the same transaction: a goal whose state moved and
+whose wakeup did not would stop without a word if the process ended in between.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent.goals.models import (
+from cloud_agent.domain.goals import (
     MAX_REASON_CHARS,
     GoalConflict,
 )
-from cloud_agent.ports.goals import GoalRepository
 from cloud_agent.storage._sql.goals import (
-    CANCEL_QUEUED_GOAL_ROUNDS_SQL,
     EDITED_WHILE_PAUSED_DETAIL,
     PAUSE_GOALS_SQL,
     ROUND_AS_WRITTEN_SQL,
@@ -27,6 +30,7 @@ from cloud_agent.storage._sql.goals import (
     void_goal_wakeups,
 )
 from cloud_agent.storage._sql.rows import thread_goal
+from cloud_agent.storage._sql.turn_ledger import RoundsWithdrawn, end_turns
 from cloud_agent.storage.repositories.goal_wakeups import caller_transaction
 
 if TYPE_CHECKING:
@@ -83,28 +87,28 @@ async def _read_goal(conn: Any, thread_id: str) -> dict[str, Any] | None:
     return None if row is None else thread_goal(row)
 
 
-class PostgresGoalRepository(GoalRepository):
+class PostgresGoalRepository:
     """Conversation goals: identities, revisions, and the rounds they own."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def get_goal(self, *, thread_id: str) -> dict[str, Any] | None:
+        """The conversation's goal row, or ``None`` when it has none."""
         async with self._pool.acquire() as conn:
             return await _read_goal(conn, thread_id)
 
-    @override
     async def lock_goal_state(self, *, thread_id: str, conn: Any) -> dict[str, Any] | None:
+        """Read the goal inside the caller's transaction, taking its row lock."""
         row = await conn.fetchrow(
             f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1 FOR NO KEY UPDATE OF t",
             thread_id,
         )
         return None if row is None else thread_goal(row)
 
-    @override
     async def live_turn_id(self, *, thread_id: str, conn: Any | None = None) -> str | None:
+        """The id of the turn that is queued or running right now, if any."""
         sql = (
             "SELECT id FROM agent_jobs WHERE thread_id = $1 "
             "AND state IN ('queued', 'running') "
@@ -113,8 +117,13 @@ class PostgresGoalRepository(GoalRepository):
         async with caller_transaction(self._pool, conn) as own:
             return await own.fetchval(sql, thread_id)
 
-    @override
     async def get_thread_goal_state(self, *, user_id: str, thread_id: str) -> dict[str, Any] | None:
+        """A conversation's goal, its control version and its ``runtime``, owner-checked.
+
+        ``None`` when the conversation is not this owner's. A conversation with
+        no goal answers with ``goal=None`` and the revision it is at, because
+        the next write has to be compared against something.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -136,8 +145,8 @@ class PostgresGoalRepository(GoalRepository):
             "runtime": row["runtime"],
         }
 
-    @override
     async def has_pending_turn(self, *, thread_id: str, conn: Any | None = None) -> bool:
+        """Is any turn of this conversation queued or running right now?"""
         sql = (
             "SELECT EXISTS (SELECT 1 FROM agent_jobs "
             "WHERE thread_id = $1 AND state IN ('queued', 'running'))"
@@ -145,7 +154,21 @@ class PostgresGoalRepository(GoalRepository):
         async with caller_transaction(self._pool, conn) as own:
             return bool(await own.fetchval(sql, thread_id))
 
-    @override
+    async def has_due_message(self, *, thread_id: str, conn: Any) -> bool:
+        """Whether the first message in line may become the next turn, as soon as it is checked."""
+        return bool(
+            await conn.fetchval(
+                """
+                SELECT t.queue_paused_reason IS NULL AND t.archived_at IS NULL AND (
+                    SELECT head.state FROM agent_pending_messages head
+                    WHERE head.thread_id = t.id ORDER BY head.position LIMIT 1
+                ) = 'queued'
+                FROM agent_threads t WHERE t.id = $1
+                """,
+                thread_id,
+            )
+        )
+
     async def set_goal(
         self,
         *,
@@ -154,6 +177,20 @@ class PostgresGoalRepository(GoalRepository):
         goal: GoalInput,
         expected_revision: int | None = None,
     ) -> dict[str, Any] | None:
+        """Create, replace or edit the goal, returning it or ``None`` if not owned.
+
+        Raises ``GoalConflict`` when ``expected_revision`` no longer matches.
+        Replacing the objective mints a new ``goal_id`` and starts the round
+        count over; editing only the bound keeps both. A completed goal set again
+        is a new authorization and mints a new identity even when the text is
+        identical. A paused goal that is edited stays paused.
+
+        ``goal.max_rounds`` is tri-state: omitted leaves whatever bound the goal
+        already carries untouched, a number sets one, and an explicit ``null``
+        lifts one. A writer reads :attr:`GoalInput.states_max_rounds` rather than
+        the field, or an edit that only rewrites the objective would delete a
+        limit its owner stated.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchrow(
                 f"""
@@ -169,7 +206,7 @@ class PostgresGoalRepository(GoalRepository):
                 return None
             revision = int(current["goal_revision"] or 0)
             if expected_revision is not None and expected_revision != revision:
-                raise GoalConflict("This goal changed since you read it. Reload and try again.")
+                raise GoalConflict
             if await conn.fetchval(
                 ROUND_AS_WRITTEN_SQL,
                 thread_id,
@@ -179,9 +216,6 @@ class PostgresGoalRepository(GoalRepository):
             ):
                 # Its round is waiting already, and would only be replaced by the same one.
                 return await _read_goal(conn, thread_id)
-            # A finished goal is authorized again under a new identity, or an old report would
-            # look current.
-            reauthorized = current["goal_state"] == "complete"
             # Only the owner starts a paused goal again.
             state = "paused" if current["goal_state"] == "paused" else "active"
             await conn.execute(
@@ -191,13 +225,12 @@ class PostgresGoalRepository(GoalRepository):
                 goal.max_rounds,
                 new_goal_id(),
                 state,
-                reauthorized,
                 EDITED_WHILE_PAUSED_DETAIL,
                 # Only an explicit ``null`` lifts the owner's bound.
                 goal.states_max_rounds,
             )
             # A queued round belongs to the objective it was written for.
-            await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+            await end_turns(conn, RoundsWithdrawn([thread_id]))
             written = await conn.fetchrow(
                 f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1",
                 thread_id,
@@ -213,7 +246,6 @@ class PostgresGoalRepository(GoalRepository):
                 )
         return thread_goal(written)
 
-    @override
     async def pause_goal(
         self,
         *,
@@ -221,6 +253,11 @@ class PostgresGoalRepository(GoalRepository):
         revision: int,
         reason: GoalPauseReason,
     ) -> dict[str, Any] | None:
+        """``active`` → ``paused``, cancelling queued automatic rounds with it.
+
+        A pause never interrupts a turn that is already running: the owner's
+        "stop this" is the stop button, and this is "do not start another one".
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             written = await conn.fetchrow(
                 """
@@ -240,14 +277,34 @@ class PostgresGoalRepository(GoalRepository):
             )
             if written is None:
                 return None
-            await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+            await end_turns(conn, RoundsWithdrawn([thread_id]))
             await void_goal_wakeups(conn, thread_id, "goal paused")
             return await _read_goal(conn, thread_id)
 
-    @override
     async def resume_goal(
         self, *, thread_id: str, user_id: str, revision: int
     ) -> dict[str, Any] | None:
+        """``paused`` → ``active``, and record the obligation to schedule.
+
+        Returns the goal as written, or ``None`` when the revision moved under
+        the caller or the conversation has been deleted. The owner's
+        authorization is the trigger: no model report is needed to start
+        working again.
+
+        **Resuming releases a bound that has been spent.** A goal is only ever
+        bounded because the owner stated a number, and a goal sitting at that
+        number cannot be started again while it still applies — the very next
+        decision would read the same fact and pause it straight back, which
+        makes the only Resume control in the product a no-op. There is no other
+        way out: the round bound has no configuration surface. So the owner's
+        own "continue" is what lifts it, the new bound travels back in the
+        response, and the goal continues unbounded until it finishes or stops
+        for one of the reasons that still apply.
+
+        A bound that has *not* been reached is left exactly as it was: this is
+        not a general amnesty, and an owner who said "at most fifty" and paused
+        at three still gets fifty.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Checked in the write: a delete that commits after the caller's read keeps the
             # revision of a paused goal, and its rounds would run where nobody can see them.
@@ -288,10 +345,14 @@ class PostgresGoalRepository(GoalRepository):
             )
             return await _read_goal(conn, thread_id)
 
-    @override
     async def clear_goal(
         self, *, thread_id: str, user_id: str, expected_revision: int | None = None
     ) -> bool:
+        """Remove the goal entirely, cancelling any queued automatic round.
+
+        Raises ``GoalConflict`` when ``expected_revision`` no longer matches, so a
+        clear confirmed against one goal never removes a newer one.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if expected_revision is not None:
                 current = await conn.fetchrow(
@@ -305,7 +366,7 @@ class PostgresGoalRepository(GoalRepository):
                     user_id,
                 )
                 if current is not None and expected_revision != int(current["goal_revision"] or 0):
-                    raise GoalConflict("This goal changed since you read it. Reload and try again.")
+                    raise GoalConflict
             cleared = await conn.fetchval(
                 """
                 UPDATE agent_threads
@@ -324,11 +385,10 @@ class PostgresGoalRepository(GoalRepository):
             )
             if cleared is None:
                 return False
-            await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+            await end_turns(conn, RoundsWithdrawn([thread_id]))
             await void_goal_wakeups(conn, thread_id, "goal cleared")
         return True
 
-    @override
     async def apply_action(
         self,
         *,
@@ -340,6 +400,12 @@ class PostgresGoalRepository(GoalRepository):
         completed_by_job_id: str | None = None,
         conn: Any | None = None,
     ) -> dict[str, Any] | None:
+        """Write what the decision returned, if the goal has not moved since.
+
+        Returns the goal as written, or ``None`` when the revision changed — the
+        owner edited, paused or cleared the goal while this turn was finishing,
+        and their write is the one that stands.
+        """
         state, reason, detail, basis, completed_by = _action_columns(
             action, pause_reason, pause_detail, completed_by_job_id
         )
@@ -374,14 +440,31 @@ class PostgresGoalRepository(GoalRepository):
             if row is None:
                 return None
             if action.kind in ("pause", "complete"):
-                await own.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
+                await end_turns(own, RoundsWithdrawn([thread_id]))
                 await void_goal_wakeups(own, thread_id, f"goal {state}")
         return thread_goal(row)
 
-    @override
     async def sweep_goal_scheduling(
         self, *, arm_after_seconds: float, stalled_after_seconds: float
     ) -> dict[str, list[str]]:
+        """Recover goals whose scheduling obligation was lost, and pause the rest.
+
+        Three shapes are looked for, in this order:
+
+        * ``rearmed`` — an ``active`` goal whose parked wakeup is no longer
+          waiting on anything, or whose conversation has gone idle with no
+          wakeup at all. The decision is made again.
+        * ``stalled`` — an ``active`` goal with nothing queued, running or
+          pending for longer than ``stalled_after_seconds``. No path can
+          explain it, so it is paused and said so.
+
+        ``arm_after_seconds`` is how recent an idle goal's last write must be
+        for it to be re-armed rather than left to the stall check. The caller
+        reads both from the ``goals.arm_after_seconds`` and
+        ``goals.stalled_after_seconds`` settings.
+
+        Returns the thread ids by shape, for the caller's log line.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Registering a wait is a second write, so the turn can settle before it is named.
             unparked = await conn.fetch(
@@ -450,9 +533,7 @@ class PostgresGoalRepository(GoalRepository):
                     """,
                     [row["id"] for row in stale],
                 )
-                await conn.execute(
-                    CANCEL_QUEUED_GOAL_ROUNDS_SQL, [row["thread_id"] for row in withdrawn]
-                )
+                await end_turns(conn, RoundsWithdrawn([row["thread_id"] for row in withdrawn]))
             for row in withdrawn:
                 if row["goal_state"] != "active" or row["goal_id"] is None:
                     continue

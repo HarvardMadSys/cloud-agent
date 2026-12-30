@@ -30,7 +30,7 @@ export const readRuntimeSiteConfig = cache(async (): Promise<RuntimeSiteConfig> 
   // The browser tests run the app without a control-plane address.
   if (!api) return parseRuntimeSiteConfig(process.env);
   const sequence = ++readSequence;
-  const appearance = await readPublic(`${api}/v1/agent/site-config`, parseSavedAppearance);
+  const appearance = await readPublic(`${api}/v1/site-config`, parseSavedAppearance);
   // An older overlapping render must not replace a newer successful read.
   if (appearance && sequence > (lastKnownGood?.sequence ?? 0)) {
     lastKnownGood = { api, sequence, appearance };

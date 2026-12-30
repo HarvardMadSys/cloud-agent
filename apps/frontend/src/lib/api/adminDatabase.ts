@@ -11,7 +11,7 @@ export async function setupPgAdmin(
   signal?: AbortSignal,
 ): Promise<DatabaseTools> {
   return requestJson(
-    '/admin/agent/database-tools/setup',
+    '/v1/admin/database-tools/setup',
     jsonRequest('POST', { email, password }, signal),
   );
 }
@@ -27,26 +27,26 @@ export type DatabaseQuery = ApiSchemas['DatabaseQuery'];
 export type DatabaseQueryResult = ApiSchemas['DatabaseQueryResult'];
 
 export async function getDatabaseTools(signal?: AbortSignal): Promise<DatabaseTools> {
-  return getJson('/admin/agent/database-tools', signal);
+  return getJson('/v1/admin/database-tools', signal);
 }
 
 export async function getDatabaseTables(
   signal?: AbortSignal,
 ): Promise<ApiSchemas['DatabaseTables']> {
-  return getJson('/admin/agent/database/tables', signal);
+  return getJson('/v1/admin/database/tables', signal);
 }
 
 export async function queryDatabase(
   query: DatabaseQuery,
   signal?: AbortSignal,
 ): Promise<DatabaseQueryResult> {
-  return requestJson('/admin/agent/database/query', jsonRequest('POST', query, signal));
+  return requestJson('/v1/admin/database/query', jsonRequest('POST', query, signal));
 }
 
 export type DatabaseBackupStatus = ApiSchemas['DatabaseBackupStatus'];
 
 export async function getDatabaseBackupStatus(signal?: AbortSignal): Promise<DatabaseBackupStatus> {
-  return getJson('/admin/agent/database-backup', signal);
+  return getJson('/v1/admin/database-backup', signal);
 }
 
 /**
@@ -56,7 +56,7 @@ export async function getDatabaseBackupStatus(signal?: AbortSignal): Promise<Dat
 export async function downloadDatabaseBackup(
   signal?: AbortSignal,
 ): Promise<{ blob: Blob; filename: string }> {
-  const resp = await fetchWithAuth('/admin/agent/database-backup', {
+  const resp = await fetchWithAuth('/v1/admin/database-backup', {
     method: 'POST',
     signal,
     cache: 'no-store',

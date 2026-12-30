@@ -41,7 +41,7 @@ def _message(response: Any) -> str:
 def test_a_sandbox_connection_must_pin_an_exact_release() -> None:
     launch = {"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}
     with _client(FakeStore()) as client:
-        response = client.post("/v1/agent/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
+        response = client.post("/v1/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
     assert response.status_code == 400
     assert "exact release" in _message(response)
 
@@ -49,7 +49,7 @@ def test_a_sandbox_connection_must_pin_an_exact_release() -> None:
 def test_a_sandbox_connection_runs_only_a_package_runner() -> None:
     launch = {"command": "node", "args": ["server.js"]}
     with _client(FakeStore()) as client:
-        response = client.post("/v1/agent/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
+        response = client.post("/v1/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
     assert response.status_code == 400
     assert "npx or uvx" in _message(response)
 
@@ -60,7 +60,7 @@ def test_a_program_keeps_its_keys_sealed() -> None:
     body = {**_PLAYWRIGHT, "launch": launch, "env_secrets": {"API_KEY": "key-value"}}
     store = FakeStore()
     with _client(store) as client:
-        response = client.post("/v1/agent/mcp/connections", json=body)
+        response = client.post("/v1/mcp/connections", json=body)
 
     assert response.status_code == 201, response.text
     assert "key-value" not in response.text
@@ -75,7 +75,7 @@ def test_a_program_takes_keys_as_environment_values_not_a_sign_in() -> None:
     store = FakeStore()
     with _client(store) as client:
         response = client.post(
-            "/v1/agent/mcp/connections",
+            "/v1/mcp/connections",
             json={**_PLAYWRIGHT, "auth_kind": "static", "secret": "token-value"},
         )
     assert response.status_code == 400
@@ -98,7 +98,7 @@ def test_an_environment_name_no_process_can_take_is_refused(name: str, shown: st
     launch = {**_PLAYWRIGHT["launch"], "env": {name: "x"}}
     store = FakeStore()
     with _client(store) as client:
-        response = client.post("/v1/agent/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
+        response = client.post("/v1/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
 
     assert response.status_code == 400, response.text
     assert _message(response) == f"invalid environment variable name: {shown}"
@@ -150,7 +150,7 @@ def test_a_refused_string_shows_a_lone_surrogate_as_its_escape() -> None:
     store = FakeStore()
     with _client(store) as client:
         response = client.post(
-            "/v1/agent/mcp/connections",
+            "/v1/mcp/connections",
             content=json.dumps({**_PLAYWRIGHT, "launch": launch}),
             headers={"content-type": "application/json"},
         )
@@ -168,7 +168,7 @@ def test_a_launch_of_a_shape_no_launch_spec_takes_is_refused(
     launch = {**_PLAYWRIGHT["launch"], **fields}
     store = FakeStore()
     with _client(store) as client:
-        response = client.post("/v1/agent/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
+        response = client.post("/v1/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
 
     assert response.status_code == 400, response.text
     assert _message(response) == refusal
@@ -200,7 +200,7 @@ def test_an_edit_to_an_environment_name_no_process_can_take_is_refused(
     launch = {**_PLAYWRIGHT["launch"], "env": {name: "x"}}
     with _client(store) as client:
         response = client.patch(
-            f"/v1/agent/mcp/connections/{connection_id}",
+            f"/v1/mcp/connections/{connection_id}",
             json={"expected_config_revision": 1, "launch": launch},
         )
 
@@ -223,7 +223,7 @@ def test_an_edit_to_a_launch_of_a_shape_no_launch_spec_takes_is_refused(
     launch = {**_PLAYWRIGHT["launch"], **fields}
     with _client(store) as client:
         response = client.patch(
-            f"/v1/agent/mcp/connections/{connection_id}",
+            f"/v1/mcp/connections/{connection_id}",
             json={"expected_config_revision": 1, "launch": launch},
         )
 
@@ -238,7 +238,7 @@ def test_testing_a_program_makes_it_ready_to_turn_on_in_a_chat() -> None:
     store = FakeStore()
     connection_id = _program(store)
     with _client(store) as client:
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/test")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/test")
 
     assert response.status_code == 200, response.text
     assert response.json()["ok"] is True
@@ -252,7 +252,7 @@ def test_a_program_that_no_longer_passes_the_policy_fails_its_test() -> None:
     stale = {"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}
     connection_id = _program(store, launch=stale)
     with _client(store) as client:
-        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/test")
+        response = client.post(f"/v1/mcp/connections/{connection_id}/test")
 
     assert response.status_code == 200, response.text
     assert response.json()["ok"] is False
@@ -263,14 +263,14 @@ def test_a_program_that_no_longer_passes_the_policy_fails_its_test() -> None:
 
 def test_the_browser_presets_are_offered_and_accepted_as_templates() -> None:
     with _client(FakeStore()) as client:
-        listed = client.get("/v1/agent/mcp/connections").json()["templates"]
+        listed = client.get("/v1/mcp/connections").json()["templates"]
         sandbox = [template for template in listed if template.get("location") == "sandbox"]
         assert [template["name"] for template in sandbox] == [
             template["name"] for template in sandbox_servers.TEMPLATES
         ]
         for template in sandbox:
             response = client.post(
-                "/v1/agent/mcp/connections",
+                "/v1/mcp/connections",
                 json={
                     "label": template["label"],
                     "transport": template["transport"],
@@ -287,13 +287,13 @@ def test_a_sandbox_connection_keeps_its_owner() -> None:
     """A pinned package is saved as a sandbox connection, which only its owner can see."""
     store = FakeStore()
     with _client(store) as client:
-        response = client.post("/v1/agent/mcp/connections", json=_PLAYWRIGHT)
+        response = client.post("/v1/mcp/connections", json=_PLAYWRIGHT)
     assert response.status_code == 201, response.text
     created = response.json()
     assert created["location"] == "sandbox"
     assert created["transport"] == "stdio"
     with _client(store, user_id="someone-else") as client:
-        assert client.get("/v1/agent/mcp/connections").json()["connections"] == []
+        assert client.get("/v1/mcp/connections").json()["connections"] == []
     assert store.connections[int(created["id"])]["user_id"] == _OWNER
 
 
@@ -329,7 +329,7 @@ def test_a_chats_bindings_say_which_are_programs() -> None:
         {**_SELECTED, "connection_id": program, "alias": "browser"},
     ]
     with _client(store) as client:
-        response = client.get("/v1/agent/mcp/threads/thread-1/bindings")
+        response = client.get("/v1/tasks/thread-1/mcp-bindings")
 
     assert response.status_code == 200, response.text
     locations = {item["alias"]: item["location"] for item in response.json()["bindings"]}
@@ -353,9 +353,9 @@ def test_a_pasted_readme_command_is_shown_and_saved_at_its_current_release(
     _current_release(monkeypatch, "0.0.83")
     store = FakeStore()
     with _client(store) as client:
-        preview = client.post("/v1/agent/mcp/connections/import", json={"text": _README_PASTE})
+        preview = client.post("/v1/mcp/connections/import", json={"text": _README_PASTE})
         saved = client.post(
-            "/v1/agent/mcp/connections/import", json={"text": _README_PASTE, "save": True}
+            "/v1/mcp/connections/import", json={"text": _README_PASTE, "save": True}
         )
 
     assert preview.status_code == 200, preview.text
@@ -380,8 +380,8 @@ def test_a_pasted_name_npm_would_not_publish_is_named_and_not_saved(
     )
     store = FakeStore()
     with _client(store) as client:
-        preview = client.post("/v1/agent/mcp/connections/import", json={"text": paste})
-        saved = client.post("/v1/agent/mcp/connections/import", json={"text": paste, "save": True})
+        preview = client.post("/v1/mcp/connections/import", json={"text": paste})
+        saved = client.post("/v1/mcp/connections/import", json={"text": paste, "save": True})
 
     assert preview.status_code == 200, preview.text
     for answer in (preview, saved):
@@ -396,9 +396,9 @@ def test_a_paste_whose_release_cannot_be_looked_up_says_so_and_saves_nothing() -
     """The registry is unreachable here (tests/unit/conftest.py)."""
     store = FakeStore()
     with _client(store) as client:
-        preview = client.post("/v1/agent/mcp/connections/import", json={"text": _README_PASTE})
+        preview = client.post("/v1/mcp/connections/import", json={"text": _README_PASTE})
         saved = client.post(
-            "/v1/agent/mcp/connections/import", json={"text": _README_PASTE, "save": True}
+            "/v1/mcp/connections/import", json={"text": _README_PASTE, "save": True}
         )
 
     reason = (

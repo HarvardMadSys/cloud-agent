@@ -2,11 +2,9 @@ import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 import type { Sent } from './sent';
 
-const USAGE = '/admin/agent/usage';
+const USAGE = '/v1/admin/usage';
 
 export type AdminUsageAggregate = Sent<ApiSchemas['AdminUsageAggregate']>;
-
-export type AdminUsageGroup = Sent<ApiSchemas['AdminUsageGroup']>;
 
 export type AdminUsageBreakdown = Sent<ApiSchemas['AdminUsageBreakdown']>;
 
@@ -21,7 +19,8 @@ export type AdminUsageAccount = Sent<ApiSchemas['AdminUsageAccount']>;
  */
 export type AdminUsageProvidedCost = Sent<ApiSchemas['AdminUsageProvidedCost']>;
 
-export type AdminUsagePreviousCost = Sent<ApiSchemas['AdminUsagePreviousCost']>;
+/** Of one whole UTC day; today's so far. */
+export type AdminUsageDayCost = Sent<ApiSchemas['AdminUsageDayCost']>;
 
 export type AdminUsage = Sent<ApiSchemas['AdminUsageResponse']>;
 

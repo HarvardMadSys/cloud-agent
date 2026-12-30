@@ -2,32 +2,45 @@
 
 import { useEffect, useRef } from 'react';
 
-import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
-import { onDemand, useLoadWhen } from '@/lib/onDemand';
+import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
 
+import { focusSetting } from './focusSetting';
+import { LeaveQuestion } from './LeaveQuestion';
 import { SaveBar } from './SaveBar';
+import type { Change } from './types';
 import { useLeaveGuard } from './useLeaveGuard';
 import type { ValueEditor } from './useValueEditor';
 import type { ConsequenceCounts } from './ValueReview';
-import { countOf } from './words';
+import { useValueWords, type ValueWords } from './valueWords';
 
-const ValueReview = onDemand(
-  () => import('./ValueReview').then((module) => module.ValueReview),
-  ({ editor }, waiting) => (
+function ReviewWaiting({ onClose, waiting }: { onClose: () => void; waiting: Waiting }) {
+  const { lang, review, closeReview } = useValueWords();
+  return (
     <DialogFrame
-      title="Review"
-      closeLabel="Close review"
-      onClose={editor.closeReview}
+      title={review}
+      closeLabel={closeReview}
+      onClose={onClose}
       size="xl"
       sheet
-      lang="en"
+      lang={lang}
+      // The room of the review's buttons, which come with it.
+      footer={<span aria-hidden="true" className="ui-button invisible" />}
     >
       <PartWaiting {...waiting} />
     </DialogFrame>
-  ),
+  );
+}
+
+const ValueReview = onDemand(
+  () =>
+    // With what says that it is saved, so that no save waits for that or goes without Undo.
+    Promise.all([import('./ValueReview'), import('./savedMessage')]).then(
+      ([module]) => module.ValueReview,
+    ),
+  ({ editor }, waiting) => <ReviewWaiting onClose={editor.closeReview} waiting={waiting} />,
 );
 
 /** Ctrl or ⌘ and S, which the browser keeps while there is nothing to review. */
@@ -47,41 +60,14 @@ function useReviewKey(active: boolean, review: () => void) {
   }, [active]);
 }
 
-function LeaveQuestion({
-  editor,
-  onStay,
-  onLeave,
-}: {
-  editor: ValueEditor;
-  onStay: () => void;
-  onLeave: () => void;
-}) {
-  const names = editor.unsaved.map(({ field }) => field.label).join(', ');
-  return (
-    <DialogFrame
-      title="Leave without saving?"
-      closeLabel="Stay"
-      closeButton={false}
-      onClose={onStay}
-      initialFocus="button[data-stay]"
-      size="md"
-      lang="en"
-      bodyDescribes
-      footer={
-        <>
-          <Button onClick={onLeave}>Leave</Button>
-          <Button look="primary" data-stay="" onClick={onStay}>
-            Stay
-          </Button>
-        </>
-      }
-    >
-      <p className="text-sm leading-6 text-secondary">
-        {countOf(editor.unsaved.length, 'change')} {editor.unsaved.length === 1 ? 'is' : 'are'} not
-        saved: {names}.
-      </p>
-    </DialogFrame>
-  );
+/** What the bar says of the changes that no save holds. */
+function leftOutInBar({ leftOut, discard }: ValueEditor, list: ValueWords['list']) {
+  if (!leftOut.length) return undefined;
+  return {
+    names: list(leftOut.map(({ field }) => field.label)),
+    why: [...new Set(leftOut.map(({ why }) => why))].join(' '),
+    onDiscard: () => discard(leftOut),
+  };
 }
 
 /**
@@ -92,39 +78,60 @@ export function ValueEditing({
   editor,
   counts,
   takesNote = false,
+  remark,
+  inside,
+  onNoneShown,
 }: {
   editor: ValueEditor;
   /** How the consequences that name a count are counted. */
   counts?: ConsequenceCounts;
   /** Whether the save keeps a note with the change. */
   takesNote?: boolean;
+  /** What the review says of these changes together. */
+  remark?: (changes: Change[]) => string | null;
+  /** Which other addresses this editor is on, so that a move to one leaves nothing behind. */
+  inside?: (pathname: string) => boolean;
+  /** Takes the focus from the bar where none of the settings that were changed is shown. */
+  onNoneShown?: () => void;
 }) {
-  const { unsaved, blocked } = editor;
+  const { unsaved, leftOut, blockedWhy } = editor;
+  const { list } = useValueWords();
   const count = unsaved.length;
   useLoadWhen(count > 0, ValueReview);
   useReviewKey(count > 0, editor.review);
-  const { leave, stay } = useLeaveGuard(count > 0);
-  const first = useRef<string>();
-  if (count) first.current = unsaved[0].id;
-  /** The first control that was changed, where its row is in view. */
+  const { leave, stay } = useLeaveGuard(count + leftOut.length > 0, inside);
+  const changed = useRef<string[]>([]);
+  if (count) changed.current = unsaved.map(({ id }) => id);
+  /** To the first setting that was changed and is shown. */
   const focusRow = () => {
-    const row = document.querySelector(`[data-setting="${CSS.escape(first.current ?? '')}"]`);
-    row?.querySelector('label')?.control?.focus({ preventScroll: true });
+    if (!changed.current.some(focusSetting)) onNoneShown?.();
   };
   return (
     <>
       <SaveBar
         count={count}
         places={[...new Set(unsaved.map(({ field }) => field.path[0]))]}
-        blockedBy={blocked?.label}
-        onDiscard={editor.discard}
+        blocked={blockedWhy}
+        leftOut={leftOutInBar(editor, list)}
+        onDiscard={() => editor.discard()}
         onReview={editor.review}
         onDown={focusRow}
       />
       {editor.reviewing ? (
-        <ValueReview editor={editor} counts={counts} takesNote={takesNote} />
+        <ValueReview
+          editor={editor}
+          counts={counts}
+          takesNote={takesNote}
+          remark={remark?.(unsaved.map(({ change }) => change))}
+        />
       ) : null}
-      {leave ? <LeaveQuestion editor={editor} onStay={stay} onLeave={leave} /> : null}
+      {leave ? (
+        <LeaveQuestion
+          names={[...unsaved, ...leftOut].map(({ field }) => field.label)}
+          onStay={stay}
+          onLeave={leave}
+        />
+      ) : null}
     </>
   );
 }

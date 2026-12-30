@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_accounts
 from cloud_agent.domain.accounts import AccountRecord
@@ -38,11 +39,16 @@ class _Accounts:
     def __init__(self, *records: AccountRecord) -> None:
         self.records = {record.id: record for record in records}
         self.asked: list[list[str]] = []
+        self.searched: list[tuple[str, int]] = []
 
     async def get_accounts(self, account_ids: list[str]) -> list[AccountRecord]:
         self.asked.append(list(account_ids))
         # The store answers in no set order; the route keeps the order asked.
         return [self.records[i] for i in reversed(account_ids) if i in self.records]
+
+    async def find_accounts(self, *, query: str, limit: int) -> list[AccountRecord]:
+        self.searched.append((query, limit))
+        return list(self.records.values())[:limit]
 
 
 @pytest.fixture
@@ -53,7 +59,7 @@ async def lookup(monkeypatch):
         _record("01USER", email="user@example.edu"),
     )
     app = FastAPI()
-    app.state.storage = SimpleNamespace(local_accounts=accounts)
+    use_services(app, storage=SimpleNamespace(local_accounts=accounts))
     app.include_router(admin_accounts.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, accounts
@@ -85,3 +91,29 @@ async def test_lookup_needs_an_administrator_and_at_least_one_id(lookup):
     }
     assert (await client.get("/v1/admin/accounts/lookup", headers=ADMIN)).status_code == 422
     assert accounts.asked == []
+
+
+async def test_finds_accounts_by_words_up_to_a_small_limit(lookup):
+    client, accounts = lookup
+
+    async def answer(**params: object) -> tuple[int, list[str]]:
+        response = await client.get("/v1/admin/accounts/lookup", params=params, headers=ADMIN)
+        found = response.json().get("accounts", [])
+        return response.status_code, [entry["id"] for entry in found]
+
+    assert await answer(q=" ops ", limit=1) == (200, ["01ADMIN"])
+    assert await answer(q="ops") == (200, ["01ADMIN", "01USER"])
+    assert accounts.searched == [("ops", 1), ("ops", 20)]
+    for limit in (0, 21):
+        assert (await answer(q="ops", limit=limit))[0] == 422
+    assert (await answer(q="x" * 321))[0] == 422
+    assert len(accounts.searched) == 2
+
+
+@pytest.mark.parametrize("params", [{}, {"q": ""}, {"q": "  "}, {"id": "01USER", "q": "ops"}])
+async def test_the_lookup_takes_ids_or_words_and_not_both(lookup, params):
+    client, accounts = lookup
+    refused = await client.get("/v1/admin/accounts/lookup", params=params, headers=ADMIN)
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["error"]["type"] == "invalid_lookup"
+    assert accounts.asked == [] and accounts.searched == []

@@ -6,12 +6,14 @@ import contextlib
 import io
 import json
 import subprocess
+import tempfile
 import threading
 import time
 import zipfile
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
@@ -23,7 +25,12 @@ from cloud_agent_host.container.chat_sandbox_writers import WritersStillStopped
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.member_setup import history_program
-from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition, SessionLeaseLost
+from cloud_agent_host.session_lifecycle import (
+    RunsNotEnded,
+    SessionBusy,
+    SessionInTransition,
+    SessionLeaseLost,
+)
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_host.supervisor import group_history, workspace_history
 from cloud_agent_host.supervisor.group_history import GroupHistory
@@ -31,9 +38,6 @@ from cloud_agent_host.supervisor.group_stop import detach_members_locked
 from cloud_agent_host.supervisor.unresumed_writers import freeze_writers
 from cloud_agent_host.workspace_history import program, restoring
 from cloud_agent_host.workspace_history.guest_files import HistoryError
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 _SOURCE, _PEER = "athr_source", "athr_peer"
 #: Only a test that fails waits this long. A busy disk can hold up the real program for seconds.
@@ -577,7 +581,7 @@ def test_a_run_after_an_unanswered_restore_asks_the_program_though_it_has_a_poin
 def test_a_restore_waits_for_requests_and_is_refused_while_a_run_goes_on(
     chat: _Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(SessionBusy, match="runs"):
+    with pytest.raises(RunsNotEnded, match="runs"):
         chat.history.restore_point(_SOURCE, "p", request_id="r1", asked_at=1)
     point = _settled(chat)
     token, _ = chat.supervisor.operation_opened(_SOURCE, reads_only=True)
@@ -618,14 +622,14 @@ def test_a_restore_waits_until_a_lost_run_and_its_commands_have_ended(
     def close() -> None:
         # The lease is gone, and the CLI may still finish an edit.
         assert member.lease_token is None
-        with pytest.raises(SessionBusy, match="runs"):
+        with pytest.raises(RunsNotEnded, match="runs"):
             restore("r1")
         closes()
         order.append("closed")
 
     monkeypatch.setattr(transport, "close", close)
     # The host has not heard yet that the control plane gave the run up.
-    with pytest.raises(SessionBusy, match="runs"):
+    with pytest.raises(RunsNotEnded, match="runs"):
         restore("r1")
     chat.supervisor.abandon(_SOURCE, token, lost=True)
 
@@ -880,15 +884,18 @@ def test_the_installed_program_is_the_same_every_time_and_runs_by_itself(tmp_pat
     assert "cloud_agent_host/workspace_history/program.py" in names
     program = tmp_path / "history.pyz"
     program.write_bytes(content)
-    (tmp_path / "workspace").mkdir()
-    request = {
-        "command": "capture",
-        "workspace": str(tmp_path / "workspace"),
-        "store": str(tmp_path / "store"),
-    }
-    done = subprocess.run(
-        ["python3", "-I", str(program), json.dumps(request)], capture_output=True, text=True
-    )
+    # In memory: the program waits until all that the machine writes to this filesystem is there.
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as memory:
+        workspace = Path(memory, "workspace")
+        workspace.mkdir()
+        request = {
+            "command": "capture",
+            "workspace": str(workspace),
+            "store": str(Path(memory, "store")),
+        }
+        done = subprocess.run(
+            ["python3", "-I", str(program), json.dumps(request)], capture_output=True, text=True
+        )
     assert (done.returncode, done.stderr) == (0, "")
     assert json.loads(done.stdout)["files"] == 0
 

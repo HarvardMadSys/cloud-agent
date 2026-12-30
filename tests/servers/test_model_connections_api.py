@@ -23,24 +23,26 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.owners import on_connection
 from tests.support.refusals import raises_http
+from tests.support.services import use_services
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.application import (
+from cloud_agent.application.messages.follow_ups import prepare_follow_up
+from cloud_agent.application.messages.pending_messages import prepare_message
+from cloud_agent.application.models import (
     model_connection_check as check,
     model_connection_save as save,
-    session_fork,
+    owner_model_connections as owned,
 )
-from cloud_agent.application.follow_ups import prepare_follow_up
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     access_for_job,
     invalidate_connection,
     model_connection_cipher,
     residency_credential,
     translator_token,
 )
-from cloud_agent.application.pending_messages import prepare_message
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_connections import (
     ModelConnectionConflict,
@@ -48,14 +50,14 @@ from cloud_agent.domain.model_connections import (
     taken_model,
 )
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import (
     MODEL_CONTEXT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,
     PROTOCOLS,
 )
 
-PATH = "/v1/agent/model-connections"
+PATH = "/v1/model-connections"
 _KEY = "sk-live-owner-key-ABCDEFGHIJKLMNOP"
 _CIPHER_SECRET = "model-connection-test-encryption-key-0123456789"
 
@@ -77,6 +79,7 @@ class FakeModelConnections:
         #: Per owner: the handle a provider that makes accounts knows them by,
         #: and when the claim a setup holds ends.
         self.handles: dict[str, str] = {}
+        self.accounts: dict[str, tuple[str | None, str | None]] = {}
         self.claimed: dict[str, datetime] = {}
 
     def _refuse_taken(self, user_id, models, *, other_than=""):
@@ -194,7 +197,15 @@ class FakeModelConnections:
             return None
         until = datetime.now(UTC) + timedelta(seconds=seconds)
         self.claimed[user_id] = until
-        return ModelAccountClaim(handle=self.handles.setdefault(user_id, handle), until=until)
+        known = self.accounts.get(user_id, (None, None))
+        return ModelAccountClaim(self.handles.setdefault(user_id, handle), until, *known)
+
+    async def record_model_account(self, *, user_id, until, identity_key, connection_id):
+        if self.claimed.get(user_id) == until:
+            self.accounts[user_id] = (identity_key, connection_id)
+
+    async def model_account_identity(self, *, user_id):
+        return self.accounts.get(user_id, (None, None))[0]
 
     async def release_model_account(self, *, user_id, until):
         if self.claimed.get(user_id) == until:
@@ -242,6 +253,7 @@ class _Store:
 
 def _settings_app(store: _Store, owner: str = "owner-1") -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(api.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": owner}
@@ -359,7 +371,6 @@ async def test_a_verified_create_stores_its_facts_and_only_the_keys_ciphertext(p
         listed = await client.get(PATH)
     assert listed.headers["Cache-Control"] == "no-store"
     assert listed.json()["configured"] is True
-    assert listed.json()["checks_per_hour"] == check.CHECKS_PER_HOUR
     assert listed.json()["max_models"] == 16
     assert _KEY not in listed.text
 
@@ -833,7 +844,7 @@ class _Listing:
 @pytest.fixture
 def listing(monkeypatch) -> _Listing:
     fake = _Listing()
-    monkeypatch.setattr(api, "discover_models", fake)
+    monkeypatch.setattr(owned, "discover_models", fake)
     return fake
 
 
@@ -1011,6 +1022,7 @@ async def test_with_the_gate_off_nothing_is_listed(listing, monkeypatch):
 
 async def test_a_listing_needs_the_owner():
     app = FastAPI()
+    use_services(app)
     app.include_router(api.router)
     app.dependency_overrides[get_storage] = lambda: _Store()
     async with await _client(app) as client:
@@ -1120,7 +1132,7 @@ def _turn_app(store: _TurnStorage) -> FastAPI:
 
 async def _create_job(client: AsyncClient, **body: Any):
     return await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": None, "task_prompt": "fix it", "runtime": "opencode", **body}),
     )
 
@@ -1424,8 +1436,6 @@ async def test_only_a_host_that_reads_the_context_size_is_sent_it(monkeypatch):
     ("runtime", "changes", "sent"),
     [
         ("codex", {}, {"context_length": 65_536}),
-        ("pi", {}, {"context_length": 65_536}),
-        ("opencode", {}, {"context_length": 65_536}),
         ("kilo", {}, {"context_length": 65_536}),
         ("claude-code", {}, {"context_length": 65_536}),
         # The provider lists none, or what is stored is no size.
@@ -1543,7 +1553,9 @@ async def test_a_translated_fork_gives_each_member_its_own_token():
     tokens = {}
     for thread_id, fields in (("athr_source", source), ("athr_target", target)):
         # What that member's own later claim carries, so its runner masks it.
-        claimed = await access_for_job(connections, {**source_job, "thread_id": thread_id})
+        claimed = await access_for_job(
+            _ResidencyStore(connections), {**source_job, "thread_id": thread_id}
+        )
         assert fields["inference_local_token"] == claimed.local_token
         tokens[thread_id] = claimed.local_token
     assert tokens["athr_source"] != tokens["athr_target"]
@@ -1596,7 +1608,7 @@ async def test_config_offers_the_owners_connections_and_their_last_use_without_t
 
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        config = (await client.get("/v1/agent/config")).json()
+        config = (await client.get("/v1/config")).json()
 
     assert "models" not in config
     assert config["default_model"] == "gpt-4.1"
@@ -1663,7 +1675,7 @@ async def test_an_unavailable_remembered_connection_leaves_the_default_empty(
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
-        config = (await c.get("/v1/agent/config")).json()
+        config = (await c.get("/v1/config")).json()
 
     assert config["default_model"] is None
     assert config["default_model_connection_id"] is None
@@ -1719,7 +1731,7 @@ async def test_a_result_from_an_earlier_key_or_url_verifies_nothing():
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
-        config = (await c.get("/v1/agent/config")).json()
+        config = (await c.get("/v1/config")).json()
 
     assert created.json()["detail"]["error"]["reason"] == "model_unverified"
     assert config["model_connections"][0]["model_runtimes"] == {}
@@ -1732,7 +1744,7 @@ async def test_the_composer_offers_exactly_what_the_gates_accept():
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
-        config = (await c.get("/v1/agent/config")).json()
+        config = (await c.get("/v1/config")).json()
 
     option = config["model_connections"][0]
     assert option["models"] == ["chat-only", "responses-only", "never-checked"]

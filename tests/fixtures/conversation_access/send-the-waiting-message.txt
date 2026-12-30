@@ -1,0 +1,129 @@
+== all granted
+advanced 1
+turn human succeeded
+turn human queued
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== account withdrawn
+advanced 1
+turn human succeeded
+message held: Agent access has not been granted for this account.
+== account unknown
+advanced 1
+turn human succeeded
+message held: Agent access has not been granted for this account.
+== account store silent
+advanced 1
+turn human succeeded
+message queued
+log agent_local_directory_unavailable
+log agent_pending_message_check_unavailable reason=agent_access_unavailable
+== repository lost
+advanced 1
+turn human succeeded
+message held: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+github GET /repos/owner/name/installation
+== repository renamed
+advanced 1
+turn human succeeded
+message held: 'owner/name' is now 'owner/new-name' on GitHub. Start a new chat with 'owner/new-name'. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== repository withheld
+advanced 1
+turn human succeeded
+message held: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== GitHub to reconnect
+advanced 1
+turn human succeeded
+message held: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
+== GitHub silent
+advanced 1
+turn human succeeded
+message queued
+github GET /repos/owner/name/installation
+log agent_pending_message_check_failed
+== connection store silent
+advanced 1
+turn human succeeded
+message queued
+log agent_pending_message_check_failed
+== on the allowlist
+advanced 1
+turn human succeeded
+turn human queued
+== no App
+advanced 1
+turn human succeeded
+message held: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+== App not loaded
+advanced 1
+turn human succeeded
+message queued
+== team left
+advanced 1
+turn human succeeded
+turn human queued
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== everything lost
+advanced 1
+turn human succeeded
+message held: Agent access has not been granted for this account.
+== repository lost, account store silent
+advanced 1
+turn human succeeded
+message queued
+log agent_local_directory_unavailable
+log agent_pending_message_check_unavailable reason=agent_access_unavailable
+== team left, GitHub silent
+advanced 1
+turn human succeeded
+message queued
+github GET /repos/owner/name/installation
+log agent_pending_message_check_failed
+== no repository
+advanced 1
+turn human succeeded
+turn human queued
+== project: all granted
+advanced 1
+turn human succeeded
+turn human queued
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+== project: one repository lost
+advanced 1
+turn human succeeded
+message held: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+== project: one repository renamed
+advanced 1
+turn human succeeded
+message held: 'owner/name' is now 'owner/new-name' on GitHub. Edit the project 'Shop': replace 'owner/name' with 'owner/new-name', then start a new chat in it. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== project: one repository silent
+advanced 1
+turn human succeeded
+message queued
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+log agent_pending_message_check_failed
+== project: one lost and one silent
+advanced 1
+turn human succeeded
+message held: You have not connected 'owner/second' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation

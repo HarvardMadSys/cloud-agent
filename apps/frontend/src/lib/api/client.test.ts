@@ -32,11 +32,11 @@ describe('fetchWithAuth', () => {
   });
 
   it('sends the session cookie and no bearer token', async () => {
-    await fetchWithAuth('/v1/agent/jobs');
+    await fetchWithAuth('/v1/tasks');
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://api.example.org/v1/agent/jobs');
+    expect(url).toBe('https://api.example.org/v1/tasks');
     expect(init.credentials).toBe('include');
     expect(new Headers(init.headers ?? {}).get('Authorization')).toBeNull();
   });
@@ -48,15 +48,15 @@ describe('fetchWithAuth', () => {
     window.addEventListener(ADMIN_REQUEST_EVENT, listen);
     try {
       const reads = [
-        fetchWithAuth('/admin/agent/overview'),
-        fetchWithAuth('/admin/agent/database/query', { method: 'POST' }),
-        fetchWithAuth('/admin/agent/database-backup', { method: 'POST' }),
+        fetchWithAuth('/v1/admin/overview'),
+        fetchWithAuth('/v1/admin/database/query', { method: 'POST' }),
+        fetchWithAuth('/v1/admin/database-backup', { method: 'POST' }),
       ];
       const changes = [
         fetchWithAuth('/v1/admin/accounts/one', { method: 'PATCH' }),
-        fetchWithAuth('/admin/agent/runner-hosts/one', { method: 'DELETE' }),
+        fetchWithAuth('/v1/admin/hosts/one', { method: 'DELETE' }),
       ];
-      const others = [fetchWithAuth('/v1/agent/jobs', { method: 'POST' })];
+      const others = [fetchWithAuth('/v1/tasks', { method: 'POST' })];
       await Promise.all([...reads, ...changes, ...others]);
       expect(told.map((request) => request.changes)).toEqual([false, false, false, true, true]);
       expect((await told[0].answer).status).toBe(200);
@@ -66,7 +66,7 @@ describe('fetchWithAuth', () => {
   });
 
   it('keeps credentials on a caller that supplied its own headers', async () => {
-    await fetchWithAuth('/v1/agent/jobs', {
+    await fetchWithAuth('/v1/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -78,10 +78,10 @@ describe('fetchWithAuth', () => {
 
   // Under the default, a page opened with Back is given stored answers without asking the server.
   it('has the browser ask the server on every read, streams included', async () => {
-    await fetchWithAuth('/v1/agent/jobs');
-    await fetchWithAuth('/v1/agent/changes', { headers: { Accept: 'text/event-stream' } });
-    await fetchWithAuth('/v1/agent/insights', { cache: 'no-store' });
-    await fetchWithAuth('/v1/agent/jobs', { method: 'POST' });
+    await fetchWithAuth('/v1/tasks');
+    await fetchWithAuth('/v1/changes', { headers: { Accept: 'text/event-stream' } });
+    await fetchWithAuth('/v1/insights', { cache: 'no-store' });
+    await fetchWithAuth('/v1/tasks', { method: 'POST' });
 
     const modes = fetchMock.mock.calls.map(([, init]) => init.cache);
     expect(modes).toEqual(['no-cache', 'no-cache', 'no-store', undefined]);
@@ -92,7 +92,7 @@ describe('fetchWithAuth', () => {
     const expired = vi.fn();
     window.addEventListener(AUTH_EXPIRED_EVENT, expired);
 
-    const resp = await fetchWithAuth('/v1/agent/jobs');
+    const resp = await fetchWithAuth('/v1/tasks');
 
     expect(resp.status).toBe(401);
     expect(expired).toHaveBeenCalledOnce();
@@ -105,7 +105,7 @@ describe('fetchWithAuth', () => {
     const expired = vi.fn();
     window.addEventListener(AUTH_EXPIRED_EVENT, expired);
 
-    await fetchWithAuth('/v1/agent/jobs');
+    await fetchWithAuth('/v1/tasks');
 
     expect(expired).not.toHaveBeenCalled();
     window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
@@ -133,7 +133,7 @@ describe('fetchWithAuth on a 429', () => {
       .mockResolvedValueOnce(limited())
       .mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
 
-    const read = fetchWithAuth('/v1/agent/jobs/j1');
+    const read = fetchWithAuth('/v1/turns/j1');
     await vi.advanceTimersByTimeAsync(400);
     // Not at once: the limit has not cleared yet.
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -148,7 +148,7 @@ describe('fetchWithAuth on a 429', () => {
       .mockResolvedValueOnce(limited({ 'Retry-After': '5' }))
       .mockResolvedValue(new Response('{}', { status: 200 }));
 
-    const read = fetchWithAuth('/v1/agent/environments');
+    const read = fetchWithAuth('/v1/environments');
     await vi.advanceTimersByTimeAsync(4_900);
     expect(fetchMock).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(2_000);
@@ -161,9 +161,9 @@ describe('fetchWithAuth on a 429', () => {
       .mockResolvedValueOnce(limited({ 'Retry-After': '3' }))
       .mockResolvedValue(new Response('{}', { status: 200 }));
 
-    const first = fetchWithAuth('/v1/agent/jobs/j1');
+    const first = fetchWithAuth('/v1/turns/j1');
     await vi.advanceTimersByTimeAsync(0);
-    const second = fetchWithAuth('/v1/agent/jobs/j2');
+    const second = fetchWithAuth('/v1/turns/j2');
     await vi.advanceTimersByTimeAsync(2_900);
     expect(fetchMock).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(3_000);
@@ -176,7 +176,7 @@ describe('fetchWithAuth on a 429', () => {
   it('returns the 429 once the read has been refused too often', async () => {
     fetchMock.mockImplementation(async () => limited());
 
-    const read = fetchWithAuth('/v1/agent/jobs/j1');
+    const read = fetchWithAuth('/v1/turns/j1');
     await vi.advanceTimersByTimeAsync(60_000);
 
     const resp = await read;
@@ -205,7 +205,7 @@ describe('fetchWithAuth on a 429', () => {
       message,
     });
     await vi.advanceTimersByTimeAsync(0);
-    const other = fetchWithAuth('/v1/agent/jobs/j2');
+    const other = fetchWithAuth('/v1/turns/j2');
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -231,7 +231,7 @@ describe('fetchWithAuth on a 429', () => {
   it('never repeats a write', async () => {
     fetchMock.mockResolvedValue(limited());
 
-    const resp = await fetchWithAuth('/v1/agent/jobs', { method: 'POST', body: '{}' });
+    const resp = await fetchWithAuth('/v1/tasks', { method: 'POST', body: '{}' });
 
     expect(resp.status).toBe(429);
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -240,7 +240,7 @@ describe('fetchWithAuth on a 429', () => {
   it('leaves a stream to its own reconnect schedule', async () => {
     fetchMock.mockResolvedValue(limited());
 
-    const resp = await fetchWithAuth('/v1/agent/changes', {
+    const resp = await fetchWithAuth('/v1/changes', {
       headers: { Accept: 'text/event-stream' },
     });
 
@@ -252,7 +252,7 @@ describe('fetchWithAuth on a 429', () => {
     fetchMock.mockResolvedValue(limited({ 'Retry-After': '5' }));
     const controller = new AbortController();
 
-    const read = fetchWithAuth('/v1/agent/jobs/j1', { signal: controller.signal });
+    const read = fetchWithAuth('/v1/turns/j1', { signal: controller.signal });
     const settled = expect(read).rejects.toMatchObject({ name: 'AbortError' });
     await vi.advanceTimersByTimeAsync(100);
     controller.abort();

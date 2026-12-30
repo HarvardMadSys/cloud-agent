@@ -80,19 +80,46 @@ def test_the_name_is_escaped_in_html_mail() -> None:
     assert "A &amp; B &lt;Agent&gt;" in body and "<Agent>" not in body
 
 
+@pytest.mark.parametrize("name", ["Free Agent", "Example Lab Agent"])
+def test_no_mail_puts_an_article_before_the_name(name: str) -> None:
+    """Whether it is "a" or "an" depends on the name that the deployment has chosen."""
+    _named(name)
+    announcement = render_broadcast(
+        template_key=None, template_vars={}, subject="Update", body_markdown="Hello."
+    )
+    texts = [announcement.html]
+    for kind in KINDS:
+        texts.extend(render(_mail(kind)))
+    for text in texts:
+        assert f" a {name}" not in text and f" an {name}" not in text
+
+
+@pytest.mark.parametrize("mark", list(".!?\u3002\uff01\uff1f"))
+def test_a_name_that_ends_with_a_mark_gets_no_full_stop(mark: str) -> None:
+    _named(f"Example{mark}")
+    announcement = render_broadcast(
+        template_key=None, template_vars={}, subject="Update", body_markdown="Hello."
+    )
+    texts = [announcement.html]
+    for kind in KINDS:
+        texts.extend(render(_mail(kind)))
+    assert f"an account at Example{mark}</p>" in announcement.html
+    assert not [text for text in texts if f"Example{mark}." in text]
+
+
 def test_administrator_mail_names_the_configured_application() -> None:
     _named("Free Agent")
     custom = render_broadcast(
         template_key=None, template_vars={}, subject="Update", body_markdown="Hello."
     )
-    assert "You received this because you have a Free Agent account." in custom.html
+    assert "You received this because you have an account at Free Agent." in custom.html
     templated = render_broadcast(
         template_key="announcement",
         template_vars={"feature_name": "Memory", "description": "New in {site_name}."},
         subject="",
         body_markdown="",
     )
-    assert "Free Agent account" in templated.html
+    assert "an account at Free Agent" in templated.html
     assert "Cloud Agent" not in templated.html + templated.text + templated.subject
 
 
@@ -123,6 +150,11 @@ async def test_mcp_client_registration_names_the_configured_application(monkeypa
         registration_endpoint="https://auth.example/register",
     )
     await oauth_authorization._register_client(
-        metadata, policy=None, base_url="https://agent.example.edu", connection_id=7
+        metadata,
+        policy=None,
+        base_url="https://agent.example.edu",
+        connection_id=7,
+        scopes=("read",),
+        granted=(),
     )
     assert sent[0]["client_name"] == "Free Agent"

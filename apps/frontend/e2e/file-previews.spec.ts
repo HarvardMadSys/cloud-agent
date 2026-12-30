@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test';
-import { noUnknownCalls } from './fixture';
+import type { Locator, Page } from '@playwright/test';
+import { noUnknownCalls, openWorkspace } from './fixture';
 import { expect, test } from './network-change';
 import { openFiles } from './workspaceFiles';
 
@@ -41,6 +41,13 @@ const NOTEBOOK = JSON.stringify({
   ],
 });
 
+/** The width of a picture's own: an SVG is in a frame. */
+async function drawnWidth(picture: Locator): Promise<number> {
+  const framed = await picture.evaluate((node) => node.tagName === 'IFRAME');
+  const image = framed ? picture.contentFrame().locator('img') : picture;
+  return image.evaluate((node: HTMLImageElement) => node.naturalWidth);
+}
+
 test.afterEach(noUnknownCalls);
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -74,9 +81,7 @@ test('a table scrolls under its headings, a plot fits, and a notebook reads down
 
   await workspace.getByRole('button', { name: 'plot.svg' }).click();
   const plot = workspace.getByRole('img', { name: 'Preview of plot.svg' });
-  await expect
-    .poll(() => plot.evaluate((image: HTMLImageElement) => image.naturalWidth))
-    .toBeGreaterThan(0);
+  await expect.poll(() => drawnWidth(plot)).toBeGreaterThan(0);
   await expect(plot).toBeInViewport({ ratio: 1 });
   expect((await plot.boundingBox())!.width).toBeGreaterThan(300);
   await shot('plot');
@@ -88,7 +93,11 @@ test('a table scrolls under its headings, a plot fits, and a notebook reads down
   const pane = workspace.getByRole('region', { name: 'Preview of work.ipynb' });
   expect(await pane.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
   const picture = workspace.getByRole('img', { name: 'Output image' });
-  expect((await picture.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await expect.poll(() => drawnWidth(picture)).toBeGreaterThan(0);
+  const box = (await picture.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(390);
+  // As tall as the drawing, which is half as tall as it is wide.
+  expect(box.height).toBeCloseTo(box.width / 2, 0);
   await shot('notebook');
   expect(await page.title()).toBe(title);
 });
@@ -147,17 +156,14 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
     void dialog.dismiss();
   });
   page.on('console', (message) => {
-    // The fixture has no telemetry to give, whatever is opened.
-    if (message.type() !== 'error' || message.location().url.endsWith('/trajectory-telemetry'))
-      return;
-    failures.push(message.text());
+    if (message.type() === 'error') failures.push(message.text());
   });
   page.on('response', (response) => loaded.push(new URL(response.url()).pathname));
   const { workspace } = await openFiles(page, {
     'fig.pdf': { content_base64: bytes.toString('base64'), size: bytes.length, binary: true },
     'paper.pdf': { content: null, size: 2_000_000, binary: false, truncated: true },
   });
-  await page.route('**/api/v1/agent/jobs/source/files/download**', (route) =>
+  await page.route('**/api/v1/tasks/source/files/download**', (route) =>
     route.fulfill({ body: bytes, contentType: 'application/octet-stream' }),
   );
   expect(loaded.filter((path) => path.includes('pdf.worker'))).toEqual([]);
@@ -193,7 +199,7 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
 /** Answers Git's reads with `patch`, and each picture with an old and a new one. */
 async function changePictures(page: Page, paths: string[], patch: string) {
   const changes = paths.map((path) => ({ code: ' M', path }));
-  await page.route(/\/jobs\/source\/git(\/metadata)?(\?|$)/, (route) =>
+  await page.route(/\/tasks\/source\/git(\/metadata)?(\?|$)/, (route) =>
     route.fulfill({
       json: {
         available: true,
@@ -216,9 +222,9 @@ async function changePictures(page: Page, paths: string[], patch: string) {
     return url.pathname.endsWith('/git/file') ? old : PLOT;
   };
   for (const pattern of [
-    '**/jobs/source/git/file?*',
-    '**/jobs/source/files/download?*',
-    '**/jobs/source/files/image?*',
+    '**/tasks/source/git/file?*',
+    '**/tasks/source/files/download?*',
+    '**/tasks/source/files/image?*',
   ])
     await page.route(pattern, (route) =>
       route.fulfill({
@@ -231,7 +237,7 @@ async function changePictures(page: Page, paths: string[], patch: string) {
 test('a changed plot shows before and after in Diff, one above the other on a phone', async ({
   page,
 }, info) => {
-  const { workspace, views } = await openFiles(page, {});
+  const { workspace } = await openFiles(page, {});
   const title = await page.title();
   const changed = [
     'diff --git a/plot.png b/plot.png',
@@ -249,24 +255,20 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
     '+<svg>new</svg>',
   ].join('\n');
   await changePictures(page, ['plot.png', 'loss.svg'], changed);
-  await views.getByRole('tab', { name: /^Git/ }).click();
+  await openWorkspace(page, 'Changes');
   const git = workspace.getByLabel('Git workspace');
   await git.getByRole('button', { name: 'Refresh' }).click();
   for (const path of ['plot.png', 'loss.svg']) {
     const before = git.getByRole('img', { name: `${path} before the change` });
     const after = git.getByRole('img', { name: `${path} after the change` });
     for (const side of [before, after])
-      await expect
-        .poll(() => side.evaluate((node: HTMLImageElement) => node.naturalWidth))
-        .toBeGreaterThan(0);
+      await expect.poll(() => drawnWidth(side)).toBeGreaterThan(0);
     const [above, below] = [(await before.boundingBox())!, (await after.boundingBox())!];
     expect(below.y).toBeGreaterThan(above.y + above.height);
     expect(below.x + below.width).toBeLessThanOrEqual(390);
   }
   const width = (side: string) =>
-    git
-      .getByRole('img', { name: `loss.svg ${side} the change` })
-      .evaluate((node: HTMLImageElement) => node.naturalWidth);
+    drawnWidth(git.getByRole('img', { name: `loss.svg ${side} the change` }));
   expect(await width('before')).toBe(40);
   expect(await width('after')).not.toBe(40);
   await expect(git.getByRole('region', { name: 'Diff for loss.svg' })).toContainText('new');
@@ -279,7 +281,7 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
 test('a jump past plots that are not drawn yet lands on its file, and lets go of it', async ({
   page,
 }) => {
-  const { workspace, views } = await openFiles(page, {});
+  const { workspace } = await openFiles(page, {});
   const plots = Array.from({ length: 6 }, (_, index) => `plot-${index}.png`);
   const patch = [
     ...plots.flatMap((path) => [
@@ -293,7 +295,7 @@ test('a jump past plots that are not drawn yet lands on its file, and lets go of
     ...Array.from({ length: 90 }, (_, line) => `+line ${line}`),
   ].join('\n');
   await changePictures(page, [...plots, 'notes.txt'], patch);
-  await views.getByRole('tab', { name: /^Git/ }).click();
+  await openWorkspace(page, 'Changes');
   const git = workspace.getByLabel('Git workspace');
   await git.getByRole('button', { name: 'Refresh' }).click();
   await git.getByRole('combobox', { name: 'Jump to a file' }).click();

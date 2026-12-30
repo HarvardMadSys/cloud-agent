@@ -75,19 +75,46 @@ def test_a_field_the_message_already_names_is_not_repeated() -> None:
     with _text_logger("named") as (logger, stream):
         logger.warning(
             "sandbox discard refused: %s",
-            "barriers=stop_archive_pending status=409",
+            "barriers=stop_unfinished status=409",
             extra={
                 "event": "sandbox_discard_refused",
-                "barriers": ["stop_archive_pending"],
+                "barriers": ["stop_unfinished"],
                 "status": 409,
                 "detail": "left out of the summary",
             },
         )
     assert _line(stream) == (
         "test_log_text_formatter.named - WARNING - sandbox discard refused: "
-        "barriers=stop_archive_pending status=409 "
+        "barriers=stop_unfinished status=409 "
         'event=sandbox_discard_refused detail="left out of the summary"'
     )
+
+
+@pytest.mark.parametrize(
+    ("message", "left_out"),
+    [
+        ("job_id=ajob_1", True),
+        ("claimed (job_id=ajob_1, host=a)", True),
+        ("'GET /v1/jobs?job_id=ajob_2 HTTP/1.1' 200", False),
+        ("job_id=ajob_12", False),
+        ("job_id=ajob_1-b", False),
+        ("source_job_id=ajob_1", False),
+        ("job_id=", False),
+    ],
+)
+def test_an_id_is_left_out_only_if_the_message_has_that_id(message: str, left_out: bool) -> None:
+    """A name with another value hid it, and the caller of a request writes its query string."""
+    with _text_logger("ids") as (logger, stream):
+        logger.info(message, extra={"job_id": "ajob_1", "attempt_id": 3})
+    fields = "attempt_id=3" if left_out else "job_id=ajob_1 attempt_id=3"
+    assert _line(stream) == f"test_log_text_formatter.ids - INFO - {message} {fields}"
+
+
+def test_fields_follow_a_message_that_ends_with_a_newline() -> None:
+    """uvicorn's message about an unhandled error does."""
+    with _text_logger("newline") as (logger, stream):
+        logger.error("Exception in ASGI application\n", extra={"job_id": "ajob_1"})
+    assert _line(stream).endswith(" - ERROR - Exception in ASGI application job_id=ajob_1")
 
 
 def test_a_record_without_fields_reads_as_it_always_did() -> None:
@@ -96,9 +123,8 @@ def test_a_record_without_fields_reads_as_it_always_did() -> None:
     assert _line(stream) == "test_log_text_formatter.plain - INFO - hello world"
 
 
-@pytest.mark.parametrize(
-    ("value", "rendered"),
-    [
+def test_each_value_splits_unambiguously() -> None:
+    cases = [
         ("job-7", "job-7"),
         ("", '""'),
         ("two words", '"two words"'),
@@ -110,12 +136,12 @@ def test_a_record_without_fields_reads_as_it_always_did() -> None:
         (None, "null"),
         (["a", "b"], '["a","b"]'),
         ({"n": 1}, '{"n":1}'),
-    ],
-)
-def test_each_value_splits_unambiguously(value, rendered) -> None:
+    ]
     with _text_logger("values") as (logger, stream):
-        logger.info("probe", extra={"field": value})
-    assert _line(stream).endswith(f" probe field={rendered}")
+        for value, _ in cases:
+            logger.info("probe", extra={"field": value})
+    rendered = [line.partition(" probe field=")[2] for line in stream.getvalue().splitlines()]
+    assert rendered == [expected for _, expected in cases]
 
 
 def test_a_value_that_json_cannot_encode_is_printed_not_raised() -> None:

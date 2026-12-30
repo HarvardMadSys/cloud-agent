@@ -1,3 +1,4 @@
+import '@/lib/i18n/dictionaries/modelSignIn';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, worded } from '@/lib/utils/errors';
 import { fetchWithAuth } from './client';
@@ -138,7 +139,7 @@ export function connectionJson<T>(resp: Response): Promise<T> {
   return jsonOrThrowKeeping<T, RefusalBody>(resp, refusalDetails);
 }
 
-export const CONNECTIONS_ROOT = '/v1/agent/model-connections';
+export const CONNECTIONS_ROOT = '/v1/model-connections';
 export function connectionPath(id: string, suffix = '') {
   return `${CONNECTIONS_ROOT}/${encodeURIComponent(id)}${suffix}`;
 }
@@ -161,11 +162,11 @@ export async function addConnectionModel(id: string, model: string): Promise<Mod
   );
 }
 
-export const MODEL_SIGN_IN = '/v1/agent/model-sign-in';
+export const MODEL_SIGN_IN = '/v1/model-sign-in';
 
 /**
- * The refusals said in the reader's language, by code (`application/model_sign_in.py`). The others
- * name the provider or a connection, so they keep the service's words.
+ * The refusals said in the reader's language, by code (`application/models/model_sign_in.py`). The
+ * others name the provider or a connection, so they keep the service's words.
  */
 export const SIGN_IN_REFUSALS: Readonly<Record<string, TranslationKey>> = {
   model_sign_in_expired: 'modelSignIn.refused.expired',

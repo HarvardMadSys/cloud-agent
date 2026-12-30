@@ -1,46 +1,32 @@
-import { type Page, type Route } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
-const settings = (revision: number, name: string, missing: string[]) => ({
-  revision,
-  definitions: [
+const SIGN_IN = {
+  required: true,
+  groups: [
     {
-      key: 'site.app_name',
-      category: 'Appearance',
-      label: 'Application name',
-      kind: 'string',
-      default: '',
-      secret: false,
-      description: 'Name shown in the app.',
+      key: 'sign_in',
+      label: 'Sign-in',
+      required: true,
+      configured: false,
+      needs_setup: true,
+      missing: [{ key: 'web_base_url', label: 'Web address' }],
     },
   ],
-  values: { 'site.app_name': name },
-  secret_configured: {},
-  setup: {
-    required: missing.length > 0,
-    groups: missing.map((label) => ({
-      key: label,
-      label,
-      required: true,
-      needs_setup: true,
-      missing: [],
-    })),
-    bootstrap_missing: [],
-  },
-});
+  bootstrap_missing: [],
+};
 
-/** Every settings and queue read, in order, and what a settings read is answered with. */
+/** Every settings and queue read. */
 let reads: string[] = [];
-let answerSettings: (route: Route) => Promise<void>;
 /** When a save is answered. */
 let saving: Promise<void>;
 
 test.beforeEach(async ({ page }) => {
   reads = [];
   saving = Promise.resolve();
-  answerSettings = (route) => route.fulfill({ json: settings(1, 'Cloud Agent', ['Sign-in']) });
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/admin/**', (route) =>
@@ -54,20 +40,21 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/admin/agent/queue-status', (route) => {
+  await page.route('**/api/v1/admin/queue-status', (route) => {
     reads.push('queue');
     return route.fulfill({ json: { alarm: 'queue_not_starting', queue: { queued: 1 } } });
   });
-  await page.route('**/api/admin/agent/settings', async (route) => {
+  const server = new SettingsServer({}, {}, SIGN_IN);
+  await server.route(page);
+  await page.route('**/api/v1/admin/configuration', async (route) => {
     if (route.request().method() !== 'PUT') {
       reads.push('settings');
-      return answerSettings(route);
+      return route.fallback();
     }
-    const { settings: changes } = route.request().postDataJSON() as {
-      settings: Record<string, string>;
-    };
     await saving;
-    return route.fulfill({ json: settings(2, changes['site.app_name'], []) });
+    // The name was all that setup waited for.
+    server.setUp();
+    return route.fallback();
   });
 });
 
@@ -81,57 +68,57 @@ async function open(page: Page, section: string) {
   await expect(page.getByRole('heading', { name: section, level: 1 })).toBeVisible();
 }
 
+async function openGeneral(page: Page) {
+  await open(page, 'Settings');
+  await page
+    .getByRole('navigation', { name: 'Settings', exact: true })
+    .getByRole('link', { name: 'General' })
+    .click();
+}
+
 const setupNotice = (page: Page) => page.getByText('Administrator setup required: Sign-in.');
 const review = (page: Page) => page.getByRole('button', { name: 'Review', exact: true });
 const save = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Save' });
 const queueNotice = (page: Page) => page.getByText('Turns are not starting.');
+/** The Overview has a line for each in the place of a notice. */
+const setupLine = (page: Page) => page.getByText('Not set up: Sign-in');
+const queueLine = (page: Page) => page.getByRole('link', { name: 'Open: Turns are not starting' });
 
 test('five admin pages share one settings read and one queue read', async ({ page }) => {
   await page.goto('/admin');
-  await expect(setupNotice(page)).toBeVisible();
-  await expect(queueNotice(page)).toBeVisible();
+  await expect(setupLine(page)).toBeVisible();
+  await expect(queueLine(page)).toBeVisible();
   for (const section of ['Users', 'Usage', 'Servers', 'Activity']) {
     await open(page, section);
     // No read is sent, so what shows came with the page.
     await expect(setupNotice(page)).toBeVisible();
     await expect(queueNotice(page)).toBeVisible();
   }
-  expect(reads.sort()).toEqual(['queue', 'settings']);
+  // The one for the notices is what the Settings page opens with, too.
+  await expect.poll(() => [...reads].sort()).toEqual(['queue', 'settings']);
 });
 
-test('Settings opens on the shared answer, and a read that lands keeps the edit', async ({
-  page,
-}) => {
+test('a save in the settings is read again for the notices of every page', async ({ page }) => {
   await page.goto('/admin');
+  await expect(setupLine(page)).toBeVisible();
+  await openGeneral(page);
   await expect(setupNotice(page)).toBeVisible();
-
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  answerSettings = async (route) => {
-    await held;
-    await route.fulfill({ json: settings(1, 'Cloud Agent', ['Sign-in']) });
-  };
-  await open(page, 'Settings');
-  const name = page.getByRole('textbox', { name: 'Application name' });
-  await name.fill('Team Agent');
-  release();
-  await expect(page.getByRole('button', { name: 'Refresh settings' })).toBeEnabled();
-  await expect(name).toHaveValue('Team Agent');
+  await page.getByRole('textbox', { name: 'Service name' }).fill('Team Agent');
   await review(page).click();
   await save(page).click();
   await expect(page.getByText('1 setting saved')).toBeVisible();
-  const before = reads.filter((read) => read === 'settings').length;
+  await expect(setupNotice(page)).toHaveCount(0);
   await open(page, 'Users');
   await expect(queueNotice(page)).toBeVisible();
   await expect(setupNotice(page)).toHaveCount(0);
-  expect(reads.filter((read) => read === 'settings')).toHaveLength(before);
 });
 
 test('a save the page was left during shows once the server has made it', async ({ page }) => {
   await page.goto('/admin');
+  await expect(setupLine(page)).toBeVisible();
+  await openGeneral(page);
   await expect(setupNotice(page)).toBeVisible();
-  await open(page, 'Settings');
-  await page.getByRole('textbox', { name: 'Application name' }).fill('Team Agent');
+  await page.getByRole('textbox', { name: 'Service name' }).fill('Team Agent');
   await review(page).click();
   let answer = () => {};
   saving = new Promise((resolve) => (answer = resolve));
@@ -139,10 +126,10 @@ test('a save the page was left during shows once the server has made it', async 
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Saving' })).toBeVisible();
 
   // The review covers the page, so it is left as the browser's Back button leaves it.
-  await page.evaluate(() => window.history.back());
+  await page.evaluate(() => window.history.go(-2));
   await page.getByRole('button', { name: 'Leave', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(setupNotice(page)).toBeVisible();
+  await expect(setupLine(page)).toBeVisible();
   answer();
-  await expect(setupNotice(page)).toHaveCount(0);
+  await expect(setupLine(page)).toHaveCount(0);
 });

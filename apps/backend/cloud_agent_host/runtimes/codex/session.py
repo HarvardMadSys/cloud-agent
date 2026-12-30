@@ -9,6 +9,24 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_connection import ResponsesViaChatUrl, SubscriptionBaseUrl
+from cloud_agent_host.cli_events.harness_event import LINE, STARTING_CALL, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
+    DIFF,
+    ERROR,
+    LIFECYCLE,
+    MESSAGE,
+    RAW,
+    THINKING,
+    TOOL_RESULT,
+    TOOL_USE,
+    USAGE,
+    cut_by_runner,
+    one_of,
+    raw_payload,
+)
+from cloud_agent_host.cli_events.stream_deltas import StreamDelta
+from cloud_agent_host.cli_events.unreadable_fields import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.driver_errors import ForkPointTooFar, place_in_history, session_gone
 from cloud_agent_host.drivers import (
     INTERRUPT_REQUEST_PREFIX,
@@ -24,25 +42,7 @@ from cloud_agent_host.drivers import (
     question_choices,
     user_message_event,
 )
-from cloud_agent_host.harness_event import LINE, STARTING_CALL, HarnessEvent
-from cloud_agent_host.runtimes import (
-    DIFF,
-    ERROR,
-    LIFECYCLE,
-    MERGED_MCP_SERVER_NAME,
-    MESSAGE,
-    RAW,
-    THINKING,
-    TOOL_RESULT,
-    TOOL_USE,
-    USAGE,
-    CodexRuntime,
-    ResponsesViaChatUrl,
-    SubscriptionBaseUrl,
-    cut_by_runner,
-    one_of,
-    raw_payload,
-)
+from cloud_agent_host.runtimes import MERGED_MCP_SERVER_NAME, CodexRuntime
 from cloud_agent_host.runtimes.codex.app_server import (
     HISTORY_SCRIPT,
     NO_ROOM_TEXT,
@@ -63,9 +63,7 @@ from cloud_agent_host.runtimes.codex.moved_connection import (
     refused_argv,
 )
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
-from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED, shortened_payload
-from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_host.subscription_sign_in import refused_sign_in
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -370,7 +368,9 @@ def _turn_outline(turn: Any) -> dict[str, Any]:
     """What :func:`message_turns` and a fork need of a turn, without its texts."""
     turn = _mapping(turn)
     items = [{"type": item.get("type")} for item in map(_mapping, turn.get("items") or [])]
-    return {"id": turn.get("id"), "error": turn.get("error"), "items": items}
+    # All that ``is_full_context`` reads of an error, whose message may be long.
+    error = {"codexErrorInfo": _mapping(turn.get("error")).get("codexErrorInfo")}
+    return {"id": turn.get("id"), "error": error, "items": items}
 
 
 class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
@@ -1153,6 +1153,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         history again for each page: 3,000 turns take about 20 seconds, 10,000 three minutes.
         """
         turns: list[Any] = []
+        held = HeldOutput("list of turns")
         kept: list[Any] = []
         cursor: Any = None
         limit = _TURNS_PAGE
@@ -1176,7 +1177,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 limit //= 2
                 continue
             listed, before, cursor = page.get("data"), cursor, page.get("nextCursor")
-            turns += map(_turn_outline, listed if isinstance(listed, list) else [])
+            for turn in listed if isinstance(listed, list) else []:
+                outline = _turn_outline(turn)
+                held.hold(json.dumps(outline))
+                turns.append(outline)
             kept = message_turns(turns)
             if not listed or cursor in (None, before):
                 break

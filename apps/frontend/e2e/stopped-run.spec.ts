@@ -1,62 +1,33 @@
 import { type Page } from '@playwright/test';
 import { configure, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, call, text, type Part } from './turns';
 
-function stored(id: number, jobId: string, turnNo: number, type: string, payload: object) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: type,
-    payload,
-    created_at: `2026-12-01T00:00:0${id}Z`,
-    job_id: jobId,
-    turn_no: turnNo,
-  };
-}
+const PARSER = attempt([text('The parser is fixed.')]);
+const stopped = (spans: Part[]) => attempt(spans, { attempt_id: 2, job_id: 'stopped', turn_no: 2 });
 
-/** A call and its result, as the host stores them. */
-function call(id: number, name: string, input: object, result: object = {}) {
-  const callId = `toolu_${id}`;
-  return [
-    stored(id, 'stopped', 2, 'tool_use', { id: callId, name, input }),
-    stored(id + 1, 'stopped', 2, 'tool_result', {
-      tool_use_id: callId,
-      is_error: false,
-      content: 'Done.',
-      ...result,
-    }),
-  ];
-}
+const edit = (before: string, after: string) =>
+  call(
+    'Edit',
+    { file_path: '/workspace/wordstats/wordstats.py', old_string: before, new_string: after },
+    'Done.',
+  );
 
-const edit = (id: number, before: string, after: string) =>
-  call(id, 'Edit', {
-    file_path: '/workspace/wordstats/wordstats.py',
-    old_string: before,
-    new_string: after,
-  });
-
-const LEFT = [
-  stored(1, 'source', 1, 'message', { text: 'The parser is fixed.' }),
-  ...call(
-    2,
-    'Bash',
-    { command: 'sleep 90 && echo warmup-done', run_in_background: true },
-    {
+const LEFT = stopped([
+  // It had not ended when the run was stopped.
+  call('Bash', { command: 'sleep 90 && echo warmup-done', run_in_background: true }, 'Done.', {
+    state: 'open',
+    facts: { task_id: 'b1', returned_ms: 200 },
+    data: {
       structured_output: {
         backgroundTaskId: 'b1',
         backgroundOutputPath: '/tmp/claude-11001/-workspace/5d0e/tasks/b1.output',
       },
     },
-  ),
-  ...edit(4, 'import re', 'import json'),
-  ...edit(6, 'x = 1', 'count = 1'),
-];
-
-const EVENTS = [
-  stored(1, 'source', 1, 'message', { text: 'The parser is fixed.' }),
-  stored(2, 'stopped', 2, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'npm test' } }),
-];
+  }),
+  edit('import re', 'import json'),
+  edit('x = 1', 'count = 1'),
+]);
 
 function scrollPositions(page: Page) {
   return page.evaluate(() => {
@@ -85,7 +56,10 @@ test.beforeEach(async ({ request, page }) => {
         output_branch: 'agent/thread-source',
       },
     },
-    threadEvents: { source: EVENTS, stopped: EVENTS },
+    attempts: [
+      PARSER,
+      stopped([call('Bash', { command: 'npm test' }, null, { state: 'stopped' })]),
+    ],
     changes: { stopped: [{ code: ' M', path: 'src/parser.ts' }] },
   });
 });
@@ -137,7 +111,7 @@ for (const width of [1046, 390]) {
     page,
     request,
   }) => {
-    await configure(request, { threadEvents: { source: LEFT, stopped: LEFT } });
+    await configure(request, { attempts: [LEFT] });
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/stopped');
     const transcript = page.getByRole('region', { name: 'Task progress' });
@@ -158,6 +132,11 @@ for (const width of [1046, 390]) {
     const terminal = transcript.getByRole('button', { name: 'Open terminal' });
     await expect(terminal).toHaveCount(1);
     await terminal.click();
+    if (width === 390) {
+      // A phone opens it as a page.
+      await expect(page.getByRole('heading', { level: 1, name: 'Terminal' })).toBeVisible();
+      return;
+    }
     await expect(page.getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -169,7 +148,7 @@ test('the command menu keeps the highlighted command in view and the page still'
   page,
 }) => {
   // Short enough that the eight commands do not fit above the box.
-  await page.setViewportSize({ width: 404, height: 540 });
+  await page.setViewportSize({ width: 404, height: 460 });
   await page.goto('/stopped');
   const box = page.getByRole('textbox', { name: 'Add a follow-up' });
   await box.fill('/');

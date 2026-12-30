@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import pytest
+from scripts import render_layers
 from tests.support.import_boundaries import file_imports, imported_modules, matches_package
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,20 +37,33 @@ def test_backend_imports_use_installed_package_names() -> None:
     assert not offenders, f"backend imports use the checkout namespace: {offenders}"
 
 
-def test_only_api_and_app_assembly_import_http_adapters() -> None:
-    """Background tasks and service startup must not depend on route modules."""
-    offenders = []
+def _importers_of(package: str, *, but: set[str]) -> list[str]:
+    """The modules of the control plane that import ``package``, outside the folders ``but`` names."""
+    found = []
     for path in CONTROL.rglob("*.py"):
         relative = path.relative_to(CONTROL)
-        if relative.parts[0] == "api" or relative == Path("app.py"):
+        if relative.parts[0] in but:
             continue
         targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
-        forbidden = sorted(
-            target for target in targets if matches_package(target, "cloud_agent.api")
-        )
-        if forbidden:
-            offenders.append(f"{relative}: {forbidden}")
+        taken = sorted(target for target in targets if matches_package(target, package))
+        if taken:
+            found.append(f"{relative}: {taken}")
+    return found
+
+
+def test_only_api_and_app_assembly_import_http_adapters() -> None:
+    """Background tasks and service startup must not depend on route modules.
+
+    The relays are routes too, and may use what the API answers with.
+    """
+    offenders = _importers_of("cloud_agent.api", but={"api", "relays", "app.py"})
     assert not offenders, f"HTTP adapters imported below the API layer: {offenders}"
+
+
+def test_only_the_app_assembly_imports_a_relay() -> None:
+    """The API's routes take nothing from a relay either: what both need belongs below them."""
+    offenders = _importers_of("cloud_agent.relays", but={"relays", "app.py"})
+    assert not offenders, f"relays imported by something other than the listeners: {offenders}"
 
 
 WEB_FRAMEWORKS = ("fastapi", "starlette")
@@ -80,6 +95,30 @@ def test_inner_layers_do_not_import_adapters_or_web_frameworks(layer: str) -> No
         if forbidden:
             offenders.append(f"{path.relative_to(CONTROL)}: {forbidden}")
     assert not offenders, f"{layer} imports an adapter or a web framework: {offenders}"
+
+
+def test_no_module_below_the_routes_raises_an_http_answer() -> None:
+    """They refuse with ``Refused`` and ``Unavailable``, whose status ``api/errors.py`` decides."""
+    layers = tomllib.loads(render_layers.LAYERS.read_text(encoding="utf-8"))["control_plane"][
+        "layers"
+    ]
+    names = [layer["name"] for layer in layers]
+    below = [name for layer in layers[names.index("routes") + 1 :] for name in layer["modules"]]
+    paths = []
+    for name in below:
+        module = CONTROL.joinpath(*name.split("."))
+        paths += module.rglob("*.py") if module.is_dir() else [module.with_suffix(".py")]
+    offenders = []
+    for path in paths:
+        targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
+        forbidden = sorted(
+            target
+            for target in targets
+            if matches_package(target, "fastapi") or matches_package(target, "starlette.exceptions")
+        )
+        if forbidden:
+            offenders.append(f"{path.relative_to(CONTROL)}: {forbidden}")
+    assert not offenders, f"raise a domain error in place of an HTTPException: {offenders}"
 
 
 #: How many modules sit directly in ``cloud_agent/``, ``__init__`` aside. The top
@@ -122,11 +161,6 @@ PORT_IMPORT_EXCEPTIONS = {
     # live in the same module; moving the one a port names would split the
     # tree. The code-structure plan moves these modules' models to schemas/
     # whole, one pull request per module.
-    ("ports/context_queries.py", "cloud_agent.context.context_dna"),
-    ("ports/context_queries.py", "cloud_agent.context.context_insights"),
-    ("ports/context_queries.py", "cloud_agent.context.context_request"),
-    ("ports/file_activity.py", "cloud_agent.file_activity.models"),
-    ("ports/owner_usage.py", "cloud_agent.usage.owner_usage"),
 }
 
 
@@ -185,7 +219,7 @@ def test_every_port_import_exception_is_still_needed() -> None:
 def test_port_import_scanner_refuses_feature_modules() -> None:
     """Negative controls: type-only, relative and deferred imports are all seen."""
     sources = [
-        "from cloud_agent.goals.models import GoalInput",
+        "from cloud_agent.skills.models import SkillLimits",
         "if TYPE_CHECKING:\n    from cloud_agent.memory.agent_memory import MemoryTask",
         "from ..usage import owner_usage",
         "import cloud_agent_host.runner",

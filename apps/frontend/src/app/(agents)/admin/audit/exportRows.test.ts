@@ -7,6 +7,7 @@ vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 import { listAdminAuditLog } from '@/lib/api/admin';
 
 import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
+import { recordNames } from './recordNames';
 
 const list = vi.mocked(listAdminAuditLog);
 
@@ -107,6 +108,7 @@ describe('the files', () => {
         entry(1, { actor_label: '@admin', subject_label: '-1+1', target_id: '=cmd' }),
       ],
       [],
+      recordNames(new Map(), []),
     );
 
     expect(text.startsWith('\uFEFF')).toBe(true);
@@ -134,6 +136,7 @@ describe('the files', () => {
         { entries: [entry(1)], truncated: false },
         { q: 'rtx', actor: null, actors: 'people' },
         [],
+        recordNames(new Map([['rtx6000b', { name: 'hazel', allocationId: 'a-1' }]]), []),
         new Date('2026-12-21T15:30:00Z'),
       ),
     );
@@ -147,7 +150,8 @@ describe('the files', () => {
     });
     expect(body.entries[0]).toMatchObject({
       id: 1,
-      description: 'Paused new work on rtx6000b',
+      // As the page names it; its id is in the details.
+      description: 'Paused new work on hazel',
       details: { host: 'rtx6000b' },
     });
   });

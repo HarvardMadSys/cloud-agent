@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import ValidationError
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.mcp_binding_selection import prepare_bindings
+from cloud_agent.application.integrations.mcp_binding_selection import prepare_bindings
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas.mcp import McpBindingInput
@@ -66,7 +67,9 @@ class _Store:
         self, *, connection_id: int, user_id: str
     ) -> dict[str, Any] | None:
         row = self.connections.get(connection_id)
-        return dict(row) if row is not None and row["user_id"] == user_id else None
+        if row is None or row["user_id"] != user_id or row["deleted_at"] is not None:
+            return None
+        return dict(row)
 
     async def get_mcp_capabilities(self, *, connection_id: int) -> dict[str, Any] | None:
         return self.capabilities.get(connection_id)
@@ -76,7 +79,7 @@ async def _prepare(
     store: _Store, *entries: dict[str, Any], require_usable: bool, **kwargs: Any
 ) -> list[dict[str, Any]]:
     return await prepare_bindings(
-        store,  # type: ignore[arg-type]
+        partial_storage(mcp=store),
         [McpBindingInput(**entry) for entry in entries],
         user_id=_OWNER,
         require_usable=require_usable,

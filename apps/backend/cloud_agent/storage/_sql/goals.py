@@ -10,6 +10,8 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.goals import WAITS_FOR_MESSAGE, WAITS_FOR_TURN
+
 if TYPE_CHECKING:
     from typing import Any
 
@@ -37,27 +39,27 @@ ROUNDS_USED_SQL = f"{SPENT_ROUNDS_SQL} AS goal_rounds_used"
 #: per statement, and no order of separate writes satisfies them all.
 #:
 #: ``$2`` objective, ``$3`` max_rounds or ``NULL``, ``$4`` the identity to
-#: mint, ``$5`` the state to leave the goal in, ``$6`` force a fresh identity (a
-#: goal that had already completed, set again), ``$7`` the sentence a paused
-#: edit leaves behind, ``$8`` whether the request said anything about the bound.
+#: mint, ``$5`` the state to leave the goal in, ``$6`` the sentence a paused
+#: edit leaves behind, ``$7`` whether the request said anything about the bound.
 #:
-#: ``$8`` false leaves the bound alone, so an edit of the objective does not
+#: ``$7`` false leaves the bound alone, so an edit of the objective does not
 #: delete it; true with ``$3`` ``NULL`` lifts it.
 #:
 #: A new objective mints a new ``goal_id``, so rounds spent on the old one do not
-#: count. The revision moves on every accepted write, so a queued round carrying
-#: an older one is discarded.
+#: count. So does a completed goal that is set again, or an old report would look
+#: current. The revision moves on every accepted write, so a queued round
+#: carrying an older one is discarded.
 SET_GOAL_SQL = """
 UPDATE agent_threads
 SET goal_objective = $2,
-    goal_max_rounds = CASE WHEN $8 THEN $3 ELSE goal_max_rounds END,
-    goal_id = CASE WHEN $6 OR goal_id IS NULL OR goal_objective IS DISTINCT FROM $2
+    goal_max_rounds = CASE WHEN $7 THEN $3 ELSE goal_max_rounds END,
+    goal_id = CASE WHEN goal_id IS NULL OR goal_objective IS DISTINCT FROM $2
                         OR goal_state = 'complete'
                    THEN $4 ELSE goal_id END,
     goal_state = $5,
     goal_pause_reason = CASE WHEN $5 = 'active' THEN NULL ELSE COALESCE(goal_pause_reason, 'user') END,
     goal_pause_detail = CASE WHEN $5 = 'active' THEN NULL
-                             ELSE COALESCE(goal_pause_detail, $7) END,
+                             ELSE COALESCE(goal_pause_detail, $6) END,
     goal_completion_basis = NULL,
     goal_completed_by_job_id = NULL,
     goal_created_at = COALESCE(goal_created_at, NOW()),
@@ -82,31 +84,6 @@ SELECT EXISTS (
       AND (NOT $4 OR t.goal_max_rounds IS NOT DISTINCT FROM $3)
       AND j.state = 'queued' AND j.turn_source = 'goal'
 )
-"""
-
-#: Cancel the queued automatic rounds of threads ``$1`` (a ``text[]``), whose
-#: goal just stopped, was replaced or was cleared.
-#:
-#: Withdrawing a round is not the owner's Stop. A settlement reads a newest turn
-#: that ended ``cancelled`` as one, and pauses a waiting queue for it, so the
-#: withdrawn round's ending is recorded here as already acted on. Every caller
-#: holds the conversations' locks already.
-CANCEL_QUEUED_GOAL_ROUNDS_SQL = """
-WITH withdrawn AS (
-    UPDATE agent_jobs
-    SET state = 'cancelled', cancel_requested = TRUE,
-        terminal_resume_pending = TRUE, updated_at = NOW()
-    WHERE thread_id = ANY($1::text[]) AND state = 'queued' AND turn_source = 'goal'
-    RETURNING id, thread_id, turn_no
-)
-UPDATE agent_threads t
-SET queue_settled_job_id = withdrawn.id
-FROM withdrawn
-WHERE t.id = withdrawn.thread_id
-  AND NOT EXISTS (
-        SELECT 1 FROM agent_jobs newer
-        WHERE newer.thread_id = withdrawn.thread_id AND newer.turn_no > withdrawn.turn_no
-  )
 """
 
 #: Pause the active goals behind several threads, in the caller's transaction.
@@ -222,6 +199,59 @@ async def arm_stopped_turn_wakeup(conn: Any, *, thread_id: str, job_id: str) -> 
     await arm_goal_wakeup(conn, thread_id=thread_id, trigger="finish", trigger_ref=f"job:{job_id}")
 
 
+#: Of a wakeup: nobody is judging it. Whoever does looks at the chat again before it is put back.
+_NOT_TAKEN_SQL = """state = 'pending' AND waiting_job_id IS NULL
+          AND (lease_expires_at IS NULL OR lease_expires_at < clock_timestamp())"""
+
+
+async def park_wakeups(conn: Any, *, thread_id: str, job_id: str) -> None:
+    """Have the goal wait for a person's new turn, in the transaction that makes it.
+
+    A wakeup that was put back for a while would otherwise miss the end of a shorter turn. The goal
+    is judged at that end, whatever it was put back for. The caller holds the conversation's lock.
+    """
+    await conn.execute(
+        f"""
+        UPDATE agent_goal_wakeups
+        SET waiting_job_id = $2, detail = $3, not_before = LEAST(not_before, NOW()),
+            lease_owner = NULL, lease_expires_at = NULL, updated_at = NOW()
+        WHERE thread_id = $1 AND {_NOT_TAKEN_SQL}
+        """,
+        thread_id,
+        job_id,
+        WAITS_FOR_TURN,
+    )
+
+
+async def end_wait_for_message(conn: Any, *, thread_id: str) -> None:
+    """Make a goal due that waits for a message, now that the message is deleted or held.
+
+    Another message may wait behind it. The look at the chat that follows sends that one first.
+    The caller holds the conversation's lock.
+    """
+    await conn.execute(
+        f"""
+        UPDATE agent_goal_wakeups SET not_before = NOW(), updated_at = NOW()
+        WHERE thread_id = $1 AND {_NOT_TAKEN_SQL} AND not_before > NOW() AND detail = $2
+        """,
+        thread_id,
+        WAITS_FOR_MESSAGE,
+    )
+
+
+async def free_parked_wakeups(conn: Any, *, job_id: str) -> None:
+    """Free every wakeup that waits for this turn, in the transaction that ends it."""
+    await conn.execute(
+        """
+        UPDATE agent_goal_wakeups
+        SET waiting_job_id = NULL, lease_owner = NULL, lease_expires_at = NULL,
+            updated_at = NOW()
+        WHERE waiting_job_id = $1 AND state = 'pending'
+        """,
+        job_id,
+    )
+
+
 async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
     """Record the scheduling obligation a finished turn implies, in its transaction.
 
@@ -233,15 +263,7 @@ async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
     thread_id = turn["thread_id"]
     if thread_id is None:
         return
-    await conn.execute(
-        """
-        UPDATE agent_goal_wakeups
-        SET waiting_job_id = NULL, lease_owner = NULL, lease_expires_at = NULL,
-            updated_at = NOW()
-        WHERE waiting_job_id = $1 AND state = 'pending'
-        """,
-        job_id,
-    )
+    await free_parked_wakeups(conn, job_id=job_id)
     if turn["turn_source"] != "goal" or turn["goal_id"] is None:
         return
     if await _reported_to_a_newer_revision(conn, thread_id=thread_id, job_id=job_id):

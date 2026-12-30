@@ -1,86 +1,53 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { taskHeader } from './fixture';
+import { configure, messageBox } from './fixture';
 import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
+import { answer, at, attempt, call, happened, text, type Part } from './turns';
 
 // How the Trajectory and the Context view move when the reader changes them.
 // The page's animations are held still, so what is read after a press is their
 // first frame, and a test puts them where it wants them.
 
-let nextId = 0;
-function stored(event_type: string, payload: object) {
-  nextId += 1;
-  return {
-    id: nextId,
-    seq: nextId,
-    attempt_id: 1,
-    job_id: 'source',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(Date.UTC(2026, 9, 17, 0, 0, nextId)).toISOString(),
-  };
-}
+/** Each a second after the one before, and a second long. */
+const inTurn = (spans: Part[]) =>
+  spans.map((span, index) => ({ ...span, ...at(1000 - 2 * index, 1) }));
 
-function call(
-  id: string,
-  name: string,
-  input: object,
-  content = 'ok',
-  failed = false,
-  message?: string,
-) {
-  return [
-    stored('tool_use', { id, name, input, usage_id: message }),
-    stored('tool_result', { tool_use_id: id, content, is_error: failed }),
-  ];
-}
+const failed = (index: number) => ({ state: index % 9 === 0 ? 'failed' : 'done' }) as const;
 
 /** Five calls in a group, then forty of two tools in turn, with every ninth failed. */
-function commands() {
-  nextId = 0;
-  return [
-    stored('message', { text: 'Looking around.', usage_id: 'm1' }),
-    ...Array.from({ length: 5 }, (_, at) =>
-      call(`g${at}`, 'Grep', { pattern: `p${at}` }, 'ok', false, 'm1'),
-    ).flat(),
-    ...Array.from({ length: 40 }, (_, at) =>
-      at % 2
-        ? call(`c${at}`, 'Bash', { command: `step ${at}` }, 'ok', at % 9 === 0)
-        : call(`c${at}`, 'Read', { file_path: `file-${at}` }, 'ok', at % 9 === 0),
-    ).flat(),
-  ];
-}
+const COMMANDS = attempt(
+  inTurn([
+    answer(),
+    text('Looking around.'),
+    ...Array.from({ length: 5 }, (_, index) => call('Grep', { pattern: `p${index}` }, 'ok')),
+    ...Array.from({ length: 40 }, (_, index) =>
+      index % 2
+        ? call('Bash', { command: `step ${index}` }, 'ok', failed(index))
+        : call('Read', { file_path: `file-${index}` }, 'ok', failed(index)),
+    ),
+  ]),
+);
+/** The number of the first span of the group, `g0`, and of the others, `c0`. */
+const FIRST = { g: 3, c: 8 };
 
 const TODOS = ['Read the logs', 'Write the parser', 'Run the tests'];
 
 /** Three to-dos with four commands each. */
-function planned() {
-  nextId = 0;
-  const update = (todo: number, status: string) =>
-    call(`u${todo}-${status}`, 'TaskUpdate', { taskId: String(todo), status });
-  return [
-    ...TODOS.flatMap((subject, at) =>
-      call(
-        `new-${at}`,
-        'TaskCreate',
-        { subject },
-        `Task #${at + 1} created successfully: ${subject}`,
-      ),
+const PLANNED = attempt(
+  inTurn([
+    ...TODOS.map((subject, index) =>
+      call('TaskCreate', { subject }, `Task #${index + 1} created successfully: ${subject}`),
     ),
-    ...TODOS.flatMap((_, at) => [
-      ...update(at + 1, 'in_progress'),
-      ...Array.from({ length: 4 }, (__, index) =>
-        call(`c${at + 1}-${index}`, 'Bash', { command: `part ${at + 1}.${index}` }),
-      ).flat(),
-      ...update(at + 1, 'completed'),
-    ]),
-  ];
-}
-
-async function configure(request: APIRequestContext, data: object) {
-  expect((await request.post('/__fixture/config', { data })).ok()).toBe(true);
-}
+    ...TODOS.flatMap((_, index) => {
+      const taskId = String(index + 1);
+      return [
+        call('TaskUpdate', { taskId, status: 'in_progress' }, 'ok'),
+        ...[0, 1, 2, 3].map((part) => call('Bash', { command: `part ${taskId}.${part}` }, 'ok')),
+        call('TaskUpdate', { taskId, status: 'completed' }, 'ok'),
+      ];
+    }),
+  ]),
+);
 
 async function openTrajectory(page: Page) {
   await page.goto('/source');
@@ -127,7 +94,9 @@ async function y(locator: Locator) {
 const opacity = (locator: Locator) =>
   locator.evaluate((node) => Number(getComputedStyle(node).opacity));
 
-const row = (page: Page, id: string) => page.locator(`[data-step-key="tool:source:1:${id}"]`);
+/** The row of a call by its name, such as `c12`. */
+const row = (page: Page, id: string) =>
+  page.locator(`[data-step-key="1:${FIRST[id[0] as 'g' | 'c'] + Number(id.slice(1))}"]`);
 const chip = (page: Page, name: string) => page.locator(`[data-step-filter="${name}"]`);
 const overview = (page: Page, open: boolean) =>
   page.getByRole('button', { name: 'Execution overview', expanded: open });
@@ -141,7 +110,7 @@ test.use({ viewport: { width: 1200, height: 900 } });
 
 test.describe('the step list', () => {
   test.beforeEach(async ({ page, request }) => {
-    await configure(request, { threadEvents: { source: commands() } });
+    await configure(request, { attempts: [COMMANDS] });
     await openTrajectory(page);
     await hold(page);
   });
@@ -244,7 +213,7 @@ test.describe('the step list', () => {
 });
 
 test('Tab brings a step out from under the header, folded or open', async ({ page, request }) => {
-  await configure(request, { threadEvents: { source: commands() } });
+  await configure(request, { attempts: [COMMANDS] });
   await openTrajectory(page);
   const header = page.locator('[data-trajectory-header]');
   for (const open of [false, true]) {
@@ -270,7 +239,7 @@ test('coming back to the window leaves the list where the reader scrolled it', a
   page,
   request,
 }) => {
-  await configure(request, { threadEvents: { source: commands() } });
+  await configure(request, { attempts: [COMMANDS] });
   await openTrajectory(page);
   await row(page, 'c3').focus();
   await page.keyboard.press('Shift+Tab');
@@ -297,7 +266,7 @@ test('a to-do section opens and folds in place, and the sections below move whol
   page,
   request,
 }) => {
-  await configure(request, { threadEvents: { source: planned() } });
+  await configure(request, { attempts: [PLANNED] });
   await openTrajectory(page);
   await hold(page);
   const headers = page.locator('[data-section-key]');
@@ -337,7 +306,7 @@ test('with reduced motion rows take their places at once and only what is new fa
   request,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await configure(request, { threadEvents: { source: commands() } });
+  await configure(request, { attempts: [COMMANDS] });
   await openTrajectory(page);
   await hold(page);
   const step = row(page, 'c0');
@@ -364,7 +333,7 @@ test('opening the overview in another tab does not move the rows in this one', a
   page,
   request,
 }) => {
-  await configure(request, { threadEvents: { source: commands() } });
+  await configure(request, { attempts: [COMMANDS] });
   await openTrajectory(page);
   const other = await page.context().newPage();
   await openTrajectory(other);
@@ -393,12 +362,12 @@ async function openRunning(page: Page, request: APIRequestContext) {
   };
   await configure(request, {
     jobs: { source },
-    threadEvents: { source: [stored('lifecycle', { phase: 'started' })] },
+    attempts: [attempt([happened('started', {}, at(60))])],
   });
-  await page.route('**/api/v1/agent/jobs/source/cancel', (route) =>
+  await page.route('**/api/v1/turns/source/cancel', (route) =>
     route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } }),
   );
-  await page.route('**/api/v1/agent/jobs/source/artifacts/images**', (route) =>
+  await page.route('**/api/v1/tasks/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [], truncated: false } }),
   );
   await page.goto('/source');
@@ -418,13 +387,6 @@ async function endStopped(request: APIRequestContext) {
       },
     },
   });
-  await expect(async () => {
-    const frame = { id: 5, event_type: 'job_finished', state: 'cancelled', published_pr_url: null };
-    const response = await request.post('/__fixture/emit', {
-      data: { job: 'source', events: [frame] },
-    });
-    expect((await response.json()).streams).toBeGreaterThan(0);
-  }).toPass();
 }
 
 test('Stop says Stopping… until it has faded', async ({ page, request }) => {
@@ -455,16 +417,17 @@ test('Stop says Stopping… until it has faded', async ({ page, request }) => {
   await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
 });
 
-test('on a phone the header is as tall after a stop as before it', async ({ page, request }) => {
+test('on a phone the bar is as tall after a stop as before it', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openRunning(page, request);
-  const header = taskHeader(page);
-  const button = stopButton(page);
+  const bar = page.locator('header.app-bar');
+  // There it is the message box's round button.
+  const button = messageBox(page).getByRole('button', { name: /^Stop/ });
   await expect(button).toBeVisible();
-  const height = (await header.boundingBox())?.height;
+  const height = (await bar.boundingBox())?.height;
   await button.click();
-  await expect(button).toHaveText('Stopping…');
+  await expect(button).toHaveAccessibleName('Stopping…');
   await endStopped(request);
   await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
-  await expect.poll(async () => (await header.boundingBox())?.height).toBe(height);
+  await expect.poll(async () => (await bar.boundingBox())?.height).toBe(height);
 });

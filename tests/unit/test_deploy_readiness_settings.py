@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.deployment import deploy_readiness
@@ -54,14 +55,10 @@ async def _run_readiness(
     expected_key: str,
 ) -> None:
     pool = SimpleNamespace(close=AsyncMock())
-    host_pool = object()
+    storage = partial_storage(settings=repository, host_pool=object())
     create_pool = AsyncMock(return_value=pool)
     monkeypatch.setattr(deploy_readiness.asyncpg, "create_pool", create_pool)
-    monkeypatch.setattr(
-        assembly,
-        "Storage",
-        lambda _: SimpleNamespace(settings=repository, host_pool=host_pool),
-    )
+    monkeypatch.setattr(assembly, "Storage", lambda _: storage)
     # No new API exists to seed settings during preactivation, so readiness
     # seeds the row itself: waiting for a writer would hide a 30s deadlock.
     monkeypatch.setattr(
@@ -71,7 +68,7 @@ async def _run_readiness(
     )
 
     async def probe(store, *, expected_deployment_sha, not_before, draining_host):
-        assert store is host_pool
+        assert store is storage
         assert settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") == expected_key
         assert expected_deployment_sha == "target-sha"
         assert not_before.tzinfo is not None
@@ -148,4 +145,4 @@ async def test_preactivation_stops_without_a_signing_key(monkeypatch, capsys):
     assert not await deploy_readiness.wait_for_shared_live(
         timeout_seconds=10, interval_seconds=1, expected_deployment_sha="target-sha"
     )
-    assert "host and worker signing key" in capsys.readouterr().err
+    assert "server signing key" in capsys.readouterr().err

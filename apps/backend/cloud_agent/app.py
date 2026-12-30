@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exception_handlers import http_exception_handler
@@ -11,41 +12,40 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import PlainTextResponse
 
 from cloud_agent.api._database_unavailable import DatabaseUnavailableGuard
+from cloud_agent.api._host_paths import HostPaths
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api._sensitive_routes import no_store, validation_answer
-from cloud_agent.api.errors import error_response, install_domain_errors
+from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.api.services import ApiServices
 from cloud_agent.bootstrap.lifespan import lifespan
 from cloud_agent.logging_utils import configure_process_logging, get_logger
-from cloud_agent.source_control.entitlement import RepoAccessUnavailable
+from cloud_agent.workers.process_services import (
+    GitHubRelayServices,
+    ListenerServices,
+    MainServices,
+    SourceControlServices,
+    attach_services,
+    services_of,
+)
+from cloud_agent_shared.log_context import RequestLogContext
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 logger = get_logger(__name__)
 
 
-def install_repository_access_errors(app: FastAPI) -> None:
-    """Return a retryable, bounded error when repository permissions are unknown."""
-
-    async def unavailable(request: Request, exc: Exception) -> Response:
-        return error_response(
-            503,
-            "repo_access_unavailable",
-            "Repository access is temporarily unavailable. Please try again.",
-            **{"Retry-After": "30"},
-        )
-
-    app.add_exception_handler(RepoAccessUnavailable, unavailable)
-
-
 #: Paths whose answers no intermediary may store, matched whole or as a prefix.
 _NO_STORE_PREFIXES = (
-    "/admin",
-    "/v1/agent/memories",
-    "/v1/agent/insights",
-    "/v1/agent/profile",
-    "/v1/agent/config",
-    "/v1/agent/projects",
-    "/v1/agent/named-projects",
-    "/v1/agent/skills",
-    "/v1/agent/conversations/read-receipts",
+    "/v1/admin",
+    "/v1/memories",
+    "/v1/insights",
+    "/v1/profile",
+    "/v1/config",
+    "/v1/task-groups",
+    "/v1/projects",
+    "/v1/skills",
+    "/v1/read-receipts",
 )
 
 
@@ -178,6 +178,23 @@ def install_environment_errors(app: FastAPI) -> None:
         app.add_exception_handler(failure, environment_failure)
 
 
+@asynccontextmanager
+async def _api_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """The main process's, with what the API keeps in memory for its own routes."""
+    from cloud_agent.api._admitted_bodies import LargeBodies
+    from cloud_agent.application.workspace.chat_terminals import TerminalAccess
+
+    async with lifespan(app):
+        services = ApiServices(
+            **vars(services_of(app, MainServices)),
+            shared_token_uses={},
+            terminal_access=TerminalAccess(),
+            large_bodies=LargeBodies(),
+        )
+        attach_services(app, services)
+        yield
+
+
 def create_app() -> FastAPI:
     """Build the control plane application."""
     configure_process_logging()
@@ -188,6 +205,7 @@ def create_app() -> FastAPI:
         admin_accounts,
         admin_audit,
         admin_compute,
+        admin_configuration,
         admin_conversations,
         admin_database,
         admin_database_backup,
@@ -203,6 +221,7 @@ def create_app() -> FastAPI:
         admin_sandboxes,
         admin_security_checks,
         admin_settings,
+        admin_startups,
         admin_teams,
         admin_tokens,
         admin_usage,
@@ -233,6 +252,8 @@ def create_app() -> FastAPI:
         skills,
         ssh_servers,
         teams,
+        trajectories,
+        turn_stream,
         uploads,
         usage,
         user_profile,
@@ -245,7 +266,7 @@ def create_app() -> FastAPI:
         title="Cloud Agent",
         description="Cloud coding agents on sandboxed hosts",
         version="0.1.0",
-        lifespan=lifespan,
+        lifespan=_api_lifespan,
         # A NUL or an integer no column holds is refused here, not by the first query.
         dependencies=[Depends(refuse_unstorable_parameters)],
         **_NO_DOCS,
@@ -253,8 +274,11 @@ def create_app() -> FastAPI:
     _install_api_docs(app)
     # SameSite=Lax admits the session cookie from any page on the same site.
     app.add_middleware(_cross_site.CrossSiteWriteGuard)
-    # Outermost, so it sees what every route and the guard above let escape.
+    # Outside both, so it sees what every route and the guard above let escape.
     app.add_middleware(DatabaseUnavailableGuard)
+    # Outside the guards, so that they see the path that a route has.
+    app.add_middleware(HostPaths)
+    app.add_middleware(RequestLogContext)
     # Routes are tried in this order, so the hosts' busy routes come first. The MCP relay
     # is deliberately absent: a sandbox's token replayed here must find no tool route.
     for module in (
@@ -278,6 +302,8 @@ def create_app() -> FastAPI:
         kept_logins,
         model_sign_in,
         teams,
+        trajectories,
+        turn_stream,
         uploads,
         mcp_connections,
         ssh_servers,
@@ -290,8 +316,10 @@ def create_app() -> FastAPI:
         admin_database_backup,
         admin_database_browser,
         admin_runs,
+        admin_startups,
         admin_sandboxes,
         admin_settings,
+        admin_configuration,
         admin_github_app,
         admin_operator_models,
         admin_usage,
@@ -317,7 +345,6 @@ def create_app() -> FastAPI:
         app.include_router(module.router)
     install_environment_errors(app)
     install_admin_no_store(app)
-    install_repository_access_errors(app)
     install_domain_errors(app)
 
     @app.get("/healthz")
@@ -352,7 +379,7 @@ def create_mcp_app() -> FastAPI:
     """
     configure_process_logging()
 
-    from cloud_agent.api import mcp_relay
+    from cloud_agent.relays.mcp import relay as mcp_relay
 
     app = FastAPI(
         title="Cloud Agent — MCP relay",
@@ -366,6 +393,7 @@ def create_mcp_app() -> FastAPI:
     app.include_router(mcp_relay.router)
     app.add_exception_handler(RequestValidationError, answer_validation_error)
     app.add_middleware(DatabaseUnavailableGuard)
+    app.add_middleware(RequestLogContext)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -382,12 +410,13 @@ def create_github_relay_app() -> FastAPI:
     and its liveness is the TLS handshake. It forwards with a client of its own: a
     clone or a push holds its connection for as long as it runs.
     """
-    from contextlib import asynccontextmanager
-
     configure_process_logging()
 
-    from cloud_agent.api import github_relay
-    from cloud_agent.api._github_relay_certificate import certificate_end, certificate_watched
+    from cloud_agent.relays.github import relay as github_relay
+    from cloud_agent.relays.github.certificate import certificate_end, certificate_watched
+    from cloud_agent.relays.github.refusals import database_unavailable_response
+
+    served_until = certificate_end()
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
@@ -395,9 +424,13 @@ def create_github_relay_app() -> FastAPI:
         async with (
             lifespan(app, background=False, source_control=True),
             github_relay.relay_client() as client,
-            certificate_watched(app.state.certificate_end),
+            certificate_watched(served_until),
         ):
-            app.state.github_relay_http = client
+            built = services_of(app, SourceControlServices)
+            attach_services(
+                app,
+                GitHubRelayServices(**vars(built), upstream=client, certificate_end=served_until),
+            )
             try:
                 yield
             finally:
@@ -412,29 +445,43 @@ def create_github_relay_app() -> FastAPI:
         lifespan=relay_lifespan,
         **_NO_DOCS,
     )
-    app.state.certificate_end = certificate_end()
     app.include_router(github_relay.router)
-    app.add_middleware(DatabaseUnavailableGuard, answer=github_relay.database_unavailable_response)
+    app.add_middleware(DatabaseUnavailableGuard, answer=database_unavailable_response)
+    app.add_middleware(RequestLogContext)
     return app
 
 
 def create_model_relay_app() -> FastAPI:
     """Build a listener that serves the model relay and a health check, and nothing else.
 
-    Its upstream client is its own: pinned to addresses checked as public, with no
-    proxy from the environment, no redirects and no cookies.
+    Its upstream client is its own: pinned to addresses checked as public, or the one the
+    operator named for a provider inside, with no proxy from the environment, no redirects and
+    no cookies.
     """
-    from contextlib import asynccontextmanager
-
     configure_process_logging()
 
-    from cloud_agent.api import model_relay
-    from cloud_agent.api._model_relay_charges import HoldRequests
+    from cloud_agent.relays.model import relay as model_relay
+    from cloud_agent.relays.model.charges import HoldRequests
+    from cloud_agent.relays.model.direct_route import configured_direct_route
+    from cloud_agent.relays.model.key_checks import KeyChecks
+    from cloud_agent.relays.model.refusals import database_unavailable_response
+    from cloud_agent.relays.model.services import ModelRelayServices
+
+    direct_route = configured_direct_route()
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
         async with lifespan(app, background=False), model_relay.relay_client() as client:
-            app.state.model_relay_http = client
+            built = services_of(app, ListenerServices)
+            attach_services(
+                app,
+                ModelRelayServices(
+                    **vars(built),
+                    upstream=client,
+                    key_checks=KeyChecks(),
+                    direct_route=direct_route,
+                ),
+            )
             try:
                 yield
             finally:
@@ -462,9 +509,10 @@ def create_model_relay_app() -> FastAPI:
     # A model's answer cut short must not look complete, so no stream is ended cleanly.
     app.add_middleware(
         DatabaseUnavailableGuard,
-        answer=model_relay.database_unavailable_response,
+        answer=database_unavailable_response,
         resumable_streams=False,
     )
+    app.add_middleware(RequestLogContext)
     return app
 
 

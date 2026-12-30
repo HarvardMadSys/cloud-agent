@@ -5,7 +5,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange, type AdminView } from './adminKept';
-import { accessDenied } from './shared';
+import { accessDenied, notFound } from './shared';
+import { useFailure } from './useFailure';
+
+/** One read behind a part of a page: what it holds, and why it holds nothing newer. */
+export interface PartRead<T> {
+  data: T | null;
+  error: string | null;
+}
 
 /** What a read answered, and which view and request it answers. */
 interface Answer<T> {
@@ -14,6 +21,7 @@ interface Answer<T> {
   nonce: number | null;
   data: T | null;
   error: string | null;
+  gone?: boolean;
 }
 
 function keptAnswer<T>(view: AdminView<T>): Answer<T> | null {
@@ -31,7 +39,7 @@ function keptAnswer<T>(view: AdminView<T>): Answer<T> | null {
 export function useAdminRead<T>(
   view: AdminView<T>,
   refreshKey: number,
-  onDenied: () => void,
+  onDenied: (cause: unknown) => void,
   enabled = true,
 ): {
   data: T | null;
@@ -39,6 +47,8 @@ export function useAdminRead<T>(
   /** Also while an answer from before is shown. */
   loading: boolean;
   stale: boolean;
+  /** Whether the server said that there is no such thing, until it answers with it. */
+  gone: boolean;
   /** Whether there is an answer, kept or new, or a failure, which a Refresh does not undo. */
   answered: boolean;
   /** Reads again, as a Refresh of this read alone. */
@@ -57,7 +67,8 @@ export function useAdminRead<T>(
   if (asked.view !== view || asked.enabled !== enabled) {
     setAsked({ view, enabled });
     if (asked.view !== view) setAnswer(keptAnswer(view));
-    else if (enabled) setAnswer((last) => last && { ...last, nonce: null });
+    // What it asked for last may have been answered after it was left.
+    else if (enabled) setAnswer((last) => keptAnswer(view) ?? (last && { ...last, nonce: null }));
   }
 
   useEffect(() => {
@@ -73,11 +84,15 @@ export function useAdminRead<T>(
         if (left) return;
         if (accessDenied(e)) {
           setAnswer({ view, nonce, data: null, error: null });
-          onDenied();
+          onDenied(e);
           return;
         }
         const error = getErrorMessage(e);
-        setAnswer((last) => ({ view, nonce, data: last?.view === view ? last.data : null, error }));
+        setAnswer((last) => {
+          const before = last?.view === view ? last : null;
+          const gone = notFound(e) || before?.gone;
+          return { view, nonce, data: before?.data ?? null, error, gone };
+        });
       },
     );
     return () => {
@@ -99,5 +114,12 @@ export function useAdminRead<T>(
   const data = own?.data ?? null;
   const error = loading ? null : (own?.error ?? null);
   const stale = error !== null && data !== null;
-  return { data, error, loading, stale, answered: own !== null, retry, replace };
+  const gone = own?.gone ?? false;
+  return { data, error, loading, stale, gone, answered: own !== null, retry, replace };
+}
+
+/** `useAdminRead` for one part of a page, which says that it has no reading until it has one. */
+export function usePartRead<T>(...asked: Parameters<typeof useAdminRead<T>>) {
+  const read = useAdminRead(...asked);
+  return { ...read, error: useFailure(read.error, read.loading) };
 }

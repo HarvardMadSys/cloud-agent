@@ -10,6 +10,8 @@ from __future__ import annotations
 import httpx
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import text_setting
 
 logger = get_logger(__name__)
@@ -47,7 +49,9 @@ async def verify_captcha(
     if remote_ip and remote_ip != "unknown":
         data["remoteip"] = remote_ip
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=5.0) as client:
+        async with outbound_client(
+            AddressPolicy.CODE_NAMED, transport=transport, timeout=5.0, verify=shared_tls_context()
+        ) as client:
             response = await client.post(VERIFY_URL, data=data)
     except httpx.HTTPError as exc:
         logger.warning(

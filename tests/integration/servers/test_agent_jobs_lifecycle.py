@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.agent_jobs import job_events
 from tests.support.db import assert_pool_idle
 from tests.support.model_connections import (
     OWNER_ID,
@@ -21,9 +22,9 @@ from tests.support.model_connections import (
     verified_connection,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
+from tests.support.services import use_services
 from tests.support.stand_in_manager import stand_in_manager
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import routes as agent_jobs_router, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import (
@@ -33,6 +34,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.api.hosts import authenticate_host
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
@@ -100,6 +102,7 @@ async def api(monkeypatch, db):
     )
 
     app = FastAPI()
+    use_services(app)
     app.include_router(agent_jobs_router.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
@@ -126,7 +129,7 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     client, store, pool = api
 
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "slow task", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
@@ -170,8 +173,8 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
         )
     ).status_code == 201
 
-    # The supersede is visible to the owner as an append-only control event.
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    # The supersede is an append-only control event.
+    events = await job_events(pool, job_id)
     assert [event["event_type"] for event in events] == ["attempt_superseded", "message"]
 
 
@@ -179,7 +182,7 @@ async def test_a_turn_waits_unspent_while_its_host_refuses_the_credential(api, m
     """From the claim that found it out to the claim after the host's update."""
     client, store, pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "go on", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
@@ -229,7 +232,7 @@ async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api)
     """One request, the real fence and store: in order, and sent again whole without duplicates."""
     client, _store, pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection(
             {"repo": "owner/name", "task_prompt": "batched task", "model": "glm-5.1"}
         ),
@@ -251,7 +254,7 @@ async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api)
 
     assert first.status_code == replay.status_code == 201
     assert first.json() == replay.json()
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    events = await job_events(pool, job_id)
     assert [(event["seq"], event["event_type"]) for event in events] == [
         (1, "lifecycle"),
         (2, "message"),
@@ -267,15 +270,14 @@ async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api)
         )
     late = {"events": [{"event_type": "message", "payload": {"text": "late"}, "event_seq": 4}]}
     assert (await client.post(path, json=late, headers=auth)).status_code == 409
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
-    assert len(events) == 3
+    assert await job_events(pool, job_id) == events
 
 
 async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, monkeypatch):
     """A real maintenance query blocked on PostgreSQL cannot hold up lease recovery."""
     client, store, pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection(
             {"repo": "owner/name", "task_prompt": "lock test", "model": _TEST_MODEL}
         ),
@@ -305,8 +307,7 @@ async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, m
     lock_held = True
     maintenance_task = asyncio.create_task(
         run_environment_maintenance(
-            store.environments,
-            store.environment_snapshots,
+            store,
             interval_seconds=0.001,
             deadline_seconds=10,
         ),
@@ -374,7 +375,7 @@ async def test_a_claim_the_database_holds_up_goes_back_to_the_queue(api, monkeyp
     client, _store, pool = api
     monkeypatch.setattr(worker, "CLAIM_HAND_OVER_DEADLINE_S", 1.0)
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "slow", "model": _TEST_MODEL}),
     )
     job_id = created.json()["id"]
@@ -396,10 +397,10 @@ async def test_a_claim_the_database_holds_up_goes_back_to_the_queue(api, monkeyp
 
 async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_upload(api):
     """Owner cancel surfaces to the worker on both routes; the worker performs the transition."""
-    client, _store, _pool = api
+    client, _store, pool = api
 
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
@@ -411,7 +412,7 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
         return {"event_type": "message", "payload": {"text": f"part {seq}"}, "event_seq": seq}
 
     answers = [await client.post(batch, json={"events": [message(1)]}, headers=auth)]
-    cancel = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    cancel = await client.post(f"/v1/turns/{job_id}/cancel")
     assert cancel.status_code == 200
     assert cancel.json()["state"] == "running"
     assert cancel.json()["cancel_requested"] is True
@@ -422,21 +423,20 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
     assert [answer.status_code for answer in answers] == [201] * 2
     assert [answer.json()["cancel_requested"] for answer in answers] == [False, True]
     assert beat.json()["cancel_requested"] is True
-    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
-    assert [event["seq"] for event in events] == [1, 2]
+    assert [event["seq"] for event in await job_events(pool, job_id)] == [1, 2]
 
     finish = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "cancelled"}, headers=auth
     )
     assert finish.status_code == 200
-    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
+    assert (await client.get(f"/v1/turns/{job_id}")).json()["state"] == "cancelled"
 
 
 async def test_a_success_reported_before_settlement_is_refused_and_changes_nothing(api):
     """The turn stays with its host, which can still finish it another way."""
     client, _store, _pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "early", "model": _TEST_MODEL}),
     )
     job_id = created.json()["id"]
@@ -448,6 +448,6 @@ async def test_a_success_reported_before_settlement_is_refused_and_changes_nothi
 
     assert early.status_code == 409, early.text
     assert early.json()["detail"]["error"]["type"] == "turn_not_settled"
-    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "running"
+    assert (await client.get(f"/v1/turns/{job_id}")).json()["state"] == "running"
     failed = await client.post(finish, json={"state": "failed"}, headers=auth)
     assert failed.status_code == 200, failed.text

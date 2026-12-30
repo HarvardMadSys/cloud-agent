@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends, Header, HTTPException, Request
 
+from cloud_agent.accounts.directory import access_of
 from cloud_agent.accounts.session_cookie import local_session_from_cookies
 from cloud_agent.api.deps import (
     app_owner_directory,
@@ -18,17 +19,21 @@ from cloud_agent.api.deps import (
     local_session_owner,
     looks_like_agent_token,
     require_agent_access,
+    require_permission,
     resolve_agent_access,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.domain.conversation_refusals import JobNotFound
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from typing import Any
 
     from cloud_agent.accounts.directory import LocalOwnerDirectory
+    from cloud_agent.domain.agent_access import AgentAccess
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import ConversationQueries
+    from cloud_agent.storage.assembly import Storage
 
 
 #: The longest one owner SSE response stays open; its client then resumes, admitted again.
@@ -100,36 +105,52 @@ async def authenticate_agent_owner(
     return await get_current_user(request=request, authorization=authorization, storage=storage)
 
 
+def _access_in_session(request: Request, user_id: str) -> AgentAccess | None:
+    """The permissions in the account record the session read brought, if it is ``user_id``'s."""
+    kept = getattr(request.state, "local_session", None)
+    owner = kept[1] if kept is not None else None
+    if owner is None or owner.account.id != user_id:
+        return None
+    return access_of(owner.account)
+
+
 async def require_agent_owner(
+    request: Request,
     user: dict[str, Any] = Depends(authenticate_agent_owner),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> dict[str, Any]:
-    """Require the account's current ``agent.use`` for every owner read and write."""
-    decision = await require_agent_access(owners, user["user_id"])
+    """Require the account's current ``agent.use`` for every owner read and write.
+
+    The session was read with its whole account just before this, so that record decides and the
+    account is not read twice.
+    """
+    decision = _access_in_session(request, user["user_id"])
+    if decision is None:
+        decision = await require_agent_access(owners, user["user_id"])
+    else:
+        require_permission(decision)
     return {**user, "agent_access": decision.model_dump()}
 
 
 async def _owned_job(
-    store: ConversationQueries,
+    store: Storage,
     job_id: str,
     user: dict[str, Any],
 ) -> JobRow:
     """A job the caller owns, or a 404, so ids cannot be probed across accounts."""
-    job = await store.get_job(job_id)
+    job = await store.conversation_queries.get_job(job_id)
     if job is None or job["user_id"] != user["user_id"] or job.get("deleted_at") is not None:
-        raise _no_such_job(job_id)
+        raise JobNotFound(job_id)
+    log_context.add(job_id=job_id, thread_id=job.get("thread_id"))
     return job
 
 
 async def _require_owned_job(
-    store: ConversationQueries,
+    store: Storage,
     job_id: str,
     user: dict[str, Any],
 ) -> None:
     """Refuse a job that is not the caller's, without reading it whole."""
-    if not await store.owns_job(job_id=job_id, user_id=user["user_id"]):
-        raise _no_such_job(job_id)
-
-
-def _no_such_job(job_id: str) -> HTTPException:
-    return typed_error(404, "not_found", f"No such agent job: {job_id}")
+    if not await store.conversation_queries.owns_job(job_id=job_id, user_id=user["user_id"]):
+        raise JobNotFound(job_id)
+    log_context.add(job_id=job_id)

@@ -14,10 +14,10 @@ import type { Translator } from '@/lib/i18n/translate';
 import { stepKind, stepLabel } from './trajectoryStepText';
 import { LaneLabel } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
-import type { TrajectoryLane } from './trajectory';
-import { formatDuration } from '@/lib/metricFormat';
+import type { TrajectoryLane } from './trajectorySteps';
+import { wholeDuration } from '@/lib/metricFormat';
 import { BreakMarkers, OverviewAxis, OverviewControls, OverviewGrid } from './OverviewParts';
-import { LANE_TONE } from './OverviewStrip';
+import { LANE_TONE } from '@/design/colors/trajectory';
 import { axisTicks } from './trajectoryAxis';
 import {
   nearestSpan,
@@ -84,13 +84,13 @@ function markTitle(t: Translator, span: TimelineModel['spans'][number]): string 
     kind: stepKind(t, span.kind),
   });
   if (span.durationMs === null) return span.approximate ? `${title} · —` : title;
-  const timed = `${title} · ${formatDuration(span.durationMs)}`;
+  const timed = `${title} · ${wholeDuration(span.durationMs)}`;
   return span.floor ? `${timed}\n${t('trajectory.spanPartial')}` : timed;
 }
 
 function markEmphasis(open: boolean, muted: boolean, anySelected: boolean): string {
   if (open) {
-    return 'z-10 opacity-100 ring-1 ring-gray-700 ring-offset-1 dark:ring-gray-200 dark:ring-offset-gray-900';
+    return 'z-10 opacity-100 ring-1 ring-secondary ring-offset-1 ring-offset-surface';
   }
   if (muted) return 'opacity-20';
   return anySelected ? 'opacity-50' : 'opacity-80';
@@ -499,7 +499,7 @@ export function ExecutionOverview({
           onContextMenu={(event) => {
             event.preventDefault();
           }}
-          className={`relative min-w-0 flex-1 touch-none select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900 ${
+          className={`relative min-w-0 flex-1 touch-none select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
             panning ? 'cursor-grabbing' : 'cursor-crosshair'
           }`}
           style={{ height: plotHeight }}
@@ -527,7 +527,7 @@ export function ExecutionOverview({
                 key={turn.turnNo}
                 aria-hidden="true"
                 data-turn-boundary={turn.turnNo}
-                className="absolute inset-y-0 w-px bg-gray-200 dark:bg-white/10"
+                className="absolute inset-y-0 w-px bg-border"
                 style={{ left: `${((turn.at - model.start) / fullSpan) * 100}%` }}
               />
             ))}
@@ -569,9 +569,9 @@ export function ExecutionOverview({
                     aria-pressed={open}
                     title={markTitle(t, span)}
                     onClick={() => onSelect(span.key)}
-                    className={`absolute rounded-[3px] border-r border-transparent bg-clip-padding transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900 ${
+                    className={`absolute rounded-[3px] border-r border-transparent bg-clip-padding transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
                       span.isError
-                        ? 'bg-rose-400'
+                        ? 'bg-status-error-mark'
                         : LANES.find((entry) => entry.key === span.lane)?.tone
                     } ${markEmphasis(open, muted, selectedKey !== null)}`}
                     style={{
@@ -591,7 +591,7 @@ export function ExecutionOverview({
               aria-hidden="true"
               data-timeline-selection="true"
               data-dragging={draft === null ? undefined : 'true'}
-              className="pointer-events-none absolute inset-y-0 z-20 border-x border-gray-400/70 bg-gray-900/[0.06] dark:border-gray-300/50 dark:bg-white/[0.06]"
+              className="pointer-events-none absolute inset-y-0 z-20 border-x border-border-strong bg-foreground/[0.06]"
               style={{
                 left: `${painted.start * 100}%`,
                 width: `${Math.max(0.5, (painted.end - painted.start) * 100)}%`,
@@ -602,7 +602,7 @@ export function ExecutionOverview({
             <div
               aria-hidden="true"
               data-timeline-hover-line="true"
-              className="pointer-events-none absolute inset-y-0 z-20 w-px bg-gray-400 dark:bg-gray-500"
+              className="pointer-events-none absolute inset-y-0 z-20 w-px bg-border-strong"
               style={{ left: `calc(${hover.fraction * 100}% - 1px)` }}
             />
           ) : null}

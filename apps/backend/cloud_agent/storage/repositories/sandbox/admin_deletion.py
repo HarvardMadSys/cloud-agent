@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from cloud_agent.domain.sandbox_deletion import (
     DELETION_RETRY_MAX_ATTEMPTS,
     DELETION_RETRY_WINDOW_SECONDS,
     DeletionFailure,
+    DeletionFailureDecision,
     decide_deletion_failure,
 )
 from cloud_agent.domain.sandbox_group import (
     DeletionState,
     GroupState,
 )
-from cloud_agent.ports.sandbox import DeletionFailureDecision, SandboxRepository
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row, report_final_outcome
 from cloud_agent.storage._sql.hosts import (
@@ -26,10 +26,7 @@ from cloud_agent.storage._sql.hosts import (
     RECLAIMED_HOST_SQL,
     UNCONTAINED_GROUP_SQL,
 )
-from cloud_agent.storage._sql.jobs import (
-    fail_unrunnable_follow_ups,
-    try_lock_queued_turns,
-)
+from cloud_agent.storage._sql.jobs import try_lock_queued_turns
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLAIM_DUE_DELETION_SQL,
     COMPLETE_ADMIN_DELETION_SQL,
@@ -43,6 +40,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RESUME_ADMIN_DELETION_SQL,
     SET_ADMIN_ARCHIVED_GROUP_SQL,
 )
+from cloud_agent.storage._sql.turn_ledger import ContextLost, end_turns
 from cloud_agent.storage.repositories.sandbox._common import (
     _GROUP_WORK_PENDING_SQL,
     SandboxRepositoryBase,
@@ -159,10 +157,9 @@ async def _write_attempt_result(
     return result.endswith(" 1")
 
 
-class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
+class AdminDeletionMixin(SandboxRepositoryBase):
     """Archive, delete and discard a sandbox group for an admin."""
 
-    @override
     async def set_admin_archived(
         self,
         *,
@@ -175,6 +172,14 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         admin_ip: str,
         allow_stale_host: bool = False,
     ) -> str:
+        """Audit a reviewed inventory removal or restore without deleting state.
+
+        Stopped, quiescent groups may be hidden. An explicit stale-host
+        removal also permits quiescent groups whose host has no fresh
+        heartbeat, without changing their lifecycle or native state. A new
+        turn or running host observation makes a removed group visible again
+        automatically. Containers, native sessions and ledger rows survive.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute("SET LOCAL statement_timeout = '5s'")
             await _lock_members(conn, sandbox_id)
@@ -220,7 +225,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
                 if busy or group["active_operation_count"]:
                     return "busy"
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_inventory_archived" if archived else "admin_inventory_restored",
@@ -252,7 +257,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return "accepted"
 
-    @override
     async def request_admin_delete(
         self,
         *,
@@ -267,6 +271,36 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         discard: bool = False,
         source: str = "admin",
     ) -> str:
+        """Fence an idle stopped sandbox for deletion.
+
+        A durable request closes admission before the host removes Docker. The
+        default path exports and verifies an S3 archive first. ``discard``
+        removes the exact stopped or dead container without uploading it. No native
+        state or ledger row is removed until the host confirms that removal.
+        An admin recovery may also repair a stale RUNNING row, but only after
+        the API independently proves the exact host container is stopped or dead, and idle.
+        ``source`` is ``system`` when it removes the sandbox of deleted chats.
+
+        A ``cold`` group lives only in its checkpoint, so there is nothing to
+        archive (``checkpoint_only``). Once the host it names is gone (removed,
+        forgotten, or silent for ``SILENT_HOST_HANDOVER_SECONDS``), ``discard``
+        deletes it at once without any host; until then it answers
+        ``host_present``, and ``claimed`` when a host is claiming one of its
+        turns to restore it.
+
+        A group that records no container (its first turn failed before there was one, or
+        its last restore failed) is deleted only by ``discard``, or without it while it has no
+        checkpoint. Its host first proves that it holds none, and refuses to create one later.
+        A host removed from the pool is not asked. ``container_id`` is then ``None``; any other
+        deletion without one answers ``no_container``. While a chat that is not deleted waits for
+        such a group, it answers ``restore_awaited`` (a checkpoint can be tried again) or
+        ``turn_awaited`` (a queued message would run in it).
+
+        ``discard`` also takes over a pending request whose archive is not stored yet, and
+        answers ``archiving`` while a worker has that request. A request for an archive answers
+        ``discarding`` while a discard is under way. Other results:
+        ``accepted``, ``not_found``, ``stale``, ``busy`` and ``not_stopped``.
+        """
         async with self._pool.acquire() as conn:
             # Without a lock, only to choose the path: each checks again under its own.
             without_container = await conn.fetchval(
@@ -330,7 +364,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     sandbox_id,
                 )
             request_id = str(uuid4())
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_delete_requested",
@@ -390,7 +424,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 await self._report_deletion_result(
                     conn, request_id=request_id, outcome="cancelled", reported_by=actor_id
                 )
-        await self._record_trajectory_event(
+        await self._record_history_event(
             conn,
             group=group,
             event_type="admin_delete_requested" if gives_up_archive else "deletion_retry_resumed",
@@ -494,7 +528,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return f"{facts['awaited']}_awaited"
             request_id = str(uuid4())
             evidence = {"checkpoint_only" if facts["cold"] else "never_created": True}
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_delete_requested",
@@ -531,7 +565,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             _CHANGED_UNCONTAINED_REQUESTS_SQL, _DELETION_RETRY_EXHAUSTION_BATCH
         ):
             request_id = str(group["deletion_request_id"])
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_failed",
@@ -580,10 +614,14 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 extra={"request_count": len(request_ids)},
             )
 
-    @override
     async def claim_due_admin_sandbox_deletion(
         self, *, ttl_seconds: float, packing: bool | None = None
     ) -> dict[str, Any] | None:
+        """Lease one pending or archive-verified deletion, within its persisted retry budget.
+
+        ``packing`` leases only one whose sandbox its host has yet to pack and send, which may take
+        hours, or only one that needs neither.
+        """
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
         async with self._pool.acquire() as conn, conn.transaction():
@@ -603,7 +641,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             for group in exhausted:
                 state = str(group["deletion_state"])
                 request_id = str(group["deletion_request_id"])
-                await self._record_trajectory_event(
+                await self._record_history_event(
                     conn,
                     group=group,
                     event_type="deletion_retry_budget_exhausted",
@@ -678,7 +716,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             "deletion_attempt_number": attempt_number,
         }
 
-    @override
     async def update_admin_sandbox_deletion_attempt_stage(
         self,
         *,
@@ -687,6 +724,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         sandbox_manager_status: int | None = None,
         cleanup_outcome: str | None = None,
     ) -> bool:
+        """Record best-effort diagnostics without changing deletion fencing."""
         allowed_stages = {
             "sandbox_manager_resolution",
             "stop_verification",
@@ -730,7 +768,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             )
             return False
 
-    @override
     async def finish_admin_sandbox_deletion_attempt(
         self,
         *,
@@ -740,6 +777,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         retry_class: str,
         cleanup_outcome: str,
     ) -> bool:
+        """Settle an attempt whose claim was lost as ``lease_expired``, with sanitized details."""
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
             return False
         if retry_class not in {"transient", "permanent", "operator_action"}:
@@ -766,7 +804,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             )
             return False
 
-    @override
     async def record_admin_sandbox_archive(
         self,
         *,
@@ -781,6 +818,10 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         archive_version_id: str | None = None,
         composite_sha256: str | None = None,
     ) -> bool:
+        """Checkpoint an independently verified S3 receipt under the live worker lease.
+
+        ``composite_sha256`` is S3's checksum of an archive stored in parts.
+        """
         if not archive_key.startswith("s3://") or not re.fullmatch(r"[0-9a-f]{64}", sha256):
             raise ValueError("verified archive requires an S3 location and SHA256 digest")
         if size_bytes <= 0:
@@ -803,7 +844,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 )
             if group["deletion_state"] != "pending":
                 return False
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_archive_verified",
@@ -830,7 +871,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return True
 
-    @override
     async def renew_admin_sandbox_deletion_claim(
         self,
         *,
@@ -842,7 +882,13 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
+        cleanup_status: int | None = None,
     ) -> bool:
+        """Extend an unexpired exact worker claim before bounded host cleanup.
+
+        ``cleanup_status`` is the host's answer that the first cleanup of a request follows. It is
+        kept in the sandbox's events.
+        """
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
         if for_cleanup and not cleanup_archive_key:
@@ -861,6 +907,18 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 )
             ):
                 return False
+            if for_cleanup and not group["deletion_cleanup_required"]:
+                # The worker may end before it records the failure, and later attempts only clean up.
+                await self._record_history_event(
+                    conn,
+                    group=group,
+                    event_type="deletion_cleanup_started",
+                    source="system",
+                    actor_id=_DELETION_WORKER,
+                    from_state="pending",
+                    to_state="pending",
+                    details={"request_id": request_id, "sandbox_manager_status": cleanup_status},
+                )
             await conn.execute(
                 RENEW_ADMIN_SANDBOX_DELETION_CLAIM_GROUP_SQL,
                 sandbox_id,
@@ -893,7 +951,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 extra={"correlation_id": correlation_id},
             )
 
-    @override
     async def complete_admin_sandbox_deletion(
         self,
         *,
@@ -904,6 +961,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         container_id: str,
         attempt_correlation_id: str | None = None,
     ) -> bool:
+        """Retain the archive and ledger after an exact host deletion acknowledgement."""
         async with self._pool.acquire() as conn, conn.transaction():
             members = await _lock_threads_and_members(conn, sandbox_id)
             group = await self._locked_admin_deletion(
@@ -915,7 +973,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return True
             if group["deletion_state"] != "archived":
                 return False
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_completed",
@@ -946,9 +1004,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 sandbox_id,
             )
             for member in members:
-                await fail_unrunnable_follow_ups(
-                    conn, thread_id=member["thread_id"], cause=_DELETED_CAUSE
-                )
+                await end_turns(conn, ContextLost(member["thread_id"], _DELETED_CAUSE))
             await self._report_deletion_result(
                 conn,
                 request_id=request_id,
@@ -961,7 +1017,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return True
 
-    @override
     async def complete_admin_sandbox_discard(
         self,
         *,
@@ -973,6 +1028,15 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         attempt_correlation_id: str | None = None,
         reclaimed_quiet_seconds: float | None = None,
     ) -> bool:
+        """Mark native context lost after the host removes a container with no archive.
+
+        With ``reclaimed_quiet_seconds`` the discard finishes without that
+        host, which can never confirm it: only when its provider confirmed the
+        machine it ran on terminated and it has been silent that long
+        (``RECLAIMED_HOST_SQL``). The container went with the machine.
+        Otherwise this returns ``False`` and changes nothing. The optional
+        attempt id closes the external attempt in the same fenced transition.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             members = await _lock_threads_and_members(conn, sandbox_id)
             group = await self._locked_admin_deletion(
@@ -1006,10 +1070,19 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return True
 
-    @override
     async def recover_reclaimed_admin_sandbox_discard(
         self, *, reclaimed_quiet_seconds: float
     ) -> bool:
+        """Finish one discard whose host is gone, without spending another attempt.
+
+        The host's machine is one its provider confirmed gone, or the group records no container
+        and its host was removed from the pool.
+
+        The provider state and quiet-host interval are checked again under the
+        sandbox row lock. This recovery remains available after automatic
+        retries stop, whether the bounded budget is exhausted or the failure
+        requires operator action. No retry counter is consumed.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             candidate = await conn.fetchrow(
                 f"""
@@ -1103,7 +1176,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         if group["state"] == GroupState.COLD or group["container_id"] is None:
             retired = await conn.fetch(_RETIRE_CHECKPOINTS_SQL, sandbox_id)
             evidence = evidence | {"retired_checkpoints": len(retired)}
-        await self._record_trajectory_event(
+        await self._record_history_event(
             conn,
             group=group,
             event_type="deletion_completed",
@@ -1128,9 +1201,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             sandbox_id,
         )
         for member in members:
-            await fail_unrunnable_follow_ups(
-                conn, thread_id=member["thread_id"], cause=_DELETED_CAUSE
-            )
+            await end_turns(conn, ContextLost(member["thread_id"], _DELETED_CAUSE))
         await self._report_deletion_result(
             conn,
             request_id=request_id,
@@ -1139,7 +1210,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             reported_by=actor_id,
         )
 
-    @override
     async def fail_admin_sandbox_deletion(
         self,
         *,
@@ -1156,6 +1226,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         retry_class: str | None = None,
         cleanup_outcome: str = "not_required",
     ) -> DeletionFailureDecision:
+        """Apply a fenced failure transition and return its persisted retry decision."""
         async with self._pool.acquire() as conn, conn.transaction():
             group = await self._locked_admin_deletion(
                 conn, sandbox_id, request_id, claim_token, generation, container_id
@@ -1185,7 +1256,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 )
             )
             state = str(group["deletion_state"])
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_failed",
@@ -1199,6 +1270,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     "retry_exhausted": decision.retry_exhausted,
                     "retry_stopped": decision.retry_stopped,
                     "retry_class": decision.retry_class,
+                    "sandbox_manager_status": sandbox_manager_status,
                     "error": decision.error[:500],
                 },
             )
@@ -1327,7 +1399,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         details: dict[str, Any] | None = None,
         reported_by: str = _DELETION_WORKER,
     ) -> None:
-        """The deletion request's final result; the worker's steps stay in the trajectory."""
+        """The deletion request's final result; the worker's steps stay in the history."""
         await report_final_outcome(
             conn,
             requested_actions=_DELETION_REQUESTS,

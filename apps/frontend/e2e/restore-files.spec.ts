@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { ago, configure, noUnknownCalls } from './fixture';
+import { ago, configure, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
 
 const none = { count: 0, paths: [] as string[] };
@@ -16,7 +16,7 @@ const CHANGES = {
 /** The files' restores, which the page asks for and lists, as the service would keep them. */
 async function serveRestores(page: Page) {
   const restores: Record<string, unknown>[] = [];
-  await page.route(/\/v1\/agent\/jobs\/source\/files\/restore(s|\?.*)?$/, async (route) => {
+  await page.route(/\/v1\/tasks\/source\/files\/restore(s|\?.*)?$/, async (route) => {
     const request = route.request();
     if (request.url().endsWith('/restores')) return route.fulfill({ json: { restores } });
     if (request.method() === 'GET') return route.fulfill({ json: CHANGES });
@@ -87,6 +87,7 @@ test.describe('on a touch screen', () => {
       .getByRole('tooltip')
       .filter({ hasText: 'The files before this run were not saved: they are too large.' });
     await expect(reason).toBeHidden();
+    await outlineGone(page);
     // Playwright takes an aria-disabled button for one that cannot be tapped.
     await restore.tap({ force: true });
     await expect(reason).toBeVisible();

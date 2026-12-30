@@ -20,18 +20,19 @@ from tests.support.docker_listing import damaged, failing_inspects
 from tests.support.process_backend import ProcessBackend
 from tests.unit.test_chat_group_network import _NAMESPACE, _group_bridge, _spec, _world
 
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.container import chat_sandbox_listing as listing
 from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL, RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
+from cloud_agent_host.sandbox_manager_client import HostObservation
 from cloud_agent_host.service import host_service
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,12 +52,6 @@ class _Host:
         self.now = 1000.0
         self.manager._lister._clock = lambda: self.now
         monkeypatch.setattr(self.manager.exact, "run", failing_inspects(self.docker, self.errors))
-        # No container here has a final archive's marker: none was stopped by the control plane.
-        for reader in (
-            "read_running_final_archive_marker",
-            "read_stopped_final_archive_marker_optional",
-        ):
-            monkeypatch.setattr(self.manager, reader, lambda *_args, **_kwargs: None)
         self.bridges = []
         for index, spec in enumerate(SPECS):
             self.docker.add_container(
@@ -131,7 +126,10 @@ async def _inventory(supervisor) -> dict:
 
 def _beat(inventory: dict) -> dict[str, dict]:
     """The rows a heartbeat makes of a listing, by sandbox."""
-    client = SimpleNamespace(list=lambda: inventory["sandboxes"], confirm_incidents=lambda _: None)
+    client = SimpleNamespace(
+        observe=lambda: HostObservation(inventory["sandboxes"], {}),
+        confirm_incidents=lambda _: None,
+    )
     rows = host_service._retained_sandbox_heartbeat_rows(
         SimpleNamespace(client=lambda: contextlib.nullcontext(client))
     )
@@ -200,24 +198,6 @@ def test_the_idle_sweep_stops_the_others_and_leaves_the_unreadable_group_as_it_w
     assert group.inspection.running and not group.life.container_lost
     assert group.members[DAMAGED.thread_id].context_status == "live"
     assert host.docker.containers["container-0"]["running"]
-
-
-def test_a_final_archive_that_waits_for_disk_space_keeps_waiting_while_unreadable(monkeypatch):
-    """The archive drops what it keeps for a container that a listing no longer holds."""
-    host = _Host(monkeypatch, running=False)
-    supervisor = host.supervisor()
-    host.damage()
-    listed = []
-
-    def recording(_policy, container_ids):
-        listed.append(set(container_ids))
-        return frozenset()
-
-    policy = type(supervisor._reconciler._archive)
-    monkeypatch.setattr(policy, "finals_waiting_for_space", recording)
-    supervisor.list()
-
-    assert listed == [{"container-0", "container-1", "container-2"}]
 
 
 # ── orphan network pruning ────────────────────────────────────────────

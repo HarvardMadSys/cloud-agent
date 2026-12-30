@@ -26,25 +26,44 @@ from cloud_agent_host.driver_errors import (
     ForkPointUnknown,
     NativeSessionGone,
 )
-from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
+from cloud_agent_host.environment.environment_preparation import (
+    EnvironmentPreparation,
+    EnvironmentScriptFailed,
+)
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.operation_call import SandboxManagerCall
-from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
+from cloud_agent_host.manager_api.operation_call import SandboxManagerCall
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.session_lifecycle import (
-    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
-    CONTAINER_ACTION_HEADER,
-    LISTED_MODELS_HEADER,
     MANAGER_NOT_READY,
     OWNER_READABLE_HEADER,
-    SIGN_IN_REQUIRED_HEADER,
+    RunsNotEnded,
     SessionBusy,
     SessionLeaseLost,
-    conflict_kind,
+    conflict_refusal,
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
+from cloud_agent_host.workspace.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
+from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import INVALID, UNAVAILABLE
+from cloud_agent_shared.contract.manager_members import (
+    BUSY,
+    GONE,
+    WORKSPACE_MISSING,
+    ContainerChange,
+)
+from cloud_agent_shared.contract.manager_start import (
+    AGENT_NOT_STARTED,
+    RESTORE_FAILED,
+    SIGN_IN_REQUIRED,
+    CheckpointRead,
+    ModelsListed,
+    SignInNeeded,
+    StagesHad,
+)
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -56,22 +75,24 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
-    from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
+    from cloud_agent_host.loops import HostLoops
     from cloud_agent_host.manager_api.calls import (
         _CommandSlots,
         _EndpointLifecycleCalls,
         _JoinedReads,
     )
-    from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+    from cloud_agent_host.manager_api.turn_suspensions import TurnSuspensions
     from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
+    from cloud_agent_host.supervisor.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.owner_requests import WorkspaceGate
-    from cloud_agent_shared.sandbox_manager_wire import SharedMember
+    from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity, SharedMember
+    from cloud_agent_shared.trajectory.stages import StageLog
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -105,9 +126,14 @@ _LOGGED_REASON_CHARS = 2000
 
 
 def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
-    """The dependency every route runs first: the caller holds the shared token."""
+    """The dependency every route runs first: the caller holds the shared token.
 
-    async def authenticate(x_agent_workspace_token: str | None = Header(None)) -> None:
+    Its log lines then get the ids that the caller names, and the conversation of the path.
+    """
+
+    async def authenticate(
+        request: Request, x_agent_workspace_token: str | None = Header(None)
+    ) -> None:
         # A coroutine, so no request waits for a thread before its token is checked.
         # Bytes, not str: compare_digest raises TypeError for a non-ASCII str.
         if (
@@ -116,6 +142,11 @@ def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
             or not secrets.compare_digest(expected_token.encode(), x_agent_workspace_token.encode())
         ):
             raise HTTPException(status_code=401, detail=SANDBOX_MANAGER_REFUSAL)
+        log_context.add(
+            **log_context.read_header(request.headers.getlist(log_context.LOG_CONTEXT_HEADER))
+        )
+        path = request.path_params
+        log_context.add(thread_id=path.get("thread_id") or path.get("workspace_id"))
 
     return authenticate
 
@@ -150,30 +181,33 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
     return answer
 
 
-def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
+def _translated(exc: Exception, safe_detail: str | None) -> Refused:
     detail = str(exc) if safe_detail is None else safe_detail
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
         # The chat is intact in its checkpoint; the caller hands the turn back.
-        valid = exc.checkpoint_valid
-        read = None if valid is None else {CHECKPOINT_VALID_HEADER: str(int(valid))}
-        return HTTPException(status_code=424, detail=brief, headers=read)
+        read = CheckpointRead.model_construct(checkpoint_valid=exc.checkpoint_valid)
+        return Refused(RESTORE_FAILED, brief, read)
     if isinstance(exc, (RetainedChatLost, NativeSessionGone)):
-        return HTTPException(status_code=410, detail=detail)
+        return Refused(GONE, detail)
+    if isinstance(exc, RunsNotEnded):
+        return Refused(RUNS_NOT_ENDED, detail, headers={CONFLICT_HEADER: BUSY.code})
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
-        # The header tells a caller which conflict it is, and so whether to ask again.
-        headers = {CONFLICT_HEADER: conflict_kind(exc)}
-        if exc.container_action is not None:
-            headers[CONTAINER_ACTION_HEADER] = exc.container_action
-        return HTTPException(status_code=409, detail=detail, headers=headers)
+        # Its code tells a caller which conflict it is, and so whether to ask again.
+        conflict = conflict_refusal(exc)
+        done = ContainerChange.model_construct(container_action=exc.container_action)
+        return Refused(conflict, detail, done, headers={CONFLICT_HEADER: conflict.code})
     if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
-        return HTTPException(status_code=422, detail=detail)
-    headers = {}
-    if isinstance(exc, DriverError) and exc.listed_models:
-        headers[LISTED_MODELS_HEADER] = ",".join(exc.listed_models)
+        return Refused(INVALID, detail)
     if isinstance(exc, SubscriptionSignInRequired):
-        headers[SIGN_IN_REQUIRED_HEADER] = str(exc.sign_ins)
-    return HTTPException(status_code=503, detail=brief, headers=headers or None)
+        needed = SignInNeeded.model_construct(
+            listed_models=exc.listed_models, sign_ins=exc.sign_ins
+        )
+        return Refused(SIGN_IN_REQUIRED, brief, needed)
+    if isinstance(exc, DriverError) and exc.listed_models:
+        listed = ModelsListed.model_construct(listed_models=exc.listed_models)
+        return Refused(AGENT_NOT_STARTED, brief, listed)
+    return Refused(UNAVAILABLE, brief)
 
 
 @contextlib.contextmanager
@@ -192,6 +226,17 @@ def supervised(
         raise supervisor_error(
             exc, safe_detail=None if safe_detail is None else safe_detail(exc)
         ) from exc
+
+
+@contextlib.contextmanager
+def with_stages(stages: StageLog) -> Iterator[None]:
+    """Have the answer to a call that failed tell the stages it had, as its result would."""
+    try:
+        yield
+    except HTTPException as refused:
+        had = StagesHad.that_fit(stages.told())
+        refused.headers = {**(refused.headers or {}), **had.headers()} or None
+        raise
 
 
 def terminal_error_detail(
@@ -234,7 +279,7 @@ def _log_hidden_cause(request: str, exc: Exception, redactor: SecretRedactor) ->
     )
 
 
-def shared_spec(body: SharedSandboxIdentityRequest) -> ChatSandboxSpec:
+def shared_spec(body: SharedGroupIdentity) -> ChatSandboxSpec:
     """The retained-container spec a group identity names."""
     return ChatSandboxSpec(
         thread_id=body.origin_thread_id,
@@ -334,9 +379,11 @@ class ManagerContext:
 
     supervisor: SharedChatSessionSupervisor
     supervisor_start: SupervisorStart
+    loops: HostLoops
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager
+    turn_suspensions: TurnSuspensions
     ephemeral_sign_ins: EphemeralSignInManager
     endpoint_calls: _EndpointLifecycleCalls
     command_pool: ThreadPoolExecutor
@@ -374,6 +421,8 @@ class ManagerContext:
     resource_collector: SandboxResourceCollector | None = None
     #: The Docker data root the lifespan verified, when the host names one.
     retained_docker_data_root: str | None = None
+    #: The tasks that resume terminals after a release of the workspace. The loop keeps no reference.
+    later_resumes: set[asyncio.Task[None]] = field(default_factory=set)
 
     def require_shared_supervisor(self) -> SharedChatSessionSupervisor:
         """The supervisor, once a dynamic archive policy has let it start."""
@@ -405,7 +454,7 @@ class ManagerContext:
         """Resolve the only supported workspace shape: a shared chat member."""
         owner = self.require_shared_supervisor()
         if not workspace_id.startswith("athr_") or not owner.owns(workspace_id):
-            raise HTTPException(status_code=404, detail="shared chat workspace is not materialized")
+            raise Refused(WORKSPACE_MISSING, "shared chat workspace is not materialized")
         return owner
 
     def retained_operation(
@@ -435,7 +484,7 @@ class ManagerContext:
             retained = owner.backend(workspace_id, network_proved_at=admitted_from)
             return active.answer(operation(retained, active))
         except RetainedWorkspaceError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+            raise Refused(exc.refusal, exc.message) from exc
         except (SandboxError, ValueError) as exc:
             raise supervisor_error(exc, safe_detail=workspace_error_detail(exc)) from exc
         finally:
@@ -506,7 +555,7 @@ class ManagerContext:
         except TimeoutError as exc:
             if not limit.expired():
                 raise
-            raise HTTPException(status_code=503, detail=NOT_BEGUN) from exc
+            raise Refused(UNAVAILABLE, NOT_BEGUN) from exc
 
     async def ordered_step(
         self, order: str, function: Callable[..., _Result], /, *args: Any, **kwargs: Any
@@ -520,6 +569,51 @@ class ManagerContext:
             return await self.endpoint_calls.run_on(
                 self.preparation_pool, function, *args, **kwargs
             )
+
+    async def resume_left_terminals(self, thread_id: str) -> None:
+        """Resume the terminals for the turns of a chat that are done, if nothing is at work now.
+
+        If something holds the workspace, this runs again when it is released. It fails no request:
+        what cannot be resumed is left to the chat's next turn.
+        """
+        for turn in self.turn_suspensions.left(thread_id):
+            try:
+                await self.ordered_step(
+                    turn.origin,
+                    self.turn_suspensions.resume_left,
+                    turn,
+                    self.supervisor.turn_leases,
+                    self._resume_left_later(thread_id),
+                )
+            except HTTPException as exc:
+                logger.warning(
+                    "shared_terminals_left_suspended thread_id=%s job_id=%s detail=%s",
+                    thread_id,
+                    turn.job_id,
+                    exc.detail,
+                )
+
+    def _resume_left_later(self, thread_id: str) -> Callable[[], None]:
+        """What starts :meth:`resume_left_terminals` on this loop, from any thread."""
+        loop = asyncio.get_running_loop()
+
+        async def resume() -> None:
+            try:
+                await self.resume_left_terminals(thread_id)
+            except Exception:
+                logger.exception("shared_terminals_later_resume_failed thread_id=%s", thread_id)
+
+        def start() -> None:
+            task = loop.create_task(resume())
+            self.later_resumes.add(task)
+            task.add_done_callback(self.later_resumes.discard)
+
+        def released() -> None:
+            # The loop may have ended with this process's work.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(start)
+
+        return released
 
     def terminal_scope(self, workspace_id: str) -> str:
         """Map any member onto the one terminal namespace for its group.

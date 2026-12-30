@@ -31,7 +31,7 @@ from cloud_agent.storage._sql.local_erasure import (
     _references,
     owner_tables,
 )
-from cloud_agent_host.environment_tests import environment_run_spec
+from cloud_agent_host.environment.environment_run import environment_run_spec
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -77,12 +77,13 @@ def _asked_for(thread_id: str) -> Mapping[str, Mapping[str, Any]]:
         "agent_environment_version_variables": {"phase": "runtime"},
         "agent_memories": {"origin": "manual"},
         "agent_native_memory_imports": {"content_digest": digest, "repo": "owner/repo"},
-        "agent_native_session_edges": {"source_native_session_id": "source"},
         "agent_operation_measurements": {"thread_id": thread_id},
         "agent_operator_connection_residencies": {"operator_connection_id": PROVIDED},
         "agent_sandbox_checkpoints": {"sha256": digest},
         "agent_sandbox_deletion_attempts": {"stage": "stop_verification", "outcome": "running"},
+        "agent_records": {"record": "note"},
         "agent_skills": {"source": "created"},
+        "agent_spans": {"kind": "event", "state": "open", "clock": "read"},
         "agent_ssh_server_events": {"kind": "created"},
         "agent_subscription_models": {"models": ["m1"]},
     }
@@ -99,7 +100,7 @@ async def _use_everything(api: Api, monkeypatch, email: str, team: Any) -> str:
     monkeypatch.setattr(queue, "_OWNER", owner)
     api.connection = await verified_connection(api.store, owner, models=(MODEL,))
     upload = await api.client.post(
-        "/v1/agent/uploads",
+        "/v1/uploads",
         json={
             "path": "notes.txt",
             "content_type": "text/plain",
@@ -124,7 +125,7 @@ async def _use_everything(api: Api, monkeypatch, email: str, team: Any) -> str:
     side_chat = await api.fork(first)
     goal = await api.create(model=MODEL, goal={"objective": "finish it", "max_rounds": 3})
     assert (await api.send(goal["thread_id"], "waits")).status_code == 201
-    stopped = await api.client.post(f"/v1/agent/jobs/{goal['id']}/cancel")
+    stopped = await api.client.post(f"/v1/turns/{goal['id']}/cancel")
     assert stopped.status_code == 200, stopped.text
     async with api.pool.acquire() as conn, conn.transaction():
         await conn.execute(

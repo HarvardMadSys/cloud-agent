@@ -10,16 +10,16 @@ import contextlib
 import logging
 import secrets
 import time
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxSpec,
     RetainedChatLost,
     SandboxActionFacts,
 )
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.driver_errors import session_gone
 from cloud_agent_host.drivers import (
@@ -29,18 +29,15 @@ from cloud_agent_host.drivers import (
     InputOutcome,
     PendingInput,
 )
-from cloud_agent_host.kept_logins import (
-    KeptLoginCopy,
-    leased_kept_login,
-    take_new_sign_in,
-)
-from cloud_agent_host.native_memories import leased_member_notes
+from cloud_agent_host.launch.facets import launch_secrets
+from cloud_agent_host.launch.first_launch_warmup import warm_first_launch
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
     GuestObservation,
     GuestObserverCursor,
 )
-from cloud_agent_host.resident_probe import borrowed_secrets, probe_refusal_message
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
+from cloud_agent_host.resident.resident_probe import differing_fields, probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_NONE,
     SessionBusy,
@@ -50,10 +47,15 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_deadline,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
-from cloud_agent_host.supervisor.member_sign_ins import remember_stop, starting_cli
+from cloud_agent_host.supervisor.member_notes import leased_member_notes
+from cloud_agent_host.supervisor.member_sign_ins import (
+    leased_kept_login,
+    remember_stop,
+    starting_cli,
+    take_new_sign_in,
+)
 from cloud_agent_host.supervisor.shared_session_state import (
     Fence,
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionLease,
     SharedSessionState,
@@ -70,13 +72,13 @@ from cloud_agent_host.supervisor.turn_leftovers import (
 )
 from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL, EnvironmentSnapshotRef
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.operation_profiling import (
-    StageRecorder,
-    context_call_id,
-    start_stage_recording,
+    StageObserver,
     substage,
 )
 from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED
+from cloud_agent_shared.trajectory.stages import StageLog
 
 if TYPE_CHECKING:
     import builtins
@@ -84,10 +86,11 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection
+    from cloud_agent_host.kept_logins import KeptLoginCopy
+    from cloud_agent_host.launch.facets import ResidentLaunch
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.observe.member_window_census import MemberWindow
-    from cloud_agent_host.observe.tool_windows import ToolMark
-    from cloud_agent_host.resident_transport import (
-        ResidentLaunch,
+    from cloud_agent_host.resident.resident_transport import (
         ResidentTransport,
         ResidentTransportFactory,
     )
@@ -97,16 +100,6 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
-
-@dataclass(frozen=True)
-class SharedTurnTelemetry:
-    """Kernel process events and exact hook marks closed at one turn boundary."""
-
-    observation: GuestObservation
-    tool_marks: tuple[ToolMark, ...] = ()
-    #: The whole-turn member execution window; None is "not measured here", never a zero.
-    turn_resources: dict[str, Any] | None = None
 
 
 class SharedTurnBoundaryError(SandboxError):
@@ -155,18 +148,18 @@ class MemberSessions:
         has_settled_context: bool,
         manifest: builtins.list[SharedMemberManifest],
         expected_container_id: str | None = None,
-        profiling: dict[str, Any] | None = None,
         start_seq: int | None = None,
         restore: CheckpointRestore | None = None,
         environment_snapshot: EnvironmentSnapshotRef | None = None,
         wait_until: float | None = None,
+        stages: StageLog | None = None,
     ) -> SharedSessionLease:
         """Start one group if needed and lease only the addressed member.
 
         ``wait_until`` is when every conflict wait gives up, on the monotonic clock; without
         it, each waits :data:`CONFLICT_WAIT_S`. A refused conflict says what this request had
-        done to the container by then: a repeat would report only ``reuse``. It also says when
-        the group waits for the disk to have room.
+        done to the container by then: a repeat would report only ``reuse``. ``stages``
+        times what it does.
         """
         facts = SandboxActionFacts()
         try:
@@ -180,11 +173,11 @@ class MemberSessions:
                     manifest=manifest,
                     facts=facts,
                     expected_container_id=expected_container_id,
-                    profiling=profiling,
                     start_seq=start_seq,
                     restore=restore,
                     environment_snapshot=environment_snapshot,
                     wait_until=wait_until,
+                    stages=stages or StageLog(),
                 )
         except (SessionBusy, SessionLeaseLost) as exc:
             exc.container_action = (
@@ -192,15 +185,7 @@ class MemberSessions:
                 if facts.container_action == "unknown"
                 else facts.container_action
             )
-            if isinstance(exc, SessionBusy):
-                exc.disk_full = self._waits_for_space(spec.sandbox_id)
             raise
-
-    def _waits_for_space(self, sandbox_id: str) -> bool:
-        with self._state.lock:
-            group = self._state.groups.get(sandbox_id)
-            container_id = None if group is None else group.inspection.container_id
-        return container_id is not None and self._state.archive.final_waits_for_space(container_id)
 
     def _acquire(
         self,
@@ -213,14 +198,12 @@ class MemberSessions:
         manifest: builtins.list[SharedMemberManifest],
         facts: SandboxActionFacts,
         expected_container_id: str | None,
-        profiling: dict[str, Any] | None,
         start_seq: int | None,
         restore: CheckpointRestore | None,
         environment_snapshot: EnvironmentSnapshotRef | None,
         wait_until: float | None,
+        stages: StageLog,
     ) -> SharedSessionLease:
-        recorder = start_stage_recording(profiling)
-        call_id = context_call_id(profiling)
         # Before the manifest, which brings only an unleased member up to date.
         self._end_superseded_lease(spec, thread_id, owner, activation_generation)
         self._registration.register_manifest(
@@ -228,7 +211,7 @@ class MemberSessions:
             manifest,
             expected_container_id=expected_container_id,
             facts=facts,
-            observer=recorder,
+            observer=stages,
             restore=restore,
             environment_snapshot=environment_snapshot,
             wait_until=wait_until,
@@ -252,8 +235,6 @@ class MemberSessions:
                 owner=owner,
                 activation_generation=activation_generation,
                 facts=facts,
-                recorder=recorder,
-                call_id=call_id,
             )
             if existing is not None:
                 return existing
@@ -269,18 +250,18 @@ class MemberSessions:
         ):
             self._lose_missing_container(thread_id, group, member, missing=current is None)
 
-        inspection = self._lifecycle.start_and_prove(
+        inspection = self._lifecycle.start_group(
             group,
             start_seq=start_seq,
             facts=facts,
-            observer=recorder,
+            observer=stages,
             wait_until=wait_until,
         )
         if facts.container_action in ("create", "start"):
             # This activation booted the guest: warm its observer, and what its first agent
             # launch needs, beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
-            self._manager.warm_first_launch(group.spec, inspection.container_id)
+            warm_first_launch(self._manager, group.spec, inspection.container_id)
         finish_thaw(self._state, group, until=conflict_deadline(wait_until))
         with self._closing_ended() as ended, self._state.lock:
             if not self._state.holds_locked(group, member):
@@ -298,8 +279,6 @@ class MemberSessions:
                 owner=owner,
                 activation_generation=activation_generation,
                 facts=facts,
-                recorder=recorder,
-                call_id=call_id,
             )
             if existing is not None:
                 return existing
@@ -321,14 +300,7 @@ class MemberSessions:
                 else ("restored" if has_settled_context else "new")
             )
             group.idle_deadline = None
-            return self._lease(
-                group,
-                member,
-                facts=facts,
-                recorder=recorder,
-                call_id=call_id,
-                network_verified=True,
-            )
+            return self._lease(group, member, facts=facts, network_verified=True)
 
     def release_unanswered(self, thread_id: str, token: str) -> None:
         """Release a lease whose token was never handed over, because its caller had gone.
@@ -409,7 +381,7 @@ class MemberSessions:
             or member.turn_lock.locked()
             # A request on the chat's workspace that was already running.
             or thread_id in group.operation_tokens.values()
-            # Held through an Environment preparation, an initial archive and a start.
+            # Held through an Environment preparation and a start.
             or group.life.exclusive is not None
             or group.life.start is not None
         ):
@@ -465,8 +437,6 @@ class MemberSessions:
         owner: str,
         activation_generation: int,
         facts: SandboxActionFacts,
-        recorder: StageRecorder | None,
-        call_id: str | None,
     ) -> SharedSessionLease | None:
         """Return the owner's existing lease, refuse a busy member, else None.
 
@@ -483,7 +453,7 @@ class MemberSessions:
         )
         if member.lease_token is not None:
             if member.lease_owner == owner:
-                return self._lease(group, member, facts=facts, recorder=recorder, call_id=call_id)
+                return self._lease(group, member, facts=facts)
             raise SessionBusy(f"chat {thread_id!r} already has an active turn")
         if member.current_turn is not None:
             raise SessionBusy(f"chat {thread_id!r} already has a running turn")
@@ -505,18 +475,16 @@ class MemberSessions:
         thread_id: str,
         token: str,
         launch: ResidentLaunch,
-        profiling: dict[str, Any] | None = None,
         *,
         borrow_only: bool = False,
+        stages: StageLog | None = None,
     ) -> SharedSessionDescriptor:
         """Open, or with ``borrow_only`` only reuse, the member's transport.
 
         Given up before the runner stops waiting: neither a turn lock another call holds nor
-        a CLI that never answers may keep this thread.
+        a CLI that never answers may keep this thread. ``stages`` times what it does.
         """
         deadline = resident_start_deadline(plugins=bool(launch.plugins))
-        recorder = start_stage_recording(profiling)
-        call_id = context_call_id(profiling)
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
             self._state.wait_for_start_locked(group)
@@ -532,7 +500,7 @@ class MemberSessions:
                     group,
                     member,
                     launch,
-                    observer=recorder,
+                    observer=stages,
                     lease_token=token,
                     borrow_only=borrow_only,
                     deadline=deadline,
@@ -540,19 +508,16 @@ class MemberSessions:
         finally:
             member.turn_lock.release()
         with self._state.lock:
-            return self._state.descriptor(
-                group,
-                member,
-                resident_action=resident_action,
-                stages=recorder.stages if recorder is not None else [],
-                call_id=call_id,
-                recorded=recorder is not None,
-                truncated=recorder is not None and recorder.stopped_early(),
-            )
+            return self._state.descriptor(group, member, resident_action=resident_action)
 
     def borrowed_secrets(self, thread_id: str, token: str) -> dict[str, str]:
-        """The values, by name, that a turn masks for the live process it borrows."""
-        return borrowed_secrets(self._state, thread_id, token)
+        """What the leased member's live process was started with and output must not show, by name.
+
+        The turn that borrows the process was sent none of it, and masks it in what it stores.
+        """
+        with self._state.lock:
+            _group, member = self._state.leased_member(thread_id, token)
+            return {} if member.transport is None else launch_secrets(member.transport.launch)
 
     def start_turn(
         self,
@@ -702,7 +667,7 @@ class MemberSessions:
             window.sampler.sample(window.handle, closing_census)
         # Closed before the reaper and permission normalizer below: those platform processes
         # must not be billed to the tool call they clean up after.
-        observation = self._finish_guest_observation(group, observer_cursor)
+        observation = self._finish_guest_observation(group, observer_cursor, window)
         turn_resources = self._freeze_turn_window(thread_id, token, window, observation)
         telemetry = SharedTurnTelemetry(
             observation=observation,
@@ -809,13 +774,26 @@ class MemberSessions:
             member.resident_state = "live"
 
     def _finish_guest_observation(
-        self, group: _Group, observer_cursor: GuestObserverCursor | None
+        self,
+        group: _Group,
+        observer_cursor: GuestObserverCursor | None,
+        window: MemberWindow | None,
     ) -> GuestObservation:
-        """Close the turn's guest process observation, or say why there is none."""
+        """Close the turn's guest process observation, or say why there is none.
+
+        The window reads what a long journal still holds for it before the cursor is released.
+        """
         if self._manager.backend.runtime != KATA_RUNTIME:
             return GuestObservation.unavailable("sandbox is not a Kata guest")
+
+        def read_tail(drained: GuestObservation) -> None:
+            if window is not None:
+                window.read_tail(self._manager.member_window_journal_delta, group.spec, drained)
+
         try:
-            observation = self._manager.finish_guest_observation(group.spec, observer_cursor)
+            observation = self._manager.finish_guest_observation(
+                group.spec, observer_cursor, before_release=read_tail
+            )
         except Exception as exc:
             observation = GuestObservation.unavailable(str(exc))
         return replace(observation, source=observation.source or GUEST_OBSERVER_SOURCE)
@@ -970,7 +948,7 @@ class MemberSessions:
     def kept_login(
         self, thread_id: str, token: str, *, mark: str | None = None, over: str = ""
     ) -> KeptLoginCopy | None:
-        """A leased member's changed login, or none (:func:`.kept_logins.leased_kept_login`)."""
+        """A leased member's changed login, or none (:func:`.member_sign_ins.leased_kept_login`)."""
         return leased_kept_login(self._state, self._manager, thread_id, token, mark=mark, over=over)
 
     def new_sign_in(self, thread_id: str, *, runtime_id: str, slot_id: int) -> KeptLoginCopy | None:
@@ -1245,10 +1223,21 @@ class MemberSessions:
         with self._state.lock:
             return self._state.descriptor(group, member)
 
+    def drop_expired_inputs(self) -> None:
+        """Forget each message held too long for a turn that never started here."""
+        now = self._state.clock()
+        with self._state.lock:
+            for thread_id, entries in list(self._state.held_inputs.items()):
+                kept = [entry for entry in entries if now - entry.held_at < HELD_INPUT_TTL_S]
+                if kept:
+                    self._state.held_inputs[thread_id] = kept
+                else:
+                    del self._state.held_inputs[thread_id]
+
     def close_lost_turns(self) -> None:
         """End each activation whose lost turn its stream has not closed in time."""
         now = self._state.clock()
-        due: builtins.list[tuple[str, tuple[str, int]]] = []
+        due: builtins.list[tuple[str, str, tuple[str, int]]] = []
         with self._state.lock:
             for group in self._state.groups.values():
                 for member in group.members.values():
@@ -1261,22 +1250,23 @@ class MemberSessions:
                     ):
                         member.lost_turn = None
                     elif now - lost.lost_at >= LOST_TURN_GRACE_S:
-                        due.append((member.thread_id, lost.residency))
-        for thread_id, residency in due:
-            try:
-                self.abandon(thread_id, residency[0], lost=True, residency=residency)
-            except SandboxError:
-                # The activation ended some other way meanwhile.
-                continue
-            except Exception as exc:
-                logger.error(
-                    "lost shared member turn could not be closed",
-                    extra={
-                        "event": "shared_member_lost_turn_close_failed",
-                        "thread_id": thread_id,
-                        "error_type": _safe_error_type(exc),
-                    },
-                )
+                        due.append((group.spec.sandbox_id, member.thread_id, lost.residency))
+        for sandbox_id, thread_id, residency in due:
+            with bind(sandbox_id=sandbox_id):
+                try:
+                    self.abandon(thread_id, residency[0], lost=True, residency=residency)
+                except SandboxError:
+                    # The activation ended some other way meanwhile.
+                    continue
+                except Exception as exc:
+                    logger.error(
+                        "lost shared member turn could not be closed",
+                        extra={
+                            "event": "shared_member_lost_turn_close_failed",
+                            "thread_id": thread_id,
+                            "error_type": _safe_error_type(exc),
+                        },
+                    )
 
     def _cli_container_ended(self, group: _Group, member: _Member) -> ChatSandboxInspection | None:
         """What ``member.cli_container`` was, if the member's CLI ended with that container's run.
@@ -1296,7 +1286,7 @@ class MemberSessions:
         member: _Member,
         launch: ResidentLaunch,
         *,
-        observer: StageRecorder | None = None,
+        observer: StageObserver | None = None,
         lease_token: str | None = None,
         borrow_only: bool = False,
         deadline: float | None = None,
@@ -1346,6 +1336,7 @@ class MemberSessions:
                     member.lease_residency = (lease_token, member.residency_generation)
                 return "reuse"
             self._refuse_unearned_replacement(
+                member,
                 None if ended else current,
                 launch,
                 same_residency=same_residency,
@@ -1380,6 +1371,7 @@ class MemberSessions:
 
     @staticmethod
     def _refuse_unearned_replacement(
+        member: _Member,
         current: ResidentTransport[DialectRuntime] | None,
         launch: ResidentLaunch,
         *,
@@ -1398,7 +1390,18 @@ class MemberSessions:
                 raise SandboxError("no live resident process to borrow")
             return
         if borrow_only or not (launch.credential or launch.inference_subscription):
-            raise SandboxError(probe_refusal_message(current, launch, same_residency))
+            fields = differing_fields(current, launch, same_residency)
+            logger.info(
+                "a chat's live agent process cannot serve its next turn",
+                extra={
+                    "event": "shared_member_process_not_reused",
+                    "thread_id": member.thread_id,
+                    "resident_slot_id": member.resident_slot_id,
+                    "activation_generation": member.activation_generation,
+                    "differs": fields,
+                },
+            )
+            raise SandboxError(probe_refusal_message(fields))
 
     @staticmethod
     def _refuse_unfenced_process(
@@ -1439,8 +1442,6 @@ class MemberSessions:
         member: _Member,
         *,
         facts: SandboxActionFacts,
-        recorder: StageRecorder | None,
-        call_id: str | None,
         network_verified: bool = False,
     ) -> SharedSessionLease:
         """Build the caller's receipt, including what this call did to the container."""
@@ -1458,10 +1459,6 @@ class MemberSessions:
             resident_state=member.resident_state,
             resident_slot_id=member.resident_slot_id,
             container_action=facts.container_action,
-            stages=list(recorder.stages) if recorder is not None else [],
-            profiling_call_id=call_id,
-            profiling_recorded=recorder is not None,
-            profiling_truncated=recorder is not None and recorder.stopped_early(),
             network_verified=network_verified,
             environment_snapshot_id=(
                 group.inspection.labels.get(SNAPSHOT_LABEL, "").partition(":")[2] or None

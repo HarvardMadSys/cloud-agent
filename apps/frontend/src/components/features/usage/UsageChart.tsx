@@ -14,7 +14,8 @@ import {
   tickIndexes,
   type ChartDay,
   type ChartMetric,
-} from './usagePresent';
+} from '@/lib/api/usagePresent';
+import { dayBar } from '@/design/colors/charts';
 
 const CHART_LABEL: Record<ChartMetric, TranslationKey> = {
   tokens: 'usage.chart.tokens',
@@ -137,9 +138,7 @@ function Bars({
                 <span className="block w-full max-w-8 border-t-2 border-dotted border-muted" />
               ) : (
                 <span
-                  className={`block w-full max-w-8 rounded-t-[3px] transition-colors motion-reduce:transition-none ${
-                    index === pointed ? 'bg-accent' : 'bg-accent/40 group-hover:bg-accent'
-                  } ${day.whole ? '' : 'opacity-60'}`}
+                  className={`block w-full max-w-8 rounded-t-[3px] transition-colors motion-reduce:transition-none ${dayBar(index === pointed, !day.whole, height)}`}
                   style={{ height: `${height}%` }}
                 />
               )}

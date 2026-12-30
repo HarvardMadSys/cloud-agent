@@ -6,14 +6,15 @@ import json
 from collections import Counter
 
 import pytest
+from tests.support.storage import partial_storage
 
-from cloud_agent.accounts.import_accounts import (
+from cloud_agent.deployment.import_accounts import (
     ImportReport,
     PreparedAccount,
     import_accounts,
     prepare,
 )
-from cloud_agent.ports.accounts import ImportedIdentity
+from cloud_agent.domain.account_records import ImportedIdentity
 
 HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA"
 
@@ -103,7 +104,7 @@ async def test_a_dry_run_reports_without_writing():
         json.dumps({"email": "bad", "phone": "+12025550199", "phone_verified": True}),
     ]
     report = await import_accounts(
-        _Taken({("phone", "+12025550123")}),  # type: ignore[arg-type]
+        partial_storage(local_accounts=_Taken({("phone", "+12025550123")})),  # type: ignore[arg-type]
         lines,
         apply=False,
     )

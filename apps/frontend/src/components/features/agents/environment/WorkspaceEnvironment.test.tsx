@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getEnvironmentActionRun,
   getWorkspaceEnvironment,
@@ -14,6 +14,7 @@ import {
 } from '@/lib/api/environments';
 import type { ActionRunView, EnvironmentBinding } from '@/lib/api/environments';
 import { WorkspaceEnvironment } from './WorkspaceEnvironment';
+import { APIError } from '@/lib/utils/errors';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { globalEnvironment, savedEnvironment } from '@/test/environments';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
@@ -164,6 +165,26 @@ it('starts a task on a newer version inside the app', async () => {
     'href',
     '/?repo=org%2Frepo',
   );
+});
+
+it.each([
+  ['its environment', {}, 'environment.newVersionAvailable', 'environment.newWorkspace'],
+  [
+    'the global variables, without an environment',
+    { environment_id: null, environment_name: null, revision: 0 },
+    'environment.newGlobalsAvailable',
+    'environment.newWorkspaceValues',
+  ],
+])('says what was saved since the task started: %s', async (_, bound, said, link) => {
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    ...bound,
+    has_new_version: true,
+  });
+  render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+  expect(await screen.findByRole('link', { name: link })).toBeInTheDocument();
+  expect(screen.getAllByText(/environment\.new.*Available/)).toHaveLength(1);
+  expect(screen.getByText(said)).toBeInTheDocument();
 });
 
 it('opens the saved environment as it is now in the shared editor', async () => {
@@ -442,5 +463,92 @@ describe('an action outliving its panel', () => {
     await waitFor(() => expect(startEnvironmentAction).toHaveBeenCalledTimes(2));
     const keys = vi.mocked(startEnvironmentAction).mock.calls.map((call) => call[2]);
     expect(keys[1]).not.toBe(keys[0]);
+  });
+});
+
+type StepState = EnvironmentBinding['steps'][number]['state'];
+const prepares = (state: StepState) =>
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    steps: [{ phase: 'setup', state, output: '' }],
+  });
+const retryButton = () => screen.findByRole('button', { name: 'environment.retryPreparation' });
+const later = () => act(() => vi.advanceTimersByTimeAsync(5_000));
+
+describe('a retry', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    prepares('failed');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const lost = new APIError('NETWORK_ERROR', 'Connection lost');
+
+  async function retry() {
+    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+    fireEvent.click(await retryButton());
+  }
+
+  it('that lost its connection is followed, and shows no failure once it has worked', async () => {
+    vi.mocked(retryWorkspaceEnvironment).mockImplementation(async () => {
+      prepares('running');
+      throw lost;
+    });
+    await retry();
+    // Read again at once, not at the next poll.
+    expect(await screen.findByText('environment.status.preparing')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    prepares('succeeded');
+    await later();
+    expect(screen.getByText('environment.status.ready')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Nor when the steps fail later, for a reason of their own.
+    prepares('failed');
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await retryButton()).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each<StepState>(['failed', 'succeeded'])(
+    'that the service refused after the steps ran says so when they have %s',
+    async (ended) => {
+      const answer = held<Awaited<ReturnType<typeof retryWorkspaceEnvironment>>>();
+      vi.mocked(retryWorkspaceEnvironment).mockReturnValue(
+        answer.promise.then(() => {
+          throw new APIError('UNKNOWN_ERROR', 'The host lost its lease', 503);
+        }),
+      );
+      await retry();
+      prepares('running');
+      await later();
+      expect(screen.getByText('environment.status.preparing')).toBeInTheDocument();
+      prepares(ended);
+      await answer.answer({});
+      expect(await screen.findByRole('alert')).toHaveTextContent('The host lost its lease');
+      await later();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    },
+  );
+
+  it('that is out is read every five seconds, sent once, and holds no other button', async () => {
+    vi.mocked(retryWorkspaceEnvironment).mockReturnValue(new Promise(() => {}));
+    await retry();
+    const reads = () => vi.mocked(getWorkspaceEnvironment).mock.calls.length;
+    for (const state of ['running', 'failed', 'succeeded'] as const) {
+      prepares(state);
+      const before = reads();
+      await later();
+      expect(reads()).toBeGreaterThan(before);
+      expect(screen.getByRole('button', { name: 'environment.editSaved' })).toHaveAttribute(
+        'aria-disabled',
+        'false',
+      );
+      if (state !== 'failed') continue;
+      // The steps failed again before the answer arrived.
+      expect(await retryButton()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(await retryButton());
+    }
+    expect(retryWorkspaceEnvironment).toHaveBeenCalledOnce();
   });
 });

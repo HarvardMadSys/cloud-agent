@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cloud_agent_host.container.chat_sandbox_models import GUEST_OBSERVER_ROOT
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.observe.guest_observer_scripts import (
     BEGIN_SCRIPT,
@@ -36,7 +37,6 @@ if TYPE_CHECKING:
 #: into its status and every journal record, and both readers here refuse anything else.
 GUEST_OBSERVER_VERSION = 2
 GUEST_OBSERVER_SOURCE = "kata-guest-ebpf-v1"
-GUEST_OBSERVER_ROOT = "/run/freeinference-observer"
 GUEST_OBSERVER_EVENTS = f"{GUEST_OBSERVER_ROOT}/events.jsonl"
 GUEST_OBSERVER_STATUS = f"{GUEST_OBSERVER_ROOT}/status.json"
 GUEST_OBSERVER_BINARY = "/usr/local/libexec/freeinference-guest-observer"
@@ -285,6 +285,12 @@ class GuestObservation:
     #: The raw journal this slice was parsed from. ``processes`` is folded per thread group; the
     #: window reducer needs the thread-level records.
     journal_payload: bytes = b""
+    #: Whether ``journal_payload`` reaches the turn's end: false for a slice cut at its bound and for
+    #: one that could not be read. Not ``truncated``, which damaged and dropped lines also set.
+    slice_whole: bool = True
+    #: Where the journal ended at the drain's flush, which is the turn's end; ``None`` if the drain
+    #: failed.
+    journal_end: int | None = None
 
     @classmethod
     def unavailable(cls, detail: str | None) -> GuestObservation:
@@ -295,6 +301,7 @@ class GuestObservation:
             lost_events=0,
             truncated=False,
             detail=(detail or "guest observer unavailable")[:300],
+            slice_whole=False,
         )
 
 
@@ -1132,7 +1139,7 @@ def finish_observation(
     payload: bytes,
     truncated: bool,
 ) -> GuestObservation:
-    """Close an available cursor on the slice read for it."""
+    """Close an available cursor on the slice read for it, ``truncated`` if cut at its bound."""
     lost = max(0, snapshot.status.lost - cursor.lost)
     journal_dropped = max(0, snapshot.status.journal_dropped - cursor.journal_dropped)
     processes, tool_marks, malformed = parse_events(payload, cursor=cursor)
@@ -1160,6 +1167,8 @@ def finish_observation(
         clock_error_ns=cursor.clock_error_ns,
         window_samples=window_samples,
         journal_payload=payload,
+        slice_whole=not truncated,
+        journal_end=snapshot.journal_size,
     )
 
 

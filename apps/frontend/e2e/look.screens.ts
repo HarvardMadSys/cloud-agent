@@ -1,15 +1,20 @@
-// Every screen of the signed-in app and what opens over it, written to a folder as HTML and as a
-// picture, for `npm run look`. `scripts/look-compare.mjs` says what differs between two folders.
+// Every screen of the app, before and after sign-in, and what opens over it, written to a folder as
+// HTML and as a picture, for `npm run look`. `scripts/look-compare.mjs` says what
+// differs between two folders.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
+import type { AttemptLog } from '../src/lib/api/agents/spans';
 import { NOW } from './lookClock';
 import { ADMIN_DETAILS, ADMIN_TABS, routeAdmin } from './adminTabFixtures';
-import { EVENTS, routeContext } from './contextFixture';
-import { configure, event, noUnknownCalls } from './fixture';
+import { routeContext } from './contextFixture';
+import { configure, noUnknownCalls } from './fixture';
 import { requestsOf, html, openers, RUNNING_AGE, settled } from './lookPage';
+import { routeCalls, STEPS } from './lookSteps';
 import { expect, test } from './network-change';
 import { routeSettings, SETTINGS_TABS } from './settingsFixtures';
+import { answer, at, attempt, call, setUp, text } from './turns';
+import { routeSignedOut } from './signedOutFixtures';
 import { routeOwnerUsage } from './usageFixtures';
 
 const OUT = process.env.LOOK_OUT ?? '';
@@ -29,8 +34,8 @@ interface Screen {
   answered: string;
   serve?: (page: Page, request: APIRequestContext) => Promise<unknown>;
   /**
-   * The forms, panes and dialogs that no menu button leads to by itself: for each, the button to
-   * press, then the lines of its menu or the tabs of its pane.
+   * What no menu button leads to by itself, such as a form, a dialog or an open row: for each, the
+   * control to press, then the line of its menu, the tab of its pane or what else it shows.
    */
   press?: Path[];
   /** Also looked at in a phone's width, with what to press there. */
@@ -40,12 +45,17 @@ interface Screen {
 type Path = (string | RegExp)[];
 
 const COMMAND = 'npm test';
-const working = [
-  event(1, 'lifecycle', { phase: 'started' }, 60),
-  event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-  event(3, 'lifecycle', { phase: 'turn_started' }, 57),
-  event(4, 'message', { text: 'I will run the tests and read their output.' }, 40),
-  event(5, 'tool_use', { id: 'call_1', name: 'commandExecution', input: COMMAND }, 12),
+const working = attempt([
+  ...setUp(),
+  answer({}, at(50, 30)),
+  text('I will run the tests and read their output.', at(45, 5)),
+  call('commandExecution', COMMAND, null, { state: 'open', ...at(12) }),
+]);
+
+/** The accounts that the browser holds: one signed in, one not. */
+const ACCOUNTS = [
+  { id: 'one', label: 'one@example.test', active: false, signed_in: true, agent_access: true },
+  { id: 'two', label: 'two@example.test', active: false, signed_in: false, agent_access: false },
 ];
 
 const FILES = {
@@ -55,19 +65,33 @@ const FILES = {
   entries: [{ name: 'app.ts', path: 'app.ts', kind: 'file', size: 5 }],
 };
 
-/** The task `source` with these fields, and with `events` as its record. */
-const task = (fields: object, events: unknown[]) => (_page: Page, request: APIRequestContext) =>
+/** The task `source` with these fields, and with what its one attempt did. */
+const task = (fields: object, log: AttemptLog) => (_page: Page, request: APIRequestContext) =>
   configure(request, {
     jobs: { source: { current_attempt_id: 1, ...fields } },
-    threadEvents: { source: events },
+    attempts: [log],
     changes: { source: [{ code: 'M', path: 'src/app.ts' }] },
     files: { '': FILES },
   });
 
 const answeredTask = async (page: Page, request: APIRequestContext) => {
-  await task({}, EVENTS)(page, request);
+  await task({}, STEPS)(page, request);
   await routeContext(page);
+  await routeCalls(page);
 };
+
+/** For a browser without a session, at a deployment that also takes phone numbers. */
+async function routePublic(page: Page, options: object = {}) {
+  await page.context().clearCookies();
+  await routeSignedOut(page, {
+    phone_signup_enabled: true,
+    phone: { enabled: true, default_country_code: '1' },
+    ...options,
+  });
+  await page.route('**/api/v1/auth/accounts', (route) =>
+    route.fulfill({ json: { accounts: ACCOUNTS, max_accounts: 5 } }),
+  );
+}
 
 const PRESSED: Record<string, Path[]> = {
   Account: [['Change email'], ['Change password'], ['Delete account']],
@@ -114,12 +138,12 @@ const SCREENS: Screen[] = [
       ['Add to message', /^SSH servers/],
       ['Add to message', /^Goal/],
     ],
-    phone: [['Expand task list'], ['Add to message', /^Skills/]],
+    phone: [[/^Expand task list/], ['Add to message', /^Skills/]],
   },
   {
     name: 'task',
     path: '/source',
-    answered: 'The checkout tests pass.',
+    answered: 'An empty cart costs nothing now.',
     serve: answeredTask,
     press: [
       ['Task actions', 'Rename'],
@@ -131,13 +155,16 @@ const SCREENS: Screen[] = [
       ['Open workspace', 'Files'],
       ['Open workspace', 'Terminal'],
       ['Open workspace', 'Environment'],
+      [/^Read checkout/],
+      [/^Call failed Run npm test/],
+      [/^Look for other divisions/],
     ],
-    phone: [['Open workspace']],
+    phone: [['Task actions'], ['Task actions', 'Rename'], ['Task actions', 'Files']],
   },
   {
     name: 'task-running',
     path: '/source',
-    // The count of a running turn's calls waits for a pause in its events.
+    // The count of a running turn's calls waits for a pause in its records.
     answered: '1 tool call',
     serve: task({ state: 'running', conversation_state: 'running' }, working),
     phone: [],
@@ -162,12 +189,63 @@ const SCREENS: Screen[] = [
     button: 'trajectory',
     answered: 'Execution overview',
     serve: answeredTask,
+    press: [
+      ['Execution overview'],
+      ['Execution overview', 'Time'],
+      ['Execution overview', 'Time', 'Compress gaps'],
+      [/^workspace Sandbox setup/],
+      [/^assistant I will/],
+      [/^assistant I will/, 'Preview'],
+      [/^assistant I will/, 'Raw'],
+      [/^tool Bash/],
+      [/^tool Bash/, 'Payload'],
+      [/^tool Bash/, 'Result'],
+      [/^tool Bash/, 'Timing'],
+      [/^tool Read/, 'Errors 1'],
+      [/^tool Agent/],
+      [/\bGrep\b/],
+      ['Run details ›'],
+      ['Run details ›', 'Usage'],
+      ['Run details ›', 'Measurements'],
+      ['Run details ›', 'Raw'],
+    ],
+  },
+  {
+    name: 'task-trajectory-running',
+    path: '/source',
+    button: 'trajectory',
+    answered: 'Execution overview',
+    serve: task({ state: 'running', conversation_state: 'running' }, working),
+  },
+  {
+    name: 'task-trajectory-failed',
+    path: '/source',
+    button: 'trajectory',
+    answered: 'Execution overview',
+    serve: task({ state: 'failed', conversation_state: 'failed' }, working),
+    press: [['Run details ›']],
   },
   {
     name: 'task-context',
     path: '/source?view=context',
     answered: 'What the agent sees now',
     serve: answeredTask,
+    press: [
+      ['Overview'],
+      ['Advanced'],
+      ['Advanced', 'Adaptive'],
+      [/^Request 33/],
+      [/^Reasoning\d/],
+      [/^4 smaller parts/],
+      [/^Read: app\/pricing/],
+      [/^Sources, exclusions/],
+      [/^Diagnostics/],
+      [/^Diagnostics/, 'Compactions 1'],
+      [/^Diagnostics/, 'Show operations on checkout.ts'],
+      [/^Diagnostics/, 'Show npm test -- checkout'],
+      [/^Diagnostics/, /^Failing npm/],
+    ],
+    phone: [[/^Diagnostics/, 'Details']],
   },
   {
     name: 'usage',
@@ -175,6 +253,73 @@ const SCREENS: Screen[] = [
     answered: 'Activity by day',
     serve: (page) => routeOwnerUsage(page),
     phone: [],
+  },
+  {
+    name: 'landing',
+    path: '/',
+    answered: 'An admin reviews access after sign-up.',
+    serve: (page) => routePublic(page),
+    phone: [],
+  },
+  {
+    name: 'login',
+    path: '/login',
+    answered: 'Accounts on this browser',
+    serve: (page) => routePublic(page),
+    press: [['Phone code']],
+    phone: [],
+  },
+  {
+    name: 'signup',
+    path: '/signup',
+    answered: 'Be kind.',
+    serve: (page) => routePublic(page),
+    press: [['Agree'], ['Agree', 'Phone number'], ['Disagree']],
+    phone: [['Agree']],
+  },
+  {
+    name: 'terms',
+    path: '/terms',
+    answered: 'Be kind.',
+    serve: (page) => routePublic(page),
+    phone: [],
+  },
+  {
+    name: 'first-run',
+    path: '/setup/administrator',
+    answered: 'Setup code',
+    serve: (page) => routePublic(page, { setup_required: true }),
+    phone: [],
+  },
+  {
+    name: 'forgot-password',
+    path: '/forgot-password',
+    answered: 'Send email',
+    serve: (page) => routePublic(page),
+  },
+  {
+    name: 'resend-verification',
+    path: '/resend-verification',
+    answered: 'Send email',
+    serve: (page) => routePublic(page),
+  },
+  {
+    name: 'reset-password',
+    path: '/reset-password#token=fixture',
+    answered: 'Confirm password',
+    serve: (page) => routePublic(page),
+  },
+  {
+    name: 'verify-email',
+    path: '/verify-email#token=fixture',
+    answered: 'Verify email',
+    serve: (page) => routePublic(page),
+  },
+  {
+    name: 'accounts',
+    path: '/accounts',
+    answered: 'one@example.test',
+    serve: (page) => routePublic(page),
   },
   ...SETTINGS_TABS.map((tab) => ({
     name: `settings-${path.basename(tab.path)}`,
@@ -200,6 +345,10 @@ const slug = (name: string | RegExp) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 40);
+
+/** The line of a `<details>`, which has no role of its own. */
+const summary = (page: Page, name: string | RegExp) =>
+  page.locator('summary').filter({ hasText: name });
 
 /** A press moves the focus, whatever else it does. */
 const unfocused = (page: string) => page.replace(' focused=""', '');
@@ -254,14 +403,18 @@ for (const look of LOOKS) {
               message: `${screen.path} shows "${screen.answered}"`,
             })
             .toBe(true);
+          // The browser may report a pointer at rest, which Nimbo then looks at: always report it.
+          await page.mouse.move(1, 1);
           await settled(page, requests);
         };
 
         await screen.serve?.(page, request);
         await open();
         await take();
-        // The task list and the account menu are on every screen: New task's stand for all.
-        const within = page.locator(screen.path === '/' ? 'body' : '#agents-workspace');
+        // Every signed-in screen has the task list and the account menu: New task's stand for all.
+        const workspace = page.locator('#agents-workspace');
+        const within =
+          screen.path !== '/' && (await workspace.count()) ? workspace : page.locator('body');
         for (const { name, control } of await openers(within)) {
           await open();
           await control.click();
@@ -272,8 +425,12 @@ for (const look of LOOKS) {
           let shown = before;
           for (const [step, name] of names.entries()) {
             const named = { name, exact: true };
-            const control = page.getByRole(step ? 'menuitem' : 'button', named);
-            await control.or(page.getByRole('tab', named)).first().click();
+            const tab = page.getByRole('tab', named);
+            // A phone has some menus as a sheet, whose rows are buttons.
+            const row = page.getByRole('dialog').getByRole('button', named);
+            const opened = page.getByRole('menuitem', named).or(row).or(tab);
+            const anywhere = page.getByRole('button', named).or(tab).or(summary(page, name));
+            await (step && (await opened.count()) ? opened : anywhere).first().click();
             const now = unfocused(await settled(page, requests));
             expect(now !== shown, `"${name}" of "${names.join(', ')}" does something`).toBe(true);
             shown = now;

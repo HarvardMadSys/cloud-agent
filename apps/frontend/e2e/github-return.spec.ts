@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { nimboLooks } from './nimboSeen';
 
 // Back from GitHub on `/connected`: the page always ends, whatever becomes of the answer.
 
@@ -9,7 +10,7 @@ const AUTHORIZE = 'https://github.com/login/oauth/authorize?client_id=fixture&st
 const CALLBACK = '/connected?provider=github&code=one-time-code&state=signed-state';
 
 async function integrations(page: Page, github: { connected: boolean; accounts?: string[] }) {
-  await page.route('**/api/v1/agent/integrations', (route) =>
+  await page.route('**/api/v1/integrations', (route) =>
     route.fulfill({
       json: {
         providers: [
@@ -22,6 +23,7 @@ async function integrations(page: Page, github: { connected: boolean; accounts?:
             capabilities: [],
             accounts: (github.accounts ?? []).map((id) => ({ id, label: 'acme' })),
             repositories: [],
+            withheld: [],
             load_status: 'ready',
           },
         ],
@@ -32,14 +34,14 @@ async function integrations(page: Page, github: { connected: boolean; accounts?:
 
 /** What the service says became of this trip's own authorization. */
 const outcome = (page: Page, saved: boolean) =>
-  page.route('**/api/v1/agent/integrations/connect/outcome', (route) =>
+  page.route('**/api/v1/integrations/connect/outcome', (route) =>
     route.fulfill({
       json: { saved, connections: saved ? [{ installation_id: 77 }] : [], install_url: null },
     }),
   );
 
 const connect = (page: Page, answer: (route: Route) => unknown) =>
-  page.route('**/api/v1/agent/integrations/github/connect', async (route) => {
+  page.route('**/api/v1/integrations/github/connect', async (route) => {
     await answer(route);
   });
 
@@ -76,8 +78,12 @@ test('goes back and says so', async ({ page }) => {
       json: { connections: [{ installation_id: 77 }], repos: [], install_url: null },
     }),
   );
+  const looks = await nimboLooks(page);
   await page.goto(CALLBACK);
   await atNewTask(page);
+  // Nimbo is glad too, and leaves the words to the notice.
+  await expect.poll(looks).toContain('happy');
+  await expect(page.locator('.ui-nimbo-line')).toHaveCount(0);
 });
 
 test('goes back when the connection was saved but no answer comes', async ({ page }) => {

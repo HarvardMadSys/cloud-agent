@@ -67,7 +67,7 @@ describe('named projects and project memory API client', () => {
       repositories: [{ repo: 'org-a/api' }, { repo: 'org-b/api', mount_path: 'payments_api' }],
     });
     expect(lastCall()).toMatchObject({
-      path: '/v1/agent/named-projects',
+      path: '/v1/projects',
       init: { method: 'POST' },
     });
 
@@ -126,11 +126,9 @@ describe('named projects and project memory API client', () => {
 
     answer({
       project_id: PROJECT_ID,
-      conversations_action: 'archive',
-      affected_conversations: 2,
     });
     await deleteNamedProject(PROJECT_ID, 'archive');
-    expect(lastCall().path).toBe(`/v1/agent/named-projects/${PROJECT_ID}?conversations=archive`);
+    expect(lastCall().path).toBe(`/v1/projects/${PROJECT_ID}?conversations=archive`);
 
     const mem = agentMemory({
       id: 'amem_p1',
@@ -140,7 +138,7 @@ describe('named projects and project memory API client', () => {
     });
     answer({ repo: null, project_id: PROJECT_ID, enabled: true, memories: [mem], archived: [] });
     await getMemories(PROJECT_KEY);
-    expect(lastCall().path).toBe(`/v1/agent/memories?project_id=${PROJECT_ID}`);
+    expect(lastCall().path).toBe(`/v1/memories?project_id=${PROJECT_ID}`);
 
     answer(mem, 201);
     await addMemory(PROJECT_KEY, 'Keep OpenAPI synced.');
@@ -157,7 +155,7 @@ describe('named projects and project memory API client', () => {
     await setNativeImport(PROJECT_KEY, true);
     answer(null, 204);
     await clearMemories(PROJECT_KEY);
-    expect(lastCall().path).toBe(`/v1/agent/memories?project_id=${PROJECT_ID}`);
+    expect(lastCall().path).toBe(`/v1/memories?project_id=${PROJECT_ID}`);
 
     expectRequestsMatchContract();
   });

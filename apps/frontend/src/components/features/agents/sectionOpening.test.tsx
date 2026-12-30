@@ -11,7 +11,7 @@ import {
   useSectionPath,
   useTaskSinceSection,
 } from './sectionOpening';
-import { openTask, resetTaskOpenings } from './taskOpening';
+import { openTask, resetTaskOpenings, useTaskOpening } from './taskOpening';
 
 const linkStopped = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ usePathname: () => window.location.pathname }));
@@ -63,6 +63,18 @@ describe('opening a section', () => {
     expect(path.result.current).toBe('/settings/teams');
     act(settleSectionOpening);
     expect(path.result.current).toBe('/settings/account');
+  });
+
+  it.each([
+    ['its link', openSection],
+    ['another link', returnToPage],
+  ])('gives up the task on its way when %s leads to the page still shown', (_, follow) => {
+    const task = renderHook(() => useTaskOpening());
+    act(() => openTask({ jobId: 'job', title: 'Job' }));
+    act(() => void follow('/settings/memory'));
+    expect(task.result.current?.jobId).toBe('job');
+    act(() => void follow('/settings/account'));
+    expect(task.result.current).toBeNull();
   });
 
   it('goes back to the page still shown when that one is clicked', () => {

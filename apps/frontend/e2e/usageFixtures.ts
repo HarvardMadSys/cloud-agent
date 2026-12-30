@@ -3,6 +3,11 @@
 // insights, one of them archived with a long title.
 
 import { type Page } from '@playwright/test';
+import type {
+  ContextComposition,
+  ContextInsightsPage,
+  ConversationContext,
+} from '../src/lib/api/ownerUsage';
 
 const GIB = 1024 ** 3;
 const DAYS = [
@@ -16,11 +21,11 @@ const DAYS = [
 ];
 const NOW = '2026-12-16T18:00:00Z';
 const PERIOD = {
-  preset: '7d',
+  preset: '7d' as const,
   since: `${DAYS[0]}T00:00:00Z`,
   until: NOW,
   day_timezone: 'UTC',
-  bucket: 'day',
+  bucket: 'day' as const,
   first_record_at: null,
 };
 
@@ -64,34 +69,25 @@ function time(share: number) {
   };
 }
 
-function composition(recorded: number) {
+function composition(recorded: number): ContextComposition {
   return {
     recorded: {
-      basis: 'chars_cjk_v1',
       categories: [
         { key: 'tool_results', tokens: Math.round(recorded * 0.7) },
         { key: 'user_messages', tokens: Math.round(recorded * 0.3) },
       ],
       total_tokens: recorded,
       turns: 4,
-      turns_profiled: 4,
       turns_truncated: 0,
-    },
-    provider: {
-      requests: 20,
-      prompt_tokens: 940_000,
-      cache_read_tokens: 800_000,
-      cache_write_tokens: 0,
-      output_tokens: 6_000,
-      output_unreported: 0,
-      subagent_requests: 0,
-      subagent_prompt_tokens: 0,
-      subagent_output_tokens: 0,
     },
   };
 }
 
-function task(id: string, title: string, overrides: Record<string, unknown> = {}) {
+function task(
+  id: string,
+  title: string,
+  overrides: Partial<ConversationContext> = {},
+): ConversationContext {
   return {
     thread_id: id,
     title,
@@ -99,17 +95,14 @@ function task(id: string, title: string, overrides: Record<string, unknown> = {}
     archived: false,
     latest_job_id: `${id}-latest`,
     turns: 4,
-    first_turn_at: '2026-12-14T09:00:00Z',
     last_turn_at: '2026-12-16T00:00:00Z',
     runtimes: ['claude-code'],
     models: ['claude-sonnet-4-5'],
     attempts: 4,
-    attempts_profiled: 4,
     main_requests: 1_284,
     subagent_requests: 0,
     peak_prompt_tokens: 148_200,
     latest_prompt_tokens: 131_400,
-    latest_observed_at: '2026-12-16T00:00:00Z',
     context_window: 200_000,
     compactions: 2,
     usage: aggregate(2),
@@ -127,16 +120,13 @@ const TASKS = [
   }),
   task('task-c', 'Hello', {
     repo: null,
-    attempts_profiled: 2,
     peak_prompt_tokens: 9_100,
     latest_prompt_tokens: 9_100,
   }),
 ];
 
-const insights = {
+const insights: ContextInsightsPage = {
   period: PERIOD,
-  sort: 'recent',
-  time_basis: 'job_created_at',
   generated_at: NOW,
   summary: {
     conversations: TASKS.length,
@@ -146,13 +136,10 @@ const insights = {
     subagent_requests: 0,
     compactions: 6,
     peak_prompt_tokens: 148_200,
-    peak_thread_id: 'task-a',
     deleted_conversation_runs: 0,
   },
-  profiling: { pending_attempts: 0, pending_capped: false, refreshed: 0, complete: true },
   conversations: TASKS,
   next_cursor: null,
-  filters: { q: '', repo: null, temporary: false, day: null },
   activity: DAYS.map((day, index) => ({
     day,
     turns: index + 1,
@@ -262,7 +249,6 @@ export const NEW_ACCOUNT: UsageAnswers = {
       main_requests: 0,
       compactions: 0,
       peak_prompt_tokens: null,
-      peak_thread_id: null,
     },
     conversations: [],
     activity: [],
@@ -279,7 +265,7 @@ export async function routeOwnerUsage(
   answers: UsageAnswers = USED,
   ready: (read: UsageRead) => Promise<void> = async () => {},
 ) {
-  await page.route('**/v1/agent/usage/*', async (route) => {
+  await page.route('**/v1/usage/*', async (route) => {
     const read = new URL(route.request().url()).pathname.split('/').pop() as UsageRead;
     await ready(read);
     await route.fulfill({ json: answers[read] });

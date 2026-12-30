@@ -3,8 +3,7 @@
 // How each request's context was made up, by request or by turn. Adapted from bowenliang123/dsh-
 // context `trendChart.tsx`, `trendOverview.tsx` and `trendDurationCurve.tsx` (Apache-2.0, commit
 // 32982aa6aa2c70fbda6b81281de98a72ea625001). The stacked areas are the recorded content (estimate);
-// the line on top is the input the provider reported (exact), and a gap below it is hatched. A
-// request whose profile kept no categories breaks the areas instead of drawing zero.
+// the line on top is the input the provider reported (exact), and a gap below it is hatched.
 
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
@@ -36,7 +35,7 @@ import { TrendTip, TrendWords } from './TrendTip';
 import { useColumnCard } from './useColumnCard';
 import { DNA_MAX_COLUMNS, useDnaBands } from './useDnaBands';
 import { useTrendWindow } from './useTrendWindow';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 
 /**
  * The y-scale: Total has room for the window's line, Adaptive fits the requests shown, and Delta
@@ -68,6 +67,7 @@ function trendNotes(t: Translator): CardNote[] {
 
 export function ContextTrend({
   jobId,
+  generatedAt,
   points,
   keys,
   selected,
@@ -75,6 +75,8 @@ export function ContextTrend({
   footer,
 }: {
   jobId: string;
+  /** When the view was read: the newest turn's bands are read again with it. */
+  generatedAt: string;
   points: ContextPointApi[];
   keys: string[];
   selected: number | null;
@@ -122,7 +124,10 @@ export function ContextTrend({
   // Overview would draw thousands of bands, so DNA stays off there.
   const dnaAllowed = !overview && state.granularity === 'step' && visible.length <= DNA_MAX_COLUMNS;
   const dnaOn = state.view === 'dna' && dnaAllowed;
-  const dna = useDnaBands(jobId, dnaOn ? visible.map((c) => c.index) : []);
+  const dna = useDnaBands(jobId, dnaOn ? visible : [], {
+    generatedAt,
+    newestTurn: points.at(-1)?.turn_no ?? null,
+  });
   const selectedLocal = localOf(selectedAt, from, to);
   const picked = selectedLocal >= 0 ? selectedLocal : null;
   const { hovered, carded, onHover, hold, onPointerDown } = useColumnCard(

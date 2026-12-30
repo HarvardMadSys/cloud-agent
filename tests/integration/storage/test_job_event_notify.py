@@ -174,7 +174,6 @@ async def test_state_changes_notify_at_commit_and_stored_events_after_it(job_sto
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail="the agent exited",
         )
@@ -325,7 +324,9 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_
     assert (wakes.job_events, wakes.owner_changes) == ([], []), "nothing stored, nobody woken"
 
     # A claim handed back before its turn began: the control event it stores.
-    assert await store.attempt_commands.release_claim(job_id=job["id"], **fence)
+    assert await store.attempt_commands.release_claim(
+        job_id=job["id"], **fence, retry_after_seconds=0
+    )
     assert wakes.job_events == [job["id"]]
     wakes.clear()
 

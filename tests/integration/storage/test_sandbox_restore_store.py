@@ -7,13 +7,13 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import HTTPException
 from tests.support.agent_jobs import (
     create_job as _create_job,
 )
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.db import waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST as _ARCHIVE_HOST,
     BASE as _BASE,
@@ -31,26 +31,27 @@ from tests.support.sandbox_restores import (
     state as _state,
 )
 from tests.support.session_forks import refused_fork
+from tests.support.session_requests import REGISTERED
 from tests.unit.test_sandbox_restore import _RestoringManager
 
-from cloud_agent.api._workspace_access import (
-    _fenced_sandbox_manager,
-    _registered_sandbox_manager,
-    _sandbox_manager_for_job,
-)
+from cloud_agent.api.errors import as_http_exception
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace, registered_host
+from cloud_agent.application.workspace.workspace_repositories import every_repository
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sandbox_group import (
     SandboxMemberRow,
     SandboxRestoreRow,
     ThreadSandboxRow,
 )
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import (
     INVALID_REPORTS_OF_ONE_HOST,
@@ -82,7 +83,7 @@ async def test_a_removed_hosts_covered_group_is_restored_on_another_host(
     )
     assert follow_up is not None
 
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
 
     # A host whose own row does not say it is shared-live never takes the group.
@@ -198,7 +199,7 @@ async def test_a_host_that_may_take_no_new_group_does_not_restore_one(job_pool, 
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     # Restoring creates the group's only container on the claiming machine.
     # One about to expire would take the chat down with it.
@@ -217,7 +218,7 @@ async def test_a_host_that_may_take_no_new_group_does_not_restore_one(job_pool, 
 async def test_a_stale_host_cannot_touch_a_rehomed_group(job_pool, job_store: Storage):
     job, group = await _covered(job_pool, job_store)
     await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     assert await _claim(job_store, "runner-c", _RESTORE_HOST) is not None
 
@@ -281,7 +282,7 @@ async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
     waiting = await append_follow_up(
         job_pool, parent_job_id=sibling["id"], user_id="user-1", prompt="try the sibling again"
@@ -297,6 +298,7 @@ async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             reason="sandbox_checkpoint_invalid",
+            retry_after_seconds=0,
         )
         if attempt < INVALID_REPORTS_OF_ONE_HOST:
             await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 1])
@@ -337,7 +339,7 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
             client_request_fingerprint="goal-round:work:1",
         )
     assert round_job is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
 
     for attempt in range(1, INVALID_REPORTS_OF_ONE_HOST + 1):
@@ -348,6 +350,7 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             reason="sandbox_checkpoint_invalid",
+            retry_after_seconds=0,
         )
         if attempt < INVALID_REPORTS_OF_ONE_HOST:
             assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
@@ -370,7 +373,7 @@ async def test_restore_failures_during_a_short_outage_do_not_lose_the_chat(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
 
     # A claim every ten seconds, as fast as the queue hands the turn out, and
@@ -383,6 +386,7 @@ async def test_restore_failures_during_a_short_outage_do_not_lose_the_chat(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
                 reason="sandbox_restore_failed",
+                retry_after_seconds=0,
             )
         await _age_restore_failure(job_pool, 10)
 
@@ -423,7 +427,7 @@ async def test_claims_handed_back_before_the_restore_began_spend_no_attempt(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     # One restore did fail, and its wait has passed.
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
@@ -433,6 +437,7 @@ async def test_claims_handed_back_before_the_restore_began_spend_no_attempt(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="sandbox_restore_failed",
+        retry_after_seconds=0,
     )
     await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[0])
 
@@ -481,7 +486,7 @@ async def test_a_claim_handed_back_after_its_host_reserved_the_group_counts(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -492,6 +497,7 @@ async def test_a_claim_handed_back_after_its_host_reserved_the_group_counts(
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
+        retry_after_seconds=0,
     )
 
     state = await _state(job_pool)
@@ -516,7 +522,7 @@ async def test_an_expired_restore_returns_the_group_and_requeues_the_turn(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -573,7 +579,7 @@ async def test_a_restore_its_runner_left_unconfirmed_is_replaced_by_the_next_cla
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -614,7 +620,7 @@ async def test_a_turn_finished_during_restore_keeps_the_context(job_pool, job_st
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -624,7 +630,6 @@ async def test_a_turn_finished_during_restore_keeps_the_context(job_pool, job_st
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="restore failed",
     )
@@ -703,7 +708,7 @@ async def test_a_request_made_for_an_earlier_generation_counts_no_start(
     assert counted is not None and counted["start_seq"] == group["start_seq"]
 
 
-class _HostManager:
+class _HostManager(AnswersCalls):
     """The sandbox manager of the group's host, which may not answer."""
 
     def __init__(
@@ -715,11 +720,13 @@ class _HostManager:
         #: The start fence the last request named; the host labels its run with it.
         self.start_seq: int | None = None
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
+    @answers(REGISTER_GROUP)
+    async def registers(self, _asked: Asked) -> dict[str, Any]:
         if self._meanwhile is not None:
             await self._meanwhile()
         if not self._answers:
             raise SandboxManagerError(503, "The shared chat supervisor is temporarily unavailable.")
+        return REGISTERED
 
     def with_start_fence(self, count_start: Callable[[], Awaitable[int | None]]) -> Any:
         self._count_start = count_start
@@ -728,6 +735,10 @@ class _HostManager:
     async def request(self) -> None:
         """A workspace request, which takes its fence as the real client's does."""
         self.start_seq = await self._count_start()
+
+
+async def _open(store: Storage, job: Any) -> ChatWorkspace:
+    return await ChatWorkspace.at_host(job, every_repository(job), store)
 
 
 async def test_a_chat_opened_while_its_host_is_down_still_moves_to_another(
@@ -745,9 +756,9 @@ async def test_a_chat_opened_while_its_host_is_down_still_moves_to_another(
     opened = await job_store.conversation_queries.get_job(job["id"])
     assert opened is not None
 
-    with pytest.raises(HTTPException) as refused:
-        await _sandbox_manager_for_job(job_store, opened)
-    assert refused.value.status_code == 503
+    with pytest.raises(Unavailable) as refused:
+        await _open(job_store, opened)
+    assert as_http_exception(refused.value).status_code == 503
 
     async with job_pool.acquire() as conn:
         await conn.execute(
@@ -810,21 +821,18 @@ async def test_a_request_to_the_host_a_chat_just_left_starts_nothing_there(
         assert group is not None and group["host"] == "runner-b"
         counted.append(group["start_seq"])
 
-    with pytest.raises(HTTPException) as refused:
-        if taken_during == "registration":
-            await _sandbox_manager_for_job(job_store, opened)
-        else:
+    with pytest.raises(Refused) as refused:
+        assert (await _open(job_store, opened)).host is manager
+        if taken_during == "preparation":
             # Opening a terminal reads its environment between the two steps, and the request may
             # wait for the chat's earlier ones.
-            assert await _registered_sandbox_manager(job_store, opened) is manager
-            _fenced_sandbox_manager(job_store, opened, manager)  # type: ignore[arg-type]
             await taken()
             await count()
         await manager.request()
     await count()
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail["error"]["type"] == refusal
+    assert as_http_exception(refused.value).status_code == 409
+    assert refused.value.type == refusal
     assert manager.start_seq is None, "the old host was sent a start"
     # Only the claiming turn counted starts; the refused request added none.
     assert len(set(counted)) == 1
@@ -841,9 +849,9 @@ async def test_a_run_whose_terminals_were_listed_is_covered_by_its_checkpoint(
     opened = await job_store.conversation_queries.get_job(job["id"])
     assert opened is not None
 
-    assert await _sandbox_manager_for_job(job_store, opened) is manager
+    assert (await _open(job_store, opened)).host is manager
     await manager.request()
-    assert await _registered_sandbox_manager(job_store, opened) is manager
+    assert await registered_host(job_store, opened) is manager
     assert manager.start_seq == group["start_seq"] + 1
 
     assert await job_store.sandbox.record_sandbox_checkpoint(
@@ -884,7 +892,7 @@ async def test_a_running_observation_drops_the_restore_point(job_pool, job_store
 
 async def test_workspace_requests_wait_for_a_cold_group(job_pool, job_store: Storage):
     job, _ = await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     assert await _count_start(job_store, job) == ("cold", 2)
     # The fence never discards the checkpoint a cold group is restored from.
@@ -997,7 +1005,7 @@ async def test_forgetting_a_removed_host_leaves_its_cold_groups_restorable(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
 
     # The group no longer needs this machine: any restore-capable host takes it.
@@ -1090,7 +1098,6 @@ async def test_expired_attempt_cannot_settle_or_finish_after_its_final_frame(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     current = await job_store.conversation_queries.get_job(job["id"])

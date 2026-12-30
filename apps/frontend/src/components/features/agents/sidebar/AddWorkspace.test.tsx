@@ -12,6 +12,9 @@ import { createNamedProject } from '@/lib/api/projects';
 import { namedProjectKey } from '@/lib/temporaryWorkspace';
 import { AddWorkspace } from './AddWorkspace';
 import { agentConfig } from '@/test/connectionConfig';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../composer/CreateRepositoryDialog';
+import './WorkspaceChoices';
 
 vi.mock('@/lib/api/agents', () => ({
   createGitHubRepository: vi.fn(),
@@ -129,7 +132,6 @@ describe('add workspace picker', () => {
       repo: 'owner/new-repo',
       web_url: 'https://github.com/owner/new-repo',
       accessible: true,
-      default_branch: 'main',
     });
     vi.mocked(listRepoBranches).mockResolvedValue({
       default: 'main',

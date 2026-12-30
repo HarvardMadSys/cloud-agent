@@ -1,6 +1,7 @@
 import { USE_CASE } from './fixture';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
+import { routeSignedOut } from './signedOutFixtures';
 
 const pending = {
   status: 'pending',
@@ -24,8 +25,11 @@ test('independent login reaches the waiting list without mounting protected Agen
 }, info) => {
   let signedIn = false;
   const protectedCalls: string[] = [];
+  // What anyone may ask: who they are, how to sign in, and their place on the waiting list.
+  const open = /\/api\/v1\/(auth|session|waitlist)(\/|$)/;
   page.on('request', (request) => {
-    if (request.url().includes('/api/v1/agent/')) protectedCalls.push(request.url());
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/v1/') && !open.test(pathname)) protectedCalls.push(request.url());
   });
   const user = {
     id: 'local-applicant',
@@ -66,31 +70,13 @@ test('independent login reaches the waiting list without mounting protected Agen
   await page.goto('/');
   await expect(page.getByText('Waiting for review', { exact: true })).toBeVisible();
   // The account menu there reads the account's own name, and nothing reads Agent work.
-  expect(protectedCalls.filter((url) => !url.endsWith('/api/v1/agent/profile'))).toEqual([]);
+  expect(protectedCalls.filter((url) => !url.endsWith('/api/v1/profile'))).toEqual([]);
 });
 
 test('signup asks for the Terms, validates the reused password policy and explains the email step', async ({
   page,
 }, info) => {
-  await page.route('**/api/v1/session/me', (route) =>
-    route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
-  );
-  await page.route('**/api/v1/auth/options', (route) =>
-    route.fulfill({
-      json: {
-        signup_enabled: true,
-        phone_signup_enabled: false,
-        email_delivery: true,
-        require_email_verification: true,
-        phone: { enabled: false, default_country_code: '' },
-        turnstile_site_key: '',
-        terms_url: '',
-        terms_text: 'Be kind.',
-        setup_required: false,
-        max_accounts_per_browser: 5,
-      },
-    }),
-  );
+  await routeSignedOut(page);
   const sent: unknown[] = [];
   await page.route('**/api/v1/auth/signup', (route) => {
     sent.push(route.request().postDataJSON());

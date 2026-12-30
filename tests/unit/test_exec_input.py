@@ -14,11 +14,8 @@ import pytest
 from tests.support.kata_docker import kata_docker
 
 from cloud_agent_host.bounded_output import capture_bounded
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.exec_input import WHOLE_INPUT_BYTES, with_counted_input
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend
 from cloud_agent_host.sandbox_incidents import DRAIN_REPLY_MAX_BYTES, DRAIN_SCRIPT, MAX_DRAIN_BYTES
@@ -239,8 +236,8 @@ def test_only_known_places_attach_a_live_input():
         # The census helper: a line in and a line out, until it is closed.
         "container/chat_sandbox_observation.py",
         # The owner's Terminal.
-        "container/chat_sandbox.py",
+        "container/sandbox_terminals.py",
         # These never run on Kata.
         "network/network_guard.py",
-        "runtime_probe.py",
+        "cli_versions/runtime_probe.py",
     }

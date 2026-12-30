@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import secrets
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 
@@ -22,16 +22,15 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application.compute.runtime_upgrades import configured_registry_url
 from cloud_agent.application.residency import residency_ttl_s
-from cloud_agent.application.runtime_upgrades import configured_registry_url
-from cloud_agent.application.sandbox_incidents import record_heartbeat_incidents
+from cloud_agent.application.workspace.sandbox_incidents import record_heartbeat_incidents
 from cloud_agent.domain.host_pool import (
     HEARTBEAT_INTERVAL_S,
     hash_secret,
 )
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
-    SandboxManagerUrlRefused,
     probe_error_for_host,
     probe_sandbox_manager,
     validate_sandbox_manager_url,
@@ -56,27 +55,13 @@ from cloud_agent_shared.host_settings import merge_admin_values, reported_values
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import (
-        HostPoolRepository,
-        ResidencyRepository,
-        SandboxRepository,
-    )
-    from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = logging.getLogger(__name__)
 
 #: Names this control-plane process. A host that sees it change sends a full beat: its
 #: database may have been restored or failed over.
 CONTROL_PLANE_INSTANCE = secrets.token_hex(8)
-
-
-class _HostsStorage(Protocol):
-    """The capabilities this module's handlers reach the store for."""
-
-    host_pool: HostPoolRepository
-    residency: ResidencyRepository
-    sandbox: SandboxRepository
-    sandbox_incidents: SandboxIncidentRepository
 
 
 router = APIRouter(prefix="/v1/agent/host", tags=["agent-hosts"], route_class=HostBodyLimitRoute)
@@ -89,7 +74,7 @@ def _unauthorized(message: str) -> HTTPException:
 
 async def authenticate_host(
     authorization: str | None = Header(None),
-    store: _HostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> dict[str, Any]:
     """Resolve the host behind a host credential, or refuse.
 
@@ -116,21 +101,10 @@ async def authenticate_host(
     return {**host, "credential_hash": hash_secret(token)}
 
 
-def _checked_sandbox_manager_url(url: str | None) -> str | None:
-    """Refuse a sandbox manager address this deployment will not send requests to.
-
-    A 400 rather than dropped: the host would look enrolled and never serve a workspace.
-    """
-    try:
-        return validate_sandbox_manager_url(url)
-    except SandboxManagerUrlRefused as exc:
-        raise typed_error(400, "invalid_sandbox_manager_url", str(exc)) from exc
-
-
 @router.post("/register", response_model=HostRegisterResponse)
 async def register_host(
     body: HostRegisterRequest,
-    store: _HostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> HostRegisterResponse:
     """Spend a one-time enrollment token and receive a host credential.
 
@@ -139,7 +113,7 @@ async def register_host(
     """
     job_store = require_store(store)
     # Everything retryable is validated before the one-time token is spent.
-    sandbox_manager_url = _checked_sandbox_manager_url(body.sandbox_manager_url)
+    sandbox_manager_url = validate_sandbox_manager_url(body.sandbox_manager_url)
     # Also before: the key can be cleared at any moment. Only a stored hash makes it valid.
     try:
         credential = mint_host_token(host=body.name)
@@ -199,7 +173,7 @@ async def register_host(
 async def heartbeat_host(
     body: HostHeartbeatRequest,
     host: dict[str, Any] = Depends(authenticate_host),
-    store: _HostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> HostHeartbeatResponse:
     """Report liveness, and whatever about this machine has changed.
 
@@ -216,7 +190,7 @@ async def heartbeat_host(
         launch_error=body.launch_error,
         new_sandbox_error=body.new_sandbox_error,
         runner_version=body.runner_version,
-        sandbox_manager_url=_checked_sandbox_manager_url(body.sandbox_manager_url),
+        sandbox_manager_url=validate_sandbox_manager_url(body.sandbox_manager_url),
         capabilities=body.capabilities,
         sandbox_runtime=body.sandbox_runtime,
         sandbox_image_digest=body.sandbox_image_digest,
@@ -230,6 +204,7 @@ async def heartbeat_host(
         sandbox_archive_settings_applied_revision=body.sandbox_archive_settings_applied_revision,
         runtime_downloads=body.runtime_downloads,
         config_reports=body.config_reports,
+        host_loops=body.host_loops,
     )
     if updated is None:
         # A forget, a removal or a re-enrollment landed mid-request, so nothing below may be
@@ -252,7 +227,7 @@ class _RetainedGroupsBeat:
 
 
 async def _reconcile_retained_groups(
-    store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
+    store: Storage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> _RetainedGroupsBeat:
     """Join the groups a beat reports with what the database holds about them.
 
@@ -264,9 +239,7 @@ async def _reconcile_retained_groups(
         observations=[_sandbox_observation(retained) for retained in retained_rows],
     )
     checkpoints_held = await _record_checkpoints(store, host, retained_rows)
-    incidents_stored = await record_heartbeat_incidents(
-        store.sandbox_incidents, host, retained_rows
-    )
+    incidents_stored = await record_heartbeat_incidents(store, host, retained_rows)
     await _release_stopped_residencies(store, host, retained_rows)
     # A starting process has not proved itself live yet.
     live = [
@@ -286,7 +259,7 @@ async def _reconcile_retained_groups(
 
 
 async def _heartbeat_response(
-    store: _HostsStorage,
+    store: Storage,
     updated: dict[str, Any],
     body: HostHeartbeatRequest,
     retained: _RetainedGroupsBeat,
@@ -300,7 +273,7 @@ async def _heartbeat_response(
     runtime_downloads = await _runtime_downloads(store, updated["host"], policy)
     host_settings = policy["host_settings"]
     if host_settings is None:
-        host_settings = await store.host_pool.host_settings()
+        _, host_settings = await store.host_pool.host_settings()
     archive = policy["sandbox_archive_settings"]
     if archive is None:
         archive = await store.host_pool.sandbox_archive_settings()
@@ -355,7 +328,7 @@ def _sandbox_observation(retained: RetainedSandboxBeat) -> dict[str, Any]:
 
 
 async def _extend_residencies(
-    store: _HostsStorage,
+    store: Storage,
     host: str,
     residencies: list[tuple[str, int]],
     *,
@@ -379,7 +352,7 @@ async def _extend_residencies(
 
 
 async def _release_stopped_residencies(
-    store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
+    store: Storage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> None:
     """Release the residencies of stopped groups and members, instead of renewing them forever.
 
@@ -413,7 +386,7 @@ async def _release_stopped_residencies(
 
 
 async def _due_retained_stops(
-    store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
+    store: Storage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> list[RetainedSandboxStop]:
     """The stop fence of every running group whose stop the database says is due."""
     running = [retained for retained in retained_rows if retained.running]
@@ -442,7 +415,7 @@ async def _due_retained_stops(
 
 
 async def _runtime_downloads(
-    store: _HostsStorage, host: str, policy: dict[str, Any]
+    store: Storage, host: str, policy: dict[str, Any]
 ) -> list[dict[str, str]]:
     """The agent versions the host should hold, after any update this beat completes.
 
@@ -459,7 +432,7 @@ async def _runtime_downloads(
     return list(targets)
 
 
-async def _switch_ready_runtime_upgrades(store: _HostsStorage, host: str) -> list[str]:
+async def _switch_ready_runtime_upgrades(store: Storage, host: str) -> list[str]:
     """Switch new chats to each update every online host holds; a failure costs only a delay."""
     try:
         switched = await store.host_pool.activate_ready_runtime_upgrades()
@@ -479,7 +452,7 @@ async def _switch_ready_runtime_upgrades(store: _HostsStorage, host: str) -> lis
 
 
 async def _record_checkpoints(
-    store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
+    store: Storage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> list[str]:
     """Record the new checkpoint receipts a beat carries; return those held from this host.
 

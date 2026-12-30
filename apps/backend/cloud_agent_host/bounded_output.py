@@ -19,12 +19,12 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.shortened_record import ShortenedRecord
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.log_context import LogIds, bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterator, Mapping, Sequence
     from typing import IO
 
-    from cloud_agent_host.container.sandbox import SandboxProcess
 
 OUTPUT_CHUNK_BYTES = 64 * 1024
 MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024
@@ -458,9 +458,12 @@ class ReadyThread:
 
 
 class OutputPump(Generic[_T]):
-    """A bounded producer whose consumer can abandon it without leaking memory."""
+    """A bounded producer whose consumer can abandon it without leaking memory.
 
-    def __init__(self, values: Iterator[_T], *, name: str) -> None:
+    Its thread starts without ids. ``log_ids`` are for its lines, for as long as it runs.
+    """
+
+    def __init__(self, values: Iterator[_T], *, name: str, log_ids: LogIds | None = None) -> None:
         self.queue: queue.Queue[_T | Exception | None] = queue.Queue(OUTPUT_QUEUE_ITEMS)
         self.stop = threading.Event()
         self.drain = threading.Event()
@@ -478,7 +481,11 @@ class OutputPump(Generic[_T]):
             finally:
                 put_until_stopped(self.queue, None, self.stop)
 
-        self.thread = threading.Thread(target=pump, daemon=True, name=name)
+        def run() -> None:
+            with bind(**(log_ids or {})):
+                pump()
+
+        self.thread = threading.Thread(target=run, daemon=True, name=name)
         self.thread.start()
 
     def get(self, timeout: float | None) -> _T | None:
@@ -493,12 +500,3 @@ class OutputPump(Generic[_T]):
         if drain:
             self.drain.set()
         self.stop.set()
-
-
-def pump_process(process: SandboxProcess, values: Iterator[_T], *, name: str) -> OutputPump[_T]:
-    """Read ``process`` through an :class:`OutputPump`, stopping it if none can start."""
-    try:
-        return OutputPump(values, name=name)
-    except BaseException:
-        process.abandon()
-        raise

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 import shutil
 import stat
 import subprocess
-import tarfile
 import tempfile
 import threading
 import time
@@ -28,39 +26,32 @@ from tests.support.supervisor_stand_ins import (
     StandInTransportFactory as _TransportFactory,
 )
 
-from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxInspection,
-    ChatSandboxManager,
     ChatSandboxSpec,
     ChatSandboxStatus,
     RetainedChatFailStopped,
     RetainedChatLost,
 )
-from cloud_agent_host.container.chat_sandbox_markers import (
-    FINAL_ARCHIVE_MARKER_NAME,
-    INITIAL_ARCHIVE_MARKER_ROOT,
-)
-from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, claude_member_config_dir
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox_files import SandboxFiles
 from cloud_agent_host.drivers import DriverError, InputOutcome
-from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.http_bridge import member as http_member
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_state import (
-    SharedMemberManifest,
-    SharedSessionDescriptor,
-)
+from cloud_agent_host.supervisor.group_lifecycle_state import StopCheckpoint
+from cloud_agent_shared.contract.manager_start import SharedSandboxIdentityRequest
 from cloud_agent_shared.interrupted_runs import NumberedTurns
-from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionDescriptor
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 #: How long a call on another group may take while one group's Docker call or
@@ -258,164 +249,32 @@ def test_native_answers_and_rejections_never_reach_a_replacement_attempt():
     assert supervisor.state.held_inputs == {}
 
 
+@pytest.mark.parametrize("running", [True, False])
 @pytest.mark.parametrize("disk_limit_mib", [16384])
-def test_sandbox_manager_reconcile_blocks_an_unmarked_running_orphan_before_accepting_requests(
-    disk_limit_mib,
-):
+def test_reconcile_finishes_the_stop_of_an_earlier_managers_container(disk_limit_mib, running):
+    """A crash, a reboot or a stop behind the manager's back must not strand the chat."""
     manager = _Manager()
     spec = replace(_spec(), disk_limit_mib=disk_limit_mib)
-    manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    archived: list[tuple] = []
-    markerless_checks: list[bool] = []
+    manager.items[spec.container_name] = manager._inspection(spec, running=running)
+    left: list[bool] = []
     supervisor = hooked_supervisor(
         manager,
-        markerless_final=lambda _spec, inspection: (
-            markerless_checks.append(inspection.running) or False
-        ),
-        stopped=lambda *args: archived.append(args),
+        leave_checkpoint=lambda _spec, inspection: left.append(inspection.running),
+        owe_checkpoint=lambda *_args: pytest.fail("no record says which run this is"),
+        stopped=lambda *_args: pytest.fail("no record says which run this is"),
     )
 
     descriptors = supervisor.reconcile()
     supervisor.reconcile()
 
-    assert manager.stop_count == 1
-    assert archived == []
+    assert manager.stop_count == 1 + running
+    # What is on record of the run is left to a retry, once.
+    assert left == [False]
     assert manager.items[spec.container_name].running is False
-    assert manager.items[spec.container_name].networks == ("agent-net",)
-    assert manager.pruned_specs == [spec]
-    assert markerless_checks == [True]
-    assert descriptors[0].running is False
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        supervisor.operation_opened(spec.thread_id)
-
-
-class _FinalMarkerManager(_Manager):
-    """Keep one final marker with the exact running/stopped writer contract."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.marker: bytes | None = None
-        self.running_marker_writes = 0
-        self.stopped_marker_writes = 0
-        self.marker_clears = 0
-
-    def read_running_final_archive_marker(self, spec, *, expected_container_id):
-        assert self.items[spec.container_name].container_id == expected_container_id
-        return self.marker
-
-    def read_stopped_final_archive_marker_optional(
-        self,
-        spec,
-        *,
-        expected_container_id,
-    ):
-        assert self.items[spec.container_name].container_id == expected_container_id
-        return self.marker
-
-    def read_final_archive_marker(self, spec, *, expected_container_id):
-        assert self.items[spec.container_name].container_id == expected_container_id
-        if self.marker is None:
-            raise SandboxError("final archive marker is missing")
-        return self.marker
-
-    def write_final_archive_marker(self, spec, payload, *, expected_container_id) -> None:
-        current = self.items[spec.container_name]
-        assert current.container_id == expected_container_id
-        assert current.running is True
-        self.marker = payload
-        self.running_marker_writes += 1
-
-    def write_stopped_final_archive_marker(
-        self,
-        spec,
-        payload,
-        *,
-        expected_container_id,
-    ) -> None:
-        current = self.items[spec.container_name]
-        assert current.container_id == expected_container_id
-        assert current.running is False
-        self.marker = payload
-        self.stopped_marker_writes += 1
-
-    def clear_final_archive_marker(self, spec, *, expected_container_id) -> None:
-        assert self.items[spec.container_name].container_id == expected_container_id
-        self.marker = None
-        self.marker_clears += 1
-
-
-class _NoUploadArchiveService:
-    """An enabled archive service that fails the test if anything uploads."""
-
-    def __init__(self, _config) -> None:
-        return
-
-    def start(self) -> None:
-        return
-
-    def close(self) -> None:
-        return
-
-    def status(self):
-        return {"enabled": True, "running": True}
-
-    def queue_final(self, *_args, **_kwargs):
-        raise AssertionError("unknown native history must never upload")
-
-
-def _enabled_archive_policy() -> SandboxArchivePolicy:
-    return SandboxArchivePolicy(
-        enabled=True,
-        region="us-east-1",
-        kms_key_arn="arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789abc",
-        expected_bucket_owner="123456789012",
-        revision=1,
-    )
-
-
-@pytest.mark.parametrize(("running", "enabled"), [(True, True), (False, False)])
-def test_reconcile_finishes_a_markerless_orphan_without_upload(
-    running: bool,
-    enabled: bool,
-) -> None:
-    """A crash, reboot or stop behind the broker's back must not strand the chat."""
-    manager = _FinalMarkerManager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=running)
-    controller = SandboxArchiveController(
-        manager,  # type: ignore[arg-type]
-        namespace="pool-east",
-        service_factory=_NoUploadArchiveService,  # type: ignore[arg-type]
-    )
-    controller.start()
-    policy = (
-        _enabled_archive_policy() if enabled else SandboxArchivePolicy(enabled=False, revision=1)
-    )
-    controller.apply(policy.as_dict())
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=controller.prepare_final,
-        invalidate_final=controller.invalidate_final,
-        prepare_start=controller.prepare_start,
-        started=controller.complete_start,
-        markerless_final=controller.prepare_markerless_final,
-        stopped=controller.queue_final,
-    )
-
-    descriptors = supervisor.reconcile()
-
-    assert descriptors[0].running is False
     assert manager.items[spec.container_name].networks == ()
-    assert manager.stop_count == 2
-    assert manager.running_marker_writes == int(running)
-    assert manager.stopped_marker_writes == int(not running)
-    assert manager.marker is not None
-    expected_state = b'"state":"skipped"' if enabled else b'"state":"pending"'
-    assert expected_state in manager.marker
-    group = supervisor.state.members[spec.thread_id]
-    assert group.life.final_archive_pending is False
-    assert group.life.final_archive_blocked is False
-
+    assert manager.pruned_specs == [spec]
+    assert descriptors[0].running is False
+    assert supervisor.state.members[spec.thread_id].life.unfinished_stop is None
     lease = supervisor.acquire(
         spec,
         thread_id=spec.thread_id,
@@ -425,25 +284,21 @@ def test_reconcile_finishes_a_markerless_orphan_without_upload(
         manifest=_members(),
         expected_container_id="container-shared",
     )
-
     assert lease.token
     assert manager.items[spec.container_name].running is True
-    assert manager.marker is None
-    assert manager.marker_clears == 1
-    controller.close()
 
 
-def test_reconcile_does_not_finalize_a_registered_never_started_container() -> None:
+def test_reconcile_stops_no_registered_container_that_never_started() -> None:
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = replace(
         manager._inspection(spec, running=False),
         status=ChatSandboxStatus.CREATED,
     )
-    archive_calls: list[tuple] = []
+    checkpoints: list[tuple] = []
     supervisor = hooked_supervisor(
         manager,
-        stopped=lambda *args: archive_calls.append(args),
+        stopped=lambda *args: checkpoints.append(args),
     )
     supervisor.register_manifest(spec, _members())
 
@@ -459,279 +314,60 @@ def test_reconcile_does_not_finalize_a_registered_never_started_container() -> N
     )
 
     assert lease.token
-    assert archive_calls == []
+    assert checkpoints == []
     assert manager.stop_count == 0
     assert manager.items[spec.container_name].running is True
 
 
-def test_unreadable_orphan_marker_isolated_while_healthy_groups_reconcile() -> None:
-    class MarkerManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.fail_bad_marker = True
-
-        def read_running_final_archive_marker(self, spec, **_kwargs):
-            if spec.sandbox_id == "asbx_bad" and self.fail_bad_marker:
-                raise SandboxError("marker read failed")
-            return None
-
-    manager = MarkerManager()
-    bad = replace(_spec(), thread_id="athr_bad", sandbox_id="asbx_bad")
-    good = replace(_spec(), thread_id="athr_good", sandbox_id="asbx_good")
-    manager.items[bad.container_name] = manager._inspection(bad, running=True)
-    manager.items[good.container_name] = replace(
-        manager._inspection(good, running=False),
-        status=ChatSandboxStatus.CREATED,
-    )
-    archived: list[str] = []
-    supervisor = hooked_supervisor(
-        manager,
-        stopped=lambda spec, *_args: archived.append(spec.sandbox_id),
-    )
-
-    descriptors = supervisor.reconcile()
-
-    assert {item.thread_id for item in descriptors} == {"athr_bad", "athr_good"}
-    assert manager.items[bad.container_name].running is False
-    assert manager.items[bad.container_name].networks == ("agent-net",)
-    with pytest.raises(SessionBusy, match="orphan finalization"):
-        supervisor.operation_opened("athr_bad")
-
-    manager.fail_bad_marker = False
-    with pytest.raises(SandboxError, match="shutdown stop/archive"):
-        supervisor.stop_all_for_shutdown()
-    descriptors = supervisor.reconcile()
-
-    assert archived == []
-    assert {item.thread_id for item in descriptors} == {"athr_bad", "athr_good"}
-    assert manager.items[bad.container_name].running is False
-    assert manager.items[bad.container_name].networks == ("agent-net",)
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        supervisor.operation_opened("athr_bad")
-
-
-def test_unreadable_running_orphan_stop_failure_cannot_become_a_clean_archive() -> None:
-    class MarkerManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.fail_marker_once = True
-            self.fail_stop_once = True
-
-        def read_running_final_archive_marker(self, _spec, **_kwargs):
-            if self.fail_marker_once:
-                self.fail_marker_once = False
-                raise SandboxError("marker read failed")
-            return None
-
-        def stop(self, spec, **kwargs):
-            if self.fail_stop_once:
-                self.fail_stop_once = False
-                raise SandboxError("docker stop failed")
-            return super().stop(spec, **kwargs)
-
-    manager = MarkerManager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    prepared: list[str] = []
-    archived: list[str] = []
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda spec, _inspection: prepared.append(spec.sandbox_id),
-        stopped=lambda spec, *_args: archived.append(spec.sandbox_id),
-    )
-
-    descriptors = supervisor.reconcile()
-
-    assert [item.thread_id for item in descriptors] == [spec.thread_id]
-    assert manager.items[spec.container_name].running is True
-    assert prepared == []
-    assert archived == []
-
-    with pytest.raises(SandboxError, match="shutdown stop/archive"):
-        supervisor.stop_all_for_shutdown()
-
-    current = manager.items[spec.container_name]
-    assert current.running is False
-    assert current.networks == ("agent-net",)
-    assert prepared == []
-    assert archived == []
-
-    # Without an invalidate hook nothing can record a skip, so it stays fenced.
-    with pytest.raises(SandboxError, match="skip could not be persisted"):
-        supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
-    assert prepared == []
-    assert archived == []
-
-
-def test_malformed_orphan_marker_isolated_while_healthy_groups_reconcile() -> None:
-    class MarkerManager(_Manager):
-        def read_stopped_final_archive_marker_optional(self, spec, **_kwargs):
-            return b"{malformed" if spec.sandbox_id == "asbx_bad" else None
-
-        def read_running_final_archive_marker(self, spec, **_kwargs):
-            return b"{malformed" if spec.sandbox_id == "asbx_bad" else None
-
-    manager = MarkerManager()
-    bad = replace(_spec(), thread_id="athr_bad", sandbox_id="asbx_bad")
-    good = replace(_spec(), thread_id="athr_good", sandbox_id="asbx_good")
-    manager.items[bad.container_name] = manager._inspection(bad, running=True)
-    manager.items[good.container_name] = replace(
-        manager._inspection(good, running=False),
-        status=ChatSandboxStatus.CREATED,
-    )
-    prepare_attempts: list[str] = []
-    archive_attempts: list[str] = []
-
-    def prepare(spec, _inspection) -> None:
-        prepare_attempts.append(spec.sandbox_id)
-        raise SandboxError("invalid sandbox final archive marker")
-
-    def archive(spec, _inspection, _members) -> None:
-        archive_attempts.append(spec.sandbox_id)
-        raise SandboxError("invalid sandbox final archive marker")
-
-    supervisor = hooked_supervisor(manager, prepare_final=prepare, stopped=archive)
-
-    descriptors = supervisor.reconcile()
-    retried = supervisor.reconcile()
-
-    assert {item.thread_id for item in descriptors} == {"athr_bad", "athr_good"}
-    assert {item.thread_id for item in retried} == {"athr_bad", "athr_good"}
-    assert prepare_attempts == ["asbx_bad"]
-    assert archive_attempts == ["asbx_bad"]
-    assert manager.items[bad.container_name].running is False
-    assert manager.items[bad.container_name].networks == ("agent-net",)
-    with pytest.raises(SessionBusy, match="final archive"):
-        supervisor.operation_opened("athr_bad")
-
-
-def test_marked_orphan_stop_failure_isolated_from_healthy_groups() -> None:
-    class MarkerManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.fail_bad_stop = True
-
-        def read_running_final_archive_marker(self, spec, **_kwargs):
-            return b"durable-pending-marker" if spec.sandbox_id == "asbx_bad" else None
+def test_a_container_that_reconcile_cannot_stop_holds_up_no_other_group() -> None:
+    class StopFails(_Manager):
+        fail_bad_stop = True
 
         def stop(self, spec, **kwargs):
             if spec.sandbox_id == "asbx_bad" and self.fail_bad_stop:
                 raise SandboxError("docker stop failed")
             return super().stop(spec, **kwargs)
 
-    manager = MarkerManager()
+    manager = StopFails()
     bad = replace(_spec(), thread_id="athr_bad", sandbox_id="asbx_bad")
     good = replace(_spec(), thread_id="athr_good", sandbox_id="asbx_good")
     manager.items[bad.container_name] = manager._inspection(bad, running=True)
-    manager.items[good.container_name] = replace(
-        manager._inspection(good, running=False),
-        status=ChatSandboxStatus.CREATED,
-    )
-    archived: list[str] = []
+    manager.items[good.container_name] = manager._inspection(good, running=True)
+    left: list[str] = []
     supervisor = hooked_supervisor(
-        manager,
-        stopped=lambda spec, *_args: archived.append(spec.sandbox_id),
+        manager, leave_checkpoint=lambda spec, _inspection: left.append(spec.sandbox_id)
     )
 
     descriptors = supervisor.reconcile()
 
     assert {item.thread_id for item in descriptors} == {"athr_bad", "athr_good"}
     assert manager.items[bad.container_name].running is True
-    assert archived == []
-    with pytest.raises(SessionBusy, match="orphan finalization"):
+    assert manager.items[good.container_name].running is False
+    assert left == ["asbx_good"]
+    with pytest.raises(SessionBusy, match="stop is not finished"):
         supervisor.operation_opened("athr_bad")
+    supervisor.operation_opened("athr_good")
 
     manager.fail_bad_stop = False
     retried = supervisor.reconcile()
 
     assert {item.thread_id for item in retried} == {"athr_bad", "athr_good"}
     assert manager.items[bad.container_name].running is False
-    assert archived == ["asbx_bad"]
+    assert left == ["asbx_good", "asbx_bad"]
+    supervisor.operation_opened("athr_bad")
 
 
-def test_committed_retry_clears_a_transient_unreadable_marker_fence() -> None:
-    class MarkerManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.fail_marker = True
-            self.marker: bytes | None = b"durable-pending-marker"
-
-        def read_stopped_final_archive_marker_optional(self, _spec, **_kwargs):
-            if self.fail_marker:
-                raise SandboxError("marker read failed")
-            return self.marker
-
-        def read_running_final_archive_marker(self, _spec, **_kwargs):
-            return self.marker
-
-    manager = MarkerManager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=False)
-
-    def archive(*_args) -> None:
-        manager.marker = None
-
-    supervisor = hooked_supervisor(manager, stopped=archive)
-    supervisor.reconcile()
-    manager.fail_marker = False
-
-    supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
-    token, _ = supervisor.operation_opened(spec.thread_id)
-    supervisor.reconcile()
-
-    assert manager.items[spec.container_name].running is True
-    supervisor.operation_closed(spec.thread_id, token)
-
-
-def test_created_cleanup_clears_a_transient_unreadable_marker_fence() -> None:
-    class MarkerManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.fail_marker = True
-
-        def read_stopped_final_archive_marker_optional(self, _spec, **_kwargs):
-            if self.fail_marker:
-                raise SandboxError("marker read failed")
-            return None
-
-    manager = MarkerManager()
-    spec = _spec()
-    manager.items[spec.container_name] = replace(
-        manager._inspection(spec, running=False),
-        status=ChatSandboxStatus.CREATED,
-    )
-    supervisor = hooked_supervisor(
-        manager,
-        stopped=lambda *_args: pytest.fail("CREATED sandbox must not upload"),
-    )
-    supervisor.register_manifest(
-        spec,
-        _members(),
-        expected_container_id="container-shared",
-    )
-    with pytest.raises(SandboxError, match="marker read failed"):
-        supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
-    manager.fail_marker = False
-
-    stopped = supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
-    token, _ = supervisor.operation_opened(spec.thread_id)
-
-    assert stopped.running is False
-    assert manager.items[spec.container_name].running is True
-    supervisor.operation_closed(spec.thread_id, token)
-
-
-def test_explicit_stop_cleans_up_a_registered_never_started_container_without_archive() -> None:
+def test_an_explicit_stop_of_a_container_that_never_started_takes_no_checkpoint() -> None:
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = replace(
         manager._inspection(spec, running=False),
         status=ChatSandboxStatus.CREATED,
     )
-    archive_calls: list[tuple] = []
+    checkpoints: list[tuple] = []
     supervisor = hooked_supervisor(
         manager,
-        stopped=lambda *args: archive_calls.append(args),
+        stopped=lambda *args: checkpoints.append(args),
     )
     supervisor.register_manifest(spec, _members())
 
@@ -742,7 +378,7 @@ def test_explicit_stop_cleans_up_a_registered_never_started_container_without_ar
     )
 
     assert descriptor.running is False
-    assert archive_calls == []
+    assert checkpoints == []
     assert manager.stop_count == 1
     assert manager.items[spec.container_name].networks == ()
 
@@ -780,7 +416,7 @@ def test_orphan_stop_accepts_group_level_zero_activation_fence() -> None:
     )
 
     assert stopped.running is False
-    # Docker's stop, and the network's release after the final archive.
+    # Docker's stop, and the network's release after the checkpoint.
     assert manager.stop_count == 2
     duplicate = supervisor.stop_if_idle(
         "athr_source",
@@ -818,25 +454,16 @@ def test_orphan_stop_accepts_group_level_zero_activation_fence() -> None:
         supervisor.abandon("athr_source", lease.token, lost=False)
 
 
-def test_lost_archive_restart_replay_does_not_reopen_or_repeat_destructive_work() -> None:
-    class MarkedManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.final_marker: bytes | None = None
-            self.docker_stop_calls = 0
-
-        def read_running_final_archive_marker(self, _spec, **_kwargs):
-            return self.final_marker
-
-        def read_stopped_final_archive_marker_optional(self, _spec, **_kwargs):
-            return self.final_marker
+def test_a_lost_stop_replayed_after_a_restart_repeats_nothing_and_stays_lost() -> None:
+    class CountedStops(_Manager):
+        docker_stop_calls = 0
 
         def stop(self, spec, **kwargs):
             if self.items[spec.container_name].running:
                 self.docker_stop_calls += 1
             return super().stop(spec, **kwargs)
 
-    manager = MarkedManager()
+    manager = CountedStops()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=True)
     lost_member = SharedMemberManifest(
@@ -850,21 +477,13 @@ def test_lost_archive_restart_replay_does_not_reopen_or_repeat_destructive_work(
         resident_slot_id=0,
         last_settled_job_id="ajob_source",
     )
-    final_uploads: list[tuple[SharedMemberManifest, ...]] = []
+    checkpoints: list[tuple[SharedMemberManifest, ...]] = []
 
-    def prepare(_spec, inspection):
-        assert inspection.running is True
-        manager.final_marker = b"pending-final-upload"
-
-    def archive(_spec, inspection, members):
+    def checkpoint(_spec, inspection, members):
         assert inspection.running is False
-        if manager.final_marker == b"uploaded-final-receipt":
-            return
-        assert manager.final_marker == b"pending-final-upload"
-        final_uploads.append(members)
-        manager.final_marker = b"uploaded-final-receipt"
+        checkpoints.append(members)
 
-    supervisor = hooked_supervisor(manager, prepare_final=prepare, stopped=archive)
+    supervisor = hooked_supervisor(manager, stopped=checkpoint)
     supervisor.register_manifest(spec, [lost_member], expected_container_id="container-shared")
     issued_stop = {
         "thread_id": "athr_source",
@@ -883,13 +502,12 @@ def test_lost_archive_restart_replay_does_not_reopen_or_repeat_destructive_work(
     )
     assert stopped.running is False
     assert manager.docker_stop_calls == 1
-    assert len(final_uploads) == 1
-    assert final_uploads[0][0].context_status == "lost"
+    assert len(checkpoints) == 1
+    assert checkpoints[0][0].context_status == "lost"
 
-    # The broker died after Docker stop and final upload, before the control
-    # plane received its stopped observation. A replacement probes the durable
-    # upload marker and completes cleanup without another Docker stop/upload.
-    replacement = hooked_supervisor(manager, prepare_final=prepare, stopped=archive)
+    # The manager died after the stop, before the control plane received its stopped
+    # observation. The next one completes the cleanup without another stop or checkpoint.
+    replacement = hooked_supervisor(manager, stopped=checkpoint)
     descriptors = replacement.reconcile()
     assert len(descriptors) == 1 and descriptors[0].running is False
     replacement.register_manifest(spec, [lost_member], expected_container_id="container-shared")
@@ -920,11 +538,11 @@ def test_lost_archive_restart_replay_does_not_reopen_or_repeat_destructive_work(
     )
     assert duplicate.running is False
     assert manager.docker_stop_calls == 1
-    assert len(final_uploads) == 1
+    assert len(checkpoints) == 1
 
 
 @pytest.mark.parametrize("released_networks", [()])
-def test_restart_reconcile_does_not_rearchive_an_already_released_stopped_group(
+def test_reconcile_after_a_restart_stops_no_group_whose_stop_was_finished(
     released_networks,
 ):
     manager = _Manager()
@@ -933,37 +551,36 @@ def test_restart_reconcile_does_not_rearchive_an_already_released_stopped_group(
         manager._inspection(spec, running=False),
         networks=released_networks,
     )
-    archived: list[tuple] = []
+    checkpointed: list[tuple] = []
     supervisor = hooked_supervisor(
         manager,
-        stopped=lambda *args: archived.append(args),
+        stopped=lambda *args: checkpointed.append(args),
     )
 
     descriptors = supervisor.reconcile()
 
     assert manager.stop_count == 0
-    assert archived == []
+    assert checkpointed == []
     assert len(descriptors) == 1
     assert descriptors[0].running is False
 
 
-def test_blocking_reconcile_archive_does_not_hold_global_lock_for_other_group_status():
-    manager = _Manager()
-    archived_entered = threading.Event()
-    allow_archive = threading.Event()
+def test_a_slow_stop_of_reconcile_does_not_hold_the_global_lock_for_other_groups():
+    stopping = threading.Event()
+    allow_stop = threading.Event()
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
 
-    def archive(spec, _inspection, _members):
-        if spec.sandbox_id == other.sandbox_id:
-            archived_entered.set()
-            assert allow_archive.wait(timeout=_HELD_S)
+    class SlowStop(_Manager):
+        def stop(self, spec, **kwargs):
+            if spec.sandbox_id == other.sandbox_id:
+                stopping.set()
+                assert allow_stop.wait(timeout=_HELD_S)
+            return super().stop(spec, **kwargs)
 
-    supervisor = hooked_supervisor(manager, stopped=archive)
+    manager = SlowStop()
+    supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     manager.items[other.container_name] = manager._inspection(other, running=True)
-    manager.read_running_final_archive_marker = (  # type: ignore[method-assign]
-        lambda *_args, **_kwargs: b"durable-pending-marker"
-    )
     errors: list[BaseException] = []
 
     def reconcile() -> None:
@@ -974,7 +591,7 @@ def test_blocking_reconcile_archive_does_not_hold_global_lock_for_other_group_st
 
     reconcile_thread = threading.Thread(target=reconcile)
     reconcile_thread.start()
-    assert archived_entered.wait(timeout=30)
+    assert stopping.wait(timeout=30)
 
     status_done = threading.Event()
 
@@ -988,8 +605,8 @@ def test_blocking_reconcile_archive_does_not_hold_global_lock_for_other_group_st
 
     status_thread = threading.Thread(target=read_other_group)
     status_thread.start()
-    assert status_done.wait(timeout=_UNBLOCKED_S), "archive I/O held the supervisor-wide lock"
-    allow_archive.set()
+    assert status_done.wait(timeout=_UNBLOCKED_S), "Docker held the supervisor-wide lock"
+    allow_stop.set()
     reconcile_thread.join(timeout=30)
     status_thread.join(timeout=30)
 
@@ -1250,7 +867,7 @@ def _in_thread(call):
     return thread, outcome
 
 
-@pytest.mark.parametrize("call", ["status", "list_for_thread", "initial_archive"])
+@pytest.mark.parametrize("call", ["status", "list_for_thread"])
 def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, call):
     """Docker inspect runs outside the supervisor-wide lock."""
     manager = _Manager()
@@ -1258,16 +875,6 @@ def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, c
     supervisor.register_manifest(_spec(), _members())
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
-    lease = None
-    if call == "initial_archive":
-        lease = supervisor.acquire(
-            _spec(),
-            thread_id="athr_source",
-            owner="attempt:1",
-            activation_generation=1,
-            has_settled_context=False,
-            manifest=_members(),
-        )
     entered, release = _gated_inspect(manager, monkeypatch, _spec().container_name)
 
     def blocked():
@@ -1275,11 +882,6 @@ def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, c
             return supervisor.status("athr_source")
         if call == "list_for_thread":
             return supervisor.list_for_thread("athr_source")
-        if call == "initial_archive":
-            assert lease is not None
-            return supervisor.capture_initial_archive(
-                "athr_source", lease.token, capture=lambda *_args: {}
-            )
         return supervisor.acquire(
             _spec(),
             thread_id="athr_source",
@@ -1393,27 +995,6 @@ def test_a_retiring_cli_that_fails_to_close_still_settles_its_member():
         "athr_source", lease.token, job_id="ajob_next", context_status="live"
     )
     assert replayed == settled
-
-
-def test_a_capture_that_finds_its_container_missing_lifts_its_barrier():
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    group = supervisor.state.members["athr_source"]
-    del manager.items[_spec().container_name]
-
-    with pytest.raises(RetainedChatLost, match="missing"):
-        supervisor.capture_initial_archive("athr_source", lease.token, capture=lambda *_args: {})
-
-    assert group.life.exclusive is None
-    assert manager.events == []
 
 
 def test_status_keeps_a_concurrent_starts_newer_observation(monkeypatch):
@@ -1547,12 +1128,12 @@ def test_a_sandbox_still_being_created_is_never_proved_absent():
     assert "error" not in outcome
 
 
-def test_reconcile_refuses_an_externally_stopped_replacement_without_archiving_it():
+def test_reconcile_refuses_an_externally_stopped_replacement_and_stops_nothing():
     manager = _Manager()
-    archived: list[tuple] = []
+    checkpointed: list[tuple] = []
     supervisor = hooked_supervisor(
         manager,
-        stopped=lambda *args: archived.append(args),
+        stopped=lambda *args: checkpointed.append(args),
     )
     supervisor.register_manifest(_spec(), _members())
     original = manager.items[_spec().container_name]
@@ -1572,7 +1153,7 @@ def test_reconcile_refuses_an_externally_stopped_replacement_without_archiving_i
     assert group.inspection.container_id == "container-shared"
     assert group.life.container_lost is True
     assert manager.stop_count == 0
-    assert archived == []
+    assert checkpointed == []
     with pytest.raises(RetainedChatLost, match="identity was lost"):
         supervisor.stop_if_idle("athr_source", generation=1)
 
@@ -1622,7 +1203,7 @@ async def test_a_lost_group_does_not_fail_the_host_listing_of_the_others():
 
 @pytest.mark.asyncio
 async def test_a_group_changed_while_it_is_reconciled_does_not_fail_the_host_listing():
-    """Reconciliation reads a group's archive marker outside the lock, under a check."""
+    """Reconciliation finishes a group's stop outside the lock, under a check."""
     manager = _Manager()
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor = hooked_supervisor(manager)
@@ -1632,19 +1213,20 @@ async def test_a_group_changed_while_it_is_reconciled_does_not_fail_the_host_lis
     manager.items[name] = replace(
         manager.items[name], running=False, status=ChatSandboxStatus.STOPPED
     )
-    read_marker = manager.read_stopped_final_archive_marker_optional
+    stop = manager.stop
     concurrent: list[BaseException] = []
 
-    def removed_while_read(spec, *, expected_container_id):
+    def removed_while_stopping(spec, **kwargs):
         if spec.sandbox_id == _spec().sandbox_id and name in manager.items:
             del manager.items[name]
             try:
                 supervisor.list_for_thread("athr_source")
             except RetainedChatLost as exc:
                 concurrent.append(exc)
-        return read_marker(spec, expected_container_id=expected_container_id)
+            raise SandboxError("no such container")
+        return stop(spec, **kwargs)
 
-    manager.read_stopped_final_archive_marker_optional = removed_while_read
+    manager.stop = removed_while_stopping
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
@@ -1670,52 +1252,16 @@ async def test_a_group_changed_while_it_is_reconciled_does_not_fail_the_host_lis
     assert supervisor.stop_if_idle(other.thread_id, generation=other.generation).running is False
 
 
-def test_status_blocks_an_externally_stopped_group_without_a_final_marker():
+def test_a_listing_finishes_the_stop_of_a_group_that_docker_stopped():
+    """Docker stopped this group without the manager, as at a node move or a reboot."""
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    archived: list[tuple] = []
+    left: list[str] = []
     supervisor = hooked_supervisor(
         manager,
-        stopped=lambda *args: archived.append(args),
-    )
-    supervisor.register_manifest(
-        spec,
-        _members(),
-        expected_container_id="container-shared",
-    )
-    manager.items[spec.container_name] = manager._inspection(spec, running=False)
-
-    descriptors = supervisor.list()
-
-    assert manager.stop_count == 0
-    assert archived == []
-    assert manager.items[spec.container_name].networks == ("agent-net",)
-    assert all(item.running is False for item in descriptors)
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        supervisor.operation_opened("athr_source")
-
-
-def test_externally_stopped_group_under_enabled_archives_skips_and_continues():
-    """Docker stopped this group without the broker, e.g. a node move or reboot."""
-    manager = _FinalMarkerManager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    controller = SandboxArchiveController(
-        manager,  # type: ignore[arg-type]
-        namespace="pool-east",
-        service_factory=_NoUploadArchiveService,  # type: ignore[arg-type]
-    )
-    controller.start()
-    controller.apply(_enabled_archive_policy().as_dict())
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=controller.prepare_final,
-        invalidate_final=controller.invalidate_final,
-        prepare_start=controller.prepare_start,
-        started=controller.complete_start,
-        markerless_final=controller.prepare_markerless_final,
-        stopped=controller.queue_final,
+        leave_checkpoint=lambda spec, _inspection: left.append(spec.sandbox_id),
+        stopped=lambda *_args: pytest.fail("a stop that was not clean took a checkpoint"),
     )
     supervisor.register_manifest(spec, _members(), expected_container_id="container-shared")
     manager.items[spec.container_name] = manager._inspection(spec, running=False)
@@ -1723,28 +1269,17 @@ def test_externally_stopped_group_under_enabled_archives_skips_and_continues():
     descriptors = supervisor.list()
 
     assert all(item.running is False for item in descriptors)
-    assert manager.marker is not None and b'"state":"skipped"' in manager.marker
+    assert left == [spec.sandbox_id]
     assert manager.items[spec.container_name].networks == ()
-    lease = supervisor.acquire(
-        spec,
-        thread_id=spec.thread_id,
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        expected_container_id="container-shared",
-    )
-    assert lease.token
+    supervisor.operation_opened("athr_source")
     assert manager.items[spec.container_name].running is True
-    assert manager.marker is None
-    controller.close()
 
 
-def _running_group(*, stopped_archive_hook=None) -> tuple[_Manager, SharedChatSessionSupervisor]:
+def _running_group(*, checkpointed=None) -> tuple[_Manager, SharedChatSessionSupervisor]:
     manager = _Manager()
     supervisor = hooked_supervisor(
         manager,
-        stopped=stopped_archive_hook,
+        stopped=checkpointed,
     )
     supervisor.register_manifest(_spec(), _members())
     supervisor.acquire(
@@ -1761,59 +1296,22 @@ def _running_group(*, stopped_archive_hook=None) -> tuple[_Manager, SharedChatSe
 
 def test_a_host_that_cannot_show_its_rules_stops_every_running_group():
     """Fail closed: a group may not go on without the boundary it started behind."""
-    archived: list[tuple] = []
-    manager, supervisor = _running_group(stopped_archive_hook=lambda *args: archived.append(args))
+    checkpoints: list[tuple] = []
+    manager, supervisor = _running_group(checkpointed=lambda *args: checkpoints.append(args))
     manager.host_rule_failures = 2
 
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 2
-    assert len(archived) == 1
+    assert len(checkpoints) == 1
     assert manager.items[_spec().container_name].running is False
     # Stopped, not lost: the native session wakes once the rules are back.
     assert [descriptor.resident_state for descriptor in stopped] == ["stopped"]
     assert supervisor.status("athr_source").context_status != "lost"
 
 
-def test_network_fail_stop_final_archive_log_omits_provider_details(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    class ProviderError(RuntimeError):
-        def __init__(self, unsafe: str) -> None:
-            super().__init__(unsafe)
-            self.response = {
-                "Error": {"Code": "AccessDenied", "Message": unsafe},
-                "ResponseMetadata": {
-                    "HTTPStatusCode": 403,
-                    "HTTPHeaders": {"authorization": unsafe},
-                },
-            }
-
-    unsafe = "https://archive.invalid/object?credential=network-fail-stop-secret"
-
-    def archive(*_args) -> None:
-        try:
-            raise ProviderError(unsafe)
-        except ProviderError as exc:
-            raise SandboxError("final archive could not be stored") from exc
-
-    manager, supervisor = _running_group(stopped_archive_hook=archive)
-    manager.host_rule_failures = 2
-
-    assert supervisor.guard_network() == []
-
-    assert unsafe not in caplog.text
-    assert any(
-        getattr(record, "event", None) == "shared_chat_network_final_archive_failed"
-        and getattr(record, "detail", None)
-        == "archive failure (phase=fail_stop_final, type=ProviderError, "
-        "code=AccessDenied, status=403)"
-        for record in caplog.records
-    )
-
-
-def test_guest_network_fail_stop_archives_once_and_does_not_duplicate_on_listing():
+def test_a_guest_network_fail_stop_takes_one_checkpoint_and_a_listing_no_other():
     class FailStoppedStartManager(_Manager):
         def start(
             self,
@@ -1833,10 +1331,10 @@ def test_guest_network_fail_stop_archives_once_and_does_not_duplicate_on_listing
             raise RetainedChatFailStopped("guest network proof failed", stopped)
 
     manager = FailStoppedStartManager()
-    archived: list[tuple] = []
+    checkpointed: list[tuple] = []
     supervisor = hooked_supervisor(
         manager,
-        stopped=lambda *args: archived.append(args),
+        stopped=lambda *args: checkpointed.append(args),
     )
     supervisor.register_manifest(_spec(), _members())
 
@@ -1852,17 +1350,17 @@ def test_guest_network_fail_stop_archives_once_and_does_not_duplicate_on_listing
         )
 
     assert manager.stop_count == 2
-    assert len(archived) == 1
-    assert archived[0][1].running is False
+    assert len(checkpointed) == 1
+    assert checkpointed[0][1].running is False
     supervisor.list()
-    assert len(archived) == 1
+    assert len(checkpointed) == 1
 
 
 def test_one_failed_check_is_retried_before_anything_is_stopped():
     manager, supervisor = _running_group()
     manager.host_rule_failures = 1
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 0
 
@@ -1873,7 +1371,7 @@ def test_while_nothing_runs_the_sweep_renews_the_rules_without_reading_them():
     supervisor = hooked_supervisor(manager)
 
     for _ in range(120):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 0
     assert manager.host_rule_renewals == 120, "each pass asks; the guard renews at 45 s"
     assert manager.stop_count == 0
@@ -1887,7 +1385,7 @@ def test_a_running_group_without_an_active_turn_keeps_every_guard_check():
     assert not any(member.current_turn for member in group.members.values())
 
     for _ in range(3):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 3
     assert manager.host_rule_running == [[_spec()]] * 3
@@ -2206,6 +1704,9 @@ class _LocalMemberShell:
         self.backend = SimpleNamespace(uid=uid, gid=gid)
         self.calls: list[tuple[object, ...]] = []
         self.pipe_identity: tuple[int, int, int] | None = None
+        # The production scripts, through this shell's exec.
+        self.exact = None
+        self.files = SandboxFiles(self)  # type: ignore[arg-type]
 
     def local(self, path: str) -> Path:
         return Path(f"{self.root}{path}")
@@ -2227,10 +1728,6 @@ class _LocalMemberShell:
 
     def reap_member_processes(self, _spec, **_kwargs):
         """No process of this host is a member's."""
-
-    def ensure_private_member_collections(self, spec):
-        # The production script, through this shell's exec.
-        ChatSandboxManager.ensure_private_member_collections(self, spec)  # type: ignore[arg-type]
 
     def pipe_member_exec(
         self, _spec, *, source_argv, source_uid, target_argv, target_uid, user_gid, timeout_s
@@ -2308,7 +1805,7 @@ def test_a_symlink_at_a_members_home_is_refused_not_adopted(tmp_path: Path):
     manager = _LocalMemberShell(tmp_path)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     launch = replace(_launch("athr_member", native_session_id=None, slot=1), runtime_id="codex")
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
     home = manager.local(member_state_dir(launch))
     planted = tmp_path / "sibling-owned"
     planted.mkdir()
@@ -2328,7 +1825,7 @@ def test_a_squatted_collection_name_is_moved_aside_and_replaced(tmp_path: Path):
     elsewhere.mkdir()
     (state / "codex-homes").symlink_to(elsewhere, target_is_directory=True)
 
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
 
     for runtime_id in ("codex", "opencode", "kilo"):
         _assert_trusted(state, state / f"{runtime_id}-homes", os.getuid())
@@ -2526,7 +2023,7 @@ def test_a_sibling_holding_every_guessable_quarantine_name_gets_nothing_adopted(
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
     _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     squat = (
@@ -2559,7 +2056,7 @@ def test_a_poisoned_home_is_refused_on_every_start_when_it_cannot_be_set_aside(
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
     _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     # Every name mktemp offers is one the sibling already holds.
@@ -2844,10 +2341,10 @@ def test_a_reference_names_its_kind_when_membership_changes_before_admission(
     supervisor = hooked_supervisor(manager)
     supervisor.register_manifest(_spec(), _members())
 
-    def rejoin(group):
+    def rejoin_while_waiting(group, **_kwargs):
         group.members["athr_peer"] = replace(group.members["athr_peer"])
 
-    monkeypatch.setattr(supervisor._lifecycle, "recover_start_archive_completion", rejoin)
+    monkeypatch.setattr(supervisor.state, "wait_for_start_locked", rejoin_while_waiting)
 
     with pytest.raises(
         SessionLeaseLost, match=rf"^shared membership changed before {kind} admission$"
@@ -2895,37 +2392,6 @@ def test_opening_a_reference_keeps_the_group_awake_under_its_own_token(terminal)
     )
     assert tokens == {token: "athr_peer"}
     assert token not in others
-
-
-def test_the_initial_archive_waits_out_a_lifecycle_check_begun_under_its_barrier(monkeypatch):
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    group = supervisor.state.groups[_spec().sandbox_id]
-    admit = supervisor._initial_archive._require_initial_archive_admission
-
-    def admit_then_begin_a_check(*args, **kwargs):
-        admit(*args, **kwargs)
-        group.life.check = object()
-
-    monkeypatch.setattr(
-        supervisor._initial_archive, "_require_initial_archive_admission", admit_then_begin_a_check
-    )
-    supervisor._initial_archive.initial_archive_wait_s = 2.0
-    waits = _waits_without_sleeping(monkeypatch, supervisor)
-
-    with pytest.raises(SessionBusy, match=r"^shared sandbox lifecycle check is in progress$"):
-        supervisor.capture_initial_archive("athr_source", lease.token, capture=lambda *_args: {})
-
-    assert waits == [0.5] * 4
-    assert group.life.exclusive is None
 
 
 @pytest.mark.parametrize(("reserved_child", "with_plugins"), [(False, False), (True, True)])
@@ -3282,7 +2748,7 @@ def test_idle_sweep_stops_a_group_only_after_its_deadline():
     stopped = supervisor.sweep()
     assert len(stopped) == 1
     assert stopped[0].running is False
-    # Docker's stop, and the network's release after the final archive.
+    # Docker's stop, and the network's release after the checkpoint.
     assert manager.stop_count == 2
     assert supervisor.sweep() == []
     assert manager.stop_count == 2
@@ -3332,7 +2798,7 @@ def test_direct_stop_does_not_wait_for_the_inactivity_deadline(reason):
     stopped = supervisor.stop_if_idle("athr_source", generation=1, reason=reason)
 
     assert stopped.running is False
-    # Docker's stop, and the network's release after the final archive.
+    # Docker's stop, and the network's release after the checkpoint.
     assert manager.stop_count == 2
 
 
@@ -3392,11 +2858,11 @@ def test_a_failed_stop_docker_cannot_inspect_leaves_the_group_unlost():
     group = supervisor.state.members["athr_source"]
     assert group.life.container_lost is False
     assert group.life.stop is None
-    # Its final archive is owed, so the next listing finishes the stop.
-    assert group.life.final_archive_pending is True
+    # The next listing finishes the stop.
+    assert group.life.unfinished_stop is StopCheckpoint.TAKE
     assert {row.context_status for row in supervisor.list()} == {"live"}
     assert manager.items[_spec().container_name].running is False
-    assert group.life.final_archive_pending is False
+    assert group.life.unfinished_stop is None
 
 
 def test_a_group_lost_in_a_failed_stop_is_never_armed_to_stop_again():
@@ -3463,11 +2929,8 @@ def test_one_group_the_sweep_cannot_stop_does_not_hold_up_the_others(caplog):
     assert unsafe not in caplog.text
 
 
-def _archive_shutdown_group(
-    *,
-    events: list[str],
-    fail_transport_close: bool = False,
-    fail_invalidate: bool = False,
+def _shutdown_group(
+    *, events: list[str], fail_transport_close: bool = False
 ) -> tuple[_Manager, SharedChatSessionSupervisor]:
     manager = _Manager()
     factory = _TransportFactory()
@@ -3488,41 +2951,19 @@ def _archive_shutdown_group(
 
     manager.stop = stop  # type: ignore[method-assign]
 
-    def prepare(_spec, inspection) -> None:
-        assert inspection.running is True
-        events.append("prepare")
+    def noted(event: str, *, running: bool):
+        def hook(_spec, inspection, *_members) -> None:
+            assert inspection.running is running
+            events.append(event)
 
-    skipped_markers: list[bytes] = []
-
-    def invalidate(_spec, inspection) -> None:
-        assert inspection.running is True
-        events.append("invalidate")
-        if fail_invalidate:
-            raise RuntimeError("skipped marker write failed")
-        skipped_markers.append(b'{"state":"skipped"}')
-
-    def read_stopped_marker(_spec, *, expected_container_id):
-        del expected_container_id
-        # Like the controller, a recorded skip stays readable after the stop.
-        return skipped_markers[-1] if skipped_markers else None
-
-    manager.read_stopped_final_archive_marker_optional = read_stopped_marker  # type: ignore[method-assign]
-
-    def archive(_spec, inspection, _members) -> None:
-        assert inspection.running is False
-        if skipped_markers:
-            # The controller reads the skipped marker and uploads nothing.
-            events.append("archive:skipped")
-            return
-        assert manager.network.network_for(_spec) in inspection.networks
-        events.append("archive")
+        return hook
 
     supervisor = hooked_supervisor(
         manager,
         transport_factory=factory,
-        prepare_final=prepare,
-        invalidate_final=invalidate,
-        stopped=archive,
+        owe_checkpoint=noted("owe", running=True),
+        drop_checkpoint=noted("drop", running=True),
+        stopped=noted("checkpoint", running=False),
     )
     supervisor.register_manifest(_spec(), _members())
     lease = supervisor.acquire(
@@ -3581,41 +3022,35 @@ def _archive_shutdown_group(
     return manager, supervisor
 
 
-def test_shutdown_flush_failure_skips_the_final_archive_and_finishes_the_stop() -> None:
+@pytest.mark.parametrize("flushes", [True, False])
+def test_a_stop_takes_a_checkpoint_only_if_every_chats_own_history_was_flushed(
+    flushes: bool, caplog: pytest.LogCaptureFixture
+) -> None:
     events: list[str] = []
-    manager, supervisor = _archive_shutdown_group(
-        events=events,
-        fail_transport_close=True,
-    )
+    manager, supervisor = _shutdown_group(events=events, fail_transport_close=not flushes)
 
     supervisor.quiesce()
     supervisor.stop_all_for_shutdown()
 
-    # The invalidate hook records a skipped final before Docker stop and never
-    # prepares an archive. The final hook still runs to finish the lifecycle.
+    # What the run would have owed is dropped before Docker stops the container.
     assert events == [
         "transport.close:0",
         "transport.close:1",
-        "invalidate",
-        "stop:retain",
-        "archive:skipped",
+        *(["owe", "stop:retain", "checkpoint"] if flushes else ["drop", "stop:retain"]),
         "stop:release",
     ]
+    logged = [getattr(record, "event", None) for record in caplog.records]
+    assert ("sandbox_native_history_flush_failed" in logged) is not flushes
     current = manager.items[_spec().container_name]
     assert current.running is False
     assert current.networks == ()
-    group = supervisor.state.members["athr_source"]
-    assert group.life.final_archive_pending is False
-    assert group.life.final_archive_blocked is False
+    assert supervisor.state.members["athr_source"].life.unfinished_stop is None
+    supervisor.operation_opened("athr_source")
 
 
-def test_flush_failure_blocks_mutations_even_when_docker_stop_raises() -> None:
+def test_a_stop_that_docker_refused_after_a_failed_flush_keeps_the_group_shut() -> None:
     events: list[str] = []
-    manager, supervisor = _archive_shutdown_group(
-        events=events,
-        fail_transport_close=True,
-    )
-
+    manager, supervisor = _shutdown_group(events=events, fail_transport_close=True)
     original_stop = manager.stop
 
     def fail_stop(*_args, **_kwargs):
@@ -3623,26 +3058,27 @@ def test_flush_failure_blocks_mutations_even_when_docker_stop_raises() -> None:
         raise SandboxError("docker stop failed")
 
     manager.stop = fail_stop  # type: ignore[method-assign]
-    with pytest.raises(SandboxError, match="shutdown stop/archive"):
+    with pytest.raises(SandboxError, match="shutdown stop operation"):
         supervisor.stop_all_for_shutdown()
 
-    assert events[-2:] == ["invalidate", "stop:failed"]
-    with pytest.raises(SessionBusy, match="native flush failure"):
+    assert events[-2:] == ["drop", "stop:failed"]
+    with pytest.raises(SessionBusy, match="stop is not finished"):
         supervisor.operation_opened("athr_source")
-    with pytest.raises(SessionBusy, match="native flush failure"):
+    with pytest.raises(SessionBusy, match="stop is not finished"):
         supervisor.terminal_opened("athr_source")
 
-    # Once Docker stop works, the recorded skip lets the stop finish.
+    # Once Docker stops it, the stop ends, still without a checkpoint.
     manager.stop = original_stop  # type: ignore[method-assign]
     supervisor.stop_all_for_shutdown()
+    assert events[-2:] == ["stop:retain", "stop:release"]
     assert manager.items[_spec().container_name].running is False
     assert manager.items[_spec().container_name].networks == ()
-    assert supervisor.state.members["athr_source"].life.final_archive_blocked is False
+    assert supervisor.state.members["athr_source"].life.unfinished_stop is None
 
 
-def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> None:
+def test_network_guard_stops_a_group_whose_earlier_stop_docker_refused() -> None:
     events: list[str] = []
-    manager, supervisor = _archive_shutdown_group(
+    manager, supervisor = _shutdown_group(
         events=events,
         fail_transport_close=True,
     )
@@ -3652,42 +3088,42 @@ def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> Non
         raise SandboxError("docker stop failed")
 
     manager.stop = fail_stop  # type: ignore[method-assign]
-    with pytest.raises(SandboxError, match="shutdown stop/archive"):
+    with pytest.raises(SandboxError, match="shutdown stop operation"):
         supervisor.stop_all_for_shutdown()
     assert manager.items[_spec().container_name].running is True
 
     manager.stop = original_stop  # type: ignore[method-assign]
     manager.host_rule_failures = 2
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert [item.thread_id for item in stopped] == ["athr_source"]
     current = manager.items[_spec().container_name]
     assert current.running is False
     assert current.networks == ()
-    assert supervisor.state.members["athr_source"].life.final_archive_blocked is False
+    assert supervisor.state.members["athr_source"].life.unfinished_stop is None
 
 
 @pytest.mark.parametrize("earlier_stop_lost", [True])
-def test_network_guard_stops_every_group_before_the_first_final_upload_completes(
+def test_network_guard_stops_every_group_before_the_first_checkpoint_is_stored(
     earlier_stop_lost: bool,
 ) -> None:
-    """The guard stops every group before the first final upload completes."""
+    """The guard stops every group before the first checkpoint is stored."""
     manager = _Manager()
     first = _spec()
     second = replace(first, thread_id="athr_other", sandbox_id="asbx_other")
     manager.items[first.container_name] = manager._inspection(first, running=True)
     manager.items[second.container_name] = manager._inspection(second, running=True)
-    first_upload_entered = threading.Event()
-    release_first_upload = threading.Event()
-    archived: list[str] = []
+    first_checkpoint_entered = threading.Event()
+    release_first_checkpoint = threading.Event()
+    checkpointed: list[str] = []
 
-    def archive(spec, _inspection, _members) -> None:
+    def checkpoint(spec, _inspection, _members) -> None:
         if spec.sandbox_id == first.sandbox_id:
-            first_upload_entered.set()
-            assert release_first_upload.wait(timeout=60)
-        archived.append(spec.sandbox_id)
+            first_checkpoint_entered.set()
+            assert release_first_checkpoint.wait(timeout=60)
+        checkpointed.append(spec.sandbox_id)
 
-    supervisor = hooked_supervisor(manager, stopped=archive)
+    supervisor = hooked_supervisor(manager, stopped=checkpoint)
     supervisor.register_manifest(
         first,
         _members(),
@@ -3720,421 +3156,28 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
 
     def guard() -> None:
         try:
-            stopped.extend(supervisor.guard_network())
+            stopped.extend(supervisor.guard_network().stopped)
         except BaseException as exc:  # pragma: no cover - asserted below
             errors.append(exc)
 
     guarding = threading.Thread(target=guard)
     guarding.start()
-    assert first_upload_entered.wait(timeout=30)
+    assert first_checkpoint_entered.wait(timeout=30)
     try:
         assert manager.items[first.container_name].running is False
         assert manager.items[second.container_name].running is False
         assert manager.items[first.container_name].networks == ("agent-net",)
         assert manager.items[second.container_name].networks == ("agent-net",)
     finally:
-        release_first_upload.set()
+        release_first_checkpoint.set()
         guarding.join(timeout=30)
 
     assert not guarding.is_alive()
     assert errors == []
     assert {item.sandbox_id for item in stopped} == {"asbx_shared", "asbx_other"}
-    assert archived == ["asbx_shared", "asbx_other"]
+    assert checkpointed == ["asbx_shared", "asbx_other"]
     assert manager.items[first.container_name].networks == ()
     assert manager.items[second.container_name].networks == ()
-
-
-def test_network_guard_prepare_failure_exact_stops_and_skips_the_upload() -> None:
-    manager = _Manager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    events: list[str] = []
-
-    def prepare(_spec, inspection) -> None:
-        assert inspection.running is True
-        events.append("prepare")
-        raise SandboxError("marker preparation failed")
-
-    skipped: list[bytes] = []
-
-    def invalidate(_spec, inspection) -> None:
-        events.append("invalidate:running" if inspection.running else "invalidate:stopped")
-        skipped.append(b'{"state":"skipped"}')
-
-    def read_stopped_marker(_spec, *, expected_container_id):
-        del expected_container_id
-        return skipped[-1] if skipped else None
-
-    manager.read_stopped_final_archive_marker_optional = read_stopped_marker  # type: ignore[method-assign]
-
-    def archive(*_args) -> None:
-        # The controller reads the skipped marker and uploads nothing.
-        events.append("archive:skipped")
-
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=prepare,
-        invalidate_final=invalidate,
-        stopped=archive,
-    )
-    supervisor.register_manifest(
-        spec,
-        _members(),
-        expected_container_id="container-shared",
-    )
-    manager.host_rule_failures = 2
-
-    stopped = supervisor.guard_network()
-
-    assert [item.thread_id for item in stopped] == [spec.thread_id]
-    current = manager.items[spec.container_name]
-    assert current.running is False
-    assert current.networks == ()
-    # Phase two finds the completed skip and only releases what remains.
-    assert events == ["prepare", "invalidate:running", "archive:skipped", "archive:skipped"]
-    assert supervisor.state.members[spec.thread_id].life.final_archive_blocked is False
-
-
-def test_flush_block_persistence_failure_still_stops_and_fences_admission() -> None:
-    events: list[str] = []
-    manager, supervisor = _archive_shutdown_group(
-        events=events,
-        fail_transport_close=True,
-        fail_invalidate=True,
-    )
-
-    with pytest.raises(SandboxError, match="shutdown stop/archive"):
-        supervisor.stop_all_for_shutdown()
-
-    assert events[-2:] == ["invalidate", "stop:retain"]
-    current = manager.items[_spec().container_name]
-    assert current.running is False
-    assert current.networks == ("agent-net",)
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        supervisor.operation_opened("athr_source")
-    with pytest.raises(SessionBusy, match="final archive"):
-        supervisor.acquire(
-            _spec(),
-            thread_id="athr_source",
-            owner="attempt:3",
-            activation_generation=2,
-            has_settled_context=True,
-            manifest=_members(),
-            expected_container_id="container-shared",
-        )
-
-
-def test_durable_flush_skip_survives_stop_failure_and_replacement_controller() -> None:
-    class DurableManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.final_marker: bytes | None = None
-            self.fail_stops = 1
-
-        def write_final_archive_marker(self, _spec, payload, **_kwargs) -> None:
-            self.final_marker = payload
-
-        def read_running_final_archive_marker(self, _spec, **_kwargs):
-            return self.final_marker
-
-        def read_stopped_final_archive_marker_optional(self, _spec, **_kwargs):
-            return self.final_marker
-
-        def read_final_archive_marker(self, _spec, **_kwargs):
-            if self.final_marker is None:
-                raise SandboxError("final archive marker is missing")
-            return self.final_marker
-
-        def write_stopped_final_archive_marker(self, _spec, payload, **_kwargs) -> None:
-            self.final_marker = payload
-
-        def clear_final_archive_marker(self, _spec, **_kwargs) -> None:
-            self.final_marker = None
-
-        def stop(self, spec, **kwargs):
-            if self.fail_stops:
-                self.fail_stops -= 1
-                self.stop_count += 1
-                raise SandboxError("docker stop response lost")
-            return super().stop(spec, **kwargs)
-
-    class Service:
-        def __init__(self, config) -> None:
-            self.config = config
-            self.final_calls = 0
-
-        def start(self) -> None:
-            return
-
-        def close(self) -> None:
-            return
-
-        def status(self):
-            return {"enabled": True, "running": True}
-
-        def probe_initial(self, *_args, **_kwargs):
-            raise AssertionError("initial capture was not expected")
-
-        def capture_initial(self, *_args, **_kwargs):
-            raise AssertionError("initial capture was not expected")
-
-        def queue_final(self, *_args, **_kwargs):
-            self.final_calls += 1
-            raise AssertionError("skipped native history must never upload")
-
-    manager = DurableManager()
-    services: list[Service] = []
-
-    def controller() -> SandboxArchiveController:
-        return SandboxArchiveController(
-            manager,  # type: ignore[arg-type]
-            namespace="pool-east",
-            service_factory=lambda config: services.append(Service(config)) or services[-1],
-        )
-
-    policy = _enabled_archive_policy().as_dict()
-    first_controller = controller()
-    first_controller.start()
-    first_controller.apply(policy)
-    factory = _TransportFactory()
-    first = hooked_supervisor(
-        manager,
-        transport_factory=factory,
-        prepare_final=first_controller.prepare_final,
-        invalidate_final=first_controller.invalidate_final,
-        stopped=first_controller.queue_final,
-    )
-    first.register_manifest(_spec(), _members())
-    lease = first.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        expected_container_id="container-shared",
-    )
-    first.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-    )
-    first.settle(
-        "athr_source",
-        lease.token,
-        job_id="ajob_source",
-        context_status="live",
-    )
-    factory.transports[0].close = lambda: (_ for _ in ()).throw(  # type: ignore[method-assign]
-        RuntimeError("native flush failed")
-    )
-
-    with pytest.raises(SandboxError, match="docker stop response lost"):
-        first.stop_if_idle("athr_source", generation=1)
-    assert manager.final_marker is not None
-    assert b'"state":"skipped"' in manager.final_marker
-    assert manager.items[_spec().container_name].running is True
-    # Until an exact stop completes, this broker still fences the group.
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        first.operation_opened("athr_source")
-    first_controller.close()
-
-    replacement_controller = controller()
-    replacement_controller.start()
-    replacement_controller.apply(policy)
-    replacement = hooked_supervisor(
-        manager,
-        prepare_final=replacement_controller.prepare_final,
-        invalidate_final=replacement_controller.invalidate_final,
-        stopped=replacement_controller.queue_final,
-    )
-
-    descriptors = replacement.reconcile()
-
-    # The durable skip lets the replacement finish the stop without upload and
-    # release the bridge, so the chat can start and resume again.
-    assert descriptors[0].running is False
-    assert manager.items[_spec().container_name].networks == ()
-    assert all(service.final_calls == 0 for service in services)
-    group = replacement.state.members[_spec().thread_id]
-    assert group.life.final_archive_pending is False
-    assert group.life.final_archive_blocked is False
-    lease = replacement.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:2",
-        activation_generation=2,
-        has_settled_context=True,
-        manifest=_members(),
-        expected_container_id="container-shared",
-    )
-    assert lease.token
-    assert manager.items[_spec().container_name].running is True
-    replacement_controller.close()
-
-
-def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fence() -> None:
-    class MarkerManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.marker: bytes | None = None
-            self.missing_exports = 0
-            self.marker_writes = 0
-            self.marker_clears = 0
-
-        def require(self, spec: ChatSandboxSpec) -> ChatSandboxInspection:
-            return self.items[spec.container_name]
-
-        def _require_marker_container(self, spec, expected_container_id, *, running):
-            current = self.require(spec)
-            assert (current.container_id, current.running) == (expected_container_id, running)
-            return current
-
-        _copy_final_marker_out = ChatSandboxManager._copy_final_marker_out
-        _copy_final_marker_out_optional = ChatSandboxManager._copy_final_marker_out_optional
-        read_stopped_final_archive_marker_optional = (
-            ChatSandboxManager.read_stopped_final_archive_marker_optional
-        )
-
-        def export_archive(self, spec, path, destination, **kwargs) -> int:
-            current = self.require(spec)
-            assert current.container_id == kwargs["expected_container_id"]
-            assert current.running is False
-            assert path == f"{INITIAL_ARCHIVE_MARKER_ROOT}/{FINAL_ARCHIVE_MARKER_NAME}"
-            if self.marker is None:
-                self.missing_exports += 1
-                # What the real Docker copy raises for this source, before it writes any bytes.
-                raise FileNotFoundError(path)
-            with tarfile.open(fileobj=destination, mode="w") as archive:
-                entry = tarfile.TarInfo(FINAL_ARCHIVE_MARKER_NAME)
-                entry.uid = entry.gid = 0
-                entry.mode = 0o600
-                entry.size = len(self.marker)
-                archive.addfile(entry, io.BytesIO(self.marker))
-            return destination.tell()
-
-        def write_stopped_final_archive_marker(
-            self, spec, payload, *, expected_container_id
-        ) -> None:
-            self.marker = payload
-            self.marker_writes += 1
-            assert (
-                self._copy_final_marker_out(spec, expected_container_id, running=False) == payload
-            )
-            self.events.append("fence")
-
-        def start(self, spec, **kwargs) -> ChatSandboxInspection:
-            current = super().start(spec, **kwargs)
-            self.events.append("start")
-            return current
-
-        def clear_final_archive_marker(self, spec, *, expected_container_id) -> None:
-            current = self.require(spec)
-            assert current.container_id == expected_container_id
-            assert current.running is True
-            self.marker = None
-            self.marker_clears += 1
-            self.events.append("clear")
-
-    manager = MarkerManager()
-    spec = _spec()
-    manager.items[spec.container_name] = replace(
-        manager._inspection(spec, running=False), status=ChatSandboxStatus.CREATED
-    )
-    controller = SandboxArchiveController(manager, namespace="pool-east")
-    controller.start()
-    controller.apply(SandboxArchivePolicy(enabled=False, revision=1).as_dict())
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_start=controller.prepare_start,
-        started=controller.complete_start,
-    )
-    try:
-        cold = supervisor.acquire(
-            spec,
-            thread_id=spec.thread_id,
-            owner="attempt:1",
-            activation_generation=1,
-            has_settled_context=False,
-            manifest=_members(),
-            expected_container_id="container-shared",
-        )
-        assert cold.token
-        assert cold.context_status == "new"
-        assert manager.events == ["fence", "start", "clear"]
-        supervisor.abandon(spec.thread_id, cold.token, lost=False)
-        warm = supervisor.acquire(
-            spec,
-            thread_id=spec.thread_id,
-            owner="attempt:2",
-            activation_generation=2,
-            has_settled_context=False,
-            manifest=_members(),
-            expected_container_id="container-shared",
-        )
-        assert warm.token != cold.token
-        assert manager.items[spec.container_name].running is True
-        assert manager.marker is None
-        assert manager.missing_exports == manager.marker_writes == manager.marker_clears == 1
-    finally:
-        controller.close()
-
-
-def test_failed_start_marker_completion_is_retried_in_place_before_workspace_work() -> None:
-    manager = _Manager()
-    completions = 0
-    preparations = 0
-
-    def prepare(_spec, inspection) -> None:
-        nonlocal preparations
-        assert inspection.running is False
-        preparations += 1
-
-    def complete(_spec, inspection) -> None:
-        nonlocal completions
-        assert inspection.running is True
-        completions += 1
-        if completions == 1:
-            raise RuntimeError("marker clear failed")
-
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_start=prepare,
-        started=complete,
-    )
-    supervisor.register_manifest(_spec(), _members())
-    manager.stop(_spec(), release_networks=False)
-
-    with pytest.raises(RuntimeError, match="marker clear failed"):
-        supervisor.acquire(
-            _spec(),
-            thread_id="athr_source",
-            owner="attempt:1",
-            activation_generation=1,
-            has_settled_context=True,
-            manifest=_members(),
-            expected_container_id="container-shared",
-        )
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:2",
-        activation_generation=2,
-        has_settled_context=True,
-        manifest=_members(),
-        expected_container_id="container-shared",
-    )
-    assert lease.token
-    supervisor.abandon("athr_source", lease.token, lost=False)
-
-    # A workspace request after it finds the completion done, and redoes nothing.
-    token, _descriptor = supervisor.operation_opened("athr_source")
-    supervisor.operation_closed("athr_source", token)
-
-    assert preparations == 1
-    assert completions == 2
-    assert manager.stop_count == 1
 
 
 class _BlockingStartManager(_Manager):
@@ -4150,54 +3193,3 @@ class _BlockingStartManager(_Manager):
             self.start_entered.set()
             assert self.start_release.wait(timeout=60)
         return super().start(spec, **kwargs)
-
-
-def test_initial_archive_waits_out_a_concurrent_start_and_workspace_request() -> None:
-    """The chat page reads the workspace while a new chat prepares (staging 409)."""
-    manager = _BlockingStartManager()
-    supervisor = hooked_supervisor(manager)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    manager.stop(_spec(), release_networks=False)
-    manager.block_start = True
-    opened: list[tuple[str, SharedSessionDescriptor]] = []
-    opening = threading.Thread(
-        target=lambda: opened.append(supervisor.operation_opened("athr_peer"))
-    )
-    opening.start()
-    assert manager.start_entered.wait(timeout=30)
-    captured = threading.Event()
-
-    def capture(*_args):
-        captured.set()
-        return {"enabled": True, "stored": True}
-
-    capturing, outcome = _in_thread(
-        lambda: supervisor.capture_initial_archive("athr_source", lease.token, capture=capture)
-    )
-    try:
-        # Neither the start nor the workspace request it admits fails the archive.
-        capturing.join(timeout=0.1)
-        assert capturing.is_alive()
-        manager.start_release.set()
-        opening.join(timeout=30)
-        assert not opening.is_alive() and opened
-        capturing.join(timeout=0.1)
-        assert capturing.is_alive(), "the archive captured while a request was still running"
-        assert not captured.is_set()
-        token, _ = opened[0]
-        supervisor.operation_closed("athr_peer", token)
-        capturing.join(timeout=30)
-    finally:
-        manager.start_release.set()
-
-    assert not capturing.is_alive()
-    assert "error" not in outcome
-    assert captured.is_set()
-    assert supervisor.state.members["athr_source"].life.exclusive is None

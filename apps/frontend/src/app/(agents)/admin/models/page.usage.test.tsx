@@ -25,8 +25,8 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => 'admin-1',
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(async () => ({ revision: 1, definitions: [], values: {} })),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: vi.fn(async () => ({ pages: [], documents: {} })),
 }));
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
@@ -237,7 +237,7 @@ describe('what was used of a connection', () => {
     expect(rowTexts(table)).toEqual([
       // A fraction of a cent is still what was recorded.
       [
-        '2026-11-12',
+        '12 Nov 2026',
         'ada@example.com',
         'house-fast',
         '42',
@@ -246,7 +246,7 @@ describe('what was used of a connection', () => {
         '9,000',
         '$1.2500',
       ],
-      ['2026-11-11', 'Unnamed user acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
+      ['11 Nov 2026', 'Unnamed user acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
     ]);
     expect(within(usage).queryByText(/More rows matched/)).not.toBeInTheDocument();
     expect(table).not.toHaveTextContent(/estimated/i);

@@ -52,8 +52,9 @@ afterEach(cleanup);
 it('points to the setting while backup download is turned off', async () => {
   status.mockResolvedValue({ enabled: false, available: true });
   show();
-  expect(await screen.findByText(/Backup download is turned off/)).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/admin/settings');
+  const link = await screen.findByRole('link', { name: 'Allow backup download' });
+  expect(link).toHaveAttribute('href', '/admin/settings#database_backup_download');
+  expect(link).toHaveAttribute('title', expect.stringMatching(/^Backup download is turned off\./));
   expect(screen.queryByRole('button', { name: 'Download backup' })).not.toBeInTheDocument();
 });
 
@@ -94,6 +95,16 @@ it('reports a refused or failed backup on the page and saves nothing', async () 
   expect(await screen.findByRole('alert')).toHaveTextContent('already being prepared');
   expect(save).not.toHaveBeenCalled();
   expect(onDenied).not.toHaveBeenCalled();
+});
+
+it('reads again whether a backup can be made once that has failed', async () => {
+  status.mockRejectedValueOnce(new APIError('unavailable', 'The database did not answer.', 503));
+  status.mockResolvedValue({ enabled: true, available: true });
+  show();
+  expect(await screen.findByRole('alert')).toHaveTextContent('The database did not answer.');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('button', { name: 'Download backup' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('clears the page when admin access is lost', async () => {

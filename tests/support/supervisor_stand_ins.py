@@ -21,7 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
+from cloud_agent_host.container.chat_sandbox_models import SandboxListing
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import CommandsLeft, InputOutcome
 from cloud_agent_host.observe.guest_observer import (
@@ -30,11 +30,13 @@ from cloud_agent_host.observe.guest_observer import (
     GuestTurnStart,
 )
 from cloud_agent_host.observe.member_resources import MEMBER_WINDOW_DRIVER
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from collections.abc import Callable
+
+    from cloud_agent_host.launch.facets import ResidentLaunch
 
 
 class StandInManager:
@@ -64,9 +66,9 @@ class StandInManager:
         self.reaped_beside: list[tuple[tuple[int, int], ...] | None] = []
         #: What ran in a member slot before a CLI had it: the reap, and each command with its UID.
         self.member_steps: list[tuple[Any, ...]] = []
-        self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
         self.commands = self  # And runs its own commands.
+        self.files = self.markers = self  # And keeps its own files and markers.
 
     @staticmethod
     def _inspection(spec: ChatSandboxSpec, *, running: bool = True) -> ChatSandboxInspection:
@@ -102,7 +104,10 @@ class StandInManager:
         assert current.container_id == container_id
         return current
 
-    def inspect(self, container_name: str) -> ChatSandboxInspection | None:
+    def guest_unproven(self, _container_id: str) -> bool:
+        return False
+
+    def inspect(self, container_name: str, **_kwargs: Any) -> ChatSandboxInspection | None:
         return self.items.get(container_name)
 
     def list(self) -> SandboxListing:
@@ -122,33 +127,6 @@ class StandInManager:
 
     def network_for(self, _spec: ChatSandboxSpec) -> str:
         return "agent-net"
-
-    def read_stopped_final_archive_marker_optional(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
-    def read_running_final_archive_marker(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
-    def read_initial_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        assert self.items[spec.container_name].container_id == expected_container_id
-        return self.initial_archive_marker
 
     def start(
         self,
@@ -334,9 +312,26 @@ class StandInManager:
         return subprocess.CompletedProcess(args=argv, returncode=0, stdout="", stderr="")
 
     def finish_guest_observation(
-        self, spec: ChatSandboxSpec, cursor: GuestObserverCursor | None
+        self,
+        spec: ChatSandboxSpec,
+        cursor: GuestObserverCursor | None,
+        *,
+        before_release: Callable[[GuestObservation], None] | None = None,
     ) -> GuestObservation:
         self.events.append(("observe-finish", None if cursor is None else cursor.uid))
+        observation = self.drained_observation(cursor)
+        if before_release is not None:
+            before_release(observation)
+        return observation
+
+    def member_window_journal_delta(
+        self, spec: ChatSandboxSpec, cursor: GuestObserverCursor
+    ) -> tuple[bytes, int]:
+        """A journal that nothing is written to."""
+        return b"", cursor.offset
+
+    def drained_observation(self, _cursor: GuestObserverCursor | None) -> GuestObservation:
+        """What the turn's drain reads: here, a whole slice without a record."""
         return GuestObservation(
             source="kata-guest-ebpf-v1",
             complete=True,
@@ -347,9 +342,6 @@ class StandInManager:
     def warm_guest_observer(self, spec: ChatSandboxSpec, container_id: str) -> None:
         """A runc container has no guest observer to start."""
 
-    def warm_first_launch(self, spec: ChatSandboxSpec, container_id: str) -> None:
-        """A runc container leaves its launch's work to the launch."""
-
     @property
     def proven(self) -> StandInManager:
         """The stand-in is its own store of proofs, and keeps none."""
@@ -359,6 +351,9 @@ class StandInManager:
         """No network proof to stand on."""
 
     def get(self, spec: ChatSandboxSpec) -> None:
+        """No container is proven."""
+
+    def container(self, _container_id: str) -> None:
         """No container is proven."""
 
     def holds_helper(self, proven: None, key: str) -> bool:

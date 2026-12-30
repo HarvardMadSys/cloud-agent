@@ -62,10 +62,10 @@ async def _owner(store: Storage, name: str = "owner") -> str:
 async def _set_cap(store: Storage, account_id: str, cap: int | None, **changes: Any) -> Any:
     record = await store.local_accounts.get_account(account_id)
     assert record is not None
-    return await store.local_accounts.set_running_turns_cap(
+    return await store.local_accounts.set_account_values(
         **{
             "account_id": account_id,
-            "max_running_turns": cap,
+            "values": {"max_running_turns": cap},
             "expected_version": record.version,
             "actor_id": "admin-token",
             "actor_account_id": None,
@@ -137,7 +137,6 @@ async def test_a_removed_exception_puts_the_deployments_cap_back(job_pool, job_s
             job_id=claim["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="succeeded",
         )
     assert await _claim(job_store, default=1) is not None
@@ -408,8 +407,15 @@ async def test_a_deleted_account_keeps_its_cap_and_an_erased_one_loses_it(job_st
     )
     assert erased.account.max_running_turns is None
     assert await job_store.local_accounts.running_turn_exceptions_exist() is False
-    with pytest.raises(AccountTransitionRefused):
-        await _set_cap(job_store, owner, 2)
+    for values in (
+        {"max_running_turns": 2},
+        {"max_running_turns": None},
+        {"admin_note": "Kept"},
+        {"suspension_message": "Kept"},
+    ):
+        with pytest.raises(AccountTransitionRefused):
+            await _set_cap(job_store, owner, 2, values=values)
+    assert await job_store.local_accounts.get_account(owner) == erased.account
 
 
 async def test_a_change_needs_the_current_version_and_a_current_administrator(job_pool, job_store):
@@ -445,21 +451,20 @@ async def test_every_change_is_audited_with_both_values(job_pool, job_store):
     ]
 
 
-async def test_the_migration_starts_without_exceptions_and_its_downgrade_drops_them(upgrade_store):
+async def test_the_migration_starts_without_exceptions_and_its_downgrade_drops_them(
+    mcp_pool, upgrade_store
+):
     config = db_config()
     owner = await _owner(upgrade_store)
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "0165_account_running_turns")
-    # The repository reads columns later revisions add, so the old schema is read directly.
-    conn = await asyncpg.connect(**config)
-    try:
-        cap = "SELECT max_running_turns FROM agent_local_accounts WHERE id = $1"
-        assert await conn.fetchval(cap, owner) is None
-        await conn.execute(
-            "UPDATE agent_local_accounts SET max_running_turns = 7 WHERE id = $1", owner
+    # Read at that revision: the repository reads columns that later ones add.
+    async with mcp_pool.acquire() as conn:
+        [cap] = await conn.fetchrow(
+            "SELECT max_running_turns FROM agent_local_accounts WHERE id = $1", owner
         )
-    finally:
-        await conn.close()
+        assert cap is None
+        await conn.execute("UPDATE agent_local_accounts SET max_running_turns = 7")
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "head")
     assert (await upgrade_store.local_accounts.get_account(owner)).max_running_turns is None

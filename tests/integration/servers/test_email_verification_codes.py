@@ -20,9 +20,11 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.local_accounts import LOCAL_SECRET
+from tests.support.saved_settings import save_settings
+from tests.support.services import use_services
 
+from cloud_agent import settings
 from cloud_agent.accounts import config, tokens
-from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -66,9 +68,7 @@ async def env(pool, monkeypatch):
 
     app = create_app()
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
-    app.state.account_mailer = _Mailer()
+    use_services(app, storage=storage, account_mailer=_Mailer())
     async with _browser(app, "203.0.113.9") as http:
         yield http, app
 
@@ -130,7 +130,7 @@ async def test_the_code_verifies_the_address_in_the_browser_that_signed_up(env):
     http, app = env
     assert (await http.get("/v1/auth/options")).json()["email_code"] is True
     await _sign_up(http)
-    mailer = app.state.account_mailer
+    mailer = app.state.services.account_mailer
     code, token = mailer.code(), mailer.token()
     assert (await _login(http)).status_code == 403
     verified = await _enter(http, code)
@@ -145,7 +145,7 @@ async def test_the_code_verifies_the_address_in_the_browser_that_signed_up(env):
     )
     assert _refusal(await _enter(http, code)) == "invalid_code"
     # The address is proven, as by the link.
-    record = await app.state.storage.local_accounts.get_account(signed_in.json()["id"])
+    record = await app.state.services.storage.local_accounts.get_account(signed_in.json()["id"])
     assert record is not None and record.email_verified and record.email_proven
 
 
@@ -153,7 +153,7 @@ async def test_elsewhere_the_code_needs_the_password_and_a_refusal_spends_nothin
     """AUTH-3 as for the link: the mailbox's holder cannot prove it for a stranger."""
     stranger, app = env
     await _sign_up(stranger, "Stranger1Pass")
-    code = app.state.account_mailer.code()
+    code = app.state.services.account_mailer.code()
     async with _browser(app) as holder:
         for _ in range(6):
             refused = await _enter(holder, code)
@@ -173,7 +173,7 @@ async def test_a_browser_refused_sign_in_for_the_unverified_address_takes_the_co
     """Signed up on one device, the owner signs in on another and types the code there."""
     http, app = env
     await _sign_up(http)
-    code = app.state.account_mailer.code()
+    code = app.state.services.account_mailer.code()
     async with _browser(app) as laptop:
         assert _refusal(await _enter(laptop, code)) == "verification_needs_password"
         assert _refusal(await _login(laptop)) == "email_not_verified"
@@ -185,7 +185,7 @@ async def test_a_browser_refused_sign_in_for_the_unverified_address_takes_the_co
 async def test_five_wrong_codes_end_the_code_and_its_link_still_works(env):
     http, app = env
     await _sign_up(http)
-    mailer = app.state.account_mailer
+    mailer = app.state.services.account_mailer
     code, token = mailer.code(), mailer.token()
     for step in range(1, 6):
         wrong = await _enter(http, _other(code, step))
@@ -200,7 +200,7 @@ async def test_a_resent_mail_supersedes_the_code_and_following_the_link_ends_it(
     http, app = env
     codes = iter(["111111", "222222", "333333"])
     monkeypatch.setattr(tokens, "new_email_code", lambda: next(codes))
-    mailer = app.state.account_mailer
+    mailer = app.state.services.account_mailer
     await _sign_up(http)
     assert mailer.code() == "111111"
     resent = await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
@@ -217,7 +217,7 @@ async def test_an_address_without_an_account_answers_as_one_entered_elsewhere(en
     """Nothing tells a stranger whether an address has an account."""
     http, app = env
     await _sign_up(http)
-    code = app.state.account_mailer.code()
+    code = app.state.services.account_mailer.code()
     async with _browser(app) as stranger:
         answers = []
         for email in (_EMAIL, "nobody@example.edu"):
@@ -235,7 +235,7 @@ async def test_an_address_without_an_account_answers_as_one_entered_elsewhere(en
 async def test_an_account_checks_ten_codes_a_day(env):
     http, app = env
     await _sign_up(http)
-    mailer = app.state.account_mailer
+    mailer = app.state.services.account_mailer
     for _ in range(2):
         code = mailer.code()
         for step in range(1, 6):
@@ -250,10 +250,10 @@ async def test_an_account_checks_ten_codes_a_day(env):
 
 async def test_a_deployment_whose_mail_shows_no_code_takes_none(env):
     http, app = env
-    app.state.account_mailer.carries_codes = False
+    app.state.services.account_mailer.carries_codes = False
     assert (await http.get("/v1/auth/options")).json()["email_code"] is False
     await _sign_up(http)
-    refused = await _enter(http, app.state.account_mailer.code())
+    refused = await _enter(http, app.state.services.account_mailer.code())
     assert refused.status_code == 404 and _refusal(refused) == "email_code_unavailable"
     assert (await _login(http)).status_code == 403
 
@@ -262,7 +262,7 @@ async def test_twenty_wrong_codes_in_an_accounts_life_leave_only_the_link(env, p
     """A resend and a new day give no more guesses once twenty have been wrong."""
     http, app = env
     await _sign_up(http)
-    mailer = app.state.account_mailer
+    mailer = app.state.services.account_mailer
     for day in range(2):
         if day:
             await _a_day_passes(pool)
@@ -292,7 +292,7 @@ async def test_twenty_wrong_codes_in_an_accounts_life_leave_only_the_link(env, p
 async def test_an_administrator_address_is_proven_by_its_link_alone(env, monkeypatch):
     """Proving a listed address makes an administrator, which no guessable code may do."""
     http, app = env
-    mailer = app.state.account_mailer
+    mailer = app.state.services.account_mailer
     await _sign_up(http)
     code = mailer.code()
     # Listed after its mail went out: the code it showed proves nothing.
@@ -309,7 +309,7 @@ async def test_an_administrator_address_is_proven_by_its_link_alone(env, monkeyp
     assert followed.status_code == 200, followed.text
     signed_in = await _login(http)
     assert signed_in.status_code == 200, signed_in.text
-    record = await app.state.storage.local_accounts.get_account(signed_in.json()["id"])
+    record = await app.state.services.storage.local_accounts.get_account(signed_in.json()["id"])
     assert record is not None and record.is_admin
 
 
@@ -318,19 +318,16 @@ async def test_an_address_whose_domain_approves_automatically_is_proven_by_its_l
 ):
     """Proving it approves the account: many sign-ups on the domain get no guesses."""
     http, app = env
-    mailer = app.state.account_mailer
-    accounts = app.state.storage.local_accounts
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    await accounts.add_signup_domain(
-        domain="other.edu", is_wildcard=False, actor_id="test", admin_ip="127.0.0.1"
-    )
+    mailer = app.state.services.account_mailer
+    storage = app.state.services.storage
+    by_domain = {**settings.initial_settings(), "accounts.approval_policy": "domains"}
+    await save_settings(storage, monkeypatch, {**by_domain, "accounts.signup_domains": "other.edu"})
     # Its domain not listed, proving it approves nothing: the mail shows a code.
     await _sign_up(http)
     code = mailer.code()
     # Listed after its mail went out: the code it showed proves nothing.
-    await accounts.add_signup_domain(
-        domain="example.edu", is_wildcard=False, actor_id="test", admin_ip="127.0.0.1"
-    )
+    listed = {**by_domain, "accounts.signup_domains": "example.edu"}
+    await save_settings(storage, monkeypatch, listed)
     refused = await _enter(http, code)
     assert refused.status_code == 403 and _refusal(refused) == "email_link_required"
     assert _refusal(await _login(http)) == "email_not_verified"
@@ -348,10 +345,11 @@ async def test_an_address_whose_domain_approves_automatically_is_proven_by_its_l
 
 async def test_an_open_domain_policy_keeps_its_code(env, monkeypatch):
     """With no domain listed every account is approved unproven: a code proves it as before."""
-    http, _app = env
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
+    http, app = env
+    by_domain = {**settings.initial_settings(), "accounts.approval_policy": "domains"}
+    await save_settings(app.state.services.storage, monkeypatch, by_domain)
     await _sign_up(http)
-    code = env[1].state.account_mailer.code()
+    code = app.state.services.account_mailer.code()
     assert code
     entered = await _enter(http, code)
     assert entered.status_code == 200, entered.text

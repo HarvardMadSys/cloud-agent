@@ -636,9 +636,10 @@ def test_a_failed_fence_never_replays_an_older_turn():
     assert reader.read() == []
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
+def test_a_malformed_mark_is_skipped_not_raised():
+    content = bytearray()
+    reader = _reader(content)
+    lines = [
         "not a mark",
         "abc pre t1",
         "1.0 sideways t1",
@@ -648,12 +649,8 @@ def test_a_failed_fence_never_replays_an_older_turn():
         "nan pre t1",
         "inf post t1",
         "-infinity pre t2",
-    ],
-)
-def test_a_malformed_mark_is_skipped_not_raised(line):
-    content = bytearray()
-    reader = _reader(content)
-    content.extend(f"{line}\n1.0 pre good\n".encode())
+    ]
+    content.extend("\n".join([*lines, "1.0 pre good\n"]).encode())
 
     assert [mark.tool_use_id for mark in reader.read()] == ["good"]
 

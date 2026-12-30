@@ -1,6 +1,7 @@
 """Real Postgres safety fences and ledger retention for archive-before-delete."""
 
 import asyncio
+import contextlib
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -27,6 +28,22 @@ ARCHIVE_URI = "s3://sandbox-archive-bucket/archives/exact-request.tar"
 DIGEST = "a" * 64
 #: What the result of an archived deletion names.
 STORED = {"archive_key": ARCHIVE_URI, "sha256": DIGEST, "size_bytes": 4096}
+ATTEMPT_LIMIT = "_DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS"
+ATTEMPT_LIMIT_S = getattr(admin_deletion, ATTEMPT_LIMIT)
+
+
+@pytest.fixture(autouse=True)
+def every_attempt_is_recorded(monkeypatch):
+    """Wait for the record of an attempt, which a deletion on a busy machine goes on without."""
+    monkeypatch.setattr(admin_deletion, ATTEMPT_LIMIT, 30)
+
+
+@contextlib.contextmanager
+def attempt_limit(monkeypatch):
+    """The limit on the record of an attempt as it is in production."""
+    with monkeypatch.context() as limited:
+        limited.setattr(admin_deletion, ATTEMPT_LIMIT, ATTEMPT_LIMIT_S)
+        yield
 
 
 async def final_result(conn, sandbox_request="agent.sandbox.delete.requested"):
@@ -160,7 +177,7 @@ async def test_deletion_requires_verified_archive_and_retains_native_and_job_led
         )
         logs = await conn.fetch("SELECT action, actor_id FROM agent_admin_audit_log ORDER BY id")
         result = await final_result(conn)
-    # Requested twice, recorded once; the steps stay in the sandbox's trajectory.
+    # Requested twice, recorded once; the steps stay in the sandbox's history.
     assert [row["action"] for row in logs] == ["agent.sandbox.delete.requested"]
     assert logs[0]["actor_id"] == "admin:operator"
     assert result == ("applied", "sandbox-deletion-worker", STORED)
@@ -629,7 +646,7 @@ async def test_a_failed_attempt_that_runs_again_is_recorded_as_retrying(ledger_d
 
 
 async def test_attempt_ledger_insert_timeout_does_not_rollback_or_strand_claim(
-    ledger_db, ledger_store
+    ledger_db, ledger_store, monkeypatch
 ):
     """A telemetry outage cannot undo a properly fenced deletion claim."""
     sandbox_id = "asbx_attempt_telemetry_timeout"
@@ -657,8 +674,11 @@ async def test_attempt_ledger_insert_timeout_does_not_rollback_or_strand_claim(
             """
         )
     try:
-        async with asyncio.timeout(2):
-            claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+        with attempt_limit(monkeypatch):
+            async with asyncio.timeout(2):
+                claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(
+                    ttl_seconds=3600
+                )
         assert claim is not None
         assert claim["deletion_attempt_correlation_id"] is None
         assert claim["deletion_attempt_number"] is None
@@ -696,7 +716,9 @@ async def test_attempt_ledger_insert_timeout_does_not_rollback_or_strand_claim(
     assert reclaimed["deletion_attempt_number"] == 1
 
 
-async def test_attempt_ledger_finish_timeout_does_not_rollback_deletion(ledger_db, ledger_store):
+async def test_attempt_ledger_finish_timeout_does_not_rollback_deletion(
+    ledger_db, ledger_store, monkeypatch
+):
     """A diagnostic write cannot undo an externally confirmed deletion."""
     sandbox_id = "asbx_attempt_finish_telemetry_timeout"
     await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
@@ -727,11 +749,12 @@ async def test_attempt_ledger_finish_timeout_does_not_rollback_deletion(ledger_d
             """
         )
     try:
-        async with asyncio.timeout(2):
-            assert await ledger_store.sandbox.complete_admin_sandbox_deletion(
-                **worker_fence(claim),
-                attempt_correlation_id=claim["deletion_attempt_correlation_id"],
-            )
+        with attempt_limit(monkeypatch):
+            async with asyncio.timeout(2):
+                assert await ledger_store.sandbox.complete_admin_sandbox_deletion(
+                    **worker_fence(claim),
+                    attempt_correlation_id=claim["deletion_attempt_correlation_id"],
+                )
         detail = await ledger_store.admin_sandboxes.detail(sandbox_id)
         assert detail is not None and detail.sandbox.deletion_state == "deleted"
         assert detail.sandbox.deletion_archive_key == ARCHIVE_URI
@@ -1190,8 +1213,11 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
         )
 
     try:
-        async with asyncio.timeout(2):
-            claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+        with attempt_limit(monkeypatch):
+            async with asyncio.timeout(2):
+                claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(
+                    ttl_seconds=3600
+                )
         assert claim is not None and claim["id"] == eligible_id
         async with ledger_db.acquire() as conn:
             assert (
@@ -1478,7 +1504,6 @@ async def settled_group(db, store):
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     async with db.acquire() as conn:

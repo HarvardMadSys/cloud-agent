@@ -7,16 +7,23 @@ they are from before the host counted them. Neither form may be missing on a pag
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 import pytest
-from tests.support.context_queries import BASE, OWNER, claude, events, thread
+from tests.support.attempt_ledger import read_events
+from tests.support.conversations import (
+    BASE,
+    OWNER,
+    claude,
+    events,
+    ranking,
+    thread,
+    view_of,
+)
 
-from cloud_agent.context.context_view import assemble_thread_context
-from cloud_agent.domain.thread_stats import reduce_attempts
-from cloud_agent.usage.turn_report import summarize_job_rollups
-from cloud_agent.usage.usage_batches import owner_usage, window_usage
+from cloud_agent.domain.attempt_totals import sum_tokens
+from cloud_agent.domain.usage_sums import UsageSelection
 from cloud_agent_shared.step_usage import step_usage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -47,29 +54,25 @@ def _raw(part: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return "raw", {"text": line}
 
 
-async def _figures(store, job: str, runtime: str) -> dict[str, Any]:
-    reads = await store.ledger.job_usage_reads(job_id=job, user_id=OWNER)
-    run = summarize_job_rollups(rollups=reads["rollups"], runtime=runtime).runtime
-    inputs = await store.admin_runs.usage_inputs(job)
-    admin_run = summarize_job_rollups(
-        rollups=reduce_attempts(inputs["events"]), runtime=runtime
-    ).runtime
-    mine = await owner_usage(store.admin_usage, user_id=OWNER, size="day", **WINDOW)
-    everyone = await window_usage(store.admin_usage, **WINDOW)
-    read = await store.context_queries.thread_context(job_id=job, user_id=OWNER)
-    view = assemble_thread_context(
-        thread_id=read["thread_id"],
-        generated_at=datetime.now(UTC),
-        jobs=read["jobs"],
-        attempts=read["attempts"],
+async def _figures(store, job: str) -> dict[str, Any]:
+    await read_events(store)
+    run = await store.trajectories.own_turn(job, user_id=OWNER)
+    admin_run = await store.trajectories.turn(job)
+    mine = await store.admin_usage.sums(
+        UsageSelection(user_id=OWNER, **WINDOW), by=("bucket", "model")
     )
+    everyone = await store.admin_usage.sums(UsageSelection(**WINDOW), by=("user_id",))
+    view = await view_of(store, job)
     return {
         **{
-            name: (figures.normalized_input_tokens, figures.output_tokens)
-            for name, figures in (("run", run), ("admin run", admin_run))
+            name: (tokens.prompt_tokens, tokens.output_tokens)
+            for name, tokens in (
+                ("run", sum_tokens(run.attempts)),
+                ("admin run", sum_tokens(admin_run)),
+            )
         },
         **{
-            name: (usage.summary.totals.tokens_in, usage.summary.totals.tokens_out)
+            name: (usage.total.totals.tokens_in, usage.total.totals.tokens_out)
             for name, usage in (("owner", mine), ("admin", everyone))
         },
         "requests": [(point.prompt_tokens, point.output_tokens) for point in view.requests],
@@ -88,7 +91,7 @@ async def test_each_request_counts_once_on_every_page(ledger_db, ledger_store, r
     await events(ledger_db, job, [*rows, rows[-1]])
 
     total = (29_100, 1_900)
-    assert await _figures(ledger_store, job, runtime) == {
+    assert await _figures(ledger_store, job) == {
         **dict.fromkeys(("run", "admin run", "owner", "admin"), total),
         "requests": [(10_000, 700), (10_100, 300), (9_000, 900)],
     }
@@ -101,11 +104,11 @@ async def test_a_subagents_requests_are_in_the_totals_and_not_the_conversations_
     await ledger_db.execute("UPDATE agent_jobs SET runtime = 'opencode'")
     await events(ledger_db, job, [("usage", step_usage(PARTS[0]) or {}), ("usage", CHILD)])
 
-    figures = await _figures(ledger_store, job, "opencode")
+    figures = await _figures(ledger_store, job)
     assert figures["owner"] == figures["run"] == (13_000, 760)
     assert figures["requests"] == [(10_000, 700)]
-    page = await _insights(ledger_store)
-    assert (page["main_requests"], page["subagent_requests"]) == (1, 1)
+    [ranked] = (await ranking(ledger_store)).conversations
+    assert (ranked.main_requests, ranked.subagent_requests) == (1, 1)
 
 
 async def test_another_agents_raw_record_is_no_usage(ledger_db, ledger_store):
@@ -113,64 +116,5 @@ async def test_another_agents_raw_record_is_no_usage(ledger_db, ledger_store):
     await ledger_db.execute("UPDATE agent_jobs SET runtime = 'claude-code'")
     await events(ledger_db, job, [claude("m1", 100), _raw(PARTS[0])])
 
-    reads = await ledger_store.ledger.job_usage_reads(job_id=job, user_id=OWNER)
-    run = summarize_job_rollups(rollups=reads["rollups"], runtime="claude-code").runtime
-    assert run.normalized_input_tokens < 10_000
-
-
-async def _insights(store) -> dict[str, Any]:
-    page = await store.context_queries.insights_page(
-        user_id=OWNER,
-        **WINDOW,
-        sort="recent",
-        cursor=None,
-        limit=25,
-        pending_cap=100,
-        refresh_attempts=0,
-        refresh_events=0,
-    )
-    [row] = page["page"]
-    return row
-
-
-async def test_the_insights_window_is_the_newest_requests(ledger_db, ledger_store):
-    jobs = await thread(ledger_db, ledger_store, "athr_window", turns=2)
-    for job, model, window, size in (
-        (jobs[0], "large", 1_000_000, 20_000),
-        (jobs[1], "small", 32_000, 30_000),
-    ):
-        await events(
-            ledger_db,
-            job,
-            [
-                ("lifecycle", {"phase": "init", "model": model}),
-                claude(f"m-{model}", size),
-                ("lifecycle", {"phase": "result", "context_windows": {model: window}}),
-            ],
-        )
-    for job in jobs:
-        await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
-
-    assert (await _insights(ledger_store))["context_window"] == 32_000
-
-
-@pytest.mark.parametrize(("model", "window"), [("m", 200_000), ("other", None)])
-async def test_a_running_turn_keeps_the_window_its_model_last_reported(
-    ledger_db, ledger_store, model, window
-):
-    jobs = await thread(ledger_db, ledger_store, "athr_window", turns=2)
-    await events(
-        ledger_db,
-        jobs[0],
-        [
-            claude("m-1", 20_000),
-            ("lifecycle", {"phase": "result", "context_windows": {"m": 200_000}}),
-        ],
-    )
-    await events(ledger_db, jobs[1], [claude("m-2", 30_000)])
-    for job, ran in zip(jobs, ("m", model), strict=True):
-        await ledger_db.execute("UPDATE agent_jobs SET model = $2 WHERE id = $1", job, ran)
-        await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
-
-    page = await _insights(ledger_store)
-    assert (page["latest_prompt_tokens"], page["context_window"]) == (30_010, window)
+    # The input and the cached part of ``m1`` alone.
+    assert (await _figures(ledger_store, job))["run"] == (110, 5)

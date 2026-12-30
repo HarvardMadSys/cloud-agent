@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Path, Query
 from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves annotations at runtime.
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.deps import get_owner_directory, get_required_storage
+from cloud_agent.application.turns.turn_wait import turn_wait
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.schemas.admin_conversations import (
     AdminConversationDetail,
@@ -17,24 +18,13 @@ from cloud_agent.schemas.admin_conversations import (
     ConversationTurnsCursor,
     turns_scope,
 )
-from cloud_agent.schemas.admin_observability import RunFilters, resolve_run_window
+from cloud_agent.schemas.admin_observability import AdminTurnWait, RunFilters, resolve_run_window
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.admin_queries import AdminConversationQueries
+    from cloud_agent.storage.assembly import Storage
 
 
-class _Storage(Protocol):
-    admin_conversations: AdminConversationQueries
-
-
-router = admin_router("/admin/agent/conversations")
-
-
-def get_admin_conversation_queries(
-    store: _Storage | None = Depends(get_storage),
-) -> AdminConversationQueries:
-    """Expose only the admin metadata reader to these routes."""
-    return require_store(store).admin_conversations
+router = admin_router("/v1/admin/tasks")
 
 
 @router.get("", response_model=AdminConversationList)
@@ -44,7 +34,7 @@ async def list_admin_conversations(
     filters: RunFilters = Depends(),
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(50, ge=1, le=200),
-    queries: AdminConversationQueries = Depends(get_admin_conversation_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminConversationList:
     """List distinct conversations in a bounded turn-creation cohort."""
     try:
@@ -54,7 +44,7 @@ async def list_admin_conversations(
         since, until = resolve_run_window(since=since, until=until, cursor=parsed)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return await queries.list_conversations(
+    return await store.admin_conversations.list_conversations(
         filters=filters,
         since=since,
         until=until,
@@ -71,7 +61,8 @@ async def get_admin_conversation(
     filters: RunFilters = Depends(),
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(50, ge=1, le=200),
-    queries: AdminConversationQueries = Depends(get_admin_conversation_queries),
+    store: Storage = Depends(get_required_storage),
+    owners: Any = Depends(get_owner_directory),
 ) -> AdminConversationDetail:
     """Read a conversation's full turn history with an optional match context."""
     try:
@@ -84,9 +75,13 @@ async def get_admin_conversation(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    detail = await queries.detail(
+    detail = await store.admin_conversations.detail(
         thread_id, filters=filters, since=since, until=until, cursor=parsed, limit=limit
     )
     if detail is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
+    if parsed is None and detail.turns:
+        newest = detail.turns[0]
+        wait = await turn_wait(store, owners, job_id=newest.id, state=newest.state)
+        detail.wait = None if wait is None else AdminTurnWait.model_validate(wait)
     return detail

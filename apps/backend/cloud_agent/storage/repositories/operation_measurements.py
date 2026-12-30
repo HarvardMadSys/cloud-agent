@@ -1,11 +1,18 @@
-"""Postgres implementation of the operation measurement ports."""
+"""The opt-in platform operation measurements an experiment produced.
+
+The table is append-only in practice. A measurement is one root request's
+frozen record, and its ``measurement_id`` is what the producing process minted,
+so a retry is the same row rather than a second sample: this repository's job is
+to make that idempotent and to refuse a same-id write whose contents differ,
+because last-write-wins would silently replace a sample with a retry that
+disagrees with it.
+"""
 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent.ports.operation_measurements import OperationMeasurements
 from cloud_agent_shared.event_payloads import flattened_event_payload
 
 if TYPE_CHECKING:
@@ -14,7 +21,7 @@ if TYPE_CHECKING:
 
     import asyncpg
 
-    from cloud_agent.ports.operation_measurements import MeasurementWriteResult
+    from cloud_agent.domain.operation_measurements import MeasurementWriteResult
 
 
 #: A measurement's columns but the frozen record they were read from.
@@ -29,17 +36,41 @@ _SUMMARY_COLUMNS = """
 """
 
 
-class PostgresOperationMeasurementRepository(OperationMeasurements):
-    """Opt-in platform operation measurements and their experiment catalogue."""
+class PostgresOperationMeasurementRepository:
+    """Store, catalogue and read back the measurements and their experiments.
+
+    One capability rather than two: the same table is written once and read once. The Admin
+    routes use the read half, the writers the write half.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def record_operation_measurement(
         self, *, measurement: Mapping[str, Any], run: Mapping[str, Any] | None = None
     ) -> MeasurementWriteResult:
+        """Store one frozen measurement, idempotently.
+
+        Args:
+            measurement: The record to store. ``measurement_id`` and
+                ``payload_hash`` are the identity: a repeat of both is the same
+                sample and is accepted without writing a second row, while the
+                same id with a different hash is a conflict the caller must
+                surface rather than overwrite.
+            run: The experiment catalogue entry, when this is the first
+                measurement the writer has seen from that run.
+
+        Returns:
+            ``"stored"`` when this call inserted the row, ``"duplicate"`` when
+            an identical measurement was already there, ``"conflict"`` when the
+            measurement id exists with different contents, and
+            ``"run_conflict"`` when the experiment id already names a different
+            experiment -- different operations, a different target, or another
+            configuration version. The last two are refusals to be surfaced,
+            never overwritten and never retried; a refused measurement is not
+            stored.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             measurement_id = str(measurement["measurement_id"])
             # No row exists to lock yet: serializes the first writers of this immutable id.
@@ -118,22 +149,18 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 INSERT INTO agent_operation_measurements (
                     measurement_id, interaction_id, profiling_run_id, schema_version,
                     owner_id, job_id, thread_id, sandbox_id, host_id,
-                    attempt_id, lease_generation,
                     operation, request_kind, boundary_version, coverage_scope,
                     producer, producer_instance_id,
                     duration_us, outcome, collection_complete, end_to_end_complete,
-                    startup_path, runtime_id, runtime_version, execution_profile,
                     observed_at, record, payload_hash
                 )
                 VALUES (
                     $1, $2, $3, $4,
                     $5, $6, $7, $8, $9,
-                    $10, $11,
-                    $12, $13, $14, $15,
-                    $16, $17,
-                    $18, $19, $20, $21,
-                    $22, $23, $24, $25,
-                    $26, $27::jsonb, $28
+                    $10, $11, $12, $13,
+                    $14, $15,
+                    $16, $17, $18, $19,
+                    $20, $21::jsonb, $22
                 )
                 ON CONFLICT (measurement_id) DO NOTHING
                 RETURNING measurement_id
@@ -147,8 +174,6 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 measurement.get("thread_id"),
                 measurement.get("sandbox_id"),
                 measurement.get("host_id"),
-                measurement.get("attempt_id"),
-                measurement.get("lease_generation"),
                 str(measurement["operation"]),
                 str(measurement.get("request_kind") or ""),
                 int(measurement["boundary_version"]),
@@ -159,10 +184,6 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 str(measurement["outcome"]),
                 bool(measurement["collection_complete"]),
                 bool(measurement.get("end_to_end_complete", False)),
-                measurement.get("startup_path"),
-                measurement.get("runtime_id"),
-                measurement.get("runtime_version"),
-                measurement.get("execution_profile"),
                 measurement["observed_at"],
                 json.dumps(dict(measurement["record"])),
                 str(measurement["payload_hash"]),
@@ -182,10 +203,10 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
                 return "stored"
             return "duplicate"
 
-    @override
     async def list_profiling_runs(
         self, *, since: datetime | None = None, limit: int = 50
     ) -> list[dict[str, Any]]:
+        """Return the experiment catalogue, most recent first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -208,7 +229,6 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
             for row in rows
         ]
 
-    @override
     async def list_operation_measurements(
         self,
         *,
@@ -225,6 +245,19 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
         after: tuple[datetime, str] | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
+        """Return one keyset page of measurements, newest first.
+
+        Keyset on ``(received_at, measurement_id)`` rather than ``OFFSET``: a
+        new sample arriving mid-page would shift every later row and make an
+        offset cursor skip one and repeat another.
+
+        ``attempt_id`` and ``interaction_id`` are the two precise keys the
+        Admin surface joins on. They are not interchangeable: an attempt names
+        one execution, and only the startup records of earlier releases carry
+        one, while an interaction correlates the list, create and stream-attach
+        requests of one terminal open and is the only way to read those three
+        together.
+        """
         conditions: list[str] = []
         params: list[Any] = []
 
@@ -269,8 +302,8 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def get_operation_measurement(self, measurement_id: str) -> dict[str, Any] | None:
+        """Return one stored measurement with its frozen record, or ``None``."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -285,10 +318,14 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
         # One stored before ``MAX_RECORD_DEPTH`` may nest deeper than a response can.
         return {**dict(row), "record": flattened_event_payload(json.loads(row["record"]))}
 
-    @override
     async def summarize_operation_measurements(
         self, *, run_id: str, group_by: Sequence[str] | None = None
     ) -> list[dict[str, Any]]:
+        """Return counts and percentiles over a whole experiment, not one page.
+
+        Computed in SQL because the page a reader is looking at is not the
+        population a percentile is about.
+        """
         requested = list(group_by or ())
         unknown = sorted(set(requested) - {*_REQUIRED_GROUPS, *_STARTUP_GROUPS})
         if unknown:

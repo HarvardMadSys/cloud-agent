@@ -1,47 +1,23 @@
 import { type Page } from '@playwright/test';
-import { configure, event, noUnknownCalls } from './fixture';
+import { contextPoint, threadContext } from '../src/test/threadContext';
+import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { answer, attempt, call, text } from './turns';
 
 // The first opening of the Trajectory and the Context tab: their code is loaded while the page is
 // idle, and Context's read starts with the reader's first move toward the tab.
 
-const POINT = {
-  index: 0,
-  job_id: 'source',
-  turn_no: 1,
-  attempt_id: 1,
-  seq: 1,
-  event_id: 100,
-  at: null,
-  prompt_tokens: 42_000,
-  cache_read_tokens: 0,
-  cache_write_tokens: 0,
-  uncached_input_tokens: 42_000,
-  output_tokens: 900,
-  context_window: 200_000,
-  model: 'fixture-model',
-  delta_tokens: null,
-  after_compaction: false,
-  categories: [4000, 30_000],
-  step_ms: 4000,
-  usage_id: 'r0',
-};
-const CONTEXT = {
-  thread_id: 'thread-source',
-  generated_at: '2026-10-17T00:00:00Z',
-  latest: { point: POINT, compacted_after: false, turn_active: false },
-  peak: POINT,
-  turns: [],
-  requests: [POINT],
-  compactions: [],
-  coverage: { attempts_observed: 1, main_requests: 1, subagent_requests: 0 },
-  events: [],
-  event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-  events_omitted: 0,
-  event_capabilities: [],
+const CONTEXT = threadContext({
+  requests: [
+    contextPoint(0, {
+      job_id: 'source',
+      prompt_tokens: 42_000,
+      context_window: 200_000,
+      categories: [4000, 30_000],
+    }),
+  ],
   category_keys: ['user', 'tool_results'],
-  tokens: null,
-};
+});
 
 /** A string only the view's own code holds, which tells its files from the page's others. */
 const CODE_OF = {
@@ -76,25 +52,23 @@ async function holdContext(page: Page) {
     release = resolve;
   });
   const asked: string[] = [];
-  await page.route('**/api/v1/agent/jobs/*/thread/context', async (route) => {
+  await page.route('**/api/v1/tasks/*/context', async (route) => {
     asked.push(route.request().url());
     await gate;
     await route.fulfill({ json: CONTEXT });
   });
   for (const part of ['timing', 'dna**', 'requests/**'])
-    await page.route(`**/api/v1/agent/jobs/*/thread/context/${part}`, (route) =>
+    await page.route(`**/api/v1/tasks/*/context/${part}`, (route) =>
       route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
     );
   return { asked, release };
 }
 
+const MAKE = call('Bash', { command: 'make' }, 'built');
+
 test.beforeEach(async ({ request }) => {
-  const events = [
-    event(1, 'tool_use', { id: 'call-1', name: 'Bash', input: { command: 'make' } }),
-    event(2, 'tool_result', { tool_use_id: 'call-1', content: 'built' }),
-    event(3, 'message', { text: 'The build passes.', usage_id: 'm1' }),
-  ];
-  await configure(request, { threadEvents: { source: events } });
+  const turn = attempt([answer(), MAKE, text('The build passes.')]);
+  await configure(request, { attempts: [turn] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -147,12 +121,12 @@ test('Trajectory opens at its top each time, and Chat comes back at its end', as
   page,
   request,
 }) => {
-  const events = Array.from({ length: 60 }, (_, at) => [
-    event(3 * at + 1, 'message', { text: `Part ${at} is next.`, usage_id: `m${at}` }),
-    event(3 * at + 2, 'tool_use', { id: `call-${at}`, name: 'Bash', input: { command: 'make' } }),
-    event(3 * at + 3, 'tool_result', { tool_use_id: `call-${at}`, content: 'built' }),
-  ]).flat();
-  await configure(request, { threadEvents: { source: events } });
+  const parts = Array.from({ length: 60 }, (_, index) => [
+    answer(),
+    text(`Part ${index} is next.`),
+    MAKE,
+  ]);
+  await configure(request, { attempts: [attempt(parts.flat())] });
   await page.goto('/source');
   const scroller = page.getByRole('region', { name: 'Task progress', exact: true });
   const top = () => scroller.evaluate((node) => Math.round(node.scrollTop));

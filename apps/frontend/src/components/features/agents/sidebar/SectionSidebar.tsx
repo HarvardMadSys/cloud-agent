@@ -18,7 +18,7 @@ import { SectionLink } from '../SectionLink';
 import type { ResizablePane } from '../useResizablePane';
 import { AccountMenu } from './AccountMenu';
 import { ActiveRowBar, ActiveRowSlide } from './ActiveRowBar';
-import { SidebarBrand } from './SidebarBrand';
+import { SIDEBAR_SECTION_LABEL, SidebarBrand } from './SidebarBrand';
 
 // The navigation that takes the task list's place: My settings' pages and the admin sections.
 
@@ -28,8 +28,9 @@ const FADE_PX = 32;
 const FADE = 'pointer-events-none absolute inset-x-0 z-[2] h-8 from-surface-muted';
 
 /**
- * The pages, in a list that scrolls where the window is short. An end with more
- * past it fades, and the current page's row is brought clear of the fades.
+ * The pages. Their rows are as tall as the account menu's in a window of any height, and the list
+ * scrolls where they do not fit. An end with more past it then fades, with an arrow at the lower
+ * one, and the current page's row is brought clear of the fades.
  */
 function PageList({
   label,
@@ -85,7 +86,13 @@ function PageList({
       </nav>
       {more.above ? <div aria-hidden="true" className={`${FADE} top-0 bg-gradient-to-b`} /> : null}
       {more.below ? (
-        <div aria-hidden="true" className={`${FADE} bottom-0 bg-gradient-to-t`} />
+        <div
+          aria-hidden="true"
+          data-more-below
+          className={`${FADE} bottom-0 flex items-end justify-center bg-gradient-to-t`}
+        >
+          <BackIcon className="-rotate-90 text-accent" />
+        </div>
       ) : null}
     </div>
   );
@@ -113,6 +120,7 @@ export function SectionSidebar({
   navLang,
   resizeLabel,
   current,
+  top,
   foot,
   children,
 }: Omit<SectionSidebarProps, 'collapsed'> & {
@@ -122,6 +130,8 @@ export function SectionSidebar({
   navLang?: string;
   resizeLabel: string;
   current: string | null;
+  /** Kept over the list, under the way back. */
+  top?: ReactNode;
   /** A page kept under the list, which does not scroll with it. */
   foot?: ReactNode;
   /** `SectionGroup`s. */
@@ -136,18 +146,19 @@ export function SectionSidebar({
         id="agents-sidebar"
         aria-label={label}
         style={{ width: pane.width }}
-        className="flex min-h-0 shrink-0 flex-col bg-surface-muted"
+        className="flex min-h-0 shrink-0 flex-col bg-surface-muted pb-safe-b"
       >
         <ActiveRowSlide on={current} list={sidebar} />
         <SidebarBrand action={headerAction} />
         <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground phone:text-[16px] [@media(pointer:coarse)]:min-h-11"
           >
             <BackIcon />
             <span className="truncate">{t('settings.backToChats')}</span>
           </Link>
+          {top}
         </div>
         <PageList label={navLabel} lang={navLang} current={current}>
           {children}
@@ -170,14 +181,10 @@ export function SectionGroup({ label, children }: { label?: string; children: Re
     <div
       role={label ? 'group' : undefined}
       aria-labelledby={label ? labelId : undefined}
-      className="mt-5"
+      className="mt-2"
     >
       {label ? (
-        // Secondary ink: these name what is under them, and the muted ink is kept for little text.
-        <p
-          id={labelId}
-          className="flex min-h-8 items-center px-2 text-[12px] font-medium text-secondary"
-        >
+        <p id={labelId} className={`flex min-h-7 items-center px-2 ${SIDEBAR_SECTION_LABEL}`}>
           {label}
         </p>
       ) : null}
@@ -200,7 +207,7 @@ export function SectionRow({
     <SectionLink
       href={href}
       aria-current={current ? 'page' : undefined}
-      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
+      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors phone:text-[16px] [@media(pointer:coarse)]:min-h-11 ${
         current
           ? 'relative bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border'
           : 'text-secondary hover:bg-surface-hover hover:text-foreground'

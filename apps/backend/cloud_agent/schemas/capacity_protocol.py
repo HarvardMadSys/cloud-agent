@@ -455,7 +455,12 @@ class AgentHostCapacityHistoryResponse(BaseModel):
         default="sampled_observation",
         description="Each point is one observation per minute, not a continuous average and not a peak.",
     )
-    points: list[AgentHostCapacityPoint] = Field(default_factory=list)
+    points: list[AgentHostCapacityPoint] = Field(
+        default_factory=list,
+        description=(
+            "One point per minute of the window; from `points_since` on, where it was asked for."
+        ),
+    )
 
 
 def history_point_grid(
@@ -563,3 +568,12 @@ def history_window(*, now: datetime, seconds: int) -> tuple[datetime, datetime]:
     current = bucket_for(now)
     until = current - timedelta(seconds=HISTORY_RESOLUTION_SECONDS)
     return until - timedelta(seconds=seconds), until
+
+
+def first_history_point(
+    *, points_since: datetime | None, since: datetime, until: datetime
+) -> datetime:
+    """The minute the answered points begin at, always one of the window."""
+    if points_since is None:
+        return since
+    return bucket_for(min(max(points_since, since), until))

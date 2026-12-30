@@ -1,16 +1,7 @@
 import type { ApiSchemas } from '../generated';
-import { jsonRequest, requestJson } from '../request';
+import { requestJson, withQuery } from '../request';
 import type { Sent } from '../sent';
-
-/** The control plane's bound for one request. */
-export const AGENT_TRAJECTORY_TIMING_BATCH_SIZE = 100;
-
-/** `timing_source` `exact`: the sandbox's own hooks; `message`: bracketed from outside. */
-export type ToolCallResourcesApi = Sent<ApiSchemas['ToolCallResources']>;
-
-export type ProcessObservationApi = Sent<ApiSchemas['ProcessObservation']>;
-
-export type AttemptResourcesApi = Sent<ApiSchemas['AttemptResources']>;
+import type { Span } from './spans';
 
 /** `partial`: a measured lower bound. `unavailable`: no number at all. */
 export type ResourceMetricStatus = ApiSchemas['ResourceMetricBrief']['status'];
@@ -52,33 +43,18 @@ export type ResourceMetricBriefApi = Sent<ApiSchemas['ResourceMetricBrief']>;
  */
 export type RunResourceSummaryApi = Sent<ApiSchemas['RunResourceSummary']>;
 
-export type AgentAttemptSummaryApi = Sent<ApiSchemas['AgentAttemptSummary']>;
+export type AgentAttemptTrajectoryApi = Omit<
+  Sent<ApiSchemas['AgentAttemptTrajectory']>,
+  'spans'
+> & { spans: Span[] };
 
-export type AgentAttemptTelemetryApi = Sent<ApiSchemas['AgentAttemptTelemetry']>;
-
-export type AgentTrajectoryAttemptTimingApi = Sent<ApiSchemas['AgentTrajectoryAttemptTiming']>;
-
-export type AgentTrajectoryJobTimingApi = Sent<ApiSchemas['AgentTrajectoryJobTiming']>;
-
-export type AgentTrajectoryTimingResponseApi = Sent<ApiSchemas['AgentTrajectoryTimingResponse']>;
-
-export async function getAgentTrajectoryTimings(
-  jobIds: string[],
-  signal?: AbortSignal,
-): Promise<AgentTrajectoryTimingResponseApi> {
-  return requestJson(
-    '/v1/agent/jobs/trajectory-telemetry',
-    jsonRequest('POST', { job_ids: jobIds }, signal),
-  );
-}
-
-export async function getAgentAttemptTelemetry(
+/** The attempt with its spans of `kinds`, in the order they were opened. */
+export async function getAgentAttemptTrajectory(
   jobId: string,
   attemptId: number,
+  kinds: Span['kind'][],
   signal?: AbortSignal,
-): Promise<AgentAttemptTelemetryApi> {
-  return requestJson(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/attempts/${attemptId}/telemetry`,
-    { signal },
-  );
+): Promise<AgentAttemptTrajectoryApi> {
+  const path = `/v1/turns/${encodeURIComponent(jobId)}/attempts/${attemptId}/trajectory`;
+  return requestJson(withQuery(path, { kind: kinds }), { signal });
 }

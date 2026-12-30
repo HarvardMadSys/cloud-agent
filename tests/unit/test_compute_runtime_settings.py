@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.domain.compute import ComputeRefusal
@@ -150,7 +151,7 @@ async def test_endpoint_rotation_affects_next_request_and_preserves_request_in_p
     endpoint = "https://first.example/api"
     requests = []
 
-    async def credential(_):
+    async def credential(_, **_address):
         nonlocal endpoint
         endpoint = "https://second.example/api"
         return "private-token"
@@ -178,7 +179,7 @@ async def test_cloudlab_borrows_the_control_planes_pool():
     """Its requests ride the shared pool, not a connection and a TLS handshake each."""
     requests = []
 
-    async def credential(_):
+    async def credential(_, **_address):
         return "private-token"
 
     def handler(request):
@@ -210,7 +211,7 @@ def test_the_compute_runtime_lends_its_registry_the_shared_pool(monkeypatch):
     monkeypatch.setattr(bootstrap_compute, "build_registry", registry)
     shared = object()
     bootstrap_compute.build_compute_runtime(
-        repository=AsyncMock(), host_pool=AsyncMock(), http=shared
+        store=partial_storage(compute_resources=AsyncMock(), host_pool=AsyncMock()), http=shared
     )
     assert lent["client"] is shared
 

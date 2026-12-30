@@ -16,6 +16,8 @@ from tests.servers.test_profiling_control_api import (  # noqa: F401
     _FakeControl,
     _FakeStorage,
 )
+from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_profiling_control, host_profiling
 from cloud_agent.application.profiling_control import (
@@ -76,8 +78,7 @@ def _app(storage: _FakeStorage, clock: _Clock) -> FastAPI:
     app = FastAPI()
     app.include_router(host_profiling.router)
     app.include_router(admin_profiling_control.router)
-    app.state.storage = storage
-    app.state.host_policy_snapshots = PolicySnapshots(clock=clock)
+    use_services(app, storage=storage, host_policy_snapshots=PolicySnapshots(clock=clock))
 
     async def _authenticate() -> dict[str, Any]:
         return {"host": HOST, "status": "online"}
@@ -131,11 +132,11 @@ def test_a_start_or_stop_this_process_takes_reaches_the_next_ask() -> None:
     with TestClient(_app(storage, clock), headers=ADMIN) as client:
         before = client.post(POLICY, json={}).json()
         assert (before["revision"], before["run"]) == (0, None)
-        started = client.post("/admin/agent/profiling-runs", json=START)
+        started = client.post("/v1/admin/profiling-runs", json=START)
         assert started.status_code == 201, started.text
         during = client.post(POLICY, json={}).json()
         stopped = client.post(
-            f"/admin/agent/profiling-runs/{started.json()['run_id']}/stop",
+            f"/v1/admin/profiling-runs/{started.json()['run_id']}/stop",
             json={"request_id": "stop-1"},
         )
         assert stopped.status_code == 200, stopped.text
@@ -151,7 +152,7 @@ def test_a_refused_start_keeps_the_shared_read() -> None:
     storage = _storage()
     with TestClient(_app(storage, _Clock()), headers=ADMIN) as client:
         client.post(POLICY, json={})
-        refused = client.post("/admin/agent/profiling-runs", json={**START, "expected_revision": 7})
+        refused = client.post("/v1/admin/profiling-runs", json={**START, "expected_revision": 7})
         assert refused.status_code == 409, refused.text
         reads = _reads(storage)
         client.post(POLICY, json={})
@@ -173,7 +174,9 @@ async def test_a_read_in_flight_when_the_configuration_changes_is_not_shared_aft
     """It answers the asks that came before the change, and none after it."""
     control = _CountedControl()
     control.held = asyncio.Event()
-    service = ProfilingControlService(control=control, deployment="test")
+    service = ProfilingControlService(
+        store=partial_storage(profiling_control=control), deployment="test"
+    )
     snapshots = PolicySnapshots(clock=_Clock())
     now = datetime.now(UTC)
     early = asyncio.ensure_future(snapshots.read(service, now=now))
@@ -194,17 +197,19 @@ async def test_a_read_is_shared_within_its_own_deployment_only() -> None:
     control = _CountedControl()
     snapshots = PolicySnapshots(clock=_Clock())
     now = datetime.now(UTC)
-    await snapshots.read(ProfilingControlService(control=control, deployment="a"), now=now)
-    await snapshots.read(ProfilingControlService(control=control, deployment="b"), now=now)
+    await snapshots.read(
+        ProfilingControlService(store=partial_storage(profiling_control=control), deployment="a"),
+        now=now,
+    )
+    await snapshots.read(
+        ProfilingControlService(store=partial_storage(profiling_control=control), deployment="b"),
+        now=now,
+    )
     assert control.reads == 2
 
 
-def test_without_a_shared_read_every_ask_reads() -> None:
-    """A process that keeps none (the relay, a test app) reads for each ask, as before."""
+async def test_without_a_shared_read_every_ask_reads() -> None:
     storage = _storage()
-    app = _app(storage, _Clock())
-    app.state.host_policy_snapshots = None
-    with TestClient(app) as client:
-        for _ in range(3):
-            client.post(POLICY, json={})
+    for _ in range(3):
+        await host_profiling.build_policy_for_host(storage)
     assert _reads(storage) == 3

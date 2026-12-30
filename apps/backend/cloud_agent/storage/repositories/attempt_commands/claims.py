@@ -6,21 +6,12 @@ import asyncio
 import math
 import time
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, NamedTuple, override
+from typing import TYPE_CHECKING, Any, NamedTuple
 from weakref import WeakValueDictionary
 
 import asyncpg
 
-from cloud_agent.domain.execution import (
-    ATTEMPT_ABORTED,
-    CANCELLED,
-    EVENT_ATTEMPT_ABORTED,
-    FAILED,
-    QUEUED,
-    RUNNING,
-    ClaimRow,
-    ReportedEvent,
-)
+from cloud_agent.domain.execution import RUNNING, ClaimRow
 from cloud_agent.domain.execution_profiles import (
     KATA_RUNTIME,
     ExecutionProfile,
@@ -30,43 +21,32 @@ from cloud_agent.domain.execution_profiles import (
 from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES, HOST_ONLINE
 from cloud_agent.domain.runtimes import resolve_runtime_version
 from cloud_agent.domain.sandbox_group import GroupState
-from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
 from cloud_agent.storage._sql.environment_runs import env_run_blocks_host
-from cloud_agent.storage._sql.events import insert_events
-from cloud_agent.storage._sql.goals import goal_after_terminal
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     DELETED_GROUP_STATES_SQL,
     SILENT_HOST_GROUP_SQL,
     host_claim_ceiling,
     host_slots_exhausted,
-    release_host_slot,
     take_silent_host_group,
 )
 from cloud_agent.storage._sql.jobs import (
     QUALIFIED_JOB_COLUMNS,
-    fail_discontinuous_follow_ups,
-    fail_unrunnable_follow_ups,
-    lock_conversation_by_job,
-    release_reason_sql,
     runnable_queued_turn,
 )
-from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import (
     THREAD_SANDBOX_CLAIM_SOURCE,
     THREAD_SANDBOX_SOURCE,
-    release_restore,
     restore_claim_due,
     restore_host_due,
 )
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLAIM_COLD_GROUP_FOR_RESTORE_SQL,
-    RELEASE_CLAIM_MEMBERS_SQL,
     SET_RESTORE_ATTEMPT_SQL,
 )
 from cloud_agent.storage._sql.turn_caps import (
@@ -74,28 +54,21 @@ from cloud_agent.storage._sql.turn_caps import (
     owner_has_running_place,
     owners_at_running_cap,
 )
+from cloud_agent.storage._sql.turn_ledger import (
+    ContextFoundLost,
+    HandedBack,
+    end_attempt,
+    end_turns,
+)
+from cloud_agent.storage._sql.turn_tries import unserved_sql
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
-from cloud_agent_shared.sandbox_restore import (
-    CHECKPOINT_INVALID_RELEASE_REASON,
-    RESTORE_FAILED_RELEASE_REASON,
-)
-from cloud_agent_shared.shared_protocol import (
-    SANDBOX_MANAGER_UNAVAILABLE,
-    SHARED_SANDBOX_CAPABILITY,
-)
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.trajectory.events.reader import LOG_VERSION
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-#: The longest pause between two hand-backs for an absent sandbox manager that belong to one
-#: absence, in seconds: the longest wait a host asks for, four minutes, and a claim that then fails.
-_UNSERVED_RUN_GAP_S = 600.0
-#: When turn ``$1`` was handed back for the reason ``$14``.
-_UNSERVED_SQL = f"""
-    SELECT a.finished_at AS at FROM agent_attempts a
-    WHERE a.job_id = $1 AND a.status = '{ATTEMPT_ABORTED}' AND {release_reason_sql("a")} = $14
-"""
 #: How long a claim waits for its turn's conversation at one ask, in milliseconds. The claim
 #: holds the turn by then, out of the lock order, so it waits only briefly.
 CLAIM_CONVERSATION_WAIT_MS = 200
@@ -697,11 +670,8 @@ async def _take_host_slot(
 async def _start_attempt(
     conn: Any,
     pick: _Pick,
+    request: _ClaimRequest,
     *,
-    worker_id: str,
-    lease_ttl_seconds: float,
-    host: str,
-    attestation: _ClaimAttestation,
     gate: _Gate,
 ) -> tuple[Any, Any]:
     """Create the turn's next fenced attempt and mark the turn running.
@@ -709,6 +679,7 @@ async def _start_attempt(
     Returns its row, and the sandbox, read again when this claim moved the group here.
     """
     job_row, thread_sandbox = pick.job_row, pick.thread_sandbox
+    host, attestation = request.host, request.attestation
     job_id = job_row["id"]
     next_no = await conn.fetchval(
         "SELECT COALESCE(MAX(attempt_no), 0) + 1 FROM agent_attempts WHERE job_id = $1",
@@ -745,26 +716,18 @@ async def _start_attempt(
             (job_id, thread_id, attempt_no, lease_owner, lease_generation,
              lease_expires_at, base_sha, host_id,
              sandbox_runtime, sandbox_image_digest, runtime_version,
-             host_kernel, guest_kernel, deployment_sha)
+             host_kernel, guest_kernel, deployment_sha, log_version, uploads)
         VALUES ($1, $13, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7,
-                $8, $9, $10, $11, $12, $16)
+                $8, $9, $10, $11, $12, $14, {LOG_VERSION}, $15)
         RETURNING id, attempt_no, lease_generation,
                   sandbox_runtime, sandbox_image_digest, runtime_version,
-                  (SELECT COUNT(*) FROM ({_UNSERVED_SQL}) backs) AS unserved_attempts,
-                  -- Since the first of those that followed each other closely: after a longer
-                  -- pause, this claim's included, the manager has answered in between.
-                  (SELECT EXTRACT(EPOCH FROM MAX(at) - MAX(at) FILTER (WHERE first))
-                   FROM (SELECT at, COALESCE(at - LAG(at) OVER (ORDER BY at)
-                                             > make_interval(secs => $15), TRUE) AS first
-                         FROM ({_UNSERVED_SQL}
-                               UNION ALL SELECT clock_timestamp()) backs) runs
-                  )::float8 AS unserved_seconds
+                  {unserved_sql("agent_attempts")}
         """,
         job_id,
         next_no,
-        worker_id,
+        request.worker_id,
         next_no,
-        lease_ttl_seconds,
+        request.lease_ttl_seconds,
         job_row["base_sha"],
         host,
         attestation.sandbox_runtime,
@@ -773,9 +736,8 @@ async def _start_attempt(
         attestation.host_kernel,
         attestation.guest_kernel,
         job_row["thread_id"],
-        SANDBOX_MANAGER_UNAVAILABLE,
-        _UNSERVED_RUN_GAP_S,
         attestation.deployment_sha,
+        0 if request.writes_records else None,
     )
     await conn.execute(
         "UPDATE agent_jobs SET state = 'running', current_attempt_id = $2, "
@@ -834,6 +796,8 @@ class _ClaimRequest(NamedTuple):
     max_running_turns_per_user: int
     #: Whether an account may have a cap of its own.
     running_turn_exceptions: bool
+    #: Whether the host tells of the turn in records.
+    writes_records: bool
 
 
 async def _try_claim(
@@ -882,27 +846,24 @@ async def _try_claim(
             conn, pick, host=host, credential_hash=request.credential_hash, gate=gate
         ):
             return None
-        attempt, thread_sandbox = await _start_attempt(
-            conn,
-            pick,
-            worker_id=request.worker_id,
-            lease_ttl_seconds=request.lease_ttl_seconds,
-            host=host,
-            attestation=attestation,
-            gate=gate,
-        )
+        attempt, thread_sandbox = await _start_attempt(conn, pick, request, gate=gate)
     return _claim_payload(pick.job_row, attempt, thread_sandbox)
 
 
-class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
+class ClaimsMixin(AttemptCommandsBase):
     """Claim turns and release claims."""
 
-    @override
     async def sweep_queued_follow_ups(self) -> None:
-        async with self._pool.acquire() as conn, conn.transaction():
-            await fail_discontinuous_follow_ups(conn)
+        """Fail queued follow-ups whose chat lost its sandbox.
 
-    @override
+        Claiming already excludes these rows. This periodic safety net gives
+        them a terminal answer using the partial queued indexes, without a
+        cleanup scan on every claim poll: the turns a Fork sibling had queued
+        when a writer for another chat lost the group they share.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await end_turns(conn, ContextFoundLost())
+
     async def claim_job(
         self,
         *,
@@ -914,7 +875,65 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        writes_records: bool = False,
     ) -> ClaimRow | None:
+        """Claim the oldest queued job, creating a new fenced attempt.
+
+        Returns the job extended with its new attempt, or ``None`` when the queue
+        is empty. Concurrent workers are safe via ``FOR UPDATE SKIP LOCKED``. A turn whose
+        conversation stays busy is passed over for the next eligible one, at
+        most ``CLAIM_CANDIDATES`` in one call.
+
+        A queued follow-up becomes eligible only after every earlier turn in
+        its thread is terminal. Checking all unfinished earlier turns also
+        prevents a cancelled intermediate turn from letting its descendants
+        overtake an active ancestor. The indexed eligibility check precedes
+        the limit, so a blocked thread cannot hide runnable work behind it.
+
+        The caller is always an enrolled host whose exact credential hash is
+        re-checked while its capacity slot is taken. An operator pin chooses
+        the host for chats that do not have a sandbox yet. A retained chat is
+        instead hard-pinned to the host that owns its Docker writable layer;
+        without portable storage, sending that follow-up to the newly selected
+        host would be data loss disguised as failover.
+
+        The policy lock is the first statement of the *claiming* transaction
+        and is held shared to its end, so the policy read after it cannot be
+        overtaken by a switch committing between the check and the dequeue. The
+        same query uses that decision to exclude new chats from the old host
+        while still admitting only retained groups whose immutable ``host`` is
+        that old host.
+
+        **The pool gate sits after the pin and answers the same way.**
+        A reported host must be ``online`` and have a free slot under the lower
+        of its reported executor count and the size an operator asked for. Both
+        refusals return ``None`` — the same "nothing for you" a drained or
+        unpinned runner already gets — because a runner has no useful different
+        behaviour for "the queue is empty" and "the queue has work you cannot
+        run". Capacity and capability are operator-visible on the admin
+        surface, which is where the question is answerable.
+
+        Every profile requires a shared-live capability attestation from the
+        exact claiming replica. New groups require the completed target
+        deployment; a replica of the previous generation may claim only an
+        existing group on its owning host. ``untrusted-kata-v1`` additionally
+        requires the Kata runtime plus unequal host/guest kernels. The mutable
+        heartbeat row is not evidence for a particular replica during a
+        rolling deploy.
+
+        ``max_running_turns_per_user`` is how many turns of one owner may run
+        at once, ``0`` for no limit; the caller reads it from the
+        ``turns.max_running_per_user`` setting. An account's own cap replaces
+        it (:mod:`cloud_agent.storage._sql.turn_caps`).
+        ``running_turn_exceptions`` says whether any account may have one:
+        while it is false and the deployment has no cap, the claim looks at no
+        cap at all. The turns of an owner at the cap are skipped and stay
+        queued until one of the owner's running turns ends. The cap is only
+        read here, so lowering it stops nothing.
+
+        ``writes_records`` says that the host tells of the turn in records
+        (:meth:`store_upload`), and otherwise it does so in events.
+        """
         attestation = _parse_attestation(
             claim_attestation or {}, expected_deployment_sha=expected_deployment_sha
         )
@@ -928,6 +947,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
             attestation=attestation,
             max_running_turns_per_user=max_running_turns_per_user,
             running_turn_exceptions=running_turn_exceptions,
+            writes_records=writes_records,
         )
         busy_owners: list[str] = []
         until = time.monotonic() + CLAIM_OWNER_WAIT_MS / 1000
@@ -953,7 +973,6 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                     busy_owners.append(owner)
         return claim
 
-    @override
     async def release_claim(
         self,
         *,
@@ -961,112 +980,49 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         attempt_id: int,
         lease_generation: int | None = None,
         reason: str = "credential_unavailable",
-        retry_after_seconds: float = 0,
+        retry_after_seconds: float | None = None,
     ) -> bool:
-        if not math.isfinite(retry_after_seconds) or retry_after_seconds < 0:
+        """Hand a just-claimed job back to the queue without spending a retry.
+
+        For the case where the claim was made and the turn then provably never
+        began — the platform could not mint the repository credential, or the
+        host could not start the process that would have run it. The job never
+        got its turn, so making it pay for the attempt is wrong twice over: it
+        waits out a lease it will never use, and after ``max_attempts`` such
+        failures the reaper fails it outright. A brief GitHub outage would
+        terminally fail every queued private-repo job without an agent ever
+        starting.
+
+        **Only before execution, and the database is what decides that.** A
+        turn whose prompt reached the CLI is not releasable here at any
+        caller's request: an admitted turn that is replayed is a second
+        execution of the same instruction, which is the outcome the retained
+        session rules exist to prevent. The membership's ``admitted_job_id`` is
+        that proof, checked in the statement rather than by the caller, so a
+        host that is wrong about what its child did cannot requeue work that
+        ran. A caller whose turn has been admitted gets ``False`` and the lease
+        decides, exactly as it would have.
+
+        The attempt row stays, marked ``aborted`` with the reason, and a control
+        event gives it too: history is append-only, and "this one never started"
+        is exactly the kind of thing an operator later needs to see. It simply
+        does not count — see the retry budget in :meth:`reap_expired`.
+
+        No host claims the job for as long as
+        :func:`~cloud_agent.domain.turn_endings.wait_before_retry` says for ``reason``, so later
+        queued jobs run while this job's dependency recovers. ``retry_after_seconds`` is what a
+        host of an earlier release asks for instead. Raises ``ValueError`` when it is not finite
+        and nonnegative.
+        """
+        if retry_after_seconds is not None and not 0 <= retry_after_seconds < math.inf:
             raise ValueError("claim retry delay must be finite and nonnegative")
         async with self._pool.acquire() as conn, conn.transaction():
             if not await self._lock_live_attempt(conn, attempt_id, lease_generation):
                 return False
-            released_row = await conn.fetchrow(
-                """
-                UPDATE agent_attempts
-                SET status = $2, release_reason = $3, finished_at = NOW()
-                WHERE id = $1
-                  AND NOT EXISTS (
-                        SELECT 1 FROM agent_thread_sandbox_memberships m
-                        WHERE m.admitted_job_id = agent_attempts.job_id
-                  )
-                RETURNING job_id, host_id, thread_id
-                """,
-                attempt_id,
-                ATTEMPT_ABORTED,
-                reason,
+            ended = await end_attempt(
+                conn, HandedBack(attempt_id, reason, retry_after_seconds=retry_after_seconds)
             )
-            if released_row is None:
+            if ended is None:
                 return False
-            released = released_row["job_id"]
-            # Attempt, conversation, job. A release that lands on ``cancelled`` pauses an
-            # automatic round's goal, which writes the conversation.
-            await lock_conversation_by_job(conn, job_id=released)
-            # The store's own job id, not the caller's: `agent_job_events.job_id` has no
-            # foreign key, so a mismatched pair would write into another tenant's stream.
-            # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
-            await insert_events(
-                conn,
-                job_id=released,
-                attempt_id=attempt_id,
-                events=[ReportedEvent.now(EVENT_ATTEMPT_ABORTED, {"reason": reason})],
-            )
-            # Fenced on this attempt still being current. A cancelled owner gets `cancelled`:
-            # nothing would ever move a `queued` row with `cancel_requested` again.
-            released_state = await conn.fetchval(
-                """
-                UPDATE agent_jobs
-                SET state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,
-                    terminal_resume_pending = cancel_requested,
-                    detail = CASE WHEN cancel_requested THEN COALESCE(stop_reason, detail)
-                                  ELSE detail END,
-                    current_attempt_id = NULL,
-                    claim_retry_at = CASE WHEN cancel_requested OR $3::double precision = 0 THEN NULL
-                                         ELSE clock_timestamp() + make_interval(secs => $3) END,
-                    updated_at = NOW()
-                WHERE id = $1 AND current_attempt_id = $2 AND state = 'running'
-                RETURNING state
-                """,
-                released,
-                attempt_id,
-                retry_after_seconds,
-            )
-            if released_state == QUEUED:
-                await conn.execute(HAND_OVER_AGAIN_SQL, released)
-            # A member still naming the attempt would refuse every later reservation. The
-            # restore release below reads a restoring group's reservation, so that one stays.
-            await conn.execute(
-                RELEASE_CLAIM_MEMBERS_SQL,
-                attempt_id,
-                released_row["thread_id"],
-            )
-            # Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
-            # changed no row.
-            await release_host_slot(conn, released_row["host_id"])
-            # Spends one of the group's restore attempts only if the restore may have begun:
-            # its host reserved the group, or says the restore failed.
-            restored_state = await release_restore(
-                conn,
-                attempt_id,
-                f"sandbox restore released: {reason}",
-                reported_failed=reason
-                in (RESTORE_FAILED_RELEASE_REASON, CHECKPOINT_INVALID_RELEASE_REASON),
-                checkpoint_valid=False if reason == CHECKPOINT_INVALID_RELEASE_REASON else None,
-            )
-            if restored_state == "lost":
-                # Its checkpoint is invalid: this turn and those behind it can never run.
-                if released_state == QUEUED:
-                    # First, so that a goal whose own round this was says which round it is.
-                    await goal_after_terminal(
-                        conn,
-                        job_id=released,
-                        thread_id=released_row["thread_id"],
-                        state=FAILED,
-                        detail="the automatic round could not run: "
-                        "its sandbox could not be restored",
-                    )
-                await fail_unrunnable_follow_ups(
-                    conn,
-                    thread_id=released_row["thread_id"],
-                    cause="the sandbox could not be restored",
-                )
-            if released_state == CANCELLED:
-                # As a cancel in the queue: an automatic round stops its goal with it, or the
-                # scheduling sweep would arm the goal again.
-                await goal_after_terminal(
-                    conn,
-                    job_id=released,
-                    thread_id=released_row["thread_id"],
-                    state=CANCELLED,
-                    detail="the automatic round was cancelled before it ran",
-                )
-                await fail_discontinuous_follow_ups(conn, parent_job_id=released)
-        await self._wakes.committed(job_events=(released,))
+        await self._wakes.committed(job_events=(ended.job_id,))
         return True

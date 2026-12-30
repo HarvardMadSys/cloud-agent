@@ -5,10 +5,10 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
-import { formatDuration } from '@/lib/metricFormat';
+import { Duration } from '@/components/ui/Duration';
 import type { CallGroup } from './callGroups';
 import { failedCount, sectionDuration } from './planSections';
-import { TOOL_INK } from './TrajectoryStepRow';
+import { TOOL_INK } from '@/design/colors/trajectory';
 import { stepLabel } from './trajectoryStepText';
 
 export function CallGroupHeader({
@@ -29,7 +29,6 @@ export function CallGroupHeader({
   const t = useT();
   const [first] = group.steps;
   const failed = failedCount(group);
-  const duration = formatDuration(sectionDuration(group));
   return (
     <div className={range === 'outside' ? 'opacity-25' : undefined}>
       <button
@@ -39,7 +38,7 @@ export function CallGroupHeader({
         data-timeline-focus={range}
         aria-expanded={open}
         onClick={onToggle}
-        className={`ui-focus-ring flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors hover:bg-surface-hover ${tone}`}
+        className={`ui-focus-ring flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3 hover:bg-surface-hover ${tone}`}
       >
         {/* The role column of a step's row, empty as a call's is. */}
         <span aria-hidden="true" className="w-[68px] shrink-0" />
@@ -57,7 +56,7 @@ export function CallGroupHeader({
             {t('trajectory.section.failed', { count: failed })}
           </span>
         ) : null}
-        {duration ? <span className="shrink-0 tabular-nums text-muted">{duration}</span> : null}
+        <Duration whole ms={sectionDuration(group)} className="shrink-0 tabular-nums text-muted" />
       </button>
     </div>
   );

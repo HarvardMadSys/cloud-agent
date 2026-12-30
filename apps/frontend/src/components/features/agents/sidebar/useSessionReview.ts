@@ -1,11 +1,8 @@
 'use client';
 
-import { PUSH_FALLBACK_POLL_MS } from '../agentPush';
+import { PUSH_FALLBACK_POLL_MS, QUESTION_BACKGROUND_POLL_MS } from '../pushedRecords';
 import type { AgentJob } from '../types';
-import {
-  QUESTION_BACKGROUND_POLL_MS,
-  useNativeQuestions,
-} from '../conversation/useNativeQuestions';
+import { useNativeQuestions } from '../conversation/useNativeQuestions';
 
 type ReviewJob = Pick<
   AgentJob,

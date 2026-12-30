@@ -13,7 +13,10 @@ import { unified, type PluggableList, type Processor } from 'unified';
 import { costsTooMuch, MAX_BLOCKS } from './markdownCost';
 import { nestsTooDeep } from './markdownNesting';
 
-/** The remark plugins all Markdown renders with, blocks included. */
+/**
+ * The remark plugins all Markdown renders with, blocks included. One that makes an SVG element
+ * needs `SVG_NAMES_RULE` in `next.config.js` to go.
+ */
 export const REMARK_PLUGINS: PluggableList = [remarkGfm];
 
 /** The parser react-markdown builds for `remarkPlugins={REMARK_PLUGINS}`. */

@@ -60,7 +60,6 @@ async def _end(pool: Any, store: Storage, claim: dict[str, Any]) -> None:
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -104,7 +103,7 @@ async def test_a_claim_handed_back_frees_the_owners_place(job_pool, job_store):
     assert await _claim(job_store, cap=1) is None
 
     assert await job_store.attempt_commands.release_claim(
-        job_id=claim["id"], attempt_id=claim["attempt_id"]
+        job_id=claim["id"], attempt_id=claim["attempt_id"], retry_after_seconds=0
     )
     again = await _claim(job_store, cap=1)
     assert again is not None and again["id"] == first["id"]
@@ -125,7 +124,7 @@ async def test_a_turn_says_why_it_was_just_handed_back(job_pool, job_store, rele
         # A host tries it again, and has not said what it found.
         assert await reason() == before
         assert await job_store.attempt_commands.release_claim(
-            job_id=claim["id"], attempt_id=claim["attempt_id"], reason=given
+            job_id=claim["id"], attempt_id=claim["attempt_id"], reason=given, retry_after_seconds=0
         )
         await as_released_by(job_pool, claim["attempt_id"], release)
         assert await reason() == given
@@ -461,6 +460,7 @@ async def test_a_capped_turn_raises_no_queue_alarm(job_pool, job_store):
         "unavailable": 0,
         "storage_low": 0,
         "restore_failing": 0,
+        "host_removed": 0,
         "running": 1,
     }
     assert queue_alarm(health) == ""

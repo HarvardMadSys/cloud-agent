@@ -22,9 +22,9 @@ type AdminSandboxStopRequest = ApiSchemas['AdminSandboxStopRequest'];
 /** Only a cold sandbox, or one whose first container was never made, may name no container. */
 type AdminSandboxDeleteRequest = ApiSchemas['AdminSandboxDeleteRequest'];
 
-export type AdminSandboxTrajectoryEvent = Sent<ApiSchemas['AdminSandboxTrajectoryEvent']>;
+export type AdminSandboxHistoryEvent = Sent<ApiSchemas['AdminSandboxHistoryEvent']>;
 
-export type AdminSandboxTrajectory = Sent<ApiSchemas['AdminSandboxTrajectoryPage']>;
+export type AdminSandboxHistory = Sent<ApiSchemas['AdminSandboxHistoryPage']>;
 
 type AdminSandboxInventoryRequest = ApiSchemas['AdminSandboxArchiveRequest'];
 
@@ -46,7 +46,7 @@ export type AdminSandboxesPage = Sent<
     >
   >;
 
-const SANDBOXES = '/admin/agent/sandboxes';
+const SANDBOXES = '/v1/admin/sandboxes';
 
 export function getAdminSandboxes(
   filters: {
@@ -68,12 +68,12 @@ export function getAdminSandbox(
   return getJson(`${SANDBOXES}/${encodeURIComponent(sandboxId)}`, signal);
 }
 
-export function getAdminSandboxTrajectory(
+export function getAdminSandboxHistory(
   sandboxId: string,
   filters: { cursor?: string; limit?: number } = {},
   signal?: AbortSignal,
-): Promise<AdminSandboxTrajectory> {
-  const path = `${SANDBOXES}/${encodeURIComponent(sandboxId)}/trajectory`;
+): Promise<AdminSandboxHistory> {
+  const path = `${SANDBOXES}/${encodeURIComponent(sandboxId)}/history`;
   return getJson(withQuery(path, filters), signal);
 }
 

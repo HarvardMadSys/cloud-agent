@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 #: Registered, credential issued, no heartbeat yet. Cannot claim.
 HOST_ENROLLING = "enrolling"
@@ -40,6 +40,10 @@ _TRANSITIONS: dict[str, frozenset[str]] = {
     HOST_DISABLED: frozenset({HOST_DISABLED}),
 }
 
+#: Why a removal ends a Host's work at once, which the store checks as it removes it: the Host has
+#: been silent (``gone``), its removal is under way (``now``) or a deployment holds it.
+ForceReason = Literal["gone", "now", "deployment"]
+
 #: How often an enrolled host is expected to report in.
 HEARTBEAT_INTERVAL_S = 30.0
 #: Three, because one missed beat is a network hiccup, and an offline host stops claiming.
@@ -64,6 +68,15 @@ def new_enroll_token() -> str:
 def hash_secret(value: str) -> str:
     """Hash a credential for storage; a fast hash, because these are 256-bit random tokens."""
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def room_for_a_turn(host: Mapping[str, Any]) -> float:
+    """How many CPUs each turn of ``host`` would have if it ran one more.
+
+    So a large host is preferred to a small one, and as it fills the others get their share.
+    One that has not reported its CPUs counts as having one.
+    """
+    return (host.get("cpu_logical_count") or 1) / ((host.get("slots_used") or 0) + 1)
 
 
 def normalize_capabilities(values: Iterable[str] | None) -> list[str]:

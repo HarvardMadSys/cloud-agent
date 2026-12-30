@@ -112,7 +112,7 @@ describe('openAgentTerminal', () => {
     const opened = await openAgentTerminal('job/1', { rows: 30, cols: 100 }, { signIn: true });
 
     expect(opened.terminal).toEqual(TERMINAL);
-    expect(requests()).toEqual(['POST /v1/agent/jobs/job%2F1/terminals/open']);
+    expect(requests()).toEqual(['POST /v1/tasks/job%2F1/terminals/open']);
     const { init, path } = sent[0];
     expect(init.headers).toEqual({
       'Content-Type': 'application/json',
@@ -255,8 +255,8 @@ describe('a terminal opened with its stream', () => {
     await expect(streaming).resolves.toBeUndefined();
 
     expect(requests()).toEqual([
-      'POST /v1/agent/jobs/job-1/terminals/open',
-      'GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=3',
+      'POST /v1/tasks/job-1/terminals/open',
+      'GET /v1/tasks/job-1/terminals/term_1/stream?after=3',
     ]);
     expect(events.onAttached).toHaveBeenCalledWith({ seq: 0 });
     expect(events.onOutput.mock.calls.map(([event]) => event.seq)).toEqual([1, 2, 3, 4]);
@@ -279,8 +279,8 @@ describe('a terminal opened with its stream', () => {
     await expect(streaming).resolves.toBeUndefined();
 
     expect(requests()).toEqual([
-      'POST /v1/agent/jobs/job-1/terminals/open',
-      'GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=0',
+      'POST /v1/tasks/job-1/terminals/open',
+      'GET /v1/tasks/job-1/terminals/term_1/stream?after=0',
     ]);
     expect(events.onOutput).toHaveBeenCalledOnce();
   });
@@ -302,7 +302,7 @@ describe('a terminal opened with its stream', () => {
 
     await expect(streaming).resolves.toBeUndefined();
     expect(sent[0].signal.aborted).toBe(true);
-    expect(requests()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
+    expect(requests()).toEqual(['POST /v1/tasks/job-1/terminals/open']);
   });
 
   it('gives up a quiet opened stream and resumes with GET after the last output', async () => {
@@ -325,8 +325,8 @@ describe('a terminal opened with its stream', () => {
     await vi.advanceTimersByTimeAsync(100);
 
     expect(requests()).toEqual([
-      'POST /v1/agent/jobs/job-1/terminals/open',
-      'GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=1',
+      'POST /v1/tasks/job-1/terminals/open',
+      'GET /v1/tasks/job-1/terminals/term_1/stream?after=1',
     ]);
     controller.abort();
     await expect(streaming).resolves.toBeUndefined();

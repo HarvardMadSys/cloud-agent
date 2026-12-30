@@ -5,33 +5,37 @@
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
-import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
+import { readAttemptRecords, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
+import { durationTip, formatDuration } from '@/lib/metricFormat';
+import { apply } from '@/lib/trajectory/apply';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { useAction } from '@/lib/useAction';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { readableValue } from '@/components/features/agents/adapt/events';
+import { CHIP } from '@/design/colors/chips';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ShowMore } from '@/components/ui/ShowMore';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
-import { OUTPUT_CLIP, clip, statusTone } from './commandsPresent';
+import { clip, statusTone } from './commandsPresent';
 import { CodeBox } from '@/components/ui/CodeBox';
+import { Button } from '@/components/ui/Button';
 
 const STATUS_LABEL: Record<CommandExecutionApi['status'], TranslationKey> = {
   running: 'executions.status.running',
   completed: 'executions.status.completed',
   failed: 'executions.status.failed',
+  stopped: 'executions.status.stopped',
+  left_running: 'executions.status.leftRunning',
   unknown: 'executions.status.unknown',
 };
 
 export function CommandRow({
   execution,
-  jobId,
   onOpenPoint,
   onOpenTurn,
 }: {
   execution: CommandExecutionApi;
-  jobId: string;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 }) {
@@ -39,8 +43,7 @@ export function CommandRow({
   const [open, setOpen] = useState(false);
   const tone = statusTone(execution.status);
   const duration = formatDuration(execution.duration_ms);
-  const durationTip =
-    execution.duration_basis === 'events' ? t('executions.duration.eventsTip') : undefined;
+  const estimated = execution.duration_measured ? undefined : t('executions.duration.eventsTip');
   // What the dense row cannot show inline.
   const tooltip = [t(STATUS_LABEL[execution.status]), ...rowFacts(execution, t)];
   if (execution.exit_code == null) tooltip.push(t('executions.noExit'));
@@ -69,14 +72,14 @@ export function CommandRow({
         <span className="shrink-0 text-[12px] text-secondary" title={tooltip.join(' · ')}>
           {t(STATUS_LABEL[execution.status])}
           {execution.exit_code != null ? ` ${execution.exit_code}` : ''}
-          {execution.tool_error ? ' !' : ''}
+          {isToolError(execution) ? ' !' : ''}
           {execution.superseded ? ' ↻' : ''}
         </span>
         {duration ? (
           <span
             className="w-14 shrink-0 whitespace-nowrap text-right tabular-nums text-muted"
-            title={durationTip}
-            aria-label={durationTip}
+            title={durationTip(execution.duration_ms, estimated)}
+            aria-label={estimated}
           >
             {duration}
           </span>
@@ -116,9 +119,8 @@ export function CommandRow({
       {open ? (
         <div data-disclosure-body="">
           <CommandDetails
-            key={`${jobId}:${execution.id}:${execution.result_event_id}`}
+            key={`${execution.status}:${execution.output_chars}`}
             execution={execution}
-            jobId={jobId}
             onOpenPoint={onOpenPoint}
             onOpenTurn={onOpenTurn}
           />
@@ -130,33 +132,19 @@ export function CommandRow({
 
 function CommandDetails({
   execution,
-  jobId,
   onOpenPoint,
   onOpenTurn,
 }: {
   execution: CommandExecutionApi;
-  jobId: string;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 }) {
   const { t, locale } = useLocale();
-  const [full, setFull] = useState<string | null>(null);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [whole, setWhole] = useState<ToldSpan | null>(null);
   const { busy: loading, error, run } = useAction(() => t('executions.details.loadFailed'));
   const facts = rowFacts(execution, t);
-  const output = full ?? clip(execution.output_preview, OUTPUT_CLIP);
-  // More of the stored result exists: as the last page read says, or the preview flag before one.
-  const canLoad =
-    execution.result_event_id != null &&
-    (nextOffset !== null || (full === null && execution.output_truncated));
-
-  const load = async (offset: number) => {
-    if (execution.result_event_id == null) return;
-    const content = await getEventContent(jobId, execution.result_event_id, offset);
-    if (!content) throw new Error('The stored output is gone.');
-    setFull((previous) => (offset === 0 ? content.text : (previous ?? '') + content.text));
-    setNextOffset(content.next_offset);
-  };
+  const output = whole ? readableValue(whole.output) : execution.output_preview;
+  const cut = whole ? whole.facts.output_truncated : execution.output_truncated;
 
   return (
     <div
@@ -207,16 +195,15 @@ function CommandDetails({
             ) : (
               <p className="text-secondary">{t('executions.details.noOutput')}</p>
             )}
-            {execution.output_truncated && nextOffset === null ? (
+            {cut ? (
               <p className="mt-1 text-[12px] text-secondary">{t('executions.details.truncated')}</p>
             ) : null}
-            {canLoad ? (
-              <ShowMore busy={loading} onClick={() => void run(() => load(nextOffset ?? 0))}>
-                {loading
-                  ? t('executions.details.loading')
-                  : nextOffset !== null
-                    ? t('executions.details.loadMore')
-                    : t('executions.details.loadFull')}
+            {execution.output_truncated && !whole ? (
+              <ShowMore
+                busy={loading}
+                onClick={() => void run(async () => setWhole(await wholeCommand(execution)))}
+              >
+                {t(loading ? 'executions.details.loading' : 'executions.details.loadFull')}
               </ShowMore>
             ) : null}
             {error ? (
@@ -228,34 +215,50 @@ function CommandDetails({
         </div>
       </dl>
       <div className="mt-2 flex flex-wrap gap-1">
-        <button
-          type="button"
+        <Button
+          size="compact"
           onClick={() =>
             onOpenPoint({
               jobId: execution.job_id,
               turnNo: execution.turn_no,
-              eventId: execution.event_id,
+              spanId: execution.span_id,
             })
           }
-          className="ui-button ui-button-secondary px-2 text-[12px]"
         >
           {t('executions.openStep')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          look="ghost"
+          size="compact"
           onClick={() => onOpenTurn(execution.job_id, execution.turn_no)}
-          className="ui-button ui-button-ghost px-2 text-[12px]"
         >
           {t('executions.openTurn')}
-        </button>
+        </Button>
       </div>
     </div>
   );
 }
 
+/** The command with all of its output, from the log of its attempt. */
+async function wholeCommand({ job_id, span_id }: CommandExecutionApi): Promise<ToldSpan> {
+  const [attemptId, no] = span_id.split(':').map(Number);
+  let span: ToldSpan | undefined;
+  const { records } = await readAttemptRecords(job_id, attemptId, { spans: [no] });
+  for (const record of records) {
+    span = apply(span, record);
+  }
+  if (!span) throw new Error('The log of the command is gone.');
+  return span;
+}
+
+/** The tool failed, and not by the exit code of what it ran. */
+function isToolError({ status, exit_code }: CommandExecutionApi): boolean {
+  return status === 'failed' && !exit_code;
+}
+
 function rowFacts(execution: CommandExecutionApi, t: Translator): string[] {
   const facts: string[] = [];
-  if (execution.tool_error) facts.push(t('executions.toolError'));
+  if (isToolError(execution)) facts.push(t('executions.toolError'));
   if (execution.superseded) facts.push(t('executions.superseded'));
   if (execution.command_truncated) facts.push(t('executions.details.commandTruncated'));
   return facts;

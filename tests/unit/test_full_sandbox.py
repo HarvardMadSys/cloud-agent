@@ -9,29 +9,30 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.manager_wire import client_over
+from tests.support.runner_fakes import LAST_FULL_SANDBOX_ATTEMPT, LAST_UNANSWERED_ATTEMPT
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_boundary_case
 from tests.unit.test_shared_session_supervisor import _Manager
-from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
+from tests.unit.test_stop_checkpoint_worker import _groups, _idle_groups
 
-from cloud_agent_host.container import chat_sandbox_members, chat_sandbox_terminal
-from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus
-from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
+from cloud_agent_host.container import chat_sandbox_members, sandbox_terminals
+from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus, SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.container.sandbox_terminals import _RetainedTerminalProcess
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_host.source_preparation import SandboxGitError, WorktreeError
 from cloud_agent_host.turn import run_failure, sandbox_room, shared_live_attempt
 from cloud_agent_host.turn.sandbox_room import SandboxRoom
-from cloud_agent_host.turn.source_preparation import SandboxGitError, WorktreeError
-from cloud_agent_host.turn.startup_requests import (
-    LAST_FULL_SANDBOX_ATTEMPT,
-    LAST_UNANSWERED_ATTEMPT,
-)
 
 #: What Python's own ``fork`` raises, which names neither a process nor a thread.
 _NO_FORK = SandboxGitError(
@@ -177,6 +178,19 @@ def test_a_message_whose_sandbox_ended_before_the_prompt_is_tried_again(
         )
 
 
+def test_a_failed_environment_script_is_not_tried_again_though_its_sandbox_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said = "Environment start failed (2)"
+    failed = SandboxManagerError(422, said, owner_readable=True)
+
+    turn = _turn(monkeypatch, failed, at="agent", rooms=(_STOPPED,))
+
+    turn.asked.assert_not_called()
+    turn.control.release_turn.assert_not_called()
+    assert turn.finish.call_args.args[:2] == ("failed", said)
+
+
 _NO_SPACE = "tar: src/main.py: Cannot write: No space left on device"
 _DISK_FULL = SandboxRoom(disk=False)
 
@@ -269,6 +283,8 @@ def test_a_sandbox_says_what_it_has_left(monkeypatch: pytest.MonkeyPatch, tmp_pa
 @pytest.mark.parametrize(
     ("seen", "stopped"),
     [
+        # Another container has the chat's name by now.
+        (["another"], False),
         ([ChatSandboxStatus.STOPPED], True),
         # Docker refused to start it.
         ([ChatSandboxStatus.CREATED], True),
@@ -293,15 +309,33 @@ def test_a_sandbox_that_gives_no_answer_has_ended_only_if_docker_says_so(
         exec_capture=Mock(side_effect=SandboxError("chat sandbox must be started before exec")),
         inspect=Mock(
             side_effect=[
-                SimpleNamespace(status=one) if isinstance(one, ChatSandboxStatus) else one
+                SimpleNamespace(status=one, container_id="ran")
+                if isinstance(one, ChatSandboxStatus)
+                else SimpleNamespace(status=ChatSandboxStatus.STOPPED, container_id=one)
+                if isinstance(one, str)
+                else one
                 for one in seen
             ]
         ),
     )
+    spec = SimpleNamespace(container_name="chat")
 
-    room = sandbox_room.sandbox_room(manager, SimpleNamespace(container_name="chat"))  # type: ignore[arg-type]
+    room = sandbox_room.sandbox_room(manager, spec, container_id="ran")  # type: ignore[arg-type]
 
     assert room == SandboxRoom(stopped=stopped)
+
+
+def test_a_sandbox_known_not_to_run_is_not_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = SimpleNamespace(monotonic=lambda: 0.0, sleep=Mock())
+    monkeypatch.setattr(sandbox_room, "time", clock)
+    manager = SimpleNamespace(
+        exec_capture=Mock(side_effect=SandboxNotRunning("chat sandbox is not running")),
+        inspect=lambda _name: SimpleNamespace(status=ChatSandboxStatus.RUNNING, container_id="ran"),
+    )
+    spec = SimpleNamespace(container_name="chat")
+
+    assert sandbox_room.sandbox_room(manager, spec) == SandboxRoom()  # type: ignore[arg-type]
+    clock.sleep.assert_not_called()
 
 
 @pytest.mark.parametrize("stdout", [b"", b"[]", b"{}", json.dumps({"processes": False}).encode()])
@@ -389,18 +423,18 @@ def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # On a busy machine a process can take seconds to be run for its end.
-    monkeypatch.setattr(chat_sandbox_terminal, "_HANGUP_GRACE_S", 60.0)
+    monkeypatch.setattr(sandbox_terminals, "_HANGUP_GRACE_S", 60.0)
     shell = _sleeper()
     pidfile = tmp_path / "terminal.pid"
     pidfile.write_text(f"{shell.pid}\n")
-    manager = SimpleNamespace(
+    commands = SimpleNamespace(
         exec_capture=lambda _spec, argv, **_kwargs: _in_a_full_sandbox(argv),
         backend=SimpleNamespace(gid=os.getgid()),
     )
     read_end, write_end = os.pipe()
     terminal = _RetainedTerminalProcess(
         shell,
-        manager=manager,  # type: ignore[arg-type]
+        commands=commands,  # type: ignore[arg-type]
         spec=SimpleNamespace(),  # type: ignore[arg-type]
         pidfile=str(pidfile),
         input_fd=write_end,
@@ -422,24 +456,23 @@ def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
             shell.wait()
 
 
-def test_the_client_asks_for_a_stop_whatever_the_terminals_run(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = SandboxManagerClient("http://sandbox-manager", "token")
-    request = Mock(return_value={})
-    monkeypatch.setattr(client, "_shared_request", request)
+def test_the_client_asks_for_a_stop_whatever_the_terminals_run() -> None:
+    sent: list[httpx.Request] = []
 
-    client.stop_full_sandbox("athr_1", generation=2, activation_generation=3)
+    def stop(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
-    assert request.call_args.args[1] == "stop-idle"
-    assert request.call_args.args[2]["reason"] == "full"
+    client_over(stop).stop_full_sandbox("athr_1", generation=2, activation_generation=3)
+
+    (request,) = sent
+    assert request.url.path == "/shared-sandboxes/athr_1/stop-idle"
+    assert json.loads(request.content)["reason"] == "full"
 
 
 def test_a_full_sandbox_stops_with_its_terminal_open_but_not_under_a_working_chat() -> None:
     manager = _Manager()
-    supervisor = hooked_supervisor(
-        manager, prepare_final=lambda *_args: None, stopped=lambda *_args, **_kwargs: None
-    )
+    supervisor = hooked_supervisor(manager, stopped=lambda *_args, **_kwargs: None)
     (spec,) = specs = _groups(1)
     _idle_groups(manager, supervisor, specs)
     member = supervisor.state.groups[spec.sandbox_id].members[spec.thread_id]

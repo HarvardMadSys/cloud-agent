@@ -13,7 +13,7 @@ export type CreatedGitHubRepository = ApiSchemas['CreateGitHubRepositoryResponse
 export async function createGitHubRepository(
   request: CreateGitHubRepositoryRequest,
 ): Promise<CreatedGitHubRepository> {
-  return requestJson('/v1/agent/repositories', jsonRequest('POST', request));
+  return requestJson('/v1/repositories', jsonRequest('POST', request));
 }
 
 export type AgentIntegrationProvider = ApiSchemas['SourceControlProviderResponse']['provider'];
@@ -24,7 +24,7 @@ export type AgentIntegrationProviderApi = Sent<ApiSchemas['SourceControlProvider
 export type AgentIntegrationsApi = Sent<ApiSchemas['SourceControlIntegrationsResponse']>;
 
 export async function getAgentIntegrations(signal?: AbortSignal): Promise<AgentIntegrationsApi> {
-  return requestJson('/v1/agent/integrations', { signal });
+  return requestJson('/v1/integrations', { signal });
 }
 
 export type GitHubConnectionApi = Sent<ApiSchemas['GitHubConnectionResponse']>;
@@ -43,7 +43,7 @@ const CONNECT_REFUSALS: Readonly<Record<string, TranslationKey>> = {
 
 export async function connectGitHub(code: string, state: string): Promise<GitHubConnectionApi> {
   return requestJson<GitHubConnectionApi>(
-    '/v1/agent/integrations/github/connect',
+    '/v1/integrations/github/connect',
     jsonRequest('POST', { code, state }),
   ).catch(worded(CONNECT_REFUSALS));
 }
@@ -53,7 +53,7 @@ export async function connectGitLab(
   state: string,
 ): Promise<AgentIntegrationProviderApi> {
   return requestJson<AgentIntegrationProviderApi>(
-    '/v1/agent/integrations/gitlab/connect',
+    '/v1/integrations/gitlab/connect',
     jsonRequest('POST', { code, state }),
   ).catch(worded(CONNECT_REFUSALS));
 }
@@ -66,7 +66,7 @@ export async function getConnectOutcome(
   state: string,
   signal?: AbortSignal,
 ): Promise<ConnectOutcomeApi> {
-  return requestJson<ConnectOutcomeApi>('/v1/agent/integrations/connect/outcome', {
+  return requestJson<ConnectOutcomeApi>('/v1/integrations/connect/outcome', {
     ...jsonRequest('POST', { provider, state }),
     signal,
   });
@@ -77,7 +77,7 @@ export async function getConnectOutcome(
  * GitHub.
  */
 export async function disconnectGitHubAccount(): Promise<AgentIntegrationsApi> {
-  return requestJson<AgentIntegrationsApi>('/v1/agent/integrations/github', {
+  return requestJson<AgentIntegrationsApi>('/v1/integrations/github', {
     method: 'DELETE',
   }).catch(worded(DISCONNECT_REFUSALS));
 }
@@ -86,15 +86,14 @@ export async function disconnectAgentIntegration(
   provider: AgentIntegrationProvider,
   connectionId: string,
 ): Promise<void> {
-  await requestOk(
-    `/v1/agent/integrations/${provider}/connections/${encodeURIComponent(connectionId)}`,
-    { method: 'DELETE' },
-  ).catch(worded(DISCONNECT_REFUSALS));
+  await requestOk(`/v1/integrations/${provider}/connections/${encodeURIComponent(connectionId)}`, {
+    method: 'DELETE',
+  }).catch(worded(DISCONNECT_REFUSALS));
 }
 
 /** `truncated`: the repository may have branches that `branches` leaves out. */
 export type RepoBranchesApi = Sent<ApiSchemas['RepoBranchesResponse']>;
 
 export async function listRepoBranches(repo: string): Promise<RepoBranchesApi> {
-  return requestJson(`/v1/agent/branches?repo=${encodeURIComponent(repo)}`);
+  return requestJson(`/v1/branches?repo=${encodeURIComponent(repo)}`);
 }

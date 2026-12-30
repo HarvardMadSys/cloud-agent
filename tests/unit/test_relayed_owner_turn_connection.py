@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
+import copy
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.owners import CONNECTION_ID, TEST_PROVIDER_KEY, connection_row
+from tests.support.storage import partial_storage
 
-from cloud_agent.application import model_sign_in_secret as secret
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models import model_sign_in_secret as secret
+from cloud_agent.application.models.model_connections import (
     access_for_job,
     claim_model_connection,
     residency_credential,
 )
 from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.model_connections import CONTEXT_LENGTH
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.tokens import ENV_SIGNING_SECRET, parse_residency_model_token
-from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY
+from cloud_agent_shared.model_connections import MODEL_CONTEXT_CAPABILITY, MODEL_RELAY_CAPABILITY
 
 pytestmark = pytest.mark.asyncio
 
@@ -100,7 +103,7 @@ _FENCE = {"job_id": "ajob_1", "attempt_id": 7, "lease_generation": 1}
 
 
 async def test_the_claim_is_relayed_and_holds_no_key(provider_secret) -> None:
-    access = await access_for_job(_Connections(), _job())
+    access = await access_for_job(partial_storage(model_connections=_Connections()), _job())
     assert access is not None and access.relayed
     assert access.api_key == ""
     assert access.source == f"{CONNECTION_ID}@1"
@@ -110,7 +113,7 @@ async def test_the_claim_is_relayed_and_holds_no_key(provider_secret) -> None:
 
 
 async def test_without_a_secret_the_claim_is_what_it_was() -> None:
-    access = await access_for_job(_Connections(), _job())
+    access = await access_for_job(partial_storage(model_connections=_Connections()), _job())
     assert access is not None and not access.relayed
     assert access.api_key == TEST_PROVIDER_KEY
     assert "inference_relayed" not in access.launch_fields()
@@ -118,7 +121,7 @@ async def test_without_a_secret_the_claim_is_what_it_was() -> None:
 
 async def test_a_connection_to_any_other_provider_is_untouched(provider_secret) -> None:
     connections = _Connections(base_url="https://other.example/v1")
-    access = await access_for_job(connections, _job())
+    access = await access_for_job(partial_storage(model_connections=connections), _job())
     assert access is not None and not access.relayed
     assert access.api_key == TEST_PROVIDER_KEY
 
@@ -135,6 +138,27 @@ async def test_without_a_secret_any_host_runs_it() -> None:
     access = await claim_model_connection(store, _job(), [])
     assert not access.relayed
     store.attempt_commands.release_claim.assert_not_awaited()
+
+
+async def test_the_claims_context_size_is_the_one_on_the_connection_it_runs_on() -> None:
+    """A second read could answer for a connection changed since the first."""
+
+    class Changing(_Connections):
+        reads = 0
+
+        async def get_model_connection(self, *, user_id, connection_id):
+            row = await super().get_model_connection(user_id=user_id, connection_id=connection_id)
+            self.reads += 1
+            row = copy.deepcopy(row)
+            row["model_checks"]["model-1"][CONTEXT_LENGTH] = 100_000 * self.reads
+            return row
+
+    connections = Changing()
+    access = await claim_model_connection(
+        _claim_store(connections), _job(), [MODEL_CONTEXT_CAPABILITY]
+    )
+    assert access.context_length == 100_000
+    assert connections.reads == 1
 
 
 # -- the residency -------------------------------------------------------------------

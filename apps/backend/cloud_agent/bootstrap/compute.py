@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.application.cloudlab_inventory import CloudLabNodeInventory
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.application.compute_setup import AutomaticComputeSetup
+from cloud_agent.application.compute.cloudlab_inventory import CloudLabNodeInventory
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_setup import AutomaticComputeSetup
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretResolver, ComputeSecretStore
 from cloud_agent.providers.compute.host_bootstrap import SshHostBootstrap
@@ -19,36 +19,34 @@ from cloud_agent.workers.compute_resources import ComputeResourceWorker
 if TYPE_CHECKING:
     import httpx
 
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.ports.host_pool import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 def build_compute_runtime(
     *,
-    repository: ComputeResourceRepository,
-    host_pool: HostPoolRepository,
+    store: Storage,
     http: httpx.AsyncClient,
 ) -> tuple[ComputeCommands, ComputeResourceWorker]:
     """Compose adapters outside the Host and HTTP layers."""
-    secrets = ComputeSecretStore(repository)
+    secrets = ComputeSecretStore(store.compute_resources)
     resolver = ComputeSecretResolver(secrets)
     transport = OpenSshTransport(resolver)
     registry = build_registry(resolver=resolver, transport=transport, client=http)
     automatic_setup = AutomaticComputeSetup(
-        repository=repository,
+        store=store,
         secrets=secrets,
         resolver=resolver,
         tunnels=SshTunnelSetup(transport=transport),
     )
     bootstrap = SshHostBootstrap(transport=transport, resolver=resolver)
     commands = ComputeCommands(
-        repository=repository,
+        store=store,
         registry=registry,
         secrets=secrets,
         automatic_setup=automatic_setup,
         cloudlab_inventory=CloudLabNodeInventory(client=http),
         bootstrap=bootstrap,
     )
-    reconciler = ComputeReconciler(commands=commands, host_pool=host_pool, bootstrap=bootstrap)
-    autoscaler = CloudLabAutoscaler(repository=repository, host_pool=host_pool)
+    reconciler = ComputeReconciler(commands=commands, store=store, bootstrap=bootstrap)
+    autoscaler = CloudLabAutoscaler(store=store)
     return commands, ComputeResourceWorker(reconciler, autoscaler=autoscaler)

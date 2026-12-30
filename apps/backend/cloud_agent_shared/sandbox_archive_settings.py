@@ -38,6 +38,10 @@ MIN_MULTIPART_PART_BYTES: Final = 5 * MIB
 MAX_MULTIPART_PART_BYTES: Final = 64 * MIB
 MAX_SINGLE_UPLOAD_BYTES: Final = 64 * MIB
 MAX_MULTIPART_PARTS: Final = 10_000
+#: The most requests signed for a host at once, and the longest that S3 takes one. ``archive_requests``
+#: of the control plane signs with these limits: ``test_sandbox_archive_presigned.py`` checks that.
+MAX_SIGNED_OPERATIONS: Final = 128
+MAX_SIGNED_EXPIRES_S: Final = 300
 
 _ACCOUNT_ID_RE: Final = re.compile(r"[0-9]{12}")
 _ACCESS_KEY_ID_RE: Final = re.compile(r"[A-Z0-9]{20}")
@@ -65,6 +69,33 @@ def archive_bucket(s3_uri: object) -> str:
 def _check_bucket(bucket: object) -> None:
     if not isinstance(bucket, str) or not is_s3_bucket_name(bucket):
         raise SandboxArchivePolicyError("the archive bucket must be a valid S3 bucket name")
+
+
+def is_kms_key_arn(value: str) -> bool:
+    """Whether ``value`` is the ARN of a KMS key; an alias is not."""
+    return _KMS_KEY_ARN_RE.fullmatch(value) is not None
+
+
+def kms_key_place(arn: str) -> tuple[str, str]:
+    """The region and the account of a valid KMS key ARN."""
+    found = _KMS_KEY_ARN_RE.fullmatch(arn)
+    assert found is not None
+    return found["region"], found["account"]
+
+
+def is_account_id(value: str) -> bool:
+    """Whether ``value`` is an AWS account id."""
+    return _ACCOUNT_ID_RE.fullmatch(value) is not None
+
+
+def is_access_key_id(value: str) -> bool:
+    """Whether ``value`` is an AWS access key id."""
+    return _ACCESS_KEY_ID_RE.fullmatch(value) is not None
+
+
+def is_secret_access_key(value: str) -> bool:
+    """Whether ``value`` is an AWS secret access key."""
+    return _SECRET_ACCESS_KEY_RE.fullmatch(value) is not None
 
 
 def _bounded_int(name: str, value: Any, *, minimum: int, maximum: int) -> int:

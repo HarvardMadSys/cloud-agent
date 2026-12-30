@@ -43,19 +43,20 @@ from tests.unit.test_shared_session_supervisor import (
     threading,
 )
 
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.session_lifecycle import SessionInTransition, StaleStartFence
+from cloud_agent_host.supervisor.group_lifecycle_state import StopCheckpoint
+from cloud_agent_shared.contract.manager_start import SharedTurnRequest
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
-def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(monkeypatch):
-    """The real endpoint/client stay responsive throughout a held upload."""
+def test_http_observations_and_runner_heartbeats_do_not_wait_for_a_stop(monkeypatch):
+    """The real endpoint/client stay responsive while a found container is being stopped."""
     from concurrent.futures import ThreadPoolExecutor
 
     from anyio.from_thread import start_blocking_portal
@@ -66,18 +67,17 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
 
     manager = _Manager()
     entered, release = threading.Event(), threading.Event()
-    archived = []
+    held = []
     orphan = replace(_spec(), thread_id="athr_orphan", sandbox_id="asbx_orphan")
 
-    def archive(spec, inspection, members):
-        archived.append((spec, inspection, members))
+    def leave(spec, _inspection):
+        held.append(spec)
         entered.set()
         assert release.wait(timeout=_HELD_S)
 
-    supervisor = hooked_supervisor(manager, stopped=archive)
+    supervisor = hooked_supervisor(manager, leave_checkpoint=leave)
     supervisor.register_manifest(_spec(), _members())
     manager.items[orphan.container_name] = manager._inspection(orphan, running=True)
-    manager.read_running_final_archive_marker = lambda *_args, **_kwargs: b"pending"
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="test-secret",
@@ -103,7 +103,7 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
     http.portal = portal
     try:
         # This first observation must discover AND enqueue the orphan without
-        # making the HTTP request own the archive upload's lifetime.
+        # making the HTTP request wait for its stop.
         rows = calls.submit(host_service._retained_sandbox_heartbeat_rows, beat_client).result(
             timeout=2
         )
@@ -131,7 +131,7 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
         assert pending["group_busy"] is True
         assert pending["checkpoint"] is None
         assert calls.submit(http.get, "/health").result(timeout=2).status_code == 200
-        assert len(archived) == 1
+        assert len(held) == 1
         assert manager.stop_count == 1
         assert manager.items[orphan.container_name].networks == ("agent-net",)
         with pytest.raises(SessionBusy):
@@ -143,7 +143,7 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
         supervisor.quiesce()
         http.close()
         portal_context.__exit__(None, None, None)
-    assert len(archived) == 1
+    assert len(held) == 1
     assert manager.stop_count == 2
     assert manager.items[orphan.container_name].networks == ()
     assert supervisor.status(orphan.thread_id).lifecycle_pending is False
@@ -157,17 +157,16 @@ def test_background_recovery_drains_queued_groups_before_quiesce_returns(replace
     first, second = _spec(), replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     for spec in (first, second):
         manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    manager.read_running_final_archive_marker = lambda *_args, **_kwargs: b"pending"
     entered, release = threading.Event(), threading.Event()
-    archived = []
+    held = []
 
-    def archive(spec, *_args):
-        archived.append(spec.sandbox_id)
+    def leave(spec, *_args):
+        held.append(spec.sandbox_id)
         if spec == first:
             entered.set()
             assert release.wait(timeout=_HELD_S)
 
-    supervisor = hooked_supervisor(manager, stopped=archive)
+    supervisor = hooked_supervisor(manager, leave_checkpoint=leave)
     calls = ThreadPoolExecutor(max_workers=1)
     try:
         rows = supervisor.list(background_recovery=True)
@@ -177,7 +176,7 @@ def test_background_recovery_drains_queued_groups_before_quiesce_returns(replace
             assert all(row.group_busy for row in supervisor.list(background_recovery=True))
         with pytest.raises(SessionBusy, match="lifecycle check"):
             supervisor.operation_opened(second.thread_id)
-        assert archived == [first.sandbox_id]
+        assert held == [first.sandbox_id]
         if replace_queued_container:
             manager.items[second.container_name] = replace(
                 manager.items[second.container_name], container_id="replacement"
@@ -189,12 +188,12 @@ def test_background_recovery_drains_queued_groups_before_quiesce_returns(replace
         release.set()
         drained.result(timeout=2)
         if replace_queued_container:
-            assert archived == [first.sandbox_id]
+            assert held == [first.sandbox_id]
             assert manager.items[second.container_name].running is True
             assert manager.items[second.container_name].networks == ("agent-net",)
             assert supervisor.status(first.thread_id).lifecycle_pending is False
         else:
-            assert archived == [first.sandbox_id, second.sandbox_id]
+            assert held == [first.sandbox_id, second.sandbox_id]
             assert all(not row.lifecycle_pending for row in supervisor.list())
             assert all(item.networks == () for item in manager.items.values())
     finally:
@@ -203,26 +202,29 @@ def test_background_recovery_drains_queued_groups_before_quiesce_returns(replace
         supervisor.quiesce()
 
 
-def test_background_final_archive_failure_preserves_fence_and_retries():
+def test_a_background_stop_that_fails_keeps_its_fence_and_is_resumed(monkeypatch):
     manager = _Manager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    manager.read_running_final_archive_marker = lambda *_args, **_kwargs: b"pending"
-    manager.read_stopped_final_archive_marker_optional = lambda *_args, **_kwargs: b"pending"
-    attempts = []
+    left = []
+    releases = []
+    stop = manager.stop
 
-    def archive(*_args):
-        attempts.append("archive")
-        if len(attempts) == 1:
-            raise SandboxError("upload failed")
+    def release_fails_once(stopping, **kwargs):
+        if kwargs.get("release_networks", True):
+            releases.append(stopping.sandbox_id)
+            if len(releases) == 1:
+                raise SandboxError("the bridge was not released")
+        return stop(stopping, **kwargs)
 
-    supervisor = hooked_supervisor(manager, stopped=archive)
+    monkeypatch.setattr(manager, "stop", release_fails_once)
+    supervisor = hooked_supervisor(manager, leave_checkpoint=lambda *args: left.append(args))
     try:
         supervisor.list(background_recovery=True)
         with supervisor.state.condition:
             group = supervisor.state.members[spec.thread_id]
             assert supervisor.state.condition.wait_for(lambda: group.life.check is None, timeout=2)
-        assert attempts == ["archive"]
+        assert len(releases) == 1
         assert supervisor.status(spec.thread_id).lifecycle_pending is True
         assert manager.items[spec.container_name].networks == ("agent-net",)
         with pytest.raises(SessionBusy):
@@ -230,14 +232,15 @@ def test_background_final_archive_failure_preserves_fence_and_retries():
         supervisor.list(background_recovery=True)
         with supervisor.state.condition:
             assert supervisor.state.condition.wait_for(lambda: group.life.check is None, timeout=2)
-        assert attempts == ["archive", "archive"]
+        assert len(releases) == 2
+        assert len(left) == 1
         assert supervisor.status(spec.thread_id).lifecycle_pending is False
         assert manager.items[spec.container_name].networks == ()
     finally:
         supervisor.quiesce()
 
 
-@pytest.mark.parametrize("operation", ["idle_stop", "commit_archive", "reconcile_marker"])
+@pytest.mark.parametrize("operation", ["idle_stop", "commit_archive", "reconcile"])
 def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
     """A slow lifecycle check must fence its group without stalling siblings."""
     manager = _Manager()
@@ -305,14 +308,15 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
                 )
     else:
         orphan = replace(spec, thread_id="athr_orphan", sandbox_id="asbx_orphan")
-        manager.items[orphan.container_name] = manager._inspection(orphan)
+        manager.items[orphan.container_name] = manager._inspection(orphan, running=True)
+        stop = manager.stop
 
-        def read_marker(owned_spec, **_kwargs):
+        def stop_slow(owned_spec, **kwargs):
             if owned_spec == orphan:
                 gate()
-            return None
+            return stop(owned_spec, **kwargs)
 
-        monkeypatch.setattr(manager, "read_running_final_archive_marker", read_marker)
+        monkeypatch.setattr(manager, "stop", stop_slow)
         call = supervisor.reconcile
 
     worker, outcome = _in_thread(call)
@@ -323,7 +327,7 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
         other_worker.join(timeout=_UNBLOCKED_S)
         assert not other_worker.is_alive(), "lifecycle I/O held the supervisor-wide lock"
         assert "error" not in other_outcome
-        if operation != "reconcile_marker":
+        if operation != "reconcile":
             with pytest.raises(SessionBusy):
                 supervisor.operation_opened(spec.thread_id)
     finally:
@@ -337,7 +341,7 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
 
 @pytest.mark.parametrize(
     ("fence", "operation"),
-    [("index", "idle_stop"), ("lifecycle", "begin_archive"), ("container", "reconcile_marker")],
+    [("index", "idle_stop"), ("lifecycle", "begin_archive"), ("container", "reconcile")],
 )
 def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, operation, fence):
     """An observation cannot commit to a group whose authority changed."""
@@ -365,9 +369,9 @@ def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, op
 
         def call():
             return supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
-    elif operation == "reconcile_marker":
-        set_flags(group, orphan_marker_unreadable=True)
-        monkeypatch.setattr(manager, "read_running_final_archive_marker", changed)
+    elif operation == "reconcile":
+        set_flags(group, unfinished_stop=StopCheckpoint.TAKE)
+        monkeypatch.setattr(manager, "inspect", changed)
         call = supervisor.reconcile
     else:
         monkeypatch.setattr(manager, "require_stopped_archive", changed, raising=False)
@@ -380,16 +384,16 @@ def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, op
                 container_id=observed.container_id,
             )
 
-    if operation == "reconcile_marker":
+    if operation == "reconcile":
         with caplog.at_level(logging.WARNING):
             call()
         refusals = [
-            str(getattr(record, "detail", ""))
+            record
             for record in caplog.records
-            if getattr(record, "event", None) == "shared_sandbox_reconcile_group_failed"
+            if getattr(record, "event", None) == "sandbox_stop_unfinished"
         ]
         assert len(refusals) == 1
-        assert "lifecycle changed" in refusals[0]
+        assert group.life.unfinished_stop is StopCheckpoint.TAKE
     else:
         with pytest.raises(SessionLeaseLost, match="lifecycle changed"):
             call()
@@ -808,7 +812,7 @@ def test_prompt_wait_does_not_accept_a_failed_bridge_recheck(monkeypatch):
 
 
 def test_a_failed_idle_stop_is_tried_again_by_reconciliation(monkeypatch):
-    """It owes a final archive, so no inactivity deadline is needed to finish it."""
+    """It is not finished, so no inactivity deadline is needed to try it again."""
     manager = _Manager()
     now = {"value": 100.0}
     supervisor = hooked_supervisor(manager, clock=lambda: now["value"])
@@ -826,14 +830,14 @@ def test_a_failed_idle_stop_is_tried_again_by_reconciliation(monkeypatch):
         supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
     assert group.life.check is None
     assert group.life.stop is None
-    assert group.life.final_archive_pending
+    assert group.life.unfinished_stop is StopCheckpoint.TAKE
     assert group.idle_deadline is None
     monkeypatch.setattr(manager, "stop", stop)
     now["value"] += supervisor.idle_timeout_s + 1
     assert supervisor.sweep() == []
 
     assert {member.running for member in supervisor.list()} == {False}
-    assert not group.life.final_archive_pending
+    assert group.life.unfinished_stop is None
 
 
 @pytest.mark.parametrize(
@@ -1069,10 +1073,6 @@ class _RotatingJournalManager(_Manager):
             )
         payload = bytes(self.journal[cursor.offset :])
         return payload, cursor.offset + len(payload)
-
-    def rotate_journal(self, *, new_size: int = 0) -> None:
-        self.journal = bytearray(new_size)
-        self.journal_ino += 1
 
     def append_journal(self, payload: bytes) -> None:
         self.journal.extend(payload)
@@ -1601,7 +1601,7 @@ def test_a_stopping_group_is_included_in_the_exact_host_rule_check():
     manager, supervisor = _running_group()
     set_flags(supervisor.state.members["athr_source"], stopping=True)
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 1
     assert manager.host_rule_running == [[_spec()]]
@@ -1618,8 +1618,8 @@ class _UncertainStartManager(_Manager):
         raise RuntimeError("guest network proof failed after the start")
 
 
-def test_shutdown_leaves_a_start_in_progress_its_own_final_archive():
-    """A start fail-stopping at shutdown is a failure there, not a second archive."""
+def test_shutdown_leaves_a_start_in_progress_its_own_stop():
+    """A start fail-stopping at shutdown is a failure there, not a second checkpoint."""
     manager = _UncertainStartManager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=False)
@@ -1631,7 +1631,7 @@ def test_shutdown_leaves_a_start_in_progress_its_own_final_archive():
         uploading.set()
         assert release.wait(_HELD_S)
 
-    supervisor = hooked_supervisor(manager, prepare_start=lambda *_args: None, stopped=stopped)
+    supervisor = hooked_supervisor(manager, stopped=stopped)
     supervisor.register_manifest(spec, _members())
     group = supervisor.state.groups[spec.sandbox_id]
     starting, outcome = _in_thread(lambda: supervisor._lifecycle.start_group(group, start_seq=7))
@@ -1646,7 +1646,7 @@ def test_shutdown_leaves_a_start_in_progress_its_own_final_archive():
         with supervisor.state.lock:
             assert group.life.start is not None
             assert group.life.stop is None
-            assert group.life.final_archive_pending
+            assert group.life.unfinished_stop is StopCheckpoint.TAKE
     finally:
         release.set()
         starting.join(_HELD_S)
@@ -1654,7 +1654,7 @@ def test_shutdown_leaves_a_start_in_progress_its_own_final_archive():
     assert uploads == [spec.sandbox_id]
     with supervisor.state.lock:
         assert group.life.start is None
-        assert not group.life.final_archive_pending
+        assert group.life.unfinished_stop is None
 
 
 class _BridgeRecordingManager(_Manager):

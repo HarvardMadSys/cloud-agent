@@ -3,12 +3,12 @@ import { hashKey, type QueryKey } from '@tanstack/react-query';
 import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
-import { isOlderUsage } from './agentPush';
+import { isOlderUsage } from './pushedRecords';
 
 type Usage = AgentJobUsageApi | null;
 
 /**
- * A turn's usage (`/v1/agent/jobs/{id}/usage`) as the conversation and its run panel both show it.
+ * A turn's usage (`/v1/turns/{id}/usage`) as the conversation and its run panel both show it.
  * The answers are in the app's query cache, so the two views share one read and each shows what the
  * other read or was pushed.
  */

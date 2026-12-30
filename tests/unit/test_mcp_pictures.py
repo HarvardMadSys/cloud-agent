@@ -11,7 +11,6 @@ import time
 import pytest
 from PIL import Image
 
-from cloud_agent.application.process_lane import LaneFailed, ProcessLane
 from cloud_agent.mcp import pictures
 from cloud_agent.mcp.pictures import (
     MAX_PICTURE_BYTES,
@@ -19,6 +18,7 @@ from cloud_agent.mcp.pictures import (
     smaller_picture,
     smaller_pictures,
 )
+from cloud_agent.processes.lane import LaneFailed, ProcessLane
 
 
 def _encoded(picture: Image.Image, kind: str = "PNG") -> str:

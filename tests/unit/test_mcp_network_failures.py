@@ -17,8 +17,6 @@ from cloud_agent.api import mcp_authorization
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import oauth, oauth_authorization, refresh
 from cloud_agent.mcp.models import AuthKind, AuthProfile
-from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
-from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.transports import (
     RemoteTransportConfig,
     StreamableHttpTransport,
@@ -26,6 +24,11 @@ from cloud_agent.mcp.transports import (
     build_client,
     fetch_metadata,
 )
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    normalize_url,
+)
+from cloud_agent.outbound.network_failure import network_failure
 
 #: Wording that belongs to the operating system or a library, never to a message.
 _RAW = ("errno", "name or service not known", "connect call failed", "all connection", "_ssl.c")
@@ -283,7 +286,7 @@ def test_testing_an_address_that_answers_with_a_web_page(
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
     monkeypatch.setattr("cloud_agent.mcp.transports.build_client", lambda: _answering(body))
     with _client(store) as client:
-        result = client.post(f"/v1/agent/mcp/connections/{connection_id}/test").json()
+        result = client.post(f"/v1/mcp/connections/{connection_id}/test").json()
 
     assert (result["ok"], result["error_kind"], result["message"]) == (
         False,

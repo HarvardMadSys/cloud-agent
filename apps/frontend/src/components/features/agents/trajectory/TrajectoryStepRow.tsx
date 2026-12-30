@@ -3,23 +3,25 @@
 import { memo } from 'react';
 
 import { useT } from '@/components/providers';
-import { formatDuration } from '@/lib/metricFormat';
+import { LiveDot } from '@/components/ui/LiveDot';
+import { Button } from '@/components/ui/Button';
+import { ACTOR_INK, SUBAGENT_INK, TOOL_INK } from '@/design/colors/trajectory';
 import type { Translator } from '@/lib/i18n/translate';
+import { durationTip, formatDuration } from '@/lib/metricFormat';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { ActivityTimer } from '../conversation/LiveAgentStatus';
 import { InlineCode } from './inlineCode';
 import { SetupDuration } from './SetupStepDetails';
-import { SteerBadge } from './SteerBadge';
+import { SteerBadge } from '../SteerBadge';
 import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
-import { RunningDot } from './TrajectoryLiveRow';
 import type { TrajectoryRow } from './trajectoryRows';
 import type { TrajectoryStep } from './trajectorySteps';
 import { isProse, stepDetail, stepLabel } from './trajectoryStepText';
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
-  failed: 'text-rose-600 dark:text-rose-400',
-  waiting: 'text-amber-600 dark:text-amber-400',
+  failed: 'text-status-error',
+  waiting: 'text-status-info',
   not_recorded: 'text-muted',
 };
 
@@ -30,11 +32,7 @@ const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
 function stateNote(step: TrajectoryStep, t: Translator) {
   if (step.runOutcome) return null;
   if (step.status === 'failed') {
-    return (
-      <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
-        {t('trajectory.failed')}
-      </span>
-    );
+    return <span className="shrink-0 text-[12px] text-status-error">{t('trajectory.failed')}</span>;
   }
   if (step.status === 'skipped') {
     return <span className="shrink-0 text-[12px] text-muted">{t('trajectory.skipped')}</span>;
@@ -42,7 +40,7 @@ function stateNote(step: TrajectoryStep, t: Translator) {
   // A setup's own line says how far it is.
   if (step.status !== 'waiting' || step.setup) return null;
   return (
-    <span className="shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
+    <span className="shrink-0 text-[12px] text-status-info">
       {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
     </span>
   );
@@ -55,22 +53,16 @@ function durationTone(inspectorOpen: boolean): string {
   }`;
 }
 
-function StepDuration({
-  step,
-  startedAt,
-  inspectorOpen,
-}: {
-  step: TrajectoryStep;
-  startedAt?: string | null;
-  inspectorOpen: boolean;
-}) {
+function StepDuration({ step, inspectorOpen }: { step: TrajectoryStep; inspectorOpen: boolean }) {
   const t = useT();
   const className = durationTone(inspectorOpen);
-  if (step.setup) return <SetupDuration {...{ step, startedAt, className }} />;
-  if (step.timing.durationMs === null) return null;
+  if (step.setup) return <SetupDuration setup={step.setup} className={className} />;
+  const { durationMs, clock } = step.timing;
+  if (durationMs === null) return null;
+  const title = t(clock === 'exact' ? 'stepDetails.duration' : 'stepDetails.callToResult');
   return (
-    <span data-step-duration title={t('stepDetails.callToResult')} className={className}>
-      {formatDuration(step.timing.durationMs)}
+    <span data-step-duration title={durationTip(durationMs, title)} className={className}>
+      {formatDuration(durationMs)}
     </span>
   );
 }
@@ -83,8 +75,8 @@ function rowTone(step: TrajectoryStep, open: boolean): string {
   if (step.status !== 'failed') {
     return `hover:bg-surface-hover ${open ? 'bg-surface-hover' : ''}`;
   }
-  return `shadow-[inset_3px_0_0_0_theme(colors.rose.500)] hover:bg-rose-100/70 dark:hover:bg-rose-500/15 ${
-    open ? 'bg-rose-100 dark:bg-rose-500/20' : 'bg-rose-50/70 dark:bg-rose-500/[0.07]'
+  return `shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))] ${
+    open ? 'bg-status-error-tint' : 'bg-status-error-tint/60 hover:bg-status-error-tint'
   }`;
 }
 
@@ -98,7 +90,7 @@ function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
   const task = taskStepText(t, step);
   if (task) {
     return (
-      <span className="font-sans text-gray-700 dark:text-gray-300">
+      <span className="font-sans text-secondary">
         <InlineCode text={task} />
       </span>
     );
@@ -134,19 +126,20 @@ export function TurnHeader({
     <div
       data-list-row=""
       data-turn-job={step.jobId}
-      className={`flex items-center gap-2 border-b border-border px-3 pb-1.5 pt-3 ${row.tone}`}
+      className={`flex items-center gap-2 border-b border-border px-3 pb-1.5 pt-3 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0 ${row.tone}`}
     >
       <span className="text-[12px] font-medium text-muted">
         {t('turnNavigation.turn', { turn: step.turnNo })}
       </span>
       {row.runDetails ? (
-        <button
-          type="button"
+        <Button
+          look="text"
           onClick={() => onOpenRun(step.jobId, step.turnNo)}
-          className="ui-focus-ring -mr-1.5 ml-auto rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
+          // Under a finger it is as high as the header, down to the edge of the first row.
+          className="-my-[3px] ml-auto [@media(pointer:coarse)]:-mb-px [@media(pointer:coarse)]:mt-0"
         >
           {t('trajectory.runDetails')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -156,21 +149,6 @@ export function TurnHeader({
 function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
   return `${grouped ? 'ml-[15px] border-l border-border' : ''} ${range === 'outside' ? 'opacity-25' : ''}`;
 }
-
-/**
- * Each clears AA on the page and on a hovered row, which amber-700 does not: a tool's name is
- * orange-700.
- */
-const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
-  user: 'text-sky-700 dark:text-sky-400',
-  assistant: 'text-violet-700 dark:text-violet-400',
-  tool: 'text-orange-700 dark:text-amber-400',
-  system: 'text-muted',
-  runtime: 'text-muted',
-  workspace: 'text-muted',
-};
-
-export const TOOL_INK = ACTOR_INK.tool;
 
 /**
  * A call is named by its tool, so its role is for screen readers and the column stays empty: calls
@@ -195,14 +173,13 @@ function StepRole({ step }: { step: TrajectoryStep }) {
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
   const labelTone =
-    STATUS_TONE[step.status] ??
-    (step.kind === 'tool' ? TOOL_INK : 'text-gray-800 dark:text-gray-200');
+    STATUS_TONE[step.status] ?? (step.kind === 'tool' ? TOOL_INK : 'text-foreground');
   return (
     <>
       <SteerBadge steer={step.steer} shrinks />
       {step.delegationParentKey ? (
         <span
-          className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
+          className={`shrink-0 text-[12px] ${SUBAGENT_INK}`}
           title={t('trajectory.delegatedTitle')}
         >
           {t('trajectory.delegated')}
@@ -238,7 +215,6 @@ function StepRowView({
   running,
   wrap = false,
   grouped = false,
-  runStartedAt,
   onSelect,
 }: Pick<TrajectoryRow, 'step' | 'tone' | 'context'> & {
   open: boolean;
@@ -252,8 +228,6 @@ function StepRowView({
   wrap?: boolean;
   /** One of an open group of repeated calls, under the group's line. */
   grouped?: boolean;
-  /** A setup step: when the turn's newest run started. */
-  runStartedAt?: string | null;
   onSelect: (key: string) => void;
 }) {
   const t = useT();
@@ -275,14 +249,14 @@ function StepRowView({
         data-delegation-parent-key={step.delegationParentKey}
         onClick={() => onSelect(step.key)}
         aria-current={open ? 'true' : undefined}
-        className={`relative flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${tone}`}
+        className={`relative flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3 ${rowTone(step, open)} ${tone}`}
       >
         {context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
         <StepRole step={step} />
         <span className={half}>
           <StepName step={step} />
           <span
-            className={`min-w-0 flex-1 [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-gray-700 dark:text-gray-300'}`}
+            className={`min-w-0 flex-1 text-secondary [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono' : ''}`}
           >
             {reading ? <ToolCallRowText reading={reading} /> : null}
             {reading ? null : <RowText step={step} wrap={wrap} />}
@@ -304,11 +278,11 @@ function StepRowView({
             // The list's status line reads the time to screen readers: here it would change the
             // button's name every second.
             <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-muted">
-              <RunningDot />
+              <LiveDot size="sm" />
               <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />
             </span>
           ) : null}
-          <StepDuration step={step} startedAt={runStartedAt} inspectorOpen={inspectorOpen} />
+          <StepDuration step={step} inspectorOpen={inspectorOpen} />
         </span>
       </button>
     </div>

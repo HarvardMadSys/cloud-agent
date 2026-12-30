@@ -1,21 +1,11 @@
 'use client';
 
-import { useState } from 'react';
 import { useT } from '@/components/providers';
-import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
-import { useNow } from '@/lib/useNow';
-import {
-  isLiveRunState,
-  RUN_STATE_LABELS,
-  runClock,
-  runElapsed,
-  type RunState,
-  type RunTimeJob,
-} from '../runState';
-import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
-
-/** "2m 05s" while the seconds tick, so that the pill does not change width twice a minute. */
-const steadySeconds = (clock: string) => clock.replace(/m (?=\ds$)/, 'm 0');
+import { TONE_FILL, TONE_GROUND } from '@/design/colors/states';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import type { RunState, RunTimeJob } from '../runState';
+import { RUN_STATE_TONES } from '../stateTones';
+import { useFirstSeen, useRunStatus } from './useRunStatus';
 
 /**
  * The run's state in the task header, and how long it has taken, which stands at the pill's end.
@@ -24,7 +14,7 @@ const steadySeconds = (clock: string) => clock.replace(/m (?=\ds$)/, 'm 0');
  * part or a digit, as at 1m, 10m and 1h; once the run has ended, it is as wide as its words. Not a
  * live region: the transcript's status line announces what the agent does. In a header narrower
  * than 42rem it shows the time while the run is live, and the state once it has ended
- * (`agent-conversation-status` in `globals.css`).
+ * (`agent-conversation-status` in `task-header.css`).
  */
 export function RunStatusPill({
   job,
@@ -34,27 +24,18 @@ export function RunStatusPill({
   run: RunState;
 }) {
   const t = useT();
-  // A state passed through is said long enough to read; one the run ends in, at once.
-  const run = useHeldState(state, `${job.id}:${state}`, !isLiveRunState(state));
-  const live = isLiveRunState(run);
-  const now = useNow(live);
-  // When the page first saw this run, for a row that does not say when it started.
-  const [observed, setObserved] = useState(() => ({ id: job.id, at: Date.now() }));
-  if (observed.id !== job.id) setObserved({ id: job.id, at: Date.now() });
-  const elapsed = runElapsed(job, run, now, observed.at);
-  const label = t(RUN_STATE_LABELS[run]);
-  const clock = elapsed === undefined ? undefined : runClock(elapsed);
+  const { run, live, label, clock, shownClock } = useRunStatus(job, state, useFirstSeen(job.id));
   return (
     <span
       role="group"
       aria-label={t('runState.region')}
       title={clock ? `${label} · ${clock}` : label}
       data-live={live}
-      className="agent-conversation-status inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-muted pl-2 pr-2.5 text-xs text-foreground ring-1 ring-inset ring-border/70"
+      className={`agent-conversation-status inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-2 pr-2.5 text-xs text-foreground ring-1 ring-inset ring-border/70 transition-colors duration-gentle ${TONE_GROUND[RUN_STATE_TONES[run]]}`}
     >
       <span
         aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-gentle ${TONE_FILL[RUN_STATE_TONES[run]]} ${
+        className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-gentle forced-colors:bg-[CanvasText] ${TONE_FILL[RUN_STATE_TONES[run]]} ${
           live ? 'ui-pulse motion-reduce:animate-none' : ''
         }`}
       />
@@ -72,7 +53,7 @@ export function RunStatusPill({
           <span
             className={`agent-conversation-clock tabular-nums text-muted ${live ? '' : 'agent-conversation-label'}`}
           >
-            {live ? steadySeconds(clock) : clock}
+            {shownClock}
           </span>
         </>
       ) : null}

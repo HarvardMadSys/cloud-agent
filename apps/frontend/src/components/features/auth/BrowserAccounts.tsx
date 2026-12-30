@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import {
   listBrowserAccounts,
   removeBrowserAccount,
@@ -12,7 +12,7 @@ import {
   switchAccount,
   type BrowserAccounts as Accounts,
 } from '@/lib/api/accounts';
-import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
+import { announceSession, announceSignOut, listenForSession } from '@/lib/auth/sessionSync';
 import { leaving, useAction } from '@/lib/useAction';
 import { clearAccountDrafts } from './accountDrafts';
 import { AccountFrame, AccountNotice } from './AccountFrame';
@@ -91,24 +91,24 @@ export function BrowserAccounts() {
                   </Button>
                 )}
                 {!account.signed_in && (
-                  <Link className="ui-button ui-button-secondary" href="/login?add=1">
+                  <Link className={buttonClass('secondary')} href="/login?add=1">
                     {t('account.login')}
                   </Link>
                 )}
-                <button
-                  className="ui-button ui-button-secondary ui-button-held"
-                  aria-disabled={busy !== false}
+                <Button
+                  held={busy !== false}
                   onClick={() =>
                     void run(async () => {
                       await removeBrowserAccount(account.id);
                       clearAccountDrafts(account.id);
+                      announceSignOut([account.id]);
                       if (account.active) announceSession(null);
                       void load();
                     })
                   }
                 >
                   {t('accounts.remove')}
-                </button>
+                </Button>
               </div>
             </li>
           ))}
@@ -120,18 +120,19 @@ export function BrowserAccounts() {
             {t('accounts.full', { count: accounts?.max_accounts ?? 5 })}
           </p>
         ) : (
-          <Link className="ui-button ui-button-secondary" href="/login?add=1">
+          <Link className={buttonClass('secondary')} href="/login?add=1">
             {t('accounts.add')}
           </Link>
         )}
         {accounts && accounts.accounts.length > 0 && (
-          <button
-            className="ui-button ui-button-secondary ui-button-held"
-            aria-disabled={busy !== false}
+          <Button
+            held={busy !== false}
             onClick={() =>
               void run(async () => {
                 await signOutEverywhereHere();
-                for (const { id } of accounts.accounts) clearAccountDrafts(id);
+                const ids = accounts.accounts.map(({ id }) => id);
+                ids.forEach(clearAccountDrafts);
+                announceSignOut(ids);
                 announceSession(null);
                 window.location.assign('/login');
                 await leaving();
@@ -139,7 +140,7 @@ export function BrowserAccounts() {
             }
           >
             {t('accounts.signOutAll')}
-          </button>
+          </Button>
         )}
       </div>
     </AccountFrame>

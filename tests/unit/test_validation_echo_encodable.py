@@ -19,11 +19,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app
+from cloud_agent.domain.agent_access import AgentAccess
 
 JSON = {"Content-Type": "application/json"}
 #: A body whose one key is the first half of an emoji's surrogate pair, as JSON
@@ -55,6 +56,7 @@ class _Gateway:
 @pytest.fixture
 def client() -> TestClient:
     app = create_app()
+    use_services(app)
     app.dependency_overrides[get_owner_directory] = _Gateway
     app.dependency_overrides[authenticate_agent_owner] = lambda: {
         "user_id": "user-owner",
@@ -68,7 +70,7 @@ def client() -> TestClient:
     ("path", "body", "field"),
     [
         (
-            "/v1/agent/skills",
+            "/v1/skills",
             {"name": "review \ud83d", "description": "Review.", "instructions": "Read it."},
             "name",
         ),
@@ -97,7 +99,7 @@ def test_an_input_nested_past_python_s_recursion_limit_is_answered_without_it(
     depth = 5_000
     body = '{"name": ' + "[" * depth + "]" * depth + ", " + SKILL + "}"
 
-    response = client.post("/v1/agent/skills", content=body.encode(), headers=JSON)
+    response = client.post("/v1/skills", content=body.encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
     assert response.json() == NAME_NOT_A_STRING
@@ -114,7 +116,7 @@ def test_a_number_json_has_no_spelling_for_is_answered_without_it_or_a_warning(
     body = '{"name": ' + number + ", " + SKILL + "}"
 
     with caplog.at_level(logging.WARNING, logger="cloud_agent.app"):
-        response = client.post("/v1/agent/skills", content=body.encode(), headers=JSON)
+        response = client.post("/v1/skills", content=body.encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
     assert response.json() == NAME_NOT_FINITE
@@ -124,7 +126,7 @@ def test_a_number_json_has_no_spelling_for_is_answered_without_it_or_a_warning(
 def test_an_input_the_answer_could_write_is_not_repeated_either(client: TestClient) -> None:
     body = '{"name": [[[]]], ' + SKILL + "}"
 
-    response = client.post("/v1/agent/skills", content=body.encode(), headers=JSON)
+    response = client.post("/v1/skills", content=body.encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
     assert response.json() == NAME_NOT_A_STRING
@@ -150,7 +152,7 @@ def test_an_administrator_s_key_holding_half_a_surrogate_pair_is_answered_422(
     answer = _refused_half_pair_key(
         client,
         "PUT",
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         {"Authorization": "Bearer validation-echo-admin-token"},
     )
 
@@ -162,7 +164,7 @@ def test_an_administrator_s_key_holding_half_a_surrogate_pair_is_answered_422(
 def test_an_environment_key_holding_half_a_surrogate_pair_is_answered_422(
     client: TestClient,
 ) -> None:
-    answer = _refused_half_pair_key(client, "POST", "/v1/agent/environments")
+    answer = _refused_half_pair_key(client, "POST", "/v1/environments")
 
     (error,) = answer["detail"]
     assert set(error) == {"loc", "msg", "type"}
@@ -170,7 +172,7 @@ def test_an_environment_key_holding_half_a_surrogate_pair_is_answered_422(
 
 
 def test_a_rewrite_key_holding_half_a_surrogate_pair_is_answered_422(client: TestClient) -> None:
-    answer = _refused_half_pair_key(client, "POST", "/v1/agent/prompts/rewrite")
+    answer = _refused_half_pair_key(client, "POST", "/v1/prompts/rewrite")
 
     assert answer["detail"]["error"]["fields"] == ["\ufffd"]
 
@@ -178,6 +180,6 @@ def test_a_rewrite_key_holding_half_a_surrogate_pair_is_answered_422(client: Tes
 def test_a_model_connection_key_holding_half_a_surrogate_pair_is_answered_422(
     client: TestClient,
 ) -> None:
-    answer = _refused_half_pair_key(client, "POST", "/v1/agent/model-connections")
+    answer = _refused_half_pair_key(client, "POST", "/v1/model-connections")
 
     assert [field["field"] for field in answer["error"]["fields"]] == ["\ufffd"]

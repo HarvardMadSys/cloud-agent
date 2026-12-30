@@ -1,15 +1,14 @@
 """A payload nested deeper than Python's recursion limit is reported, and stored shallow.
 
 A tool's input is the model's to shape, so a host is handed values nested as
-deep as a JSON parser reads. Every walk over a payload keeps its own stack: the
-sandbox manager normalizes such an event, the runner redacts and uploads it,
-and the control plane stores it. What is stored nests no deeper than
-``MAX_EVENT_PAYLOAD_DEPTH``. A deeper value is kept as its JSON text, as an
-oversized one is, so the pages a thread is read from can still serialize it.
-That text is made only from a payload that has already been redacted: the
-runner flattens in ``_event_json`` after ``append_event`` redacts, the control
-plane in ``encode_event_payload``. Each is encoded once when nothing needs
-replacing or flattening, and exactly as before when something does.
+deep as a JSON parser reads. Every walk over a payload keeps its own stack.
+What is stored nests no deeper than ``MAX_EVENT_PAYLOAD_DEPTH``. A deeper value
+is kept as its JSON text, as an oversized one is, so the pages a thread is read
+from can still serialize it. That text is made only from a payload that has
+already been redacted, by ``encode_event_payload``: in the log that a host
+writes, and on the control plane for a host that still uploads events. A
+payload is encoded once when nothing needs replacing or flattening, and exactly
+as before when something does.
 """
 
 from __future__ import annotations
@@ -18,20 +17,17 @@ import json
 from typing import Any
 
 import pytest
-from tests.support.event_uploads import event_json
-from tests.unit.test_event_sender import _control, _Plane
+from tests.support.record_plane import RecordPlane, client_of
 
 from cloud_agent.schemas.events import WorkerEventRequest
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_shared.event_payloads import (
     FLATTENING_NOTICE,
     MAX_EVENT_PAYLOAD_BYTES,
     MAX_EVENT_PAYLOAD_DEPTH,
-    NUMBER_NOTICE,
     encode_event_payload,
     flattened_event_payload,
 )
-from cloud_agent_shared.storable_text import storable_json
 
 #: Far past the 1,000 frames Python allows, and well within what ``json`` reads.
 _DEEP = 3000
@@ -57,9 +53,9 @@ def _depth(value: Any) -> int:
     return deepest
 
 
-def _cut(payload: dict[str, Any], key: str = "input") -> Any:
-    """What the deepest array kept under ``key`` holds: the preview, once flattened."""
-    node = payload[key]
+def _cut(payload: dict[str, Any]) -> Any:
+    """What the deepest array kept of the input holds: the preview, once flattened."""
+    node = payload["input"]
     for _ in range(MAX_EVENT_PAYLOAD_DEPTH - 2):
         node = node[0]
     return node[0]
@@ -100,29 +96,14 @@ def test_a_value_past_the_depth_becomes_its_json_text_and_nothing_else_changes()
     assert flattened["tool_use_id"] == "toolu_1"
 
 
-def test_an_upload_carries_a_deep_payload_flattened():
-    """``_event_json`` failed the append, and with it the turn."""
-    body = json.loads(event_json("tool_use", {"input": _nested(_DEEP)}, 7))
-
-    assert (body["event_type"], body["event_seq"]) == ("tool_use", 7)
-    assert _depth(body["payload"]) == MAX_EVENT_PAYLOAD_DEPTH
-    rest = _nested(_DEEP - MAX_EVENT_PAYLOAD_DEPTH + 1)
-    assert _cut(body["payload"]) == json.dumps(rest) + FLATTENING_NOTICE
-
-
-@pytest.mark.parametrize("boundary", ["upload", "request"])
-def test_what_is_stored_nests_no_deeper_and_stays_within_the_size_bound(boundary):
+def test_what_is_stored_nests_no_deeper_and_stays_within_the_size_bound():
     # Each quote and backslash doubles when the JSON text is quoted again, so
     # a payload just inside the size bound is over it once flattened.
     leaf = '"\\' * (MAX_EVENT_PAYLOAD_BYTES // 6)
     payload = {"tool_use_id": "toolu_1", "input": _nested(MAX_EVENT_PAYLOAD_DEPTH + 5, leaf)}
     assert len(json.dumps(payload).encode()) < MAX_EVENT_PAYLOAD_BYTES
 
-    if boundary == "upload":
-        sent = json.loads(event_json("tool_use", payload, 1))["payload"]
-        stored = WorkerEventRequest(event_type="tool_use", payload=sent).payload
-    else:
-        stored = WorkerEventRequest(event_type="tool_use", payload=payload).payload
+    stored = encode_event_payload(payload)
 
     assert len(stored.json.encode("utf-8")) <= MAX_EVENT_PAYLOAD_BYTES
     assert stored["truncated"] is True
@@ -164,27 +145,18 @@ def test_a_secret_nested_past_the_depth_is_masked_before_its_preview_is_made(fie
     # first level past the depth, and its ``argv`` the second.
     payload = {field: _chain_to(MAX_EVENT_PAYLOAD_DEPTH - 1, last_key, secret_bearing)}
     assert _depth(payload) == MAX_EVENT_PAYLOAD_DEPTH + 2
-    plane = _Plane()
-    control = _control(plane)
-    control.add_secrets({"TOKEN": _SECRET})
+    plane = RecordPlane()
+    control = client_of(plane, secrets={"TOKEN": _SECRET})
     try:
         control.append_event(NormalizedEvent("tool_use", payload))
         control.flush()
     finally:
         control.close()
 
-    (event,) = plane.events()
-    assert _CORE not in json.dumps(event)
-    assert _depth(event["payload"]) == MAX_EVENT_PAYLOAD_DEPTH
-    node = event["payload"][field]
-    while "k" in node:
-        node = node["k"]
-    preview = node[last_key]
-    assert preview.endswith(FLATTENING_NOTICE)
-    assert json.loads(preview.removesuffix(FLATTENING_NOTICE)) == {
-        "note": "token [secret:TOKEN]",
-        "argv": ["--password", "[secret:TOKEN]"],
-    }
+    uploaded = json.dumps(plane.uploads(), ensure_ascii=False)
+    assert _CORE not in uploaded
+    assert uploaded.count("[secret:TOKEN]") == 2
+    assert FLATTENING_NOTICE.strip() in uploaded
 
 
 #: Payloads on each side of every shortcut the encoders take: none to replace,
@@ -202,49 +174,6 @@ _ENCODED_ONCE = {
     "past-the-bound-in-a-long-text": {"pad": "x" * 600, "input": _nested(MAX_EVENT_PAYLOAD_DEPTH)},
     "past-the-recursion-limit": {"input": _nested(_DEEP, "\x00")},
 }
-
-
-@pytest.mark.parametrize("name", list(_ENCODED_ONCE))
-def test_an_upload_is_encoded_exactly_as_when_every_event_was_copied(name):
-    payload = _ENCODED_ONCE[name]
-    before = json.dumps(
-        storable_json(
-            {
-                "event_type": "tool_use",
-                "payload": flattened_event_payload(payload),
-                "event_seq": 3,
-                "occurred_at": "2026-01-01T00:00:00.000000+00:00",
-            }
-        ),
-        ensure_ascii=False,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-
-    assert event_json("tool_use", payload, 3) == before
-
-
-def test_a_value_that_is_not_json_still_fails_its_append():
-    with pytest.raises(TypeError):
-        event_json("tool_use", {"value": object()}, 3)
-
-
-def test_a_number_json_cannot_write_is_uploaded_as_a_notice():
-    """A CLI line can hold NaN and infinity, which failed the append."""
-    line = '{"a": NaN, "b": [Infinity, -Infinity, 1e999], "c": "NaN\\u0000", "d": 1.5}'
-    payload = {"input": json.loads(line), "deep": _nested(MAX_EVENT_PAYLOAD_DEPTH, float("nan"))}
-
-    body = json.loads(event_json("tool_use", payload, 3))
-
-    assert body["event_seq"] == 3
-    sent = body["payload"]
-    assert sent["input"] == {
-        "a": NUMBER_NOTICE,
-        "b": [NUMBER_NOTICE] * 3,
-        "c": "NaN\ufffd",
-        "d": 1.5,
-    }
-    assert _cut(sent, "deep") == "[NaN]" + FLATTENING_NOTICE
 
 
 @pytest.mark.parametrize("name", list(_ENCODED_ONCE))

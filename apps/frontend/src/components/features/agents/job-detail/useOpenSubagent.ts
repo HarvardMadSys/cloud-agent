@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useBackCloses } from '@/lib/backCloses';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import type { AgentEvent } from '../types';
 import { subagentStartedBy, turnActivityOverview } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
@@ -22,18 +23,18 @@ export function useOpenSubagent({
   panels,
   currentTurn,
   historyTurns,
-  events,
+  trajectory,
   threadJobs,
   t,
 }: {
   panels: JobDetailPanels;
   currentTurn: ConversationTurnDescription;
   historyTurns: ConversationTurnDescription[];
-  events: readonly StoredEvent[];
+  trajectory: Trajectory;
   threadJobs: readonly AgentJobApi[];
   t: Translator;
 }) {
-  const { tab, setTab, subagent, setSubagent, trajectorySteps } = panels;
+  const { tab, column, setTab, subagent, setSubagent, trajectorySteps } = panels;
   // A subagent is named by the turn that started it. One no longer shown, because another attempt
   // was selected, returns to the Chat it replaced.
   const turnOf = useCallback(
@@ -58,13 +59,15 @@ export function useOpenSubagent({
   const open = useMemo(() => (openSubagent ? [openSubagent] : []), [openSubagent]);
   const [record] = useSubagentTranscripts({
     enabled: openSubagentJobId !== undefined,
-    events,
+    trajectory,
     jobId: openSubagentJobId ?? '',
     subagents: open,
     threadJobs,
   });
   const subagentEvents = record?.events ?? NO_EVENTS;
-  const showingSubagent = tab === 'chat' && openSubagent !== undefined;
+  const showingSubagent = column === 'chat' && openSubagent !== undefined;
+  // Under a page over it, that page closes first.
+  useBackCloses(showingSubagent && tab === 'chat', () => setSubagent(null));
   // Every delegating call reads this through context, so it keeps one identity while the run
   // streams.
   const turnOfRef = useRef(turnOf);
@@ -91,11 +94,8 @@ export function useOpenSubagent({
     [currentTurn, historyTurns, t, tab],
   );
   const shownTrajectorySteps = useMemo(
-    () =>
-      openSubagent && openSubagentJobId
-        ? subagentSteps(trajectorySteps, events, openSubagentJobId, openSubagent)
-        : trajectorySteps,
-    [events, openSubagent, openSubagentJobId, trajectorySteps],
+    () => (openSubagent ? subagentSteps(trajectorySteps, openSubagent) : trajectorySteps),
+    [openSubagent, trajectorySteps],
   );
   return {
     /** The subagent open in Chat, while the turn that started it is shown. */

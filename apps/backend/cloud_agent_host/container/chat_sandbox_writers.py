@@ -1,9 +1,14 @@
 """Stop a sandbox's shared-workspace writers for one capture, then resume exactly them.
 
 A workspace snapshot is consistent only if nothing writes to it meanwhile. Members, terminals and
-setup, and environment operations each run under their own UIDs, so the freeze stops the complete
-census of every such identity, as that identity, recording each process by PID and start time. The
-thaw resumes exactly those and reports a census that changed in between.
+setup, environment operations, and each slot's sandbox MCP servers run under their own UIDs, so the
+freeze stops the complete census of every such identity, as that identity, recording each process by
+PID and start time. The thaw resumes exactly those and reports a census that changed in between.
+
+Two services go on running, as neither writes to the workspace. The sandbox MCP gateway
+(``MCP_SERVICE_UID``) runs no server and writes only its own state. The browser
+(``BROWSER_SERVICE_UID``) stages downloads in its own directory, and a courier with its client's own
+UID, which the freeze stops, copies them from there.
 """
 
 from __future__ import annotations
@@ -17,12 +22,15 @@ from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, Unpack
 
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
+    MCP_RUNNER_UID_BASE,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
+    SHARED_TMPFS,
     RetainedChatLost,
 )
+from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     import subprocess
@@ -47,8 +55,15 @@ _CENSUS_CHANGED = 44
 #: Classify a complete thread group, failing closed on census races. A zombie leader may still have
 #: live workers, so check every task and match both surrounding thread counts. An exited nonleader
 #: makes the census ambiguous: another task may replace it without changing the count.
+#:
+#: A task that starts a program with ``vfork`` waits in the kernel, as ``D``, until the child runs
+#: that program or ends. A stopped child does neither, so the task never shows ``T``. It counts as
+#: stopped if its process has a stop pending, or another thread that has taken one: it then stops
+#: as ``vfork`` returns, before it runs any code of its own. The stop is read first and the wait
+#: after it, so the task cannot have left ``vfork`` before the stop came. Any other ``D`` can be a
+#: write that is still to end.
 TASK_STATE_SCRIPT = (
-    "writer_state() { proc=$1; seen=0; live=0; stopped=1; "
+    "writer_state() { proc=$1; seen=0; live=0; stopped=1; halted=0; waiting=''; "
     'threads=$(sed -n "s/^Threads:[[:space:]]*//p" "$proc/status" 2>/dev/null || :); '
     'case "$threads" in ""|0|*[!0-9]*) printf "%s" unknown; return;; esac; '
     'for task in "$proc"/task/[0-9]*; do '
@@ -56,9 +71,16 @@ TASK_STATE_SCRIPT = (
     'state=$(set -- $fields; printf "%s" "${1:-}"); '
     'case "$state" in Z|X|x) '
     'if [ "${task##*/}" != "${proc##*/}" ]; then '
-    'printf "%s" unknown; return; fi;; T|t) live=1;; '
+    'printf "%s" unknown; return; fi;; T) live=1; halted=1;; t) live=1;; '
+    'D) live=1; waiting="$waiting $task";; '
     '"") printf "%s" unknown; return;; *) live=1; stopped=0;; esac; '
     "seen=$((seen + 1)); done; "
+    'if [ -n "$waiting" ] && [ "$halted" = 0 ]; then '
+    'case $(sed -n "s/^ShdPnd:[[:space:]]*//p" "$proc/status" 2>/dev/null || :) in '
+    # SIGSTOP is bit 18 of the mask, in its fifth hexadecimal digit from the right.
+    "*[4-7c-f]????) ;; *) stopped=0;; esac; fi; "
+    'for task in $waiting; do case $(cat "$task/wchan" 2>/dev/null || :) in '
+    "kernel_clone|wait_for_vfork_done) ;; *) stopped=0;; esac; done; "
     'current_threads=$(sed -n "s/^Threads:[[:space:]]*//p" '
     '"$proc/status" 2>/dev/null || :); '
     'if [ "$threads" != "$seen" ] || [ "$current_threads" != "$seen" ]; then '
@@ -68,6 +90,14 @@ TASK_STATE_SCRIPT = (
     'else printf "%s" running; fi; }; '
 )
 
+#: Whether the directory of the receipt at ``$1`` is the caller's alone. The private tmpfs mounts
+#: are. In the shared tmpfs it is made here, or was by an earlier script: ``mkdir`` never takes over
+#: what another user put at that name, and neither a link nor another user's directory passes.
+_OWN_DIRECTORY_SCRIPT = (
+    f'own_directory() {{ case "$1" in {SHARED_TMPFS}/*) directory=${{1%/*}}; '
+    'mkdir -m 700 -- "$directory" 2>/dev/null || :; '
+    '[ -d "$directory" ] && [ ! -L "$directory" ] && [ -O "$directory" ];; esac; }; '
+)
 
 #: The owner of every process, a line each. ``stat`` exits 1 when one ended meanwhile, having listed
 #: the others; any other failure, such as being killed part-way, may have cut the list short.
@@ -110,7 +140,7 @@ def side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseExc
 
     helpers = []
     for _ in range(min(len(calls), IDENTITIES_AT_ONCE) - 1):
-        helper = threading.Thread(target=work, name="writer-freeze", daemon=True)
+        helper = threading.Thread(target=carry(work), name="writer-freeze", daemon=True)
         try:
             helper.start()
         except RuntimeError:
@@ -122,8 +152,18 @@ def side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseExc
     return [outcomes[index] for index in range(len(calls))]
 
 
+def _slotless_uids(spec: ChatSandboxSpec) -> list[int]:
+    """Every identity beside the sandbox user and the members that may write to the workspace.
+
+    A slot's MCP servers outlive its turns and its member, so they are found by what runs and not by
+    which slots the caller names.
+    """
+    runners = range(MCP_RUNNER_UID_BASE, MCP_RUNNER_UID_BASE + spec.resident_slot_capacity)
+    return [*ENVIRONMENT_UIDS, *ACTION_UIDS, *runners]
+
+
 def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
-    """Enumerate active operation identities without reading their environments."""
+    """Enumerate active operation and MCP runner identities without reading their environments."""
     result = manager.exec_capture(
         spec, ["/bin/sh", "-c", _PROCESS_OWNERS], workdir="/", timeout_s=10
     )
@@ -134,7 +174,7 @@ def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> li
     # The sandbox's own first process is always there: a list without it is not one.
     if result.returncode or manager.backend.uid not in owners:
         raise SandboxError("Environment writer census could not be verified")
-    return sorted(owners.intersection((*ENVIRONMENT_UIDS, *ACTION_UIDS)))
+    return sorted(owners.intersection(_slotless_uids(spec)))
 
 
 def _writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec, slot_ids: list[int]) -> list[int]:
@@ -178,10 +218,11 @@ def freeze(
     # costs another round, since it may have forked during the scan.
     # The host can lose a reply after its census stopped writers. Once it has stopped anything, the
     # census therefore gives up at its own deadline and resumes through its trap. Its receipt, in
-    # the identity's private tmpfs, names itself first and records each writer before stopping it,
-    # so recovery resumes exactly those. Recovery leaves a receipt itself for a census that had not
-    # begun by then: that one finds its receipt taken, and ends before it stops anything.
-    script = TASK_STATE_SCRIPT + (
+    # a directory only the identity can write, names itself first and records each writer before
+    # stopping it, so recovery resumes exactly those. Recovery leaves a receipt itself for a census
+    # that had not begun by then: that one finds its receipt taken, and ends before it stops
+    # anything.
+    script = (TASK_STATE_SCRIPT + _OWN_DIRECTORY_SCRIPT) + (
         'set -eu; expected_uid="$1"; committed=0; receipt=""; already=""; receipt_file="$2"; '
         "resume_receipt() { "
         '[ "$committed" = 0 ] || return 0; '
@@ -196,6 +237,7 @@ def freeze(
         'in_time() { read -r now _ < /proc/uptime; [ "${now%%.*}" -lt "$deadline" ]; }; '
         'raw=$(cat "/proc/$$/stat"); fields=${raw##*) }; '
         'started=$(set -- $fields; printf "%s" "${20:-}"); '
+        'own_directory "$receipt_file" || { echo "the receipt has no directory" >&2; exit 48; }; '
         'set -C; printf "%s:%s\\n" "$$" "$started" > "$receipt_file"; set +C; '
         "while :; do round=$((round + 1)); stable=1; "
         'for proc in /proc/[0-9]*; do [ -z "$receipt" ] || in_time || exit 47; '
@@ -380,7 +422,7 @@ def thaw(
             )
         return parse_frozen_processes(
             read.stdout,
-            allowed_uids={manager.backend.uid, *members, *ENVIRONMENT_UIDS, *ACTION_UIDS},
+            allowed_uids={manager.backend.uid, *members, *_slotless_uids(spec)},
         )
 
     # All only read, and all end before the exact census of the identity they run as.
@@ -434,14 +476,14 @@ def thaw(
 
 
 def _possible_operations(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
-    """The operation identities that may have stopped processes, listed once more.
+    """The operation and MCP runner identities that may have stopped processes, listed once more.
 
     Every one of them, an exec each, only when the list fails again.
     """
     try:
         return manager.operation_writer_uids(spec)
     except SandboxError:
-        return [*ENVIRONMENT_UIDS, *ACTION_UIDS]
+        return _slotless_uids(spec)
 
 
 def _exec_timeout_s(until: float | None) -> float:
@@ -491,15 +533,27 @@ def encode_frozen_processes(
 
 
 def receipt_path(manager: MemberExecMixin, spec: ChatSandboxSpec, uid: int, token: str) -> str:
-    """Name one identity's census receipt in the tmpfs only it can write."""
+    """Name one identity's census receipt in the directory only it can write.
+
+    The identity itself could forge its receipt, wherever that is. That gains it nothing: only the
+    freeze's scripts read a receipt, as that same identity and without any capability, and they
+    signal only processes it owns, which it can signal anyway.
+
+    Every directory is on a tmpfs, so that a freeze also works on a full disk, such as for a restore
+    that frees space. An MCP runner has no tmpfs of its own: its private directory in the shared one
+    is made by the freeze's scripts (:data:`_OWN_DIRECTORY_SCRIPT`). Whoever reads the token in a
+    script's arguments can take that name first, which fails the freeze and stops nothing.
+    """
     if uid == manager.backend.uid:
         directory = ACTIVATION_TMPFS
     elif uid in (*ENVIRONMENT_UIDS, *ACTION_UIDS):
         directory = f"/run/agent-environments/{uid}"
     elif 0 <= uid - MEMBER_UID_BASE < spec.resident_slot_capacity:
         directory = f"{MEMBER_TMPFS_ROOT}/{uid - MEMBER_UID_BASE}"
+    elif 0 <= uid - MCP_RUNNER_UID_BASE < spec.resident_slot_capacity:
+        directory = f"{SHARED_TMPFS}/snapshot-{token}-{uid}"
     else:
-        raise ValueError("snapshot writer identity has no private tmpfs")
+        raise ValueError("snapshot writer identity has no private directory")
     return f"{directory}/snapshot-{token}.receipt"
 
 
@@ -542,7 +596,7 @@ def _resume(
         uid: [(pid, started) for pid, owner, started in frozen if owner == uid]
         for uid in target_uids
     }
-    script = TASK_STATE_SCRIPT + (
+    script = (TASK_STATE_SCRIPT + _OWN_DIRECTORY_SCRIPT) + (
         'set -u; exact="$1"; expected_uid="$2"; receipt_file="$3"; already="$4"; abandoned="$5"; '
         "shift 5; "
         'unknown=0; if [ "$exact" = 1 ]; then for proc in /proc/[0-9]*; do '
@@ -554,6 +608,8 @@ def _resume(
         'started=$(set -- $fields; printf "%s" "${20:-}"); found=0; '
         'for item in "$@" $already; do [ "$item" = "$pid:$started" ] && found=1; done; '
         '[ "$found" = 1 ] || unknown=1; done; fi; '
+        # Another user's directory holds no receipt of this identity, and no census begins with it.
+        'own_directory "$receipt_file" || receipt_file=""; '
         '[ "$abandoned" = 0 ] || (set -C; echo abandoned > "$receipt_file") 2>/dev/null || :; '
         # A census that has just begun has made its receipt and is about to name itself in it.
         'attempt=0; while [ -f "$receipt_file" ] && [ ! -s "$receipt_file" ] '
@@ -579,6 +635,7 @@ def _resume(
         '[ "$uid" = "$expected_uid" ] && [ "$current" = "$started" ] '
         '&& kill -CONT "$pid" 2>/dev/null || :; done; '
         '[ -z "$receipt_file" ] || rm -f -- "$receipt_file"; '
+        f'case "$receipt_file" in {SHARED_TMPFS}/*) rmdir -- "${{receipt_file%/*}}" 2>/dev/null;; esac; '
         f'[ "$unknown" = 0 ] || exit {_CENSUS_CHANGED}'
     )
 

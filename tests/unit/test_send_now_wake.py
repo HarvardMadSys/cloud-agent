@@ -10,7 +10,7 @@ import pytest
 from tests.support.observers import subscribers
 
 from cloud_agent.api import turns
-from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.workers.job_event_signal import JobEventSignal
 
 JOB = "ajob_1"
@@ -48,7 +48,7 @@ async def test_the_claim_hands_the_message_over_at_once(monkeypatch):
             job_id=JOB,
             message=MESSAGE,
             owners=None,
-            app_credentials=None,
+            github_app=None,
             signal=signal,
         )
     )
@@ -79,7 +79,7 @@ async def test_without_a_signal_it_still_looks_on_its_clock(monkeypatch):
             job_id=JOB,
             message=MESSAGE,
             owners=None,
-            app_credentials=None,
+            github_app=None,
         )
     )
     await asyncio.sleep(0.05)
@@ -103,7 +103,7 @@ async def test_a_turn_that_ends_first_stops_the_wait(monkeypatch, state):
             job_id=JOB,
             message=MESSAGE,
             owners=None,
-            app_credentials=None,
+            github_app=None,
             signal=signal,
         )
     )

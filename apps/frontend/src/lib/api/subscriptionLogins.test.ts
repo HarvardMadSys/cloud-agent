@@ -14,7 +14,7 @@ it('keeps sign-ins when the server has no quota snapshots', async () => {
   const signal = new AbortController().signal;
 
   await expect(getSubscriptionState(signal)).resolves.toEqual({ kept, snapshots: [] });
-  expect(read).toHaveBeenCalledExactlyOnceWith('/v1/agent/subscription-logins', { signal });
+  expect(read).toHaveBeenCalledExactlyOnceWith('/v1/subscription-logins', { signal });
 });
 
 it('gets the quota and sign-ins in a single request when both are available', async () => {

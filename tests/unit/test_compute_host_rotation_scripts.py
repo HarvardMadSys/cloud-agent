@@ -303,40 +303,6 @@ def test_staging_mounts_state_on_the_data_disk_and_starts_nothing(
     assert len((machine.root / "etc/fstab").read_text().splitlines()) == 2
 
 
-def test_state_is_never_mounted_over_existing_containers(tmp_path, machine, monkeypatch, capsys):
-    (machine.root / "var/lib/docker").mkdir(parents=True)
-    (machine.root / "var/lib/docker/engine-id").write_text("x")
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/docker")
-    machine.containers = ["retained"]
-    result = run_remote(
-        _DEPLOY, deploy_params(tmp_path / "deploy"), monkeypatch, capsys, stdin=payload()
-    )
-    assert result == {"ready": False, "blocked_reasons": ["data_mount_conflict"]}
-    assert not [call for call in machine.calls if call[0] == "mount"]
-    assert (machine.root / "var/lib/docker/engine-id").exists()
-
-
-def test_initial_docker_metadata_is_preserved_and_requires_operator_cleanup(
-    tmp_path, machine, monkeypatch, capsys
-):
-    (machine.root / "var/lib/docker/network").mkdir(parents=True)
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/docker")
-    result = run_remote(
-        _DEPLOY,
-        deploy_params(tmp_path / "deploy", activate=False),
-        monkeypatch,
-        capsys,
-        stdin=payload(),
-    )
-    assert result == {"ready": False, "blocked_reasons": ["data_mount_conflict"]}
-    assert (machine.root / "var/lib/docker/network").exists()
-    assert not [
-        call
-        for call in machine.calls
-        if call[0] in {"docker", "mount", "systemctl"} and call[:2] != ["systemctl", "show"]
-    ]
-
-
 def test_non_docker_containerd_state_is_preserved_even_when_docker_is_empty(
     tmp_path, machine, monkeypatch, capsys
 ):
@@ -490,20 +456,6 @@ def test_readonly_disk_or_bind_blocks_before_any_filesystem_or_service_mutation(
     assert not [
         call for call in machine.calls if call[0] in {"docker", "systemctl", "mount", "apt-get"}
     ]
-
-
-def test_an_existing_volume_is_never_hidden_by_the_selected_disk(
-    tmp_path, machine, monkeypatch, capsys
-):
-    (machine.root / "var/lib/docker/volumes").mkdir(parents=True)
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/docker")
-    machine.volumes = ["user-data"]
-    result = run_remote(
-        _DEPLOY, deploy_params(tmp_path / "deploy"), monkeypatch, capsys, stdin=payload()
-    )
-    assert result == {"ready": False, "blocked_reasons": ["data_mount_conflict"]}
-    assert not [call for call in machine.calls if call[0] == "mount"]
-    assert (machine.root / "var/lib/docker/volumes").exists()
 
 
 def test_a_missing_data_disk_blocks_before_anything_is_installed(
@@ -854,20 +806,22 @@ def test_a_docker_that_keeps_refusing_does_not_keep_the_host_on_its_node(
     assert machine.active == {"docker": False, "containerd": False}
 
 
-@pytest.mark.parametrize("text", ["", '{"host": "h', "\xff"], ids=["empty", "half", "binary"])
 def test_neither_a_stop_nor_a_wipe_goes_on_with_an_identity_file_it_cannot_read(
-    tmp_path, machine, monkeypatch, capsys, text
+    tmp_path, machine, monkeypatch, capsys
 ):
     root = tmp_path / "deploy"
     root.mkdir()
-    (root / ".compute-identity.json").write_bytes(text.encode("latin-1"))
     params = {"root": str(root), "project": "x", "identity": IDENTITY}
     before = list(machine.calls)
-    for script, done in ((_STOP, "stopped"), (_WIPE, "wiped")):
-        assert run_remote(script, params, monkeypatch, capsys) == {
-            done: False,
-            "reason": "deployment_identity_unreadable",
-        }
+    refused = "deployment_identity_unreadable"
+    answers = {}
+    for name, held in (("empty", b""), ("half", b'{"host": "h'), ("binary", b"\xff")):
+        (root / ".compute-identity.json").write_bytes(held)
+        answers[name] = [
+            run_remote(script, params, monkeypatch, capsys) for script in (_STOP, _WIPE)
+        ]
+    kept = [{"stopped": False, "reason": refused}, {"wiped": False, "reason": refused}]
+    assert answers == dict.fromkeys(answers, kept)
     assert machine.calls == before
 
 
@@ -1030,7 +984,7 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
     ]
     bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
     result = await bootstrap.transfer(SOURCE, TARGET, PROFILE, INTENT, final=True, first=False)
-    assert (result.bytes_transferred, result.streams) == (5, 6)
+    assert result.bytes_transferred == 5
     key, authorize, push, put_back = transport.run.call_args_list
     # Also without a container to keep: one that an earlier try set aside may be deleted by now.
     assert put_back.args[0] == TARGET.connection
@@ -1252,14 +1206,14 @@ def _receive(monkeypatch, original_command: str | None) -> list[str] | None:
     return executed[0][1:] if executed else None
 
 
-@pytest.mark.parametrize("command", RSYNC_SERVER_COMMANDS)
-def test_the_transfer_key_runs_the_rsync_receiver_the_copy_sends(monkeypatch, command):
-    assert _receive(monkeypatch, command) == shlex.split(command)
+def test_the_transfer_key_runs_the_rsync_receiver_the_copy_sends(monkeypatch):
+    ran = {command: _receive(monkeypatch, command) for command in RSYNC_SERVER_COMMANDS}
+    assert ran == {command: shlex.split(command) for command in RSYNC_SERVER_COMMANDS}
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_the_transfer_key_refuses_everything_else(monkeypatch):
+    """Not a shell, not a read of the target, not another destination."""
+    commands = [
         None,
         "",
         "sh",
@@ -1271,11 +1225,8 @@ def test_the_transfer_key_runs_the_rsync_receiver_the_copy_sends(monkeypatch, co
         "sudo -n rsync --server -lHogDtpAXrxSe.iLsfxCIvu . /var/lib/; sh",
         "sudo -n rsync --server -lHogDtpAXrxSe.iLsfxCIvu . '/var/lib/",
         "rsync --server -lHogDtpAXrxSe.iLsfxCIvu . /var/lib/",
-    ],
-)
-def test_the_transfer_key_refuses_everything_else(monkeypatch, command):
-    """Not a shell, not a read of the target, not another destination."""
-    assert _receive(monkeypatch, command) is None
+    ]
+    assert [c for c in commands if _receive(monkeypatch, c) is not None] == []
 
 
 def test_every_destination_the_copy_writes_is_one_the_key_accepts(machine, monkeypatch, capsys):

@@ -2,7 +2,8 @@ import { english } from '../english';
 
 /**
  * Fixed sentences of the control plane about MCP servers, word for word as it sends them
- * (`mcp_connections.py`, `mcp_authorization.py`, `oauth.py`, `sandbox_servers.py`). `serviceText`
+ * (`mcp_connections.py`, `mcp_authorization.py`, `oauth.py`, `sandbox_servers.py`,
+ * `server_words.py`). `serviceText`
  * finds the translation by the English. One that is not here shows as it came.
  */
 export const mcpServiceEn = english({
@@ -41,6 +42,12 @@ export const mcpServiceEn = english({
     'this server requires a registered client secret and does not allow automatic registration. Provide a client id and secret for it.',
   'mcpService.gitHubSignInUnavailable':
     'GitHub browser sign-in is not available yet. Use a personal access token or ask the service administrator to enable it.',
+  'mcpService.redirected':
+    'the server redirects this request, and a connection does not follow a redirect',
+  'mcpService.slashMissing':
+    'the server expects a slash at the end of this address: remove this connection and add it again with the slash',
+  'mcpService.slashExtra':
+    'the server expects no slash at the end of this address: remove this connection and add it again without the slash',
   'mcpService.notProvided': '(not provided)',
 
   // The reasons a sign-in's return sends as `mcp_message`; see `describeMcpAuthorizationFailure`.

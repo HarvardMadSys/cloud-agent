@@ -18,8 +18,8 @@ from tests.support.sandbox_restores import (
     state,
 )
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 
 if TYPE_CHECKING:
     from typing import Any
@@ -73,7 +73,7 @@ async def test_it_serves_its_own_chats_past_new_ones(job_pool, job_store: Storag
 async def test_it_restores_no_chat(job_pool, job_store: Storage):
     job, _ = await covered(job_pool, job_store)
     message = await _message(job_pool, job)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", RESTORE_HOST)
 
     assert await claim_on_host(job_store, "runner-c", RESTORE_HOST, storage_low=True) is None
@@ -90,7 +90,7 @@ async def test_the_reason_is_shown_until_a_beat_without_it(
     await enrol_host(job_store, "runner-a", RESTORE_HOST)
 
     async def shown() -> str | None:
-        (host,) = (await pool_snapshot(job_store.host_pool)).hosts
+        (host,) = (await pool_snapshot(job_store)).hosts
         return host.new_sandbox_error
 
     assert await shown() is None
@@ -129,7 +129,7 @@ async def test_only_turns_that_need_a_new_sandbox_wait_for_storage(job_pool, job
 async def test_a_restore_waits_for_storage_too(job_pool, job_store: Storage):
     job, _ = await covered(job_pool, job_store)
     message = await _message(job_pool, job)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", RESTORE_HOST)
     await _beat(job_store, "runner-c", new_sandbox_error=LOW)
     await job_pool.execute(
@@ -164,9 +164,7 @@ async def _pool_member(db, store, hosts) -> CloudLabAutoscaler:
         "DELETE FROM agent_host_admission_holds",
     ):
         await db.execute(statement)
-    return CloudLabAutoscaler(
-        repository=store.compute_resources, host_pool=store.host_pool, expected_deployment_sha=""
-    )
+    return CloudLabAutoscaler(store=store, expected_deployment_sha="")
 
 
 async def _reconcile(db, controller: CloudLabAutoscaler) -> None:

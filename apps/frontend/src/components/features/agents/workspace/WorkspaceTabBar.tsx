@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import {
   SLIDING_INDICATOR,
@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/useSlidingIndicator';
 import { CloseIcon, FolderIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons';
 import { useChangeCount } from './changeCount';
+import { sideChatName } from './partNames';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
@@ -41,7 +42,7 @@ function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onTog
 
 type FixedTab = 'git' | 'terminal' | 'files' | 'environment';
 
-const TAB_GLYPHS: Record<'git' | 'environment', string[]> = {
+export const TAB_GLYPHS: Record<'git' | 'environment', string[]> = {
   git: [
     'M6 3.5v11',
     'M6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
@@ -82,6 +83,7 @@ export function WorkspaceTabBar({
   onSelect,
   onAdd,
   onClose,
+  earlierChats,
   onBack,
   fullScreen = false,
   onToggleFullScreen,
@@ -92,6 +94,8 @@ export function WorkspaceTabBar({
   onSelect: (tab: WorkspaceTab) => void;
   onAdd: () => WorkspaceTab;
   onClose: (id: SideChatTab['id']) => WorkspaceTab;
+  /** Draws the list of the task's side chats; it calls `focus` with the tab it opens. */
+  earlierChats?: (focus: (tab: WorkspaceTab) => void) => ReactNode;
   onBack?: () => void;
   fullScreen?: boolean;
   onToggleFullScreen?: () => void;
@@ -104,14 +108,7 @@ export function WorkspaceTabBar({
     { key: 'terminal', label: t('jobPage.terminal'), fixed: 'terminal' },
     { key: 'files', label: t('jobPage.files'), fixed: 'files' },
     { key: 'environment', label: t('environment.title'), fixed: 'environment' },
-    ...chats.map((chat) => {
-      const label = t(chat.reviewPrompt ? 'review.tab' : 'sideChat.tab');
-      return {
-        key: chat.id,
-        label: chat.number === 1 ? label : `${label} ${chat.number}`,
-        chat,
-      };
-    }),
+    ...chats.map((chat) => ({ key: chat.id, label: sideChatName(chat, t), chat })),
   ];
   // One rule slides under the tabs (`useSlidingIndicator`). The tabs' number,
   // labels and the Git count move a tab without resizing the one selected.
@@ -127,7 +124,7 @@ export function WorkspaceTabBar({
     setFocusTab(null);
   }, [focusTab]);
   return (
-    // A container: below its width for words, the fixed views show as icons (globals.css).
+    // A container: below its width for words, the fixed views show as icons (workspace.css).
     <div className="agent-workspace-tabs relative z-10 flex shrink-0 flex-col border-b border-border bg-surface text-[13px] font-medium">
       <div className="flex min-w-0 px-2 sm:px-3">
         <nav
@@ -190,6 +187,7 @@ export function WorkspaceTabBar({
           />
         </nav>
         <div className="flex shrink-0 items-center pl-1">
+          {earlierChats?.(setFocusTab)}
           <IconButton
             label={t('sideChat.new')}
             title={t('sideChat.new')}

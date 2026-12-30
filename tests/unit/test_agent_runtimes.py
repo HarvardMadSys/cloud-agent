@@ -8,27 +8,25 @@ from typing import Any
 
 import pytest
 from tests.support.model_urls import connection_url
+from tests.support.usage import reported_requests, reported_tokens
 
-from cloud_agent.context.context_profile import ContextProfileAccumulator
-from cloud_agent.domain.thread_stats import AttemptStatsAccumulator
-from cloud_agent_host.runtimes import (
+from cloud_agent_host.cli_connection import ExactBaseUrl, MessagesBaseUrl, RuntimeMCPConfig
+from cloud_agent_host.cli_events.normalized_event import (
     MAX_INIT_TOOLS,
+    NormalizedEvent,
+    cut_once_masked,
+)
+from cloud_agent_host.cli_events.reply_preview import REPLY_PREVIEW, ReplyPreview
+from cloud_agent_host.runtimes import (
     MERGED_MCP_SERVER_NAME,
-    REPLY_PREVIEW,
     AgentRuntime,
     ClaudeCodeRuntime,
     CodexRuntime,
-    ExactBaseUrl,
     KiloRuntime,
-    MessagesBaseUrl,
-    NormalizedEvent,
     OpencodeRuntime,
     PiRuntime,
-    ReplyPreview,
     RuntimeEffortUnsupportedError,
-    RuntimeMCPConfig,
     RuntimeMCPUnavailableError,
-    cut_once_masked,
 )
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.event_payloads import (
@@ -449,8 +447,7 @@ def test_claude_subagent_tool_result_keeps_the_parent_call_identity():
     }
 
 
-@pytest.mark.parametrize("parent", ["", {"id": "untrusted"}])
-@pytest.mark.parametrize("kind", ["assistant", "user"])
+@pytest.mark.parametrize(("parent", "kind"), [("", "assistant"), ({"id": "untrusted"}, "user")])
 def test_claude_does_not_invent_a_parent_call_identity(parent, kind):
     """Only a nonempty recorded string identifies a parent agent call."""
     block = (
@@ -579,13 +576,8 @@ def test_claude_previews_the_answer_text_and_nothing_else():
     assert (
         sum(u["usage"]["output_tokens"] for u in usage) == result.payload["usage"]["output_tokens"]
     )
-    before_result = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    before_result.extend(
-        {"event_type": e.event_type, "payload": e.payload, "seq": seq}
-        for seq, e in enumerate(events, start=1)
-        if e.payload.get("usage_scope") != "attempt"
-    )
-    assert before_result.finish().output_tokens == 14
+    before_result = [e for e in events if e.payload.get("usage_scope") != "attempt"]
+    assert reported_tokens("claude-code", before_result).output_tokens == 14
 
 
 def test_claude_batches_pieces_and_drops_the_rest_at_the_complete_block():
@@ -622,20 +614,15 @@ def test_a_call_reporting_its_output_twice_counts_the_later_total():
     start = {"type": "message_start", "message": {"id": "msg_1", "usage": {"output_tokens": 1}}}
     assert stream(start) is None
     reported = [
-        event.payload
+        event
         for count in (2, 9, 9, 4)
         if (event := stream({"type": "message_delta", "usage": {"output_tokens": count}}))
     ]
-    assert reported == [
+    assert [event.payload for event in reported] == [
         {"usage": {"output_tokens": 2}, "usage_id": "msg_1"},
         {"usage": {"output_tokens": 9}, "usage_id": "msg_1"},
     ]
-    rollup = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    rollup.extend(
-        {"event_type": "usage", "payload": payload, "seq": seq}
-        for seq, payload in enumerate(reported, start=1)
-    )
-    assert rollup.finish().output_tokens == 9
+    assert reported_tokens("claude-code", reported).output_tokens == 9
 
 
 def _claude_call_usage(start: dict[str, Any], *deltas: dict[str, Any]) -> list[dict[str, Any]]:
@@ -698,18 +685,13 @@ def test_the_size_of_a_call_through_our_chat_translator_reaches_the_context_and_
 
     runtime = ClaudeCodeRuntime()
     events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
-    rows = _rows(events)
     [message] = [e.payload for e in events if e.event_type == "message"]
     assert message["usage"]["input_tokens"] == 0
-    profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
-    profile.extend(rows)
-    assert profile.finish()["summary"]["latest_prompt_tokens"] == 50_900
-    stats = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    stats.extend(rows)
-    rollup = stats.finish()
+    assert reported_requests("claude-code", events) == [50_900]
+    tokens = reported_tokens("claude-code", events)
     # Claude Code counts cache reads beside the input.
-    assert (rollup.input_tokens, rollup.cache_read_tokens) == (2_900, 48_000)
-    assert rollup.output_tokens == 7
+    assert (tokens.input_tokens, tokens.cache_read_tokens) == (2_900, 48_000)
+    assert tokens.output_tokens == 7
 
 
 def test_a_call_with_no_input_size_anywhere_reports_its_output_alone():
@@ -741,14 +723,6 @@ def test_a_delta_without_a_usable_output_count_adds_nothing(delta):
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": delta})) is None
 
 
-def _rows(events: list[NormalizedEvent]) -> list[dict[str, Any]]:
-    """``events`` as the ledger's rows of one attempt."""
-    return [
-        {"event_type": event.event_type, "payload": event.payload, "seq": seq, "id": seq}
-        for seq, event in enumerate(events, start=1)
-    ]
-
-
 def _translated_call(message_id: str, *deltas: dict[str, Any]) -> list[dict[str, Any]]:
     """A streamed call that counts its input only as it ends, with its one block's line."""
     empty = {"input_tokens": 0, "output_tokens": 0}
@@ -772,11 +746,9 @@ def test_a_stopped_turn_on_a_translated_model_adds_the_input_of_its_finished_cal
     ]
     runtime = ClaudeCodeRuntime()
     events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
-    stats = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    stats.extend(_rows(events))
-    rollup = stats.finish()
-    assert (rollup.input_tokens, rollup.cache_read_tokens) == (140, 90)
-    assert rollup.output_tokens == 12
+    tokens = reported_tokens("claude-code", events)
+    assert (tokens.input_tokens, tokens.cache_read_tokens) == (140, 90)
+    assert tokens.output_tokens == 12
 
 
 def test_a_message_the_claude_cli_wrote_itself_is_no_model_request():
@@ -791,18 +763,15 @@ def test_a_message_the_claude_cli_wrote_itself_is_no_model_request():
     }
     unsized = {**call, "id": "msg_2", "usage": {"input_tokens": 0, "output_tokens": 0}}
 
-    def summary(*lines: dict[str, Any]) -> dict[str, Any]:
+    def requests(*lines: dict[str, Any]) -> list[int | None]:
         runtime = ClaudeCodeRuntime()
         events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
-        profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
-        profile.extend([*_rows(events), {"event_type": "lifecycle", "payload": {}, "seq": 9}])
-        return profile.finish()["summary"]
+        return reported_requests("claude-code", events)
 
-    sized = summary({"type": "assistant", "message": call}, own)
-    assert (sized["main_requests"], sized["latest_prompt_tokens"]) == (1, 1_210)
+    result = {"type": "result", "subtype": "success"}
+    assert requests({"type": "assistant", "message": call}, own, result) == [1_210]
     # A model's own answer without a size is still a request, of an unknown size.
-    unknown = summary({"type": "assistant", "message": unsized}, own)
-    assert (unknown["main_requests"], unknown["latest_prompt_tokens"]) == (1, None)
+    assert requests({"type": "assistant", "message": unsized}, own, result) == [None]
 
 
 def _pi_contract_lines() -> list[str]:
@@ -908,6 +877,35 @@ def test_pi_failed_tool_result_reports_the_error_flag():
     (event,) = PiRuntime().parse_events(line)
     assert event.event_type == "tool_result"
     assert event.payload["is_error"] is True
+    assert "exit_code" not in event.payload
+
+
+@pytest.mark.parametrize(
+    ("output", "end", "result", "code"),
+    [
+        ("x" * 10_000, "\n\nCommand exited with code 3", {}, 3),
+        ("", "Command exited with code 127", {}, 127),
+        ("x", "\n\nCommand timed out after 5 seconds", {}, None),
+        ("Command exited with code 3", "\n\nCommand aborted", {}, None),
+        ("x", "\n\nCommand exited with code 3", {"isError": False}, None),
+        ("x", "\n\nCommand exited with code 3", {"toolName": "read"}, None),
+    ],
+    ids=["long", "no output", "timed out", "aborted", "no error", "no command"],
+)
+def test_pis_failed_command_keeps_the_exit_code_that_ends_its_result(output, end, result, code):
+    """The end of a long result is not kept, and only it names the code."""
+    message = {
+        "role": "toolResult",
+        "toolCallId": "c-1",
+        "toolName": "bash",
+        "content": [{"type": "text", "text": output + end}],
+        "isError": True,
+        **result,
+    }
+    (event,) = PiRuntime().parse_events(json.dumps({"type": "message_end", "message": message}))
+    kept = cut_once_masked(event.payload, SecretRedactor({}))
+    assert kept.get("exit_code") == code
+    assert len(kept["content"]) < 4_100
 
 
 @pytest.mark.parametrize("message", [{}, {"responseId": 7}])
@@ -1205,8 +1203,8 @@ def test_pi_native_session_is_persisted_and_resumed_explicitly():
 
 @pytest.mark.parametrize(
     "runtime",
-    [CodexRuntime(), PiRuntime(), OpencodeRuntime(), KiloRuntime()],
-    ids=["codex", "pi", "opencode", "kilo"],
+    [ClaudeCodeRuntime(), CodexRuntime(), PiRuntime(), OpencodeRuntime(), KiloRuntime()],
+    ids=["claude", "codex", "pi", "opencode", "kilo"],
 )
 def test_mcp_config_fails_closed_without_an_isolated_relay(runtime):
     """A run whose relay is missing is refused rather than dropping its servers."""
@@ -1513,18 +1511,6 @@ def test_repository_supplied_mcp_config_is_shut_out_even_with_no_servers():
     argv = _mcp_argv()
     assert "--strict-mcp-config" in argv
     assert _mcp_config_of(argv) == {"mcpServers": {}}
-
-
-def test_requesting_mcp_with_no_relay_address_refuses_rather_than_guessing():
-    """**The failure this separation makes possible, refused explicitly.**"""
-    with pytest.raises(RuntimeMCPUnavailableError):
-        ClaudeCodeRuntime().prepare_live(
-            workdir="/tmp/x",
-            model="glm-5.1",
-            model_base_url=connection_url("claude-code"),
-            credential="inference-credential",
-            mcp_config=RuntimeMCPConfig(server_ids=("github",)),
-        )
 
 
 def test_only_runtimes_that_can_also_shut_out_repo_config_report_mcp():

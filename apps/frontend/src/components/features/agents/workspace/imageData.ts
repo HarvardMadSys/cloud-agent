@@ -1,6 +1,7 @@
-// Pictures an agent wrote, as `data:` addresses for an `<img>`. An `<img>` runs no script and loads
-// nothing an SVG names. A `blob:` address would do the same there, but it belongs to this app's
-// origin, where opening the picture in a tab of its own would run an SVG's scripts.
+// Pictures an agent wrote, as `data:` addresses for an `<img>`, an SVG's in a frame of its own
+// (`DrawingFrame.tsx`). An `<img>` runs no script and loads nothing an SVG names. A `blob:` address
+// would do the same there, but it belongs to this app's origin, where opening the picture in a tab
+// of its own would run an SVG's scripts.
 
 import { drawsTooMuch } from './svgReferences';
 

@@ -1,39 +1,44 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/agents';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import NotFound from '@/app/not-found';
 import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminSidebar';
 import { DeferredWaitlistPanel } from '@/components/features/auth/DeferredWaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { PageNotFound } from '@/components/PageNotFound';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
 import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
 import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sidebarMotionSignal';
-import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
-import { useAgentChangeStream } from '@/components/features/agents/agentPush';
+import { useSidebarFoldPreference } from '@/lib/sidebarFoldPreference';
+import { DeferredAgentChangeStream } from '@/components/features/agents/DeferredAgentChangeStream';
 import { DeferredAgentNotifications } from '@/components/features/agents/DeferredAgentNotifications';
 import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredNewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
-import { FirstRunProvider } from '@/components/features/agents/firstRun';
+import { FirstRunProvider } from '@/components/features/agents/composer/firstRun';
 import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
+import { PhoneBarPlace } from '@/components/ui/phoneBar';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
-import { AboutProvider } from '@/components/AboutDialog';
+import { AboutProvider } from '@/components/AboutProvider';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
-import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
-import { isChatPath, isSettingsPath } from '@/components/features/settings/navigation';
+import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
+import { isChatPath, isSettingsPath } from '@/lib/appPaths';
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
+import { dialogIsOpen } from '@/lib/dialogIsOpen';
 import { quietPointerFocus } from '@/lib/pointerFocus';
+import { useBackCloses } from '@/lib/backCloses';
+import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PencilIcon } from '@/components/ui/icons';
@@ -41,9 +46,15 @@ import { PencilIcon } from '@/components/ui/icons';
 import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
 import { DeferredAdminSessionOutage } from './admin/DeferredAdminSessionOutage';
 import { OpeningShell } from './OpeningShell';
+import { asideClasses, usePageAside } from './pageAside';
 import { usePageEntrance } from './pageEntrance';
 import { SectionStage } from './SectionStage';
 import {
+  PAGE_EDGES,
+  pageClasses,
+  PageStrip,
+  PhoneListButton,
+  SHELL_FRAME,
   ShellHeader,
   SidebarToggleButton,
   SidebarToggleGhost,
@@ -65,7 +76,7 @@ const LandingPage = dynamic(() =>
  */
 function signedOutView(pathname: string): ReactNode {
   if (pathname === '/') return <LandingPage />;
-  return isUnknownTaskAddress(pathname) ? <NotFound /> : undefined;
+  return isUnknownTaskAddress(pathname) ? <PageNotFound as="main" /> : undefined;
 }
 
 type Area = 'tasks' | 'admin' | 'settings';
@@ -78,17 +89,15 @@ function areaOf(pathname: string): Area {
 
 interface ShellChrome {
   hasList: boolean;
-  listClosed: boolean;
   header: boolean;
-  headerAccount: boolean;
   rail: boolean;
   listTopRow: boolean;
 }
 
 /**
  * At a laptop's width there is no header: the open list's top row, kept until the list has
- * finished closing, or the rail beside the page holds the toggle. A phone's list is a drawer under
- * the header, and an account with no list has the header alone.
+ * finished closing, or the rail beside the page holds the toggle. A phone's list lies under the
+ * page, header and all, and an account with no list has the header alone.
  */
 function shellChrome({
   mobile,
@@ -104,23 +113,27 @@ function shellChrome({
 }): ShellChrome {
   return {
     hasList,
-    listClosed: collapsed,
     header: mobile || !hasList,
-    headerAccount: !hasList || collapsed,
     rail: !mobile && hasList,
     listTopRow: !mobile && (!collapsed || closing),
   };
 }
 
-function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleProps }) {
+function AgentsHeader({
+  chrome,
+  toggle,
+  pageRef,
+}: {
+  chrome: ShellChrome;
+  toggle: ToggleProps;
+  pageRef: (place: HTMLDivElement | null) => void;
+}) {
   return (
     <ShellHeader
-      toggle={
-        chrome.hasList ? (
-          <SidebarToggleButton {...toggle} sidebarCollapsed={chrome.listClosed} />
-        ) : null
-      }
-      account={chrome.headerAccount ? <AccountMenu variant="header" /> : null}
+      pageRef={pageRef}
+      // Out of reach while the list is open: `PageStrip` is the way back then.
+      toggle={chrome.hasList ? <PhoneListButton {...toggle} /> : null}
+      account={<AccountMenu variant="header" />}
     />
   );
 }
@@ -153,7 +166,7 @@ function CollapsedRail({
       {shown ? (
         <div
           id="agents-rail"
-          className="flex w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-2.5"
+          className="flex w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-[calc(0.625rem+var(--ui-safe-bottom))]"
         >
           <div className="flex h-[52px] shrink-0 items-center">
             <SidebarToggleButton {...toggle} sidebarCollapsed />
@@ -178,20 +191,19 @@ function CollapsedRail({
   );
 }
 
-function AgentChangeStream({ userId }: { userId: string | undefined }) {
-  useAgentChangeStream(userId);
-  return null;
-}
-
 function AgentsShell({
   children,
   sidebarCollapsed,
   sidebarFrame,
   sidebarToggle,
   header,
+  mobile,
+  notices,
   rail,
   mobileSidebarOpen,
   onSidebarNavigate,
+  onLeaveSidebar,
+  toggle,
   settingsNavigation,
   adminNavigation,
 }: {
@@ -200,14 +212,23 @@ function AgentsShell({
   sidebarFrame: React.RefObject<HTMLDivElement>;
   sidebarToggle?: React.ReactNode;
   header?: React.ReactNode;
+  /** The list lies under the page (`pageAside.ts`). */
+  mobile: boolean;
+  /** What the shell says over the page. */
+  notices: React.ReactNode;
   rail?: React.ReactNode;
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
+  onLeaveSidebar: () => void;
+  toggle: ToggleProps;
   settingsNavigation?: { backHref: string };
   adminNavigation?: { backHref: string };
 }) {
   const { state } = useAuth();
-  const workspace = usePageEntrance<HTMLElement>();
+  const { page, uncovered } = usePageAside(mobile, mobileSidebarOpen, sidebarFrame);
+  const workspace = usePageEntrance<HTMLElement>(uncovered);
+  const aside = asideClasses(mobile, mobileSidebarOpen, uncovered);
+  const shownPath = useSectionPath();
   const opening = useOpening();
   // The frame is gone, and the parts that took its place have seen that it was there.
   useEffect(() => {
@@ -216,56 +237,66 @@ function AgentsShell({
 
   if (!hasAgentPermission(state.user?.agent_access, 'agent.use') && state.user) {
     return (
-      <>
+      <div className={`flex min-h-0 flex-1 flex-col ${PAGE_EDGES}`}>
         {header}
+        {notices}
         <DeferredWaitlistPanel key={state.user.id} />
-      </>
+      </div>
     );
   }
 
   // Asked for once here, not by each page, and keyed by account. The phone's open task list hides
-  // the page and any checklist on it.
+  // the page and any guide on it.
   return (
     <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>
-        <AgentChangeStream userId={state.user?.id} />
+        <DeferredAgentChangeStream />
         <DeferredAgentNotifications />
-        <div className="flex min-h-0 flex-1">
+        {mobile ? null : notices}
+        <div className="flex min-h-0 flex-1 compact:relative compact:overflow-x-clip">
           {/* A row clicked in the list shows no focus ring when a key is pressed later;
               keyboard focus still does. */}
           <div
             ref={sidebarFrame}
             {...quietPointerFocus}
-            // A phone's list slides in from the left as it opens, whichever
-            // list it is (tasks, settings or admin sections). The class is
-            // here only while the list is open and leaves no transform once
-            // the entrance is over, so the menus of its rows, which are fixed
-            // and measured, are placed against the window.
-            className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'max-md:ui-drawer-enter max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
+            inert={mobile && !mobileSidebarOpen}
+            className={`flex min-h-0 shrink-0 ${aside.list}`}
             onClick={(event) => {
-              if (mobileSidebarOpen && (event.target as HTMLElement).closest('a[href]'))
+              if (
+                mobileSidebarOpen &&
+                (event.target as HTMLElement).closest('a[href], [data-leaves-drawer]')
+              )
                 onSidebarNavigate();
             }}
           >
             <AgentsSidebar
-              collapsed={sidebarCollapsed}
+              collapsed={mobile ? !uncovered : sidebarCollapsed}
+              phone={mobile}
               headerAction={sidebarToggle}
               settingsNavigation={settingsNavigation}
               adminNavigation={adminNavigation}
             />
           </div>
           {rail}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            ref={page}
+            inert={mobileSidebarOpen}
+            className={`flex min-h-0 min-w-0 flex-1 flex-col ${pageClasses(shownPath)} ${aside.page}`}
+          >
+            {header}
+            {mobile ? notices : null}
             <main
               ref={workspace}
               id="agents-workspace"
-              hidden={mobileSidebarOpen}
               tabIndex={-1}
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface outline-none"
+              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface pb-safe-b pr-safe-r outline-none"
             >
               <SectionStage>{children}</SectionStage>
             </main>
           </div>
+          {mobileSidebarOpen ? (
+            <PageStrip {...toggle} onToggleSidebar={onLeaveSidebar} className={aside.strip} />
+          ) : null}
         </div>
       </AgentReadProvider>
     </FirstRunProvider>
@@ -349,13 +380,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
 
   const toggleSidebar = useCallback(() => {
     // A portaled modal stays visible when the workspace is hidden: keep its focus cycle intact.
-    if (
-      [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
-        (dialog) => !dialog.closest('[hidden], [aria-hidden="true"]'),
-      )
-    ) {
-      return;
-    }
+    if (dialogIsOpen()) return;
     if (mobile) {
       if (mobileSidebarOpen) closeMobileSidebar();
       else setMobileSidebarOpen(true);
@@ -380,7 +405,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(max-width: 767px)');
+    const query = window.matchMedia(COMPACT_QUERY);
     const sync = () => {
       const hadSidebarFocus = document
         .getElementById('agents-sidebar')
@@ -401,13 +426,18 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     if (!mobileSidebarOpen) return;
     document
       .getElementById('agents-sidebar')
-      ?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])')
+      ?.querySelector<HTMLElement>(
+        '[data-list-start], a[href], button:not([disabled]), input:not([disabled])',
+      )
       ?.focus();
   }, [mobileSidebarOpen]);
-  useEscape(mobileSidebarOpen, 'pane', () => {
+  const leaveMobileSidebar = () => {
     setMobileSidebarOpen(false);
-    document.getElementById('agents-sidebar-toggle')?.focus();
-  });
+    // The page takes no focus until the commit that closes the list.
+    window.requestAnimationFrame(() => document.getElementById('agents-sidebar-toggle')?.focus());
+  };
+  useEscape(mobileSidebarOpen, 'pane', leaveMobileSidebar);
+  useBackCloses(mobileSidebarOpen, leaveMobileSidebar);
 
   // Read after mount so the server-rendered shell and the first client render agree.
   useEffect(() => {
@@ -440,7 +470,10 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     onToggleSidebar: toggleSidebar,
   };
   const opening = useRef<Opening>({ drawn: false, typed: null });
-  const header = chrome.header ? <AgentsHeader chrome={chrome} toggle={toggle} /> : null;
+  const [barPlace, setBarPlace] = useState<HTMLDivElement | null>(null);
+  const header = chrome.header ? (
+    <AgentsHeader chrome={chrome} toggle={toggle} pageRef={setBarPlace} />
+  ) : null;
 
   return (
     <SessionSwitchWatcher>
@@ -460,7 +493,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
           {/* Not in the account menu, which unmounts with the task list; the list's link handler
             would also close the phone's drawer on a link tapped in About. */}
           <AboutProvider>
-            <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+            <div className={SHELL_FRAME}>
               {/* `not-sr-only` also sets the padding to 0, so the padding comes with the focus
                 too. */}
               <a
@@ -470,44 +503,52 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               >
                 {t('nav.skipToWorkspace')}
               </a>
-              {mobile ? header : null}
-              <ReconnectingNotice />
-              <DeferredNewVersionNotice />
-              <AgentsShell
-                {...sidebarNavigation(
-                  { settings: onSettings, admin: onAdmin },
-                  chatReturn.userId === state.user?.id ? chatReturn.href : '/',
-                )}
-                sidebarCollapsed={collapsed && !motion.closing}
-                sidebarFrame={motion.frameRef}
-                header={mobile ? undefined : header}
-                rail={
-                  chrome.rail ? (
-                    <CollapsedRail
-                      shown={collapsed}
-                      moving={motion.direction}
-                      toggle={toggle}
-                      slotRef={motion.railRef}
-                    />
-                  ) : undefined
-                }
-                sidebarToggle={
-                  chrome.listTopRow ? (
-                    collapsed ? (
-                      // On its way out: the live toggle is already in the rail.
-                      <SidebarToggleGhost />
-                    ) : (
-                      <SidebarToggleButton {...toggle} sidebarCollapsed={false} />
-                    )
-                  ) : undefined
-                }
-                mobileSidebarOpen={mobileSidebarOpen}
-                onSidebarNavigate={closeMobileSidebar}
-              >
-                <SidebarMotionSignal.Provider value={motion.signal}>
-                  <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
-                </SidebarMotionSignal.Provider>
-              </AgentsShell>
+              <PhoneBarPlace value={barPlace}>
+                <AgentsShell
+                  {...sidebarNavigation(
+                    { settings: onSettings, admin: onAdmin },
+                    chatReturn.userId === state.user?.id ? chatReturn.href : '/',
+                  )}
+                  sidebarCollapsed={collapsed && !motion.closing}
+                  sidebarFrame={motion.frameRef}
+                  header={header}
+                  mobile={mobile}
+                  notices={
+                    <>
+                      <ReconnectingNotice />
+                      <DeferredNewVersionNotice />
+                    </>
+                  }
+                  rail={
+                    chrome.rail ? (
+                      <CollapsedRail
+                        shown={collapsed}
+                        moving={motion.direction}
+                        toggle={toggle}
+                        slotRef={motion.railRef}
+                      />
+                    ) : undefined
+                  }
+                  sidebarToggle={
+                    chrome.listTopRow ? (
+                      collapsed ? (
+                        // On its way out: the live toggle is already in the rail.
+                        <SidebarToggleGhost />
+                      ) : (
+                        <SidebarToggleButton {...toggle} sidebarCollapsed={false} />
+                      )
+                    ) : undefined
+                  }
+                  mobileSidebarOpen={mobileSidebarOpen}
+                  onSidebarNavigate={closeMobileSidebar}
+                  onLeaveSidebar={leaveMobileSidebar}
+                  toggle={toggle}
+                >
+                  <SidebarMotionSignal.Provider value={motion.signal}>
+                    <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+                  </SidebarMotionSignal.Provider>
+                </AgentsShell>
+              </PhoneBarPlace>
             </div>
           </AboutProvider>
         </ProtectedRoute>

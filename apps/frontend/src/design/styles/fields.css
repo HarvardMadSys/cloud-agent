@@ -1,0 +1,134 @@
+@layer components {
+  /* The transparent outline is what forced colours mode draws, since it removes box shadows. */
+  .ui-input {
+    @apply min-h-8 rounded-md border border-border-control bg-surface px-2.5 py-1 text-sm text-foreground shadow-xs placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50;
+    transition:
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+      border-color: rgb(var(--ui-border-strong) / 0.75);
+    }
+  }
+
+  /* A field that holds a command, a path or a script. */
+  .ui-input-code {
+    @apply font-mono text-xs;
+  }
+
+  textarea.ui-input {
+    @apply block resize-y py-1.5;
+  }
+
+  .ui-input:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 0;
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-xs);
+  }
+
+  /* After the focus rule, so the border stays in the error colour inside the focus ring. */
+  .ui-input[aria-invalid='true'] {
+    border-color: rgb(var(--ui-status-error));
+  }
+
+  /* A field drawn around its input and what stands beside it, such as the entries of a list. */
+  .ui-input.ui-input-around:focus-within {
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-xs);
+  }
+
+  .ui-input.ui-input-around:has([aria-invalid='true']) {
+    border-color: rgb(var(--ui-status-error));
+  }
+
+  /* The fields of a page of settings, which all can be edited at any time: a quiet ground, and a
+     frame only under the pointer, with the focus and around an error. */
+  .ui-quiet-fields .ui-input {
+    @apply border-transparent bg-surface-muted shadow-none;
+  }
+
+  .dark .ui-quiet-fields .ui-input {
+    background-color: rgb(var(--ui-surface-hover) / 0.55);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ui-quiet-fields .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+      border-color: rgb(var(--ui-border-control));
+    }
+  }
+
+  .ui-quiet-fields .ui-input:focus-visible,
+  .ui-quiet-fields .ui-input.ui-input-around:focus-within {
+    border-color: rgb(var(--ui-focus));
+    background-color: rgb(var(--ui-surface));
+    box-shadow: 0 0 0 1px rgb(var(--ui-focus));
+  }
+
+  .ui-quiet-fields .ui-input[aria-invalid='true'],
+  .ui-quiet-fields .ui-input.ui-input-around:has([aria-invalid='true']) {
+    border-color: rgb(var(--ui-status-error));
+  }
+
+  .account-form .ui-input {
+    min-height: 44px;
+    border-radius: 10px;
+    border-color: rgb(var(--ui-border-strong) / 0.6);
+    padding-left: 13px;
+    font-size: 15px;
+    transition:
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .account-form .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+      border-color: rgb(var(--ui-border-strong));
+    }
+  }
+
+  /* Outranks the frame's own border colour above. */
+  .account-form .ui-input:focus-visible {
+    outline: 2px solid transparent;
+    border-color: rgb(var(--ui-focus));
+    box-shadow: 0 0 0 1px rgb(var(--ui-focus));
+  }
+
+  /* After the frame's focus rule, for the same reason as the rule for every field. */
+  .account-form .ui-input[aria-invalid='true'] {
+    border-color: rgb(var(--ui-status-error));
+  }
+
+  .account-form .ui-button.w-full {
+    min-height: 44px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  /* At the top of its line: its hidden labels would push it below a text baseline. */
+  .ui-select {
+    @apply cursor-pointer align-top text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ui-select:hover:not(:disabled) {
+      @apply bg-surface-hover;
+    }
+  }
+
+  .ui-select[aria-expanded='true'] {
+    @apply border-focus;
+    box-shadow: 0 0 0 1px rgb(var(--ui-focus));
+  }
+
+  .ui-select:focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-focus;
+  }
+}

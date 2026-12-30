@@ -3,36 +3,30 @@
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { keptComposerConfig } from '@/components/features/agents/composer/keptComposerConfig';
-import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/firstRun';
+import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/composer/firstRun';
 import {
   StepAction,
   leavesForGitHub,
   stepLabel,
   type ShownStep,
-} from '@/components/features/agents/GettingStartedSteps';
+} from '@/components/features/agents/composer/GettingStartedSteps';
 import { lastAgentConfig } from '@/components/features/agents/lastAgentConfig';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { SettingsGroup, SettingsRow } from './layout';
+import { Button, buttonClass } from '@/components/ui/Button';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/settings';
 
-/** Every step, before `/config` has said which apply and which are done. */
-const UNKNOWN: ShownStep[] = [
-  { id: 'model' },
-  { id: 'connect' },
-  { id: 'repository' },
-  { id: 'task' },
-];
+/** Before `/config` has said which apply, a model included, and which are done. */
+const UNKNOWN: ShownStep[] = [{ id: 'task' }, { id: 'connect' }, { id: 'repository' }];
 
 // What each step that leaves for GitHub says first (`GITHUB_STEPS` in GettingStartedSteps).
 const GITHUB_ABOUT = {
   connect: 'gettingStarted.connectAbout',
   repository: 'gettingStarted.repositoryAbout',
 } as const;
-
-const ACTION = 'ui-button shrink-0 ui-button-held';
 
 /** The steps; until `/config` is read for them, as the app's last read of it has them. */
 function useSteps() {
@@ -57,6 +51,7 @@ function StepRow({
   step,
   number,
   next,
+  waits,
   open,
   onToggle,
 }: {
@@ -64,6 +59,8 @@ function StepRow({
   number: number;
   /** The first step still ahead: its control stands out. */
   next: boolean;
+  /** GitHub can say which repositories only once it is connected. */
+  waits: boolean;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -97,7 +94,8 @@ function StepRow({
     );
   }
 
-  const className = `${ACTION} ${next ? 'ui-button-secondary' : 'ui-button-ghost ui-ghost-end'}`;
+  const look = next ? 'secondary' : 'ghost';
+  const place = next ? 'shrink-0' : 'shrink-0 ui-ghost-end';
   const verb = (
     <>
       <span aria-hidden="true">
@@ -107,6 +105,11 @@ function StepRow({
     </>
   );
 
+  if (waits) {
+    return (
+      <SettingsRow as="li" title={<span className="font-normal text-secondary">{title}</span>} />
+    );
+  }
   if (leavesForGitHub(step.id)) {
     return (
       <SettingsRow
@@ -122,7 +125,7 @@ function StepRow({
                 step={step.id}
                 describedBy={aboutId}
                 trip={trip}
-                className={`${ACTION} ui-button-secondary mt-3`}
+                className={`${buttonClass('secondary')} ui-button-held mt-3 shrink-0`}
               >
                 {(leaving) =>
                   leaving ? t('connect.leaving') : t('gettingStarted.continueToGitHub')
@@ -132,35 +135,36 @@ function StepRow({
           ) : null
         }
       >
-        <button
-          type="button"
+        <Button
+          look={look}
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={onToggle}
-          className={`${className} gap-1.5`}
+          className={`${place} gap-1.5`}
         >
           {verb}
           <DisclosureChevron open={open} className="text-muted" />
-        </button>
+        </Button>
       </SettingsRow>
     );
   }
 
   return (
     <SettingsRow as="li" title={title}>
-      <StepAction step={step.id} className={className}>
+      <StepAction step={step.id} className={`${buttonClass(look)} ui-button-held ${place}`}>
         {() => verb}
       </StepAction>
     </SettingsRow>
   );
 }
 
-/** The steps to a first task. Until `/config` is in, every step is listed as still ahead. */
+/** The first steps. Until `/config` is in, those every site can have are listed as still ahead. */
 export function GettingStartedProgress() {
   const t = useT();
   const steps = useSteps() ?? UNKNOWN;
   const [open, setOpen] = useState<ShownStep['id'] | null>(null);
   const next = steps.find((step) => step.done === false)?.id;
+  const connected = steps.some((step) => step.id === 'connect' && step.done);
   return (
     <SettingsGroup as="ol" aria-label={t('gettingStarted.title')}>
       {steps.map((step, index) => (
@@ -169,6 +173,7 @@ export function GettingStartedProgress() {
           step={step}
           number={index + 1}
           next={step.id === next}
+          waits={step.id === 'repository' && !connected}
           open={open === step.id}
           onToggle={() => setOpen((current) => (current === step.id ? null : step.id))}
         />
@@ -177,7 +182,7 @@ export function GettingStartedProgress() {
   );
 }
 
-/** A row that restores the sidebar guide for a newcomer who skipped it. */
+/** A row that brings the guide back for somebody who skipped it with steps still ahead. */
 export function GettingStartedSettings() {
   const firstRun = useFirstRun();
   const t = useT();
@@ -199,16 +204,15 @@ export function GettingStartedSettings() {
           <StatusText tone="success">{t('settings.gettingStarted.shown')}</StatusText>
         </span>
       ) : (
-        <button
-          type="button"
+        <Button
           onClick={() => {
             firstRun.show();
             setShown(true);
           }}
-          className="ui-button ui-button-secondary shrink-0"
+          className="shrink-0"
         >
           {t('settings.gettingStarted.show')}
-        </button>
+        </Button>
       )}
     </SettingsRow>
   );

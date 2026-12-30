@@ -8,9 +8,9 @@ already holds the container's database credential, and so the deployment::
     docker exec -i <project>-control-plane-1 python -m cloud_agent.deployment.host_fence undrain <host>
 
 ``drain`` and ``undrain`` read the bodies of ``POST
-/admin/agent/runner-hosts/<host>/drain`` and ``/undrain`` from standard input: the tokens
+/v1/admin/hosts/<host>/drain`` and ``/undrain`` from standard input: the tokens
 are never arguments, which every process on the machine can read. Every command prints
-the document ``GET /admin/agent/runner-hosts`` returns. A refusal prints ``{"status",
+the document ``GET /v1/admin/hosts`` returns. A refusal prints ``{"status",
 "code", "detail"}`` on standard error, never the input, and exits 2.
 """
 
@@ -25,15 +25,15 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
-from cloud_agent.application.host_commands import HostCommandError, HostCommands
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_commands import HostCommandError, HostCommands
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.schemas.admin_hosts import (
     AcquireHostDrainFenceRequest,
     ReleaseHostDrainFenceRequest,
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 ACTOR = "service:deployment-drain"
 ADMIN_IP = "local"
@@ -64,11 +64,11 @@ def _body[Body: BaseModel](model: type[Body], text: str) -> Body:
         raise FenceRefused(422, "invalid request body: " + ", ".join(fields)) from None
 
 
-async def _record(audit: AuditRepository, *, drained: bool, host: str) -> None:
+async def _record(store: Storage, *, drained: bool, host: str) -> None:
     """Append the audit row; like the API, a failed write never undoes the change."""
     action = "agent.runner_host.drain" if drained else "agent.runner_host.undrain"
     try:
-        await audit.record_admin_action(
+        await store.audit.record_admin_action(
             action="agent.runner_host.drain" if drained else "agent.runner_host.undrain",
             actor_id=ACTOR,
             admin_ip=ADMIN_IP,
@@ -81,14 +81,7 @@ async def _record(audit: AuditRepository, *, drained: bool, host: str) -> None:
         )
 
 
-async def run(
-    command: str,
-    host: str | None,
-    body: str,
-    *,
-    host_pool: HostPoolRepository,
-    audit: AuditRepository,
-) -> dict[str, Any]:
+async def run(command: str, host: str | None, body: str, *, store: Storage) -> dict[str, Any]:
     """Apply one command and return the pool document the API would answer.
 
     Raises:
@@ -96,7 +89,7 @@ async def run(
     """
     if command in ("drain", "undrain") and not host:
         raise FenceRefused(422, f"{command} needs the host to act on")
-    commands = HostCommands(host_pool)
+    commands = HostCommands(store)
     try:
         if command == "drain" and host:
             acquire = _body(AcquireHostDrainFenceRequest, body)
@@ -106,14 +99,14 @@ async def run(
                 expected_fence_epoch=acquire.expected_fence_epoch,
                 fence_token=acquire.fence_token,
             )
-            await _record(audit, drained=True, host=host)
+            await _record(store, drained=True, host=host)
         elif command == "undrain" and host:
             release = _body(ReleaseHostDrainFenceRequest, body)
             await commands.release_drain_fence(host=host, fence_token=release.fence_token)
-            await _record(audit, drained=False, host=host)
+            await _record(store, drained=False, host=host)
     except HostCommandError as exc:
         raise FenceRefused(exc.status, str(exc), code=exc.code) from None
-    return (await pool_snapshot(host_pool)).model_dump(mode="json")
+    return (await pool_snapshot(store)).model_dump(mode="json")
 
 
 async def _connected(command: str, host: str | None, body: str) -> dict[str, Any]:
@@ -121,7 +114,7 @@ async def _connected(command: str, host: str | None, body: str) -> dict[str, Any
     import asyncpg
 
     from cloud_agent.settings import initialize_settings
-    from cloud_agent.storage.assembly import Storage
+    from cloud_agent.storage import assembly
 
     dsn = os.environ.get("AGENT_DATABASE_URL")
     if not dsn:
@@ -130,10 +123,10 @@ async def _connected(command: str, host: str | None, body: str) -> dict[str, Any
         )
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
     try:
-        storage = Storage(pool)
+        storage = assembly.Storage(pool)
         # Read-only adoption, for the execution profile; seeding is the main listener's job.
         await initialize_settings(storage.settings, seed=False)
-        return await run(command, host, body, host_pool=storage.host_pool, audit=storage.audit)
+        return await run(command, host, body, store=storage)
     finally:
         await pool.close()
 

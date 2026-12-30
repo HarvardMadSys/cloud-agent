@@ -25,6 +25,8 @@ export function TaskPageAhead() {
         const recent = shownTasks.recent(RECENT_ROUTES).map((jobId) => `/${jobId}`);
         for (const address of recent.length ? recent : [TASK_PAGE_ADDRESS])
           router.prefetch(address);
+        // Drawn before the route answers (`SectionStage`).
+        void import('@/components/features/agents/job-detail/TaskOpeningView');
       }),
     [router, shownTasks],
   );

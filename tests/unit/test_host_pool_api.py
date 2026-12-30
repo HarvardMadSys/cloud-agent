@@ -17,10 +17,11 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_checkpoints import checkpoint as host_receipt
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities
 
-from cloud_agent.api import admin_hosts, hosts
-from cloud_agent.api.deps import get_storage, verify_admin_access
+from cloud_agent.api import admin_hosts, errors, hosts
+from cloud_agent.api.deps import get_storage, get_work_signal, verify_admin_access
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -39,6 +40,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     SandboxManagerUrlRefused,
     validate_sandbox_manager_url,
 )
+from cloud_agent.schemas.capacity_protocol import first_history_point
 from cloud_agent_shared.host_settings import default_values
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
@@ -147,7 +149,7 @@ class FakeHostPoolStore(AllCapabilities):
             "enrolled": False,
             "credential_hash": None,
         }
-        row.update(overrides)
+        row.update({"settings_revision": 0, **overrides})
         self.rows[host] = row
         return row
 
@@ -212,14 +214,11 @@ class FakeHostPoolStore(AllCapabilities):
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: list[dict[str, Any]] | None = None,
         config_reports: dict[str, str] | None = None,
+        host_loops: dict[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         row = self.rows.get(host)
         if row is None:
             return None
-        if config_reports is not None:
-            row["config_reports"] = dict(config_reports)
-        if runtime_downloads is not None:
-            row["runtime_downloads"] = [dict(report) for report in runtime_downloads]
         if row["status"] in (HOST_ENROLLING, HOST_OFFLINE):
             row["status"] = HOST_ONLINE
             row["drain_fence_epoch"] = uuid4()
@@ -237,6 +236,9 @@ class FakeHostPoolStore(AllCapabilities):
             ("runtime_versions_available", runtime_versions_available),
             ("settings_applied", settings_applied),
             ("settings_local", settings_local),
+            ("host_loops", host_loops),
+            ("config_reports", config_reports),
+            ("runtime_downloads", runtime_downloads),
         ):
             if value is not None:
                 row[field] = value
@@ -388,7 +390,7 @@ class FakeHostPoolStore(AllCapabilities):
         return "ok", epoch
 
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self, *, host: str, force: bool = False, allow_unmoved: bool = False, **_: Any
     ) -> str:
         row = self.rows.get(host)
         if row is None:
@@ -440,10 +442,10 @@ class FakeHostPoolStore(AllCapabilities):
         rows = [{**row, "is_active": row["host"] == self.active_host} for row in self.rows.values()]
         return rows, self.active_host, dict(self.runtime_versions), datetime.now(UTC)
 
-    async def host_settings(self) -> dict[str, Any]:
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
         if self.host_settings_undecodable:
             raise TypeError("host settings: dictionary update sequence element #0 has length 1")
-        return dict(self.global_settings)
+        return 0, dict(self.global_settings)
 
     async def runtime_download_targets(self) -> list[dict[str, str]]:
         if self.runtime_policy_undecodable:
@@ -482,16 +484,18 @@ class FakeHostPoolStore(AllCapabilities):
         return dict(self.archive_settings)
 
     async def host_capacity_history(
-        self, *, host: str, range_seconds: int
+        self, *, host: str, range_seconds: int, points_since: datetime | None = None
     ) -> dict[str, Any] | None:
         row = self.rows.get(host)
         if row is None:
             return None
         until = datetime.now(UTC).replace(second=0, microsecond=0)
+        since = until - timedelta(seconds=range_seconds)
         return {
             "capacity_epoch": row["capacity_epoch"],
-            "since": until - timedelta(seconds=range_seconds),
+            "since": since,
             "until": until,
+            "points_from": first_history_point(points_since=points_since, since=since, until=until),
             "observed_at": datetime.now(UTC),
             "rows": self.history.get(host, []),
         }
@@ -589,9 +593,9 @@ def _build_app(store: FakeHostPoolStore) -> FastAPI:
     app = FastAPI()
     app.include_router(hosts.router)
     app.include_router(admin_hosts.router)
+    errors.install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
-    # Supplied rather than left real because the subject here is the pool, not
-    # the admin gate; ``test_api_auth_deps.py`` is where the gate is pinned.
+    # Supplied: ``test_api_auth_deps.py`` is where the admin gate is pinned.
     app.dependency_overrides[verify_admin_access] = lambda: "admin@test"
     return app
 
@@ -643,9 +647,7 @@ def _registration_body(token: str, name: str, **overrides) -> dict[str, Any]:
 
 async def _enroll(client, store, name="runner-a", **body) -> str:
     """Issue a token for ``name``, redeem it, and return the host credential."""
-    issued = await client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": name}, headers=ADMIN
-    )
+    issued = await client.post("/v1/admin/hosts/enroll-token", json={"host": name}, headers=ADMIN)
     assert issued.status_code == 200
     response = await client.post(
         "/v1/agent/host/register",
@@ -670,7 +672,7 @@ async def test_a_failed_sandbox_manager_probe_tells_the_host_only_that_it_failed
 
     monkeypatch.setattr(sandbox_manager_routing.SandboxManagerClient, "health", health)
     issued = await async_client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
+        "/v1/admin/hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
     )
     with caplog.at_level("WARNING"):
         response = await async_client.post(
@@ -714,7 +716,7 @@ async def test_a_replayed_enrollment_token_is_refused(client):
     """Single-use, or a token pasted into a runbook enrols a fleet."""
     async_client, _ = client
     issued = await async_client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
+        "/v1/admin/hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
     )
     token = issued.json()["enroll_token"]
 
@@ -737,7 +739,7 @@ async def test_removal_between_token_consumption_and_registration_refuses_enroll
 ):
     async_client, store = client
     issued = await async_client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
+        "/v1/admin/hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
     )
     token = issued.json()["enroll_token"]
     register = AsyncMock(side_effect=StorageConflict(ConflictCode.ENROLLMENT_TOKEN_REMOVED))
@@ -758,7 +760,7 @@ async def test_an_invalid_sandbox_manager_url_does_not_spend_the_enrollment_toke
     """A retryable host configuration typo must not require a new admin token."""
     async_client, store = client
     issued = await async_client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
+        "/v1/admin/hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
     )
     token = issued.json()["enroll_token"]
 
@@ -788,7 +790,7 @@ async def test_a_typo_cannot_evict_a_live_host(client):
         slots_total=4,
     )
     issued = await async_client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-b"}, headers=ADMIN
+        "/v1/admin/hosts/enroll-token", json={"host": "runner-b"}, headers=ADMIN
     )
     token = issued.json()["enroll_token"]
 
@@ -825,7 +827,7 @@ async def test_reenrollment_cannot_clear_an_active_deployment_fence(client):
     assert acquired[:2] == ("ok", HOST_ONLINE)
     assert acquired[2] != expected_epoch
     issued = await async_client.post(
-        "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
+        "/v1/admin/hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
     )
     enroll_token = issued.json()["enroll_token"]
 
@@ -893,7 +895,7 @@ async def test_a_heartbeat_carries_the_version_stamp_to_the_admin_page(client):
     assert store.rows["runner-a"]["sandbox_runtime"] == ""
     assert store.rows["runner-a"]["sandbox_image_digest"] == "sha256:abc123"
     assert store.rows["runner-a"]["runtime_versions"] == {"claude-code": "1.2.3"}
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
+    listed = (await async_client.get("/v1/admin/hosts", headers=ADMIN)).json()
     (shown,) = [h for h in listed["hosts"] if h["host"] == "runner-a"]
     assert shown["sandbox_runtime"] == ""
     assert shown["sandbox_image_digest"] == "sha256:abc123"
@@ -906,8 +908,8 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     """The host cuts its menu to the cap: a refused beat takes it out of the pool."""
     from cloud_agent.schemas._host_reports import HOST_VERSION_MENU_MAX_ITEMS
     from cloud_agent.schemas.workers import WorkerClaimAttestation
+    from cloud_agent_host.container.runtime_images import repository
     from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX, ContainerBackend
-    from cloud_agent_host.runtime_images import repository
 
     async_client, store = client
     credential = await _enroll(async_client, store)
@@ -1066,7 +1068,7 @@ async def test_a_host_serving_untrusted_work_without_a_disk_quota_is_flagged(
     store.rows["runner-a"]["sandbox_runtime"] = sandbox_runtime
     store.rows["runner-a"]["settings_applied"] = applied
 
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
+    listed = (await async_client.get("/v1/admin/hosts", headers=ADMIN)).json()
 
     assert listed["hosts"][0]["untrusted_without_disk_quota"] is warned
 
@@ -1095,11 +1097,10 @@ async def test_a_heartbeat_delivers_archive_policy_and_tracks_exact_sandbox_mana
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 4
     assert delivered["enabled"] is True
-    assert "aws_access_key_id" not in delivered
-    assert "aws_secret_access_key" not in delivered
-    assert "aws_secret_access_key_configured" not in delivered
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
-    assert listed["hosts"][0]["sandbox_archive_settings_applied_revision"] == 4
+    key_fields = {"aws_access_key_id", "aws_secret_access_key", "aws_secret_access_key_configured"}
+    # The flag is there only where a key is saved.
+    assert not (key_fields | {"access_key_auth"}) & delivered.keys()
+    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] == 4
 
 
 async def test_a_beat_without_an_archive_revision_clears_stale_state(client):
@@ -1137,7 +1138,7 @@ async def test_a_revoked_credential_stops_working(client):
         await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
     ).status_code == 200
 
-    await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
+    await async_client.post("/v1/admin/hosts/runner-a/remove", headers=ADMIN)
 
     assert (
         await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)
@@ -1213,8 +1214,8 @@ async def claim_client(monkeypatch):
 
     store = ClaimRecorder()
     app = FastAPI()
+    use_services(app, storage=store)
     app.include_router(routes.router)
-    app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
 
     transport = ASGITransport(app=app)
@@ -1229,16 +1230,13 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
 
     credential = mint_host_token(host="runner-a")
     store.seed("runner-a", credential_hash=hash_secret(credential), enrolled=True)
+    kernels = {"host_kernel": "host", "guest_kernel": "guest"}
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
         json={
             "worker_id": "w1",
-            "attestation": {
-                "sandbox_runtime": "io.containerd.kata.v2",
-                "host_kernel": "host",
-                "guest_kernel": "guest",
-            },
+            "attestation": {"sandbox_runtime": "io.containerd.kata.v2", **kernels},
         },
         headers={"Authorization": f"Bearer {credential}"},
     )
@@ -1252,6 +1250,8 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
             "expected_deployment_sha": "deployment-under-test",
             "max_running_turns_per_user": 4,
             "running_turn_exceptions": True,
+            # A host of a release before that field.
+            "writes_records": False,
             "claim_attestation": {
                 "sandbox_runtime": "io.containerd.kata.v2",
                 "sandbox_image_digest": None,
@@ -1264,8 +1264,7 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
                 "helper_versions": {},
                 "runner_capabilities": [],
                 "sandbox_archive_settings_applied_revision": None,
-                "host_kernel": "host",
-                "guest_kernel": "guest",
+                **kernels,
                 # Both absent from the request: a runner from before the reports.
                 "sandbox_disk_limit_mib": None,
                 "storage_low": False,
@@ -1288,7 +1287,7 @@ def test_a_claim_warns_about_a_new_untrusted_group_without_a_disk_quota(
     caplog, disk_limit_mib, profile, thread_sandbox, warned
 ):
     """A warning only: the claim itself is never changed by the quota."""
-    from cloud_agent.application.turn_claim import warn_on_unbounded_untrusted_group
+    from cloud_agent.application.turns.turn_claim import warn_on_unbounded_untrusted_group
     from cloud_agent.schemas.workers import WorkerClaimAttestation
 
     claim = {"id": "ajob_1", "execution_profile": profile, "thread_sandbox": thread_sandbox}
@@ -1354,14 +1353,13 @@ async def test_a_revoked_host_credential_cannot_claim(claim_client):
 async def wait_client(monkeypatch):
     """The worker router with the work signal the main listener has."""
     from cloud_agent.api import routes
-    from cloud_agent.workers.work_signal import WorkSignal
 
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "unit-test-control-secret")
     store = ClaimRecorder()
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[get_storage] = lambda: store
-    app.state.work_signal = WorkSignal()
+    use_services(app)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as async_client:
         yield async_client, store, app
@@ -1393,7 +1391,7 @@ async def test_waiting_for_work_takes_an_enrolled_host_credential(wait_client):
 async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
 
     first = await asyncio.wait_for(
         async_client.post("/v1/agent/worker/wait", json={"timeout_seconds": 30}, headers=headers),
@@ -1420,7 +1418,7 @@ async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
 async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_client):
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
     held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
 
     parked = asyncio.create_task(
@@ -1443,7 +1441,7 @@ async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_cli
 
 async def test_with_nothing_queued_a_wait_ends_at_its_timeout(wait_client):
     async_client, store, app = wait_client
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
     held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
     response = await async_client.post(
         "/v1/agent/worker/wait",
@@ -1472,7 +1470,7 @@ async def test_a_wait_is_bounded(wait_client, body):
 async def test_a_listener_that_does_not_signal_work_sends_hosts_back_to_polling(wait_client):
     """The same 404 a control plane predating the wait gives, which hosts poll after."""
     async_client, store, app = wait_client
-    app.state.work_signal = None
+    app.dependency_overrides[get_work_signal] = lambda: None
 
     response = await async_client.post(
         "/v1/agent/worker/wait", json={}, headers=_enrolled_host(store)
@@ -1491,7 +1489,7 @@ async def test_fenced_drain_acquires_and_reports_creator_state(client):
     expected_epoch = seeded["drain_fence_epoch"]
 
     response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
+        "/v1/admin/hosts/runner-a/drain",
         headers=ADMIN,
         json={
             "expected_fence_token": None,
@@ -1524,7 +1522,7 @@ async def test_fenced_drain_requires_a_canonical_expected_epoch(client, epoch):
     async_client, store = client
     seeded = store.seed("runner-a")
     response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
+        "/v1/admin/hosts/runner-a/drain",
         headers=ADMIN,
         json={"expected_fence_token": None, **epoch, "fence_token": str(uuid4())},
     )
@@ -1540,7 +1538,7 @@ async def test_fenced_drain_transfers_only_from_the_expected_owner(client):
     seeded = store.seed("runner-a")
     assert (
         await async_client.post(
-            "/admin/agent/runner-hosts/runner-a/drain",
+            "/v1/admin/hosts/runner-a/drain",
             headers=ADMIN,
             json={
                 "expected_fence_token": None,
@@ -1552,7 +1550,7 @@ async def test_fenced_drain_transfers_only_from_the_expected_owner(client):
     active_epoch = store.rows["runner-a"]["drain_fence_epoch"]
 
     stale_transfer = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
+        "/v1/admin/hosts/runner-a/drain",
         headers=ADMIN,
         json={
             "expected_fence_token": str(uuid4()),
@@ -1564,7 +1562,7 @@ async def test_fenced_drain_transfers_only_from_the_expected_owner(client):
     assert store.rows["runner-a"]["drain_fence_token"] == first
 
     transfer = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
+        "/v1/admin/hosts/runner-a/drain",
         headers=ADMIN,
         json={
             "expected_fence_token": str(first),
@@ -1573,7 +1571,7 @@ async def test_fenced_drain_transfers_only_from_the_expected_owner(client):
         },
     )
     stale_release = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/undrain",
+        "/v1/admin/hosts/runner-a/undrain",
         headers=ADMIN,
         json={"fence_token": str(first)},
     )
@@ -1591,7 +1589,7 @@ async def test_fenced_drain_never_claims_a_manual_preexisting_drain(client):
     seeded = store.seed("runner-a", status=HOST_DRAINING)
 
     response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
+        "/v1/admin/hosts/runner-a/drain",
         headers=ADMIN,
         json={
             "expected_fence_token": None,
@@ -1614,18 +1612,12 @@ async def test_fenced_release_is_idempotent_but_late_acquire_is_rejected(client)
         "fence_token": str(token),
     }
     release = {"fence_token": str(token)}
-    await async_client.post("/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN, json=acquire)
+    await async_client.post("/v1/admin/hosts/runner-a/drain", headers=ADMIN, json=acquire)
 
-    first = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/undrain", headers=ADMIN, json=release
-    )
+    first = await async_client.post("/v1/admin/hosts/runner-a/undrain", headers=ADMIN, json=release)
     released_epoch = store.rows["runner-a"]["drain_fence_epoch"]
-    retry = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/undrain", headers=ADMIN, json=release
-    )
-    late = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN, json=acquire
-    )
+    retry = await async_client.post("/v1/admin/hosts/runner-a/undrain", headers=ADMIN, json=release)
+    late = await async_client.post("/v1/admin/hosts/runner-a/drain", headers=ADMIN, json=acquire)
 
     assert first.status_code == retry.status_code == 200
     assert first.json()["hosts"][0]["drain_fence_epoch"] == str(released_epoch)
@@ -1643,7 +1635,7 @@ async def test_legacy_actions_preserve_active_drain_and_require_force_to_undrain
     token = uuid4()
     seeded = store.seed("runner-a")
     await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
+        "/v1/admin/hosts/runner-a/drain",
         headers=ADMIN,
         json={
             "expected_fence_token": None,
@@ -1652,11 +1644,9 @@ async def test_legacy_actions_preserve_active_drain_and_require_force_to_undrain
         },
     )
 
-    same_drain = await async_client.post("/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN)
-    refused = await async_client.post("/admin/agent/runner-hosts/runner-a/undrain", headers=ADMIN)
-    forced = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/undrain?force=true", headers=ADMIN
-    )
+    same_drain = await async_client.post("/v1/admin/hosts/runner-a/drain", headers=ADMIN)
+    refused = await async_client.post("/v1/admin/hosts/runner-a/undrain", headers=ADMIN)
+    forced = await async_client.post("/v1/admin/hosts/runner-a/undrain?force=true", headers=ADMIN)
 
     assert same_drain.status_code == 200
     assert refused.status_code == 409
@@ -1676,7 +1666,7 @@ async def test_fence_tokens_never_enter_the_admin_audit(client, monkeypatch):
     monkeypatch.setattr(admin_hosts, "log_admin_action", audit)
 
     response = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/drain",
+        "/v1/admin/hosts/runner-a/drain",
         headers=ADMIN,
         json={
             "expected_fence_token": None,
@@ -1690,9 +1680,7 @@ async def test_fence_tokens_never_enter_the_admin_audit(client, monkeypatch):
     assert str(token) not in repr(audit.await_args)
 
     audit.reset_mock()
-    forced = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/undrain?force=true", headers=ADMIN
-    )
+    forced = await async_client.post("/v1/admin/hosts/runner-a/undrain?force=true", headers=ADMIN)
     assert forced.status_code == 200
     audit.assert_awaited_once()
     assert audit.await_args.args[3] == {"host": "runner-a", "force": True}
@@ -1710,10 +1698,8 @@ async def test_forced_removal_clears_drain_fences(client):
         fence_token=first,
     )
 
-    refused = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
-    forced = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/remove?force=true", headers=ADMIN
-    )
+    refused = await async_client.post("/v1/admin/hosts/runner-a/remove", headers=ADMIN)
+    forced = await async_client.post("/v1/admin/hosts/runner-a/remove?force=true", headers=ADMIN)
     assert refused.status_code == 409
     assert forced.status_code == 200
     assert store.rows["runner-a"]["drain_fence_token"] is None
@@ -1730,7 +1716,7 @@ async def test_an_active_drain_fence_cannot_be_forgotten(client):
         fence_token=token,
     )
 
-    response = await async_client.delete("/admin/agent/runner-hosts/runner-a", headers=ADMIN)
+    response = await async_client.delete("/v1/admin/hosts/runner-a", headers=ADMIN)
 
     assert response.status_code == 409
     assert store.rows["runner-a"]["drain_fence_token"] == token
@@ -1742,7 +1728,7 @@ async def test_an_illegal_transition_is_a_409_naming_the_current_state(client):
     async_client, store = client
     store.seed("runner-a", status=HOST_DISABLED)
 
-    response = await async_client.post("/admin/agent/runner-hosts/runner-a/drain", headers=ADMIN)
+    response = await async_client.post("/v1/admin/hosts/runner-a/drain", headers=ADMIN)
 
     assert response.status_code == 409
     assert HOST_DISABLED in response.json()["detail"]
@@ -1751,7 +1737,7 @@ async def test_an_illegal_transition_is_a_409_naming_the_current_state(client):
 async def test_draining_an_unknown_host_is_a_404(client):
     async_client, _ = client
 
-    response = await async_client.post("/admin/agent/runner-hosts/nope/drain", headers=ADMIN)
+    response = await async_client.post("/v1/admin/hosts/nope/drain", headers=ADMIN)
 
     assert response.status_code == 404
 
@@ -1761,7 +1747,7 @@ async def test_removing_a_busy_host_drains_it_until_its_work_ends(client):
     async_client, store = client
     store.seed("runner-a", slots_used=1, credential_hash="abc", enrolled=True)
 
-    response = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
+    response = await async_client.post("/v1/admin/hosts/runner-a/remove", headers=ADMIN)
 
     assert response.status_code == 200
     assert store.rows["runner-a"]["status"] == HOST_DRAINING
@@ -1776,7 +1762,7 @@ async def test_a_busy_host_that_cannot_drain_is_still_refused(client):
     async_client, store = client
     store.seed("runner-a", status=HOST_ENROLLING, slots_used=1)
 
-    response = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
+    response = await async_client.post("/v1/admin/hosts/runner-a/remove", headers=ADMIN)
 
     assert response.status_code == 409
     assert "force=true" in response.json()["detail"]
@@ -1787,7 +1773,7 @@ async def test_removing_an_idle_host_revokes_it(client):
     async_client, store = client
     store.seed("runner-a", credential_hash="abc", enrolled=True)
 
-    response = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
+    response = await async_client.post("/v1/admin/hosts/runner-a/remove", headers=ADMIN)
 
     assert response.status_code == 200
     assert store.rows["runner-a"]["status"] == HOST_DISABLED
@@ -1800,14 +1786,14 @@ async def test_removing_a_host_whose_sandboxes_cannot_move_asks_first(client):
     store.seed("runner-a", credential_hash="abc", enrolled=True)
     store.rows["runner-a"]["stranded"] = True
 
-    refused = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
+    refused = await async_client.post("/v1/admin/hosts/runner-a/remove", headers=ADMIN)
 
     assert refused.status_code == 409
     assert refused.json()["detail"]["error"]["type"] == "no_move_target"
     assert store.rows["runner-a"]["status"] != HOST_DISABLED
 
     anyway = await async_client.post(
-        "/admin/agent/runner-hosts/runner-a/remove?allow_unmoved=true", headers=ADMIN
+        "/v1/admin/hosts/runner-a/remove?allow_unmoved=true", headers=ADMIN
     )
 
     assert anyway.status_code == 200
@@ -1820,7 +1806,7 @@ async def test_removing_a_host_with_sandboxes_that_never_move_asks_first(client)
     store.seed("runner-a", credential_hash="abc", enrolled=True)
     store.rows["runner-a"]["unmovable"] = 1
 
-    refused = await async_client.post("/admin/agent/runner-hosts/runner-a/remove", headers=ADMIN)
+    refused = await async_client.post("/v1/admin/hosts/runner-a/remove", headers=ADMIN)
 
     assert refused.status_code == 409
     error = refused.json()["detail"]["error"]
@@ -2072,7 +2058,7 @@ async def test_a_heartbeat_carries_capacity_to_the_admin_page(client):
     response = await _beat(async_client, credential, capacity=_capacity_block())
     assert response.status_code == 200
 
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
+    listed = (await async_client.get("/v1/admin/hosts", headers=ADMIN)).json()
     assert listed["observed_at"] is not None
     (shown,) = listed["hosts"]
     assert shown["capacity_epoch"]
@@ -2105,7 +2091,7 @@ async def test_an_unusable_capacity_block_never_refuses_a_heartbeat(client):
     assert response.status_code == 200
     assert response.json()["status"] == "online"
     assert store.rows["runner-a"]["slots_total"] == 5
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
+    listed = (await async_client.get("/v1/admin/hosts", headers=ADMIN)).json()
     assert listed["hosts"][0]["capacity"] is None
 
 
@@ -2113,71 +2099,9 @@ async def test_the_pool_response_is_not_cached(client):
     async_client, store = client
     await _enroll(async_client, store)
 
-    response = await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)
+    response = await async_client.get("/v1/admin/hosts", headers=ADMIN)
 
     assert response.headers["cache-control"] == "no-store"
-
-
-async def test_capacity_history_of_an_unknown_host_is_not_found(client):
-    async_client, _store = client
-    response = await async_client.get(
-        "/admin/agent/runner-hosts/nobody/capacity-history", headers=ADMIN
-    )
-    assert response.status_code == 404
-
-
-async def test_capacity_history_refuses_a_range_it_does_not_serve(client):
-    """A substituted default would draw a window the label does not name."""
-    async_client, store = client
-    await _enroll(async_client, store)
-
-    response = await async_client.get(
-        "/admin/agent/runner-hosts/runner-a/capacity-history?range=7d", headers=ADMIN
-    )
-
-    assert response.status_code == 422
-    assert "1h" in response.text
-
-
-async def test_capacity_history_returns_an_explicit_gap_per_missing_minute(client):
-    async_client, store = client
-    await _enroll(async_client, store)
-
-    until = datetime.now(UTC).replace(second=0, microsecond=0)
-    store.history["runner-a"] = [
-        {
-            "bucket_at": until - timedelta(minutes=3),
-            "sampled_at": until - timedelta(minutes=3) + timedelta(seconds=20),
-            "linux_boot_id": "00000000-0000-4000-8000-000000000002",
-            "cpu_percent": 37.2,
-            "cpu_logical_count": 32,
-            "cpu_window_seconds": 30.0,
-            "cpu_missing_reason": None,
-            "memory_total_bytes": 128 * 1024**3,
-            "memory_available_bytes": 86 * 1024**3,
-            "memory_missing_reason": None,
-        }
-    ]
-
-    response = await async_client.get(
-        "/admin/agent/runner-hosts/runner-a/capacity-history?range=1h", headers=ADMIN
-    )
-
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == "no-store"
-    body = response.json()
-    assert body["resolution_seconds"] == 60
-    assert body["semantics"] == "sampled_observation"
-    assert body["capacity_epoch"]
-    assert len(body["points"]) == 61
-    observed = [point for point in body["points"] if point["sampled_at"] is not None]
-    assert len(observed) == 1
-    assert observed[0]["cpu_percent"] == pytest.approx(37.2)
-    assert observed[0]["memory_used_percent"] == pytest.approx(32.8125)
-    # Everything else is a hole, and a hole is null rather than zero.
-    assert all(
-        point["cpu_percent"] is None for point in body["points"] if point["sampled_at"] is None
-    )
 
 
 def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:

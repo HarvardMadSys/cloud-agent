@@ -2,8 +2,7 @@
 
 A record the collector emits but the ingest refuses is a mismatch no single
 link's tests can see. The real collector and the real validator meet here;
-``tests/integration/storage/test_measurement_chain_db.py`` and
-``tests/integration/servers/test_measurement_acceptance_db.py`` run the whole
+``tests/integration/servers/test_measurement_acceptance_db.py`` runs the whole
 chain into Postgres and back out through the Admin routes.
 """
 
@@ -20,6 +19,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.fake_storage import (
     FakeStorage,
 )
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (
     _attach_shared_workspace,
     _build_app,
@@ -35,8 +35,9 @@ from tests.support.start_fences import fenced
 
 from cloud_agent.measurement import measurement_ingest
 from cloud_agent.sandbox_manager import sandbox_manager_routing
-from cloud_agent_host import operation_call
+from cloud_agent_host.manager_api import operation_call
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_files import OPEN_PATH
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 RUN_ID = "e2e-run-1"
@@ -77,7 +78,7 @@ def _deployment(monkeypatch, tmp_path):
     forget_measured_interactions()
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     """A sandbox manager stand-in that speaks the same candidate protocol as the real one."""
 
     def __init__(self, *, delay_s: float = 0.03) -> None:
@@ -87,19 +88,17 @@ class _SandboxManager:
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, object]) -> None:
-        """Accept the manifest re-registration a workspace request performs."""
-        return None
-
-    async def files(self, workspace_id: str, path: str, *, profiling=None):
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked):
         """Answer one read, filed by the kind the read found."""
+        path = asked.request.path
         self.calls.append(path)
         if self.delay_s:
             import asyncio
 
             await asyncio.sleep(self.delay_s)
         call = operation_call.open_call(
-            profiling, operations=("files.list", "files.open") if path else ("files.list",)
+            asked.profiling, operations=("files.list", "files.open") if path else ("files.list",)
         )
         with call.stage("admission"):
             pass
@@ -154,11 +153,11 @@ def _manifest() -> dict[str, object]:
 
 
 def _validated(record: dict[str, Any], *, run: Any = None) -> Any:
-    """Validate a record the way the endpoint does, checks included.
+    """Validate a record as it is before it is stored, checks included.
 
     Deliberately not a shortcut: the point of this file is the seam, and a
-    helper that ran fewer checks than the route would let a record pass here
-    that production refuses.
+    helper that ran fewer checks would let a record pass here that production
+    refuses.
     """
     stored = measurement_ingest.validate_measurement(record)
     measurement_ingest.require_record_matches_its_experiment(
@@ -169,30 +168,22 @@ def _validated(record: dict[str, Any], *, run: Any = None) -> Any:
     return stored
 
 
-def test_real_nested_spans_survive_the_producer_ingest_seam():
-    """The producer's nested span shape is part of the accepted v3 wire record."""
-    measurement = operation_profiling.start_operation(
-        operation="files.list",
-        producer="control-plane",
-        coverage_scope="server_request",
-    )
-    assert measurement is not None
-    assert operation_profiling.bind(measurement, sandbox_id="asbx_e2e")
+async def test_the_record_of_a_file_read_is_one_that_the_ingest_accepts(
+    collector_client, store: FakeStorage
+):
+    browser, _sandbox_manager = collector_client
+    job_id = await _create_job(browser)
+    _attach_shared_workspace(store, job_id)
+    store.jobs[job_id]["thread_sandbox"].update({"sandbox_id": "asbx_e2e", "host": "host-e2e"})
 
-    with (
-        operation_profiling.span(measurement, "outer"),
-        operation_profiling.span(measurement, "inner"),
-    ):
-        pass
-
-    record = operation_profiling.frozen_record(measurement, "completed")
-    assert record is not None
-    assert all(set(span) <= operation_profiling.V3_SPAN_FIELDS for span in record["spans"])
+    response = await browser.get(f"/v1/tasks/{job_id}/files?path=README.md")
+    assert response.status_code == 200
+    (record,) = _emitted()
 
     stored = _validated(record, run=_manifest())
-    outer, inner = stored.record["spans"]
-    assert "parent_span_id" not in outer
-    assert inner["parent_span_id"] == outer["span_id"]
+    assert (stored.operation, stored.collection_complete) == ("files.open", True)
+    inside = [stage["stage"] for call in stored.record["stages"] for stage in call["children"]]
+    assert {"admission", "exec"} <= set(inside)
 
 
 async def test_a_record_never_carries_the_file_it_read(
@@ -204,7 +195,7 @@ async def test_a_record_never_carries_the_file_it_read(
     _attach_shared_workspace(store, job_id)
     store.jobs[job_id]["thread_sandbox"].update({"sandbox_id": "asbx_e2e", "host": "host-e2e"})
 
-    response = await browser.get(f"/v1/agent/jobs/{job_id}/files?path=README.md")
+    response = await browser.get(f"/v1/tasks/{job_id}/files?path=README.md")
     assert response.status_code == 200
     record = _emitted()[0]
 

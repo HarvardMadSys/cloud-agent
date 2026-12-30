@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { ProvidedModelSourceApi } from '@/lib/api/agents';
-import { providedSources } from '../agents/composer/providedModels';
+import { providedSources } from '@/components/features/agents/models/providedModels';
 import { useAgentConfig } from '../agents/useAgentConfig';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import '@/lib/i18n/dictionaries/providedModels';
 
 /** How long the page waits for `/config` before going on without it. */
@@ -46,7 +46,7 @@ export function ProvidedModelsCard({ sources }: { sources: ProvidedModelSourceAp
         <div key={source.id}>
           {named ? (
             <h3
-              className={`text-[13px] font-medium leading-5 text-foreground/80 ${index > 0 ? 'mt-6' : 'mt-3'}`}
+              className={`text-[13px] font-medium leading-5 text-secondary ${index > 0 ? 'mt-6' : 'mt-3'}`}
             >
               {source.name}
             </h3>

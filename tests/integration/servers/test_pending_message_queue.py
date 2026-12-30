@@ -19,21 +19,23 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.db import db_config
+from tests.support.due_chats import advance_due
 from tests.support.model_connections import (
     OWNER_ID as _OWNER,
     use_test_cipher,
     verified_connection,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
-from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
-from cloud_agent.application.pending_messages import settle_queue, settle_waiting_queues
-from cloud_agent.attachments.models import AttachmentError
+from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
+from cloud_agent.application.messages.pending_messages import settle_queue
+from cloud_agent.application.turns.advance import advance
+from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.conversation_refusals import ConversationChanged
-from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 from cloud_agent.storage._sql.sandbox_transitions import ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL
@@ -42,8 +44,6 @@ from cloud_agent.storage.repositories import (
     attachments as attachment_storage,
     pending_messages as pending_message_storage,
 )
-from cloud_agent.workers.attempts import reap_expired_attempts
-from cloud_agent.workers.recovery_maintenance import run_pending_message_maintenance
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     SHARED_SANDBOX_CAPABILITY,
@@ -96,7 +96,7 @@ class Api:
 
     async def create(self, prompt: str = "fix it", **fields: Any) -> dict[str, Any]:
         response = await self.client.post(
-            "/v1/agent/jobs",
+            "/v1/tasks",
             # A pinned base, as a resolved branch would give: settling a
             # retained turn records the commit it worked from.
             json={
@@ -118,28 +118,28 @@ class Api:
             # Another model is picked from the owner's same connection.
             fields = {"model_connection_id": self.connection.get("id"), **fields}
         return await self.client.post(
-            f"/v1/agent/threads/{thread_id}/messages",
+            f"/v1/tasks/{thread_id}/messages",
             json={"prompt": prompt, **fields},
             headers={"Idempotency-Key": key} if key else None,
         )
 
     async def edit(self, thread_id: str, message: dict[str, Any], **changes: Any) -> Any:
         return await self.client.patch(
-            f"/v1/agent/threads/{thread_id}/messages/{message['id']}",
+            f"/v1/tasks/{thread_id}/messages/{message['id']}",
             json={"revision": message["revision"], **changes},
         )
 
     async def delete(self, thread_id: str, message: dict[str, Any]) -> Any:
         return await self.client.delete(
-            f"/v1/agent/threads/{thread_id}/messages/{message['id']}",
+            f"/v1/tasks/{thread_id}/messages/{message['id']}",
             params={"revision": message["revision"]},
         )
 
     async def resume(self, thread_id: str) -> Any:
-        return await self.client.post(f"/v1/agent/threads/{thread_id}/queue/resume")
+        return await self.client.post(f"/v1/tasks/{thread_id}/queue/resume")
 
     async def thread(self, job_id: str) -> dict[str, Any]:
-        response = await self.client.get(f"/v1/agent/jobs/{job_id}/thread")
+        response = await self.client.get(f"/v1/tasks/{job_id}")
         assert response.status_code == 200, response.text
         return response.json()
 
@@ -219,8 +219,8 @@ class Api:
 
     # -- the host's side -----------------------------------------------------
 
-    async def claim(self, expected_job_id: str) -> dict[str, Any]:
-        response = await self.client.post("/v1/agent/worker/claim", json=_claim_body("w"))
+    async def claim(self, expected_job_id: str, **said: Any) -> dict[str, Any]:
+        response = await self.client.post("/v1/agent/worker/claim", json=_claim_body("w") | said)
         assert response.status_code == 200, response.text
         claim = response.json()
         assert claim is not None and claim["job_id"] == expected_job_id, claim
@@ -229,9 +229,9 @@ class Api:
         )
         return claim
 
-    async def start(self, job: dict[str, Any]) -> dict[str, Any]:
-        """Claim a turn and deliver its prompt, as the runner does before the CLI runs."""
-        claim = await self.claim(job["id"])
+    async def start(self, job: dict[str, Any], **said: Any) -> dict[str, Any]:
+        """Claim a turn, with what ``said`` adds, and deliver its prompt, as the runner does."""
+        claim = await self.claim(job["id"], **said)
         thread_id = claim["thread_id"]
         known = self._sandboxes.get(thread_id)
         reserved = await self.store.sandbox.reserve_thread_sandbox(
@@ -329,10 +329,10 @@ async def api(pool, monkeypatch):
     monkeypatch.setattr(worker, "_worker_sandbox_manager", no_sandbox_manager)
     owners = FakeOwners()
     app = FastAPI()
+    use_services(app, storage=store)
     app.include_router(routes.router)
     errors.install_domain_errors(app)
     app.include_router(uploads.router)
-    app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_owner_directory] = lambda: owners
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
     app.dependency_overrides[authenticate_agent_owner] = lambda: {
@@ -502,7 +502,6 @@ async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
         job_id=job["id"],
         attempt_id=first["attempt_id"],
         lease_generation=first["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -538,7 +537,7 @@ async def test_stop_on_a_running_turn_pauses_the_queue_and_continue_sends_it(api
     running = await api.start(job)
     await api.send(thread_id, "after the stop")
 
-    stopped = await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
+    stopped = await api.client.post(f"/v1/turns/{job['id']}/cancel")
 
     assert stopped.status_code == 200, stopped.text
     assert stopped.json()["cancel_requested"] is True
@@ -575,7 +574,7 @@ async def test_stop_on_a_queued_turn_settles_at_once_without_sending(api: Api):
     assert second["state"] == "queued"
     await api.send(thread_id, "third, waiting behind the second")
 
-    stopped = await api.client.post(f"/v1/agent/jobs/{second['id']}/cancel")
+    stopped = await api.client.post(f"/v1/turns/{second['id']}/cancel")
 
     assert stopped.status_code == 200, stopped.text
     assert stopped.json()["state"] == "cancelled"
@@ -597,90 +596,6 @@ async def test_stop_on_a_queued_turn_settles_at_once_without_sending(api: Api):
     ]
 
 
-async def test_the_maintenance_loops_run_queue_and_staged_attachment_sweeps(api: Api, monkeypatch):
-    """The sweeps are wired into the loops that run in production, not only callable."""
-    claimed_upload = await api.store.attachments.create_attachment(
-        user_id=_OWNER, path="claimed.txt", content=b"claimed", content_type="text/plain"
-    )
-    job = await api.create(attachment_ids=[claimed_upload["id"]])
-    thread_id = job["thread_id"]
-    claim = await api.claim(job["id"])
-    pending_upload = await api.store.attachments.create_attachment(
-        user_id=_OWNER, path="pending.txt", content=b"pending", content_type="text/plain"
-    )
-    sent = await api.send(thread_id, "waits for a decision", attachment_ids=[pending_upload["id"]])
-    assert sent.status_code == 201, sent.text
-    pending_message = sent.json()["pending"]
-    abandoned_upload = await api.store.attachments.create_attachment(
-        user_id=_OWNER, path="abandoned.txt", content=b"abandoned", content_type="text/plain"
-    )
-    async with api.pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' "
-            "WHERE id = $1",
-            claim["attempt_id"],
-        )
-        await conn.execute(
-            "UPDATE agent_job_attachments SET created_at = NOW() - INTERVAL '2 hours'"
-        )
-
-    # Eligible under the saved setting, not under the 24-hour default.
-    monkeypatch.setattr(
-        "cloud_agent.workers.attempts.integer_setting",
-        lambda key: 1 if key == "attachments.staged_retention_hours" else integer_setting(key),
-    )
-
-    loops = [
-        asyncio.create_task(
-            reap_expired_attempts(api.store, interval_seconds=0.05, max_attempts=1)
-        ),
-        asyncio.create_task(
-            run_pending_message_maintenance(api.store, owners=api.owners, interval_seconds=0.05)
-        ),
-    ]
-    try:
-        # Generous: one loop pass also reaps hosts, residencies and goals, and
-        # a slow disk can make that pass take seconds.
-        deadline = asyncio.get_running_loop().time() + 60
-        while asyncio.get_running_loop().time() < deadline:
-            # Both effects, because two loops make them: the queue sweep can
-            # pause the queue before the reaper's pass reaches the purge.
-            async with api.pool.acquire() as conn:
-                purged = not await conn.fetchval(
-                    "SELECT EXISTS (SELECT 1 FROM agent_job_attachments WHERE id = $1)",
-                    abandoned_upload["id"],
-                )
-            if purged and (await api.queue(thread_id))["queue_paused_reason"] == "failed":
-                break
-            await asyncio.sleep(0.05)
-    finally:
-        for loop in loops:
-            loop.cancel()
-        for loop in loops:
-            with pytest.raises(asyncio.CancelledError):
-                await loop
-
-    assert (await api.queue(thread_id))["queue_paused_reason"] == "failed"
-    assert [turn["state"] for turn in await api.turns(thread_id)] == ["failed"]
-    async with api.pool.acquire() as conn:
-        attachments = await conn.fetch(
-            "SELECT id, job_id, pending_message_id FROM agent_job_attachments ORDER BY id"
-        )
-    assert [dict(row) for row in attachments] == [
-        {
-            "id": claimed_upload["id"],
-            "job_id": job["id"],
-            "pending_message_id": None,
-        },
-        {
-            "id": pending_upload["id"],
-            "job_id": None,
-            "pending_message_id": pending_message["id"],
-        },
-    ]
-    assert abandoned_upload["id"] not in {row["id"] for row in attachments}
-
-
 async def test_a_github_app_that_cannot_load_holds_a_message_back_without_refusing_it(api: Api):
     """Issue #47 on the queue: an outage is not a verdict on the owner's message.
 
@@ -698,7 +613,7 @@ async def test_a_github_app_that_cannot_load_holds_a_message_back_without_refusi
             return object()  # the repository is allowlisted; the minter is not asked
 
     app = RecoveringApp()
-    api.app.state.source_control = SimpleNamespace(github=app)
+    use_services(api.app, source_control=SimpleNamespace(github=app))
     job = await api.create()
     thread_id = job["thread_id"]
     running = await api.start(job)
@@ -710,12 +625,12 @@ async def test_a_github_app_that_cannot_load_holds_a_message_back_without_refusi
     queue = await api.queue(thread_id)
     assert [(row["state"], row["last_error"]) for row in queue["messages"]] == [("queued", None)]
     assert (queue["queue_paused_reason"], queue["queue_settled_job_id"]) == (None, job["id"])
-    assert thread_id in await api.store.pending_messages.threads_to_settle()
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=app)
+    assert thread_id in await api.store.conversation_queries.chats_to_advance(limit=50)
+    await advance_due(api.store, owners=api.owners, github_app=app)
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
 
     app.loaded = True
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=app)
+    await advance_due(api.store, owners=api.owners, github_app=app)
 
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it", "next step"]
     assert (await api.queue(thread_id))["messages"] == []
@@ -744,7 +659,7 @@ async def test_a_github_app_that_cannot_load_does_not_stop_an_owner_withdrawing_
     withdrawn = (await api.send(thread_id, "do not send this after all")).json()["pending"]
     rewritten = (await api.send(thread_id, "hold this one to rewrite it")).json()["pending"]
     app = RecoveringApp()
-    api.app.state.source_control = SimpleNamespace(github=app)
+    use_services(api.app, source_control=SimpleNamespace(github=app))
     # The real, strict credentials over that runtime, as in a deployment.
     del api.app.dependency_overrides[get_agent_app_credentials]
 
@@ -767,7 +682,7 @@ async def test_a_github_app_that_cannot_load_does_not_stop_an_owner_withdrawing_
     # runs: nothing the owner withdrew or held is sent.
     await api.finish(running)
     app.loaded = True
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=app)
+    await advance_due(api.store, owners=api.owners, github_app=app)
 
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
     queue = await api.queue(thread_id)
@@ -1435,7 +1350,7 @@ async def test_uploads_a_waiting_message_holds_survive_the_sweep_until_it_is_del
     ]
     assert stray["id"] not in {row["id"] for row in left}
     # The composer cannot remove a file a waiting message will send.
-    refused = await api.client.delete(f"/v1/agent/uploads/{upload['id']}")
+    refused = await api.client.delete(f"/v1/uploads/{upload['id']}")
     assert refused.status_code == 404
     assert refused.json()["detail"]["error"]["type"] == "upload_not_found"
     async with api.pool.acquire() as conn:
@@ -1467,7 +1382,7 @@ async def test_a_new_task_cannot_take_an_upload_a_waiting_message_holds(api: Api
     assert sent.status_code == 201, sent.text
 
     taken = await api.client.post(
-        "/v1/agent/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": _REPO,
@@ -1536,7 +1451,7 @@ async def test_files_a_waiting_message_holds_leave_the_allowance_for_new_ones(
     with pytest.raises(AttachmentError, match="waiting to be sent"):
         await _stage(api, "corrected.txt")
     for row in held:
-        assert (await api.client.delete(f"/v1/agent/uploads/{row['id']}")).status_code == 204
+        assert (await api.client.delete(f"/v1/uploads/{row['id']}")).status_code == 204
     await _stage(api, "corrected.txt", b"x" * 10)
 
 
@@ -1615,6 +1530,12 @@ async def test_a_message_the_checks_refuse_when_it_is_sent_is_held_with_the_reas
     assert queue["messages"][1]["id"] == behind["id"]
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
 
+    # Opening it to edit leaves it refused.
+    edited = await api.edit(thread_id, queue["messages"][0], state="held")
+    assert edited.status_code == 200, edited.text
+    refused = (await api.queue(thread_id))["messages"][0]
+    assert "not listed on its connection" in refused["last_error"]
+
 
 async def test_the_owners_waiting_message_runs_before_the_goal_continues(api: Api):
     job = await api.create(prompt="ship the export", goal={"objective": "the export works"})
@@ -1674,13 +1595,10 @@ async def test_a_round_the_goal_withdraws_lets_the_owners_waiting_message_go_nex
     assert waiting.status_code == 201, waiting.text
     assert waiting.json()["pending"] is not None
     method, path, body = _ROUND_WITHDRAWING_WRITES[write]
-    written = await api.client.request(
-        method, f"/v1/agent/threads/{thread_id}/goal{path}", json=body
-    )
+    written = await api.client.request(method, f"/v1/tasks/{thread_id}/goal{path}", json=body)
     assert written.status_code == 200, written.text
 
-    await run_goal_wakeups(store=api.store, owners=api.owners)
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+    await advance_due(api.store, owners=api.owners)
 
     turns = await api.turns(thread_id)
     assert [(turn["turn_source"], turn["state"]) for turn in turns] == [
@@ -1715,7 +1633,7 @@ async def test_a_stale_round_the_sweep_withdraws_lets_the_owners_waiting_message
     waiting = await api.send(thread_id, "use CSV, not JSON")
     assert waiting.json()["pending"] is not None
     edited = await api.client.put(
-        f"/v1/agent/threads/{thread_id}/goal",
+        f"/v1/tasks/{thread_id}/goal",
         json={"goal": {"objective": "the export works", "max_rounds": 9}},
     )
     assert edited.status_code == 200, edited.text
@@ -1726,7 +1644,7 @@ async def test_a_stale_round_the_sweep_withdraws_lets_the_owners_waiting_message
     await api.store.attempt_commands.reap_expired()
 
     await api.store.goals.sweep_goal_scheduling(arm_after_seconds=60, stalled_after_seconds=3600)
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+    await advance_due(api.store, owners=api.owners)
 
     assert [
         (turn["turn_source"], turn["state"], turn["task_prompt"])
@@ -1763,7 +1681,9 @@ async def test_archiving_pauses_a_waiting_queue_and_restoring_does_not_continue_
     running = await api.start(job)
     await api.send(thread_id, "after the archive")
 
-    assert (await api.client.post(f"/v1/agent/jobs/{job['id']}/archive")).status_code == 200
+    assert (
+        await api.client.patch(f"/v1/tasks/{job['id']}", json={"archived": True})
+    ).status_code == 200
     assert (await api.queue(thread_id))["queue_paused_reason"] == "archived"
     refused = await api.send(thread_id, "while archived")
     assert refused.status_code == 409
@@ -1771,7 +1691,9 @@ async def test_archiving_pauses_a_waiting_queue_and_restoring_does_not_continue_
     assert (await api.resume(thread_id)).status_code == 409
 
     await api.finish(running)
-    assert (await api.client.delete(f"/v1/agent/jobs/{job['id']}/archive")).status_code == 200
+    assert (
+        await api.client.patch(f"/v1/tasks/{job['id']}", json={"archived": False})
+    ).status_code == 200
 
     assert (await api.queue(thread_id))["queue_paused_reason"] == "archived"
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
@@ -1785,7 +1707,7 @@ async def test_the_queue_route_answers_what_a_page_polls(api: Api):
     await api.start(job)
     message = (await api.send(thread_id, "poll me")).json()["pending"]
 
-    response = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    response = await api.client.get(f"/v1/tasks/{thread_id}/messages")
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -1796,7 +1718,7 @@ async def test_the_queue_route_answers_what_a_page_polls(api: Api):
         "running",
     )
     assert body["queue_paused_reason"] is None
-    other = await api.client.get("/v1/agent/threads/athr_not_theirs/messages")
+    other = await api.client.get("/v1/tasks/athr_not_theirs/messages")
     assert other.status_code == 404
 
 
@@ -1811,8 +1733,10 @@ async def test_deleting_the_conversation_removes_its_waiting_messages_and_their_
     # The first turn has not started, so the message waits behind it.
     sent = await api.send(thread_id, "never sent", attachment_ids=[upload["id"]])
     assert sent.json()["pending"] is not None
-    assert (await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")).status_code == 200
-    assert (await api.client.post(f"/v1/agent/jobs/{job['id']}/archive")).status_code == 200
+    assert (await api.client.post(f"/v1/turns/{job['id']}/cancel")).status_code == 200
+    assert (
+        await api.client.patch(f"/v1/tasks/{job['id']}", json={"archived": True})
+    ).status_code == 200
 
     deleted = await api.store.conversation_commands.delete_sessions(
         thread_ids=[thread_id], user_id=_OWNER
@@ -1873,10 +1797,10 @@ async def test_an_owner_at_the_limit_is_refused_and_nothing_is_written(
         "base_sha": "a" * 40,
     }
     keyed = {"Idempotency-Key": "waits-key"}
-    waits = await api.client.post("/v1/agent/jobs", json=body, headers=keyed)
+    waits = await api.client.post("/v1/tasks", json=body, headers=keyed)
     assert waits.status_code == 201, waits.text
 
-    _refused_at_the_limit(await api.client.post("/v1/agent/jobs", json=body))
+    _refused_at_the_limit(await api.client.post("/v1/tasks", json=body))
     _refused_at_the_limit(await api.send(idle["thread_id"], "next"))
     _refused_at_the_limit(
         await api.send(
@@ -1887,7 +1811,7 @@ async def test_an_owner_at_the_limit_is_refused_and_nothing_is_written(
     assert (await api.queue(idle["thread_id"]))["messages"] == []
 
     # A resend still finds its turn, and a message behind a running turn waits.
-    again = await api.client.post("/v1/agent/jobs", json=body, headers=keyed)
+    again = await api.client.post("/v1/tasks", json=body, headers=keyed)
     assert again.status_code == 201 and again.json()["id"] == waits.json()["id"]
     behind = await api.send(busy["thread_id"], "after this")
     assert behind.status_code == 201 and behind.json()["pending"]["state"] == "queued"
@@ -1912,14 +1836,14 @@ async def test_a_waiting_message_stays_in_line_at_the_limit_and_goes_once_there_
 
     await api.finish(running)
     for _ in range(3):
-        await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+        await advance_due(api.store, owners=api.owners)
 
     queue = await api.queue(thread_id)
     assert queue["messages"] == before and queue["queue_paused_reason"] is None
     assert len(await api.turns(thread_id)) == 1
 
     await api.start(other)
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+    await advance_due(api.store, owners=api.owners)
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it", "then this"]
     assert (await api.queue(thread_id))["messages"] == []
 
@@ -1961,25 +1885,27 @@ async def test_a_goal_waits_at_the_limit_and_continues_once_there_is_room(
     await api.finish(running)
     for _ in range(integer_setting("goals.max_wakeup_attempts") + 2):
         await _wakeups_are_due(api)
-        # The deployment's pass leaves the goal alone; its own chat's pass, which
-        # a finished turn runs, takes the wakeup and puts it back.
-        assert await run_goal_wakeups(store=api.store, owners=api.owners) == 0
-        own_pass = run_goal_wakeups(store=api.store, owners=api.owners, thread_id=thread_id)
-        assert await own_pass == 1
+        # The deployment's pass leaves the goal alone. The look at its own chat, which
+        # follows a finished turn, takes the wakeup and puts it back.
+        assert await advance_due(api.store, owners=api.owners) == 0
+        own_look = await advance(
+            api.store, thread_id=thread_id, owners=api.owners, github_app=None, wait_for_goal=True
+        )
+        assert own_look.over_limit is (message is not None)
+        wakeup = await api.pool.fetchrow(
+            "SELECT attempts, not_before > NOW() AS later FROM agent_goal_wakeups "
+            "WHERE thread_id = $1 AND state = 'pending'",
+            thread_id,
+        )
+        assert dict(wakeup) == {"attempts": 0, "later": True}
 
     assert len(await api.turns(thread_id)) == 1
     goal = await api.store.goals.get_goal(thread_id=thread_id)
     assert goal is not None and goal["state"] == "active"
-    wakeup = await api.pool.fetchrow(
-        "SELECT attempts, not_before > NOW() AS later FROM agent_goal_wakeups "
-        "WHERE thread_id = $1 AND state = 'pending'",
-        thread_id,
-    )
-    assert dict(wakeup) == {"attempts": 0, "later": True}
 
     await api.start(other)
     await _wakeups_are_due(api)
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
     turns = await api.turns(thread_id)
     # The owner's waiting message goes before the round.
     assert [turn["turn_source"] for turn in turns] == [

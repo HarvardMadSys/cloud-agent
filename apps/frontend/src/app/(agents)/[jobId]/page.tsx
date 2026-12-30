@@ -2,27 +2,28 @@
 
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { useT } from '@/components/providers/LocaleProvider';
-import { markConversationRead } from '@/components/features/agents/sidebar/useConversationReadState';
+import { markConversationRead } from '@/components/features/agents/conversationReceipts';
 import { usePathname } from 'next/navigation';
 import { ThreadHistoryButton } from '@/components/features/agents/conversation/ThreadHistoryButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { JobDetail } from '@/components/features/agents/JobDetail';
+import { JobDetail } from '@/components/features/agents/job-detail/JobDetail';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import {
   conversationAt,
   showTurn,
   useConversationOnPage,
-} from '@/components/features/agents/conversation/turnAddress';
+} from '@/components/features/agents/turnAddress';
 import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpeningView';
 import { useShownTaskOpening, type TaskOpening } from '@/components/features/agents/taskOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
-import { useAgentJob } from '@/components/features/agents/useAgentJob';
+import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
 import { TASK_SKELETON_DELAY_MS, useSkeleton } from '@/lib/useSkeleton';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
 import { PageNotFound } from '@/components/PageNotFound';
+import { Button, buttonClass } from '@/components/ui/Button';
 
 export default function AgentJobPage() {
   // `showTurn` moves the address within this mounted conversation and `showTask` to another task:
@@ -71,10 +72,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   useDocumentTitle(opening?.title || job?.title || { key: 'pageTitle.chat' });
   useEffect(() => {
     if (!userId || !job || job.id !== jobId || loading || error) return;
-    markConversationRead(
-      { key: job.threadId, job, jobIds: [job.id], archived: false, lastActivityAt: null },
-      userId,
-    );
+    markConversationRead({ key: job.threadId, job }, userId);
   }, [job, jobId, loading, error, userId]);
   useFoldSidebarWhenSandboxStarts(job);
 
@@ -92,7 +90,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
 function BackHome() {
   const t = useT();
   return (
-    <Link href="/" className="ui-button ui-button-secondary">
+    <Link href="/" className={buttonClass('secondary')}>
       {t('jobPage.backHome')}
     </Link>
   );
@@ -102,7 +100,7 @@ function BackHome() {
 function AgentJobView({
   jobId,
   userId,
-  read: { job, events, threadJobs, history, loading, error, reload, readWhole },
+  read: { job, trajectory, threadJobs, history, loading, error, reload },
 }: {
   jobId: string;
   userId?: string;
@@ -118,9 +116,7 @@ function AgentJobView({
         title={t('jobPage.loadFailed')}
         actions={
           <>
-            <button type="button" onClick={reload} className="ui-button ui-button-secondary">
-              {t('common.retry')}
-            </button>
+            <Button onClick={reload}>{t('common.retry')}</Button>
             <BackHome />
           </>
         }
@@ -138,9 +134,9 @@ function AgentJobView({
     );
   }
 
-  // Keyed on the conversation, so moving to its next turn keeps the open view.
+  // What stands over the conversation takes its room from it: the message box stays in the window.
   return (
-    <>
+    <div className="flex h-full flex-col">
       {error && (
         <RetryNotice
           layout="inline"
@@ -151,17 +147,17 @@ function AgentJobView({
         />
       )}
       <ThreadHistoryButton history={history} />
+      {/* Keyed on the conversation, so moving to its next turn keeps the open view. */}
       <JobDetail
         key={job.threadId}
         job={job}
         userId={userId}
-        events={events}
+        trajectory={trajectory}
         threadJobs={threadJobs}
-        eventsLoading={loading}
-        eventsFailed={Boolean(error)}
+        loading={loading}
+        failed={Boolean(error)}
         onReload={reload}
-        onReadWhole={readWhole}
       />
-    </>
+    </div>
   );
 }

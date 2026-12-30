@@ -21,16 +21,16 @@ from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
 )
-from cloud_agent_host import workspace_git
-from cloud_agent_host.project_repositories import missing_commits_script
-from cloud_agent_host.turn import shared_live_attempt
-from cloud_agent_host.turn.source_preparation import (
+from cloud_agent_host.source_preparation import (
     _resident_base_ready,
     _retained_head,
     import_retained_base,
     missing_repository_bases,
 )
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.turn import shared_live_attempt
+from cloud_agent_host.workspace import workspace_git
+from cloud_agent_host.workspace.project_repositories import missing_commits_script
+from cloud_agent_host.workspace.workspace_git import (
     GitMount,
     read_base_file,
     read_multi_base_file,
@@ -138,15 +138,15 @@ def test_only_the_repository_that_lost_its_base_is_fetched_again(project, monkey
     # Its starting commit was never recorded: there is none to fetch.
     request = replace(project.request, repositories=(replace(api, base_sha=None), web))
     imported: list[str] = []
-    real = project.manager.import_base_bundle
+    real = project.manager.files.import_base_bundle
     monkeypatch.setattr(
-        project.manager,
+        project.manager.files,
         "import_base_bundle",
         lambda *args, **kwargs: (imported.append(kwargs["workdir"]), real(*args, **kwargs)),
     )
 
     import_retained_base(
-        request=request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=request, files=project.manager.files, spec=project.spec, backend=project.backend
     )
 
     assert imported == ["/workspace/web"]
@@ -190,13 +190,10 @@ def test_a_first_turn_that_finds_its_checkout_prepared_reports_where_it_started(
     """Its earlier attempt was lost, and with it the commits that it would have reported."""
     unknown = tuple(replace(entry, base_sha=None) for entry in project.request.repositories)
 
-    def configure(_manager, supervisor):
-        supervisor.initial_archive_status.return_value = {
-            "enabled": True,
-            "prepared": True,
-            "stored": True,
-            "base_sha": "d" * 64,
-        }
+    changes = {"repo": None, "base_sha": None, "repositories": unknown}
+
+    def configure(manager, _supervisor):
+        manager.markers.found_workspace.return_value = "finished"
 
     monkeypatch.setattr(
         shared_live_attempt,
@@ -208,7 +205,8 @@ def test_a_first_turn_that_finds_its_checkout_prepared_reports_where_it_started(
         monkeypatch,
         Source(),
         container_action="start",
-        job_changes={"repo": None, "base_sha": None, "repositories": unknown},
+        job_changes=changes,
+        reservation={"container_id": "same-container"},
         configure=configure,
     )
 
@@ -245,7 +243,10 @@ def test_a_repository_around_the_projects_does_not_stand_in_for_one(project, cha
     ]
     assert not _resident_base_ready("/workspace", project.request, project.backend)
     import_retained_base(
-        request=project.request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=project.request,
+        files=project.manager.files,
+        spec=project.spec,
+        backend=project.backend,
     )
 
     assert _resident_base_ready("/workspace", project.request, project.backend)
@@ -307,7 +308,10 @@ def test_a_repository_that_lost_its_objects_gets_its_commit_back(project):
 
     assert not _resident_base_ready("/workspace", project.request, project.backend)
     import_retained_base(
-        request=project.request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=project.request,
+        files=project.manager.files,
+        spec=project.spec,
+        backend=project.backend,
     )
 
     assert _resident_base_ready("/workspace", project.request, project.backend)
@@ -378,7 +382,10 @@ def test_a_repository_cloned_anew_is_measured_from_the_projects_commit(project, 
     # A full clone holds the commit. A shallow one lacks it, and only that commit is brought in.
     assert _resident_base_ready("/workspace", project.request, project.backend) is not bool(depth)
     import_retained_base(
-        request=project.request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=project.request,
+        files=project.manager.files,
+        spec=project.spec,
+        backend=project.backend,
     )
 
     assert _resident_base_ready("/workspace", project.request, project.backend)

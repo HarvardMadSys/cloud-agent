@@ -1,81 +1,85 @@
 // @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readSideChatDraft, sideChatDraftKey, storeSideChatDraft } from './sideChatDraft';
-import { sideChatKeys } from './sideChatStorage';
+import { useComposerDraftStore } from '../composer/useComposerDraft';
+import { sideChatDrafts } from './sideChatDraft';
+import { clearSideChatDrafts, sideChatKeys } from './sideChatStorage';
 
 const key = sideChatKeys('owner', 'main', 'side-chat-1').draft;
+/** The draft of a side chat, as its pane opens it. */
+function open(userId: string | undefined = 'owner', tabId = 'side-chat-1') {
+  const place = sideChatDrafts(tabId);
+  const { result } = renderHook(() => useComposerDraftStore({ userId, threadId: 'main', place }));
+  return result.current;
+}
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
 });
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('sideChatDraftKey', () => {
-  it("is the signed-in owner's draft key for this conversation and tab", () => {
-    expect(sideChatDraftKey('owner', 'main', 'side-chat-1')).toBe(key);
+describe('sideChatDrafts', () => {
+  it('keeps the draft of each side chat in the browser tab', () => {
+    open().setValue('Why keep the files?');
+    expect(open().capture().value).toBe('Why keep the files?');
+    expect(open('owner', 'side-chat-2').capture().value).toBe('');
+    expect(open('other').capture().value).toBe('');
+    expect(sessionStorage.getItem(key)).not.toBeNull();
+    expect(localStorage).toHaveLength(0);
   });
 
-  it('is empty when signed out', () => {
-    expect(sideChatDraftKey(undefined, 'main', 'side-chat-1')).toBe('');
-  });
-});
-
-describe('readSideChatDraft', () => {
-  it('reads the kept draft', () => {
-    sessionStorage.setItem(key, 'Why keep the files?');
-    expect(readSideChatDraft(key)).toBe('Why keep the files?');
+  it('keeps nothing when signed out', () => {
+    open('').setValue('Why keep the files?');
+    expect(sessionStorage).toHaveLength(0);
+    expect(localStorage).toHaveLength(0);
   });
 
-  it('is empty when nothing is kept', () => {
-    expect(readSideChatDraft(key)).toBe('');
-  });
-
-  it('reads nothing without a key', () => {
-    const getItem = vi.spyOn(Storage.prototype, 'getItem');
-    expect(readSideChatDraft('')).toBe('');
-    expect(getItem).not.toHaveBeenCalled();
-  });
-
-  it('is empty when storage cannot be read', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    expect(readSideChatDraft(key)).toBe('');
-  });
-});
-
-describe('storeSideChatDraft', () => {
-  it('keeps a draft', () => {
-    storeSideChatDraft(key, 'Why keep the files?');
-    expect(sessionStorage.getItem(key)).toBe('Why keep the files?');
-  });
-
-  it('removes the kept draft once it is empty', () => {
-    sessionStorage.setItem(key, 'Why keep the files?');
-    storeSideChatDraft(key, '');
+  it('forgets a draft when its account signs out, on screen and saved', () => {
+    const draft = open();
+    const others = open('other');
+    draft.setValue('Why keep the files?');
+    others.setValue('Not theirs');
+    act(() => clearSideChatDrafts('owner'));
+    expect(draft.capture().value).toBe('');
     expect(sessionStorage.getItem(key)).toBeNull();
+    expect(others.capture().value).toBe('Not theirs');
+  });
+});
+
+describe('a draft saved as its bare text', () => {
+  // Some text is JSON as well, and not one of these is a draft the store has saved.
+  it.each(['Why keep the files?', '42', 'null', '{"version":2}'])('is read: %s', (text) => {
+    sessionStorage.setItem(key, text);
+    expect(open().capture().value).toBe(text);
   });
 
-  it('writes nothing without a key', () => {
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
-    const removeItem = vi.spyOn(Storage.prototype, 'removeItem');
-    storeSideChatDraft('', 'Why keep the files?');
-    storeSideChatDraft('', '');
-    expect(setItem).not.toHaveBeenCalled();
-    expect(removeItem).not.toHaveBeenCalled();
-  });
-
-  it('keeps going when storage cannot be written', () => {
+  it('is read when storage is full, and goes with its message', () => {
+    sessionStorage.setItem(key, 'Why keep the files?');
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('full');
     });
-    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    expect(() => storeSideChatDraft(key, 'Why keep the files?')).not.toThrow();
-    expect(() => storeSideChatDraft(key, '')).not.toThrow();
+    const draft = open();
+    expect(draft.capture().value).toBe('Why keep the files?');
+    act(() => draft.acknowledge(draft.capture()));
+    expect(draft.capture().value).toBe('');
   });
+
+  it('is changed like any other', () => {
+    sessionStorage.setItem(key, 'Why keep the files?');
+    open().setValue('And the logs?');
+    expect(open().capture().value).toBe('And the logs?');
+  });
+});
+
+it('keeps a draft in memory when storage cannot be read', () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  const draft = open();
+  draft.setValue('Why keep the files?');
+  expect(draft.capture().value).toBe('Why keep the files?');
 });

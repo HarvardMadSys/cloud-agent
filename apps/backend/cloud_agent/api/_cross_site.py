@@ -48,8 +48,8 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 #: record an environment action's outcome. ``tests/unit/test_cross_site_guard.py``
 #: finds every such route and checks that it is here.
 STATE_CHANGING_GETS = re.compile(
-    r"/v1/agent/(?:"
-    r"jobs/[^/]+/(?:files|files/image|files/download|files/restore|workspace/archive"
+    r"/v1/(?:"
+    r"tasks/[^/]+/(?:files|files/image|files/download|files/restore|workspace/archive"
     r"|artifacts/images|terminals|terminals/[^/]+/stream|git|git/metadata|git/file)"
     r"|environment-action-runs/[^/]+"
     r")"

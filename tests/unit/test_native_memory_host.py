@@ -14,8 +14,10 @@ from typing import Any
 import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
+from tests.support.manager_wire import client_over
 
 import cloud_agent_host.native_memories as host_native
+import cloud_agent_host.supervisor.member_notes as member_notes
 import cloud_agent_host.supervisor.member_sessions as member_sessions
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -25,14 +27,10 @@ from cloud_agent_host.container.chat_sandbox_models import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.native_memories import (
-    NATIVE_MEMORY_DIRS,
-    give_native_memories,
-    leased_member_notes,
-    read_native_memories,
-)
-from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
+from cloud_agent_host.native_memories import NATIVE_MEMORY_DIRS, read_native_memories
 from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_host.supervisor.member_notes import leased_member_notes
+from cloud_agent_host.turn.memory_import import give_native_memories
 from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_MAX_NOTE_BYTES,
     NATIVE_MEMORY_MAX_NOTES,
@@ -220,7 +218,7 @@ def test_a_leased_members_notes_are_read_only_between_its_turns(monkeypatch) -> 
         reads.append({"spec": spec, **who})
         return [NativeMemoryNote(name="a.md", content="Use pnpm.")]
 
-    monkeypatch.setattr(host_native, "read_native_memories", read)
+    monkeypatch.setattr(member_notes, "read_native_memories", read)
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001))
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch()))
     state = _State(member)
@@ -252,7 +250,7 @@ def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch, caplog)
         NativeMemoryNote(name="c.md", content=f"Call tools with {mine}."),
         NativeMemoryNote(name="d.md", content=f"Ask the model with {unknown}."),
     ]
-    monkeypatch.setattr(host_native, "read_native_memories", lambda *_a, **_k: list(read))
+    monkeypatch.setattr(member_notes, "read_native_memories", lambda *_a, **_k: list(read))
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001))
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch(mcp=mine)))
     state = _State(
@@ -276,16 +274,15 @@ def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch, caplog)
 
 
 def test_the_notes_cross_from_the_sandbox_manager_under_the_lease() -> None:
-    client = SandboxManagerClient.__new__(SandboxManagerClient)
-    sent: list[tuple[str, str, Any]] = []
+    sent: list[tuple[str, Any]] = []
 
-    def request(thread_id, suffix, payload, *, timeout=None):
-        sent.append((thread_id, suffix, payload))
-        return {"notes": []}
+    def manager(request: httpx.Request) -> httpx.Response:
+        sent.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"notes": []})
 
-    client._shared_request = request  # type: ignore[method-assign]
+    client = client_over(manager)
     assert client.capture_native_memories(_THREAD, token="lease") == {"notes": []}
-    assert sent == [(_THREAD, "native-memories", {"token": "lease"})]
+    assert sent == [(f"/shared-sandboxes/{_THREAD}/native-memories", {"token": "lease"})]
 
 
 def test_a_note_holding_a_claim_secret_is_never_sent() -> None:

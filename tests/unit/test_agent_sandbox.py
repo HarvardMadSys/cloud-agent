@@ -11,8 +11,7 @@ from types import SimpleNamespace
 import pytest
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host import runtime_images
-from cloud_agent_host.container import sandbox as sandbox_mod
+from cloud_agent_host.container import runtime_images, sandbox as sandbox_mod
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
@@ -20,6 +19,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxSpec,
     build_backend_from_env,
 )
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_shared.egress import SandboxNetworkError, network_from_env
 
 _SPEC = SandboxSpec(argv=["claude", "-p", "hi"], workdir="/tmp/wd", env={"A": "1"})
@@ -39,10 +39,10 @@ _NETWORK = network_from_env(_NET_ENV)
 def test_process_backend_refuses_to_run_unisolated_by_default():
     """Running with no isolation must be an explicit operator decision."""
     with pytest.raises(SandboxError) as excinfo:
-        ProcessBackend().preflight()
+        preflight(ProcessBackend())
     assert "no isolation" in str(excinfo.value)
     # An operator who accepts the risk (ephemeral VM) may proceed.
-    ProcessBackend(acknowledged_unsafe=True).preflight()
+    preflight(ProcessBackend(acknowledged_unsafe=True))
 
 
 def test_backends_report_the_boundary_they_actually_supply():
@@ -197,7 +197,7 @@ def test_container_preflight_proves_guest_kernel_with_the_exact_runtime_and_imag
         sandbox_network=_NETWORK,
     )
 
-    backend.preflight()
+    preflight(backend)
 
     assert probed == [backend]
     assert not any(argv[1] == "run" for argv in calls), "the observer supplies the kernel proof"
@@ -222,7 +222,7 @@ def test_combined_preflight_never_attests_missing_or_shared_kernel(monkeypatch, 
     backend._kernel_probe["guest_kernel"] = "previous-guest-kernel"
 
     with pytest.raises(SandboxError, match=r"guest kernel|reported the host kernel"):
-        backend.preflight(check_network=False)
+        preflight(backend, check_network=False)
 
     assert backend._kernel_probe == {"host_kernel": "host-kernel", "guest_kernel": None}
 
@@ -371,7 +371,7 @@ def _network_preflight(
 
 def test_preflight_installs_and_reads_back_the_host_rules_before_claiming(monkeypatch):
     calls, ensured = _network_preflight(monkeypatch)
-    ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight()
+    preflight(ContainerBackend(image="img:1", sandbox_network=_NETWORK))
 
     inspect = next(argv for argv in calls if argv[1:3] == ["network", "inspect"])
     assert inspect[3] == "agent-relays"
@@ -413,7 +413,7 @@ def test_a_turns_child_checks_the_network_on_its_hosts_verification_of_the_rules
     else:
         backend.adopt_rules_verification(turn)
 
-    backend.preflight()
+    preflight(backend)
 
     assert handed == [{"verified_at": 1.0}]
     assert [argv[1:4] for argv in calls if argv[1:3] == ["network", "inspect"]] == [
@@ -426,14 +426,14 @@ def test_a_relay_network_that_routes_out_is_refused(monkeypatch):
     """It is where the relays are found, never a route a sandbox could use."""
     _, ensured = _network_preflight(monkeypatch, internal="false")
     with pytest.raises(SandboxError, match="not `internal`"):
-        ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight()
+        preflight(ContainerBackend(image="img:1", sandbox_network=_NETWORK))
     assert ensured == []
 
 
 def test_a_missing_relay_network_is_refused(monkeypatch):
     _network_preflight(monkeypatch, exists=False)
     with pytest.raises(SandboxError, match="does not exist"):
-        ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight()
+        preflight(ContainerBackend(image="img:1", sandbox_network=_NETWORK))
 
 
 @pytest.mark.parametrize("docker", ["27.5.1 1.51", "28.4.0 1.47", "garbage"])
@@ -441,13 +441,13 @@ def test_a_docker_that_cannot_pin_the_relays_routes_is_refused(monkeypatch, dock
     """Without gateway priority a group bridge can become a relay's way out."""
     _, ensured = _network_preflight(monkeypatch, docker=docker)
     with pytest.raises(SandboxError, match="Docker 28 or newer"):
-        ContainerBackend(image="img:1", sandbox_network=_NETWORK).preflight()
+        preflight(ContainerBackend(image="img:1", sandbox_network=_NETWORK))
     assert ensured == []
 
 
 def test_the_candidate_preflight_touches_no_network(monkeypatch):
     calls, ensured = _network_preflight(monkeypatch)
-    ContainerBackend(image="img:1").preflight(check_network=False)
+    preflight(ContainerBackend(image="img:1"), check_network=False)
     assert not [argv for argv in calls if argv[1:3] == ["network", "inspect"]]
     assert ensured == []
 
@@ -759,19 +759,22 @@ def test_a_beat_and_a_second_caller_make_no_inspect_of_their_own(tmp_path):
 
 
 class _Listing:
-    """A ``discover`` whose answer a test sets, and whose background read it can hold."""
+    """A ``discover_or_none`` whose answer a test sets, and whose background read it can hold."""
 
     def __init__(self, monkeypatch, versions):
-        self.versions = list(versions)
+        #: ``None`` while Docker cannot say.
+        self.versions = versions
         self.calls = 0
         self.gate = threading.Event()
         self.gate.set()
-        monkeypatch.setattr(runtime_images, "discover", self)
+        monkeypatch.setattr(runtime_images, "discover_or_none", self)
 
     def __call__(self, docker, namespace, **kwargs):
         self.calls += 1
-        answer = list(self.versions)
+        answer = self.versions
         assert self.gate.wait(60)
+        if answer is None:
+            return None
         return [
             runtime_images.RuntimeImage("claude-code", version, "0123456789ab", "ref")
             for version in answer
@@ -848,3 +851,32 @@ def test_a_fresh_menu_is_read_now(monkeypatch):
 
     assert downloaded.versions(fresh=True) == {"claude-code": ["2.1.300", "2.1.301"]}
     assert listing.calls == 2
+
+
+@pytest.mark.parametrize("age", [runtime_images._CACHE_S + 1, runtime_images._STALE_S + 1])
+def test_a_failed_listing_keeps_the_menu_held(monkeypatch, age):
+    listing = _Listing(monkeypatch, ["2.1.300"])
+    downloaded = runtime_images.DownloadedVersions("docker", "ns")
+    downloaded.versions()
+    _age(downloaded, age)
+    listing.versions = None
+
+    assert downloaded.versions() == {"claude-code": ["2.1.300"]}
+    if downloaded._refresher is not None:
+        downloaded._refresher.join(30)
+    assert listing.calls == 2
+    assert downloaded.versions() == {"claude-code": ["2.1.300"]}
+
+
+@pytest.mark.parametrize("invalidated", [False, True], ids=["first", "invalidated"])
+def test_a_menu_docker_could_not_give_is_asked_for_again_at_once(monkeypatch, invalidated):
+    listing = _Listing(monkeypatch, [])
+    downloaded = runtime_images.DownloadedVersions("docker", "ns")
+    if invalidated:
+        downloaded.versions()
+        downloaded.invalidate()
+    listing.versions = None
+    assert downloaded.versions() == {}
+    listing.versions = ["2.1.300"]
+
+    assert downloaded.versions() == {"claude-code": ["2.1.300"]}

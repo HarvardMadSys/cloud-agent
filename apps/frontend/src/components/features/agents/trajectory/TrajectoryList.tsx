@@ -7,15 +7,11 @@
 import { Fragment, type ReactNode } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type {
-  RecordedFileSelection,
-  RecordedTurnOutputs,
-} from '../conversation/recordedTurnOutputs';
-import type { AgentJob } from '../types';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
+import type { RecordedFileSelection } from '../types';
 import type { TodoSection, TrajectoryPlan } from './planSections';
 import { PlanChecklist, RunOutcomeCard } from './RunPlan';
 import { CallGroupHeader } from './TrajectoryCallGroup';
-import { runStart } from './sandboxSetup';
 import { SectionHeader, sectionRowsId, todoName } from './TrajectorySection';
 import { TrajectoryStepRow, TurnHeader } from './TrajectoryStepRow';
 import type { ListItem, TrajectoryRow } from './trajectoryRows';
@@ -26,8 +22,6 @@ import { useT } from '@/components/providers';
 /** What the page knows of a run's end: its row, and the outputs it recorded. */
 export interface RunResults {
   jobs: readonly AgentJobApi[];
-  /** The newest run, as the page has loaded it. */
-  newest?: AgentJob;
   outputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
   onOpenFile?: (selection: RecordedFileSelection) => void;
 }
@@ -143,7 +137,6 @@ function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
           running={running?.key === row.step.key ? running : undefined}
           wrap={prompt}
           grouped={group !== undefined}
-          runStartedAt={row.step.setup && runStart(jobId, results.jobs, results.newest)}
           onSelect={onSelect}
         />
       ) : null;

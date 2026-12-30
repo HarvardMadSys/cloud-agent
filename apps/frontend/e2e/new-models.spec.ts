@@ -23,7 +23,7 @@ function saved(models: string[]) {
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({
       json: {
@@ -42,7 +42,7 @@ test.beforeEach(async ({ page }) => {
     });
   });
   let listed = ['fixture-model', 'own-1', 'own-2', 'own-3', 'own-4'];
-  await page.route('**/api/v1/agent/model-connections/kept-models', (route) =>
+  await page.route('**/api/v1/model-connections/kept-models', (route) =>
     route.fulfill({
       json: {
         offers: [
@@ -56,18 +56,18 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route(`**/api/v1/agent/model-connections/${CONNECTION_ID}/models`, async (route) => {
+  await page.route(`**/api/v1/model-connections/${CONNECTION_ID}/models`, async (route) => {
     const { model } = route.request().postDataJSON() as { model: string };
     listed = [...listed, model];
     await route.fulfill({ json: saved(listed) });
   });
-  await page.route('**/api/v1/agent/model-connections', (route) =>
+  await page.route('**/api/v1/model-connections', (route) =>
     route.fulfill({ json: connectionList([saved(listed)]) }),
   );
-  await page.route('**/api/v1/agent/conversations?*', (route) =>
+  await page.route('**/api/v1/search/tasks?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
-  await page.route('**/api/v1/agent/environment-globals', (route) =>
+  await page.route('**/api/v1/environment-globals', (route) =>
     route.fulfill({
       json: {
         id: null,
@@ -241,7 +241,7 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
   // Enough that the list never shows the middle one from either end, however tall it is.
   const many = [...'abcdefghijklm'].map((letter) => `kept-${letter}`);
   // Registered last, so it answers before the one every test shares.
-  await page.route('**/api/v1/agent/model-connections/kept-models', (route) =>
+  await page.route('**/api/v1/model-connections/kept-models', (route) =>
     route.fulfill({
       json: {
         offers: [

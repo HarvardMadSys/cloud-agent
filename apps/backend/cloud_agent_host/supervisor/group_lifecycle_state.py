@@ -25,10 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.archive.running_retry import RunningRetry
-    from cloud_agent_host.supervisor.shared_session_state import (
-        SharedMemberManifest,
-        _LifecycleCheck,
-    )
+    from cloud_agent_host.supervisor.shared_session_state import _LifecycleCheck
 
 logger = logging.getLogger("cloud_agent_host.supervisor.group_lifecycle")
 
@@ -74,9 +71,9 @@ class StopHolder(Enum):
 
     #: ``stop_if_idle``, under its own lifecycle check.
     STOP = "stop"
-    #: Reconciliation's retry, finalization or blocked stop, under its own check.
+    #: Reconciliation finishing a stop, under its own check.
     FINALIZE = "finalize"
-    #: ``stop_all_for_shutdown``'s final archive retry.
+    #: ``stop_all_for_shutdown`` finishing a stop.
     SHUTDOWN_RETRY = "shutdown"
     #: An administrator's archive request, from its begin until its commit or abort.
     ARCHIVE_HOLD = "archive_hold"
@@ -87,7 +84,6 @@ class ExclusiveHolder(Enum):
 
     #: An environment preparation, or the resume of what an earlier freeze left stopped.
     ENVIRONMENT = "environment"
-    INITIAL_ARCHIVE = "initial_archive"
     #: A restore of the workspace to an earlier state.
     HISTORY = "history"
 
@@ -99,6 +95,17 @@ class StartOutcome(Enum):
     FAILED = "failed"
     #: Refused before Docker was asked (a stale start fence): nothing failed.
     REFUSED = "refused"
+
+
+class StopCheckpoint(Enum):
+    """What an unfinished stop still has to do about its checkpoint."""
+
+    #: The stop takes it.
+    TAKE = "take"
+    #: This manager did not begin the stop: a retry takes what is on record of the run.
+    LEAVE = "leave"
+    #: Nothing: it was taken, left or given up, or the chats' own history was not flushed.
+    DONE = "done"
 
 
 #: The kind of the one start hold.
@@ -114,21 +121,6 @@ class Hold:
     kind: HoldKind
     #: The archive request, for :attr:`StopHolder.ARCHIVE_HOLD` only.
     request_id: str | None = None
-
-
-@dataclass(frozen=True)
-class FinalArchive:
-    """The final archive a stop still owes."""
-
-    members: tuple[SharedMemberManifest, ...]
-    blocked: bool = False
-
-
-@dataclass(frozen=True)
-class OrphanFinalization:
-    """An orphaned group's final archive is still to be finished."""
-
-    marker_unreadable: bool = False
 
 
 @dataclass(frozen=True)
@@ -156,12 +148,7 @@ FLAG_NAMES: Final = (
     "snapshotting",
     "starting",
     "stopping",
-    "initial_archive_preservation_pending",
-    "stop_archive_pending",
-    "stop_archive_blocked",
-    "orphan_finalization_pending",
-    "orphan_marker_unreadable",
-    "start_archive_completion_pending",
+    "stop_unfinished",
 )
 
 
@@ -178,19 +165,17 @@ class GroupLifecycleState:
     #: A retry of the last stop's checkpoint that runs now. It refuses no operation: a start
     #: abandons it and goes on.
     checkpoint_retry: RunningRetry | None = field(default=None, repr=False)
-    #: A failed initial archive could not rule out its durable preparation marker, and the
-    #: container is not yet stopped. Only an accepted STOPPED inspection releases it.
-    initial_preservation: bool = False
     last_start_failed: bool = False
     #: Set once and never cleared: a lost group never runs again.
     container_lost: bool = False
-    final_archive: FinalArchive | None = None
-    orphan: OrphanFinalization | None = None
-    #: A proven start's marker completion failed and is retried before admission.
-    start_completion_pending: bool = False
+    #: From before Docker is asked to stop the container until its bridge is released. An operation
+    #: that ends in between leaves the stop to whoever comes next, and nothing uses the group first.
+    unfinished_stop: StopCheckpoint | None = None
     run: RunLabel = field(default_factory=RunLabel)
     #: Advanced by every transition that supersedes an observation made without the lock.
     generation: int = 0
+    #: What the next release of the exclusive workspace calls.
+    _at_release: dict[str, Callable[[], None]] = field(default_factory=dict, repr=False)
 
     @property
     def archive_request_id(self) -> str | None:
@@ -200,26 +185,6 @@ class GroupLifecycleState:
             return stop.request_id
         return None
 
-    @property
-    def final_archive_pending(self) -> bool:
-        """Whether a final archive upload is owed."""
-        return self.final_archive is not None
-
-    @property
-    def final_archive_blocked(self) -> bool:
-        """Whether the owed final archive is blocked."""
-        return self.final_archive is not None and self.final_archive.blocked
-
-    @property
-    def orphan_marker_unreadable(self) -> bool:
-        """Whether the orphan's final archive marker could not be read."""
-        return self.orphan is not None and self.orphan.marker_unreadable
-
-    @property
-    def final_archive_members(self) -> tuple[SharedMemberManifest, ...] | None:
-        """The membership an owed final archive is for, if one is owed."""
-        return None if self.final_archive is None else self.final_archive.members
-
     def flags(self) -> dict[str, bool]:
         """The state under the names in :data:`FLAG_NAMES`, in that order."""
         return {
@@ -227,12 +192,7 @@ class GroupLifecycleState:
             "snapshotting": self.exclusive is not None,
             "starting": self.start is not None,
             "stopping": self.stop is not None,
-            "initial_archive_preservation_pending": self.initial_preservation,
-            "stop_archive_pending": self.final_archive_pending,
-            "stop_archive_blocked": self.final_archive_blocked,
-            "orphan_finalization_pending": self.orphan is not None,
-            "orphan_marker_unreadable": self.orphan_marker_unreadable,
-            "start_archive_completion_pending": self.start_completion_pending,
+            "stop_unfinished": self.unfinished_stop is not None,
         }
 
     def combination(self) -> tuple[str, ...]:
@@ -249,12 +209,7 @@ class GroupLifecycleState:
         for name, held in (
             ("start_failed", self.last_start_failed),
             ("container_lost", self.container_lost),
-            ("initial_preservation", self.initial_preservation),
-            ("final_archive", self.final_archive_pending),
-            ("final_archive_blocked", self.final_archive_blocked),
-            ("orphan", self.orphan is not None),
-            ("orphan_marker_unreadable", self.orphan_marker_unreadable),
-            ("start_completion", self.start_completion_pending),
+            ("stop_unfinished", self.unfinished_stop is not None),
         ):
             if held:
                 parts.append(name)
@@ -265,12 +220,6 @@ class GroupLifecycleState:
         broken: list[str] = []
         if self.start is not None and self.stop is not None:
             broken.append("U1")
-        exclusive = self.exclusive
-        if self.initial_preservation and (
-            exclusive is None or exclusive.kind is not ExclusiveHolder.INITIAL_ARCHIVE
-        ):
-            # I5: a preserved initial archive still holds the exclusive workspace.
-            broken.append("I5")
         stop = self.stop
         under_check = (StopHolder.STOP, StopHolder.FINALIZE)
         if stop is not None and stop.kind in under_check and self.check is None:
@@ -387,17 +336,6 @@ class GroupLifecycleState:
             self.run = replace(run, start_seq=start_seq)
 
     @_transition
-    def owe_start_completion_locked(self) -> None:
-        """Record that the proven start's marker completion is still owed."""
-        self._expect(self.start is not None, "a start completion was owed outside a start")
-        self.start_completion_pending = True
-
-    @_transition
-    def settle_start_completion_locked(self) -> None:
-        """Record that the start's marker completion finished."""
-        self.start_completion_pending = False
-
-    @_transition
     def begin_stop_locked(self, kind: StopHolder, *, check: _LifecycleCheck | None = None) -> Hold:
         """Mark the group stopping for ``kind``, under the caller's ``check`` if it holds one."""
         self._expect(self.stop is None, f"a {kind.value} stop began while the group was stopping")
@@ -458,66 +396,29 @@ class GroupLifecycleState:
 
     @_transition
     def end_exclusive_locked(self, hold: Hold) -> None:
-        """Release the caller's exclusive workspace; a preserved one ends by a stop instead."""
+        """Release the caller's exclusive workspace."""
         self._expect(
             self.exclusive is hold, "an exclusive workspace ended that is not the held one"
         )
-        self._expect(
-            not self.initial_preservation,
-            "an exclusive workspace ended while the initial archive's writers are preserved",
-        )
-        self.exclusive = None
-        self.condition.notify_all()
+        self._release_exclusive()
 
     @_transition
-    def expect_exclusive_locked(self, hold: Hold) -> None:
-        """Check that the caller still holds the exclusive workspace; one that lost it regains it."""
-        held = self._expect(
-            self.exclusive is hold,
-            "an exclusive workspace was rechecked by a caller not holding it",
-        )
-        if not held and self.exclusive is None:
-            self.exclusive = hold
+    def at_release_locked(self, name: str, call: Callable[[], None]) -> None:
+        """Have one ``call`` of each ``name`` made when the exclusive workspace held now is released.
 
-    @_transition
-    def preserve_initial_locked(self, hold: Hold) -> None:
-        """Keep the initial archive's frozen writers until an accepted STOPPED inspection."""
-        self._expect(
-            hold is not None
-            and self.exclusive is hold
-            and hold.kind is ExclusiveHolder.INITIAL_ARCHIVE,
-            "an initial archive preserved its writers without holding the exclusive workspace",
-        )
-        self.initial_preservation = True
-
-    @_transition
-    def release_initial_locked(self, hold: Hold) -> None:
-        """Release the initial archive's preservation and its exclusive workspace."""
-        self._expect(
-            self.exclusive is hold,
-            "an initial archive released an exclusive workspace it does not hold",
-        )
-        self.initial_preservation = False
-        self.exclusive = None
-        self.condition.notify_all()
-
-    @_transition
-    def accepted_stopped_locked(self) -> None:
-        """An accepted inspection says the container stopped: release a preserved initial archive.
-
-        Another holder's exclusive workspace is never released here.
+        It runs under the lock, in whichever thread releases, and may neither wait nor raise.
         """
-        if not self.initial_preservation:
-            return
-        exclusive = self.exclusive
-        held = self._expect(
-            exclusive is not None and exclusive.kind is ExclusiveHolder.INITIAL_ARCHIVE,
-            "an initial archive was preserved without its exclusive workspace",
+        self._expect(
+            self.exclusive is not None, "a release was waited for, but nothing holds the workspace"
         )
-        self.initial_preservation = False
-        if held:
-            self.exclusive = None
+        self._at_release.setdefault(name, call)
+
+    def _release_exclusive(self) -> None:
+        self.exclusive = None
         self.condition.notify_all()
+        calls, self._at_release = self._at_release, {}
+        for call in calls.values():
+            call()
 
     @_transition
     def advance_generation_locked(self) -> int:
@@ -554,55 +455,25 @@ class GroupLifecycleState:
         self.container_lost = True
 
     @_transition
-    def owe_final_locked(
-        self, members: tuple[SharedMemberManifest, ...], *, blocked: bool = False
-    ) -> None:
-        """Record the final archive a stop owes for ``members``, blocked or as it was."""
-        self._expect(self._holding_any(), "a final archive was owed outside a lifecycle operation")
-        self.final_archive = FinalArchive(members, blocked or self.final_archive_blocked)
+    def owe_stop_locked(self, checkpoint: StopCheckpoint) -> None:
+        """Record a stop as begun and not finished. One that is already keeps its ``checkpoint``."""
+        self._expect(self._holding_any(), "a stop was owed outside a lifecycle operation")
+        if self.unfinished_stop is None:
+            self.unfinished_stop = checkpoint
 
     @_transition
-    def refresh_final_members_locked(self, members: tuple[SharedMemberManifest, ...]) -> None:
-        """Replace the membership an owed final archive is for."""
-        owed = self.final_archive
+    def checkpoint_settled_locked(self) -> None:
+        """Record that the unfinished stop has no more to do about its checkpoint."""
         if self._expect(
-            owed is not None, "final archive members were refreshed with no final archive owed"
+            self.unfinished_stop is not None, "a stop's checkpoint was settled with no stop owed"
         ):
-            assert owed is not None
-            self.final_archive = replace(owed, members=members)
+            self.unfinished_stop = StopCheckpoint.DONE
 
     @_transition
-    def owe_orphan_locked(self, *, marker_unreadable: bool | None = None) -> None:
-        """Record that an orphan's final archive is to be finished.
-
-        ``marker_unreadable`` ``None`` keeps what was recorded of its marker.
-        """
-        self._expect(
-            self.check is not None or self.stop is not None,
-            "an orphan finalization was owed outside a check or a stop",
-        )
-        if marker_unreadable is None:
-            marker_unreadable = self.orphan_marker_unreadable
-        self.orphan = OrphanFinalization(marker_unreadable)
-
-    @_transition
-    def marker_read_locked(self) -> None:
-        """Record that the orphan's marker was read; the finalization stays owed."""
-        if self.orphan is not None:
-            self.orphan = OrphanFinalization(marker_unreadable=False)
-
-    @_transition
-    def settle_orphan_locked(self) -> None:
-        """Record that the orphan owes no finalization."""
-        self.orphan = None
-
-    @_transition
-    def settle_archive_locked(self) -> None:
-        """Clear every archive barrier: the stop's lifecycle is complete."""
-        self._expect(self._holding_any(), "archive barriers settled outside a lifecycle operation")
-        self.final_archive = None
-        self.orphan = None
-        self.start_completion_pending = False
+    def finish_stop_locked(self) -> None:
+        """Record that the stop is finished."""
+        self._expect(self._holding_any(), "a stop was finished outside a lifecycle operation")
+        self.unfinished_stop = None
 
 
 def _kind(hold: Hold) -> str:

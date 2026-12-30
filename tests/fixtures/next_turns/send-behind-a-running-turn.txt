@@ -1,0 +1,22 @@
+The owner sends a message while a turn runs.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_thread_sandbox_memberships chat-1: update
+  - agent_sandboxes #1: update
+
+locks, in order
+  - agent_threads chat-1: no key update
+
+rows
+agent_pending_messages new: inserted
+  thread_id: "chat-1"
+  user_id: "01KA0000000000000000000001"
+  position: 1 of 1
+  state: "queued"
+  revision: 1
+  prompt: "and the docs"
+  send_now_handed_off: false
+  now: created_at, updated_at

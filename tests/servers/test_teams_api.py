@@ -10,13 +10,14 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, account_record, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, account_record, use_session_secret
+from tests.support.services import use_services
 from tests.support.storage import capability_mock, partial_storage
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
 from cloud_agent.api import teams
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.teams import (
     ApplicantRecord,
     InvitationRecord,
@@ -87,10 +88,15 @@ def app(monkeypatch):
         user_id: account_record(user_id, email=f"{user_id}@example.com") for user_id in user_ids
     }
     application.dependency_overrides[get_owner_directory] = lambda: gateway
-    store = partial_storage(local_accounts=SESSIONS, teams=repository)
+    profiles = capability_mock("user_profile")
+    profiles.companions.return_value = {}
+    sessions = DirectorySessions(gateway)
+    store = partial_storage(local_accounts=sessions, teams=repository, user_profile=profiles)
+    application.state.sessions = sessions
+    application.state.profiles = profiles
     application.dependency_overrides[get_storage] = lambda: store
     application.state.repository = repository
-    application.state.owners = gateway
+    use_services(application, owners=gateway)
     application.state.admitted = admitted
     return application
 
@@ -107,7 +113,7 @@ async def call(app, method, path, user="alice", **kwargs):
 
 
 async def test_every_route_needs_a_session(app):
-    response = await call(app, "GET", "/v1/agent/teams", user=None)
+    response = await call(app, "GET", "/v1/teams", user=None)
     assert response.status_code == 401
     assert response.headers["Cache-Control"] == "no-store"
     app.state.repository.list_teams.assert_not_called()
@@ -118,7 +124,7 @@ async def test_the_actor_comes_from_the_session_not_the_request(app):
     response = await call(
         app,
         "POST",
-        "/v1/agent/teams?user_id=mallory",
+        "/v1/teams?user_id=mallory",
         json={"name": "  Platform  ", "request_key": "create-1"},
     )
     assert response.status_code == 201
@@ -138,7 +144,7 @@ async def test_the_actor_comes_from_the_session_not_the_request(app):
 )
 async def test_refusals_have_stable_types_and_are_never_cached(app, error, status, code):
     app.state.repository.get_team.side_effect = error
-    response = await call(app, "GET", "/v1/agent/teams/ateam_1")
+    response = await call(app, "GET", "/v1/teams/ateam_1")
     assert response.status_code == status
     assert response.json() == {"error": {"type": code, "message": error.message}}
     assert response.headers["Cache-Control"] == "no-store"
@@ -146,7 +152,7 @@ async def test_refusals_have_stable_types_and_are_never_cached(app, error, statu
 
 async def test_malformed_requests_do_not_echo_their_input(app):
     secret = "x" * 42 + "!"
-    response = await call(app, "POST", "/v1/agent/team-invitations/claim", json={"token": secret})
+    response = await call(app, "POST", "/v1/team-invitations/claim", json={"token": secret})
     assert response.status_code == 422
     assert secret not in response.text
     assert response.json()["error"]["type"] == "invalid_request"
@@ -156,16 +162,16 @@ async def test_malformed_requests_do_not_echo_their_input(app):
         {"name": "x" * 81, "request_key": "k"},
         {"name": "ok", "request_key": "k", "owner_user_id": "mallory"},
     ):
-        assert (await call(app, "POST", "/v1/agent/teams", json=body)).status_code == 422
+        assert (await call(app, "POST", "/v1/teams", json=body)).status_code == 422
     revision = {"name": "ok", "expected_revision": True}
-    assert (await call(app, "PATCH", "/v1/agent/teams/t", json=revision)).status_code == 422
+    assert (await call(app, "PATCH", "/v1/teams/t", json=revision)).status_code == 422
     app.state.repository.create_team.assert_not_called()
 
 
 async def test_an_invitation_token_is_returned_once_and_only_its_hash_is_stored(app):
     app.state.repository.create_invitation.return_value = (INVITATION, True)
     created = await call(
-        app, "POST", "/v1/agent/teams/ateam_1/invitations", json={"request_key": "inv-1"}
+        app, "POST", "/v1/teams/ateam_1/invitations", json={"request_key": "inv-1"}
     )
     assert created.status_code == 201
     token = created.json()["token"]
@@ -175,9 +181,7 @@ async def test_an_invitation_token_is_returned_once_and_only_its_hash_is_stored(
     assert kwargs["request_key"] == "inv-1"
 
     app.state.repository.create_invitation.return_value = (INVITATION, False)
-    replay = await call(
-        app, "POST", "/v1/agent/teams/ateam_1/invitations", json={"request_key": "inv-1"}
-    )
+    replay = await call(app, "POST", "/v1/teams/ateam_1/invitations", json={"request_key": "inv-1"})
     assert replay.json()["token"] is None
     assert replay.json()["invitation"]["id"] == "atinv_1"
 
@@ -193,9 +197,9 @@ _JOINED_NAMES = [
 async def test_a_name_may_join_visible_characters(app, name):
     app.state.repository.create_team.return_value = TEAM
     app.state.repository.rename_team.return_value = TEAM
-    created = await call(app, "POST", "/v1/agent/teams", json={"name": name, "request_key": "k"})
+    created = await call(app, "POST", "/v1/teams", json={"name": name, "request_key": "k"})
     renamed = await call(
-        app, "PATCH", "/v1/agent/teams/ateam_1", json={"name": name, "expected_revision": 1}
+        app, "PATCH", "/v1/teams/ateam_1", json={"name": name, "expected_revision": 1}
     )
     assert (created.status_code, renamed.status_code) == (201, 200)
     for write in (app.state.repository.create_team, app.state.repository.rename_team):
@@ -218,9 +222,9 @@ async def test_a_name_may_join_visible_characters(app, name):
     ],
 )
 async def test_a_name_with_an_invisible_character_is_refused_for_that_reason(app, name):
-    created = await call(app, "POST", "/v1/agent/teams", json={"name": name, "request_key": "k"})
+    created = await call(app, "POST", "/v1/teams", json={"name": name, "request_key": "k"})
     renamed = await call(
-        app, "PATCH", "/v1/agent/teams/ateam_1", json={"name": name, "expected_revision": 1}
+        app, "PATCH", "/v1/teams/ateam_1", json={"name": name, "expected_revision": 1}
     )
     for response in (created, renamed):
         assert response.status_code == 422
@@ -233,7 +237,7 @@ async def test_a_name_with_an_invisible_character_is_refused_for_that_reason(app
 async def test_claiming_sends_the_hash_and_shows_only_team_name_and_inviter(app):
     app.state.repository.claim_invitation.return_value = OWN_REQUEST
     response = await call(
-        app, "POST", "/v1/agent/team-invitations/claim", user="bob", json={"token": TOKEN}
+        app, "POST", "/v1/team-invitations/claim", user="bob", json={"token": TOKEN}
     )
     assert response.status_code == 200
     app.state.repository.claim_invitation.assert_awaited_once_with(
@@ -244,7 +248,7 @@ async def test_claiming_sends_the_hash_and_shows_only_team_name_and_inviter(app)
     assert body["inviter_display_name"] == "Alice Liddell"
     assert "owner_user_id" not in body and "email" not in body
     # The inviter had a name, so the Gateway was not asked for an email.
-    app.state.owners.accounts.assert_awaited_once_with({})
+    app.state.services.owners.accounts.assert_awaited_once_with({})
 
 
 async def test_approval_requires_the_applicants_current_admission(app):
@@ -254,22 +258,54 @@ async def test_approval_requires_the_applicants_current_admission(app):
     refused = await call(
         app,
         "POST",
-        "/v1/agent/teams/ateam_1/join-requests/atjr_1/decision",
+        "/v1/teams/ateam_1/join-requests/atjr_1/decision",
         json={"approve": True},
     )
     assert refused.status_code == 409
     assert refused.json()["error"]["type"] == "applicant_not_admitted"
     repository.decide_join_request.assert_not_called()
 
-    app.state.owners.agent_access.side_effect = OwnerDirectoryError("down")
+    app.state.services.owners.agent_access.side_effect = OwnerDirectoryError("down")
     unavailable = await call(
         app,
         "POST",
-        "/v1/agent/teams/ateam_1/join-requests/atjr_1/decision",
+        "/v1/teams/ateam_1/join-requests/atjr_1/decision",
         json={"approve": True},
     )
     assert unavailable.status_code == 503
     repository.decide_join_request.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "decides"),
+    [
+        ("join-requests/atjr_1/decision", {"approve": True}, "decide_join_request"),
+        (
+            "transfer-ownership",
+            {"user_id": "bob", "expected_revision": 3},
+            "transfer_ownership",
+        ),
+    ],
+)
+async def test_nobody_is_admitted_whose_account_cannot_be_read(app, path, body, decides):
+    repository = app.state.repository
+    repository.get_join_request.return_value = APPLICANT
+    repository.list_members.return_value = [
+        MemberRecord(user_id="bob", first_name="", last_name="", joined_at=NOW, role="member")
+    ]
+    # The owner who asks is read, so the request passes the route's own check.
+    owners = app.state.services.owners
+    owners.agent_access.side_effect = [
+        AgentAccess(allowed=True, permissions=["agent.use"]),
+        OwnerDirectoryError("down"),
+    ]
+
+    response = await call(app, "POST", f"/v1/teams/ateam_1/{path}", json=body)
+
+    assert [c.args for c in owners.agent_access.await_args_list] == [("alice",), ("bob",)]
+    assert response.status_code == 503
+    assert response.json()["error"]["type"] == "unavailable"
+    getattr(repository, decides).assert_not_called()
 
 
 async def test_declining_asks_the_gateway_nothing_about_the_applicant(app):
@@ -280,13 +316,13 @@ async def test_declining_asks_the_gateway_nothing_about_the_applicant(app):
     response = await call(
         app,
         "POST",
-        "/v1/agent/teams/ateam_1/join-requests/atjr_1/decision",
+        "/v1/teams/ateam_1/join-requests/atjr_1/decision",
         json={"approve": False},
     )
     assert response.status_code == 200
     assert response.json()["state"] == "declined"
     assert response.json()["display_name"] == "bob@example.com"
-    assert [c.args for c in app.state.owners.agent_access.await_args_list] == [("alice",)]
+    assert [c.args for c in app.state.services.owners.agent_access.await_args_list] == [("alice",)]
     repository.get_join_request.assert_not_called()
 
 
@@ -299,11 +335,11 @@ async def test_transfer_asks_the_gateway_only_about_an_actual_member(app):
     outsider = await call(
         app,
         "POST",
-        "/v1/agent/teams/ateam_1/transfer-ownership",
+        "/v1/teams/ateam_1/transfer-ownership",
         json={"user_id": "carol", "expected_revision": 3},
     )
     assert outsider.status_code == 404
-    assert [c.args for c in app.state.owners.agent_access.await_args_list] == [("alice",)]
+    assert [c.args for c in app.state.services.owners.agent_access.await_args_list] == [("alice",)]
 
     repository.transfer_ownership.return_value = TeamRecord(
         **{**TEAM.__dict__, "owner_user_id": "bob", "role": "member", "revision": 4}
@@ -311,10 +347,10 @@ async def test_transfer_asks_the_gateway_only_about_an_actual_member(app):
     moved = await call(
         app,
         "POST",
-        "/v1/agent/teams/ateam_1/transfer-ownership",
+        "/v1/teams/ateam_1/transfer-ownership",
         json={"user_id": "bob", "expected_revision": 3},
     )
-    assert moved.status_code == 200 and moved.json()["owner_user_id"] == "bob"
+    assert moved.status_code == 200 and moved.json()["role"] == "member"
     repository.transfer_ownership.assert_awaited_once_with(
         "alice", "ateam_1", user_id="bob", expected_revision=3
     )
@@ -326,7 +362,9 @@ def _directory(app, *records):
     accounts = AsyncMock()
     accounts.get_account.side_effect = known.get
     accounts.get_accounts.side_effect = lambda ids: [known[i] for i in ids if i in known]
-    app.dependency_overrides[get_owner_directory] = lambda: LocalOwnerDirectory(accounts)
+    directory = LocalOwnerDirectory(accounts)
+    app.dependency_overrides[get_owner_directory] = lambda: directory
+    app.state.sessions.directory = directory
     return accounts
 
 
@@ -338,7 +376,7 @@ async def test_roster_shows_names_and_survives_an_account_that_cannot_be_read(ap
         MemberRecord(user_id="bob", first_name="", last_name="", joined_at=NOW, role="member"),
     ]
     accounts = _directory(app, account_record("alice"))
-    response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
+    response = await call(app, "GET", "/v1/teams/ateam_1/members")
     assert response.status_code == 200
     alice, bob = response.json()["members"]
     assert (alice["display_name"], alice["email"], alice["you"]) == (
@@ -349,8 +387,14 @@ async def test_roster_shows_names_and_survives_an_account_that_cannot_be_read(ap
     assert (bob["display_name"], bob["email"], bob["you"]) == ("", None, False)
     assert bob["avatar_data_url"] == generate_user_avatar("bob").data_url
 
+    app.state.profiles.companions.return_value = {"bob": "eevee"}
+    response = await call(app, "GET", "/v1/teams/ateam_1/members")
+    again, chosen = response.json()["members"]
+    assert again["avatar_data_url"] == alice["avatar_data_url"]
+    assert chosen["avatar_data_url"] == generate_user_avatar("bob", companion="eevee").data_url
+
     accounts.get_accounts.side_effect = ConnectionError
-    response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
+    response = await call(app, "GET", "/v1/teams/ateam_1/members")
     assert response.status_code == 200
     assert [member["email"] for member in response.json()["members"]] == [None, None]
 
@@ -371,7 +415,7 @@ async def test_roster_reads_its_accounts_at_once_and_names_those_without_an_emai
         replace(account_record("phone-only"), **without_email),
         account_record("alice"),
     )
-    response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
+    response = await call(app, "GET", "/v1/teams/ateam_1/members")
     assert response.status_code == 200
     assert [(m["display_name"], m["email"]) for m in response.json()["members"]] == [
         ("Ops", ""),
@@ -400,7 +444,7 @@ async def test_audit_pages_with_a_cursor(app, action):
         for n in (9, 8, 7)
     ]
     app.state.repository.list_audit_events.return_value = events
-    response = await call(app, "GET", "/v1/agent/teams/ateam_1/audit-events?limit=2")
+    response = await call(app, "GET", "/v1/teams/ateam_1/audit-events?limit=2")
     assert response.status_code == 200
     assert [e["id"] for e in response.json()["events"]] == [9, 8]
     assert all(e["action"] == action for e in response.json()["events"])
@@ -411,17 +455,17 @@ async def test_audit_pages_with_a_cursor(app, action):
 
 
 async def test_delete_takes_the_read_revision(app):
-    response = await call(app, "DELETE", "/v1/agent/teams/ateam_1?expected_revision=3")
+    response = await call(app, "DELETE", "/v1/teams/ateam_1?expected_revision=3")
     assert response.status_code == 204
     app.state.repository.delete_team.assert_awaited_once_with(
         "alice", "ateam_1", expected_revision=3
     )
-    assert (await call(app, "DELETE", "/v1/agent/teams/ateam_1")).status_code == 422
+    assert (await call(app, "DELETE", "/v1/teams/ateam_1")).status_code == 422
 
 
 async def test_role_change_uses_session_actor_and_requires_revision(app):
     app.state.repository.set_member_role.return_value = TEAM
-    path = "/v1/agent/teams/ateam_1/members/bob/role"
+    path = "/v1/teams/ateam_1/members/bob/role"
     response = await call(app, "PATCH", path, json={"role": "admin", "expected_revision": 3})
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
@@ -445,7 +489,7 @@ async def test_admin_cannot_use_transfer_to_probe_a_members_gateway_access(app):
     response = await call(
         app,
         "POST",
-        "/v1/agent/teams/ateam_1/transfer-ownership",
+        "/v1/teams/ateam_1/transfer-ownership",
         user="bob",
         json={"user_id": "carol", "expected_revision": 3},
     )
@@ -453,4 +497,4 @@ async def test_admin_cannot_use_transfer_to_probe_a_members_gateway_access(app):
     app.state.repository.list_members.assert_not_called()
     app.state.repository.transfer_ownership.assert_not_called()
     # Only the caller's own access was read: nothing about carol.
-    assert [c.args for c in app.state.owners.agent_access.await_args_list] == [("bob",)]
+    assert [c.args for c in app.state.services.owners.agent_access.await_args_list] == [("bob",)]

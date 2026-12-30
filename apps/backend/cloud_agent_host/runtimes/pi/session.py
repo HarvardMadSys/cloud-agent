@@ -8,7 +8,10 @@ import queue
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump, pump_process
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import ERROR, LIFECYCLE, cut_by_runner, one_of
+from cloud_agent_host.cli_events.unreadable_fields import require, unreadable
+from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_host.driver_errors import place_in_history, session_gone
 from cloud_agent_host.drivers import (
     DriverError,
@@ -16,9 +19,8 @@ from cloud_agent_host.drivers import (
     JsonResidentTurn,
     TurnInput,
 )
-from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.member_setup.other_plugins import PLUGIN_PATHS_ENV
-from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
+from cloud_agent_host.runtimes import PiRuntime
 from cloud_agent_host.runtimes.pi import adapter
 from cloud_agent_host.runtimes.pi.fork_point import (
     TURNS_COMMAND,
@@ -28,11 +30,11 @@ from cloud_agent_host.runtimes.pi.fork_point import (
     read_entries,
 )
 from cloud_agent_host.runtimes.pi.turn import PiTurn
-from cloud_agent_host.runtimes.unreadable import require, unreadable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from cloud_agent_host.bounded_output import OutputPump
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 #: The host's own line in a turn's stream: pi let the turn's deadline pass.
@@ -81,7 +83,12 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
 
     def _initialize_protocol(self) -> None:
         assert self._process is not None and self._lines is not None
-        self._stdout = pump_process(self._process, self._lines, name="pi-resident-output")
+        self._stdout = pump_process(
+            self._process,
+            self._lines,
+            name="pi-resident-output",
+            log_ids=self._context.log_ids,
+        )
         self._lines = self._pumped_lines(self._stdout)
         try:
             response, state = self._command("state", {"type": "get_state"})
@@ -123,6 +130,10 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         without one.
         """
         _response, data = self._command(label, {"type": "get_commands"})
+        return self._extension_commands_in(data)
+
+    @staticmethod
+    def _extension_commands_in(data: dict[str, Any]) -> list[tuple[object, object]] | None:
         commands = data.get("commands")
         if not isinstance(commands, list) or not all(isinstance(c, dict) for c in commands):
             return None
@@ -190,6 +201,28 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     def send_abort(self, turn: PiTurn) -> None:
         """Tell pi to abort what ``turn`` is doing now."""
         self._write_from(turn, {"id": self._request_id("abort"), "type": "abort"})
+
+    def ask_commands(self, turn: PiTurn) -> str:
+        """Ask pi for its commands; returns the request's id."""
+        request_id = self._request_id("stopped-commands")
+        self._write_from(turn, {"id": request_id, "type": "get_commands"})
+        return request_id
+
+    def has_bridge_command(self, answer: dict[str, Any]) -> bool:
+        """Whether pi's ``answer`` to :meth:`ask_commands` lists the bridge's command.
+
+        The bridge of an older container lacks it, and pi would send the text to the model.
+        """
+        data = answer.get("data")
+        listed = self._extension_commands_in(data) if isinstance(data, dict) else None
+        return (TURNS_COMMAND, adapter.PI_MCP_BRIDGE) in (listed or ())
+
+    def note_stop(self, turn: PiTurn) -> str:
+        """Have the bridge tell the model that ``turn`` was stopped; returns the request's id."""
+        request_id = self._request_id("stopped")
+        message = f"/{TURNS_COMMAND} stopped"
+        self._write_from(turn, {"id": request_id, "type": "prompt", "message": message})
+        return request_id
 
     def _write_from(self, turn: PiTurn, command: dict[str, Any]) -> None:
         # A process whose input is gone says so by the end of its output.
@@ -334,7 +367,9 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             return [HarnessEvent(LIFECYCLE, started, raw_line=line)]
         if value is not None and turn.is_state(value):
             return [turn.ending_event(line) if turn.over else HarnessEvent(LINE, raw_line=line)]
-        if value is not None and one_of(value.get("command"), {"abort", "get_state"}):
+        if value is not None and one_of(
+            value.get("command"), {"abort", "get_state", "get_commands"}
+        ):
             return [HarnessEvent(LINE, raw_line=line)]  # Maybe an earlier turn's.
         if value is not None and str(value.get("id")).startswith("number-"):
             return [HarnessEvent(LINE, raw_line=line)]  # The answer to the turn's number.

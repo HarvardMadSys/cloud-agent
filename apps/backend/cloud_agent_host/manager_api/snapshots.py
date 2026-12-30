@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_tests import as_created, environment_run_spec
+from cloud_agent_host.environment.environment_run import as_created, environment_run_spec
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.routing import Refused, serves
+from cloud_agent_host.manager_api.routing import serves
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_shared.contract.call import CONFLICT, NOT_FOUND, UNAVAILABLE
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,

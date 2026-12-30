@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.due_chats import advance_due
 
-from cloud_agent.goals.controller import run_goal_wakeups
+from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:
@@ -19,8 +20,9 @@ _OBJECTIVE = "the export works"
 
 
 async def _stop(api: Api, job_id: str) -> None:
-    response = await api.client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    response = await api.client.post(f"/v1/turns/{job_id}/cancel")
     assert response.status_code == 200, response.text
+    await finish_detached_work(30)
 
 
 async def _goal(api: Api, thread_id: str) -> tuple[str, str | None]:
@@ -35,7 +37,7 @@ async def _after_a_pass(api: Api, thread_id: str) -> list[tuple[str, str]]:
         arm_after_seconds=number_setting("goals.arm_after_seconds"),
         stalled_after_seconds=number_setting("goals.stalled_after_seconds"),
     )
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
     return [(turn["turn_source"], turn["state"]) for turn in await api.turns(thread_id)]
 
 
@@ -48,7 +50,7 @@ async def _running_round(api: Api) -> tuple[str, dict[str, Any]]:
 
 async def _write_goal(api: Api, thread_id: str, write: str) -> None:
     """One of the owner's goal writes, each of which asks for the next round itself."""
-    url = f"/v1/agent/threads/{thread_id}/goal"
+    url = f"/v1/tasks/{thread_id}/goal"
     if write == "pause_resume":
         responses = [await api.client.post(f"{url}/{step}") for step in ("pause", "resume")]
     else:

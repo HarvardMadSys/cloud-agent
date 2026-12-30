@@ -17,6 +17,7 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent_host.turn import turn_stream
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY, InventoryRequest
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
@@ -115,7 +116,7 @@ def _run_turn(client, *, heart=None, control=None, timeout_s=5):
             model="model",
             reasoning_effort=None,
         ),
-        control=control or _control(lambda _event: None),
+        control=control or _control(lambda _event, **_news: None),
         heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False),
         lease_token="lease",
         timeout_s=timeout_s,
@@ -136,7 +137,7 @@ def test_quiet_turn_outlives_lifecycle_timeout(quiet_sandbox_manager):
     timer = threading.Timer(0.3, quiet_sandbox_manager.release.set)
     events = []
 
-    def on_event(event):
+    def on_event(event, **_news):
         events.append((event.event_type, event.payload))
         if event.payload == {"phase": "init"}:
             timer.start()
@@ -162,7 +163,9 @@ def test_quiet_turn_outlives_lifecycle_timeout(quiet_sandbox_manager):
     # A stream-specific allowance must not leak to ordinary control requests.
     quiet_sandbox_manager.release.clear()
     with pytest.raises(SandboxManagerError) as caught:
-        quiet_sandbox_manager.client.list()
+        quiet_sandbox_manager.client._send(
+            READ_INVENTORY, InventoryRequest.model_construct(), timeout=0.1
+        )
     assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
 
 
@@ -172,7 +175,7 @@ def test_quiet_turn_remains_interruptible(quiet_sandbox_manager, monkeypatch, re
     monkeypatch.setattr(turn_stream, "_POLL_INTERVAL_S", 0.01)
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
 
-    def on_event(event):
+    def on_event(event, **_news):
         if event.payload != {"phase": "init"}:
             return
         if reason == "cancel":

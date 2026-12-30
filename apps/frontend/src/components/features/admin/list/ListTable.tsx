@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { memo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { About } from '@/components/ui/About';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
@@ -12,6 +13,13 @@ import { SortMark } from '@/components/ui/SortMark';
 import { FOLDS, type ListFold } from './listFolds';
 import { ROW_OPENER, useRowKeys, useRowWalk } from './listKeyboard';
 import { useListWords } from './listWords';
+import {
+  rememberRow,
+  rowToReturnTo,
+  useOpenedRow,
+  useReturnToRow,
+  type OpenedRow,
+} from './openedRow';
 import { RowRoom, useRowSteps } from './rowSteps';
 
 export interface ListColumn<Row> {
@@ -19,7 +27,7 @@ export interface ListColumn<Row> {
   label: string;
   /** The heading is for screen readers alone, as over a row's menu. */
   labelHidden?: boolean;
-  /** More about the heading, on hover. */
+  /** What its values are of, behind an (i) after the heading. */
   hint?: string;
   /** Where the column goes. Its value then stands under the row's name, or in its detail. */
   folds?: ListFold;
@@ -54,9 +62,9 @@ export interface TickedRows<Row> {
   busy?: boolean;
 }
 
-/** The interactive parts of a row, whose clicks are their own, and a card that opens over it. */
+/** The interactive parts of a row, whose clicks are their own, and what opens over it. */
 const OWN_CLICKS =
-  'a, button, input, textarea, select, label, [role="combobox"], [role="dialog"], [data-account-card]';
+  'a, button, input, textarea, select, label, [role="combobox"], [role="menu"], [role="dialog"], [data-account-card]';
 
 const EDGES = '[&>*:first-child]:pl-0 [&>*:last-child]:pr-0';
 const FIRST_LINE = 'flex h-5 items-center';
@@ -78,19 +86,27 @@ function openRow(event: MouseEvent<HTMLElement>) {
   );
 }
 
-/** The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer. */
+/**
+ * The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer.
+ * `reach` gives it a finger's height, over the quiet line below. Leave it out where that line has a
+ * link of its own.
+ */
 export function RowName({
   href,
   onOpen,
+  reach = false,
+  name,
   children,
-}: { children: ReactNode } & (
-  | { href: string; onOpen?: undefined }
-  | { onOpen: () => void; href?: undefined }
-)) {
+}: {
+  reach?: boolean;
+  /** Said in place of the words, where other rows have the same ones. It starts with them. */
+  name?: string;
+  children: ReactNode;
+} & ({ href: string; onOpen?: undefined } | { onOpen: () => void; href?: undefined })) {
   const look = {
     [ROW_OPENER]: '',
-    className:
-      'ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent',
+    'aria-label': name,
+    className: `ui-focus-ring max-w-full rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach ? 'relative [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3' : ''}`,
   };
   return href === undefined ? (
     <button {...look} type="button" onClick={onOpen}>
@@ -118,7 +134,8 @@ function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSo
   return (
     <th
       scope="col"
-      title={hint}
+      // The (i) is not part of the name that a screen reader says with each cell.
+      aria-label={hint ? label : undefined}
       aria-sort={direction && (direction === 'asc' ? 'ascending' : 'descending')}
       className={`${DATA_TH} ${width} ${columnClass(column)}`}
     >
@@ -134,6 +151,12 @@ function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSo
       ) : (
         <span className={labelHidden ? 'sr-only' : undefined}>{label}</span>
       )}
+      {hint ? (
+        // No taller than the words, so that these stay level with the other headings.
+        <About name={label} className="-my-1">
+          {hint}
+        </About>
+      ) : null}
     </th>
   );
 }
@@ -145,9 +168,13 @@ const Tick = (props: {
   checked: boolean;
   mixed?: boolean;
   disabled?: boolean;
+  /** In the heading, which is less high than a finger needs: it reaches into the gap above. */
+  inHead?: boolean;
   onChange: (checked: boolean) => void;
 }) => (
-  <label className="absolute inset-0 flex items-center">
+  <label
+    className={`absolute inset-0 flex items-center ${props.inHead ? '[@media(pointer:coarse)]:-top-2.5 [@media(pointer:coarse)]:pt-2.5' : ''}`}
+  >
     <input
       type="checkbox"
       aria-label={props.label}
@@ -162,11 +189,20 @@ const Tick = (props: {
   </label>
 );
 
-function OutlineRows<Row>({ columns, ticks }: { columns: ListColumn<Row>[]; ticks: boolean }) {
+function OutlineRows<Row>({
+  columns,
+  count,
+  ticks,
+}: {
+  columns: ListColumn<Row>[];
+  count: number;
+  ticks: boolean;
+}) {
   return (
     <>
-      {Array.from({ length: 8 }, (_, row) => (
-        <tr key={row} className={EDGES}>
+      {Array.from({ length: count }, (_, row) => (
+        // As in `DATA_ROW`, the last one has no hairline.
+        <tr key={row} className={`${EDGES} [&:last-child>*]:border-b-0`}>
           {ticks ? <td className={DATA_TD} /> : null}
           {columns.map((column, at) => (
             <td key={column.key} className={`${DATA_TD} ${columnClass(column)}`}>
@@ -207,6 +243,8 @@ function CellsOf<Row>({ row, columns }: { row: Row; columns: ListColumn<Row>[] }
 const Cells = memo(CellsOf) as typeof CellsOf;
 
 interface TableProps<Row> {
+  /** The page and list, for `useSkeleton` and `rowOpener`. */
+  name: string;
   /** What the table is of, for a screen reader. */
   label: string;
   /**
@@ -221,6 +259,8 @@ interface TableProps<Row> {
   onWalk?: (key: string) => void;
   sort?: ListSort;
   ticks?: TickedRows<Row>;
+  /** For rows read page by page: how many pages there are after the first, and if more follow. */
+  pages?: { later: number; hasMore: boolean };
 }
 
 function Head<Row>({
@@ -236,8 +276,9 @@ function Head<Row>({
     <thead>
       <tr className={EDGES}>
         {ticks ? (
-          <th scope="col" className={`${DATA_TH} ${TICK}`}>
+          <th scope="col" className={`${DATA_TH} ${TICK} [@media(pointer:coarse)]:h-[45px]`}>
             <Tick
+              inHead
               label={words.selectAll}
               checked={count > 0 && count === rows.length}
               mixed={count > 0 && count < rows.length}
@@ -268,6 +309,7 @@ function useRowSet<Row>(rows: Row[], rowKey: (row: Row) => string): number {
 }
 
 function Rows<Row>({
+  name,
   label,
   columns,
   rows,
@@ -276,27 +318,38 @@ function Rows<Row>({
   onWalk,
   sort,
   ticks,
+  pages,
+  opened,
   waiting,
 }: TableProps<Row> & {
+  name: string;
+  /** The row to return to. */
+  opened: OpenedRow | null;
   rows: Row[];
   /** Other rows are on their way. */
   waiting: boolean;
 }) {
   const words = useListWords();
   const table = useRef<HTMLTableElement>(null);
-  const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey));
+  const returned = rowToReturnTo(rows.map(rowKey), opened, !pages?.hasMore);
+  const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey), returned);
+  useReturnToRow(table, opened, !pages?.hasMore);
   useRowKeys(table);
   useRowWalk(rows.map(rowKey), open, onWalk);
   return (
     <table
       ref={table}
+      data-list={name}
       aria-label={label}
       aria-busy={waiting || undefined}
       className={`${DATA_TABLE} table-fixed transition-opacity duration-fast ${waiting ? 'pointer-events-none opacity-50' : ''}`}
     >
       <Head columns={columns} rows={rows} rowKey={rowKey} sort={sort} ticks={ticks} />
       {/* The row's name is the control; a press on the row beside it does the same. */}
-      <tbody onClick={openRow}>
+      <tbody
+        onClickCapture={(event) => rememberRow(event, { list: name, later: pages?.later ?? 0 })}
+        onClick={openRow}
+      >
         {rows.map((row, at) => {
           const key = rowKey(row);
           return (
@@ -332,13 +385,13 @@ function Rows<Row>({
 }
 
 interface ListTableProps<Row> extends TableProps<Row> {
-  /** The page and list, for `useSkeleton`. */
-  name: string;
   /** What the rows are, such as `entries`. */
   what: string;
   /** Null until they are read, for each search and filter anew. */
   rows: Row[] | null;
   loading: boolean;
+  /** How many grey rows stand for them. For a list whose length is known, so that nothing moves. */
+  outlineRows?: number;
   /** Why they could not be read. Beside rows from before, `ListStale` says it over them. */
   error?: string | null;
   onRetry?: () => void;
@@ -347,6 +400,8 @@ interface ListTableProps<Row> extends TableProps<Row> {
   onClearFilters?: () => void;
   /** What stands in place of rows where there are none at all: one line, and what to do next. */
   empty: ReactNode;
+  /** Where else something matches, for where nothing does here. */
+  elsewhere?: ReactNode;
   /** Under the rows, or what stands in their place: the way to more of them, or to other pages. */
   more?: ReactNode;
 }
@@ -356,15 +411,25 @@ function NoRows({
   filtered,
   onClearFilters,
   empty,
-}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'>) {
+  elsewhere,
+  opened,
+}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty' | 'elsewhere'> & {
+  /** The row that was the only one. */
+  opened: OpenedRow | null;
+}) {
   const words = useListWords();
+  const place = useRef<HTMLDivElement>(null);
+  useReturnToRow(place, opened, true);
   return (
-    <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
-      {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
-      {filtered && onClearFilters ? (
-        <Button onClick={onClearFilters}>{words.clearFilters}</Button>
-      ) : null}
-    </EmptyState>
+    <div ref={place}>
+      <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
+        {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
+        {filtered ? elsewhere : null}
+        {filtered && onClearFilters ? (
+          <Button onClick={onClearFilters}>{words.clearFilters}</Button>
+        ) : null}
+      </EmptyState>
+    </div>
   );
 }
 
@@ -378,15 +443,18 @@ export function ListTable<Row>({
   what,
   rows,
   loading,
+  outlineRows = 8,
   error = null,
   onRetry,
   filtered = false,
   onClearFilters,
   empty,
+  elsewhere,
   more,
   ...table
 }: ListTableProps<Row>) {
   const words = useListWords();
+  const opened = useOpenedRow(name);
   const [last, setLast] = useState(rows);
   if (rows && rows !== last) setLast(rows);
   const waiting = rows === null && loading && Boolean(last?.length);
@@ -400,10 +468,11 @@ export function ListTable<Row>({
             {words.loading(what)}
           </p>
         ) : null}
-        <Rows {...table} rows={shown} waiting={waiting} />
+        <Rows {...table} {...{ name, opened, waiting }} rows={shown} />
       </>
     );
-  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
+  else if (shown)
+    body = <NoRows {...{ what, filtered, onClearFilters, empty, elsewhere, opened }} />;
   const reading = loading && shown === null;
   const list = (
     <Outlined
@@ -414,7 +483,11 @@ export function ListTable<Row>({
         <table className={`${DATA_TABLE} table-fixed`}>
           <Head columns={table.columns} rows={[]} rowKey={table.rowKey} ticks={table.ticks} />
           <tbody>
-            <OutlineRows columns={table.columns} ticks={table.ticks !== undefined} />
+            <OutlineRows
+              columns={table.columns}
+              count={outlineRows}
+              ticks={table.ticks !== undefined}
+            />
           </tbody>
         </table>
       }

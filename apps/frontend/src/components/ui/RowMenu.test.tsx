@@ -49,10 +49,52 @@ describe('RowMenu', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('leads to a page with a link, which a new tab can open too', () => {
+    render(
+      <RowMenu
+        label="Actions for elm"
+        items={[
+          { label: 'Open server', href: '/admin/servers/elm' },
+          { label: 'Open user', href: '/admin/users/ada', disabled: true },
+        ]}
+      />,
+    );
+    const trigger = screen.getByLabelText('Actions for elm');
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menuitem', { name: 'Open user' })).toBeDisabled();
+    const link = screen.getByRole('menuitem', { name: 'Open server' });
+    expect(link).toHaveAttribute('href', '/admin/servers/elm');
+    expect(link).toHaveFocus();
+    link.addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(link);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('does not open while it is disabled', () => {
     const { trigger } = renderMenu(true);
     expect(trigger).toBeDisabled();
     fireEvent.click(trigger);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('keeps the focus when an update takes the item that has it', () => {
+    const menu = (...labels: string[]) => (
+      <RowMenu
+        label="More actions"
+        items={labels.map((label) => ({ label, onSelect: vi.fn(), disabled: label === 'Off' }))}
+      />
+    );
+    const { rerender } = render(menu('Pause', 'Copy', 'Remove'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'Copy' })).toHaveFocus();
+
+    rerender(menu('Pause', 'Remove'));
+    expect(screen.getByRole('menuitem', { name: 'Remove' })).toHaveFocus();
+    rerender(menu('Pause'));
+    expect(screen.getByRole('menuitem', { name: 'Pause' })).toHaveFocus();
+    rerender(menu('Off'));
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
   });
 });

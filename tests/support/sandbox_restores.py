@@ -19,27 +19,24 @@ from tests.support.agent_jobs import (
     create_job as _create_job,
     shared_claim_attestation as _shared_claim_attestation,
 )
-from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
+from tests.support.host_pool import archive_settings
 
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.shared_protocol import (
+    SHARED_SANDBOX_CAPABILITY,
+    SHARED_SANDBOX_RUNTIME_PINS,
+)
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.storage.assembly import Storage
 
 
 BASE = "ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:" + "a" * 64
 #: The container name :func:`reserve` gives.
 CONTAINER_NAME = "freeinference-chat-restore"
-_ARCHIVES = {
-    "enabled": True,
-    "region": "us-east-1",
-    "kms_key_arn": "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000",
-    "expected_bucket_owner": "123456789012",
-    "max_archive_bytes": 2 * 1024**3,
-    "multipart_threshold_bytes": 8 * 1024**2,
-    "multipart_part_bytes": 8 * 1024**2,
-}
 ARCHIVE_HOST = [*_SHARED_HOST_CAPABILITIES]
 #: Every shared-live host restores a group from its checkpoint.
 RESTORE_HOST = ARCHIVE_HOST
@@ -49,10 +46,7 @@ ROW_NOT_SHARED_LIVE = [c for c in ARCHIVE_HOST if c != SHARED_SANDBOX_CAPABILITY
 
 
 async def enable_archives(store: Storage) -> None:
-    configured = await store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0, settings=_ARCHIVES, **BY_ADMIN
-    )
-    assert configured is not None and configured["revision"] == 1
+    assert await save_settings(store, "sandbox-archive", archive_settings(), reviewed=0) == 1
 
 
 async def enrol_host(store: Storage, host: str, capabilities: list[str]) -> None:
@@ -66,9 +60,22 @@ async def enrol_host(store: Storage, host: str, capabilities: list[str]) -> None
         host=host,
         credential_hash=f"{host}-hash",
         capabilities=capabilities,
+        runtime_versions=dict(SHARED_SANDBOX_RUNTIME_PINS),
         sandbox_image_digest=BASE,
         sandbox_archive_settings_applied_revision=1,
     )
+
+
+async def register_again(pool: asyncpg.Pool, store: Storage, host: str) -> None:
+    """A Host known for a day registers anew, and has sent no heartbeat since."""
+    await pool.execute(
+        "UPDATE agent_runner_hosts SET first_seen_at = NOW() - INTERVAL '1 day' WHERE host = $1",
+        host,
+    )
+    row = await store.host_pool.register_host(
+        host=host, credential_hash=f"{host}-hash", slots_total=8
+    )
+    assert row["last_heartbeat_at"] is None
 
 
 async def claim_on_host(
@@ -160,7 +167,6 @@ async def settled_stopped_group(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     async with pool.acquire() as conn:

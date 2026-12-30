@@ -1,154 +1,255 @@
 'use client';
 
-import { StatusText } from '@/components/ui/StatusText';
-import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ComponentProps } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
+import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
+import { ListTable } from '@/components/features/admin/list/ListTable';
+import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
-import type {
-  AdminAuditLogEntry,
-  AdminAuditLogResponse,
-  HostSettingDefinition,
-} from '@/lib/api/admin';
-import { listAdminAuditLog } from '@/lib/api/admin';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Callout } from '@/components/ui/Callout';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
-import { TableScroll } from '@/components/ui/TableScroll';
-import { TableDetailRow } from '@/components/ui/TableDetailRow';
+import type { AdminAuditLogEntry, AdminAuditLogResponse, SettingPlace } from '@/lib/api/admin';
+import { listAdminAuditLog } from '@/lib/api/admin';
+import type { ServerName } from '@/lib/api/serverNames';
 
-import { CursorList } from '../CursorList';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
+import { refreshSettings } from '../adminReads';
+import { LoadMore } from '../CursorList';
+import { ReadNotice } from '../ReadNotice';
 import { auditLog } from '../reads/audit';
-import { runnerPool } from '../reads/servers';
-import { AdminRequired, Time, ago } from '../shared';
+import { useServers } from '../serverNames';
+import { AdminRequired, Time } from '../shared';
 import { useCursorPages } from '../useCursorPages';
-import { AuditActor } from './AuditActor';
-import { AuditExport } from './AuditExport';
-import { AuditFilterForm } from './AuditFilterForm';
-import { AuditRowDetails } from './AuditRowDetails';
+import { useQueryFilters } from '../useQueryFilters';
+import { auditColumns } from './auditColumns';
+import { AUDIT_LIST, AuditDrawer, LinkedEntry } from './AuditDrawer';
+import { AuditHead } from './AuditExport';
 import {
-  accountName,
-  auditOutcome,
-  describeAuditEntry,
-  describeResult,
-  describeStale,
-  since,
-  STALE_AFTER_HOURS,
-} from './describe';
+  auditListFilters,
+  useLinkedAccount,
+  useLinkedObject,
+  withCategory,
+} from './auditListFilters';
+import { changeField, type NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
   auditQuery,
+  canClear,
+  clearedFilters,
   isFiltered,
   queryFromAuditFilters,
+  rowsQuery,
+  TEXT_LIMIT,
+  VIEWS,
   type AuditFilters,
 } from './filters';
-import { useAdminRead } from '../useAdminRead';
-import { useQueryFilters } from '../useQueryFilters';
+import { useRecordNames } from './useRecordNames';
 
-type AuditPage = AdminAuditLogResponse & { next_cursor: number | null };
+type AuditPage = AdminAuditLogResponse & {
+  /** Where the period begins, for every page of the list. */
+  since: string | null | undefined;
+  next_cursor: number | null;
+  read_at: number;
+};
 
 const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
   ...next,
+  read_at: previous.read_at,
   entries: [...previous.entries, ...next.entries],
 });
 
-/** Without these a settings change still reads, with the setting's key in place of its name. */
-const NO_DEFINITIONS: HostSettingDefinition[] = [];
+const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
-/** What each setting a change names is called. */
-function useSettingDefinitions(onDenied: () => void): HostSettingDefinition[] {
-  const { data } = useAdminRead(useAdminView(runnerPool), 0, onDenied);
-  return data?.pool.host_setting_definitions ?? NO_DEFINITIONS;
+/** "Memory", or "Memory on cedar" for one of a server. Its key where it has no name. */
+function settingName(
+  { document, key, host, allocation_id: allocation }: SettingPlace,
+  definitions: NamedSetting[],
+  servers: ReadonlyMap<string, ServerName>,
+): string {
+  const among = (where: string) =>
+    definitions.find((one) => one.document === where && one.key === key);
+  // One server's own value may be of a setting that every server has.
+  const named = among(document) ?? (document === 'server' ? among('servers') : undefined);
+  const alike = definitions.filter((one) => one.document === named?.document);
+  const whose = named?.default_from ? ' of auto-scaling' : '';
+  const ofLease = [...servers.values()].find((one) => one.allocationId === allocation);
+  const server = (host ? servers.get(host) : ofLease)?.name ?? host ?? allocation;
+  return `${changeField(key, alike, definitions)}${whose}${server ? ` on ${server}` : ''}`;
 }
+
+const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));
+const about = ({ user, object, setting }: AuditFilters) =>
+  [user, object?.id, setting?.key].filter((name) => typeof name === 'string');
+const entryKey = (entry: AdminAuditLogEntry) => String(entry.id);
+const views = VIEWS.map(({ key, label }) => ({ value: key ?? 'all', label }));
 
 export default function AdminAuditLogPage() {
   const userId = useAuth().state.user?.id ?? null;
-  const [filters, setFilters] = useQueryFilters(auditFiltersFromQuery, queryFromAuditFilters);
+  const [filters, setFilters] = useQueryFilters(
+    auditFiltersFromQuery,
+    queryFromAuditFilters,
+    openEntry,
+    about,
+  );
+  const change = useCallback(
+    (next: Partial<AuditFilters>) => setFilters((current) => ({ ...current, ...next })),
+    [setFilters],
+  );
   const [failures, setFailures] = useState<AdminAuditLogResponse['write_failures'] | null>(null);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const definitions = useSettingDefinitions(onDenied);
 
-  const queryKey = queryFromAuditFilters(filters);
+  const queryKey = rowsQuery(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
   const list = useCursorPages<AuditPage>({
     first: useAdminView(auditLog, queryKey),
-    next: async (before, _last, signal) => {
-      const next = await listAdminAuditLog({ ...query, before }, signal);
-      return { ...next, next_cursor: next.next_before };
+    next: async (before, { since }, signal) => {
+      const next = await listAdminAuditLog({ ...query, since, before }, signal);
+      return { ...next, since, next_cursor: next.next_before, read_at: Date.now() };
     },
     merge,
     onDenied,
   });
   const { page } = list;
   const entries = page?.entries ?? null;
+  const account = useLinkedAccount(filters, list);
+  /** The entry of a link, which may be among none of the rows. */
+  const [linked, setLinked] = useState<AdminAuditLogEntry | null>(null);
+  const shown = useMemo(
+    () => (linked ? [...(entries ?? NO_ENTRIES), linked] : (entries ?? NO_ENTRIES)),
+    [entries, linked],
+  );
+  const signedIn = useSignedInAccount();
+  const [refreshes, setRefreshes] = useState(0);
+  const servers = useServers(refreshes);
+  const records = useRecordNames(servers, shown, refreshes);
+  const { names, definitions } = records;
+  const object = useLinkedObject(filters, list, {
+    records: names,
+    servers: servers.now,
+  });
+  const setting = {
+    name: filters.setting && settingName(filters.setting, definitions, servers.names),
+    pending: names.readingSettings,
+  };
   // Of the whole log, so they stay while other filters are read.
   if (page && page.write_failures !== failures) setFailures(page.write_failures);
 
+  const [clicked, setClicked] = useState<AdminAuditLogEntry | null>(null);
+  const onOpen = useCallback(
+    (entry: AdminAuditLogEntry) => {
+      setClicked(entry);
+      change({ entry: entry.id });
+    },
+    [change],
+  );
+  const columns = useMemo(
+    () => auditColumns({ definitions, names, userId, onOpen }),
+    [definitions, names, userId, onOpen],
+  );
+
   if (denied) return <AdminRequired message="The audit log is visible to admins only." />;
 
+  const clear = canClear(filters) ? () => setFilters(clearedFilters) : undefined;
   return (
     <AdminPage section="audit">
-      <PageHeader
-        title="Audit log"
-        actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
+      <AuditHead query={queryKey} since={page?.since} />
+      {failures && failures.count > 0 && <WriteFailures failures={failures} />}
+      {page && list.error !== null && (
+        <ListStale
+          readAt={page.read_at}
+          reason={list.error}
+          busy={list.reading}
+          onRetry={list.retry}
+        />
+      )}
+      <ReadNotice
+        error={
+          records.error &&
+          `Could not read the names of cloud accounts and SSH keys: ${records.error}`
+        }
+        label="Retry the names"
+        onRetry={records.retry}
       />
 
-      <ScopeNotice filters={filters} entries={entries} />
-      <AuditFilterForm filters={filters} onChange={setFilters} />
-      {failures && failures.count > 0 && <WriteFailures failures={failures} />}
+      <ListArea>
+        <ListToolbar
+          search={{
+            label: 'Search',
+            placeholder: 'Who, what or why',
+            value: filters.q,
+            maxLength: TEXT_LIMIT,
+            onChange: (q) => change({ q }),
+          }}
+          views={{
+            items: views,
+            // A kind that is behind Filter narrows All.
+            current: views.find((view) => view.value === filters.category)?.value ?? 'all',
+            onChange: (view) => change(withCategory(filters, view === 'all' ? null : view)),
+          }}
+          filters={auditListFilters(filters, { account, object, setting }, change)}
+          onClearFilters={clear}
+          onRefresh={() => {
+            list.reload();
+            refreshSettings(signedIn);
+            setRefreshes((count) => count + 1);
+          }}
+          refreshing={list.reading}
+        />
+        <ListTable
+          name={AUDIT_LIST}
+          label="Audit log"
+          what="entries"
+          columns={columns}
+          rows={entries}
+          rowKey={entryKey}
+          open={openEntry(filters)}
+          onWalk={(key) => {
+            const next = entries?.find((entry) => entryKey(entry) === key);
+            if (next) onOpen(next);
+          }}
+          loading={list.loading}
+          error={list.error}
+          onRetry={list.retry}
+          filtered={isFiltered(filters)}
+          onClearFilters={clear}
+          empty="Nothing recorded here yet."
+          more={<LoadMore list={list} what="entries" className="pt-3" />}
+        />
+      </ListArea>
 
-      <CursorList
-        list={list}
-        what="entries"
-        count={entries?.length ?? 0}
-        empty={
-          <EmptyState>
-            {isFiltered(filters)
-              ? 'Nothing recorded matches these filters.'
-              : 'Nothing recorded here yet.'}
-          </EmptyState>
-        }
-      >
-        {entries && <Entries entries={entries} userId={userId} definitions={definitions} />}
-      </CursorList>
+      {filters.entry === null ? null : (
+        <OpenEntry
+          id={filters.entry}
+          clicked={clicked}
+          listed={entries?.find((entry) => entry.id === filters.entry)}
+          definitions={definitions}
+          names={names}
+          servers={servers.now}
+          onRead={setLinked}
+          onDenied={onDenied}
+          onClose={() => change({ entry: null })}
+        />
+      )}
     </AdminPage>
   );
 }
 
-function ScopeNotice({
-  filters,
-  entries,
-}: {
-  filters: AuditFilters;
-  entries: AdminAuditLogEntry[] | null;
+/** The entry that the address names. */
+function OpenEntry({
+  clicked,
+  onDenied,
+  ...drawer
+}: ComponentProps<typeof LinkedEntry> & {
+  /** The entry a click opened. One that came with the address is read by itself. */
+  clicked: AdminAuditLogEntry | null;
 }) {
-  if (filters.user === null && filters.object === null) return null;
-  let about: string;
-  if (filters.user !== null) {
-    // The newest row about the account names it as the trail knows it.
-    const named = entries?.find((entry) => entry.target_user_id === filters.user);
-    about = accountName(
-      filters.user,
-      named?.subject_label ?? null,
-      since(named?.subject_deleted, named?.subject_erased),
-    );
-  } else {
-    about = `${filters.object?.type} ${filters.object?.id}`;
-  }
-  return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground">
-      <span>
-        Showing only <span className="font-semibold">{about}</span>
-      </span>
-      <Link href="/admin/audit" className="text-secondary underline hover:text-foreground">
-        Show everything
-      </Link>
-    </p>
-  );
+  // A new read of the list has the later state of a request that was still in progress.
+  if (clicked?.id === drawer.id)
+    return <AuditDrawer {...drawer} entry={drawer.listed ?? clicked} />;
+  return <LinkedEntry key={drawer.id} {...drawer} onDenied={onDenied} />;
 }
 
 function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_failures'] }) {
@@ -158,140 +259,10 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
       not be recorded here; they went ahead anyway
       {failures.latest_at && (
         <>
-          , most recently <Time value={failures.latest_at} />
+          , most recently <Time value={failures.latest_at}>{clockTime(failures.latest_at)}</Time>
         </>
       )}
       . The control plane’s log has each one as <code>agent_admin_audit_write_failed</code>.
     </Callout>
-  );
-}
-
-function Entries({
-  entries,
-  userId,
-  definitions,
-}: {
-  entries: AdminAuditLogEntry[];
-  userId: string | null;
-  definitions: HostSettingDefinition[];
-}) {
-  const [open, setOpen] = useState<number | null>(null);
-  return (
-    // `container` lets an open row's details size to the visible width (100cqw).
-    <TableScroll label="Audit log table" container>
-      <table className={`${DATA_TABLE} min-w-[760px]`}>
-        <thead>
-          <tr>
-            <th scope="col" className={`${DATA_TH} w-[22%]`}>
-              By
-            </th>
-            <th scope="col" className={`${DATA_TH} w-[46%]`}>
-              What
-            </th>
-            <th scope="col" className={`${DATA_TH} w-[20%]`}>
-              Result
-            </th>
-            <th scope="col" className={`${DATA_TH} w-[12%] ${NUMERIC}`}>
-              When
-            </th>
-          </tr>
-        </thead>
-        {entries.map((entry) => (
-          <AuditRow
-            key={entry.id}
-            entry={entry}
-            userId={userId}
-            definitions={definitions}
-            open={open === entry.id}
-            onToggle={() => setOpen(open === entry.id ? null : entry.id)}
-          />
-        ))}
-      </table>
-    </TableScroll>
-  );
-}
-
-function AuditResult({ entry }: { entry: AdminAuditLogEntry }) {
-  const outcome = auditOutcome(entry);
-  const result = describeResult(entry);
-  const stale = describeStale(entry);
-  if (outcome === 'refused' || outcome === 'failed') {
-    return <StatusText tone="error">{outcome === 'refused' ? 'Refused' : 'Failed'}</StatusText>;
-  }
-  if (stale) {
-    return (
-      <StatusText tone="warning">
-        <span>
-          <span
-            title={`No update in more than ${STALE_AFTER_HOURS} hours`}
-            className="font-semibold"
-          >
-            Stale
-          </span>
-          : still in progress, no update for <Time value={stale.since}>{stale.age}</Time>
-        </span>
-      </StatusText>
-    );
-  }
-  if (result === null) {
-    return <span className="text-secondary">{outcome === 'replayed' ? 'No change' : 'Done'}</span>;
-  }
-  if (entry.result === 'failed') return <StatusText tone="error">{result}</StatusText>;
-  if (entry.result === null) return <StatusText tone="info">{result}</StatusText>;
-  return <span className="text-secondary">{result}</span>;
-}
-
-function AuditRow({
-  entry,
-  userId,
-  definitions,
-  open,
-  onToggle,
-}: {
-  entry: AdminAuditLogEntry;
-  userId: string | null;
-  definitions: HostSettingDefinition[];
-  open: boolean;
-  onToggle: () => void;
-}) {
-  // The actor's cell has a link and a card of its own, so it is not part of what opens the row.
-  const unlined = open ? 'border-b-0' : '';
-  const cell = `${DATA_TD} ${unlined}`;
-  return (
-    <tbody className="[&:last-child>tr:last-child>*]:border-b-0">
-      <tr className="transition-colors hover:bg-surface-muted/50">
-        <th scope="row" className={`${cell} text-left font-normal`}>
-          <AuditActor actor={entry} currentUserId={userId} lines className="text-sm text-muted" />
-        </th>
-        <td className={`${DATA_TD_BUTTON} ${unlined}`}>
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={onToggle}
-            className="ui-focus-ring flex min-h-11 w-full items-center rounded-sm py-2.5 text-left text-sm leading-5 text-foreground"
-          >
-            <span className="min-w-0">{describeAuditEntry(entry, definitions)}</span>
-          </button>
-        </td>
-        <td className={`${cell} cursor-pointer`} onClick={onToggle}>
-          <AuditResult entry={entry} />
-        </td>
-        <td
-          className={`${cell} ${NUMERIC} cursor-pointer whitespace-nowrap text-muted`}
-          onClick={onToggle}
-        >
-          <Time value={entry.created_at}>{ago(entry.created_at)}</Time>
-        </td>
-      </tr>
-      <TableDetailRow open={open} columns={4} className="border-b border-border/60 p-0">
-        {() => (
-          // Held to the table's box, so a phone reads the details without scrolling the table
-          // sideways, and over its edge's fade, which is for the columns.
-          <div className="sticky left-0 z-10 max-w-[100cqw]">
-            <AuditRowDetails entry={entry} definitions={definitions} />
-          </div>
-        )}
-      </TableDetailRow>
-    </tbody>
   );
 }

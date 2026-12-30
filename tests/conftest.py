@@ -26,21 +26,25 @@ import os
 import signal
 import socket
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.ports import held_ports
 
 from cloud_agent.workers.stop_notice import STOP_NOTICE, StopNotice
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
 # RFC 6761 reserves these top-level names: no resolver anywhere answers them.
 _RESERVED_SUFFIXES = ("test", "invalid", "example")
 
 # The markers of the tiers that reach real servers, whose names stay real.
 _NETWORK_MARKERS = ("external", "dbtest")
+
+_DATABASE_TESTS = Path(__file__).parent / "integration"
 
 
 def pytest_configure() -> None:
@@ -54,6 +58,25 @@ def pytest_configure() -> None:
         # Not SIG_DFL: this process still outlives a hang-up, and a program it starts gets the
         # default action, as a handler does not pass to one.
         signal.signal(signal.SIGHUP, lambda _signum, _frame: None)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(
+    collector: pytest.Collector,
+) -> Generator[None, pytest.CollectReport, pytest.CollectReport]:
+    """Refuse a ``dbtest`` outside tests/integration, the only folder CI collects for that tier.
+
+    While collecting, so that the tiers which leave the marker out refuse it too. They are the
+    ones that collect every folder.
+    """
+    report = yield
+    if not collector.path.is_relative_to(_DATABASE_TESTS) and any(
+        isinstance(node, pytest.Item) and node.get_closest_marker("dbtest")
+        for node in report.result
+    ):
+        report.outcome, report.result = "failed", []
+        report.longrepr = f"{collector.nodeid}: a dbtest belongs in tests/integration"
+    return report
 
 
 @pytest.fixture(autouse=True)
@@ -85,6 +108,15 @@ def _an_unused_stop_notice() -> None:
     """
     vars(STOP_NOTICE).clear()
     vars(STOP_NOTICE).update(vars(StopNotice()))
+
+
+@pytest.fixture(autouse=True)
+def _a_process_that_serves_no_turn() -> None:
+    """Start each test without the log ids that a turn's process gives itself for good.
+
+    Without ``monkeypatch``, which :func:`_ci_environment` has to be the first to ask for.
+    """
+    log_context._process = {}
 
 
 @pytest.fixture

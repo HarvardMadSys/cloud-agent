@@ -1,4 +1,4 @@
-"""A secret split across a stream's stored rows is masked, whatever the row's shape."""
+"""A secret split across the pieces of a stream is masked, whatever the shape of a piece."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.unit.test_event_sender import _control, _Plane
+from tests.support.record_plane import RecordPlane, client_of
 from tests.unit.test_live_sessions import (
     FLOOR_EVENT_TYPES,
     _LiveProcess,
@@ -22,12 +22,14 @@ from tests.unit.test_live_stream_deltas import (
     _turn_completed,
 )
 
+from cloud_agent_host.cli_events.harness_event import LINE
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.drivers import DeltaBatcher, TurnInput
-from cloud_agent_host.harness_event import LINE
-from cloud_agent_host.runtimes import KiloRuntime, NormalizedEvent, OpencodeRuntime
+from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.turn.turn_stream import _relayed_payload
 from cloud_agent_shared.event_payloads import MAX_EVENT_PAYLOAD_BYTES
+from cloud_agent_shared.trajectory.records import End, Grow
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,13 +53,17 @@ def _every_row() -> Callable[[], float]:
     return clock
 
 
-def _stored(
-    events: list[HarnessEvent], secrets: dict[str, str] | None = None, *, finish: bool = True
-) -> list[dict[str, Any]]:
-    """What the control plane stores of a turn's events, as the runner relays them."""
-    plane = _Plane()
-    control = _control(plane)
-    control.add_secrets({"TOKEN": SECRET} if secrets is None else secrets)
+def _logged(
+    runtime: str,
+    events: list[HarnessEvent],
+    secrets: dict[str, str] | None = None,
+    *,
+    finish: bool = True,
+) -> RecordPlane:
+    """The control plane once it has a turn's log, as the runner relays its events."""
+    plane = RecordPlane()
+    secrets = {"TOKEN": SECRET} if secrets is None else secrets
+    control = client_of(plane, secrets=secrets, runtime=runtime)
     try:
         for event in events:
             if event.event_type != LINE and event.event_type not in FLOOR_EVENT_TYPES:
@@ -69,7 +75,7 @@ def _stored(
             control.flush()
     finally:
         control.close()
-    return plane.events()
+    return plane
 
 
 def _codex(tmp_path: Path, *lines: dict[str, Any], clock: Any = None) -> list[HarnessEvent]:
@@ -78,18 +84,9 @@ def _codex(tmp_path: Path, *lines: dict[str, Any], clock: Any = None) -> list[Ha
     return list(turn.iter_events())
 
 
-def _codex_text(rows: list[dict[str, Any]], method: str) -> tuple[str, str]:
-    """A stream rejoined from its structured field, and from the rows' ``text``."""
-    notes = [row["payload"].get("notification") or {} for row in rows]
-    texts = [
-        json.loads(row["payload"]["text"])
-        for row, note in zip(rows, notes, strict=True)
-        if note.get("method") == method
-    ]
-    return (
-        "".join(note["params"]["delta"] for note in notes if note.get("method") == method),
-        "".join(value["params"]["delta"] for value in texts),
-    )
+def _command(stage: str, item_id: str = "c", **told: Any) -> dict[str, Any]:
+    item = {"type": "commandExecution", "id": item_id, "command": "ls", **told}
+    return {"method": f"item/{stage}", "params": {"threadId": "thread-a", "item": item}}
 
 
 @pytest.mark.parametrize("method", [OUTPUT, REASONING, SUMMARY])
@@ -97,12 +94,11 @@ def test_a_secret_split_anywhere_in_a_codex_stream_is_masked(tmp_path, method):
     for cut in range(1, len(SECRET)):
         events = _codex(
             tmp_path,
-            _delta(method, "i", "before " + SECRET[:cut]),
-            _delta(method, "i", SECRET[cut:] + " after"),
+            *([_command("started")] if method == OUTPUT else []),
+            _delta(method, "c", "before " + SECRET[:cut]),
+            _delta(method, "c", SECRET[cut:] + " after"),
         )
-        rows = _stored(events)
-        masked = f"before {MASK} after"
-        assert _codex_text(rows, method) == (masked, masked), cut
+        assert "".join(_logged("codex", events).pieces()) == f"before {MASK} after", cut
 
 
 def _http_turn(tmp_path: Path, runtime: Any) -> tuple[_LiveProcess, Any, str]:
@@ -146,12 +142,12 @@ def _http_events(
     return list(turn.iter_events())
 
 
-def _http_text(rows: list[dict[str, Any]]) -> str:
-    """A reasoning stream rejoined from its rows, whose only copy is their ``text``."""
+def _http_text(plane: RecordPlane) -> str:
+    """A reasoning stream rejoined from the lines of the log that hold its pieces."""
     values = [
-        json.loads(row["payload"]["text"])["event"]["properties"]
-        for row in rows
-        if '"message.part.delta"' in str(row["payload"].get("text"))
+        json.loads(line)["event"]["properties"]
+        for line in plane.said("event")
+        if '"message.part.delta"' in line
     ]
     return "".join(value["delta"] for value in values)
 
@@ -162,75 +158,71 @@ def test_a_secret_split_anywhere_in_an_http_reasoning_stream_is_masked(tmp_path,
         events = _http_events(
             tmp_path, runtime, ["before " + SECRET[:cut], SECRET[cut:] + " after"]
         )
-        assert _http_text(_stored(events)) == f"before {MASK} after", cut
+        assert _http_text(_logged(runtime.name, events)) == f"before {MASK} after", cut
 
 
-def test_a_tail_held_back_is_stored_before_the_item_that_ends_it(tmp_path):
+def test_a_tail_held_back_is_logged_before_the_item_that_ends_it(tmp_path):
     """The tail may never become a secret; it is the item's text, and comes ahead of its end."""
     held = SECRET[:5]
-    rows = _stored(
+    plane = _logged(
+        "codex",
         _codex(
             tmp_path,
+            _command("started"),
             _delta(OUTPUT, "c", "one " + held),
             _delta(REASONING, "r", "two " + held),
-            {
-                "method": "item/completed",
-                "params": {
-                    "threadId": "thread-a",
-                    "item": {"type": "commandExecution", "id": "c", "exitCode": 0},
-                },
-            },
+            _command("completed", exitCode=0),
             _delta(REASONING, "r", " more"),
         ),
         finish=False,
     )
-    assert _codex_text(rows, OUTPUT)[0] == "one " + held
-    assert _codex_text(rows, REASONING)[0] == f"two {held} more"
-    kinds = [
-        (row["payload"].get("notification") or {}).get("method") or row["event_type"]
-        for row in rows
+    call, thought = (span.no for span in plane.spans() if span.kind in {"tool", "thinking"})
+    told = [
+        (record.no, record.text if isinstance(record, Grow) else "over")
+        for record in plane.records()
+        if record.no in {call, thought} and isinstance(record, Grow | End)
     ]
-    assert kinds == [OUTPUT, REASONING, OUTPUT, "tool_result", REASONING, "lifecycle"]
-    assert [row["event_seq"] for row in rows] == list(range(1, len(rows) + 1))
+    assert told == [
+        (call, "one "),
+        (thought, "two "),
+        (call, held),
+        (call, "over"),
+        (thought, held + " more"),
+        (thought, "over"),
+    ]
 
 
-def test_an_http_tail_is_stored_before_the_reasoning_that_ends_it(tmp_path):
+def test_an_http_tail_is_logged_before_the_reasoning_that_ends_it(tmp_path):
     held = SECRET[:5]
     events = _http_events(tmp_path, OpencodeRuntime, ["one ", held], ended=True)
-    rows = _stored(events, finish=False)
-    assert _http_text(rows) == "one " + held
-    last = max(i for i, row in enumerate(rows) if '"message.part.delta"' in str(row["payload"]))
-    assert rows[last + 1]["event_type"] == "thinking"
+    plane = _logged("opencode", events, finish=False)
+    assert _http_text(plane) == "one " + held
+    pieces = [span.no for span in plane.spans() if span.kind == "event" and span.name == "raw"]
+    (reasoning,) = [span.no for span in plane.spans() if span.kind == "thinking"]
+    assert max(pieces) < reasoning
 
 
-def test_the_attempts_end_stores_what_an_unfinished_stream_held(tmp_path):
+def test_the_attempts_end_logs_what_an_unfinished_stream_held(tmp_path):
     held = SECRET[:5]
-    events = _codex(tmp_path, _delta(OUTPUT, "c", "one " + held))
-    assert _codex_text(_stored(events, finish=False), OUTPUT)[0] == "one "
-    assert _codex_text(_stored(events), OUTPUT)[0] == "one " + held
+    events = _codex(tmp_path, _command("started"), _delta(OUTPUT, "c", "one " + held))
+    assert _logged("codex", events, finish=False).pieces() == ["one "]
+    assert _logged("codex", events).pieces() == ["one ", held]
 
 
 def test_a_new_part_of_a_stream_comes_after_the_whole_part_before_it(tmp_path):
     held = SECRET[:5]
-    rows = _stored(
-        _codex(
-            tmp_path,
-            _delta(SUMMARY, "r", "one " + held, summaryIndex=0),
-            _delta(SUMMARY, "r", "two", summaryIndex=1),
-        )
+    events = _codex(
+        tmp_path,
+        _delta(SUMMARY, "r", "one " + held, summaryIndex=0),
+        _delta(SUMMARY, "r", "two", summaryIndex=1),
     )
-    params = [
-        row["payload"]["notification"]["params"]
-        for row in rows
-        if (row["payload"].get("notification") or {}).get("method") == SUMMARY
-    ]
-    assert [(p["summaryIndex"], p["delta"]) for p in params] == [(0, "one "), (0, held), (1, "two")]
+    assert _logged("codex", events).pieces() == ["one ", held, "two"]
 
 
 @pytest.mark.parametrize("secrets", [{}, {"TOKEN": SECRET}])
-def test_a_piece_too_long_for_one_row_loses_nothing(tmp_path, secrets):
-    """Escapes grow the row's text; the payload bound cuts neither copy of the piece."""
+def test_a_piece_too_long_for_one_event_loses_nothing(tmp_path, secrets):
+    """Escapes grow the event's text, and the payload bound cuts nothing of the piece."""
     piece = "".join(f"\x1b[31m{index}\x1b[0m é\n" for index in range(40_000))
     assert len(json.dumps(piece)) > MAX_EVENT_PAYLOAD_BYTES
-    rows = _stored(_codex(tmp_path, _delta(OUTPUT, "c", piece)), secrets)
-    assert _codex_text(rows, OUTPUT) == (piece, piece)
+    events = _codex(tmp_path, _command("started"), _delta(OUTPUT, "c", piece))
+    assert "".join(_logged("codex", events, secrets).pieces()) == piece

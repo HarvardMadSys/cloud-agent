@@ -9,11 +9,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
-import { clearAccountDrafts } from '@/components/features/auth/accountDrafts';
-import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { ACCOUNT_SWITCHED_EVENT, AUTH_EXPIRED_EVENT, pinAccount } from '@/lib/api/client';
-import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
+import {
+  announceSession,
+  announceSignOut,
+  listenForSession,
+  listenForSignOut,
+} from '@/lib/auth/sessionSync';
 import { sessionIdentity } from '@/lib/auth/sessionUser';
 import { APIError } from '@/lib/utils/errors';
 import {
@@ -93,6 +95,10 @@ export function AuthProvider({
   children,
   sessionCookie = true,
   initialUser,
+  onSessionChange,
+  onExpired,
+  onSignOut,
+  onSignOutElsewhere,
 }: {
   children: React.ReactNode;
   /**
@@ -105,6 +111,15 @@ export function AuthProvider({
    * page. The page opens signed in to it and asks again without passing through loading.
    */
   initialUser?: SessionUserApi;
+  /**
+   * These drop what the browser holds of an account, before the page shows another state. They must
+   * stay the same functions: a new one makes the session be read again.
+   */
+  onSessionChange?: () => void;
+  onExpired?: (accountId?: string) => void;
+  onSignOut?: (accountId?: string) => void;
+  /** For each account that signs out in another tab of this browser. */
+  onSignOutElsewhere?: (accountId: string) => void;
 }) {
   const accountId = useRef<string | undefined>(initialUser?.id);
   // Bumped by every session read and sign-out: a reply to an older read is dropped.
@@ -122,48 +137,51 @@ export function AuthProvider({
   const acknowledgeSessionSwitch = useCallback(() => setSessionSwitched(false), []);
 
   // `quiet` keeps what the page shows until the answer.
-  const readSession = useCallback(async (quiet: boolean) => {
-    const epoch = ++sessionEpoch.current;
-    if (epoch !== loadRead.current) setNoSessionCookie(false);
-    reading.current = true;
-    if (!quiet) setState((previous) => ({ ...previous, loading: true, error: null }));
-    const timeout = quiet ? new AbortController() : undefined;
-    const timer = timeout && setTimeout(() => timeout.abort(), RETRY_TIMEOUT_MS);
-    try {
-      const me = await getSessionUser(timeout?.signal);
-      if (epoch !== sessionEpoch.current) return;
-      reading.current = false;
-      setNoSessionCookie(false);
-      if (!me) {
-        clearAccountResources();
+  const readSession = useCallback(
+    async (quiet: boolean) => {
+      const epoch = ++sessionEpoch.current;
+      if (epoch !== loadRead.current) setNoSessionCookie(false);
+      reading.current = true;
+      if (!quiet) setState((previous) => ({ ...previous, loading: true, error: null }));
+      const timeout = quiet ? new AbortController() : undefined;
+      const timer = timeout && setTimeout(() => timeout.abort(), RETRY_TIMEOUT_MS);
+      try {
+        const me = await getSessionUser(timeout?.signal);
+        if (epoch !== sessionEpoch.current) return;
+        reading.current = false;
+        setNoSessionCookie(false);
+        if (!me) {
+          onSessionChange?.();
+          accountId.current = undefined;
+          setState(SIGNED_OUT);
+          return;
+        }
+        const previous = accountId.current;
+        if (previous !== me.id) {
+          onSessionChange?.();
+          announceSession(me.id);
+          if (previous !== undefined) setSessionSwitched(true);
+        }
+        accountId.current = me.id;
+        pinAccount(me.id);
+        setState({
+          isAuthenticated: true,
+          loading: false,
+          user: sessionIdentity(me),
+        });
+      } catch (error) {
+        if (epoch !== sessionEpoch.current) return;
+        reading.current = false;
+        setNoSessionCookie(false);
+        onSessionChange?.();
         accountId.current = undefined;
-        setState(SIGNED_OUT);
-        return;
+        setState(failedRead(error));
+      } finally {
+        clearTimeout(timer);
       }
-      const previous = accountId.current;
-      if (previous !== me.id) {
-        clearAccountResources();
-        announceSession(me.id);
-        if (previous !== undefined) setSessionSwitched(true);
-      }
-      accountId.current = me.id;
-      pinAccount(me.id);
-      setState({
-        isAuthenticated: true,
-        loading: false,
-        user: sessionIdentity(me),
-      });
-    } catch (error) {
-      if (epoch !== sessionEpoch.current) return;
-      reading.current = false;
-      setNoSessionCookie(false);
-      clearAccountResources();
-      accountId.current = undefined;
-      setState(failedRead(error));
-    } finally {
-      clearTimeout(timer);
-    }
-  }, []);
+    },
+    [onSessionChange],
+  );
   const refreshUser = useCallback(() => readSession(false), [readSession]);
   const retrySession = useCallback(() => readSession(true), [readSession]);
 
@@ -216,6 +234,16 @@ export function AuthProvider({
     [checkSession, refreshUser],
   );
 
+  useEffect(
+    () =>
+      listenForSignOut((userIds) => {
+        for (const id of userIds) onSignOutElsewhere?.(id);
+        // Its page goes at once, so that nothing more is typed in it.
+        if (userIds.some((id) => id === accountId.current)) void refreshUser();
+      }),
+    [refreshUser, onSignOutElsewhere],
+  );
+
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
@@ -234,14 +262,14 @@ export function AuthProvider({
     const handleAuthExpired = () => {
       sessionEpoch.current += 1;
       reading.current = false;
-      clearSideChatDrafts(state.user?.id);
-      clearAccountResources();
+      onExpired?.(state.user?.id);
+      onSessionChange?.();
       accountId.current = undefined;
       setState(SIGNED_OUT);
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
-  }, [state.user?.id]);
+  }, [state.user?.id, onExpired, onSessionChange]);
 
   useEffect(() => {
     const handleSwitched = () => void refreshUser();
@@ -255,12 +283,14 @@ export function AuthProvider({
     await endSession();
     sessionEpoch.current += 1;
     reading.current = false;
-    clearAccountDrafts(state.user?.id);
-    clearAccountResources();
+    const userId = state.user?.id;
+    onSignOut?.(userId);
+    onSessionChange?.();
     accountId.current = undefined;
     setState(SIGNED_OUT);
+    if (userId) announceSignOut([userId]);
     announceSession(null);
-  }, [state.user?.id]);
+  }, [state.user?.id, onSignOut, onSessionChange]);
 
   const value: AuthContextValue = {
     state,

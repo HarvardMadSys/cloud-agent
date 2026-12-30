@@ -1,25 +1,21 @@
 // @vitest-environment jsdom
-import { stopAnswer } from '@/test/stopAnswer';
-import {
-  agentConfig,
-  offering,
-  TEST_CONNECTION,
-  undeclaredEfforts,
-  waitingBody,
-} from '@/test/connectionConfig';
-import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
-import { installSideChatLocks } from './sideChatTestSupport';
 import '@testing-library/jest-dom/vitest';
 import {
-  act,
-  cleanup,
-  createEvent,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+  anchor,
+  config,
+  copied,
+  next,
+  openPage,
+  page,
+  pasteImage,
+  props,
+  ready,
+  send,
+  sideTab,
+  userId,
+} from '@/test/sideChatPage';
+import { offering, undeclaredEfforts, waitingBody } from '@/test/connectionConfig';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -29,410 +25,59 @@ import {
   cancelAgentJob,
   forkAgentJob,
   getAgentJob,
-  getAgentJobGit,
-  getAgentJobGitMetadata,
   getAgentJobThread,
-  listAllAgentThreadEvents,
-  streamAgentJob,
+  streamTurn,
   type AgentJobApi,
-  type AgentThreadEventApi,
 } from '@/lib/api/agents';
-import {
-  getThreadQueue,
-  submitThreadMessage,
-  type PendingMessageApi,
-} from '@/lib/api/pendingMessages';
+import { submitThreadMessage, type PendingMessageApi } from '@/lib/api/pendingMessages';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { codeReviewFixPrompt } from './codeReview';
 import { sideChatKeys } from './sideChatStorage';
 import { SideChat } from './SideChat';
-import { conversationReadStorageKey } from '../sidebar/useConversationReadState';
-import { flushStream } from '@/test/agentStreamTestHelpers';
+import { loadPopupParts } from '@/test/popupParts';
+import { conversationReadStorageKey } from '../conversationReceipts';
 import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
-import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
-import { jobRow, threadFields } from '@/test/agentJobs';
+import { uploadAttachment } from '@/lib/api/attachments';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
-import { gitStatus } from '@/test/workspace';
-import { loadPopupParts } from '@/test/popupParts';
-
-vi.mock('@/lib/api/attachments', () => ({
-  uploadAttachment: vi.fn(),
-  deleteAttachment: vi.fn(),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn(),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/agents', () => ({
-  cancelAgentJob: vi.fn(),
-  forkAgentJob: vi.fn(),
-  getAgentJob: vi.fn(),
-  getAgentJobGit: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
-}));
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  submitThreadMessage: vi.fn(),
-  getThreadQueue: vi.fn(),
-}));
-
-const anchor = jobRow({
-  id: 'main-2',
-  thread_id: 'main',
-  sandbox_id: 'shared',
-  workspace_shared: true,
-  native_state: 'ready',
-  native_fork_available: true,
-  state: 'succeeded',
-  conversation_state: 'idle',
-  repo: 'owner/project',
-  runtime: 'codex',
-  model: 'model-a',
-  model_connection_id: TEST_CONNECTION,
-  task_prompt: 'Inherited question',
-  title: 'Main task',
-  title_source: 'manual',
-  turn_no: 2,
-  revision: 1,
-  thread_revision: 1,
-  current_attempt_id: null,
-  detail: null,
-});
-const copied: AgentJobApi = {
-  ...anchor,
-  ...receiptContract,
-  id: 'side-copy',
-  forked_from_job_id: 'main-2',
-};
-const next: AgentJobApi = {
-  ...copied,
-  id: 'side-3',
-  turn_no: 3,
-  forked_from_job_id: null,
-  task_prompt: 'Why keep the files?',
-  state: 'running',
-  conversation_state: 'running',
-  current_attempt_id: 12,
-};
-const config = agentConfig({ ...offering(['model-a', 'model-b']) });
-let jobs: AgentJobApi[];
-let events: AgentThreadEventApi[];
-let waiting: PendingMessageApi[];
-const userId = 'side-test-user';
-/** The tab a test's side chat opens in, where the test names none of its own. */
-const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
+import { attemptLog, happened, text } from '@/test/trajectories';
+import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 
 beforeAll(loadPopupParts);
-
-beforeEach(() => {
-  vi.resetAllMocks();
-  vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 42 }));
-  vi.mocked(deleteAttachment).mockResolvedValue(undefined);
-  vi.mocked(listThreadQuestions).mockResolvedValue({
-    questions: [],
-    job_id: 'side-3',
-    attempt_id: 12,
-  });
-  sessionStorage.clear();
-  localStorage.clear();
-  installSideChatLocks();
-  jobs = [copied];
-  events = [];
-  waiting = [];
-  vi.mocked(forkAgentJob).mockResolvedValue(copied);
-  vi.mocked(getAgentJob).mockImplementation(async (id) => {
-    const job = id === anchor.id ? anchor : jobs.find((job) => job.id === id);
-    if (!job) throw new Error(`Unknown fixture job ${id}`);
-    return job;
-  });
-  vi.mocked(getAgentJobThread).mockImplementation(async () => ({
-    ...threadFields('side'),
-    jobs: [...jobs],
-    messages: [
-      { id: 1, role: 'user', content: 'Inherited question', job_id: copied.id, created_at: null },
-      {
-        id: 2,
-        role: 'assistant',
-        content: 'Inherited answer',
-        job_id: copied.id,
-        created_at: null,
-      },
-    ],
-  }));
-  vi.mocked(listAllAgentThreadEvents).mockImplementation(async () => [...events]);
-  vi.mocked(getAgentJobGit).mockResolvedValue({ available: false } as Awaited<
-    ReturnType<typeof getAgentJobGit>
-  >);
-  vi.mocked(getAgentJobGitMetadata).mockResolvedValue(gitStatus({ available: false }));
-  vi.mocked(streamAgentJob).mockResolvedValue(undefined);
-  vi.mocked(submitThreadMessage).mockImplementation(async (threadId, body) => {
-    const live = jobs.some(
-      (job) => job.thread_id === threadId && (job.state === 'running' || job.state === 'queued'),
-    );
-    if (live) {
-      const pending: PendingMessageApi = {
-        id: `apmsg-${waiting.length + 1}`,
-        thread_id: threadId,
-        position: waiting.length + 1,
-        state: 'queued',
-        revision: 1,
-        prompt: body.prompt,
-      };
-      waiting.push(pending);
-      return { pending, job: null };
-    }
-    const created = { ...next, task_prompt: body.prompt, model: body.model ?? next.model };
-    jobs.push(created);
-    return { pending: null, job: created };
-  });
-  vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
-    thread_id: threadId,
-    pending_messages: waiting.filter((row) => row.thread_id === threadId),
-    queue_paused_reason: null,
-    latest_job_id: jobs.at(-1)?.id ?? null,
-    latest_turn_no: jobs.at(-1)?.turn_no ?? null,
-    latest_job_state: jobs.at(-1)?.state ?? null,
-    mid_turn_input_supported: false,
-  }));
-  vi.mocked(cancelAgentJob).mockImplementation(async (id) => {
-    jobs = jobs.map((job) =>
-      job.id === id
-        ? { ...job, state: 'cancelled', conversation_state: 'failed', native_state: 'lost' }
-        : job,
-    );
-    return stopAnswer(id);
-  });
-});
+beforeEach(openPage);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-function props(active = true) {
-  return {
-    sourceJob: toDisplayJob(anchor),
-    sourceJobs: [anchor],
-    userId,
-    config,
-    active,
-    tab: sideTab,
-  };
+/** The first record of that attempt, as far as each test completes it. */
+const FIRST = { record: 'open', attempt_id: 12, seq: 1, no: 1, at: null } as const;
+/** The attempt of the running side turn, with what was done in it. */
+const running = (...spans: NonNullable<Parameters<typeof attemptLog>[0]>) =>
+  attemptLog(spans, { attempt_id: 12, job_id: next.id, turn_no: 3, status: 'running' });
+/** The stream that follows the turn. */
+async function streamOf(jobId = next.id) {
+  await waitFor(() => expect(streamTurn).toHaveBeenLastCalledWith(jobId, expect.anything()));
+  return vi.mocked(streamTurn).mock.lastCall![1];
 }
-async function ready() {
-  await waitFor(() =>
-    expect(getAgentJobThread).toHaveBeenCalledWith('side-copy', { anchor: true }),
+/** The turn is over, and its stream says so. */
+async function finish(stream: Awaited<ReturnType<typeof streamOf>>, fields = {}) {
+  const over = { state: 'succeeded', conversation_state: 'idle' } as const;
+  page.jobs = page.jobs.map((job) => (job.id === next.id ? { ...job, ...over, ...fields } : job));
+  page.attempts = page.attempts.map((attempt) => ({ ...attempt, status: 'finished' }));
+  await act(async () =>
+    stream.onTurn({
+      state: over.state,
+      current_attempt_id: 12,
+      waiting_for_sign_in: false,
+      published_pr_url: null,
+    }),
   );
-  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-  fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
-    target: { value: 'Why keep the files?' },
-  });
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled(),
-  );
-}
-async function send() {
-  await ready();
-  fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-  await screen.findByRole('button', { name: 'Stop side chat' });
-}
-
-function pasteImage() {
-  const image = new File(['image bytes'], 'image.png', { type: 'image/png' });
-  const event = createEvent.paste(screen.getByRole('textbox', { name: 'Message side chat' }), {
-    clipboardData: {
-      items: [{ kind: 'file', type: image.type, getAsFile: () => image }],
-      files: [image],
-    },
-  });
-  fireEvent(screen.getByRole('textbox', { name: 'Message side chat' }), event);
-  return event;
 }
 
 describe('Side Chat', () => {
-  it('waits for a pasted image upload before sending its attachment ID and clears it after success', async () => {
-    let resolveUpload!: (attachment: AttachmentApi) => void;
-    vi.mocked(uploadAttachment).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveUpload = resolve;
-      }),
-    );
-    render(<SideChat {...props()} />);
-    await ready();
-    const paste = pasteImage();
-    expect(paste.defaultPrevented).toBe(true);
-    expect(uploadAttachment).toHaveBeenCalledTimes(1);
-    const [file, path] = vi.mocked(uploadAttachment).mock.calls[0]!;
-    expect(file.name).toMatch(/^pasted-image-.+\.png$/);
-    expect(path).toBe(file.name);
-    expect(screen.getByRole('img', { name: file.name })).toBeVisible();
-    expect(screen.getByText('uploading…')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeDisabled();
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message side chat' }), {
-      key: 'Enter',
-    });
-    expect(submitThreadMessage).not.toHaveBeenCalled();
-    await act(async () => {
-      resolveUpload({ id: 42 });
-    });
-    expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
-        'side',
-        waitingBody('Why keep the files?', { model: 'model-a', attachment_ids: [42] }),
-      ),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole('img', { name: file.name })).not.toBeInTheDocument(),
-    );
-    expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('');
-  });
-
-  it('attaches dropped files, and holds Send until they are read and uploaded', async () => {
-    render(<SideChat {...props()} />);
-    await ready();
-    const file = vi.fn<(ok: (file: File) => void) => void>();
-    const entry = { isFile: true, isDirectory: false, fullPath: '/notes.md', file };
-    const items = [{ kind: 'file', webkitGetAsEntry: () => entry }];
-    await act(async () => {
-      fireEvent.drop(screen.getByRole('textbox', { name: 'Message side chat' }), {
-        dataTransfer: { types: ['Files'], items, files: [] },
-      });
-    });
-    const sendButton = screen.getByRole('button', { name: 'Send side chat message' });
-    expect(sendButton).toBeDisabled();
-    await act(async () => file.mock.calls[0]![0](new File(['data'], 'notes.md')));
-    await waitFor(() => expect(sendButton).toBeEnabled());
-    fireEvent.click(sendButton);
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
-        'side',
-        waitingBody('Why keep the files?', { model: 'model-a', attachment_ids: [42] }),
-      ),
-    );
-  });
-
-  it('keeps a pasted image and draft when sending fails so the same attachment can be retried', async () => {
-    vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('Try sending again'));
-    render(<SideChat {...props()} />);
-    await ready();
-    pasteImage();
-    const [file] = vi.mocked(uploadAttachment).mock.calls[0]!;
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Try sending again');
-    expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue(
-      'Why keep the files?',
-    );
-    expect(screen.getByRole('img', { name: file.name })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledTimes(2));
-    expect(submitThreadMessage).toHaveBeenLastCalledWith(
-      'side',
-      waitingBody('Why keep the files?', { model: 'model-a', attachment_ids: [42] }),
-    );
-    expect(uploadAttachment).toHaveBeenCalledTimes(1);
-    await waitFor(() =>
-      expect(screen.queryByRole('img', { name: file.name })).not.toBeInTheDocument(),
-    );
-  });
-
-  it('removes a pasted image before sending and preserves ordinary text paste', async () => {
-    render(<SideChat {...props()} />);
-    await ready();
-    const textPaste = createEvent.paste(
-      screen.getByRole('textbox', { name: 'Message side chat' }),
-      {
-        clipboardData: {
-          items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }],
-          files: [],
-        },
-      },
-    );
-    fireEvent(screen.getByRole('textbox', { name: 'Message side chat' }), textPaste);
-    expect(textPaste.defaultPrevented).toBe(false);
-    expect(uploadAttachment).not.toHaveBeenCalled();
-    pasteImage();
-    const [file] = vi.mocked(uploadAttachment).mock.calls[0]!;
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole('button', { name: `Remove ${file.name}` }));
-    await waitFor(() => expect(deleteAttachment).toHaveBeenCalledExactlyOnceWith(42));
-    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
-        'side',
-        waitingBody('Why keep the files?', { model: 'model-a' }),
-      ),
-    );
-  });
-
-  it('clears staged images together with side chat drafts', async () => {
-    render(<SideChat {...props()} />);
-    await ready();
-    pasteImage();
-    const [file] = vi.mocked(uploadAttachment).mock.calls[0]!;
-    expect(screen.getByRole('img', { name: file.name })).toBeVisible();
-    act(() => {
-      window.dispatchEvent(new CustomEvent('agents:side-chat-drafts-cleared', { detail: userId }));
-    });
-    expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('');
-    expect(screen.queryByRole('img', { name: file.name })).not.toBeInTheDocument();
-  });
-
-  it('does not stage another image while the message is being submitted', async () => {
-    let releaseSubmission!: () => void;
-    const submit = vi.mocked(submitThreadMessage).getMockImplementation()!;
-    vi.mocked(submitThreadMessage).mockImplementationOnce(async (...args) => {
-      await new Promise<void>((resolve) => {
-        releaseSubmission = resolve;
-      });
-      return submit(...args);
-    });
-    render(<SideChat {...props()} />);
-    await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    const paste = pasteImage();
-    expect(paste.defaultPrevented).toBe(false);
-    expect(uploadAttachment).not.toHaveBeenCalled();
-    await act(async () => releaseSubmission());
-    await screen.findByRole('button', { name: 'Stop side chat' });
-  });
-
-  it('keeps what was typed while a message was being sent', async () => {
-    let releaseSubmission!: () => void;
-    const submit = vi.mocked(submitThreadMessage).getMockImplementation()!;
-    vi.mocked(submitThreadMessage).mockImplementationOnce(async (...args) => {
-      await new Promise<void>((resolve) => {
-        releaseSubmission = resolve;
-      });
-      return submit(...args);
-    });
-    render(<SideChat {...props()} />);
-    await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
-    await waitFor(() => expect(releaseSubmission).toBeDefined());
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
-      target: { value: 'And what about the logs?' },
-    });
-    await act(async () => releaseSubmission());
-    await screen.findByRole('button', { name: 'Stop side chat' });
-    expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
-      'side',
-      waitingBody('Why keep the files?', { model: 'model-a' }),
-    );
-    expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue(
-      'And what about the logs?',
-    );
+  it('is tested with a copied turn as the control plane reports it', () => {
+    expect(copied).toMatchObject(receiptContract);
   });
 
   it('opens and answers the child agent question without sending a chat message or stopping the child', async () => {
@@ -505,92 +150,6 @@ describe('Side Chat', () => {
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledExactlyOnceWith('side-3'));
   });
 
-  it('keeps a draft sent while preparing and sends it once the side chat is ready', async () => {
-    let created!: (job: AgentJobApi) => void;
-    vi.mocked(forkAgentJob).mockReturnValueOnce(new Promise((resolve) => (created = resolve)));
-    render(<SideChat {...props()} />);
-    pasteImage();
-    expect(uploadAttachment).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Still preparing' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    // Said as progress, not as an error that stays after the side chat opens.
-    expect(
-      await screen.findByText('Your message sends once the side chat is ready.'),
-    ).toHaveAttribute('role', 'status');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toHaveValue('Still preparing');
-    expect(submitThreadMessage).not.toHaveBeenCalled();
-    // What the box holds when the side chat opens is what goes.
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Still preparing, now?' } });
-
-    await act(async () => created(copied));
-
-    await waitFor(() =>
-      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith(
-        'side',
-        expect.objectContaining({ prompt: 'Still preparing, now?' }),
-      ),
-    );
-    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
-    expect(
-      screen.queryByText(/Your message sends once the side chat is ready/),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('says a message held while the main task runs waits for that, not that it is preparing', async () => {
-    // The main task is still running: the side chat waits for it to finish.
-    vi.mocked(getAgentJob).mockImplementation(async (id) => {
-      if (id === anchor.id) return { ...anchor, state: 'running', conversation_state: 'running' };
-      const job = jobs.find((job) => job.id === id);
-      if (!job) throw new Error(`Unknown fixture job ${id}`);
-      return job;
-    });
-    render(<SideChat {...props()} />);
-    await screen.findByText('Waiting for the main task to finish…');
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Held while waiting' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    expect(
-      await screen.findByText('Your message sends once the side chat is ready.'),
-    ).toHaveAttribute('role', 'status');
-    expect(screen.getByText('Waiting for the main task to finish…')).toBeInTheDocument();
-    expect(screen.queryByText(/Preparing side chat/)).not.toBeInTheDocument();
-    expect(forkAgentJob).not.toHaveBeenCalled();
-    expect(submitThreadMessage).not.toHaveBeenCalled();
-  });
-
-  it('sends nothing held once the box is emptied or the side chat cannot open', async () => {
-    let created!: (job: AgentJobApi) => void;
-    vi.mocked(forkAgentJob).mockReturnValueOnce(new Promise((resolve) => (created = resolve)));
-    const view = render(<SideChat {...props()} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Never mind' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await screen.findByText(/Your message sends once the side chat is ready/);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } });
-    expect(
-      screen.queryByText(/Your message sends once the side chat is ready/),
-    ).not.toBeInTheDocument();
-    await act(async () => created(copied));
-    await ready();
-    expect(submitThreadMessage).not.toHaveBeenCalled();
-    view.unmount();
-
-    localStorage.clear();
-    let refused!: (cause: Error) => void;
-    vi.mocked(forkAgentJob).mockReturnValueOnce(new Promise((_, reject) => (refused = reject)));
-    render(<SideChat {...props()} tab={{ id: 'side-chat-2', number: 2 }} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Held' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await screen.findByText(/Your message sends once the side chat is ready/);
-    await act(async () => refused(new Error('The host is gone')));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The host is gone');
-    expect(
-      screen.queryByText(/Your message sends once the side chat is ready/),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toHaveValue('Held');
-    expect(submitThreadMessage).not.toHaveBeenCalled();
-  });
-
   it('stays lazy, hides the inherited transcript, and isolates drafts and associations across signed-in users', async () => {
     const view = render(<SideChat {...props(false)} />);
     expect(forkAgentJob).not.toHaveBeenCalled();
@@ -653,19 +212,10 @@ describe('Side Chat', () => {
       waitingBody('Why keep the files?', { model: 'model-b' }),
     );
     expect(push).not.toHaveBeenCalled();
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith('side-3', expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    await act(async () => {
-      handler.onEvent({
-        id: 17,
-        seq: 17,
-        job_id: 'side-3',
-        turn_no: 3,
-        attempt_id: 12,
-        event_type: 'message',
-        payload: { text: 'Only this side reply.' },
-        created_at: null,
-      } as AgentThreadEventApi);
+    const stream = await streamOf('side-3');
+    act(() => {
+      stream.onAttempt(running());
+      stream.onRecord({ ...FIRST, kind: 'text', output: 'Only this side reply.' });
     });
     expect(await screen.findByText('Only this side reply.')).toBeVisible();
     expect(screen.queryByText('Inherited answer')).not.toBeInTheDocument();
@@ -673,102 +223,42 @@ describe('Side Chat', () => {
   });
 
   it('updates live agent activity as its child starts and completes a tool call', async () => {
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
-    const started: AgentThreadEventApi = {
-      id: 18,
-      seq: 18,
-      job_id: next.id,
-      turn_no: next.turn_no!,
-      attempt_id: 12,
-      event_type: 'lifecycle',
-      payload: { phase: 'init' },
-      created_at: null,
-    };
-    events = [started];
+    page.attempts = [running(happened('init'))];
     render(<SideChat {...props()} />);
     await send();
-    expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for the first response…',
-    );
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    const toolCall: AgentThreadEventApi = {
-      ...started,
-      id: 19,
-      seq: 19,
-      event_type: 'tool_use',
-      payload: { id: 'tool', name: 'Bash', input: { command: 'pwd' } },
-    };
-    await act(async () => {
-      events.push(toolCall);
-      handler.onEvent(toolCall);
-    });
-    await flushStream();
+    const status = await screen.findByRole('status', { name: 'Agent status' });
+    expect(status).toHaveTextContent('Waiting for the first response…');
+    const stream = await streamOf();
+    const call = { ...FIRST, seq: 2, no: 2 };
+    act(() => stream.onRecord({ ...call, kind: 'tool', name: 'Bash', input: { command: 'pwd' } }));
     // The status names the command the call runs.
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Running pwd');
+    await waitFor(() => expect(status).toHaveTextContent('Running pwd'));
 
-    const toolResult: AgentThreadEventApi = {
-      ...started,
-      id: 20,
-      seq: 20,
-      event_type: 'tool_result',
-      payload: { tool_use_id: 'tool', content: 'done' },
-    };
-    await act(async () => {
-      events.push(toolResult);
-      handler.onEvent(toolResult);
-    });
-    await flushStream();
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
+    act(() => stream.onRecord({ ...call, seq: 3, record: 'end', output: 'done' }));
+    await waitFor(() => expect(status).toHaveTextContent('Thinking…'));
 
-    await act(async () => {
-      jobs = jobs.map((job) =>
-        job.id === next.id ? { ...job, state: 'succeeded', conversation_state: 'idle' } : job,
-      );
-      handler.onFinished?.({ state: 'succeeded', published_pr_url: null });
-    });
-    await waitFor(() =>
-      expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument(),
-    );
+    await finish(stream);
+    await waitFor(() => expect(status).not.toBeInTheDocument());
   });
 
   it('says a request being retried in its one row, as Chat does, without a second status', async () => {
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
-    const retry: AgentThreadEventApi = {
-      id: 18,
-      seq: 18,
-      job_id: next.id,
-      turn_no: next.turn_no!,
-      attempt_id: 12,
-      event_type: 'lifecycle',
-      payload: { phase: 'api_retry', attempt: 1, max_retries: 15, retry_delay_ms: 18000 },
-      created_at: null,
-    };
-    events = [retry];
+    const wait = { attempt: 1, max_retries: 15, retry_delay_ms: 18000 };
+    page.attempts = [running(happened('api_retry', wait))];
     render(<SideChat {...props()} />);
     await send();
     expect(
       await screen.findByText(/^The model provider is busy\. Retrying \(1 of 15\)/),
     ).toBeVisible();
     // The one live region is there for the next words, and says none.
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(/^$/);
+    const status = screen.getByRole('status', { name: 'Agent status' });
+    expect(status).toHaveTextContent(/^$/);
 
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    const thinking: AgentThreadEventApi = {
-      ...retry,
-      id: 19,
-      seq: 19,
-      event_type: 'thinking',
-      payload: { text: 'Reading the files.' },
-    };
-    await act(async () => {
-      events.push(thinking);
-      handler.onEvent(thinking);
-    });
-    await flushStream();
-    expect(screen.getByText('The model provider was busy. Retried 1 time.')).toBeVisible();
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
+    const stream = await streamOf();
+    act(() =>
+      stream.onRecord({ ...FIRST, seq: 2, no: 2, kind: 'thinking', output: 'Reading the files.' }),
+    );
+    expect(await screen.findByText('The model provider was busy. Retried 1 time.')).toBeVisible();
+    expect(status).toHaveTextContent('Thinking…');
   });
 
   it('stops only the child and preserves an unsent draft when its native context is lost', async () => {
@@ -786,11 +276,10 @@ describe('Side Chat', () => {
     const view = render(<SideChat {...props()} />);
     await send();
     view.rerender(<SideChat {...props(false)} />);
-    jobs = jobs.map((job) =>
+    page.jobs = page.jobs.map((job) =>
       job.id === next.id ? { ...job, state: 'succeeded', conversation_state: 'idle' } : job,
     );
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    expect(handler.signal?.aborted).toBe(true);
+    expect((await streamOf()).signal?.aborted).toBe(true);
     const hiddenReceipt = JSON.parse(localStorage.getItem(conversationReadStorageKey(userId))!);
     expect(hiddenReceipt.receipts.side.jobId).not.toBe('side-3');
     view.rerender(<SideChat {...props()} />);
@@ -852,7 +341,7 @@ describe('Side Chat review regressions', () => {
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('');
   });
   it('adopts a newer side turn found in the thread snapshot', async () => {
-    jobs.push({ ...next, id: 'side-external', task_prompt: 'From another window' });
+    page.jobs.push({ ...next, id: 'side-external', task_prompt: 'From another window' });
     render(<SideChat {...props()} />);
     expect(await screen.findByText('From another window')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Run 1' })).toBeVisible();
@@ -860,34 +349,28 @@ describe('Side Chat review regressions', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
   it('reports invalid external turns without sending to them', async () => {
-    jobs.push({ ...next, sandbox_id: 'foreign', id: 'invalid-external' });
+    page.jobs.push({ ...next, sandbox_id: 'foreign', id: 'invalid-external' });
     render(<SideChat {...props()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('does not belong');
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
   it('shows only the latest attempt after the active attempt id is released', async () => {
-    jobs.push({
+    page.jobs.push({
       ...next,
       current_attempt_id: null,
       state: 'cancelled',
       conversation_state: 'idle',
     });
-    events = [11, 12].map((id) => ({
-      id,
-      seq: id,
-      attempt_id: id,
-      job_id: next.id,
-      turn_no: 3,
-      event_type: 'message',
-      payload: { text: id === 11 ? 'Abandoned attempt' : 'Latest attempt' },
-      created_at: null,
-    }));
+    page.attempts = [
+      { ...running(text('Latest attempt')), attempt_no: 2, status: 'cancelled' },
+      { ...running(text('Abandoned attempt')), attempt_id: 11, status: 'superseded' },
+    ];
     render(<SideChat {...props()} />);
     expect(await screen.findByText('Latest attempt')).toBeVisible();
     expect(screen.queryByText('Abandoned attempt')).not.toBeInTheDocument();
   });
   it('suppresses successful publication bookkeeping and empty execution footers', async () => {
-    jobs.push({
+    page.jobs.push({
       ...next,
       state: 'succeeded',
       conversation_state: 'idle',
@@ -922,7 +405,7 @@ describe('fixing completed side chat reviews', () => {
   };
 
   function restoreReview(job = reviewJob, tab = reviewTab) {
-    jobs = [...[copied].filter((row) => row.id !== job.id), job];
+    page.jobs = [...[copied].filter((row) => row.id !== job.id), job];
     localStorage.setItem(
       sideChatKeys(userId, 'main', tab.id).session,
       JSON.stringify({
@@ -937,23 +420,11 @@ describe('fixing completed side chat reviews', () => {
   }
 
   it('offers fixes after the live review succeeds and starts one fix turn in the same child', async () => {
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
     render(<SideChat {...props()} tab={reviewTab} />);
     await screen.findByRole('button', { name: 'Stop side chat' });
     expect(screen.queryByRole('button', { name: 'Fix issues' })).not.toBeInTheDocument();
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    await act(async () => {
-      jobs = jobs.map((job) => {
-        if (job.id !== next.id) return job;
-        return {
-          ...job,
-          state: 'succeeded',
-          conversation_state: 'idle',
-          published_pr_url: 'https://github.com/owner/project/pull/1',
-        };
-      });
-      handler.onFinished?.({ state: 'succeeded', published_pr_url: null });
+    await finish(await streamOf(), {
+      published_pr_url: 'https://github.com/owner/project/pull/1',
     });
     const fixButton = await screen.findByRole('button', { name: 'Fix issues' });
     await waitFor(() => expectReady(fixButton));
@@ -980,10 +451,10 @@ describe('fixing completed side chat reviews', () => {
       { requestId: `review-fix-${next.id}` },
     );
     await act(async () => {
-      jobs.push(fixJob);
+      page.jobs.push(fixJob);
       finishFix({ pending: null, job: fixJob });
     });
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(fixJob.id, expect.anything()));
+    await streamOf(fixJob.id);
     expect(screen.queryByRole('button', { name: 'Fix issues' })).not.toBeInTheDocument();
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
     expect(vi.mocked(submitThreadMessage).mock.calls.map(([threadId]) => threadId)).toEqual([
@@ -1012,7 +483,7 @@ describe('fixing completed side chat reviews', () => {
     );
     await waitFor(() => expectReady(screen.getByRole('button', { name: 'Fix issues' })));
     vi.mocked(submitThreadMessage).mockImplementationOnce(async () => {
-      jobs.push(fixJob);
+      page.jobs.push(fixJob);
       return { pending: null, job: fixJob };
     });
     fireEvent.click(screen.getByRole('button', { name: 'Fix issues' }));
@@ -1033,6 +504,28 @@ describe('fixing completed side chat reviews', () => {
     expect(forkAgentJob).not.toHaveBeenCalled();
   });
 
+  it('holds the button without saying that fixes start while a message of the owner is sent', async () => {
+    restoreReview();
+    let answer!: (result: { pending: null; job: AgentJobApi }) => void;
+    vi.mocked(submitThreadMessage).mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    render(<SideChat {...props()} tab={reviewTab} />);
+    const button = await screen.findByRole('button', { name: 'Fix issues' });
+    await waitFor(() => expectReady(button));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
+      target: { value: 'Which one matters most?' },
+    });
+    press(screen.getByRole('button', { name: 'Send side chat message' }));
+    expect(button).toHaveTextContent('Fix issues');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    expect(submitThreadMessage).toHaveBeenCalledOnce();
+    page.jobs.push(fixJob);
+    await act(async () => answer({ pending: null, job: fixJob }));
+    await screen.findByRole('button', { name: 'Stop side chat' });
+  });
+
   it('restores a completed review after refresh, then shows a queued fix and prevents another fix submission, including after refresh', async () => {
     restoreReview();
     vi.mocked(submitThreadMessage).mockImplementationOnce(async (threadId, body) => {
@@ -1044,7 +537,7 @@ describe('fixing completed side chat reviews', () => {
         revision: 1,
         prompt: body.prompt,
       };
-      waiting.push(pending);
+      page.waiting.push(pending);
       return { pending, job: null };
     });
     // A refresh restores the completed review without creating a child or resending the review.
@@ -1104,7 +597,7 @@ describe('fixing completed side chat reviews', () => {
 it('an open side chat keeps a deleted source unavailable instead of sending to a namesake on another connection', async () => {
   const source = 'mconn_0123456789abcdef0123456789abcdef';
   const personal = { ...anchor, model_connection_id: source };
-  jobs = jobs.map((job) => ({ ...job, model_connection_id: source }));
+  page.jobs = page.jobs.map((job) => ({ ...job, model_connection_id: source }));
   const sourceProps = { ...props(), sourceJob: toDisplayJob(personal), sourceJobs: [personal] };
   const view = render(
     <SideChat

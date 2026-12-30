@@ -6,7 +6,7 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { EmptyNote, TextBlock, TruncationNote } from './StepDetailParts';
 import { stripAnsi } from './ansi';
 import { resultEmptyText } from './toolStepResult';
-import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
+import type { TrajectoryStep } from './trajectorySteps';
 
 /** The call's result, its output so far, or why there is none. */
 export function ResultState({ step }: { step: TrajectoryStep }) {
@@ -38,18 +38,11 @@ export function ResultState({ step }: { step: TrajectoryStep }) {
   return <EmptyNote>{t('stepDetails.noResult')}</EmptyNote>;
 }
 
-export function ToolResultTab({
-  step,
-  resultEvents,
-}: {
-  step: TrajectoryStep;
-  /** The step's stored `tool_result` events. */
-  resultEvents: StoredEvent[];
-}) {
+export function ToolResultTab({ step }: { step: TrajectoryStep }) {
   const t = useT();
   return step.result ? (
     <>
-      <TruncationNote payload={resultEvents[0]?.payload ?? {}} />
+      <TruncationNote cut={step.spans[0].facts.output_truncated} />
       <ResultState step={step} />
       {step.result.exitCode !== null ? (
         <Facts look="small">
@@ -61,16 +54,11 @@ export function ToolResultTab({
           </Fact>
         </Facts>
       ) : null}
-      {step.ambiguity === 'duplicate_result' ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
-          {t('stepDetails.duplicateResult')}
-        </p>
-      ) : null}
     </>
   ) : (
     <>
       <ResultState step={step} />
-      {resultEvents.length === 0 && step.status !== 'waiting' ? (
+      {step.status === 'not_recorded' ? (
         <EmptyNote>{t('stepDetails.attemptEnded')}</EmptyNote>
       ) : null}
     </>

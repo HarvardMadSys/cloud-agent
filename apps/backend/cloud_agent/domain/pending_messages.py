@@ -28,6 +28,11 @@ QUEUE_PAUSED_FAILED = "failed"
 #: The conversation was archived with messages still waiting.
 QUEUE_PAUSED_ARCHIVED = "archived"
 
+#: How long a process that claimed a message sent now keeps it from the others. Longer than a
+#: sandbox manager request (30 s), so a second process never replays while the host can still
+#: accept the first.
+HAND_OVER_LEASE_S = 60.0
+
 #: The longest refusal kept on a held message; the column enforces the same.
 MAX_PENDING_ERROR_CHARS = 2000
 
@@ -59,12 +64,16 @@ class SettleOutcome:
     """What one settlement did.
 
     ``job`` and ``message_id``: it turned the first message into the next turn. ``head`` and
-    ``parent_job_id``: the message still has to be prepared for that turn. ``over_limit``: its owner
-    has as many queued turns as allowed.
+    ``parent_job_id``: the message still has to be prepared for that turn. ``live``: a turn is
+    queued or running, so nothing was settled. ``over_limit``: its owner has as many queued turns
+    as allowed. ``unchecked``: the first message is due, but whether it may go could not be found
+    out, so it still waits.
     """
 
     job: JobRow | None = None
     message_id: str | None = None
     head: dict[str, Any] | None = None
     parent_job_id: str | None = None
+    live: bool = False
     over_limit: bool = False
+    unchecked: bool = False

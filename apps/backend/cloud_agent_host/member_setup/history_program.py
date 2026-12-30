@@ -25,8 +25,8 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MCP_RUNNER_UID_BASE,
     MEMBER_UID_BASE,
 )
+from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
-from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
 from cloud_agent_host.workspace_history.guest_files import HistoryError, printable
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS
@@ -41,8 +41,6 @@ logger = logging.getLogger("cloud_agent_host.workspace_history")
 PROGRAM_DIRECTORY = "/usr/local/lib"
 PROGRAM_NAME = "cloud-agent-workspace-history.pyz"
 PROGRAM_PATH = f"{PROGRAM_DIRECTORY}/{PROGRAM_NAME}"
-#: What the program names a restore point.
-RESTORE_POINT = r"^[0-9a-f]{16}$"
 #: In the home of the sandbox user, as which no agent runs, and in the container's own layer, so
 #: that it moves with the chat.
 STORE_PATH = "/home/agent/.workspace-history"

@@ -20,11 +20,13 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
+from tests.support.due_chats import advance_due
+from tests.support.host_calls import AnswersCalls, Asked, answers
 
-from cloud_agent.application import send_now as send_now_delivery
-from cloud_agent.application.pending_messages import settle_waiting_queues
-from cloud_agent.goals.controller import run_goal_wakeups
+from cloud_agent.application.detached_work import finish_detached_work
+from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_sessions import GIVE_INPUT, STOP_TURN
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     SHARED_SANDBOX_CAPABILITY,
@@ -84,30 +86,38 @@ LEFTOVERS = {
         AND (SELECT p.state FROM agent_pending_messages p WHERE p.thread_id = t.id
              ORDER BY p.position LIMIT 1) = 'queued'""",
 }
+#: What can still move by itself. A wakeup that waits for no turn may be in the hands of another
+#: loop, which can start a round between this look and the next.
+STILL_MOVING = f"""
+    {LEFTOVERS["a turn that never ended"]}
+    UNION ALL SELECT id FROM agent_goal_wakeups
+    WHERE state = 'pending' AND waiting_job_id IS NULL"""
 
 
-class _Host:
+class _Host(AnswersCalls):
     """Holds a message for the attempt it names until that attempt's agent takes it."""
 
     def __init__(self, rng: random.Random) -> None:
         self.rng = rng
         self.held: dict[int, dict[str, str]] = {}
 
-    async def stop_shared_turn(self, _thread_id: str, **_: Any) -> dict[str, Any]:
+    @answers(STOP_TURN)
+    async def stop(self, _asked: Asked) -> dict[str, Any]:
         return {"interrupted": True}
 
-    async def inject_shared_input(
-        self, _thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> dict[str, Any]:
+    @answers(GIVE_INPUT)
+    async def take(self, asked: Asked) -> dict[str, Any]:
+        attempt = int(asked.request.owner.removeprefix("attempt:"))
+        message_id = asked.request.message_id
         await asyncio.sleep(self.rng.choice([0, 0.01]))
-        if message_id in self.held.get(int(owner.removeprefix("attempt:")), {}):
+        if message_id in self.held.get(attempt, {}):
             return {"accepted": True, "reason": None}
         roll = self.rng.random()
         if roll < 0.2:
             return {"accepted": False, "reason": self.rng.choice(["turn_ended", "process_gone"])}
         if roll < 0.3:
             raise SandboxManagerError(503, "refused before it arrived")
-        self.held.setdefault(int(owner.removeprefix("attempt:")), {})[message_id] = text
+        self.held.setdefault(attempt, {})[message_id] = asked.request.text
         if roll < 0.45:
             raise SandboxManagerError(503, "answer lost")
         return {"accepted": True, "reason": None}
@@ -220,7 +230,7 @@ class _World:
         if (await self.latest(message["thread_id"]))["state"] == "queued":
             return  # The route waits for a host then; test_pending_message_send_now.py has that.
         response = await self.api.client.post(
-            f"/v1/agent/threads/{message['thread_id']}/messages/{message['id']}/send-now",
+            f"/v1/tasks/{message['thread_id']}/messages/{message['id']}/send-now",
             json={"revision": message["revision"]},
         )
         if self.answered(response, 404, 409):
@@ -237,20 +247,22 @@ class _World:
     async def stop(self) -> None:
         thread_id = await self.thread()
         turn = await self.latest(thread_id)
-        self.answered(await self.api.client.post(f"/v1/agent/jobs/{turn['id']}/cancel"))
+        self.answered(await self.api.client.post(f"/v1/turns/{turn['id']}/cancel"))
         if turn["state"] in ("queued", "running"):
             self.stopped[thread_id] = turn["id"]
 
     async def archive(self) -> None:
         turn = await self.latest(await self.thread())
-        method = self.rng.choice(["POST", "DELETE", "DELETE"])
-        response = await self.api.client.request(method, f"/v1/agent/jobs/{turn['id']}/archive")
+        archived = self.rng.choice([True, False, False])
+        response = await self.api.client.patch(
+            f"/v1/tasks/{turn['id']}", json={"archived": archived}
+        )
         self.answered(response, 409)
 
     async def write_goal(self) -> None:
         thread_id = await self.thread()
         step = self.rng.choice(["put", "pause", "resume", "clear"])
-        url = f"/v1/agent/threads/{thread_id}/goal"
+        url = f"/v1/tasks/{thread_id}/goal"
         if step == "put":
             goal = {"objective": self.rng.choice(["a", "b"]), "max_rounds": self.rng.choice([1, 3])}
             response = await self.api.client.put(url, json={"goal": goal})
@@ -413,8 +425,7 @@ class _World:
         await send_now_delivery.recover_handoffs(store)
         await store.goals.sweep_goal_scheduling(arm_after_seconds=0, stalled_after_seconds=86400)
         await store.attempt_commands.sweep_queued_follow_ups()
-        await settle_waiting_queues(store, owners=self.api.owners, github_app=None)
-        await run_goal_wakeups(store=store, owners=self.api.owners)
+        await advance_due(store, owners=self.api.owners)
 
     # -- what must hold
 
@@ -438,9 +449,7 @@ class _World:
             for claim in list(self.claims.values()):
                 if not claim["started"]:
                     await self._prepare(claim)
-            if not self.claims and not await self.api.pool.fetch(
-                LEFTOVERS["a turn that never ended"]
-            ):
+            if not self.claims and not await self.api.pool.fetch(STILL_MOVING):
                 break
         for what, query in LEFTOVERS.items():
             assert not await self.api.pool.fetch(query), what
@@ -474,7 +483,7 @@ class _World:
         for row in await self.api.pool.fetch("SELECT id FROM agent_threads"):
             thread_id = row["id"]
             turn = await self.latest(thread_id)
-            await self.api.client.delete(f"/v1/agent/jobs/{turn['id']}/archive")
+            await self.api.client.patch(f"/v1/tasks/{turn['id']}", json={"archived": False})
             box = await self.api.store.sandbox.thread_sandbox(thread_id=thread_id)
             sent = await self.api.send(thread_id, "one more")
             if box is not None and "lost" in (box["context_status"], box["state"]):
@@ -523,6 +532,7 @@ async def test_random_steps_keep_what_the_owner_was_promised(
         if at_once == 1:
             while handing_over := [t for t in send_now_delivery._hand_overs if not t.done()]:
                 await asyncio.gather(*handing_over)
+            await finish_detached_work(30)
             await world.check_step(steps[0])
     await world.drain()
     await world.check_deliveries(in_order=at_once == 1)

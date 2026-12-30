@@ -1,129 +1,235 @@
-// What on the Overview needs an administrator, said once at the top of the
-// page. Each line repeats a count an area below already shows (applications
-// waiting, failed turns, servers not online, security checks that failed or
-// warn) and leads where that area leads. Nothing is decided here that the
-// areas do not decide themselves.
+// "Needs attention": every thing on the console that waits for an administrator, each said once,
+// the most serious first. Nothing is decided here that the page a line leads to does not decide.
 
-import type { AdminOverview, AdminSecurityChecks } from '@/lib/api/adminOverview';
+import { timeTitle, windowTitle } from '@/components/features/admin/dates';
+import type { AdminAuditLogResponse } from '@/lib/api/admin';
+import type { AdminOverview, AdminSecurityChecks, SecurityCheck } from '@/lib/api/adminOverview';
+import type { Configuration } from '@/lib/api/adminConfiguration';
+import type { CloudLabAutoscalingSnapshot, ComputeOperation } from '@/lib/api/compute';
+import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
-import type { ServerSummary } from '../hosts/serverStatus';
-import { SERVERS_HREF } from '../serverName';
+import { adminSandboxHref } from '../adminLinks';
+import { queueNoticeText } from '../AdminQueueNotice';
+import { listed } from '../settings/catalogue';
+import { settingHref } from '../settings/subjects';
 import { number } from '../shared';
-import { failedTurnsHref, isOnline, PENDING_HREF, waitedFor } from './present';
+import { namesOf, saidOnce, type AttentionItem } from './attentionItem';
+import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, spanSince } from './present';
 import { checkRow } from './security';
+import { poolItems, serverItems } from './serverAttention';
+import type { OverviewServers } from './servers';
 
-/** The id of the security checklist's heading, which the lines about checks open. */
-export const SECURITY_ID = 'overview-security';
-
-/** How many names a line lists before it counts the rest. */
-const NAMED = 5;
-
-export interface AttentionItem {
-  key: string;
-  tone: 'warning' | 'error';
-  text: string;
-  /** A page, or `#id` for an area of this page. */
-  href: string;
-  action: string;
-  /** The area the line is about, which the link's accessible name adds. */
-  area: string;
+/** What each answer the lines are made from holds; null while it is unread. */
+export interface AttentionReads {
+  queue: AdminQueueStatus | null;
+  overview: AdminOverview | null;
+  servers: OverviewServers | null;
+  operations: ComputeOperation[] | null;
+  pool: CloudLabAutoscalingSnapshot | null;
+  security: AdminSecurityChecks | null;
+  settings: Configuration | null;
+  audit: Pick<AdminAuditLogResponse, 'write_failures'> | null;
 }
 
-const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+const SETTINGS_HREF = '/admin/settings';
 
-function named(names: string[]): string {
-  const shown = names.slice(0, NAMED).join(', ');
-  return names.length > NAMED ? `${shown} and ${number(names.length - NAMED)} more` : shown;
-}
+const LEADS: Record<string, string> = {
+  queued_for_server_update: 'Some turns are not starting',
+  queued_for_removed_host: 'Some turns are not starting',
+  queue_health_unavailable: 'It is not known whether turns are starting',
+};
 
-function overviewItems(overview: AdminOverview, now: number): AttentionItem[] {
-  const items: AttentionItem[] = [];
-  const { pending_applications: pending, failed_turns: failed } = overview;
-  if (pending.count > 0) {
-    const oldest = pending.oldest_submitted_at
-      ? `, the oldest for ${waitedFor(pending.oldest_submitted_at, now)}`
-      : '';
-    items.push({
-      key: 'pending',
-      tone: 'warning',
-      text: `${number(pending.count)} ${pending.count === 1 ? 'application' : 'applications'} waiting for review${oldest}`,
-      href: PENDING_HREF,
-      action: 'Review',
-      area: 'Waiting for approval',
-    });
-  }
-  if (failed.count > 0) {
-    items.push({
-      key: 'failed-turns',
-      tone: 'error',
-      text: `${number(failed.count)} ${failed.count === 1 ? 'turn' : 'turns'} created in the last 24 hours failed`,
-      href: failedTurnsHref(failed),
-      action: 'Open in Activity',
-      area: 'Failed turns',
-    });
-  }
-  return items;
-}
-
-function serverItems(servers: ServerSummary[]): AttentionItem[] {
-  const down = servers.filter((server) => !isOnline(server));
-  if (down.length === 0) return [];
-  const names = down.map((server) => `${server.name} (${capital(server.status)})`);
+function queueItems(queue: AdminQueueStatus): AttentionItem[] {
+  const notice = queueNoticeText(queue);
+  if (!notice) return [];
   return [
     {
-      key: 'servers',
-      tone: 'warning',
-      text: `${number(down.length)} of ${number(servers.length)} ${servers.length === 1 ? 'server' : 'servers'} not online: ${named(names)}`,
-      href: SERVERS_HREF,
-      action: 'Open Servers',
-      area: 'Servers',
+      key: 'queue',
+      tone: 'error',
+      text: LEADS[queue.alarm] ?? 'Turns are not starting',
+      detail: notice.text,
+      action: notice.href.startsWith(SETTINGS_HREF) ? 'Set up' : 'Open',
+      href: notice.href,
     },
   ];
 }
 
-function securityItems(security: AdminSecurityChecks, now: number): AttentionItem[] {
-  const titles = (status: 'failed' | 'warning') =>
-    security.checks
-      .filter((check) => check.status === status)
-      .map((check) => checkRow(check, security.generated_at, now).title);
-  const items: AttentionItem[] = [];
-  const failed = titles('failed');
-  if (failed.length > 0) {
-    items.push({
-      key: 'security-failed',
+/** What is known, as one line: "Ada Marsh, Ben Holt · the first has waited 3 days". */
+function joined(...known: (string | null)[]): string | undefined {
+  const line = known.filter(Boolean).join(' · ');
+  return line ? line.charAt(0).toUpperCase() + line.slice(1) : undefined;
+}
+
+function waitingItems(
+  { pending_applications: pending }: AdminOverview,
+  now: number,
+): AttentionItem[] {
+  if (pending.count === 0) return [];
+  const waited = spanSince(pending.oldest_submitted_at, now);
+  const one = pending.count === 1;
+  const names = pending.names.length ? namesOf(pending.names, pending.count) : null;
+  const applied = timeTitle(pending.oldest_submitted_at);
+  return [
+    {
+      key: 'people',
+      tone: 'info',
+      text: `${number(pending.count)} ${one ? 'person is' : 'people are'} waiting for approval`,
+      detail: joined(names, waited && `${one ? 'has' : 'the first has'} waited ${waited}`),
+      hint: applied ? `${one ? 'Applied' : 'The first applied'} ${saidOnce(applied)}` : undefined,
+      action: 'Review',
+      href: PENDING_HREF,
+    },
+  ];
+}
+
+/** "2 of them on maple". One of several says nothing about the server. */
+function whereMost(
+  { count, most_on: most }: AdminOverview['failed_turns'],
+  servers: OverviewServers | null,
+): string | undefined {
+  if (!most) return undefined;
+  const name = servers?.names.get(most.host)?.name ?? most.name;
+  if (most.count === count) return `${count === 1 ? 'On' : 'All on'} ${name}`;
+  return most.count > 1 ? `${number(most.count)} of them on ${name}` : undefined;
+}
+
+function failedItems(
+  { failed_turns: failed }: AdminOverview,
+  servers: OverviewServers | null,
+): AttentionItem[] {
+  if (failed.count === 0) return [];
+  return [
+    {
+      key: 'failed-turns',
       tone: 'error',
-      text: `${number(failed.length)} security ${failed.length === 1 ? 'check' : 'checks'} failed: ${named(failed)}`,
-      href: `#${SECURITY_ID}`,
-      action: 'See the checks',
-      area: 'Security checklist',
+      text: `${number(failed.count)} ${failed.count === 1 ? 'turn' : 'turns'} failed in the last 24 hours`,
+      detail: whereMost(failed, servers),
+      hint: `Turns created from ${saidOnce(windowTitle(failed))}`,
+      action: 'Open',
+      href: failedTurnsHref(failed),
+    },
+  ];
+}
+
+function failedCheckItem(check: SecurityCheck, generatedAt: string, now: number): AttentionItem {
+  const { title, line, fixes } = checkRow(check, generatedAt, now);
+  const [fix] = fixes;
+  return {
+    key: `security:${check.id}`,
+    tone: 'error',
+    text: `Security check failed: ${title}`,
+    detail: line,
+    action: fix.external ? 'Open' : 'Set up',
+    href: fix.href,
+    external: fix.external,
+  };
+}
+
+/** The other warnings may be intended, such as open sign-up. Security has them all. */
+function securityItems(security: AdminSecurityChecks, now: number): AttentionItem[] {
+  return security.checks.flatMap((check): AttentionItem[] => {
+    if (check.status === 'failed') return [failedCheckItem(check, security.generated_at, now)];
+    if (check.id !== 'alert_webhook' || check.status === 'passed') return [];
+    return [
+      {
+        key: 'alert-webhook',
+        tone: 'warning',
+        text: 'No alert webhook',
+        action: 'Set up',
+        href: settingHref(check.setting),
+      },
+    ];
+  });
+}
+
+/** `queue` already says that no turn starts without the key of `execution`. */
+function setupItems({ setup }: Configuration, queue: AdminQueueStatus | null): AttentionItem[] {
+  if (!setup?.required) return [];
+  const said = queue?.alarm === 'execution_unconfigured' ? 'execution' : null;
+  const items = setup.groups
+    .filter((group) => group.needs_setup && group.key !== said)
+    .map((group): AttentionItem => {
+      const [first] = group.missing;
+      return {
+        key: `setup:${group.key}`,
+        tone: 'warning',
+        text: `Not set up: ${group.label}`,
+        detail: first ? `Missing: ${listed(group.missing.map(({ label }) => label))}` : undefined,
+        action: 'Set up',
+        href: first ? settingHref(first.key) : SETTINGS_HREF,
+      };
     });
-  }
-  const warnings = titles('warning');
-  if (warnings.length > 0) {
+  if (setup.bootstrap_missing.length > 0) {
     items.push({
-      key: 'security-warning',
+      key: 'setup:bootstrap',
       tone: 'warning',
-      text: `${number(warnings.length)} security ${warnings.length === 1 ? 'check has' : 'checks have'} a warning: ${named(warnings)}`,
-      href: `#${SECURITY_ID}`,
-      action: 'See the checks',
-      area: 'Security checklist',
+      text: `Not set up: ${listed(setup.bootstrap_missing.map(({ label }) => label))}`,
+      action: 'Set up',
+      href: SETTINGS_HREF,
     });
   }
   return items;
 }
 
-/** The lines for what has been read so far, in the order of the areas below. */
-export function attentionItems(
-  read: {
-    overview: AdminOverview | null;
-    servers: ServerSummary[] | null;
-    security: AdminSecurityChecks | null;
-  },
-  now: number = Date.now(),
+/** The server names the oldest few. A line below them counts the rest, which come up in turn. */
+function deletionItems(
+  { count, oldest }: AdminOverview['unfinished_deletions'],
+  now: number,
 ): AttentionItem[] {
+  const items: AttentionItem[] = oldest.map(({ sandbox_id: id, requested_at: requested }) => ({
+    key: `deletion:${id}`,
+    tone: 'warning',
+    text: 'A sandbox deletion has not finished',
+    detail: `${id} · requested ${spanSince(requested, now)} ago`,
+    action: 'Open',
+    href: adminSandboxHref(id),
+    opens: id,
+  }));
+  const more = count - oldest.length;
+  if (more > 0) {
+    items.push({
+      key: 'deletions',
+      tone: 'warning',
+      text: `${number(more)} more sandbox ${more === 1 ? 'deletion has' : 'deletions have'} not finished`,
+    });
+  }
+  return items;
+}
+
+function lostWriteItems({ write_failures: lost }: NonNullable<AttentionReads['audit']>) {
+  if (lost.count === 0) return [];
+  const item: AttentionItem = {
+    key: 'audit',
+    tone: 'warning',
+    text: `${number(lost.count)} ${lost.count === 1 ? 'action is' : 'actions are'} missing from the audit log`,
+    detail: 'In the last 7 days',
+    action: 'Open',
+    href: AUDIT_HREF,
+  };
+  return [item];
+}
+
+const SERIOUS = { info: 0, error: 1, warning: 2 };
+
+/**
+ * The lines for what has been read so far. After turns that do not start come the people who wait
+ * for an answer, then what is broken, then what will be.
+ */
+export function attentionItems(read: AttentionReads, now: number = Date.now()): AttentionItem[] {
+  const { queue, overview, servers, pool, security, settings, audit } = read;
+  const operations = read.operations ?? [];
+  const items = [
+    ...(overview ? waitingItems(overview, now) : []),
+    ...(servers ? serverItems(servers, { operations, pool, now }) : []),
+    ...(pool ? poolItems(pool, servers, { operations, now }) : []),
+    ...(overview ? failedItems(overview, servers) : []),
+    ...(security ? securityItems(security, now) : []),
+    ...(settings ? setupItems(settings, queue) : []),
+    ...(overview ? deletionItems(overview.unfinished_deletions, now) : []),
+    ...(audit ? lostWriteItems(audit) : []),
+  ];
   return [
-    ...(read.overview ? overviewItems(read.overview, now) : []),
-    ...(read.servers ? serverItems(read.servers) : []),
-    ...(read.security ? securityItems(read.security, now) : []),
+    ...(queue ? queueItems(queue) : []),
+    ...items.sort((one, two) => SERIOUS[one.tone] - SERIOUS[two.tone]),
   ];
 }

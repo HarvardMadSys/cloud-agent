@@ -8,9 +8,10 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
+from tests.support.storage import partial_storage
 
-from cloud_agent.application import compute_rotation, compute_steps
-from cloud_agent.application.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute import compute_rotation, compute_steps
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.schemas.compute import RotateComputeRequest
@@ -50,7 +51,11 @@ async def restart_after_crash(r, db):
             "WHERE state='running'"
         )
     r.worker = ComputeResourceWorker(
-        ComputeReconciler(commands=r.commands, host_pool=r.hosts, bootstrap=r.nodes),
+        ComputeReconciler(
+            commands=r.commands,
+            store=partial_storage(compute_resources=r.repo, host_pool=r.hosts),
+            bootstrap=r.nodes,
+        ),
         autoscaler=r.worker.autoscaler,
     )
     await run_all(r, db)

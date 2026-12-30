@@ -1,19 +1,22 @@
 'use client';
 
 import {
+  startTransition,
   useCallback,
   useEffect,
-  useId,
   useReducer,
   useRef,
   useState,
   type CSSProperties,
 } from 'react';
-import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
-import { isFirstVisit, useFirstRun } from '../firstRun';
-import { GettingStartedChecklist } from './GettingStartedChecklist';
+import { useRouter } from 'next/navigation';
+import type { AgentConfigApi, AgentJobApi, AgentPluginInputApi } from '@/lib/api/agents';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { useFirstRun } from './firstRun';
+import { FirstVisitGuide, useFirstVisit } from './FirstVisitGuide';
 import { forgetComposerDraft, peekComposerDraft } from '../githubReturn';
-import { useOfferedEffort } from './effort';
+import { settleTaskOpening, taskOpeningSeq } from '../taskOpening';
+import { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { useAuth, useT } from '@/components/providers';
 import { useComposerDraftStore } from './useComposerDraft';
 import { Picker } from './Picker';
@@ -22,38 +25,33 @@ import { ComposerFrame } from './composerFrame';
 import { RepositoryPicker } from './RepositoryPicker';
 import { RunButton } from './RunButton';
 import { TaskRunSettings } from './RunSettings';
-import {
-  ComposerOptionsButton,
-  ComposerOptionsPanel,
-  useComposerOptions,
-} from '../job-detail/ComposerOptions';
+import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
-import { useContextCommandDialog } from '../context/ContextCommandDialog';
+import { useContextCommandDialog } from './ContextCommandDialog';
 import { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { takesGoals } from '../goal/takesGoals';
-import { useGoalCommand } from '../goal/useGoalCommand';
+import { useGoalCommand } from './useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
-import { readNewTaskDraft } from './newTaskDraft';
+import { NEW_TASK_DRAFT, readNewTaskDraft } from './newTaskDraft';
 import { pluginGate } from './pluginGate';
-import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
+import { branchListNote, useBranchChoice } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
-import { FirstVisitSteps } from './FirstVisitSteps';
 import { NewTaskContextBar, useEnvironmentSummary } from './NewTaskContextBar';
 import { NewTaskDialogs } from './NewTaskDialogs';
 import { NewTaskFrame, NewTaskHeading } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
 import { NewTaskPrompt } from './NewTaskPrompt';
-import { NewTaskStatus } from './NewTaskStatus';
+import { NewTaskStatus, useKeyboardHintId } from './NewTaskStatus';
 import { NimboOnBox } from './nimbo/NimboOnBox';
 import { DeferredSourceControlNotice } from './DeferredSourceControlNotice';
 import { selectableRepos, sourceControlState } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
-import { ComposerModeNotices } from './SubscriptionMode';
+import { ComposerModeNotices, modelToChoose, useModelNotice } from './SubscriptionMode';
 import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
@@ -62,7 +60,9 @@ import { useFocusOnArrival } from './useFocusOnArrival';
 import { useGitHubTrip } from './useGitHubTrip';
 import { useNewTaskConfig } from './useNewTaskConfig';
 import { useNewTaskSend } from './useNewTaskSend';
+import { useOpenPopup } from './useOpenPopup';
 import { useSkillChoice } from './useSkillChoice';
+import { useSentText } from './useSentText';
 import { useTypedTask } from './useTypedTask';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
@@ -78,7 +78,6 @@ import { useStarterInsert } from './suggestionStarter';
 import type { NamedProjectApi } from '@/lib/api/projects';
 import { namedProjectId, namedProjectKey, TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useAction } from '@/lib/useAction';
-import { useMountedRef } from '@/lib/useMountedRef';
 import { useWasDrawn } from '../opening';
 import {
   DeferredProjectDialog,
@@ -168,12 +167,10 @@ function ComposerEnvironmentSlot({
 function ComposerBranchPicker({
   temporary,
   selectedProjectId,
-  repo,
   branchChoice,
 }: {
   temporary: boolean;
   selectedProjectId: string | null;
-  repo: string;
   branchChoice: ReturnType<typeof useBranchChoice>;
 }) {
   const t = useT();
@@ -184,7 +181,7 @@ function ComposerBranchPicker({
       label={t('composer.branch')}
       value={branchChoice.branch}
       options={branchChoice.branches}
-      onChange={(next) => branchChoice.pickBranch(repo, next)}
+      onChange={branchChoice.pickBranch}
       note={branchListNote(branchChoice.truncated, t)}
     />
   );
@@ -220,12 +217,41 @@ function ComposerProjectDialog({
 export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
   const { state } = useAuth();
   const userId = state.user?.id;
+  const router = useRouter();
+  const [created, setCreated] = useState<AgentJobApi | null>(null);
+  // In one transition, so this New task is drawn until the router has moved. A click on New task
+  // ends the move here instead, and then a new one takes its place: its text has been sent.
+  const moveTo = (task: AgentJobApi) =>
+    startTransition(() => {
+      router.push(`/${task.id}`);
+      setCreated(task);
+    });
+  // Only then: the sidebar reads its list again by itself when the address changes.
+  useEffect(() => {
+    if (!created) return;
+    settleTaskOpening(taskOpeningSeq());
+    announceAgentSessionsChanged({ threadIds: [created.thread_id] });
+  }, [created]);
   return (
-    <TaskComposerContent key={userId ?? 'anonymous'} userId={userId} initialRepo={initialRepo} />
+    <TaskComposerContent
+      key={`${userId ?? 'anonymous'}:${created?.id ?? ''}`}
+      userId={userId}
+      initialRepo={initialRepo}
+      moveTo={moveTo}
+    />
   );
 }
 
-function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; userId?: string }) {
+function TaskComposerContent({
+  initialRepo,
+  userId,
+  moveTo,
+}: {
+  initialRepo?: string;
+  userId?: string;
+  /** Moves to the page of the task created here. */
+  moveTo: (task: AgentJobApi) => void;
+}) {
   const t = useT();
   const userProfile = useUserHomeProfile(userId);
   // A create made before New task was opened again can land while it shows that task's text, which
@@ -236,8 +262,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     userId,
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
+    place: NEW_TASK_DRAFT,
   });
-  const mounted = useMountedRef();
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
     const saved = readNewTaskDraft(draftStore.capture().value);
@@ -247,10 +273,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [task, setTask] = useState(() => draft?.task ?? '');
   const skills = useSkillChoice(userId);
   const { chosenSkills, selectedSkills } = skills;
-  const [skillsOpen, setSkillsOpen] = useState(false);
   const [plugins, setPlugins] = useState<AgentPluginInputApi[]>(() => draft?.plugins ?? []);
-  const [pluginsOpen, setPluginsOpen] = useState(false);
   const [goalHint, setGoalHint] = useState<string | null>(null);
+  const popup = useOpenPopup();
+  const { open: openPopup } = popup;
   const contextCommand = useContextCommandDialog(() => taskBox.current?.focus());
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const composerFrame = useRef<HTMLDivElement>(null);
@@ -266,35 +292,27 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const temporary = repo === TEMPORARY_WORKSPACE;
   const selectedProjectId = namedProjectId(repo);
   const { namedProjects } = useNamedProjects(userId, config);
-  const [createProjectOpen, setCreateProjectOpen] = useState(false);
   // Loading until the picker reports for this repository, not the last one.
   const [environmentStatus, setEnvironmentStatus] = useEnvironmentStatus(repo);
   const [environmentSelection, setEnvironmentSelection] = useState<EnvironmentSelection | null>(
     null,
   );
-  const [environmentOpen, setEnvironmentOpen] = useState(false);
   const [environmentReread, rereadEnvironments] = useReducer((count: number) => count + 1, 0);
   const environmentSummary = useEnvironmentSummary();
-  const [repoPickerOpen, setRepoPickerOpen] = useState(false);
-  // Enter with no repository opens the picker; the choice then hands the caret back to the task.
-  const [repoPickerFromTask, setRepoPickerFromTask] = useState(false);
   // A repository the opening link asked for that this account cannot use.
   const [unavailableRepo, setUnavailableRepo] = useState<string | null>(null);
   const { busy: refreshing, run: runRefresh } = useAction();
-  const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
-  const keyboardHintId = useId();
-  const firstRun = useFirstRun();
-  const branchChoice = useBranchChoice(draft);
-  const { branch, branchOptionsRepo } = branchChoice;
+  const keyboardHintId = useKeyboardHintId();
+  const { configRead } = useFirstRun();
+  const branchChoice = useBranchChoice({ repo, temporary, config, draft });
+  const { branch, branchOptionsRepo, savedBranch } = branchChoice;
   const startModel = useStartModel();
   const modes = useComposerMode(config, draft, startModel.start, userId);
   const { mode, runtime, setRuntime } = modes;
-  const [signInTarget, setSignInTarget] = useState<PreTaskSignInTarget | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const openPlanSignIn = useCallback((target: PreTaskSignInTarget) => {
-    setSettingsOpen(false);
-    setSignInTarget(target);
-  }, []);
+  const openPlanSignIn = useCallback(
+    (target: PreTaskSignInTarget) => openPopup({ name: 'signIn', target }),
+    [openPopup],
+  );
   const composerModel = useComposerModel(
     draft,
     runtime,
@@ -309,16 +327,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [rewriting, setRewriting] = useState(false);
   const options = useComposerOptions(rewriting);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
-  const saveDraft = draftStore.setValue;
-  const savedBranch = ownBranch(branchChoice.picked.current, draft, repo);
-  const draftFor = (where: string) =>
+  const draftFor = (where: string, text: string) =>
     JSON.stringify({
-      task,
+      task: text,
       repo: where,
       repoLost: (!where && repository.asked) || undefined,
       ...modes.draftFields,
@@ -328,8 +342,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       branch: savedBranch,
       plugins,
     });
-  const draftValue = draftFor(repository.held);
-  useEffect(() => saveDraft(draftValue), [saveDraft, draftValue]);
+  const { unsent, send: sendText } = useSentText(draftStore, task, (text) =>
+    draftFor(repository.held, text),
+  );
 
   useRepositoryRequest({
     initialRepo,
@@ -341,8 +356,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setRuntime,
     setRepo: repository.applyRepo,
     setUnavailableRepo,
-    setRepoPickerFromTask,
-    setRepoPickerOpen,
+    askForRepository: popup.askForRepository,
   });
 
   useEffect(() => {
@@ -356,7 +370,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       setProvisional,
       taskBox,
       adoptModels: composerModel.adoptModels,
-      configRead: firstRun.configRead,
+      configRead,
       settleRepo,
       setRuntime,
       userId,
@@ -373,8 +387,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     provisional,
   );
 
-  useBranchList(branchChoice, repo, temporary, config, draft);
-
   const { pluginsSupported, pluginBlockedReason, pluginsBlocked } = pluginGate(
     config,
     runtime,
@@ -385,8 +397,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const send = useNewTaskSend({
     userId,
     task,
-    draftStore,
-    mounted,
+    sendText,
     attachments,
     choices: {
       temporary,
@@ -406,18 +417,18 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     pluginsBlocked,
     pluginBlockedReason,
     setGoalHint,
-    setSubmitting,
-    setError,
     rereadEnvironments,
+    moveTo,
     t,
   });
+  const { submitting } = send;
   const goalCommand = useGoalCommand({
     value: task,
     setValue: setTask,
     focusComposer: () => taskBox.current?.focus(),
     setHint: setGoalHint,
     onApply: send.applyGoalObjective,
-    onError: setError,
+    onError: send.fail,
     goals: takesGoals(config, runtime),
     onContext: contextCommand.open,
   });
@@ -441,24 +452,19 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   useFocusOnArrival(taskBox, locked);
   const drop = useFileDrop({
     disabled: locked || busy,
-    onDrop: (files) => void attachments.addDropped(files, setError),
+    onDrop: (files) => void attachments.addDropped(files, send.fail),
   });
 
   const { leaving, goToGitHub } = useGitHubTrip({
     initialRepo,
     userId,
     temporary,
-    returnDraft: { task, repo: temporary ? '' : repo, runtime, ...draftFields },
-    saveDraft,
-    repositoryDraft: () => draftFor(''),
-    setError,
+    returnDraft: { task: unsent, repo: temporary ? '' : repo, runtime, ...draftFields },
+    saveDraft: draftStore.setValue,
+    repositoryDraft: () => draftFor('', unsent),
+    setError: send.fail,
     t,
   });
-
-  function openRepositoryPicker(fromTask: boolean) {
-    setRepoPickerFromTask(fromTask);
-    setRepoPickerOpen(true);
-  }
 
   function chooseRepository(next: string) {
     repository.pickRepo(next);
@@ -479,17 +485,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
   async function run() {
     if (!canRun) {
-      if (missingRepository && task.trim() && !busy) openRepositoryPicker(true);
-      else if (missingModel && !busy) setSettingsOpen(true);
+      if (missingRepository && task.trim() && !busy) {
+        popup.open({ name: 'repository', fromTask: true });
+      } else if (missingModel && !busy) popup.open('settings');
       return;
     }
     if (await goalCommand.submit()) return;
     await send.sendTask();
   }
 
-  const firstVisit = !loading && isFirstVisit(firstRun);
-  // Keep room for the coming suggestions from the first paint, so the centred column does not move.
-  const reserveSuggestions = !firstVisit;
+  const modelNotice = useModelNotice(config, modes);
+  const { firstVisit, hushed } = useFirstVisit({ loading, needs, modelNotice });
   const room = useRoomUnderBox();
   const projectControls = (
     <>
@@ -499,27 +505,28 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         note={note}
         value={repo}
         onChange={chooseRepository}
-        open={repoPickerOpen}
+        open={popup.isOpen('repository')}
         onOpenChange={(next) => {
-          if (next) openRepositoryPicker(false);
-          else setRepoPickerOpen(false);
+          if (next) popup.open({ name: 'repository', fromTask: false });
+          else popup.close('repository');
         }}
         onRefresh={() => void runRefresh(refreshRepositories)}
         onConfigure={config?.github_install_url ? () => void goToGitHub('manage') : undefined}
         onCreate={() => {
-          if (!submitting) setCreateRepositoryOpen(true);
+          if (!submitting) popup.open('createRepository');
         }}
-        onCreateProject={createProjectHandler(userId, submitting, () => setCreateProjectOpen(true))}
+        onCreateProject={createProjectHandler(userId, submitting, () =>
+          popup.open('createProject'),
+        )}
         disconnected={disconnected}
         onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
         refreshing={refreshing}
         createDisabled={submitting}
-        returnFocusTo={repoPickerFromTask ? taskBox : undefined}
+        returnFocusTo={popup.repositoryFromTask ? taskBox : undefined}
       />
       <ComposerBranchPicker
         temporary={temporary}
         selectedProjectId={selectedProjectId}
-        repo={repo}
         branchChoice={branchChoice}
       />
     </>
@@ -528,7 +535,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   return (
     <NewTaskFrame room={room}>
       <NewTaskHeading
-        avatar={<UserAvatar view={userProfile.view} />}
+        avatar={
+          <UserAvatar view={userProfile.view} failed={userProfile.error} firstVisit={firstVisit} />
+        }
         temporary={temporary}
         firstVisit={firstVisit}
         still={still}
@@ -541,7 +550,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         leaving={leaving}
         submitting={submitting}
         goToGitHub={goToGitHub}
-        setCreateRepositoryOpen={setCreateRepositoryOpen}
+        onCreateRepository={() => popup.open('createRepository')}
         taskBox={taskBox}
         onRetry={() => void runRefresh(refreshRepositories)}
         retrying={refreshing}
@@ -564,6 +573,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           taskBox={taskBox}
           cheering={submitting}
           reasoning={{ effort, offer: effortChoice.offer }}
+          hushed={hushed}
         />
         <ComposerFrame.Provider value={composerFrame}>
           <NewTaskPrompt
@@ -591,14 +601,14 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               <NewTaskContextBar
                 task={task}
                 environment={environmentSummary}
-                onOpenEnvironment={() => setEnvironmentOpen(true)}
+                onOpenEnvironment={() => popup.open('environment')}
                 skills={selectedSkills}
                 skillsChosen={chosenSkills !== null}
-                onOpenSkills={() => setSkillsOpen(true)}
+                onOpenSkills={() => popup.open('skills')}
                 mcp={mcp}
                 ssh={ssh}
                 plugins={plugins.length}
-                onOpenPlugins={() => setPluginsOpen(true)}
+                onOpenPlugins={() => popup.open('plugins')}
                 disabled={busy}
                 returnFocus={taskBox}
               />
@@ -608,10 +618,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                 selectedProjectId={selectedProjectId}
                 namedProjects={namedProjects}
                 availableRepos={selectableRepos(config)}
-                open={environmentOpen}
+                open={popup.isOpen('environment')}
                 reread={environmentReread}
-                onOpen={() => setEnvironmentOpen(true)}
-                onClose={() => setEnvironmentOpen(false)}
+                onOpen={() => popup.open('environment')}
+                onClose={() => popup.close('environment')}
                 onChange={setEnvironmentSelection}
                 onStatusChange={setEnvironmentStatus}
                 onSummaryChange={environmentSummary.onChange}
@@ -624,7 +634,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                     disabled={busy}
                     onOpen={goalCommand.dismiss}
                     onFiles={attachments.add}
-                    onOpenSkills={() => setSkillsOpen(true)}
+                    onOpenSkills={() => popup.open('skills')}
                     skillSummary={
                       skills.pendingSkillDefaults
                         ? t('attach.skillsDefaults')
@@ -636,10 +646,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                     mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
                     ssh={ssh}
                     onOpenPlugins={
-                      pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined
+                      pluginsSupported || plugins.length ? () => popup.open('plugins') : undefined
                     }
                     pluginSummary={String(plugins.length)}
-                    onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
+                    onOpenEnvironment={repo ? () => popup.open('environment') : undefined}
                     environmentSummary={environmentSummary.name}
                   />
                   <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
@@ -656,8 +666,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                   </ComposerOptionsPanel>
                   <div className="ui-task-model flex min-w-0 flex-1 items-center justify-end">
                     <TaskRunSettings
-                      open={settingsOpen}
-                      onOpenChange={setSettingsOpen}
+                      open={popup.isOpen('settings')}
+                      onOpenChange={(next) =>
+                        next ? popup.open('settings') : popup.close('settings')
+                      }
                       config={config}
                       modes={modes}
                       model={composerModel}
@@ -684,18 +696,32 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         modes={modes}
         model={composerModel}
         onSignIn={openPlanSignIn}
-        onOpenModels={() => setSettingsOpen(true)}
+        onOpenModels={() => popup.open('settings')}
       />
 
       <NewTaskStatus
+        modelToChoose={modelToChoose(config, modes, composerModel, provisional)}
+        onChooseModel={() => popup.open('settings')}
         pluginsBlocked={pluginsBlocked}
         pluginBlockedReason={pluginBlockedReason}
-        onManagePlugins={() => setPluginsOpen(true)}
+        onManagePlugins={() => popup.open('plugins')}
         leaving={leaving === 'connect'}
         keyboardHintId={keyboardHintId}
       />
 
-      {userId ? (
+      {firstVisit ? (
+        <FirstVisitGuide
+          config={config}
+          needs={needs}
+          locked={locked}
+          modelNotice={modelNotice}
+          repo={repo}
+          chooseRepository={chooseRepository}
+          askForRepository={popup.askForRepository}
+          task={task}
+          onUse={insertSuggestion}
+        />
+      ) : userId ? (
         <DeferredHomeInsights
           view={userProfile.view}
           loading={userProfile.loading}
@@ -703,34 +729,31 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onRetry={userProfile.retry}
           onUse={insertSuggestion}
           disabled={locked}
-          reserve={reserveSuggestions}
+          // From the first paint, so that the centred column does not move as they come.
+          reserve
         />
       ) : null}
-      <GettingStartedChecklist />
       {contextCommand.dialog}
       <DeferredPreTaskSignIn
         offered={Boolean(composerModel.picker.groupActions)}
-        target={signInTarget}
-        onClose={() => setSignInTarget(null)}
+        target={popup.signInTarget}
+        onClose={() => popup.close('signIn')}
       />
       <NewTaskDialogs
-        pluginsOpen={pluginsOpen}
-        setPluginsOpen={setPluginsOpen}
+        popup={popup}
         runtime={runtime}
         plugins={plugins}
         setPlugins={setPlugins}
         pluginBlockedReason={pluginBlockedReason}
-        skillsOpen={skillsOpen}
-        setSkillsOpen={setSkillsOpen}
         config={config}
-        selectedSkills={selectedSkills}
+        selectedSkills={skills.knownSkills}
         setChosenSkills={skills.setChosenSkills}
       />
       <ComposerProjectDialog
-        open={createProjectOpen}
+        open={popup.isOpen('createProject')}
         availableRepos={selectableRepos(config)}
         existingProjectNames={namedProjects.map((item) => item.name)}
-        onClose={() => setCreateProjectOpen(false)}
+        onClose={() => popup.close('createProject')}
         onSelectSingleRepo={(singleRepo) => {
           chooseRepository(singleRepo);
           taskBox.current?.focus();
@@ -741,8 +764,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         }}
       />
       <DeferredCreateRepositoryDialog
-        open={createRepositoryOpen}
-        onClose={() => setCreateRepositoryOpen(false)}
+        open={popup.isOpen('createRepository')}
+        onClose={() => popup.close('createRepository')}
         onAvailable={(repo, config) => {
           applyConfig(config);
           chooseRepository(repo);
@@ -757,12 +780,11 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         unavailableRepo={unavailableRepo}
         disconnected={disconnected}
         loadError={loadError}
-        error={error}
+        error={send.error}
         config={config}
         refreshing={refreshing}
         refreshRepositories={refreshRepositories}
       />
-      <FirstVisitSteps shown={firstVisit} />
     </NewTaskFrame>
   );
 }

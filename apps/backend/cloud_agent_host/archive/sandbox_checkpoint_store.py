@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_host.member_manifest import SharedMemberManifest
 
 logger = logging.getLogger("cloud_agent_host.sandbox_checkpoints")
 
@@ -258,6 +258,12 @@ class SandboxCheckpointStore:
         with self._lock, contextlib.suppress(OSError):
             if self._stopping.get(spec.sandbox_id) != run:
                 self._owed_path(spec.sandbox_id).unlink()
+
+    def stops_owing_nothing(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Forget the record of a run at its stop, which is the last word on what the run owes."""
+        with self._lock, contextlib.suppress(OSError):
+            self._stopping[spec.sandbox_id] = (inspection.container_id, inspection.started_at)
+            self._owed_path(spec.sandbox_id).unlink()
 
     def settle(self, sandbox_id: str) -> None:
         """Forget what a sandbox owes: it was stored, it failed, or its container is gone."""

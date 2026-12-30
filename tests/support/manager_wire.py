@@ -18,6 +18,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from anyio.abc import BlockingPortal
     from fastapi import FastAPI
 
 TOKEN = "sandbox-manager-secret"
@@ -53,14 +54,20 @@ def client_over(
 
 
 class ManagerWire:
-    """A client whose requests ``app`` answers, and every exchange between the two."""
+    """A client whose requests ``app`` answers, and every exchange between the two.
 
-    def __init__(self, app: FastAPI) -> None:
+    Each request gets an event loop of its own, unless a ``portal`` names one for all of them.
+    """
+
+    def __init__(
+        self, app: FastAPI, *, timeout: float = 5.0, portal: BlockingPortal | None = None
+    ) -> None:
         self.app = app
         self.exchanges: list[Exchange] = []
         # Not entered: these tests need no lifespan, which would look for Docker.
         self._http = TestClient(app, raise_server_exceptions=False)
-        self.client = client_over(self._forward)
+        self._http.portal = portal
+        self.client = client_over(self._forward, timeout=timeout)
 
     def _forward(self, request: httpx.Request) -> httpx.Response:
         answer = self._http.request(

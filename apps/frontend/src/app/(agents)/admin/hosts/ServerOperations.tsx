@@ -1,95 +1,130 @@
 'use client';
 
-import { StatusText } from '@/components/ui/StatusText';
+import Link from 'next/link';
 
+import { StatusText } from '@/components/ui/StatusText';
 import {
   actOnComputeOperation,
   type ComputeAllocation,
   type ComputeOperation,
 } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
-import { ShowMore } from '@/components/ui/ShowMore';
 
 import { Notice } from '../console';
-import { Time } from '../shared';
+import { serverHref } from '../serverName';
 import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
+import { OperationTime } from './OperationBody';
+import { isInProgress, operationState, operationTitle } from './operationWords';
 import { ServerFixes } from './ServerCheckNotice';
+import { creationAdvice, creationName, creationStatus, needsAttention } from './serverStatus';
+import type { ServerInventory } from './useServerInventory';
 
-// The server's newest setup, when it stopped on reasons a retry can get past.
-function stoppedSetup(
-  allocationId: string,
-  operations: ComputeOperation[],
-): ComputeOperation | null {
-  const [setup] = operations
-    .filter((operation) => operation.allocation_id === allocationId && operation.kind === 'acquire')
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  if (!setup || !['blocked', 'failed'].includes(setup.state)) return null;
-  return setup.allowed_actions.includes('retry') ? setup : null;
-}
-
-interface SetupProps {
-  allocation: ComputeAllocation;
-  onOperation: (operation: ComputeOperation) => void;
-  onShowOperation: (id: string) => void;
-}
-
-// A server whose setup stopped says why, with the retry, on its Overview: that
-// is where an administrator looks when a new server does not come up. The
-// operation's own panel, under Activity, keeps the same retry.
+// A server whose creation stopped says why, with the retry, on its Overview: that is where an
+// administrator looks when a new server does not come up. The operation's own dialog, under
+// History, keeps the same retry. All of it comes with the server itself, so that nothing here
+// moves the facts below as the operations are read.
 export function SetupNeedsAttention({
-  operations,
-  ...props
-}: SetupProps & { operations: ComputeOperation[] }) {
-  const setup = stoppedSetup(props.allocation.id, operations);
-  // Keyed by the operation, so a retry still running or refused for one
-  // server never shows on the next server opened.
-  return setup ? <StoppedSetup key={setup.id} setup={setup} {...props} /> : null;
-}
-
-function StoppedSetup({
-  setup,
   allocation,
+  inventory: { operations, operationsRead },
   onOperation,
   onShowOperation,
-}: SetupProps & { setup: ComputeOperation }) {
+}: {
+  allocation: ComputeAllocation;
+  inventory: Pick<ServerInventory, 'operations' | 'operationsRead'>;
+  onOperation: (operation: ComputeOperation) => void;
+  onShowOperation: (id: string) => void;
+}) {
+  const { creation } = allocation;
+  const listed = operations.find(({ id }) => id === creation?.id);
+  // After a retry or a release the operations tell what goes on before the servers are read again.
+  const going = operations.some(
+    ({ allocation_id: id, kind, state }) =>
+      id === allocation.id && ['retire', 'discard'].includes(kind) && isInProgress(state),
+  );
+  if (!creation || going || !needsAttention(listed ?? creation)) return null;
+  // Keyed by the operation, so a retry still running or refused for one
+  // server never shows on the next server opened.
+  return (
+    <Stopped
+      key={creation.id}
+      allocation={allocation}
+      creation={creation}
+      onOperation={onOperation}
+      onShow={listed && (() => onShowOperation(listed.id))}
+      waiting={operationsRead === 'waiting'}
+    />
+  );
+}
+
+const LINK = 'ui-focus-ring rounded underline underline-offset-2';
+
+/** Why the creation of a server stopped, and what can be done about it. */
+function Stopped({
+  allocation,
+  creation,
+  onOperation,
+  onShow,
+  waiting,
+}: {
+  allocation: ComputeAllocation;
+  creation: NonNullable<ComputeAllocation['creation']>;
+  onOperation: (operation: ComputeOperation) => void;
+  /** Opens the operation, where that is read. */
+  onShow?: () => void;
+  /** The operations are not read so far. */
+  waiting: boolean;
+}) {
   const { busy, error, run } = useAction();
-  const { id } = setup;
-  const retry = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
+  const again = async () =>
+    onOperation((await actOnComputeOperation(creation.id, 'retry')).operation);
+  const what = creationName(creation);
+  const { blocked_reasons: reasons, message } = creation;
+  const verb = busy ? 'Retrying' : 'Retry';
 
   return (
-    <Section level={3} title="Setup" label="Setup needs attention">
+    <Section title={what} label={`${what} needs attention`}>
       <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
         <p className={`${WARNING_TEXT} font-medium`}>
-          Setup stopped. Fix the server, then retry setup.
+          {`${creationStatus(creation)}. ${creationAdvice(allocation, creation)}`}
         </p>
-        {setup.blocked_reasons.length ? (
+        {reasons.length ? (
           <ServerFixes
-            reasons={setup.blocked_reasons}
+            reasons={reasons}
             user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
             path={allocation.sandbox_storage_path ?? '<path>'}
             address={allocation.nodes.find((node) => node.address)?.address}
           />
         ) : (
-          <p>{setup.message}</p>
+          <p>{message}</p>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy}
-            onClick={() => void run(retry)}
-          >
-            {busy ? 'Retrying setup…' : 'Retry setup'}
-          </button>
-          <button
-            type="button"
-            className="ui-focus-ring rounded underline underline-offset-2"
-            onClick={() => onShowOperation(id)}
-          >
-            Show the operation
-          </button>
+          {creation.can_retry && (
+            <button
+              type="button"
+              className={`${buttonClass} ui-button-held`}
+              aria-disabled={busy}
+              onClick={() => void run(again)}
+            >
+              {`${verb} ${what.toLowerCase()}${busy ? '…' : ''}`}
+            </button>
+          )}
+          {onShow || waiting ? (
+            <button
+              type="button"
+              className={`${LINK} ${onShow ? '' : 'invisible'}`}
+              disabled={!onShow}
+              onClick={onShow}
+            >
+              Show the operation
+            </button>
+          ) : (
+            <Link className={LINK} href={serverHref(allocation.id, 'history')}>
+              Show the operations
+            </Link>
+          )}
         </div>
         <Notice error className="my-3">
           {error}
@@ -99,97 +134,60 @@ function StoppedSetup({
   );
 }
 
-// The server's Activity tab: each of its operations, opened for details.
-/** When an operation last changed, so an entry says whether it is today's. */
-export function OperationTime({ operation }: { operation: ComputeOperation }) {
-  const at = operation.updated_at || operation.created_at;
-  return <Time value={at} fallback="Not observed" className="mt-0.5 block text-xs text-muted" />;
-}
-
 const ENTRY =
-  'ui-focus-ring block w-full rounded border-b border-border/60 px-1 py-3 text-left text-sm leading-5 text-foreground transition-colors hover:bg-surface-muted/50';
+  'ui-focus-ring flex w-full items-start justify-between gap-4 rounded border-b border-border/60 px-1 py-3 text-left text-sm leading-5 text-foreground transition-colors hover:bg-surface-muted/50';
 
-/** One operation in a list: what it is, its state with a dot, what it last said and when. */
+/** One operation of a server: what it does, when, what it waits for or why it stopped. */
 function OperationEntry({
   operation,
-  name,
+  allocation,
   onOpen,
 }: {
   operation: ComputeOperation;
-  /** The server it is for, where the list holds several servers'. */
-  name?: string;
+  allocation: ComputeAllocation;
   onOpen: (id: string) => void;
 }) {
   return (
     <button type="button" className={ENTRY} onClick={() => onOpen(operation.id)}>
-      <StatusText tone={operationTone(operation.state)}>
-        <span>
-          {operation.kind} · {name === undefined ? '' : `${name} · `}
-          {operation.state}
+      <span className="min-w-0">
+        <span className="block">{operationTitle(operation, [allocation])}</span>
+        {operation.message && (
+          <span className="block text-xs text-secondary">{operation.message}</span>
+        )}
+        <span className="block text-xs text-muted">
+          <OperationTime operation={operation} />
         </span>
-      </StatusText>
-      <span className="mt-0.5 block text-xs text-secondary">
-        {name === undefined ? operation.message : operation.message || operation.step}
       </span>
-      <OperationTime operation={operation} />
+      <StatusText tone={operationTone(operation.state)}>{operationState(operation)}</StatusText>
     </button>
   );
 }
 
-/** The Activity panel: the operations still going, or the recent ones. */
-export function OperationList({
-  operations,
-  active,
-  showAll,
-  onShowAll,
-  nameOf,
-  onOpen,
-}: {
-  operations: ComputeOperation[];
-  active: number;
-  showAll: boolean;
-  onShowAll: (showAll: boolean) => void;
-  nameOf: (operation: ComputeOperation) => string;
-  onOpen: (id: string) => void;
-}) {
-  return (
-    <>
-      <div className="flex items-center justify-between gap-3 border-b border-border pb-2 text-sm">
-        <span className="text-muted">{active} active</span>
-        <ShowMore onClick={() => onShowAll(!showAll)}>
-          {showAll ? 'Show active operations' : 'Show recent operations'}
-        </ShowMore>
-      </div>
-      {operations.length === 0 && (
-        <EmptyState className="py-6 text-center text-sm">
-          No {showAll ? 'recent' : 'active'} operations.
-        </EmptyState>
-      )}
-      <ul>
-        {operations.map((operation) => (
-          <li key={operation.id}>
-            <OperationEntry operation={operation} name={nameOf(operation)} onOpen={onOpen} />
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
+/** One server's operations, each opened for details. */
 export function ServerActivity({
-  allocationId,
+  allocation,
   operations,
+  read,
   onOpen,
 }: {
-  allocationId: string;
+  allocation: ComputeAllocation;
   operations: ComputeOperation[];
+  read: ServerInventory['operationsRead'];
   onOpen: (id: string) => void;
 }) {
-  const own = operations.filter((operation) => operation.allocation_id === allocationId);
+  const own = operations.filter((operation) => operation.allocation_id === allocation.id);
   if (!own.length) {
+    if (read === 'waiting') return <LoadingLine>Loading operations…</LoadingLine>;
+    if (read === 'failed')
+      return <EmptyState className="py-6 text-sm">The operations could not be read.</EmptyState>;
     return <EmptyState className="py-6 text-sm">No operations for this server.</EmptyState>;
   }
   return own.map((operation) => (
-    <OperationEntry key={operation.id} operation={operation} onOpen={onOpen} />
+    <OperationEntry
+      key={operation.id}
+      operation={operation}
+      allocation={allocation}
+      onOpen={onOpen}
+    />
   ));
 }

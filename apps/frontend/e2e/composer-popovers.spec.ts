@@ -18,7 +18,7 @@ const LINE = 24;
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({ json: { ...config, plugin_runtimes: ['codex'] } });
   });
@@ -174,7 +174,7 @@ test('the run settings list eight agents a row each, in view or scrolled to, bes
 }) => {
   const agents = ['antigravity', 'claude-code', 'codex', 'grok', 'kilo', 'muse', 'opencode', 'pi'];
   // Registered last, so it answers before the one every test shares.
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     const [connection] = config.model_connections;
     const [model] = connection.models;
@@ -373,7 +373,7 @@ for (const size of [
 test('a long project list leaves the task box in view in a short window', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 520 });
   // Registered last, so it answers before the one every test shares.
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     const more = Array.from({ length: 30 }, (_, index) => `fixture/project-${index}`);
     await route.fulfill({ json: { ...config, repos: [...config.repos, ...more] } });
@@ -436,24 +436,198 @@ for (const [control, name] of [
   });
 }
 
-test('a popover that is open while the window turns is placed as if it had opened there', async ({
-  page,
-}) => {
-  const composer = messageBox(page);
-  const menu = page.getByRole('menu', { name: 'Add to message' });
-  const open = async (size: { width: number; height: number }) => {
-    await page.setViewportSize(size);
-    await newTask(page);
-    await page.getByRole('button', { name: 'Add to message' }).click();
-    await expect(menu).toBeVisible();
+interface UnderBox {
+  name: string;
+  role: 'menu' | 'dialog' | 'listbox';
+  show: (page: Page) => Promise<void>;
+  /** What it holds once all of it has arrived. */
+  held: (popover: Locator) => Locator;
+}
+
+const RUN_SETTINGS: UnderBox = {
+  name: 'Agent, model and reasoning',
+  role: 'dialog',
+  show: (page) => page.getByRole('button', { name: 'Agent, model and reasoning' }).click(),
+  held: (popover) => popover.getByRole('option', { name: 'fixture-model' }),
+};
+const PLUS_MENU: UnderBox = {
+  name: 'Add to message',
+  role: 'menu',
+  show: (page) => page.getByRole('button', { name: 'Add to message' }).click(),
+  held: (popover) => popover.getByRole('menuitem', { name: /Environment/ }),
+};
+const COMMANDS: UnderBox = {
+  name: 'Commands',
+  role: 'listbox',
+  show: (page) => page.getByRole('textbox', { name: 'What shall we build?' }).fill('/'),
+  held: (popover) => popover.getByRole('option').first(),
+};
+const PROJECT: UnderBox = {
+  name: 'Project',
+  role: 'dialog',
+  show: (page) => page.getByRole('button', { name: 'Project: fixture/repository' }).click(),
+  held: (popover) => popover.getByRole('button', { name: 'fixture/repository', exact: true }),
+};
+const UNDER_BOX: UnderBox[] = [PLUS_MENU, RUN_SETTINGS, PROJECT, COMMANDS];
+const LYING_PHONE = { width: TALL_PHONE.height, height: TALL_PHONE.width };
+
+/** `under` on New task: how to open it, and where it and the box are once both hold still. */
+function underBox(page: Page, under: UnderBox) {
+  const popover = page.getByRole(under.role, { name: under.name, exact: true });
+  const places = async () => [await box(messageBox(page)), await box(popover)];
+  return {
+    places,
+    open: async (size: { width: number; height: number }) => {
+      await page.setViewportSize(size);
+      await newTask(page);
+      await under.show(page);
+    },
+    settled: async () => {
+      await expect(under.held(popover)).toBeVisible();
+      await still(messageBox(page));
+      return places();
+    },
   };
-  // The box rises further here than it does in the turned window.
-  await open({ width: 390, height: 520 });
-  await page.setViewportSize({ width: 844, height: 390 });
-  await expectInWindow(page, menu);
-  const turned = await box(composer);
-  await open({ width: 844, height: 390 });
-  expect(turned).toEqual(await box(composer));
+}
+
+for (const under of UNDER_BOX) {
+  test(`${under.name}, open while the window turns, is placed as if it had opened there`, async ({
+    page,
+  }) => {
+    const { open, places, settled } = underBox(page, under);
+    for (const [before, turned] of [
+      [TALL_PHONE, LYING_PHONE],
+      [LYING_PHONE, TALL_PHONE],
+      // The box is near the top of its pane before it turns.
+      [{ width: 390, height: 520 }, LYING_PHONE],
+    ]) {
+      await open(turned);
+      const opened = await settled();
+      await open(before);
+      await settled();
+      await page.setViewportSize(turned);
+      // The window has its new size before the page hears of it and draws both in their new places.
+      await expect.poll(places).toEqual(opened);
+      expect(await settled()).toEqual(opened);
+      await expectInWindow(page, messageBox(page));
+      await expectInWindow(page, page.getByRole(under.role, { name: under.name, exact: true }));
+    }
+  });
+}
+
+for (const turns of [false, true]) {
+  test(`run settings that arrive ${turns ? 'after the window has turned' : 'late'} are placed as if they had been there`, async ({
+    page,
+  }) => {
+    const { open, settled } = underBox(page, RUN_SETTINGS);
+    await open(LYING_PHONE);
+    const opened = await settled();
+    const parts = await holdParts(page, ['RunSettingsChoices']);
+    await open(turns ? TALL_PHONE : LYING_PHONE);
+    const panel = page.getByRole('dialog', { name: RUN_SETTINGS.name, exact: true });
+    await expect(panel.getByText('Loading')).toBeVisible();
+    if (turns) await page.setViewportSize(LYING_PHONE);
+    await still(messageBox(page));
+    parts.release();
+    expect(await settled()).toEqual(opened);
+  });
+}
+
+for (const chooses of [true, false]) {
+  test(`projects that arrive under a press ${chooses ? 'leave the row under it to be chosen' : 'raise the box once it is over'}`, async ({
+    page,
+  }) => {
+    // One project makes the box rise by less than it can, and the rest of them by all of that.
+    const size = { width: 390, height: 600 };
+    const { open, places, settled } = underBox(page, PROJECT);
+    const panel = page.getByRole('dialog', { name: PROJECT.name, exact: true });
+    const last = panel.getByRole('button', { name: 'fixture/z-project-9', exact: true });
+    const more = Array.from({ length: 10 }, (_, index) => `fixture/z-project-${index}`);
+    await page.route('**/api/v1/environment-globals', (route) =>
+      route.fulfill({
+        json: {
+          id: null,
+          name: 'Global',
+          repo: null,
+          revision: 0,
+          variables: [],
+          setup_script: '',
+          start_script: '',
+          verify_script: '',
+          actions: [],
+        },
+      }),
+    );
+    let all = true;
+    await page.route('**/api/v1/config', async (route) => {
+      const config = await (await route.fetch()).json();
+      const repos = all ? [...config.repos, ...more] : config.repos;
+      const answer = { ...config, repos, repos_incomplete: !all, repos_reading: !all };
+      await route.fulfill({ json: answer });
+    });
+    await open(size);
+    await expect(last).toBeAttached();
+    const whole = await settled();
+
+    all = false;
+    await newTask(page);
+    await still(messageBox(page));
+    const rest = await box(messageBox(page));
+    await PROJECT.show(page);
+    const few = await settled();
+    expect(few[0].y).toBeGreaterThan(whole[0].y);
+    const row = await box(panel.getByRole('button', { name: 'Scratch', exact: true }));
+    // Near its end, where the next row would come.
+    await page.mouse.move(row.x + 40, row.y + row.height - 4);
+    await page.mouse.down();
+    all = true;
+    await expect(last).toBeAttached();
+    await still(messageBox(page));
+    expect((await places())[0]).toEqual(few[0]);
+    if (chooses) {
+      await page.mouse.up();
+      await expect(page.getByRole('button', { name: 'Project: Scratch' })).toBeVisible();
+      await expect(panel).toBeHidden();
+      // At rest again.
+      await expect.poll(() => box(messageBox(page))).toEqual(rest);
+    } else {
+      await page.mouse.move(row.x + 40, row.y - 20);
+      await page.mouse.up();
+      await expect.poll(places).toEqual(whole);
+      expect(await settled()).toEqual(whole);
+    }
+  });
+}
+
+test('with a popover open, the box scrolls with the page', async ({ page }) => {
+  const { open, places, settled } = underBox(page, PLUS_MENU);
+  await open(LYING_PHONE);
+  const [composer, menu] = await settled();
+  await page.mouse.move(composer.x + composer.width / 2, composer.y + 20);
+  for (let step = 0; step < 6; step += 1) await page.mouse.wheel(0, 10);
+  await expect.poll(async () => (await places())[0].y).toBe(composer.y - 60);
+  const [scrolled, moved] = await settled();
+  expect(scrolled.y).toBe(composer.y - 60);
+  expect(moved.y).toBe(menu.y - 60);
+});
+
+test('with the command list open, the box moves once for what comes over it', async ({ page }) => {
+  const { open, settled } = underBox(page, COMMANDS);
+  await open(LYING_PHONE);
+  const [composer] = await settled();
+  const seen = await messageBox(page).evaluate(async (element) => {
+    const tops = new Set<number>();
+    document.querySelector('h1')!.style.paddingTop = '60px';
+    const started = performance.now();
+    while (performance.now() - started < 500) {
+      await new Promise(requestAnimationFrame);
+      // Once the frame is drawn.
+      await new Promise((resolve) => setTimeout(resolve));
+      tops.add(element.getBoundingClientRect().top);
+    }
+    return [...tops];
+  });
+  expect(seen).toEqual([composer.y + 60]);
 });
 
 test('the box and the popover under it rise as one', async ({ page }) => {
@@ -659,7 +833,7 @@ const NOTE = '2 recent requests mentioned failures without reproduction steps.';
 
 test('a suggestion chip starts its part of the request in the box, once', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
-  await page.route('**/api/v1/agent/insights', (route) => route.fulfill({ json: REPRODUCTION }));
+  await page.route('**/api/v1/insights', (route) => route.fulfill({ json: REPRODUCTION }));
   const field = await newTask(page);
   await field.fill('Fix the login error');
   const chip = page.getByRole('button', { name: 'Include a failure reproduction' });
@@ -684,7 +858,7 @@ test('under a long draft the chip’s words are in view, with the caret after th
   page,
 }) => {
   await page.setViewportSize(LAPTOP);
-  await page.route('**/api/v1/agent/insights', (route) => route.fulfill({ json: REPRODUCTION }));
+  await page.route('**/api/v1/insights', (route) => route.fulfill({ json: REPRODUCTION }));
   const field = await newTask(page);
   const draft = Array.from({ length: 20 }, (_, index) => `step ${index + 1}`).join('\n');
   await field.fill(draft);
@@ -707,7 +881,7 @@ test.describe('on a touch screen', () => {
 
   test('a chip’s reason and advice show under the chips once it is tapped', async ({ page }) => {
     await page.setViewportSize(PHONE);
-    await page.route('**/api/v1/agent/insights', (route) => route.fulfill({ json: REPRODUCTION }));
+    await page.route('**/api/v1/insights', (route) => route.fulfill({ json: REPRODUCTION }));
     const field = await newTask(page);
     const region = page.getByRole('region', { name: 'Suggestions for your next request' });
     await expect(region.getByText(NOTE, { exact: false })).toBeHidden();
@@ -726,10 +900,10 @@ for (const size of [LAPTOP, PHONE]) {
     page,
   }) => {
     const long = 'Production observability and incident response server for the payments team';
-    await page.route('**/api/v1/agent/mcp/connections', (route) =>
+    await page.route('**/api/v1/mcp/connections', (route) =>
       route.fulfill({ json: { connections: [mcpConnection(long)], templates: [] } }),
     );
-    await page.route('**/api/v1/agent/ssh-servers', (route) =>
+    await page.route('**/api/v1/ssh-servers', (route) =>
       route.fulfill({ json: { configured: true, servers: [sshServer(long)] } }),
     );
     await page.setViewportSize(size);
@@ -773,7 +947,7 @@ test('the MCP list has a search field from six servers on, and offers adding one
 }) => {
   await page.setViewportSize(LAPTOP);
   let count = 0;
-  await page.route('**/api/v1/agent/mcp/connections', (route) =>
+  await page.route('**/api/v1/mcp/connections', (route) =>
     route.fulfill({
       json: {
         connections: Array.from({ length: count }, (_, index) => ({
@@ -810,7 +984,7 @@ test('focus moves from Back to the first server once a slow MCP list has loaded'
 }) => {
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route('**/api/v1/agent/mcp/connections', async (route) => {
+  await page.route('**/api/v1/mcp/connections', async (route) => {
     await held;
     await route.fulfill({ json: { connections: [mcpConnection('Slow')], templates: [] } });
   });
@@ -838,11 +1012,13 @@ test.describe('a picker opened from the keyboard before its list is downloaded',
     await control(page).press('Enter');
     await expect(popup(page).getByText('Loading')).toBeVisible();
     await expect(popup(page)).toBeFocused();
+    await expect(popup(page)).toHaveAccessibleDescription('Loading…');
     await page.keyboard.press('Space');
     await page.keyboard.press('Enter');
     await expect(popup(page)).toBeFocused();
     parts.release();
     await expect(list(page)).toBeFocused();
+    await expect(popup(page)).toHaveAccessibleDescription('');
     await page.keyboard.press('Escape');
     await expect(popup(page)).toBeHidden();
     await expect(control(page)).toBeFocused();
@@ -871,9 +1047,12 @@ test.describe('a picker opened from the keyboard before its list is downloaded',
     const parts = await holdParts(page, ['PickerList']);
     parts.refuse(true);
     await taskPage(page);
+    // The page's own download: one that came later would bring the list with no Retry pressed.
+    await parts.refusal;
     await control(page).press('Enter');
     await expect(popup(page).getByRole('alert')).toContainText('could not be loaded');
     await expect(popup(page)).toBeFocused();
+    await expect(popup(page)).toHaveAccessibleDescription(/could not be loaded/);
     await page.keyboard.press('Tab');
     const retry = popup(page).getByRole('button', { name: 'Retry' });
     await expect(retry).toBeFocused();
@@ -894,10 +1073,10 @@ for (const [name, file] of [
   ['SSH servers', 'SshSubmenu'],
 ]) {
   test(`${name} opened before the list is downloaded keep focus in the menu`, async ({ page }) => {
-    await page.route('**/api/v1/agent/mcp/connections', (route) =>
+    await page.route('**/api/v1/mcp/connections', (route) =>
       route.fulfill({ json: { connections: [mcpConnection('Mine')], templates: [] } }),
     );
-    await page.route('**/api/v1/agent/ssh-servers', (route) =>
+    await page.route('**/api/v1/ssh-servers', (route) =>
       route.fulfill({ json: { configured: true, servers: [sshServer('Mine')] } }),
     );
     const parts = await holdParts(page, [file]);
@@ -906,9 +1085,11 @@ for (const [name, file] of [
     await page.getByRole('menuitem', { name: new RegExp(name) }).click();
     const panel = page.getByRole('dialog', { name });
     await expect(panel.getByText('Loading')).toBeVisible();
+    await expect(panel).toHaveAccessibleDescription('Loading…');
     await expect(panel.getByRole('button', { name: /Back/ })).toBeFocused();
     parts.release();
     await expect(panel.getByRole('switch', { name: 'Mine' })).toBeFocused();
+    await expect(panel).toHaveAccessibleDescription('');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menuitem', { name: new RegExp(name) })).toBeFocused();
   });
@@ -977,7 +1158,6 @@ function sshServer(name: string) {
     install_command: 'echo fixture',
     pending_public_key: null,
     pending_install_command: null,
-    last_check_at: null,
     last_check_error: null,
     last_check_message: null,
     revision: 1,

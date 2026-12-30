@@ -22,6 +22,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import pathlib
+import subprocess
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -127,7 +130,7 @@ def _enable_environment(monkeypatch, **overrides) -> dict:
     """Put this process in environment mode with a valid static run descriptor."""
     run = {
         "run_id": ENV_RUN_ID,
-        "operations": ["attempt.startup"],
+        "operations": ["files.open"],
         "expires_at": _expiry(),
         "max_operations": 10,
     }
@@ -136,6 +139,16 @@ def _enable_environment(monkeypatch, **overrides) -> dict:
     monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
     forget_profiling()
     return run
+
+
+def _start(operation: str, *, host: str = "host-a") -> profiling.Measurement | None:
+    """Begin an operation as the control plane roots one."""
+    return profiling.start_operation(
+        operation=operation,
+        producer="control-plane",
+        host=host,
+        coverage_scope=profiling.COVERAGE_SERVER_REQUEST,
+    )
 
 
 def _records(caplog) -> list[dict]:
@@ -161,7 +174,7 @@ def test_default_admin_control_does_not_start_collection(monkeypatch, mode):
         monkeypatch.setenv(profiling.ENV_PROFILING_MODE, mode)
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+    assert _start("files.open") is None
 
 
 @pytest.mark.parametrize("run", ["  "])
@@ -175,7 +188,7 @@ def test_environment_mode_with_a_blank_run_collects_nothing_and_says_nothing(
 
     assert profiling.profile_mode() == profiling.MODE_ENVIRONMENT
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+    assert _start("files.open") is None
     assert "continuing without profiling" not in caplog.text
 
 
@@ -194,9 +207,9 @@ def test_environment_mode_collects_for_its_static_run_not_the_published_one(monk
     live = profiling.active_run()
     assert live is not None and live.run_id == ENV_RUN_ID
     assert acting_control_state().config_version == 0
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is None
 
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
+    measurement = _start("files.open")
     assert measurement is not None
     assert measurement.run_manifest.source == SOURCE_ENVIRONMENT
     # A static descriptor has no control source, so it carries no configuration
@@ -212,7 +225,7 @@ def test_mode_disabled_vetoes_a_valid_switch_and_run(monkeypatch):
 
     assert profiling.profile_mode() == profiling.MODE_DISABLED
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+    assert _start("files.open") is None
 
 
 def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch):
@@ -223,7 +236,7 @@ def test_admin_mode_ignores_the_environment_descriptor_entirely(monkeypatch):
 
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+    assert _start("files.open") is None
 
 
 def test_an_unrecognised_mode_is_reported_once_not_on_every_check(monkeypatch, caplog):
@@ -240,7 +253,7 @@ def test_an_unrecognised_mode_is_reported_once_not_on_every_check(monkeypatch, c
 
     for _ in range(3):
         assert profiling.active_run() is None
-        assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+        assert _start("files.open") is None
     assert profiling.profile_mode() == profiling.MODE_DISABLED
 
     refusals = [r for r in caplog.records if "is not a profiling mode" in r.getMessage()]
@@ -272,10 +285,10 @@ def test_an_admin_run_is_selected_through_the_published_snapshot(monkeypatch):
     assert acting_control_state().config_version == 3
     assert acting_control_state().mode == profiling.MODE_ADMIN
 
-    measurement = profiling.start_operation(operation="terminal.open", host="host-a")
+    measurement = _start("terminal.open")
     assert measurement is not None
     assert measurement.run_id == RUN_A
-    assert profiling.start_operation(operation="files.list", host="host-a") is None
+    assert _start("files.list") is None
 
     manifest = profiling.manifest_for_measurement(measurement)
     assert manifest is not None
@@ -290,11 +303,11 @@ def test_bind_applies_the_published_run_target(monkeypatch):
     run = _run(run_id=RUN_A, target={"host": "host-a"})
     _admin(monkeypatch, _state(run=run, revision=1))
 
-    matched = profiling.start_operation(operation="terminal.open", host="host-a")
+    matched = _start("terminal.open")
     assert matched is not None
     assert profiling.bind(matched, host="host-a") is True
 
-    mismatched = profiling.start_operation(operation="terminal.open", host="host-a")
+    mismatched = _start("terminal.open")
     assert mismatched is not None
     assert profiling.bind(mismatched, host="host-b") is False
 
@@ -308,7 +321,7 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
     profiling.policy_store().suspend()
 
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is None
     control = acting_control_state()
     assert control.config_version == 5
     assert control.mode == profiling.MODE_ADMIN
@@ -320,7 +333,7 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
     # The source answering again restores what it says, at the same version.
     profiling.policy_store().publish(_state(run=run, revision=5))
     assert profiling.active_run() is run
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
+    assert _start("terminal.open") is not None
 
 
 # ---------------------------------------------------------------------------
@@ -338,15 +351,15 @@ def test_a_stop_does_not_end_a_measurement_that_already_started(monkeypatch, cap
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     run = _run(run_id=RUN_A)
     _admin(monkeypatch, _state(run=run, revision=1))
-    measurement = profiling.start_operation(operation="terminal.open", host="host-a")
+    measurement = _start("terminal.open")
     assert measurement is not None
 
-    with profiling.span(measurement, "serving"):
+    with profiling.attributed_stage(measurement, "terminal.open", "serving"):
         profiling.policy_store().publish(_stopped(revision=2))
 
     # The switch is about new work...
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is None
     # ...and the old is still live: the deadline is the experiment's, not the switch's.
     assert measurement.past_deadline() is False
     assert profiling.measurement_context(measurement) is not None
@@ -369,7 +382,7 @@ def test_the_experiment_deadline_is_what_ends_an_open_measurement(monkeypatch, c
     # measurement is then aged past its own deadline, which is exactly "the
     # experiment ended while this was open".
     _admin(monkeypatch, _state(run=_run(run_id=RUN_A), revision=1))
-    measurement = profiling.start_operation(operation="terminal.open", host="host-a")
+    measurement = _start("terminal.open")
     assert measurement is not None
     measurement.deadline_mono = time.monotonic() - 0.001
 
@@ -395,7 +408,7 @@ def test_a_measurement_keeps_the_experiment_that_selected_it(monkeypatch, caplog
     run_b = _run(run_id=RUN_B, operations=("files.list",), target={"host": "host-b"})
     _admin(monkeypatch, _state(run=run_a, revision=9))
 
-    measurement_a = profiling.start_operation(operation="terminal.open", host="host-a")
+    measurement_a = _start("terminal.open")
     assert measurement_a is not None
     assert measurement_a.control_revision == 9
     assert profiling.bind(measurement_a, host="host-a") is True
@@ -419,13 +432,13 @@ def test_a_measurement_keeps_the_experiment_that_selected_it(monkeypatch, caplog
     assert record["control_revision"] == 9
 
     # A selection made after the switch belongs to the new experiment.
-    fresh = profiling.start_operation(operation="files.list", host="host-b")
+    fresh = _start("files.list", host="host-b")
     assert fresh is not None
     assert fresh.run_id == RUN_B
     assert fresh.control_revision == 10
     fresh_manifest = profiling.manifest_for_measurement(fresh)
     assert fresh_manifest is not None and fresh_manifest["run_id"] == RUN_B
-    assert profiling.start_operation(operation="terminal.open", host="host-b") is None
+    assert _start("terminal.open", host="host-b") is None
 
 
 # ---------------------------------------------------------------------------
@@ -542,6 +555,27 @@ def test_a_failed_sandbox_manager_push_is_offered_again(monkeypatch):
     assert sandbox_manager.delivered["run"]["run_id"] == RUN_A
 
 
+@pytest.mark.parametrize("others", [[], ["files.open"]], ids=["startup alone", "with files"])
+def test_a_run_that_an_earlier_control_plane_starts_for_startups_is_applied(
+    monkeypatch, caplog, others
+):
+    """It can name an operation that this host does not measure, and the rest is still recorded."""
+    sandbox_manager = _FlakySandboxManager()
+    sync = _sync_with_sandbox_manager(monkeypatch, sandbox_manager)
+    operations = ["attempt.startup", *others]
+    sync._client.answer["run"]["operations"] = operations
+    caplog.set_level(logging.WARNING)
+
+    assert [sync._sync_once() for _ in range(3)] == [5.0, 5.0, 5.0]
+
+    live = profiling.active_run()
+    assert live is not None and live.run_id == RUN_A
+    assert sandbox_manager.delivered is not None
+    assert sorted(sandbox_manager.delivered["run"]["operations"]) == operations
+    assert (_start("files.open") is not None) is bool(others)
+    assert caplog.messages == []
+
+
 def test_a_refused_lower_revision_is_neither_reported_nor_forwarded(monkeypatch, caplog):
     """What the runner reports and hands on is what its store applied.
 
@@ -595,18 +629,15 @@ def test_a_refused_lower_revision_is_neither_reported_nor_forwarded(monkeypatch,
 def test_a_selected_operation_keeps_its_later_stages_after_a_stop(monkeypatch):
     """The sandbox manager must not refuse the stages of work that was already chosen.
 
-    Disabling stops *selecting*. An attempt that was selected before the switch
-    still calls the sandbox manager for its container and its CLI process, and those
-    fragments belong to the experiment that selected the attempt. Refusing them
-    produced a record that was kept but incomplete -- the sandbox manager's stages simply
-    missing -- which reads as a slow or partial startup rather than as a
-    configuration change.
+    Disabling stops *selecting*. A request that was selected before the switch
+    still calls the sandbox manager, and those fragments belong to the experiment
+    that selected the request. Refusing them produced a record that was kept but
+    incomplete -- the sandbox manager's stages simply missing -- which reads as a
+    slow or partial request rather than as a configuration change.
     """
-    run = _run(run_id=RUN_A, operations=("attempt.startup",), target={"host": "host-a"})
+    run = _run(run_id=RUN_A, operations=("files.open",), target={"host": "host-a"})
     _admin(monkeypatch, _state(run=run, revision=1))
-    measurement = profiling.start_operation(
-        operation="attempt.startup", host="host-a", producer="runner"
-    )
+    measurement = _start("files.open")
     assert measurement is not None
     assert profiling.bind(measurement, host="host-a") is True
     context = profiling.measurement_context(measurement, "c1")
@@ -617,12 +648,12 @@ def test_a_selected_operation_keeps_its_later_stages_after_a_stop(monkeypatch):
 
     recorder = profiling.start_stage_recording(context)
     assert recorder is not None, "the continuation must outlive the switch"
-    assert recorder.operation == "attempt.startup"
-    with recorder.stage("container_start"):
+    assert recorder.operation == "files.open"
+    with recorder.stage("exec"):
         pass
-    assert [item["name"] for item in recorder.stages] == ["container_start"]
+    assert [item["name"] for item in recorder.stages] == ["exec"]
     # And a *new* root operation is still refused.
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
+    assert _start("files.open") is None
 
 
 def test_a_continuation_cannot_widen_the_operations_it_was_given(monkeypatch):
@@ -633,18 +664,16 @@ def test_a_continuation_cannot_widen_the_operations_it_was_given(monkeypatch):
     the experiment. It may never widen it: a file read may not collect under an
     operation the experiment that selected it never asked for.
     """
-    run = _run(run_id=RUN_A, operations=("attempt.startup",))
+    run = _run(run_id=RUN_A, operations=("files.open",))
     _admin(monkeypatch, _state(run=run, revision=1))
-    measurement = profiling.start_operation(
-        operation="attempt.startup", host="host-a", producer="runner"
-    )
+    measurement = _start("files.open")
     assert measurement is not None
     context = profiling.measurement_context(measurement, "c1")
     assert context is not None
     profiling.policy_store().publish(_stopped(revision=2))
 
     widened = dict(context)
-    widened["operations"] = ["files.open"]
+    widened["operations"] = ["terminal.open"]
 
     assert profiling.start_stage_recording(widened) is None
     # And the operation it *was* selected for still continues.
@@ -660,11 +689,10 @@ def test_a_continuation_cannot_widen_the_operations_it_was_given(monkeypatch):
 )
 def test_a_malformed_inherited_manifest_fails_softly(monkeypatch, change):
     """Inherited metadata rejects parser drift without failing business work."""
-    _measurement, context = _admin_context(monkeypatch)
+    context = _admin_context(monkeypatch)
     malformed = json.loads(json.dumps(context))
     malformed["run"].update(change)
 
-    assert profiling.attach_selection(malformed) is None
     assert profiling.start_stage_recording(malformed) is None
 
 
@@ -682,7 +710,7 @@ def test_every_producer_policy_adapter_rejects_the_same_invalid_values(change):
 
     descriptor = {
         "run_id": RUN_A,
-        "operations": ["attempt.startup"],
+        "operations": ["files.open"],
         "target": {"host": "host-a"},
         "expires_at": _expiry(),
         "config_version": 1,
@@ -694,18 +722,16 @@ def test_every_producer_policy_adapter_rejects_the_same_invalid_values(change):
     assert _parse_policy_run(descriptor) is None
 
 
-def _admin_context(monkeypatch) -> tuple[Any, dict[str, Any]]:
-    """One real Admin selection and the context a child would be handed."""
-    run = _run(run_id=RUN_A, operations=("attempt.startup",), target={"host": "host-a"})
+def _admin_context(monkeypatch) -> dict[str, Any]:
+    """The context of one real Admin selection, as a call to the sandbox manager carries it."""
+    run = _run(run_id=RUN_A, operations=("files.open",), target={"host": "host-a"})
     _admin(monkeypatch, _state(run=run, revision=1))
-    measurement = profiling.start_operation(
-        operation="attempt.startup", host="host-a", producer="runner"
-    )
+    measurement = _start("files.open")
     assert measurement is not None
     assert profiling.bind(measurement, host="host-a") is True
-    context = profiling.handoff_context(measurement)
+    context = profiling.measurement_context(measurement, "c1")
     assert context is not None
-    return measurement, context
+    return context
 
 
 def _retime(context: dict[str, Any], *, run_expires_in: float, transport_expires_in: float):
@@ -729,27 +755,26 @@ def test_a_disabled_deployment_refuses_a_continuation(monkeypatch):
     A continuation is honoured because a *configuration* may change while work
     is in flight -- which is an Admin-mode statement. A process told the
     deployment does not collect at all must not be talked into allocating a
-    measurement or a recorder by an upstream context, however well formed, or
-    a staged rollout could not silence a producer.
+    recorder by an upstream context, however well formed, or a staged rollout
+    could not silence a producer.
     """
-    _measurement, context = _admin_context(monkeypatch)
-    assert profiling.attach_selection(context) is not None
+    context = _admin_context(monkeypatch)
+    assert profiling.start_stage_recording(context) is not None
 
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_DISABLED)
     forget_profiling()
 
     assert profiling.profile_mode() == profiling.MODE_DISABLED
-    assert profiling.attach_selection(context) is None
     assert profiling.start_stage_recording(context) is None
     # And through the real parser a sandbox manager route uses, not just the helpers.
-    from cloud_agent_host.operation_call import open_call
+    from cloud_agent_host.manager_api.operation_call import open_call
 
-    assert open_call(json.dumps(context), operations=("attempt.startup",)).recorder is None
+    assert open_call(json.dumps(context), operations=("files.open",)).recorder is None
 
 
 def test_default_admin_control_continues_selected_work_without_selecting_new_work(monkeypatch):
     """A fresh producer can continue a trusted selection with no local run."""
-    _measurement, context = _admin_context(monkeypatch)
+    context = _admin_context(monkeypatch)
 
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
@@ -757,28 +782,27 @@ def test_default_admin_control_continues_selected_work_without_selecting_new_wor
 
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
-    assert profiling.attach_selection(context) is not None
+    assert _start("files.open") is None
     assert profiling.start_stage_recording(context) is not None
 
 
 def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
-    """The static descriptor decides, and it is the same one in parent and child."""
-    _measurement, context = _admin_context(monkeypatch)
+    """The static descriptor decides, and it is the same one in caller and producer."""
+    context = _admin_context(monkeypatch)
 
     # No static experiment configured: the deployment collects nothing.
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     forget_profiling()
-    assert profiling.attach_selection(context) is None
     assert profiling.start_stage_recording(context) is None
 
     # A matching static descriptor: the ordinary inherited-environment path,
     # where the local run is the authority rather than the carried manifest.
-    _enable_environment(monkeypatch, run_id=RUN_A, operations=["attempt.startup"])
-    attached = profiling.attach_selection(context)
-    assert attached is not None
-    assert attached.run_id == RUN_A
-    assert attached.run_manifest.source == SOURCE_ENVIRONMENT
+    _enable_environment(monkeypatch, run_id=RUN_A, operations=["files.open"])
+    assert profiling.start_stage_recording(context) is not None
+
+    # Another experiment's descriptor says nothing for this selection.
+    _enable_environment(monkeypatch, run_id=RUN_B, operations=["files.open"])
+    assert profiling.start_stage_recording(context) is None
 
 
 def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
@@ -788,14 +812,13 @@ def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
     after a sync -- and the transport's own expiry says nothing about that. A
     selection may not buy time by travelling.
     """
-    _measurement, context = _admin_context(monkeypatch)
+    context = _admin_context(monkeypatch)
     stale = _retime(context, run_expires_in=-60, transport_expires_in=300)
 
-    assert profiling.attach_selection(stale) is None
     assert profiling.start_stage_recording(stale) is None
-    from cloud_agent_host.operation_call import open_call
+    from cloud_agent_host.manager_api.operation_call import open_call
 
-    assert open_call(json.dumps(stale), operations=("attempt.startup",)).recorder is None
+    assert open_call(json.dumps(stale), operations=("files.open",)).recorder is None
 
 
 def test_the_earlier_of_the_two_deadlines_wins(monkeypatch):
@@ -804,29 +827,26 @@ def test_the_earlier_of_the_two_deadlines_wins(monkeypatch):
     Both are ceilings and the earlier one applies, which is the same rule the
     environment path already applied to a locally read descriptor.
     """
-    _measurement, context = _admin_context(monkeypatch)
+    context = _admin_context(monkeypatch)
     soon = _retime(context, run_expires_in=2, transport_expires_in=300)
 
-    child = profiling.attach_selection(soon)
-    assert child is not None
     recorder = profiling.start_stage_recording(soon)
     assert recorder is not None
-    for deadline in (child.deadline_mono, recorder.deadline_mono):
-        remaining = deadline - time.monotonic()
-        assert 0 < remaining <= 3, f"got {remaining} s, not the manifest's 2"
+    remaining = recorder.deadline_mono - time.monotonic()
+    assert 0 < remaining <= 3, f"got {remaining} s, not the manifest's 2"
 
     # The transport's bound is a ceiling too, even when the manifest is later.
     short_leash = _retime(context, run_expires_in=300, transport_expires_in=2)
 
-    child = profiling.attach_selection(short_leash)
-    assert child is not None
-    remaining = child.deadline_mono - time.monotonic()
+    recorder = profiling.start_stage_recording(short_leash)
+    assert recorder is not None
+    remaining = recorder.deadline_mono - time.monotonic()
     assert 0 < remaining <= 3, f"got {remaining} s, not the transport's 2"
 
 
 def test_a_context_without_a_manifest_still_needs_the_local_configuration(monkeypatch):
     """A caller that only names operations cannot enable collection by claiming."""
-    _admin(monkeypatch, _state(run=_run(run_id=RUN_A, operations=("attempt.startup",)), revision=1))
+    _admin(monkeypatch, _state(run=_run(run_id=RUN_A, operations=("terminal.open",)), revision=1))
     without_manifest = {
         "run_id": RUN_A,
         "operation": "files.open",
@@ -835,19 +855,6 @@ def test_a_context_without_a_manifest_still_needs_the_local_configuration(monkey
         "call_id": "c1",
     }
     assert profiling.start_stage_recording(without_manifest) is None
-
-
-def test_an_admin_child_continues_only_a_selection_that_carries_its_manifest(monkeypatch):
-    """Under Admin control the carried manifest is a child's only authority.
-
-    A context that names the run this process holds, but carries no manifest,
-    continues nothing: the local run is not consulted in its place.
-    """
-    _measurement, context = _admin_context(monkeypatch)
-    without_manifest = {key: value for key, value in context.items() if key != "run"}
-
-    assert profiling.attach_selection(context) is not None
-    assert profiling.attach_selection(without_manifest) is None
 
 
 # ---------------------------------------------------------------------------
@@ -865,7 +872,7 @@ def test_an_older_configuration_cannot_replace_a_newer_one(monkeypatch):
 
     assert published.config_version == 5
     assert profiling.active_run() is not None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
+    assert _start("terminal.open") is not None
 
 
 def test_the_stopped_version_wins_over_the_one_it_replaced(monkeypatch):
@@ -878,7 +885,7 @@ def test_the_stopped_version_wins_over_the_one_it_replaced(monkeypatch):
     profiling.policy_store().publish(_state(run=run, revision=5))
 
     assert profiling.active_run() is None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is None
 
 
 def test_republishing_the_same_run_does_not_hand_back_spent_budget(monkeypatch):
@@ -886,227 +893,160 @@ def test_republishing_the_same_run_does_not_hand_back_spent_budget(monkeypatch):
     run = _run(run_id=RUN_A, max_operations=2)
     _admin(monkeypatch, _state(run=run, revision=1))
 
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is not None
+    assert _start("terminal.open") is not None
+    assert _start("terminal.open") is None
 
     # The same configuration, read again: same run, same allowance.
     profiling.policy_store().publish(_state(run=run, revision=1))
 
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is None
 
     # A genuinely new experiment starts from a full allowance.
     fresh = _run(run_id=RUN_B, max_operations=2)
     profiling.policy_store().publish(_state(run=fresh, revision=2))
 
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is not None
+    assert _start("terminal.open") is not None
+    assert _start("terminal.open") is None
 
 
 # ---------------------------------------------------------------------------
-# A handed-over selection keeps the experiment that made it
+# A selection that travels keeps the experiment that made it
 # ---------------------------------------------------------------------------
 
 
-def test_handoff_carries_the_manifest_and_the_child_inherits_it(monkeypatch):
-    """A child must bind to the experiment that selected the attempt."""
+def test_a_context_carries_the_manifest_of_its_experiment(monkeypatch):
+    """The sandbox manager records under the experiment that selected the request."""
     run = _run(
         run_id=RUN_A,
-        operations=("attempt.startup",),
+        operations=("files.list", "files.open"),
         target={"host": "host-a"},
         max_operations=7,
         config_version=3,
     )
     _admin(monkeypatch, _state(run=run, revision=5))
 
-    measurement = profiling.start_operation(
-        operation="attempt.startup", host="host-a", producer="runner"
-    )
+    measurement = _start("files.open")
     assert measurement is not None
     assert profiling.bind(measurement, host="host-a", job_id="ajob_1") is True
-    context = profiling.handoff_context(measurement)
+    context = profiling.measurement_context(measurement, "c1")
     assert context is not None
 
     assert context["run_id"] == RUN_A
     assert context["run"]["run_id"] == RUN_A
-    assert context["run"]["operations"] == ["attempt.startup"]
+    assert context["run"]["operations"] == ["files.list", "files.open"]
     assert context["run"]["target"] == {"host": "host-a"}
     assert context["run"]["config_version"] == 3
     assert context["run"]["max_operations"] == 7
     assert context["run"]["control_revision"] == 5
     assert context["run"]["expires_at"] == run.manifest.expires_at.isoformat()
 
-    child = profiling.attach_selection(context)
-    assert child is not None
-    assert child.run_id == RUN_A
-    assert child.measurement_id == measurement.measurement_id
-    assert child.run_manifest.operations == measurement.run_manifest.operations
-    assert child.run_manifest.target == measurement.run_manifest.target
-    assert child.run_manifest.source == measurement.run_manifest.source
-    assert child.run_manifest.source == profiling.SOURCE_ADMIN
-    assert child.run_manifest.config_version == 3
-    assert child.run_manifest.expires_at == run.manifest.expires_at
-    assert child.run_manifest.admission_instances == measurement.run_manifest.admission_instances
-    assert child.run_manifest is not measurement.run_manifest
-    context["run"]["target"]["host"] = "host-b"
-    context["admission_instances"][0]["max_operations"] = 999
-    assert child.run_manifest.target == {"host": "host-a"}
-    assert child.run_manifest.admission_instances[0].max_operations == 7
-    # The claim the parent already paid for is part of the startup being measured.
-    assert child.started_mono_ns == measurement.started_mono_ns
-    # The child did not take a slot, so discarding it must not return one.
-    assert child.reserved is False
-    child_manifest = profiling.manifest_for_measurement(child)
-    assert child_manifest is not None and child_manifest["run_id"] == RUN_A
+    recorder = profiling.start_stage_recording(context)
+    assert recorder is not None
+    # A file path may still turn out to be either kind, and nothing else.
+    assert recorder.operation == ""
+    assert recorder.allowed == {"files.list", "files.open"}
 
 
-_CHILD_SCRIPT = r"""
-import json, os, sys
+_PRODUCER_SCRIPT = r"""
+import json, sys
 from cloud_agent_shared import operation_profiling
 
-payload = json.loads(sys.stdin.read())
-context = payload.get("_profiling")
-# What the deployment actually does: a brand-new interpreter under Admin
-# control, with no static descriptor. Its policy store
-# is empty until its own sync loop fills it -- and it must not need it.
-measurement = operation_profiling.attach_selection(context)
-if measurement is None:
-    print(json.dumps({"attached": False, "mode": operation_profiling.profile_mode()}))
-    raise SystemExit(0)
-operation_profiling.mark(measurement, "prompt_dispatch")
-operation_profiling.finish(measurement, outcome="dispatched")
-# The record reaches the sink when this interpreter exits: the exporter drains
-# its queue at exit, as it does in a deployed child.
+# What a deployment does: a brand-new interpreter under Admin control, with no
+# static descriptor. Its policy store is empty until the runner's push fills it
+# -- and it must not need it.
+recorder = operation_profiling.start_stage_recording(json.loads(sys.stdin.read()))
+if recorder is not None:
+    with recorder.stage("exec"):
+        pass
 print(json.dumps({
-    "attached": True,
     "mode": operation_profiling.profile_mode(),
-    "run_id": measurement.run_id,
-    "measurement_id": measurement.measurement_id,
-    "started_mono_ns": measurement.started_mono_ns,
-    "run_source": measurement.run_manifest.source,
-    "operations": sorted(measurement.run_manifest.operations),
-    "target": dict(measurement.run_manifest.target),
-    "reserved": measurement.reserved,
+    "recorded": recorder is not None,
+    "operation": getattr(recorder, "operation", ""),
+    "stages": [item["name"] for item in getattr(recorder, "stages", [])],
 }))
 """
 
 
-@pytest.mark.parametrize("mode", [None])
 @pytest.mark.parametrize("continuous", [False, True])
-def test_a_real_child_process_continues_an_admin_selection(monkeypatch, tmp_path, mode, continuous):
-    """The deployment path runs the child in a new interpreter, so this does too.
+def test_a_fresh_process_continues_an_admin_selection(monkeypatch, continuous):
+    """The sandbox manager is another process, so this runs one.
 
-    Nothing about the handoff may depend on the child having selected the
+    Nothing about the selection may depend on the producer having selected the
     experiment for itself: under Admin control a fresh process has an empty
     policy store, no static descriptor, and therefore no run of its own. An
-    in-process test cannot see that, because it shares the parent's store --
-    which is exactly how ``attach_selection`` came to require a local run and
-    silently collect nothing in production.
+    in-process test cannot see that, because it shares the caller's store.
     """
-    import pathlib
-    import subprocess
-    import sys
-
-    sink = tmp_path / "child-records.jsonl"
     run = _run(
         run_id=RUN_A,
-        operations=("attempt.startup",),
+        operations=("files.open",),
         target={"host": "host-a"},
-        max_operations=7,
+        max_operations=0 if continuous else 7,
         config_version=3,
         continuous=continuous,
     )
     _admin(monkeypatch, _state(run=run, revision=5))
-    measurement = profiling.start_operation(
-        operation="attempt.startup", host="host-a", producer="runner"
-    )
+    measurement = _start("files.open")
     assert measurement is not None
     assert profiling.bind(measurement, host="host-a", job_id="ajob_1") is True
-    context = profiling.handoff_context(measurement)
+    context = profiling.measurement_context(measurement, "c1")
     assert context is not None
 
-    # No deployment setup is needed in the child.
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        # The package root the child has to import from, plus whatever this
-        # process was given.
-        "PYTHONPATH": os.pathsep.join(
-            filter(
-                None,
-                [
-                    str(pathlib.Path(profiling.__file__).resolve().parents[1]),
-                    os.environ.get("PYTHONPATH", ""),
-                ],
-            )
-        ),
-        ENV_PROFILING_SINK: str(sink),
+    def answer(**mode: str) -> dict[str, Any]:
+        completed = subprocess.run(
+            [sys.executable, "-c", _PRODUCER_SCRIPT],
+            input=json.dumps(context),
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": os.environ.get("PATH", ""),
+                # The package root the process has to import from, plus whatever this one was given.
+                "PYTHONPATH": os.pathsep.join(
+                    filter(
+                        None,
+                        [
+                            str(pathlib.Path(profiling.__file__).resolve().parents[1]),
+                            os.environ.get("PYTHONPATH", ""),
+                        ],
+                    )
+                ),
+                **mode,
+            },
+            timeout=60,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        return json.loads(completed.stdout.strip().splitlines()[-1])
+
+    assert answer() == {
+        "mode": profiling.MODE_ADMIN,
+        "recorded": True,
+        "operation": "files.open",
+        "stages": ["exec"],
     }
-    if mode is not None:
-        env[profiling.ENV_PROFILING_MODE] = mode
-    completed = subprocess.run(
-        [sys.executable, "-c", _CHILD_SCRIPT],
-        input=json.dumps({"_profiling": context}),
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=60,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr
-    answer = json.loads(completed.stdout.strip().splitlines()[-1])
-
-    assert answer["mode"] == profiling.MODE_ADMIN
-    assert answer["attached"] is True, completed.stdout + completed.stderr
-    # The same measurement, continued rather than restarted.
-    assert answer["measurement_id"] == measurement.measurement_id
-    assert answer["started_mono_ns"] == measurement.started_mono_ns
-    # The same experiment, with the parent's identity and no second slot spent.
-    assert answer["run_id"] == RUN_A
-    assert answer["run_source"] == profiling.SOURCE_ADMIN
-    assert answer["operations"] == ["attempt.startup"]
-    assert answer["target"] == {"host": "host-a"}
-    assert answer["reserved"] is False
-    # And the record it emitted is filed under that experiment.
-    written = json.loads(sink.read_text().strip().splitlines()[-1])
-    assert written["profiling_run_id"] == RUN_A
-    assert written["measurement_id"] == measurement.measurement_id
-    assert written["control_revision"] == 5
-    assert (written["run_expires_at"] is None) == continuous
-
-    # The same child process, told the deployment does not collect at all,
-    # refuses the very same handoff.
-    disabled_env = dict(env)
-    disabled_env[profiling.ENV_PROFILING_MODE] = profiling.MODE_DISABLED
-    refused = subprocess.run(
-        [sys.executable, "-c", _CHILD_SCRIPT],
-        input=json.dumps({"_profiling": context}),
-        capture_output=True,
-        text=True,
-        env=disabled_env,
-        timeout=60,
-        check=False,
-    )
-    assert refused.returncode == 0, refused.stderr
-    answer = json.loads(refused.stdout.strip().splitlines()[-1])
-    assert answer == {"attached": False, "mode": profiling.MODE_DISABLED}
-    # Nothing was written for it: a disabled deployment collects nothing.
-    assert len(sink.read_text().strip().splitlines()) == 1
+    # The same process, told the deployment does not collect at all, refuses the same selection.
+    assert answer(**{profiling.ENV_PROFILING_MODE: profiling.MODE_DISABLED}) == {
+        "mode": profiling.MODE_DISABLED,
+        "recorded": False,
+        "operation": "",
+        "stages": [],
+    }
 
 
 def test_an_expired_selection_is_refused_however_it_arrives(monkeypatch):
     """Continuing is not a way around the experiment's own deadline."""
-    run = _run(run_id=RUN_A, operations=("attempt.startup",))
+    run = _run(run_id=RUN_A, operations=("files.open",))
     _admin(monkeypatch, _state(run=run, revision=1))
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
+    measurement = _start("files.open")
     assert measurement is not None
-    context = profiling.handoff_context(measurement)
+    context = profiling.measurement_context(measurement, "c1")
     assert context is not None
 
     expired = dict(context)
     expired["expires_at"] = time.time() - 1.0
 
-    assert profiling.attach_selection(expired) is None
+    assert profiling.start_stage_recording(expired) is None
 
 
 def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(monkeypatch):
@@ -1116,10 +1056,10 @@ def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(
     later = time.monotonic() + 86400
     monkeypatch.setattr(profiling.time, "monotonic", lambda: later)
     for _ in range(125):
-        selected = profiling.start_operation(operation="terminal.open", host="host-a")
+        selected = _start("terminal.open")
         assert selected is not None
         profiling.finish(selected, outcome="completed")
-    active = profiling.start_operation(operation="terminal.open", host="host-a")
+    active = _start("terminal.open")
     assert active is not None
     context = profiling.measurement_context(active, call_id="continuous-call")
     assert context is not None
@@ -1127,7 +1067,7 @@ def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(
     assert context["expires_at"] is None
     assert context["run"]["continuous"] is True
     profiling.policy_store().publish(_stopped())
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
+    assert _start("terminal.open") is None
     recorder = profiling.start_stage_recording(context)
     assert recorder is not None
     with recorder.stage("admission"):

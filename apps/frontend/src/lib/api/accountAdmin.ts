@@ -9,35 +9,35 @@ const accountPath = (accountId: string, suffix = '') =>
 
 export const getAccount = (accountId: string, signal?: AbortSignal) =>
   getJson<AccountEntry>(accountPath(accountId), signal);
-export const saveAccountNotes = (
-  account: AccountEntry,
-  notes: { admin_note?: string; suspension_message?: string },
-) =>
-  requestJson<AccountEntry>(
-    accountPath(account.id, '/notes'),
-    jsonRequest('PATCH', { ...notes, expected_version: account.waitlist.version }),
-  );
+/** What administrators set for one account. One left out stays, and null clears it. */
+export type AccountValues = Omit<ApiSchemas['AccountValuesRequest'], 'expected_version' | 'note'>;
 
-export const saveRunningTurns = (
-  account: AccountEntry,
-  cap: { mode: 'default' | 'unlimited' } | { mode: 'limited'; limit: number },
+/** `note` says why, for the audit log. */
+export const saveAccountValues = (
+  accountId: string,
+  values: ApiSchemas['AccountValuesRequest'],
+  signal?: AbortSignal,
 ) =>
   requestJson<AccountEntry>(
-    accountPath(account.id, '/running-turns'),
-    jsonRequest('PATCH', { ...cap, expected_version: account.waitlist.version }),
+    accountPath(accountId, '/values'),
+    jsonRequest('PATCH', values, signal),
   );
 
 export type LoginEvent = ApiSchemas['LoginEventEntry'];
 
 export const listLoginEvents = (accountId: string) =>
   getJson<ApiSchemas['LoginEventsResponse']>(accountPath(accountId, '/login-events'));
-export const purgeLoginEvents = (target: { olderThanDays: number } | { accountId: string }) =>
+export type LoginEventsBefore = ApiSchemas['LoginEventsBeforeResponse'];
+
+/** What `purgeLoginEvents` deletes for the same moment. */
+export const countLoginEvents = (before: string) =>
+  getJson<LoginEventsBefore>(withQuery(`${ACCOUNTS}/login-events`, { before }));
+/** Everyone's records from before a moment, or all of one account. */
+export const purgeLoginEvents = (target: { before: string } | { accountId: string }) =>
   requestJson<ApiSchemas['PurgedResponse']>(
     withQuery(
       `${ACCOUNTS}/login-events`,
-      'olderThanDays' in target
-        ? { older_than_days: target.olderThanDays }
-        : { account_id: target.accountId },
+      'before' in target ? { before: target.before } : { account_id: target.accountId },
     ),
     { method: 'DELETE' },
   );
@@ -58,10 +58,17 @@ export type ProviderLinks = ApiSchemas['ProviderLinksResponse'];
 export const getProviderLinks = (issuer: string, signal?: AbortSignal) =>
   getJson<ProviderLinks>(withQuery(`${ACCOUNTS}/provider-links`, { issuer }), signal);
 
+/** How many users have a GitHub token saved, which a new address of GitHub's API leaves unused. */
+export const getGitHubTokens = (signal?: AbortSignal) =>
+  getJson<ApiSchemas['GitHubTokensResponse']>(`${ACCOUNTS}/github-tokens`, signal);
+
 export type ErasureResult = ApiSchemas['EraseAccountResponse'];
 
-export const eraseAccount = (accountId: string, confirm: string) =>
-  requestJson<ErasureResult>(accountPath(accountId, '/erase'), jsonRequest('POST', { confirm }));
+export const eraseAccount = (accountId: string, confirm: string, signal?: AbortSignal) =>
+  requestJson<ErasureResult>(
+    accountPath(accountId, '/erase'),
+    jsonRequest('POST', { confirm }, signal),
+  );
 
 export type OwnedTeam = ApiSchemas['OwnedTeamEntry'];
 
@@ -73,39 +80,50 @@ export const transferOwnedTeam = (accountId: string, teamId: string, userId: str
     jsonRequest('POST', { user_id: userId }),
   );
 
-type SignupDomain = ApiSchemas['SignupDomainEntry'];
-/** The server's setting allows only these two policies. */
-export type SignupDomains = Omit<ApiSchemas['SignupDomainsResponse'], 'approval_policy'> & {
-  approval_policy: 'manual' | 'domains';
-};
-
-export const listSignupDomains = () => getJson<SignupDomains>(`${ACCOUNTS}/signup-domains`);
-export const addSignupDomain = (domain: string) =>
-  requestJson<SignupDomains>(`${ACCOUNTS}/signup-domains`, jsonRequest('POST', { domain }));
-export const removeSignupDomain = (row: SignupDomain) =>
-  requestJson<SignupDomains>(
-    `${ACCOUNTS}/signup-domains/${encodeURIComponent(row.domain)}?wildcard=${row.is_wildcard}`,
-    { method: 'DELETE' },
-  );
-
 /** The compose form sends every field. */
 export type MailMessage = Required<ApiSchemas['BroadcastPreviewRequest']>;
 export type MailPreview = ApiSchemas['BroadcastPreviewResponse'];
 export type MailEntry = ApiSchemas['BroadcastEntry'];
+export type MailDetail = ApiSchemas['BroadcastDetailResponse'];
+export type AudienceCount = ApiSchemas['AudienceCount'];
 export type MailRecipient = ApiSchemas['BroadcastRecipientEntry'];
 
 export const previewMail = (message: MailMessage) =>
   requestJson<MailPreview>(`${MAIL}/preview`, jsonRequest('POST', message));
 export const testMail = (message: MailMessage) =>
   requestJson<{ ok: boolean }>(`${MAIL}/test`, jsonRequest('POST', message));
-export const createMail = (message: MailMessage, scheduledAt: string | null) =>
-  requestJson<MailEntry>(MAIL, jsonRequest('POST', { ...message, scheduled_at: scheduledAt }));
+/** How many people each choice would reach now. */
+export const mailAudience = () => getJson<ApiSchemas['AudienceResponse']>(`${MAIL}/audience`);
+/**
+ * `requestKey` stands for this one message: asked again with it, the server answers with the
+ * message that exists and sends nothing.
+ *
+ * With `repeatOnly` it is refused with `not_created` where there is no such message, so that asking
+ * never makes one.
+ */
+export const createMail = (
+  message: MailMessage,
+  scheduledAt: string | null,
+  requestKey: string,
+  repeatOnly = false,
+) =>
+  requestJson<MailEntry>(
+    MAIL,
+    jsonRequest('POST', {
+      ...message,
+      scheduled_at: scheduledAt,
+      request_key: requestKey,
+      ...(repeatOnly && { repeat_only: true }),
+    }),
+  );
 export const MAIL_PAGE = 50;
 export const RECIPIENT_PAGE = 100;
 export const listMail = (offset = 0) =>
-  getJson<ApiSchemas['BroadcastsResponse']>(`${MAIL}?limit=${MAIL_PAGE}&offset=${offset}`);
+  getJson<{ broadcasts: MailEntry[]; total: number }>(
+    `${MAIL}?limit=${MAIL_PAGE}&offset=${offset}`,
+  );
 export const mailDetail = (id: string, offset = 0, signal?: AbortSignal) =>
-  getJson<ApiSchemas['BroadcastDetailResponse']>(
+  getJson<MailDetail>(
     `${MAIL}/${encodeURIComponent(id)}?limit=${RECIPIENT_PAGE}&offset=${offset}`,
     signal,
   );

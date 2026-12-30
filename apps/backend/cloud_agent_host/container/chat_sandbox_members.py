@@ -16,7 +16,7 @@ from cloud_agent_host.bounded_output import (
     protocol_lines,
     text_chunks,
 )
-from cloud_agent_host.container import chat_sandbox_writers as writers
+from cloud_agent_host.container import chat_sandbox_writers as writers, member_preparation
 from cloud_agent_host.container.chat_sandbox_exec import spawn_target
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
@@ -26,6 +26,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SIGN_IN_ENV,
     ChatSandboxSpec,
     MemberProcessReceiptMissing,
+    validate_member_identity,
 )
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import (
@@ -39,15 +40,14 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     SandboxProcess,
 )
-from cloud_agent_host.member_setup import member_preparation
 
 if TYPE_CHECKING:
     import builtins
     import threading
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_host.container.member_preparation import MemberPreparation
     from cloud_agent_host.container.sandbox_commands import SandboxCommands
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
 
 
 MEMBER_REAPER_TARGET = "/usr/local/bin/member-process-reaper"
@@ -515,10 +515,7 @@ class MemberExecMixin(GuestRootExec):
         slot_id: int,
         user_uid: int,
     ) -> None:
-        if not 0 <= slot_id < spec.resident_slot_capacity:
-            raise ValueError("resident slot is outside this shared sandbox")
-        if user_uid != MEMBER_UID_BASE + slot_id:
-            raise ValueError("resident slot does not match its member uid")
+        validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
 
     @staticmethod
     def _parse_member_processes(payload: bytes) -> tuple[tuple[int, int], ...]:

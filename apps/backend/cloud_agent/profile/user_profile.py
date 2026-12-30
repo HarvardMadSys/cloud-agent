@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import io
+import struct
 import unicodedata
 import warnings
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from cloud_agent.schemas.user_profile import ProfileView
+from cloud_agent.schemas.user_profile import (
+    CompanionSpecies,  # noqa: TC001 - Pydantic model field.
+)
 from cloud_agent_shared.storable_fields import DbBigint
 
 MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024
@@ -31,11 +35,43 @@ class ProfileConflict(ValueError):
     """The profile changed after the owner opened its editor."""
 
 
-class ProfileResponse(ProfileView):
-    """The profile, the account email, and the account's fixed companion picture."""
+class CompanionResponse(BaseModel):
+    """The account's companion, in its plain habitat, and whether the owner chose it."""
 
-    email: str
+    companion: CompanionSpecies
+    companion_chosen: bool
     companion_data_url: str
+
+
+class ProfileResponse(CompanionResponse):
+    """The saved profile, the account email and the account's companion."""
+
+    first_name: str
+    last_name: str
+    image_data_url: str | None
+    revision: int
+    email: str
+
+
+class CompanionChoice(BaseModel):
+    """One companion as it would look on this account."""
+
+    companion: CompanionSpecies
+    data_url: str
+
+
+class CompanionChoices(BaseModel):
+    """Every companion an owner can choose, in the order they are offered."""
+
+    companions: list[CompanionChoice]
+
+
+class ChooseCompanion(BaseModel):
+    """The companion the owner picked."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    companion: CompanionSpecies
 
 
 class UpdateProfile(BaseModel):
@@ -84,6 +120,13 @@ def sanitize_profile_image(data_url: str) -> str:
                 if source.width * source.height > MAX_PROFILE_IMAGE_PIXELS:
                     raise ValueError("Choose an image with at most 16 million pixels.")
                 source.load()
+                # Turning the picture writes its EXIF again, which fails on malformed entries.
+                # Once read, the orientation is kept without the data, which is dropped anyway.
+                # A PNG or WebP can hold EXIF that cannot be read at all: it turns nothing.
+                with contextlib.suppress(SyntaxError, ValueError, struct.error):
+                    source.getexif()
+                for metadata in ("exif", "Raw profile type exif"):
+                    source.info.pop(metadata, None)
                 picture = ImageOps.exif_transpose(source).convert("RGBA")
                 picture.thumbnail((512, 512), Image.Resampling.LANCZOS)
                 clean = Image.new("RGBA", picture.size)

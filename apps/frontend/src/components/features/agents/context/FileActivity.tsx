@@ -2,8 +2,8 @@
 
 // What a conversation's own agent read, wrote, edited, searched and viewed, from the tool calls the
 // platform recorded. A number says what it is: recorded operations, recorded line churn (not the
-// workspace's Git diff), the scan's window (never all history). A delta the record did not carry is
-// a dash, never a zero.
+// workspace's Git diff), and how many calls were read. Lines that are not known are a dash, never a
+// zero.
 
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -25,7 +25,7 @@ import { FileReadError, FileRow } from './FileActivityRows';
 import { DashCard } from './dashboard/DashCard';
 import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 import { SearchField } from '@/components/ui/SearchField';
 import { compactCount } from '@/lib/metricFormat';
 import { ShowMore } from '@/components/ui/ShowMore';
@@ -208,13 +208,7 @@ function FileList({
             {moreError ? (
               <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
             ) : null}
-            <ShowMore
-              look="button"
-              busy={loadingMore}
-              list={rows}
-              onClick={() => void loadMore()}
-              className="ui-button-compact"
-            >
+            <ShowMore look="compact" busy={loadingMore} list={rows} onClick={() => void loadMore()}>
               {t(loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.loadMore')}
             </ShowMore>
           </li>
@@ -228,7 +222,6 @@ function Headline({ view }: { view: FileActivityApi }) {
   const { t } = useLocale();
   const totals = view.totals;
   const partial = totals.added_unknown_files > 0 || totals.removed_unknown_files > 0;
-  const unattributed = totals.unknown_path_operations + totals.search_unknown_scope;
   return (
     <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] text-muted">
       <span className="tabular-nums text-foreground">
@@ -249,9 +242,9 @@ function Headline({ view }: { view: FileActivityApi }) {
           {t('files.incomplete')}
         </span>
       ) : null}
-      {unattributed > 0 ? (
+      {totals.unattributed > 0 ? (
         <span title={t('files.unattributedTip')}>
-          {t('files.unattributed', { count: compactCount(unattributed) })}
+          {t('files.unattributed', { count: compactCount(totals.unattributed) })}
         </span>
       ) : null}
     </p>
@@ -259,9 +252,9 @@ function Headline({ view }: { view: FileActivityApi }) {
 }
 
 function coverageDetail(view: FileActivityApi, t: Translator): string {
-  const { events_scanned: events, turns, attempts } = view.coverage;
+  const { calls, turns, attempts } = view.coverage;
   return t('files.coverage.detail', {
-    events: compactCount(events),
+    calls: compactCount(calls),
     turns: compactCount(turns),
     attempts: compactCount(attempts),
   });
@@ -273,11 +266,11 @@ function Coverage({ view }: { view: FileActivityApi }) {
   const detail = coverageDetail(view, t);
   return (
     <p className="flex flex-wrap items-center gap-x-2 border-t border-border px-3 py-1 text-[12px] text-muted">
-      {coverage.events_capped ? (
+      {coverage.capped ? (
         <span className="text-status-warning">{t('files.coverage.cappedShort')}</span>
       ) : null}
       <span title={`${detail} ${t('files.coverage.notGit')}`}>
-        {t('files.coverage.short', { events: compactCount(coverage.events_scanned) })}
+        {t('files.coverage.short', { calls: compactCount(coverage.calls) })}
       </span>
     </p>
   );

@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { box, noUnknownCalls } from './fixture';
+import { box, noUnknownCalls, openWorkspace } from './fixture';
 import { expect, test } from './network-change';
 
 function added(path: string, lines: number) {
@@ -42,14 +42,14 @@ async function openChanges(
   const held: (() => Promise<void>)[] = [];
   let holding = hold;
   if (scratch) {
-    await page.route(/\/api\/v1\/agent\/jobs\/source(\/thread)?(\?|$)/, async (route) => {
+    await page.route(/\/api\/v1\/turns\/source(\/thread)?(\?|$)/, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       if (Array.isArray(body.jobs))
         body.jobs = body.jobs.map((job: object) => ({ ...job, repo: null }));
       await route.fulfill({ response, json: { ...body, repo: null } });
     });
-    await page.route('**/api/v1/agent/jobs/source/files**', (route) => {
+    await page.route('**/api/v1/tasks/source/files**', (route) => {
       const path = new URL(route.request().url()).searchParams.get('path') ?? '';
       if (path) read.push(path);
       const lines = files.find(([name]) => name === path)?.[1] ?? 0;
@@ -73,7 +73,7 @@ async function openChanges(
       return undefined;
     });
   }
-  await page.route('**/api/v1/agent/jobs/source/git/metadata*', (route) =>
+  await page.route('**/api/v1/tasks/source/git/metadata*', (route) =>
     route.fulfill({
       json: {
         available: true,
@@ -84,7 +84,7 @@ async function openChanges(
       },
     }),
   );
-  await page.route('**/api/v1/agent/jobs/source/git', (route) =>
+  await page.route('**/api/v1/tasks/source/git', (route) =>
     route.fulfill({
       json: {
         available: true,
@@ -98,8 +98,7 @@ async function openChanges(
     }),
   );
   await page.goto('/source');
-  await page.getByRole('button', { name: 'Open workspace' }).click();
-  await page.getByRole('tab', { name: /^Git/ }).click();
+  await openWorkspace(page, 'Changes');
   const git = page.getByLabel('Git workspace');
   const panel = page.locator('#workspace-panel-git');
   async function answer() {
@@ -175,13 +174,13 @@ test.describe('a count that could not be read', () => {
     const patch = FILES.map(([path, lines]) => added(path, lines)).join('\n');
     const changed = FILES.map(([path]) => ({ code: '??', path }));
     const status = { available: true, revision: 'b'.repeat(64), branch: 'main', changes: changed };
-    await page.route('**/api/v1/agent/jobs/source/git/metadata*', (route) =>
+    await page.route('**/api/v1/tasks/source/git/metadata*', (route) =>
       route.fulfill({
         status: 503,
         json: { error: { code: 'workspace_unavailable', message: 'The host is restarting.' } },
       }),
     );
-    await page.route('**/api/v1/agent/jobs/source/git', (route) =>
+    await page.route('**/api/v1/tasks/source/git', (route) =>
       route.fulfill({ json: { ...status, change_count: FILES.length, patch, commits: [] } }),
     );
     await page.goto('/source');

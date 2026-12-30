@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
-import { taskOpeningSeq, useTaskOpening, type TaskOpening } from './taskOpening';
+import { giveUpTaskOpening, taskOpeningSeq, useTaskOpening, type TaskOpening } from './taskOpening';
 
 /**
  * Archived, a settings page or an admin page being opened: its address, from the click until the
@@ -39,6 +39,7 @@ function subscribe(listener: () => void): () => void {
  * the section is the page already shown: the caller then follows the link itself.
  */
 export function openSection(href: string): boolean {
+  if (href === window.location.pathname) giveUpTaskOpening();
   if (!open || href === window.location.pathname) {
     settleSectionOpening();
     return false;
@@ -49,11 +50,14 @@ export function openSection(href: string): boolean {
 }
 
 /**
- * Another link, to `href`, was clicked. One to the page still shown takes the reader back to it at
- * once; from any other the router's answer is waited for, as without a section on its way.
+ * Another link was clicked, to `href`, which is not a task's page. One to the page still shown
+ * takes the reader back to it at once, from a section or a task on its way; from any other the
+ * router's answer is waited for, as without one.
  */
 export function returnToPage(href: string): void {
-  if (href === window.location.pathname) settleSectionOpening();
+  if (href !== window.location.pathname) return;
+  giveUpTaskOpening();
+  settleSectionOpening();
 }
 
 /** The shell's own way to move to a section. Returns what takes it back. */

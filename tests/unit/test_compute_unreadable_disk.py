@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_host_rotation_scripts import IDENTITY, INTENT, PROFILE, SOURCE
 
-from cloud_agent.application.release_inventory import require_empty
+from cloud_agent.application.compute.release_inventory import require_empty
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.host_bootstrap import _STOP, _WIPE, SshHostBootstrap
 from cloud_agent.providers.compute.keep_scripts import KEPT
@@ -155,17 +155,16 @@ def test_a_server_without_docker_whose_files_cannot_be_read_is_not_released(serv
     assert answer["unreadable"] == str(server.state / "docker")
 
 
-@pytest.mark.parametrize(
-    "script", [_INVENTORY, _QUIESCE, _STOP, _WIPE], ids=["scan", "quiesce", "stop", "wipe"]
-)
-@pytest.mark.parametrize("name", ["", "/.compute-identity.json"], ids=["directory", "marker"])
-def test_a_deployment_that_cannot_be_read_is_left_alone(server, script, name):
+def test_a_deployment_that_cannot_be_read_is_left_alone(server):
     """An empty deployment directory means that no Host was ever set up there."""
-    answer = server.run(script, server.root.parent / f"deployed{name}")
-    assert answer is not None
-    reasons = answer.get("blocked_reasons") or [answer.get("reason")]
-    assert reasons == ["deployment_identity_unreadable"]
-    assert server.calls.read_text() == ""
+    scripts = {"scan": _INVENTORY, "quiesce": _QUIESCE, "stop": _STOP, "wipe": _WIPE}
+    reasons = {}
+    for name, script in scripts.items():
+        for broken in ("", "/.compute-identity.json"):
+            answer = server.run(script, server.root.parent / f"deployed{broken}") or {}
+            said = answer.get("blocked_reasons") or [answer.get("reason")]
+            reasons[name, broken] = (said, server.calls.read_text())
+    assert reasons == dict.fromkeys(reasons, (["deployment_identity_unreadable"], ""))
 
 
 @pytest.mark.parametrize("name", ["docker", "containerd", f"cloud-agent/{HOST}"])

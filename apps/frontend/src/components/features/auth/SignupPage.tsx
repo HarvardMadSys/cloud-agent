@@ -7,6 +7,7 @@ import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   signupAccount,
@@ -18,7 +19,13 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { Refusal } from '@/lib/utils/errors';
-import { AccountNotice, AccountSteps, BackToLogin } from './AccountFrame';
+import {
+  ACCOUNT_LINK,
+  ACCOUNT_LINK_LINE,
+  AccountNotice,
+  AccountSteps,
+  BackToLogin,
+} from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { EmailCodeForm } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
@@ -28,7 +35,7 @@ import { ProviderSignInChoice } from './ProviderSignIn';
 import { TermsConsent, useTermsConsent } from './TermsConsent';
 import { shownTerms } from './termsContent';
 import { TurnstileWidget } from './TurnstileWidget';
-import { useAuthOptionsState } from './useAuthOptions';
+import { useAuthOptionsState } from '@/components/providers/useAuthOptions';
 
 type SignupMethod = 'email' | 'phone';
 
@@ -94,7 +101,7 @@ function HaveAccount() {
   return (
     <p className="border-t border-border pt-5 text-center text-sm text-secondary">
       {t('signup.haveAccount')}{' '}
-      <Link className="ui-focus-ring rounded-sm font-medium ui-link" href="/login">
+      <Link className={ACCOUNT_LINK} href="/login">
         {t('account.login')}
       </Link>
     </p>
@@ -173,7 +180,7 @@ function SignupCompleted({
       )}
       {withCode && <EmailCodeForm email={email} onVerified={onVerified} />}
       {!verified && (
-        <Link href="/resend-verification" className="block text-sm ui-link">
+        <Link href="/resend-verification" className={`block ${ACCOUNT_LINK_LINE}`}>
           {t('account.resend')}
         </Link>
       )}
@@ -268,13 +275,7 @@ function SignupUnavailable() {
     <AuthFormFrame title={t('account.signup')}>
       <AccountNotice error>{t('signup.optionsFailed')}</AccountNotice>
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
-          onClick={() => window.location.reload()}
-        >
-          {t('common.retry')}
-        </button>
+        <Button onClick={() => window.location.reload()}>{t('common.retry')}</Button>
         <BackToLogin />
       </div>
     </AuthFormFrame>
@@ -416,14 +417,15 @@ function ActiveSignupForm({
           />
         )}
         {!error && problem && <p className="text-xs text-secondary">{t(problem)}</p>}
-        <button
-          className="ui-button ui-button-primary ui-button-held w-full"
+        <Button
+          type="submit"
+          look="primary"
+          className="w-full"
           disabled={!busy && Boolean(problem)}
-          aria-disabled={busy}
-          aria-busy={busy}
+          busy={busy}
         >
           {busy ? t('account.saving') : t('account.signup')}
-        </button>
+        </Button>
       </form>
     </>
   );

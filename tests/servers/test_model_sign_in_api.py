@@ -26,12 +26,12 @@ from cloud_agent import settings
 from cloud_agent.api import model_connections as connections_api, model_sign_in as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application import model_connection_check as check, model_sign_in as flow
-from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.application.models import model_connection_check as check, model_sign_in as flow
+from cloud_agent.application.models.model_connections import model_connection_cipher
 from cloud_agent.source_control.source_control import SourceControlCipher
 
-START = "/v1/agent/model-sign-in"
-FINISH = "/v1/agent/model-sign-in/finish"
+START = "/v1/model-sign-in"
+FINISH = "/v1/model-sign-in/finish"
 _CIPHER_SECRET = "model-connection-test-encryption-key-0123456789"
 _ISSUED_KEY = "pk-issued-for-the-owner-0123456789abcdef"
 _WEB = "https://agents.example.org"
@@ -148,7 +148,9 @@ def key_endpoint(monkeypatch) -> KeyEndpoint:
 
     monkeypatch.setattr(flow, "guard_base_url", public)
     monkeypatch.setattr(
-        flow, "pinned_transport", lambda **_: httpx.MockTransport(endpoint.handler), raising=True
+        "cloud_agent.outbound.clients.pinned_transport",
+        lambda **_: httpx.MockTransport(endpoint.handler),
+        raising=True,
     )
     return endpoint
 
@@ -217,7 +219,7 @@ async def test_finish_exchanges_the_code_with_the_verifier_and_saves_a_verified_
     store = _Store()
     # Before: the Models page offers the provider by name and base URL.
     async with await _client(_app(store)) as client:
-        offered = (await client.get("/v1/agent/model-connections")).json()
+        offered = (await client.get("/v1/model-connections")).json()
     assert offered["sign_in"] == {
         "name": "Example Inference",
         "base_url": "https://api.provider.example/v1",
@@ -254,7 +256,7 @@ async def test_finish_exchanges_the_code_with_the_verifier_and_saves_a_verified_
 
     # Signed in now: neither the Models page nor a second start offers it again.
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         again = await client.post(START)
     assert listed["sign_in"] is None
     assert again.status_code == 409
@@ -466,7 +468,7 @@ async def test_nothing_is_offered_or_started_until_every_setting_is_filled_in():
     _configure(**{"model_sign_in.models": ""})
     store = _Store()
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         started = await client.post(START)
     assert listed["sign_in"] is None
     assert started.status_code == 404
@@ -478,7 +480,7 @@ async def test_switched_off_connections_offer_and_start_nothing(monkeypatch):
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "false")
     store = _Store()
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         started = await client.post(START)
     assert listed["sign_in"] is None
     assert started.status_code == 403

@@ -1,7 +1,8 @@
 'use client';
 
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
 import { usePageIsEarlier } from '@/lib/earlierRelease';
 
@@ -22,13 +23,9 @@ export function RenderErrorFallback({ reset }: { reset: () => void }) {
     <ScreenMessage
       title={t('shell.renderError.title')}
       actions={
-        <button
-          type="button"
-          onClick={earlier ? () => window.location.reload() : reset}
-          className="ui-button ui-button-secondary"
-        >
+        <Button onClick={earlier ? () => window.location.reload() : reset}>
           {t(earlier ? 'deployment.reload' : 'common.retry')}
-        </button>
+        </Button>
       }
     >
       {t(earlier ? 'deployment.earlier' : 'shell.renderError.body')}

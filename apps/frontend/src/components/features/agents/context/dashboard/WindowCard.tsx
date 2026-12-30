@@ -8,21 +8,24 @@
 // live one, or the one selected.
 
 import { useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
-import { relativeTime } from '@/components/features/usage/usagePresent';
+import { relativeTime } from '@/lib/api/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { Callout } from '@/components/ui/Callout';
+import { Button } from '@/components/ui/Button';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
-import { HATCH, PALETTE, labelOf, partOf } from './palette';
+import { HATCH, PALETTE } from '@/design/colors/context';
+import { labelOf, partOf } from './palette';
 import { PartsBar, barSpans, type BarPart, type BarSpan } from './PartsBar';
 import { requestLedger, type RequestLedger } from './requestLedger';
 import type { LoadedComposition } from './useComposition';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 
 interface Coverage {
   parts: { key: string; tokens: number; widthPct: number }[];
@@ -88,8 +91,7 @@ function readingOf(
   const own = latest?.point.index === point.index ? latest : null;
   const window = windowOf(point);
   const share = window && own && !own.compacted_after ? (point.prompt_tokens ?? 0) / window : 0;
-  // Null when the request has no stored event to read it at.
-  const read = point.event_id === null ? null : composition.value;
+  const read = composition.value;
   const ledger = read ? requestLedger(read) : null;
   const partsOf = read && composition.loading ? read.request : point;
   return {
@@ -168,6 +170,7 @@ export function WindowCard({
   onPart: (key: string) => void;
 }) {
   const { t, locale } = useLocale();
+  const title = useRef<HTMLHeadingElement>(null);
   if (!point) {
     return (
       <DashCard first title={t('dashboard.window.latest')}>
@@ -185,29 +188,30 @@ export function WindowCard({
   return (
     <DashCard
       first
+      titleRef={title}
       title={t(titleKey(reading.latest))}
       notes={windowNotes(reading, t)}
       aside={
         <span className="flex flex-wrap items-baseline gap-x-3 text-[13px] text-secondary">
           {!reading.latest && latest ? (
-            <button
-              type="button"
-              onClick={() => onSelect(latest.point.index)}
-              className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+            <Button
+              look="link"
+              onClick={() => {
+                // The button goes, and the card's title says what is shown now.
+                flushSync(() => onSelect(latest.point.index));
+                title.current?.focus({ preventScroll: true });
+              }}
+              className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
             >
               {t('dashboard.window.showLatest')}
-            </button>
+            </Button>
           ) : null}
           <span>{meta.filter(Boolean).join(' · ')}</span>
         </span>
       }
     >
       <Observed observed={point.prompt_tokens} window={reading.window} />
-      <Parts
-        reading={reading}
-        state={trackState(point.event_id === null ? null : composition)}
-        onPart={onPart}
-      />
+      <Parts reading={reading} state={trackState(composition)} onPart={onPart} />
       <Caption reading={reading} />
     </DashCard>
   );
@@ -273,9 +277,9 @@ function Caption({ reading }: { reading: Reading }) {
 }
 
 /** What stands for the parts when there is no ledger: reading, failed, or nothing to read. */
-function trackState(composition: LoadedComposition | null): TranslationKey {
-  if (composition?.loading) return 'contextRequest.loading';
-  if (composition?.error) return 'contextRequest.error';
+function trackState({ loading, error }: LoadedComposition): TranslationKey {
+  if (loading) return 'contextRequest.loading';
+  if (error) return 'contextRequest.error';
   return 'dashboard.window.noRecorded';
 }
 
@@ -372,7 +376,7 @@ function Parts({
   }
   const estimate = formatTokens(coverage?.estimate ?? 0);
   let name = t('dashboard.window.parts');
-  if (partsOf.event_id !== point.event_id) {
+  if (partsOf.span_id !== point.span_id) {
     const index = (partsOf.index + 1).toLocaleString(locale);
     name = t('dashboard.window.partsOf', { index, turn: partsOf.turn_no });
   }

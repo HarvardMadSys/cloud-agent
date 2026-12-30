@@ -62,7 +62,7 @@ requests across projects.
 ![Your portrait, a companion avatar with badges for your work areas, beside vibe-coding feedback cards for your next request](.github/readme/portrait-feedback.svg)
 
 - **Your portrait.** With no profile photo, your avatar is a generated
-  companion, fixed for your account. Its habitat takes the color of the area
+  companion that you choose. Its habitat takes the color of the area
   you ask about most. Badges show your leading areas: backend, frontend,
   testing, debugging, security, data, or deployment. They describe topics, not
   skill.
@@ -178,7 +178,7 @@ the complete stack on one machine:
 Open <http://127.0.0.1:13002>. The stack includes the web app, the account
 system, control plane, database, an enrolled host, and the six agent CLIs the
 sandbox image pins. No image carries Muse Code or Antigravity. An
-administrator installs them under **Admin → Settings → Agent versions**
+administrator installs them under **Admin → Agents**
 ([Installing Muse Code and Antigravity](docs/developer/operations.md#installing-muse-code-and-antigravity)).
 Like Grok Build, they take no model connection. Each runs only on its owner's
 own sign-in, once an administrator turns it on
@@ -203,6 +203,20 @@ Before you open it to untrusted users, read [SECURITY.md](SECURITY.md) and the
 The [local guide](deploy/local/README.md) covers configuration, logs, and
 parallel stacks.
 
+## Architecture
+
+The control plane decides what runs and keeps the records. Each host runs the
+agents, in sandboxes that its Sandbox Manager owns. An agent reaches GitHub,
+MCP servers, and models the deployment provides through relays, which hold the
+real credentials.
+
+![The browser reaches the web app and the control plane's API. The runner on each host claims turns and calls the Sandbox Manager, which runs the agent CLIs in a sandbox. The CLIs reach GitHub, MCP servers and provided models through the control plane's relays](.github/readme/architecture.svg)
+
+The code is three stacks of layers.
+[Code structure](docs/developer/code-structure.md) says what belongs in each.
+
+![Three stacks of layers. Web app: app, screens, parts, task, UI, platform, design. Control plane: programs, routes, application, adapters, capabilities, ports, schemas, settings, domain, foundation. Host: programs, supervisor, sessions, sandbox, network, engine, foundation](.github/readme/layers.svg)
+
 ## For developers
 
 The [developer README](docs/README.md) explains how Cloud Agent works, how to
@@ -213,8 +227,9 @@ lives. Read it, [CONTRIBUTING.md](CONTRIBUTING.md), and the
 ## Questions and bug reports
 
 Report bugs and ask questions in
-[GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues). Report
-vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+[GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues). Every
+issue created by an agent must have the `agent` label. Report vulnerabilities
+privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Acknowledgements
 

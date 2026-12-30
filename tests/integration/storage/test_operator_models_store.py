@@ -23,7 +23,7 @@ from cloud_agent.domain.model_connections import (
     model_paths,
 )
 from cloud_agent.domain.operator_models import ModelPrices
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent.storage.repositories.model_connections import PostgresModelConnectionRepository
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 
@@ -658,13 +658,35 @@ async def test_another_owners_residency_cannot_be_bound(
 
 async def test_the_key_health_mark_keeps_when_it_started(models) -> None:
     await _enabled(models)
-    await models.mark_operator_key_refused(connection_id=_ID, refused=True)
+    await models.mark_operator_key_refused(connection_id=_ID, config_revision=1, refused=True)
     first = (await models.get_operator_connection(connection_id=_ID))["key_refused_at"]
     assert first is not None
-    await models.mark_operator_key_refused(connection_id=_ID, refused=True)
+    await models.mark_operator_key_refused(connection_id=_ID, config_revision=1, refused=True)
     assert (await models.get_operator_connection(connection_id=_ID))["key_refused_at"] == first
-    await models.mark_operator_key_refused(connection_id=_ID, refused=False)
+    await models.mark_operator_key_refused(connection_id=_ID, config_revision=1, refused=False)
     assert (await models.get_operator_connection(connection_id=_ID))["key_refused_at"] is None
+
+
+async def test_a_late_answer_about_a_replaced_key_does_not_mark_the_new_one(models) -> None:
+    old = await _enabled(models)
+    new = await models.commit_verified_operator_update(
+        connection_id=_ID,
+        expected=old,
+        changes={"api_key_ciphertext": "another-ciphertext"},
+        model_checks={},
+    )
+    assert new["config_revision"] == old["config_revision"] + 1
+
+    async def mark(connection: dict[str, Any], refused: bool) -> Any:
+        await models.mark_operator_key_refused(
+            connection_id=_ID, config_revision=connection["config_revision"], refused=refused
+        )
+        return (await models.get_operator_connection(connection_id=_ID))["key_refused_at"]
+
+    assert await mark(old, True) is None
+    marked = await mark(new, True)
+    assert marked is not None
+    assert await mark(old, False) == marked
 
 
 async def test_hosts_that_reach_the_relay_are_counted(credential_store: Storage, models) -> None:

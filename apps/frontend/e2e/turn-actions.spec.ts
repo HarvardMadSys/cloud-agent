@@ -1,15 +1,19 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { ago, configure, event, hold, noUnknownCalls } from './fixture';
+import { ago, configure, hold, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, text } from './turns';
 
 const REPLY = 'The plots are in the workspace.';
 
 test.afterEach(noUnknownCalls);
 
+/** On a phone the button says how much changed. */
+const CHANGES = /^(View changes|1 changed file)$/;
+
 /** Opens a settled chat with changed files and a reply, and gives its row's actions. */
 async function open(page: Page, request: APIRequestContext, job: object = {}) {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await page.route('**/jobs/source/artifacts/images**', (route) =>
+  await page.route('**/tasks/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [] } }),
   );
   await configure(request, {
@@ -23,12 +27,12 @@ async function open(page: Page, request: APIRequestContext, job: object = {}) {
       },
     },
     changes: { source: [{ code: '??', path: 'plots/by-age.svg' }] },
-    threadEvents: { source: [event(1, 'message', { text: REPLY }, 10)] },
+    attempts: [attempt([text(REPLY, at(10))])],
   });
   await page.goto('/source');
   const row = page.locator('[data-block-key="source:footer"]');
   const actions = {
-    changes: row.getByRole('button', { name: 'View changes', exact: true }),
+    changes: row.getByRole('button', { name: CHANGES }),
     download: row.getByRole('button', { name: 'Download workspace', exact: true }),
     copy: row.getByRole('button', { name: 'Copy message', exact: true }),
     fork: row.getByRole('button', { name: 'Fork from here', exact: true }),
@@ -139,6 +143,7 @@ test.describe('on a phone', () => {
       if (index > 0) expect(left).toBeGreaterThanOrEqual(sides[index - 1][1] - 0.01);
     // The row is no taller for it.
     expect((await row.boundingBox())!.height).toBe(28);
+    // The ground of the first starts where the text does.
     expect(Math.abs(await indent(page))).toBeLessThan(1);
   });
 
@@ -148,6 +153,7 @@ test.describe('on a phone', () => {
       native_fork_unavailable: 'forking',
     });
     await expect(actions.fork).toHaveAttribute('aria-disabled', 'true');
+    await outlineGone(page);
     // Playwright waits for an enabled button before it taps one.
     await actions.fork.tap({ force: true });
     const reason = page.getByRole('tooltip');

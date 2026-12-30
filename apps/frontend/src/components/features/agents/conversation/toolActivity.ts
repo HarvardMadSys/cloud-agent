@@ -1,11 +1,11 @@
 // Read task and delegation arguments without deriving outcomes from tool success.
-import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
+import type { CallResult } from '../types';
 import { isStopNotice } from './stopNotice';
 import {
   asParsedRecord as record,
   firstText as text,
   parseJsonText as valueOf,
-} from '../trajectory/payload';
+} from '@/lib/payload';
 
 export interface ActivityTask {
   id?: string;
@@ -59,14 +59,7 @@ interface DelegationCall {
   input: unknown;
   /** The MCP server a Codex call went to; Claude names it in `tool` instead. */
   mcpServer?: string;
-  resultState?:
-    | 'received'
-    | 'failed'
-    | 'skipped'
-    | 'waiting'
-    | 'not_recorded'
-    | 'cancelled'
-    | 'unknown';
+  resultState: CallResult;
   output?: string;
   isError?: boolean;
   structuredOutput?: unknown;
@@ -294,25 +287,15 @@ function returnedText(
  * own result.
  */
 export function recordedDelegationReply(call: DelegationCall): DelegationReply | undefined {
-  if (
-    !['agent', 'task'].includes(toolKey(call.tool)) ||
-    isMcpCall(call.tool, call.mcpServer) ||
-    call.resultState === 'unknown'
-  ) {
+  const { resultState } = call;
+  if (!['agent', 'task'].includes(toolKey(call.tool)) || isMcpCall(call.tool, call.mcpServer)) {
     return undefined;
   }
-  if (call.resultState === 'waiting' || call.resultState === 'not_recorded') {
-    return { state: call.resultState };
-  }
-  const failed = call.isError === true || call.resultState === 'failed';
-  const cancelled = call.resultState === 'cancelled';
-  if (call.output === undefined && !failed && !cancelled) return { state: 'not_recorded' };
+  if (resultState === 'waiting' || resultState === 'not_recorded') return { state: resultState };
   const status = text(record(call.structuredOutput).status);
   // A stopped call's notice to the main agent is not what the subagent returned.
   const returned =
-    call.output === undefined ||
-    call.output === EMPTY_TOOL_OUTPUT ||
-    isStopNotice(call.resultState, call.isError)
+    call.output === undefined || isStopNotice(resultState, call.isError)
       ? { text: '', complete: true }
       : returnedText(call.output, call.outputTruncated === true);
   const details = {
@@ -320,8 +303,10 @@ export function recordedDelegationReply(call: DelegationCall): DelegationReply |
     ...(returned.text.trim() ? { text: returned.text } : {}),
     ...(returned.complete ? {} : { truncated: true }),
   };
-  if (cancelled) return { state: 'cancelled', ...details };
-  if (failed || returned.envelope === 'error') return { state: 'failed', ...details };
+  if (resultState === 'cancelled') return { state: 'cancelled', ...details };
+  if (resultState === 'failed' || returned.envelope === 'error') {
+    return { state: 'failed', ...details };
+  }
   const input = record(call.input);
   if (
     input.run_in_background === true ||

@@ -8,12 +8,13 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.host_calls import AnswersCalls, Asked, answers
 
 from cloud_agent import settings
 from cloud_agent.api import kept_logins as kept_logins_api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application.kept_logins import (
+from cloud_agent.application.models.kept_logins import (
     claim_kept_login,
     keep_chat_login,
     keep_terminal_sign_in,
@@ -22,10 +23,11 @@ from cloud_agent.application.kept_logins import (
     kept_sign_in_runtimes,
     owner_kept_logins,
 )
-from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.application.models.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.tokens import ENV_SIGNING_SECRET, mint_worker_token
+from cloud_agent_shared.contract.manager_terminals import TAKE_NEW_SIGN_IN
 from cloud_agent_shared.kept_logins import KeptLogin, encode_login, login_digest
 
 _KEY = "unit-test-user-credential-key-" + "0" * 16
@@ -206,15 +208,16 @@ async def test_an_owner_sees_only_the_agents_whose_sign_in_is_still_kept(deploym
     ]
 
 
-class _Host:
+class _Host(AnswersCalls):
     """A sandbox manager holding a chat's new sign-in, or none."""
 
     def __init__(self, answer: dict[str, Any]) -> None:
         self.answer = answer
         self.calls: list[dict[str, Any]] = []
 
-    async def new_sign_in(self, thread_id: str, **values: Any) -> dict[str, Any]:
-        self.calls.append({"thread_id": thread_id, **values})
+    @answers(TAKE_NEW_SIGN_IN)
+    async def new_sign_in(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append({**asked.path, **dict(asked.request)})
         return self.answer
 
 
@@ -360,7 +363,7 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
     logins = _Logins()
     logins.rows = [{"runtime": "codex"}]
     with _client(_Store(logins)) as client:
-        listed = client.get("/v1/agent/subscription-logins")
+        listed = client.get("/v1/subscription-logins")
         assert listed.json() == {
             "kept": [
                 {
@@ -371,10 +374,10 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
             ]
         }
         assert listed.headers["cache-control"] == "no-store"
-        assert client.delete("/v1/agent/subscription-logins/codex").status_code == 204
+        assert client.delete("/v1/subscription-logins/codex").status_code == 204
         # Nothing kept, or an agent whose sign-in is never kept.
-        assert client.delete("/v1/agent/subscription-logins/grok").status_code == 404
-        assert client.delete("/v1/agent/subscription-logins/claude-code").status_code == 404
+        assert client.delete("/v1/subscription-logins/grok").status_code == 404
+        assert client.delete("/v1/subscription-logins/claude-code").status_code == 404
         # No route answers the file itself.
-        assert client.get("/v1/agent/subscription-logins/codex").status_code == 405
+        assert client.get("/v1/subscription-logins/codex").status_code == 405
     assert logins.forgotten == [("owner", "codex"), ("owner", "grok")]

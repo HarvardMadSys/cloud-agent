@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.schemas.jobs import (
@@ -239,10 +239,14 @@ class AgentSessionArchiveResponse(BaseModel):
     sessions: list[AgentThreadArchiveResponse]
 
 
-class AgentThreadRenameRequest(BaseModel):
-    """An owner-selected title for the entire conversation."""
+class TaskChange(BaseModel):
+    """One change to a task: its title, whether it is archived, or whether it is pinned."""
 
-    title: str = Field(..., min_length=1, max_length=160)
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(None, min_length=1, max_length=160)
+    archived: bool | None = None
+    pinned: bool | None = None
 
     @field_validator("title", mode="before")
     @classmethod
@@ -250,19 +254,22 @@ class AgentThreadRenameRequest(BaseModel):
         """Validate the length of the trimmed title, including blank titles."""
         return value.strip() if isinstance(value, str) else value
 
+    @model_validator(mode="after")
+    def one_change(self) -> TaskChange:
+        """Each change commits by itself, so two in one request could end half done."""
+        if sum(value is not None for value in (self.title, self.archived, self.pinned)) != 1:
+            raise ValueError("send exactly one of title, archived and pinned")
+        return self
 
-class AgentThreadRenameResponse(BaseModel):
-    """The persisted title for the thread containing a requested job."""
+
+class TaskChanged(BaseModel):
+    """What the change saved; the fields it did not touch are null."""
 
     thread_id: str
-    title: str
-
-
-class AgentThreadPinResponse(BaseModel):
-    """Pin state for the thread containing a requested job."""
-
-    thread_id: str
-    pinned: bool
+    title: str | None = None
+    archived: bool | None = None
+    archived_at: str | None = None
+    pinned: bool | None = None
     pinned_at: str | None = None
 
 
@@ -299,30 +306,21 @@ class AgentThreadResponse(BaseModel):
     forked_from: AgentThreadForkSource | None = None
 
 
-class AgentThreadStatsResponse(BaseModel):
-    """Aggregate numbers for a thread, derived from its stored events.
-
-    Optional fields are ``null``, never ``0``, where the runtime reports no measure.
-    """
+class AgentSideChat(BaseModel):
+    """One side chat of a conversation. No task list has it."""
 
     thread_id: str
-    turns: int
-    tool_calls: int
-    failed_tool_calls: int
-    wall_seconds: float
-    model_seconds: float
-    tool_seconds: float
-    #: Mean time from a turn's first attempt starting to its first completed output, not a token.
-    first_output_seconds: float | None = None
-    #: Raw: Codex's includes the cache; Claude Code's and pi's do not.
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    cache_read_tokens: int | None = None
-    #: Codex reports a missing count as ``0``.
-    cache_write_tokens: int | None = None
-    #: ``None`` when it cannot be split.
-    uncached_input_tokens: int | None = None
-    #: Cache reads over all input.
-    cache_hit_ratio: float | None = None
-    output_tokens_per_second: float | None = None
-    tokens_source: str
+    #: Its newest turn: the one Stop ends and its page opens on.
+    job_id: str
+    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    #: The start of the first message sent in it; null while none was.
+    first_message: str | None
+    sandbox_id: str | None
+    fork_anchor_job_id: str | None
+    last_activity_at: str
+
+
+class AgentSideChatsResponse(BaseModel):
+    """A conversation's side chats, the one last active first."""
+
+    side_chats: list[AgentSideChat]

@@ -16,6 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
+from cloud_agent.application.workspace import chat_workspace
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
@@ -40,11 +41,11 @@ async def test_a_read_for_editing_reaches_the_host_with_a_saves_bound(monkeypatc
         manager = SandboxManagerClient("http://host", "sandbox-manager-secret", client=to_host)
         monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
         # The stand-in host has this workspace already.
-        monkeypatch.setattr(manager, "register_shared_sandbox", AsyncMock())
-        monkeypatch.setattr("cloud_agent.api.workspace._workspace_id", lambda _job: "athr_source")
+        monkeypatch.setattr(sandbox_manager_routing, "register_group", AsyncMock())
+        monkeypatch.setattr(chat_workspace, "chat_workspace_id", lambda _job: "athr_source")
         job_id = await _create_job(owner)
         _attach_shared_workspace(store, job_id)
-        url = f"/v1/agent/jobs/{job_id}/files"
+        url = f"/v1/tasks/{job_id}/files"
         answers = [
             await owner.get(url, params={"path": "a.txt", **more})
             for more in ({}, {"editing": "true"})

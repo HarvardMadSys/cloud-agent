@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (
     _api_key_secret as _api_key_secret,
     _attach_shared_workspace,
@@ -25,8 +26,11 @@ from tests.support.start_fences import fenced
 
 from cloud_agent.api import workspace
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
+from cloud_agent.application import conversation_access
+from cloud_agent.domain.errors import Refused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_files import DOWNLOAD_WORKSPACE, OPEN_PATH
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
 
 if TYPE_CHECKING:
@@ -40,18 +44,17 @@ if TYPE_CHECKING:
 _TEMPORARY = on_connection({"repo": None, "task_prompt": "write a script", "model": "glm-5.1"})
 
 
-def _no_repository_check(monkeypatch: pytest.MonkeyPatch, *modules: str) -> None:
-    """Fail the test if any of these modules asks whether a repository is entitled."""
+def _no_repository_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the test if a chat's access to a repository is asked for."""
 
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("a temporary workspace has no repository to check")
 
-    for module in modules:
-        monkeypatch.setattr(f"{module}.require_entitled_repo", refuse)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", refuse)
 
 
 async def _create_temporary(client: AsyncClient) -> dict[str, Any]:
-    created = await client.post("/v1/agent/jobs", json=_TEMPORARY)
+    created = await client.post("/v1/tasks", json=_TEMPORARY)
     assert created.status_code == 201, created.text
     return created.json()
 
@@ -60,9 +63,7 @@ async def test_null_repo_creates_a_temporary_workspace_and_follow_ups_on_the_fix
     client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No repository is checked, and the base is the empty commit every one starts from."""
-    _no_repository_check(
-        monkeypatch, "cloud_agent.application.job_admission", "cloud_agent.application.follow_ups"
-    )
+    _no_repository_check(monkeypatch)
 
     job = await _create_temporary(client)
 
@@ -71,7 +72,7 @@ async def test_null_repo_creates_a_temporary_workspace_and_follow_ups_on_the_fix
     # Nothing is published, so there is no branch to show.
     assert job["output_branch"] is None
     assert store.jobs[job["id"]]["repo"] is None
-    fetched = await client.get(f"/v1/agent/jobs/{job['id']}")
+    fetched = await client.get(f"/v1/turns/{job['id']}")
     assert fetched.json()["repo"] is None
 
     store.jobs[job["id"]]["state"] = "succeeded"
@@ -97,7 +98,7 @@ async def test_a_temporary_workspace_request_names_nothing_in_a_repository(
     client: AsyncClient, store: FakeStorage, body: dict[str, Any], detail: str
 ) -> None:
     """Leaving repo out is still refused, and repository settings need a repository."""
-    refused = await client.post("/v1/agent/jobs", json=body)
+    refused = await client.post("/v1/tasks", json=body)
 
     assert refused.status_code == 422
     assert detail in refused.text
@@ -111,10 +112,10 @@ async def test_lists_select_temporary_workspaces_or_one_repository(
     repo_job = await _create_job(client)
     temporary = await _create_temporary(client)
 
-    everything = await client.get("/v1/agent/jobs")
-    only_temporary = await client.get("/v1/agent/jobs", params={"temporary": "true"})
+    everything = await client.get("/v1/turns")
+    only_temporary = await client.get("/v1/turns", params={"temporary": "true"})
     contradiction = await client.get(
-        "/v1/agent/jobs", params={"temporary": "true", "repo": "owner/name"}
+        "/v1/turns", params={"temporary": "true", "repo": "owner/name"}
     )
 
     assert {job["id"] for job in everything.json()["jobs"]} == {repo_job, temporary["id"]}
@@ -127,12 +128,12 @@ async def test_lists_select_temporary_workspaces_or_one_repository(
     ("path", "method", "page"),
     [
         (
-            "/v1/agent/conversations",
+            "/v1/search/tasks",
             "list_conversations",
             {"conversations": [], "next_cursor": None},
         ),
         (
-            "/v1/agent/sessions",
+            "/v1/tasks",
             "list_sessions",
             {"sessions": [], "total": 0, "projects": [], "next_cursor": None},
         ),
@@ -183,7 +184,7 @@ async def test_a_temporary_claim_carries_its_owners_memories_and_no_repository_c
     mark = AsyncMock()
     monkeypatch.setattr(store, "task_memories", read, raising=False)
     monkeypatch.setattr(store, "mark_memories_used", mark, raising=False)
-    _no_repository_check(monkeypatch, "cloud_agent.application.turn_claim")
+    _no_repository_check(monkeypatch)
     app = _build_app(store)
     app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -223,7 +224,7 @@ class _ArchiveStream:
         self.closed = True
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     def __init__(self, archive: _ArchiveStream | SandboxManagerError) -> None:
         self.archive = archive
         self.calls: list[tuple[str, str]] = []
@@ -231,15 +232,14 @@ class _SandboxManager:
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
-        return None
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked) -> dict:
+        self.calls.append(("files", asked.workspace_id))
+        return {"path": asked.request.path, "kind": "directory", "entries": [], "writable": True}
 
-    async def files(self, workspace_id: str, path: str, *, profiling: Any = None) -> dict:
-        self.calls.append(("files", workspace_id))
-        return {"path": path, "kind": "directory", "entries": [], "writable": True}
-
-    async def workspace_archive(self, workspace_id: str) -> _ArchiveStream:
-        self.calls.append(("archive", workspace_id))
+    @answers(DOWNLOAD_WORKSPACE)
+    async def workspace_archive(self, asked: Asked) -> _ArchiveStream:
+        self.calls.append(("archive", asked.workspace_id))
         if isinstance(self.archive, SandboxManagerError):
             raise self.archive
         return self.archive
@@ -252,14 +252,14 @@ async def test_the_workspace_downloads_as_one_archive_from_its_host(
     stream = _ArchiveStream([b"\x1f\x8b", b"archive-bytes"])
     manager = _SandboxManager(stream)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
-    _no_repository_check(monkeypatch, "cloud_agent.api._workspace_repositories")
+    _no_repository_check(monkeypatch)
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)
         store.jobs[job["id"]]["title"] = "数据/分析"
         workspace_id = _attach_shared_workspace(store, job["id"])
-        listing = await client.get(f"/v1/agent/jobs/{job['id']}/files")
-        download = await client.get(f"/v1/agent/jobs/{job['id']}/workspace/archive")
+        listing = await client.get(f"/v1/tasks/{job['id']}/files")
+        download = await client.get(f"/v1/tasks/{job['id']}/workspace/archive")
 
     assert listing.status_code == 200, listing.text
     assert download.status_code == 200, download.text
@@ -289,7 +289,7 @@ async def test_a_workspace_over_the_hosts_download_limit_is_refused_whole(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)
         _attach_shared_workspace(store, job["id"])
-        refused = await client.get(f"/v1/agent/jobs/{job['id']}/workspace/archive")
+        refused = await client.get(f"/v1/tasks/{job['id']}/workspace/archive")
 
     assert refused.status_code == 413
     assert "1024 MiB download limit" in refused.json()["detail"]["error"]["message"]
@@ -352,7 +352,7 @@ async def test_a_download_gives_its_place_back_however_it_ends(
     assert open_streams(DOWNLOAD_SLOTS, owner) == 0
 
     manager.archive = SandboxManagerError(413, "The workspace is too large.")
-    with pytest.raises(HTTPException):
+    with pytest.raises(Refused, match="too large"):
         await download()
     assert open_streams(DOWNLOAD_SLOTS, owner) == 0
 
@@ -366,9 +366,9 @@ async def test_a_download_needs_an_owned_retained_workspace(
     store.jobs[theirs["id"]]["user_id"] = "someone-else"
     _attach_shared_workspace(store, theirs["id"])
 
-    not_yet = await client.get(f"/v1/agent/jobs/{job['id']}/workspace/archive")
-    missing = await client.get("/v1/agent/jobs/ajob_missing/workspace/archive")
-    foreign = await client.get(f"/v1/agent/jobs/{theirs['id']}/workspace/archive")
+    not_yet = await client.get(f"/v1/tasks/{job['id']}/workspace/archive")
+    missing = await client.get("/v1/tasks/ajob_missing/workspace/archive")
+    foreign = await client.get(f"/v1/tasks/{theirs['id']}/workspace/archive")
 
     assert not_yet.status_code == 409
     assert not_yet.json()["detail"]["error"]["type"] == "workspace_unavailable"

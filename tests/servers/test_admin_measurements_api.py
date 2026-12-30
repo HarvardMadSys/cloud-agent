@@ -10,13 +10,14 @@ import pytest
 from fastapi import FastAPI  # noqa: TC002 — used in a runtime annotation.
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.api.deps import get_storage
 from cloud_agent.app import create_app
 
 ADMIN = {"Authorization": "Bearer admin-measurements-test"}
-RUNS = "/admin/agent/profiling-runs"
-MEASUREMENTS = "/admin/agent/measurements"
+RUNS = "/v1/admin/profiling-runs"
+MEASUREMENTS = "/v1/admin/measurements"
 
 
 def _row(measurement_id: str = "msm_1", **overrides: object) -> dict[str, object]:
@@ -69,6 +70,7 @@ def setup(monkeypatch, capability):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-measurements-test")
     use_session_secret(monkeypatch)
     app = create_app()
+    use_services(app)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, operation_measurements=capability
     )
@@ -135,7 +137,7 @@ async def test_the_local_writer_exposes_its_bounds_and_loss_counts(setup):
     local.counts.dropped_full = 3
     measurement_writer.reset_writer(local)
     try:
-        response = await get(app, "/admin/agent/measurement-writer")
+        response = await get(app, "/v1/admin/measurement-writer")
     finally:
         measurement_writer.reset_writer(None)
 

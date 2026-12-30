@@ -1,16 +1,15 @@
 """What an administrator's action on an account would reach, counted before it is taken.
 
 Ending an account's work is
-:func:`cloud_agent.application.owner_termination.terminate_owner_access`; each count is a
+:func:`cloud_agent.application.accounts.owner_termination.terminate_owner_access`; each count is a
 row that pass changes. Erasure's counts are read with the statements erasure itself runs
 (:mod:`cloud_agent.storage._sql.local_erasure`).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent.ports.admin_queries import AdminAccountImpactQueries
 from cloud_agent.storage._sql.erasure_leftovers import (
     UNDELETED_SANDBOXES_SQL,
     account_holders,
@@ -99,16 +98,43 @@ WHERE v.kind = 'provider' AND starts_with(v.value_normalized, $1 || ' ')
   AND a.erased_at IS NULL
 """
 
+#: A row whose tokens GitHub refused (``clear_github_tokens``) stays, empty. A deleted account's
+#: stays until it is erased.
+_GITHUB_TOKENS_SQL = """
+SELECT count(*) FROM agent_github_accounts g
+WHERE g.access_token_ciphertext IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_local_accounts a WHERE a.id = g.user_id AND a.status = 'deleted'
+  )
+"""
 
-class PostgresAdminAccountImpactQueries(AdminAccountImpactQueries):
-    """Counts behind an administrator's confirmation of an account action or an issuer change."""
+
+class PostgresAdminAccountImpactQueries:
+    """Counts behind an administrator's confirmation of an account action or a changed address.
+
+    Nothing here is fenced by ownership: the routes that read it require an administrator.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared Agent database pool."""
         self._pool = pool
 
-    @override
     async def account_impact(self, account_id: str) -> dict[str, Any]:
+        """The account's counts, and ``termination_open``.
+
+        What ending its access stops: ``running_turns``, ``queued_turns``,
+        ``waiting_messages`` (in queues not paused yet), ``active_goals``,
+        ``live_sandboxes`` (running groups whose every member is its own),
+        ``resident_chats``, ``environment_runs`` (tests and prebuilds queued
+        or running), ``environment_actions`` and ``sessions`` (live sign-ins).
+        What erasure checks and settles: ``sandboxes`` not yet deleted,
+        ``unsettled_environment_runs`` a host has yet to clean up,
+        ``hosts_to_clear``, asked to delete what moved sandboxes left there,
+        ``left_on_removed_hosts`` with what removed hosts may still hold,
+        ``retained_archives`` and ``retained_snapshots`` left in the bucket,
+        ``team_environments`` it made in active teams, and the active teams it
+        owns, ``teams_alone`` and ``teams_shared``.
+        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -125,8 +151,12 @@ class PostgresAdminAccountImpactQueries(AdminAccountImpactQueries):
             found["termination_open"] = bool(await conn.fetchval(TERMINATION_OPEN_SQL, account_id))
         return found
 
-    @override
     async def provider_links(self, issuer: str, actor_account_id: str | None) -> dict[str, Any]:
+        """Accounts linked to the sign-in provider at ``issuer``.
+
+        ``accounts``, ``administrators``, ``provider_only`` (no other way to
+        sign in) and ``includes_you`` (``actor_account_id`` is one of them).
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_PROVIDER_LINKS_SQL, issuer, actor_account_id)
         return {
@@ -135,3 +165,8 @@ class PostgresAdminAccountImpactQueries(AdminAccountImpactQueries):
             "provider_only": int(row["provider_only"]),
             "includes_you": bool(row["includes_you"]),
         }
+
+    async def github_tokens(self) -> int:
+        """The users with a saved GitHub token, whatever address it is for."""
+        async with self._pool.acquire() as conn:
+            return int(await conn.fetchval(_GITHUB_TOKENS_SQL))

@@ -2,10 +2,12 @@
 
 import { useState } from 'react';
 
-import { bucketLabel, tickIndexes } from '@/components/features/usage/usagePresent';
+import { utcDayName } from '@/components/features/admin/dates';
+import { tickIndexes } from '@/lib/api/usagePresent';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import type { OperatorModelUsage } from '@/lib/api/adminOperatorModels';
 import { formatUsd } from '@/lib/money';
+import { dayBar } from '@/design/colors/charts';
 
 import { costByDay } from './connectionForm';
 
@@ -27,14 +29,12 @@ export function CostChart({
   const ticks = new Set(tickIndexes(days.length));
   // The day pointed at, otherwise the latest.
   const shown = Math.min(pointed ?? days.length - 1, days.length - 1);
-  const name = (day: string) =>
-    bucketLabel(day, 'day', locale, from.slice(0, 4) !== to.slice(0, 4));
   return (
     <div aria-hidden="true" data-testid="cost-chart" className="[container-type:inline-size]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-[13px] leading-5">
         <span className="text-secondary">{t('adminModels.usage.costByDay')}</span>
         <span className="tabular-nums">
-          {name(days[shown].day)} · {formatUsd(days[shown].cost)}
+          {utcDayName(days[shown].day, { locale })} · {formatUsd(days[shown].cost)}
         </span>
       </div>
       <div
@@ -49,7 +49,7 @@ export function CostChart({
           >
             {cost > 0 ? (
               <span
-                className={`block w-full max-w-16 rounded-t transition-colors motion-reduce:transition-none ${index === shown ? 'bg-foreground' : 'bg-muted group-hover:bg-foreground'}`}
+                className={`block w-full max-w-16 rounded-t transition-colors motion-reduce:transition-none ${dayBar(index === shown, false, cost, 'cost')}`}
                 style={{ height: `${Math.max(2, (cost / peak) * 100)}%` }}
               />
             ) : null}
@@ -68,7 +68,7 @@ export function CostChart({
               className="absolute left-0 top-0 whitespace-nowrap"
               style={{ transform: `translateX(${edge})` }}
             >
-              {name(day)}
+              {utcDayName(day, { locale, year: 'never' })}
             </span>
           );
         })}

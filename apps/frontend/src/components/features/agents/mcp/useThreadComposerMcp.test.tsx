@@ -216,3 +216,29 @@ it('ignores an old conversation update after switching threads', async () => {
   expect(result.current.choices).toEqual([]);
   expect(result.current.saving).toBe(false);
 });
+
+it.each([
+  ['was long ago', false],
+  ['failed', true],
+])('turns a server off with the permissions it has now when the last read %s', async (_, fails) => {
+  const before = binding({ enabled: true, tools: { search: 'allow' } });
+  const now = binding({ enabled: true, tools: { search: 'deny' } });
+  vi.mocked(getMcpThreadBindings).mockResolvedValueOnce({ bindings: [before] });
+  vi.mocked(updateMcpThreadBinding).mockResolvedValue({ bindings: [{ ...now, enabled: false }] });
+  const { result } = renderHook(() => useThreadComposerMcp('thread'));
+  await waitFor(() => expect(result.current.count).toBe(1));
+  if (fails) {
+    vi.mocked(getMcpThreadBindings).mockRejectedValueOnce(new Error('Away.'));
+    await act(async () => void result.current.reload());
+    expect(result.current.error).toBe('Away.');
+  }
+
+  // The chip of a server stays, and its button turns the server off.
+  vi.mocked(getMcpThreadBindings).mockResolvedValue({ bindings: [now] });
+  await act(async () => result.current.toggle(result.current.choices[0]!.connection, false));
+  expect(updateMcpThreadBinding).toHaveBeenCalledExactlyOnceWith(
+    'thread',
+    expect.objectContaining({ enabled: false, tools: { search: 'deny' } }),
+  );
+  expect(result.current.error).toBeNull();
+});

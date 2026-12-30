@@ -17,7 +17,7 @@ from cloud_agent.schemas.weather import WeatherResponse
 if TYPE_CHECKING:
     from cloud_agent.providers.weather import Place
 
-router = APIRouter(prefix="/v1/agent", tags=["weather"], route_class=SensitiveRoute)
+router = APIRouter(prefix="/v1", tags=["weather"], route_class=SensitiveRoute)
 
 #: Cloudflare's names, each with the largest number of degrees it can hold.
 _LATITUDE = ("cf-iplatitude", 90)

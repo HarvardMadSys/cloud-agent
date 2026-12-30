@@ -33,26 +33,36 @@ const skipBuildChecks = process.env.CLOUD_AGENT_BUILD_SKIP_CHECKS === '1';
 // build says that the page could not be displayed.
 const withoutVsCode = process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1';
 
+const ROOT = 'app/layout';
 const SHELL = 'app/(agents)/layout';
+const ADMIN = 'app/(agents)/admin/layout';
 
 /**
- * Sends what the shell around every page under `(agents)` is made of once, in a file of its own.
- * Next.js stops splitting a layout that is in many files already, and then sends a module the
- * layout shares with a page in both.
+ * Sends what a layout is made of once, in a file of its own that every page in it loads. Next.js
+ * stops splitting a layout that is in many files already, and then sends a module the layout
+ * shares with a page in both. What `without` names keeps its modules: the layouts around this one
+ * have files of their own.
  */
-function sendShellOnce(config) {
-  const { splitChunks } = config.optimization;
-  splitChunks.cacheGroups.shell = {
-    name: 'shell',
+function sendLayoutOnce(config, name, layout, without) {
+  config.optimization.splitChunks.cacheGroups[name] = {
+    name,
     enforce: true,
     // Below React and the large libraries, which Next.js gives files of their own.
     priority: 20,
-    chunks: (chunk) => Boolean(chunk.name?.startsWith('app/(agents)/')),
+    chunks: (chunk) => Boolean(chunk.name?.startsWith(layout.slice(0, -'layout'.length))),
     test: (module, { chunkGraph }) => {
       const names = Array.from(chunkGraph.getModuleChunksIterable(module), ({ name }) => name);
-      return names.includes(SHELL) && !names.includes('app/layout');
+      return names.includes(layout) && !without.some((other) => names.includes(other));
     },
   };
+}
+
+function sendLayoutsOnce(config) {
+  // The screen for a layout that failed shows when this file does not load, so what both need
+  // stays out of it.
+  sendLayoutOnce(config, 'root', ROOT, ['app/global-error']);
+  sendLayoutOnce(config, 'shell', SHELL, [ROOT]);
+  sendLayoutOnce(config, 'admin', ADMIN, [ROOT, SHELL]);
 }
 
 /**
@@ -96,6 +106,16 @@ const PDF_DATA_RULE = {
 const AGENT_API_RULE = {
   test: /[\\/]src[\\/]lib[\\/]api[\\/]agents\.ts$/,
   sideEffects: false,
+};
+
+/**
+ * The Markdown library's table of what SVG's attributes are called, which it reads for an `<svg>`
+ * that a plugin put into the text. No plugin here does, and raw HTML shows as text.
+ * Unit tests run with the whole table, so none would show that a new plugin needs it.
+ */
+const SVG_NAMES_RULE = {
+  test: /[\\/]property-information[\\/]lib[\\/]svg\.js$/,
+  loader: require.resolve('./scripts/no-svg-names-loader.js'),
 };
 
 /**
@@ -171,6 +191,18 @@ function serveExtensionHost(config) {
   );
 }
 
+/** The tabs Admin → Settings had before its subjects had addresses, and where each is now. */
+const SETTINGS_TABS = {
+  general: 'general',
+  accounts: 'sign-in',
+  content: 'tasks',
+  operations: 'tasks',
+  'models-category': 'models',
+  integrations: 'integrations',
+  compute: 'servers',
+  sandbox: 'sandboxes',
+};
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -189,11 +221,15 @@ const nextConfig = {
     leaveOutNodeParts(config, webpack);
     if (isServer || withoutVsCode) leaveOutVsCode(config, webpack);
     if (!dev && !isServer) {
-      sendShellOnce(config);
+      sendLayoutsOnce(config);
       sendVsCodeAsOne(config);
       sendExtensionHostWhole(config);
+      // Next.js names a file that some page loads first with a `-`, and any other with a `.`. The
+      // list of the files that load later is on every page, and had a line for each of the first.
+      config.output.chunkFilename = config.output.filename;
     }
     config.module.rules.push(AGENT_API_RULE);
+    config.module.rules.push(SVG_NAMES_RULE);
     config.module.rules.push(PDF_DATA_RULE);
     config.module.rules.push(VSCODE_LEFT_OUT_RULE);
     config.module.rules.push(VSCODE_NETWORK_RULE);
@@ -206,19 +242,60 @@ const nextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },
-  // Where the Usage page was. Not a page that calls `redirect()`: that one moves the reader in the
-  // browser, and a section the link names is then not scrolled to. Temporary, so that no browser
-  // keeps it for good.
+  // Where the Usage page, the mail to accounts and Activity's lists were. Not a page that calls
+  // `redirect()`: that one moves the reader in the browser, and a section the link names is then
+  // not scrolled to. Temporary, so that no browser keeps it for good. The query goes along.
   async redirects() {
     return [
       { source: '/settings/usage', destination: '/usage', permanent: false },
+      {
+        source: '/admin/users/mail',
+        destination: '/admin/users/announcements',
+        permanent: false,
+      },
+      { source: '/admin/sessions', destination: '/admin/activity', permanent: false },
+      { source: '/admin/conversations', destination: '/admin/activity', permanent: false },
+      {
+        source: '/admin/activity',
+        has: [{ type: 'query', key: 'level', value: 'sandboxes' }],
+        destination: '/admin/sandboxes',
+        permanent: false,
+      },
       // A tab of the settings until it got a page.
+      {
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: 'versions' }],
+        destination: '/admin/agents',
+        permanent: false,
+      },
       {
         source: '/admin/settings',
         has: [{ type: 'query', key: 'tab', value: 'models' }],
         destination: '/admin/models',
         permanent: false,
       },
+      {
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: 'admin-tokens' }],
+        destination: '/admin/security#admin-tokens',
+        permanent: false,
+      },
+      // The form for an account has a page of its own.
+      {
+        source: '/admin/settings',
+        has: [
+          { type: 'query', key: 'tab', value: 'compute' },
+          { type: 'query', key: 'add' },
+        ],
+        destination: '/admin/settings/servers/cloud-accounts',
+        permanent: false,
+      },
+      ...Object.entries(SETTINGS_TABS).map(([tab, subject]) => ({
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: tab }],
+        destination: `/admin/settings/${subject}`,
+        permanent: false,
+      })),
     ];
   },
 };

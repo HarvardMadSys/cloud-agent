@@ -9,7 +9,10 @@ import {
 import { isTooLarge } from '../readFailures';
 import type { AgentJob } from '../types';
 import { fullViewStatus } from './workspaceGitMetadata';
-import { announceWorkspaceGit, nextWorkspaceRead } from './workspaceGitNews';
+import {
+  announceWorkspaceGit,
+  nextWorkspaceRead,
+} from '@/components/features/agents/workspaceGitNews';
 
 /** At the host's 2 MiB response cap, eight retained full views cost at most 16 MiB. */
 const MAX_WORKSPACE_GIT_CACHE_ENTRIES = 8;

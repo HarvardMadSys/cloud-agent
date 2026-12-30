@@ -354,7 +354,7 @@ def _existing_ssh_registration(transport: SshTransport) -> ComputeProviderRegist
 
 
 # In both clouds' forms a "setting" field is set once under the provider's
-# defaults in Settings → Compute: Add server shows it and sends none, and a
+# defaults in Settings → Servers: Add server shows it and sends none, and a
 # request that leaves it out takes the saved value.
 
 

@@ -1,0 +1,721 @@
+"""The model relay: a sandbox's agent calls a provided model without holding its key.
+
+A member's CLI holds a residency's ``amd.`` placeholder as its API key. On every request the
+relay resolves it to the running, leased turn it speaks for, forwards the request to the
+connection's own endpoint with the deployment's key, and records for the turn's owner what the
+answer says it used, by estimate when it named nothing.
+
+It is not a proxy: the destination is the connection's Base URL, only the inference and listing
+paths an agent CLI calls are forwarded, only for a model the connection lists and an agent can
+use there, and only listed headers and query parameters go on, because a gateway may take a
+``model`` from the query over the one the body names. A credential that is not a placeholder is
+refused.
+
+An owner's own connection comes this way while the deployment holds a secret its sign-in
+provider must be sent: with the owner's key and the deployment's secret, neither of which the
+sandbox holds, and nothing is recorded.
+
+Nothing of a request or an answer is stored or logged. A provider's 401 is answered as a 502,
+which no CLI reads as its own credential being wrong. See "Provided models" in
+``docs/developer/operations.md``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import TYPE_CHECKING, Any
+
+import httpx
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
+
+from cloud_agent.api._held_answers import RelayedAnswer
+from cloud_agent.api.deps import bearer_token, get_storage
+from cloud_agent.application.models.model_connection_check import guard_base_url
+from cloud_agent.application.models.model_connection_stream import CheckStop
+from cloud_agent.application.models.model_connections import (
+    model_connection_cipher,
+    operator_connection_cipher,
+)
+from cloud_agent.application.models.model_sign_in_secret import secret_headers
+from cloud_agent.crypto.credential_cipher import CredentialCipherError
+from cloud_agent.domain.model_connections import model_paths
+from cloud_agent.domain.model_usage import UsageReader
+from cloud_agent.domain.operator_models import RelayQueryRefused, relay_query, relay_route
+from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.addresses import EndpointRejected, look_up_for
+from cloud_agent.outbound.clients import AddressPolicy
+from cloud_agent.relays.bodies import BODY_DEADLINE_S, BodyLate, BodyTooLarge, whole_body
+from cloud_agent.relays.forwarding import (
+    upstream_answer,
+    upstream_client,
+    upstream_request,
+)
+from cloud_agent.relays.limits import RETRY_AFTER_S, RelayBusy
+from cloud_agent.relays.live_turn import NoRunningTurn, log_for, running_turn, turn_after_wait
+from cloud_agent.relays.model.admitted import Admitted, settling
+from cloud_agent.relays.model.charges import (
+    CUT_REQUESTS_S,
+    PendingCharges,
+    end_tasks,
+    report_unfinished,
+)
+from cloud_agent.relays.model.key_checks import check_key, key_refused
+from cloud_agent.relays.model.limits import MAX_BODY_BYTES, ModelLimits, ReadFailed
+from cloud_agent.relays.model.refusals import Refused, busy, path_as_sent, refusal
+from cloud_agent.relays.model.services import ModelRelayServices
+from cloud_agent.relays.placeholder import NotAPlaceholder, Placeholder
+from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
+from cloud_agent.workers.process_services import services_of
+from cloud_agent_shared.shared_protocol import is_residency_model_credential
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+
+    from cloud_agent.domain.model_request import ModelRequest
+    from cloud_agent.domain.operator_models import RelayRoute
+    from cloud_agent.relays.limits import RelaySlot
+    from cloud_agent.relays.model.direct_route import DirectRoute
+    from cloud_agent.storage.assembly import Storage
+
+logger = get_logger("cloud_agent.model_relay")
+
+router = APIRouter()
+
+#: The only headers of a provider's answer that go back to the sandbox: what the agent CLIs read
+#: to decode it, tell its errors apart and back off. Never a cookie, the organization or project
+#: the deployment's key belongs to, or a redirect's destination.
+_ANSWER_HEADERS = frozenset(
+    {
+        "content-type",
+        "content-length",
+        "content-encoding",
+        "request-id",
+        "x-request-id",
+        "x-oai-request-id",
+        "cf-ray",
+        "retry-after",
+        "retry-after-ms",
+        "x-should-retry",
+        "openai-model",
+        "x-reasoning-included",
+        "x-models-etag",
+    }
+)
+#: And the rate-limit headers, Anthropic's and OpenAI's, by their prefixes.
+_ANSWER_HEADER_PREFIXES = ("anthropic-ratelimit-", "x-ratelimit-")
+#: The only headers of a client's request that go on to the provider, beside the ones the relay
+#: writes itself. A provider reads some headers as instructions about the key (which
+#: organization to bill, for one), and a sandbox is lent the key's use, not that authority.
+_FORWARDED_HEADERS = frozenset(
+    {
+        "accept",
+        "user-agent",
+        "anthropic-version",
+        "anthropic-beta",
+        "openai-beta",
+    }
+)
+#: The credential a member's CLI holds as its API key.
+_PLACEHOLDER = Placeholder(is_residency_model_credential, parse_residency_model_token)
+#: Logged for a request whose caller left before the provider answered.
+_CALLER_LEFT = 499
+
+#: A test replaces it through :func:`get_pending`.
+_PENDING = PendingCharges()
+
+
+def get_pending() -> PendingCharges:
+    """Dependency: the process's charges not written yet."""
+    return _PENDING
+
+
+#: A test replaces it through :func:`get_limits`.
+_LIMITS = ModelLimits()
+
+
+def get_limits() -> ModelLimits:
+    """Dependency: the process's requests in flight and the bodies it holds."""
+    return _LIMITS
+
+
+def close_limits() -> None:
+    """Before the process stops: end the process large bodies are decoded in."""
+    _LIMITS.close()
+
+
+async def close_pending() -> None:
+    """Before the process stops, while its database is open: record what it still owes.
+
+    That is every request the stop cut, then the charges that could not be written before.
+    """
+    await end_tasks(SERVING, timeout=CUT_REQUESTS_S)
+    await end_tasks(settling, timeout=CUT_REQUESTS_S)
+    report_unfinished(settling)
+    await _PENDING.close()
+
+
+def get_relay_client(request: Request) -> httpx.AsyncClient:
+    """Dependency: the listener's upstream client."""
+    return services_of(request.app, ModelRelayServices).upstream
+
+
+def get_endpoint_guard() -> Callable[[str], Awaitable[None]]:
+    """Dependency: public IPv4 only, and the dial is pinned to the addresses checked."""
+    return guard_base_url
+
+
+def get_direct_route(request: Request) -> DirectRoute | None:
+    """Dependency: the provider this listener reaches inside its own network, if any."""
+    return services_of(request.app, ModelRelayServices).direct_route
+
+
+def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    """The client the relay forwards with: only to addresses checked in the task, with no proxy."""
+    return upstream_client(AddressPolicy.USER_NAMED, transport, trust_env=False)
+
+
+#: The requests this process is serving (``HoldRequests``).
+SERVING: set[asyncio.Task[Any]] = set()
+
+
+def _presented(request: Request) -> str | None:
+    """The credential a request carries, as ``x-api-key`` or a bearer token."""
+    key = (request.headers.get("x-api-key") or "").strip()
+    if key:
+        return key
+    return bearer_token(request.headers.get("authorization"), any_case=True)
+
+
+def _live_connection(caller: dict[str, Any]) -> dict[str, Any]:
+    """The connection this residency's process may still use, or refuse."""
+    connection = caller.get("connection")
+    current = (
+        connection is not None
+        and connection.get("deleted_at") is None
+        and connection.get("enabled")
+        and caller.get("bound_revision") == connection.get("credential_revision")
+    )
+    if not current and caller.get("owned"):
+        raise Refused(
+            403,
+            "model_connection_unusable",
+            "The model connection this task runs on was changed, disabled or deleted.",
+        )
+    if not current:
+        raise Refused(
+            403,
+            "provided_unavailable",
+            "This deployment no longer provides the model source this task runs on.",
+        )
+    assert connection is not None
+    return connection
+
+
+def _admit_model(admitted: Admitted, read: ModelRequest) -> None:
+    """Check the request names one model, which an agent can use on the connection."""
+    if read.model is None:
+        raise Refused(400, "invalid_request", "The request body must be JSON naming a model.")
+    if read.repeats_a_field:
+        # Python keeps the last of repeated keys, and a gateway may keep the first.
+        raise Refused(400, "invalid_request", "The request body repeats a field.")
+    if not read.names_one_model:
+        raise Refused(
+            403,
+            "model_not_allowed",
+            "A request may name only its one model; model fallbacks, routes and extra_body are "
+            "not relayed.",
+        )
+    if not model_paths(admitted.connection, read.model):
+        raise Refused(
+            403,
+            "model_not_allowed",
+            "No agent can use that model on the model connection this task runs on."
+            if admitted.owned
+            else "This deployment does not provide that model to this task.",
+        )
+    admitted.model = read.model
+    admitted.prices = (admitted.caller.get("prices") or {}).get(read.model)
+    admitted.estimated_tokens = read.estimated_tokens
+
+
+def _upstream_headers(
+    request: Request, *, route: RelayRoute, api_key: str, base_url: str
+) -> dict[str, str]:
+    """The headers the provider is sent: the client's few that matter, and the key.
+
+    The key goes as the path's API takes it, whichever way the client carried its placeholder;
+    on the one listing both APIs share it goes as the client carried it. The deployment's secret
+    is written after the client's headers, so nothing a sandbox sends stands in for it.
+    """
+    headers = {
+        name: value for name, value in request.headers.items() if name.lower() in _FORWARDED_HEADERS
+    }
+    headers.update(secret_headers(base_url))
+    # The answer is read for its usage on the way back, so the provider is asked not to encode
+    # it.
+    headers["accept-encoding"] = "identity"
+    carried_as_api_key = bool((request.headers.get("x-api-key") or "").strip())
+    if route.anthropic or (route.either_api and carried_as_api_key):
+        headers["x-api-key"] = api_key
+    else:
+        headers["authorization"] = f"Bearer {api_key}"
+    return headers
+
+
+def _downstream_headers(response: httpx.Response) -> dict[str, str]:
+    """The headers of the provider's answer that go back to the sandbox (``_ANSWER_HEADERS``)."""
+    return {
+        name: value
+        for name, value in response.headers.items()
+        if name.lower() in _ANSWER_HEADERS or name.lower().startswith(_ANSWER_HEADER_PREFIXES)
+    }
+
+
+@router.api_route("/{path:path}", methods=["GET", "POST"], include_in_schema=False)
+async def relay(
+    path: str,
+    request: Request,
+    store: Storage | None = Depends(get_storage),
+    http: httpx.AsyncClient = Depends(get_relay_client),
+    pending: PendingCharges = Depends(get_pending),
+    guard: Callable[[str], Awaitable[None]] = Depends(get_endpoint_guard),
+    limits: ModelLimits = Depends(get_limits),
+    direct: DirectRoute | None = Depends(get_direct_route),
+) -> Response:
+    """Forward one model request with the key the sandbox does not hold, or refuse it."""
+    del path  # The route is decided from the path exactly as it was sent.
+    raw_path = path_as_sent(request.scope)
+    started = time.monotonic()
+    admitted: Admitted | None = None
+    try:
+        admitted = await _admit(request, store, pending, limits, raw_path)
+        body = await _read(request, admitted, limits)
+        response = await _forward(request, http, guard, direct, admitted, body, raw_path)
+    except Refused as refused:
+        if admitted is not None:
+            admitted.release()
+        _log(admitted, request, raw_path, refused.status, started, refused.code)
+        return refusal(raw_path, refused)
+    except BaseException:
+        if admitted is not None:
+            try:
+                if admitted.sent:
+                    # The provider may have served it, whatever failed here afterwards.
+                    await admitted.charge_estimate()
+            finally:
+                admitted.release()
+        raise
+    if not isinstance(response, RelayedAnswer):
+        # An answer that is streamed gives the request's place back when it ends.
+        admitted.release()
+    _log(admitted, request, raw_path, response.status_code, started, None)
+    return response
+
+
+async def _admit(
+    request: Request,
+    store: Storage | None,
+    pending: PendingCharges,
+    limits: ModelLimits,
+    raw_path: str,
+) -> Admitted:
+    """Resolve the placeholder to its turn and settle whether this request may go on.
+
+    Before any of its body is read, so one that may not costs no more than this.
+    """
+    try:
+        residency = _PLACEHOLDER.residency(_presented(request))
+    except NotAPlaceholder:
+        raise Refused(
+            401, "invalid_credential", "This relay accepts only a task's own credential."
+        ) from None
+    except InvalidAgentToken:
+        raise Refused(
+            401, "invalid_credential", "This credential is not one this relay issued."
+        ) from None
+    except SigningKeyMissing:
+        # Not a 401, which a CLI reports as a bad API key and does not retry.
+        raise Refused(
+            503,
+            "relay_unavailable",
+            "The model relay cannot verify credentials at the moment. Try again shortly.",
+            retry_after=RETRY_AFTER_S,
+        ) from None
+    if store is None:
+        raise Refused(503, "relay_unavailable", "The model relay has no database configured.")
+    try:
+        # Before the turn is looked up, so that these lookups are bounded too.
+        slot = limits.admit(residency)
+    except RelayBusy as past:
+        raise busy(past) from None
+    resolved_at = time.monotonic()
+    try:
+        caller = await running_turn(store.operator_models.resolve_model_relay_caller, residency)
+        log_for(caller)
+        look_up_for(str(caller["user_id"]))
+        connection = _live_connection(caller)
+        route = relay_route(str(connection["base_url"]), request.method, raw_path)
+        if route is None:
+            raise Refused(404, "not_found", "This relay does not forward that path.")
+        query = _query(route, request.url.query)
+    except NoRunningTurn:
+        slot.release()
+        raise _no_turn(_BETWEEN_TURNS) from None
+    except BaseException:
+        slot.release()
+        raise
+    return Admitted(
+        store=store,
+        pending=pending,
+        caller=caller,
+        residency=residency,
+        resolved_at=resolved_at,
+        route=route,
+        query=query,
+        slot=slot,
+    )
+
+
+def _no_turn(message: str) -> Refused:
+    # Not a 401, which a CLI reports as a bad API key.
+    return Refused(409, "no_running_turn", message)
+
+
+_BETWEEN_TURNS = "This chat has no running turn, so it cannot reach a model."
+
+
+async def _recheck_turn(admitted: Admitted) -> None:
+    """Read the turn and its connection again if the body took a while, never another turn's.
+
+    The route stays: a connection moved to another Base URL has another credential revision.
+    """
+    assert admitted.residency is not None
+    try:
+        caller = await turn_after_wait(
+            admitted.store.operator_models.resolve_model_relay_caller,
+            admitted.residency,
+            since=admitted.resolved_at,
+        )
+    except NoRunningTurn:
+        raise _no_turn(_BETWEEN_TURNS) from None
+    if caller is None:
+        return
+    if caller["attempt_id"] != admitted.caller["attempt_id"]:
+        raise _no_turn("The turn that sent this request ended before it arrived.")
+    _live_connection(caller)
+    admitted.caller = caller
+
+
+async def _body(request: Request, slot: RelaySlot) -> bytes:
+    """The request's body, whole and counted in ``slot``, or a refusal."""
+    try:
+        return await whole_body(request, slot, max_bytes=MAX_BODY_BYTES, deadline_s=BODY_DEADLINE_S)
+    except BodyTooLarge:
+        raise Refused(413, "request_too_large", "The request body is too large to relay.") from None
+    except BodyLate:
+        raise Refused(408, "request_timeout", "The request body did not arrive in time.") from None
+    except RelayBusy as past:
+        raise busy(past) from None
+
+
+async def _read(request: Request, admitted: Admitted, limits: ModelLimits) -> _HeldBody:
+    """The request's body, held in the relay's limits; checked when it names a model."""
+    slot = admitted.slot
+    assert slot is not None
+    if request.method == "POST" and not _sent_as_json(request):
+        raise Refused(
+            415,
+            "unsupported_media_type",
+            "The request body must be sent as JSON (Content-Type: application/json).",
+        )
+    body = await _body(request, slot) if request.method == "POST" else b""
+    read = None
+    if admitted.route is not None and admitted.route.names_model:
+        try:
+            read = await limits.read(slot, body)
+        except ReadFailed:
+            logger.warning(
+                "agent_model_relay_read_failed",
+                extra={"event": "agent_model_relay_read_failed"},
+                exc_info=True,
+            )
+            raise Refused(
+                503,
+                "relay_unavailable",
+                "The model relay could not read this request. Try again.",
+                retry_after=RETRY_AFTER_S,
+            ) from None
+    await _recheck_turn(admitted)
+    if read is not None:
+        _admit_model(admitted, read)
+    return _HeldBody(body, slot)
+
+
+def _sent_as_json(request: Request) -> bool:
+    """Whether a request's body is sent as ``application/json``, with any parameters, or untyped.
+
+    The provider must read the same document the relay did: a gateway that takes a form would
+    read a ``model`` the relay never saw.
+    """
+    content_type = request.headers.get("content-type")
+    if content_type is None:
+        return True
+    return content_type.split(";", 1)[0].strip().lower() == "application/json"
+
+
+class _HeldBody:
+    """A request body read, counted in the relay's limits until it is handed to the provider."""
+
+    __slots__ = ("_body", "_slot", "size")
+
+    def __init__(self, body: bytes, slot: RelaySlot) -> None:
+        """Hold ``body``, which ``slot`` counts."""
+        self._body = body
+        self._slot = slot
+        self.size = len(body)
+
+    async def stream(self) -> AsyncIterator[bytes]:
+        """The body, once: let go of here, and in the count, as soon as it has gone."""
+        body, self._body = self._body, b""
+        yield body
+        del body
+        self._slot.sent()
+
+
+def _query(route: RelayRoute, query: str) -> str:
+    """The query to forward with ``route``'s path, or refuse the request."""
+    try:
+        return relay_query(route, query)
+    except RelayQueryRefused as refused:
+        raise Refused(
+            400,
+            "query_not_allowed",
+            f"This relay does not forward the query parameter {refused.parameter[:64]!r} "
+            "on this path.",
+        ) from None
+
+
+def _provider_key(admitted: Admitted) -> str:
+    """The key the request goes on with: the deployment's, or the owner's own."""
+    cipher = model_connection_cipher() if admitted.owned else operator_connection_cipher()
+    try:
+        return cipher.decrypt(str(admitted.connection["api_key_ciphertext"]))
+    except CredentialCipherError:
+        raise Refused(
+            503, "relay_unavailable", "This deployment cannot read the provider key."
+        ) from None
+
+
+async def _send(
+    request: Request,
+    client: httpx.AsyncClient,
+    guard: Callable[[str], Awaitable[None]],
+    direct: DirectRoute | None,
+    admitted: Admitted,
+    api_key: str,
+    body: _HeldBody,
+    raw_path: str,
+) -> httpx.Response | None:
+    """Hand the request to the connection's endpoint: its answer, or ``None`` once the caller left."""
+    base_url = str(admitted.connection["base_url"])
+    route = admitted.route
+    assert route is not None
+    unreachable = Refused(
+        502, "provider_unreachable", "The model provider could not be reached from the relay."
+    )
+    origin = httpx.URL(base_url).copy_with(raw_path=b"/")
+    target = raw_path + (f"?{admitted.query}" if admitted.query else "")
+    headers = _upstream_headers(request, route=route, api_key=api_key, base_url=base_url)
+    try:
+        if direct is not None and direct.serves(base_url):
+            # The provider still reads which of its sites was asked.
+            headers["host"] = origin.netloc.decode("ascii")
+            origin = await direct.origin()
+        else:
+            await guard(base_url)
+    except (CheckStop, EndpointRejected):
+        raise unreachable from None
+    content = None
+    if request.method == "POST":
+        # Its length written out, not chunked, and its type the one it was read as, never the
+        # client's.
+        headers["content-length"] = str(body.size)
+        headers["content-type"] = "application/json"
+        content = body.stream()
+    try:
+        upstream = upstream_request(
+            client,
+            request.method,
+            origin.copy_with(raw_path=target.encode("latin-1")),
+            headers=headers,
+            content=content,
+        )
+        admitted.sent = True
+        return await _unless_left(request, upstream_answer(client, upstream))
+    except httpx.HTTPError:
+        raise unreachable from None
+
+
+async def _forward(
+    request: Request,
+    client: httpx.AsyncClient,
+    guard: Callable[[str], Awaitable[None]],
+    direct: DirectRoute | None,
+    admitted: Admitted,
+    body: _HeldBody,
+    raw_path: str,
+) -> Response:
+    """Send the request to the connection's endpoint and stream its answer back."""
+    api_key = _provider_key(admitted)
+    answer = await _send(request, client, guard, direct, admitted, api_key, body, raw_path)
+    if answer is None:
+        # The provider may bill for it.
+        await admitted.charge_estimate()
+        return Response(status_code=_CALLER_LEFT)
+
+    reader = _usage_reader(admitted, answer)
+
+    async def close() -> None:
+        try:
+            await answer.aclose()
+        finally:
+            admitted.release()
+            if reader is not None and not reader.refused:
+                used, estimated = reader.billed(admitted.estimated_tokens)
+                await admitted.charge(used, estimated=estimated)
+
+    async def refused() -> bool | None:
+        base_url = str(admitted.connection["base_url"])
+        return await services_of(request.app, ModelRelayServices).key_checks.refused(
+            check_key(str(admitted.connection["id"]), base_url, api_key),
+            lambda: key_refused(client, guard, base_url=base_url, api_key=api_key),
+        )
+
+    try:
+        await _settle(admitted, answer.status_code, refused)
+    except BaseException:
+        # A refusal records nothing; after a failure the caller records an estimate.
+        reader = None
+        await close()
+        raise
+    return RelayedAnswer(
+        _metered(answer, reader),
+        status_code=answer.status_code,
+        headers=_downstream_headers(answer),
+        on_end=close,
+    )
+
+
+def _usage_reader(admitted: Admitted, answer: httpx.Response) -> UsageReader | None:
+    """What reads the usage out of ``answer``; ``None`` for an answer that is not recorded."""
+    route = admitted.route
+    if route is None or not admitted.recorded or not 200 <= answer.status_code < 300:
+        return None
+    return UsageReader(
+        route.api,
+        content_type=answer.headers.get("content-type", ""),
+        content_encoding=answer.headers.get("content-encoding", ""),
+    )
+
+
+async def _metered(answer: httpx.Response, reader: UsageReader | None) -> AsyncIterator[bytes]:
+    """The answer's bytes as they arrive, shown to ``reader`` on the way."""
+    async for chunk in answer.aiter_raw():
+        if reader is not None:
+            reader.feed(chunk)
+        yield chunk
+
+
+async def _left(request: Request) -> None:
+    """Return once the caller's connection has closed."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def _unless_left(
+    request: Request, sending: Coroutine[Any, Any, httpx.Response]
+) -> httpx.Response | None:
+    """The provider's answer to ``sending``, or ``None`` once the caller has left.
+
+    A provider can take minutes to begin an answer; cancelling the send closes its connection.
+    """
+    answer = asyncio.ensure_future(sending)
+    left = asyncio.ensure_future(_left(request))
+    try:
+        await asyncio.wait({answer, left}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        left.cancel()
+        if not answer.done():
+            answer.cancel()
+        await asyncio.wait({answer, left})
+    return None if answer.cancelled() else answer.result()
+
+
+async def _settle(
+    admitted: Admitted, status: int, refused: Callable[[], Awaitable[bool | None]]
+) -> None:
+    """Act on the provider's status before its answer is relayed.
+
+    A 401 is answered as a 502. It marks the deployment's key refused only when ``refused``
+    finds so on a request the sandbox had no part in. On the owner's own connection nothing is
+    acted on: the answer about their key is theirs to read.
+    """
+    if admitted.owned:
+        return
+    connection = admitted.connection
+    connection_id = str(connection["id"])
+    config_revision = int(connection["config_revision"])
+    if status == 401:
+        if not await refused():
+            raise Refused(
+                502,
+                "provider_refused_request",
+                "The model provider refused to authorize this request.",
+            )
+        await admitted.store.operator_models.mark_operator_key_refused(
+            connection_id=connection_id, config_revision=config_revision, refused=True
+        )
+        logger.error(
+            "agent_model_relay_key_refused",
+            extra={"event": "agent_model_relay_key_refused", "connection_id": connection_id},
+        )
+        raise Refused(
+            502,
+            "provider_refused_credential",
+            "The model provider refused this deployment's key. Its administrator has to fix it.",
+            lasting=True,
+        )
+    if status < 400 and connection.get("key_refused_at") is not None:
+        await admitted.store.operator_models.mark_operator_key_refused(
+            connection_id=connection_id, config_revision=config_revision, refused=False
+        )
+
+
+def _log(
+    admitted: Admitted | None,
+    request: Request,
+    raw_path: str,
+    status: int,
+    started: float,
+    refusal: str | None,
+) -> None:
+    """One structured line per request: who, which model, what happened. Never content."""
+    caller = admitted.caller if admitted is not None else {}
+    logger.info(
+        "agent_model_relay_request",
+        extra={
+            "event": "agent_model_relay_request",
+            "job_id": caller.get("job_id"),
+            "thread_id": caller.get("thread_id"),
+            "user_id": caller.get("user_id"),
+            "connection_id": caller.get("model_connection_id"),
+            "model": admitted.model if admitted is not None else None,
+            "method": request.method,
+            "route": raw_path.rsplit("/", 1)[-1][:32],
+            "status": status,
+            "refusal": refusal,
+            "duration_ms": int((time.monotonic() - started) * 1000),
+        },
+    )

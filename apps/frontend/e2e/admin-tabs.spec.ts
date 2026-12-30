@@ -9,21 +9,22 @@ import { expect, test } from './network-change';
 // what a page shows after it was there before.
 
 /** The last reads that Admin sends ahead of any click. */
-const AHEAD = ['/v1/admin/accounts/signup-domains', '/v1/admin/account-mail'];
+const AHEAD = ['/v1/admin/account-mail'];
 
 /**
  * Not read ahead: they add up many records, or ask another service. So Usage is outlined on a first
- * visit, Measurements opens with its samples, Models with its prices and without what a week cost,
- * and Overview without its most active users.
+ * visit, Measurements opens with its startups, Models with its prices and without what a week cost,
+ * and Overview without the week's usage.
  */
 const HEAVY = [
-  '/admin/agent/overview/top-users',
-  '/admin/agent/usage',
-  '/admin/agent/profiling-runs/prun-1/summary',
-  '/admin/agent/operator-model-connections/oconn_0/usage',
-  '/admin/agent/database-tools',
+  '/v1/admin/usage',
+  '/v1/admin/startups/summary',
+  '/v1/admin/profiling-runs',
+  '/v1/admin/profiling-runs/prun-1/summary',
+  '/v1/admin/operator-model-connections/oconn_0/usage',
+  '/v1/admin/database-tools',
 ];
-const FIRST: Record<string, string> = { Measurements: '2.5 ms', Models: '$3.00 / $15.00' };
+const FIRST: Record<string, string> = { Measurements: '31.20 s', Models: '$3.00 / $15.00' };
 const AHEAD_OF = ADMIN_TABS.filter(({ name }) => name !== 'Usage').map((tab) => ({
   ...tab,
   answered: FIRST[tab.name] ?? tab.answered,
@@ -46,6 +47,9 @@ async function openAdmin(page: Page) {
     },
   };
 }
+
+/** What a page says while it reads. Measurements has a stage named "Checking out the code". */
+const UNREAD = /Loading|Checking(?! out the code)/;
 
 const workspace = (page: Page) => page.locator('#agents-workspace');
 const open = (page: Page, name: string) =>
@@ -77,14 +81,14 @@ test('an admin page visited before shows all of its content while it is read aga
   for (const { name, answered } of ADMIN_TABS) {
     await open(page, name);
     await expect.poll(() => content(page)).toContain(answered);
-    await expect.poll(() => content(page)).not.toMatch(/Loading|Checking/);
+    await expect.poll(() => content(page)).not.toMatch(UNREAD);
   }
   reads.hold();
   const before = reads.asked.length;
   for (const { name, answered } of [...ADMIN_TABS].reverse()) {
     await open(page, name);
     await expect.poll(() => content(page)).toContain(answered);
-    expect(await content(page)).not.toMatch(/Loading|Checking/);
+    expect(await content(page)).not.toMatch(UNREAD);
   }
   expect(reads.asked.length).toBeGreaterThan(before);
 });
@@ -96,7 +100,7 @@ test('clicks that follow one another quickly end on the last page, with its cont
   reads.hold();
   for (const name of ['Database', 'Users', 'Activity', 'Overview', 'Sandboxes', 'Servers'])
     await open(page, name);
-  await expect(page).toHaveURL(/\/admin\/hosts$/);
+  await expect(page).toHaveURL(/\/admin\/servers$/);
   await expect(workspace(page).getByRole('heading', { level: 1, name: 'Servers' })).toBeVisible();
   await expect.poll(() => content(page)).toContain('cloudlab-node-7');
 });
@@ -110,12 +114,12 @@ test('no page shows what was there before a change, even while the change is bei
     answer = resolve;
   });
   let changed = false;
-  await page.route('**/api/admin/agent/runner-hosts/active', async (route) => {
+  await page.route('**/api/v1/admin/hosts/active', async (route) => {
     await answered;
     changed = true;
     await route.fulfill({ status: 503, json: { detail: 'Try again' } });
   });
-  await page.route('**/api/admin/agent/audit-log*', async (route) => {
+  await page.route('**/api/v1/admin/audit-log*', async (route) => {
     if (changed)
       return route.fulfill({
         json: { entries: [], next_before: null, write_failures: { count: 0, latest_at: null } },
@@ -123,7 +127,7 @@ test('no page shows what was there before a change, even while the change is bei
     return route.fallback();
   });
   await open(page, 'Servers');
-  await workspace(page).getByRole('combobox', { name: 'New sandbox location' }).click();
+  await workspace(page).getByRole('combobox', { name: 'New sandboxes start on' }).click();
   await page.getByRole('option').last().click();
   await open(page, 'Audit log');
   await expect(workspace(page).getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();

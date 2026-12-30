@@ -2,29 +2,15 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactElement } from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps, ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import {
-  createAgentJob,
-  getAgentJobUsage,
-  type AgentJobApi,
-  type AgentJobUsageApi,
-  type AgentThreadEventApi,
-} from '@/lib/api/agents';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
-import { loadDictionary } from '@/lib/i18n/translate';
+import { createAgentJob, getAgentJobUsage } from '@/lib/api/agents';
 import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
-import { LanguageMenu } from '@/test/locale';
-import { event as storedEvent } from '@/test/storedEvents';
-import { jobUsage } from '@/test/responses';
-import { deferred } from '@/test/deferred';
+import { attemptLog, call, text } from '@/test/trajectories';
 
 import { RunDetails } from './RunDetails';
 import { AgentReadProvider } from '../AgentReadProvider';
-import { PUSH_BATCH_MS, receiveHint, resetAgentPush } from '../agentPush';
-import { RunUsageProvider, useRunUsage } from '../conversation/LedgerUsage';
 import type { AgentJob } from '../types';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -39,22 +25,17 @@ vi.mock('@/lib/api/agents', () => ({
   // Read ahead of opening the new task.
   getAgentJob: () => unanswered(),
   getAgentJobThread: () => unanswered(),
+  readTrajectoryPage: () => unanswered(),
   getAgentJobUsage: vi.fn(),
 }));
 
 beforeEach(() => {
-  vi.mocked(getAgentJobUsage).mockReset();
+  vi.mocked(getAgentJobUsage).mockReset().mockResolvedValue(null);
   vi.mocked(createAgentJob).mockReset();
   navigation.push.mockReset();
 });
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
-
-const event = (over: Parameters<typeof storedEvent>[0]) =>
-  storedEvent({ job_id: 'ajob_0', turn_no: 2, ...over });
+afterEach(cleanup);
 
 const HISTORY_JOB = jobRow({
   id: 'ajob_0',
@@ -67,6 +48,9 @@ const HISTORY_JOB = jobRow({
   task_prompt: '  Add checkout to the catalog page  ',
   runtime: 'codex',
   model: 'gpt-observed',
+  model_connection_id: 'mc_1',
+  base_ref: 'release',
+  skills: [{ id: 7, name: 'review', description: '', revision: 2 }],
   reasoning_effort: 'high',
   base_sha: 'abcdef1',
   output_branch: 'agent/checkout',
@@ -80,16 +64,16 @@ const HISTORY_JOB = jobRow({
   updated_at: null,
   started_at: '2026-08-19T09:00:00.000Z',
   finished_at: '2026-08-19T09:02:00.000Z',
-  attempt_telemetry: [
-    {
-      attempt_id: 4,
-      attempt_no: 1,
-      continuity_mode: 'warm_native',
-      context_status: 'restored',
-      started_at: null,
-      duration_ms: 120000,
-    },
-  ],
+});
+
+/** The turn's one attempt. */
+const ATTEMPT = attemptLog([call('Bash', { command: 'make' }, 'made'), text('Made it.')], {
+  attempt_id: 48213,
+  job_id: 'ajob_0',
+  turn_no: 2,
+  continuity_mode: 'warm_native',
+  context_status: 'restored',
+  duration_ms: 120_000,
 });
 
 const CURRENT_JOB: AgentJob = {
@@ -109,36 +93,28 @@ const CURRENT_JOB: AgentJob = {
   diffFiles: [],
 };
 
-function usage(): AgentJobUsageApi {
-  return jobUsage({ input_tokens: 1000, output_tokens: 200 });
+function Panel(props: Partial<ComponentProps<typeof RunDetails>>) {
+  return (
+    <RunDetails
+      jobId="ajob_0"
+      turnNo={2}
+      tab="overview"
+      job={HISTORY_JOB}
+      attempts={[]}
+      onSelectTab={vi.fn()}
+      onOpenGitDiff={vi.fn()}
+      {...props}
+    />
+  );
 }
 
-/** Usage whose runtime-reported input names the snapshot, for assertions. */
-function usageWithTokens(tokensIn: number): AgentJobUsageApi {
-  const snapshot = usage();
-  snapshot.runtime = { ...snapshot.runtime, input_tokens: tokensIn };
-  return snapshot;
-}
-
-function renderPanel(element: ReactElement) {
+function show(element: ReactElement) {
   return render(<AgentReadProvider>{element}</AgentReadProvider>);
 }
 
 describe('RunDetails', () => {
   it('describes the selected turn, not the turn the page is showing', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={HISTORY_JOB}
-        fallback={CURRENT_JOB}
-        events={[event({ id: 1 }), event({ id: 2, job_id: 'ajob_1', turn_no: 7 })]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel fallback={CURRENT_JOB} attempts={[ATTEMPT]} />);
 
     expect(screen.getByText('codex')).toBeInTheDocument();
     expect(screen.getByText('gpt-observed')).toBeInTheDocument();
@@ -153,19 +129,8 @@ describe('RunDetails', () => {
   });
 
   it('opens Measurements from Overview', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     const onSelectTab = vi.fn();
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={HISTORY_JOB}
-        events={[]}
-        onSelectTab={onSelectTab}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel onSelectTab={onSelectTab} />);
 
     const section = screen.getByRole('heading', { name: 'Measurements' }).closest('section')!;
     fireEvent.click(within(section).getByRole('button', { name: 'Open tab' }));
@@ -173,20 +138,16 @@ describe('RunDetails', () => {
   });
 
   it('uses a matching loaded turn for its status summary when the thread row is unavailable', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
+    show(
+      <Panel
         jobId="ajob_1"
         turnNo={7}
-        tab="overview"
+        job={null}
         fallback={{
           ...CURRENT_JOB,
           startedAt: '2026-08-19T09:00:00.000Z',
           finishedAt: '2026-08-19T09:02:00.000Z',
         }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
       />,
     );
 
@@ -197,12 +158,10 @@ describe('RunDetails', () => {
   });
 
   it('never borrows status, failure, or metadata from another turn when a historical row is missing', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
+    show(
+      <Panel
         jobId="ajob_missing"
-        turnNo={2}
-        tab="overview"
+        job={null}
         fallback={{
           ...CURRENT_JOB,
           state: 'failed',
@@ -211,9 +170,6 @@ describe('RunDetails', () => {
           finishedAt: '2026-08-19T09:02:00.000Z',
           prUrl: 'https://github.test/current-pr',
         }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
       />,
     );
 
@@ -226,19 +182,8 @@ describe('RunDetails', () => {
   });
 
   it('links the turn’s draft pull request on GitHub', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     const url = 'https://github.com/acme/widgets/pull/7';
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={{ ...HISTORY_JOB, published_pr_url: url }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel job={{ ...HISTORY_JOB, published_pr_url: url }} />);
 
     expect(screen.getByRole('link', { name: 'Open draft pull request' })).toHaveAttribute(
       'href',
@@ -250,51 +195,23 @@ describe('RunDetails', () => {
   // checked the same way: only a web address becomes a link.
   it('links no pull request at a javascript: address', () => {
     const url = 'javascript:alert(1)';
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    const { unmount } = renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={{ ...HISTORY_JOB, published_pr_url: url }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    const { unmount } = show(<Panel job={{ ...HISTORY_JOB, published_pr_url: url }} />);
     expect(screen.queryByRole('link', { name: 'Open draft pull request' })).not.toBeInTheDocument();
     unmount();
 
-    renderPanel(
-      <RunDetails
-        jobId="ajob_1"
-        turnNo={7}
-        tab="overview"
-        fallback={{ ...CURRENT_JOB, prUrl: url }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel jobId="ajob_1" turnNo={7} fallback={{ ...CURRENT_JOB, prUrl: url }} />);
     expect(screen.queryByRole('link', { name: 'Open draft pull request' })).not.toBeInTheDocument();
   });
 
   it('shows the selected turn’s owner-facing failure reason and retry guidance', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
+    show(
+      <Panel
         job={{
           ...HISTORY_JOB,
           state: 'failed',
           detail: 'shared Agent CLI turn exceeded its execution timeout',
         }}
         fallback={{ ...CURRENT_JOB, state: 'failed', stateNote: 'Unrelated current failure' }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
       />,
     );
 
@@ -305,18 +222,7 @@ describe('RunDetails', () => {
   });
 
   it('reports missing failure details without inventing a reason', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={{ ...HISTORY_JOB, state: 'failed', detail: null }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel job={{ ...HISTORY_JOB, state: 'failed', detail: null }} />);
 
     expect(screen.getByText(/No failure details were recorded/)).toBeInTheDocument();
   });
@@ -336,53 +242,20 @@ describe('RunDetails', () => {
       guidance: /Sign in from the failed message or from the task’s Terminal tab/,
     },
   ])('gives an actionable prerequisite instead of a retry for $detail', ({ detail, guidance }) => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={{ ...HISTORY_JOB, state: 'failed', detail }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel job={{ ...HISTORY_JOB, state: 'failed', detail }} />);
 
     expect(screen.getByText(guidance)).toBeInTheDocument();
   });
 
   it('explains lost context without offering to continue the same chat', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={{ ...HISTORY_JOB, state: 'failed', context_status: 'lost', detail: null }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel job={{ ...HISTORY_JOB, state: 'failed', context_status: 'lost', detail: null }} />);
 
     expect(screen.getByText(/Continue in a new task/)).toBeInTheDocument();
   });
 
   it('offers to restart a failed run in a new session, then navigates to it', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     vi.mocked(createAgentJob).mockResolvedValue({ ...RUNNING_JOB, id: 'ajob_new' });
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }} />);
 
     const restart = screen.getByRole('button', { name: 'Restart in a new task' });
     expect(restart).toBeInTheDocument();
@@ -393,8 +266,14 @@ describe('RunDetails', () => {
         {
           repo: 'acme/widgets',
           task_prompt: 'Add checkout to the catalog page',
+          // The server refuses a task without its connection, and runs one without its agent on
+          // Claude Code.
+          runtime: 'codex',
           model: 'gpt-observed',
+          model_connection_id: 'mc_1',
           reasoning_effort: 'high',
+          base_ref: 'release',
+          skill_ids: [7],
         },
         { account: undefined },
       ),
@@ -403,24 +282,13 @@ describe('RunDetails', () => {
   });
 
   it('keeps the restart button, and focus on it, while a restart is on its way and after it fails', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     let refuse!: (cause: Error) => void;
     vi.mocked(createAgentJob).mockReturnValue(
       new Promise((_, reject) => {
         refuse = reject;
       }),
     );
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
+    show(<Panel job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }} />);
 
     const restart = screen.getByRole('button', { name: 'Restart in a new task' });
     restart.focus();
@@ -441,19 +309,8 @@ describe('RunDetails', () => {
   });
 
   it('offers the workspace diff while saying it is the current workspace, and no restart for a run that is not failed', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     const onOpenGitDiff = vi.fn();
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={HISTORY_JOB}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={onOpenGitDiff}
-      />,
-    );
+    show(<Panel onOpenGitDiff={onOpenGitDiff} />);
 
     expect(screen.queryByRole('button', { name: 'Restart in a new task' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'About Workspace' }));
@@ -464,484 +321,29 @@ describe('RunDetails', () => {
     expect(onOpenGitDiff).toHaveBeenCalled();
   });
 
-  it('says a turn on a provided model ran on the deployment’s key, not the owner’s provider', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue({
-      ...usage(),
-      source: 'provided',
-    });
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="usage"
-        job={HISTORY_JOB}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-    expect(await screen.findByText(/a model this deployment provides/)).toBeInTheDocument();
-    expect(screen.getByText('Cost')).toBeInTheDocument();
-    expect(screen.queryByText(/\$/)).toBeNull();
-  });
-
-  it('shows what the agent reported, with no billing line for a turn on an owner connection, and stops polling', async () => {
-    vi.useFakeTimers();
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="usage"
-        job={HISTORY_JOB}
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-    await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText('1,000')).toBeInTheDocument();
-    expect(screen.getByText('200')).toBeInTheDocument();
-    expect(screen.queryByText('Cost')).toBeNull();
-    expect(screen.queryByText('Ledger')).toBeNull();
-    expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(0);
-    expect(screen.queryByText(/\$/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
-    // A pending Gateway ledger would be read again; this one never fills in.
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
-  });
-
-  it('shows usage the change stream sent without reading it again', async () => {
-    vi.useFakeTimers();
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    await act(async () => {
-      renderPanel(
-        <RunDetails
-          jobId="ajob_pushed"
-          turnNo={2}
-          tab="usage"
-          job={HISTORY_JOB}
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />,
-      );
-    });
-    expect(screen.getByText('1,000')).toBeInTheDocument();
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-
-    const pushed = usage();
-    pushed.runtime = { ...pushed.runtime, input_tokens: 4321 };
-    act(() => receiveHint('usage', 'ajob_pushed', pushed));
-    await act(async () => vi.advanceTimersByTimeAsync(PUSH_BATCH_MS));
-
-    expect(screen.getByText('4,321')).toBeInTheDocument();
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-    resetAgentPush();
-  });
-
-  it('keeps the newer of the usage it read and the usage it was pushed', async () => {
-    vi.useFakeTimers();
-    const read = usage();
-    read.version = '0005';
-    read.runtime = { ...read.runtime, input_tokens: 5555 };
-    vi.mocked(getAgentJobUsage).mockResolvedValue(read);
-    await act(async () => {
-      renderPanel(
-        <RunDetails
-          jobId="ajob_versions"
-          turnNo={2}
-          tab="usage"
-          job={HISTORY_JOB}
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />,
-      );
-    });
-    expect(screen.getByText('5,555')).toBeInTheDocument();
-
-    // Computed before that read, delivered after it.
-    const older = usage();
-    older.version = '0004';
-    older.runtime = { ...older.runtime, input_tokens: 4444 };
-    act(() => receiveHint('usage', 'ajob_versions', older));
-    await act(async () => vi.advanceTimersByTimeAsync(PUSH_BATCH_MS));
-    expect(screen.getByText('5,555')).toBeInTheDocument();
-    expect(screen.queryByText('4,444')).toBeNull();
-    resetAgentPush();
-  });
-
-  it('exports only this turn and groups it by attempt', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="raw"
-        job={HISTORY_JOB}
-        events={[
-          event({
-            id: 1,
-            attempt_id: 4,
-            event_type: 'tool_use',
-            payload: { id: 't', name: 'Bash' },
-          }),
-          event({ id: 2, attempt_id: 4 }),
-          event({ id: 3, job_id: 'ajob_1', turn_no: 7 }),
-        ]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('2 stored events for Run 2, grouped by attempt.')).toBeInTheDocument();
-    // Numbered in the turn, as Overview numbers it, not by the attempt's id (4).
-    expect(screen.getByText('Attempt 1 · 2 events')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
-  });
-
-  function renderRaw(job: AgentJobApi | undefined, loaded: AgentJob, attemptIds: number[]) {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="raw"
-        job={job}
-        fallback={loaded}
-        events={attemptIds.map((attemptId, index) =>
-          event({ id: index + 1, attempt_id: attemptId }),
-        )}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-  }
-
-  it('numbers the attempts of the turn the page has loaded while its row is not in hand', () => {
-    renderRaw(
-      undefined,
-      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 48213, no: 1, status: 'finished' }] },
-      [48213],
-    );
-
-    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
-  });
-
-  it('numbers an attempt that started after the turn’s row was read', () => {
-    // The row lists attempt 4; the page has since seen attempt 9 start.
-    const loaded: AgentJob = {
-      ...CURRENT_JOB,
-      id: 'ajob_0',
-      attempts: [
-        { id: 4, no: 1, status: 'superseded' },
-        { id: 9, no: 2, status: 'live' },
-      ],
+  it('says what is known of each attempt, and of a run that goes on what it has no end for', () => {
+    const next = {
+      ...ATTEMPT,
+      attempt_id: 48214,
+      attempt_no: 2,
+      status: 'running' as const,
+      continuity_mode: null,
+      context_status: null,
+      duration_ms: null,
     };
-    renderRaw(HISTORY_JOB, loaded, [4, 9]);
-
-    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
-    expect(screen.getByText('Attempt 2 · 1 event')).toBeInTheDocument();
-  });
-
-  it('never gives two attempts one number', () => {
-    // The page saw no event of attempt 4, which the row numbers 1, so it numbers 9 as 1 too.
-    renderRaw(
-      HISTORY_JOB,
-      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 9, no: 1, status: 'live' }] },
-      [4, 9],
-    );
-
-    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
-    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
-  });
-
-  it('numbers no attempt from a loaded turn that is another one', () => {
-    // A row from the thread's read, which lists no attempts.
-    renderRaw(
-      { ...HISTORY_JOB, attempt_telemetry: [] },
-      { ...CURRENT_JOB, attempts: [{ id: 9, no: 1, status: 'live' }] },
-      [9],
-    );
-
-    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
-  });
-
-  it('reuses a settled snapshot when the same account reopens the panel', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-    const panel = (
-      <RunDetails
-        jobId="ledger-same-owner"
-        turnNo={2}
-        tab="usage"
-        events={[]}
-        onSelectTab={vi.fn()}
-        onOpenGitDiff={vi.fn()}
-      />
-    );
-    const view = render(<AgentReadProvider>{panel}</AgentReadProvider>);
-    await waitFor(() => expect(screen.getByText('1,000')).toBeInTheDocument());
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-
-    // The shell keeps the provider mounted across one panel closing.
-    view.rerender(<AgentReadProvider>{null}</AgentReadProvider>);
-    view.rerender(<AgentReadProvider>{panel}</AgentReadProvider>);
-    await waitFor(() => expect(screen.getByText('1,000')).toBeInTheDocument());
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows the next account its own usage, never the previous account snapshot', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(1111));
-    const first = render(
-      <AgentReadProvider userId="alice">
-        <RunDetails
-          jobId="ajob_shared"
-          turnNo={2}
-          tab="usage"
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />
-      </AgentReadProvider>,
-    );
-    await waitFor(() => expect(screen.getByText('1,111')).toBeInTheDocument());
-    first.unmount();
-
-    vi.mocked(getAgentJobUsage).mockClear();
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(2222));
-    render(
-      <AgentReadProvider userId="bob">
-        <RunDetails
-          jobId="ajob_shared"
-          turnNo={2}
-          tab="usage"
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />
-      </AgentReadProvider>,
-    );
-
-    await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
-    expect(screen.queryByText('1,111')).toBeNull();
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-  });
-
-  it('ignores a usage read that outlives its account', async () => {
-    const held = deferred<AgentJobUsageApi>();
-    vi.mocked(getAgentJobUsage).mockImplementation(() => held.promise);
-    const first = render(
-      <AgentReadProvider userId="alice">
-        <RunDetails
-          jobId="ajob_late"
-          turnNo={2}
-          tab="usage"
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />
-      </AgentReadProvider>,
-    );
-    first.unmount();
-
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(2222));
-    render(
-      <AgentReadProvider userId="bob">
-        <RunDetails
-          jobId="ajob_late"
-          turnNo={2}
-          tab="usage"
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />
-      </AgentReadProvider>,
-    );
-    await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
-
-    // Alice's read lands after the switch; it belongs to a scope that is gone.
-    held.resolve(usageWithTokens(1111));
-    await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
-    expect(screen.queryByText('1,111')).toBeNull();
-  });
-
-  it('drops a read that left under one account when the same panel joins another', async () => {
-    let aliceRead!: (value: AgentJobUsageApi) => void;
-    vi.mocked(getAgentJobUsage).mockImplementationOnce(
-      () =>
-        new Promise<AgentJobUsageApi>((resolve) => {
-          aliceRead = resolve;
-        }),
-    );
-    const view = render(
-      <AgentReadProvider userId="alice">
-        <RunDetails
-          jobId="ajob_rejoin"
-          turnNo={2}
-          tab="usage"
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />
-      </AgentReadProvider>,
-    );
-
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(2222));
-    view.rerender(
-      <AgentReadProvider userId="bob">
-        <RunDetails
-          jobId="ajob_rejoin"
-          turnNo={2}
-          tab="usage"
-          events={[]}
-          onSelectTab={vi.fn()}
-          onOpenGitDiff={vi.fn()}
-        />
-      </AgentReadProvider>,
-    );
-    await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
-
-    aliceRead(usageWithTokens(1111));
-    await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
-    expect(screen.queryByText('1,111')).toBeNull();
-  });
-});
-
-describe('RunDetails beside the conversation', () => {
-  /** The conversation's own line for the turn, from the read the job view owns. */
-  function ConversationTokens() {
-    const input = useRunUsage()?.data?.runtime?.input_tokens;
-    return <output aria-label="Conversation input">{input ?? 'none'}</output>;
-  }
-
-  it('shares one usage read with the conversation, and shows what the conversation reads next', async () => {
-    vi.useFakeTimers();
-    const running: AgentJob = { ...CURRENT_JOB, id: 'ajob_live', state: 'running' };
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(1111));
-    await act(async () => {
-      renderPanel(
-        <RunUsageProvider job={running}>
-          <ConversationTokens />
-          <RunDetails
-            jobId="ajob_live"
-            turnNo={7}
-            tab="usage"
-            events={[]}
-            onSelectTab={vi.fn()}
-            onOpenGitDiff={vi.fn()}
-          />
-        </RunUsageProvider>,
-      );
-    });
-    await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByLabelText('Conversation input')).toHaveTextContent('1111');
-    expect(screen.getByText('1,111')).toBeInTheDocument();
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-
-    // The conversation reads a running turn again on its clock; the panel shows that answer.
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(2222));
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
-    expect(screen.getByLabelText('Conversation input')).toHaveTextContent('2222');
-    expect(screen.getByText('2,222')).toBeInTheDocument();
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('RunDetails across a change of language', () => {
-  // Loaded first: these tests read Chinese synchronously.
-  beforeAll(async () => {
-    await loadDictionary('zh-CN');
-  });
-
-  afterEach(() => localStorage.clear());
-
-  function renderUsage() {
-    return render(
-      <LocaleProvider>
-        <AgentReadProvider>
-          <LanguageMenu />
-          <RunDetails
-            jobId="ajob_0"
-            turnNo={2}
-            tab="usage"
-            job={HISTORY_JOB}
-            events={[]}
-            onSelectTab={vi.fn()}
-            onOpenGitDiff={vi.fn()}
-          />
-        </AgentReadProvider>
-      </LocaleProvider>,
-    );
-  }
-
-  // A failed read is not kept, so running it again for a change of language read the usage twice.
-  it('says a failed usage read again in the new language, without reading again', async () => {
-    vi.mocked(getAgentJobUsage).mockRejectedValue('offline');
-    renderUsage();
-    expect(await screen.findByText('Could not load usage')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-
-    expect(screen.getByText('无法加载用量')).toBeInTheDocument();
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-  });
-
-  it('lets a usage read on its way land through a change of language', async () => {
-    const held = deferred<AgentJobUsageApi>();
-    vi.mocked(getAgentJobUsage).mockReturnValue(held.promise);
-    renderUsage();
-    expect(screen.getByText('Loading usage…')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    expect(screen.getByText('正在加载用量…')).toBeInTheDocument();
-    await act(async () => held.resolve(usage()));
-
-    expect(screen.getByRole('heading', { name: '第 2 次运行用量' })).toBeInTheDocument();
-    expect(screen.getByText('1,000')).toBeInTheDocument();
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('RunDetails in Chinese', () => {
-  beforeAll(async () => {
-    await loadDictionary('zh-CN');
-  });
-
-  beforeEach(() => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
-  });
-
-  afterEach(() => localStorage.clear());
-
-  function renderTab(tab: 'overview' | 'raw', job: AgentJobApi, events: AgentThreadEventApi[]) {
-    return render(
-      <LocaleProvider>
-        <AgentReadProvider>
-          <RunDetails
-            jobId="ajob_0"
-            turnNo={2}
-            tab={tab}
-            job={job}
-            events={events}
-            onSelectTab={vi.fn()}
-            onOpenGitDiff={vi.fn()}
-          />
-        </AgentReadProvider>
-      </LocaleProvider>,
-    );
-  }
-
-  it('calls an attempt the turn has no number for by its id, not an ordinal', () => {
-    renderTab('raw', { ...HISTORY_JOB, attempt_telemetry: [] }, [
-      event({ id: 1, attempt_id: 48213 }),
+    show(<Panel attempts={[ATTEMPT, next]} />);
+    const attempts = screen.getByRole('heading', { name: 'Attempts' }).closest('section')!;
+    const rows = within(attempts).getAllByRole('listitem');
+    expect(rows.map((item) => [...item.children].map((part) => part.textContent))).toEqual([
+      ['Attempt 1', 'warm_native', 'restored', '2m'],
+      ['Attempt 2', 'continuity not recorded', 'context not recorded', 'duration not recorded'],
     ]);
+  });
 
-    expect(screen.getByText('尝试 ID 48213 · 1 个事件')).toBeInTheDocument();
-    expect(screen.queryByText(/第 48213 次/)).not.toBeInTheDocument();
+  it('lists the run’s records in Raw under the number of their attempt', () => {
+    show(<Panel tab="raw" attempts={[ATTEMPT]} />);
+    expect(screen.getByText('2 entries for Run 2, grouped by attempt.')).toBeInTheDocument();
+    expect(screen.getByText('Attempt 1 · 2 entries')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
   });
 });

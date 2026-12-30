@@ -16,8 +16,11 @@ import httpx
 import yaml
 from pydantic import ValidationError
 
+from cloud_agent.domain.skills import SkillError, skill_size_label
 from cloud_agent.domain.source_control import REPO_PATTERN
-from cloud_agent.skills.models import SkillContent, SkillError, skill_max_bytes, skill_size_label
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.schemas.skills import SkillContent
+from cloud_agent.settings import skill_max_bytes
 from cloud_agent.source_control.github_app import GitHubAppError, read_repository_contents
 
 #: The YAML reader is slow, the more so the deeper lists are nested. A name and a description, all
@@ -111,8 +114,6 @@ def parse_skill_document(content: str) -> SkillContent:
         # Text only, which is all a name and a description are: the safe loader would also
         # expand merged aliases, where a few hundred bytes can fill the process's memory.
         metadata = yaml.load(match[1], Loader=_FrontMatterLoader)
-    except SkillError:
-        raise
     except (yaml.YAMLError, RecursionError, ValueError, OverflowError) as exc:
         # The last two: a quoted escape past the last Unicode character.
         raise SkillError("SKILL.md has invalid YAML frontmatter.") from exc
@@ -153,8 +154,8 @@ async def fetch_github_skill(
                 max_response_bytes=max_bytes * 2 + 16384,
             )
         else:
-            async with httpx.AsyncClient(
-                timeout=15, follow_redirects=False, transport=transport, trust_env=False
+            async with outbound_client(
+                AddressPolicy.CODE_NAMED, timeout=15, transport=transport, trust_env=False
             ) as client:
                 body = await read_repository_contents(
                     client,
@@ -190,8 +191,6 @@ async def fetch_github_skill(
             "GitHub could not return this skill. Check access or try again later."
         ) from exc
     except (httpx.HTTPError, UnicodeError, json.JSONDecodeError, binascii.Error, ValueError) as exc:
-        if isinstance(exc, SkillError):
-            raise
         raise SkillError(
             "Could not read SKILL.md from GitHub. Check the file and try again."
         ) from exc

@@ -8,19 +8,20 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from tests.support.storage import partial_storage
 from tests.unit.test_compute_providers import CONFIG, EXPERIMENT, TOKEN, provider
 from tests.unit.test_compute_reconcile import NOW, harness
 
-from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
-from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.application.compute.compute_diagnostic_values import provider_diagnostic_result
+from cloud_agent.application.compute.server_queries import ServerQueries
 from cloud_agent.domain.compute import public_connection, rejected_recheck_seconds
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderCapabilities,
     ProviderError,
     ResourceRef,
 )
 from cloud_agent.providers.compute.cloudlab import TOKEN_REJECTED, TOKEN_USER_GONE
-from cloud_agent.schemas.compute import RenewalPolicy
 
 
 async def _refusal(status: int, **body: object) -> ProviderError:
@@ -95,10 +96,26 @@ def test_a_rejected_connection_says_what_to_do():
     verified = public_connection({"id": "c", "status": "verified"})
 
     assert [reason["code"] for reason in rejected["blocked_reasons"]] == ["credential_rejected"]
-    assert "Edit account" in rejected["blocked_reasons"][0]["message"]
+    assert "Edit the account" in rejected["blocked_reasons"][0]["message"]
     assert "secret_ciphertext" not in rejected
     assert [reason["code"] for reason in unverified["blocked_reasons"]] == ["connection_unverified"]
     assert verified["blocked_reasons"] == []
+
+
+@pytest.mark.parametrize(
+    ("entered_for", "why"),
+    [
+        ("https://portal.example.org", "was entered for another CloudLab API address"),
+        (None, "It is not known which CloudLab API address"),
+    ],
+)
+def test_an_account_whose_token_is_needed_again_does_not_blame_the_provider(entered_for, why):
+    row = {"id": "c", "status": "needs_token", "entered_for": entered_for}
+    [reason] = public_connection(row)["blocked_reasons"]
+    assert reason["code"] == "credential_address_changed"
+    assert why in reason["message"]
+    assert "enter the token again" in reason["message"]
+    assert "rejected" not in reason["message"]
 
 
 def _rejecting_harness(monkeypatch, *, code="credential_invalid", revision=3):
@@ -181,8 +198,9 @@ async def test_a_refusal_after_an_answered_read_marks_the_account_again(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_other_failures_leave_the_account_alone(monkeypatch):
-    h = _rejecting_harness(monkeypatch, code="permission_denied")
+@pytest.mark.parametrize("code", ["permission_denied", "credential_address_changed"])
+async def test_other_failures_leave_the_account_alone(monkeypatch, code):
+    h = _rejecting_harness(monkeypatch, code=code)
 
     await h.reconciler.execute(h.operation)
 
@@ -204,6 +222,7 @@ async def test_an_allocation_without_a_known_account_revision_marks_nothing(monk
     [
         ("rejected", timedelta(minutes=10), 0, None),
         ("rejected", timedelta(minutes=61), 1, None),
+        ("needs_token", timedelta(minutes=10), 0, None),
         ("verified", timedelta(minutes=10), 1, None),
         (None, timedelta(minutes=10), 1, None),
         # Sooner while a refusal that passes could still save the lease.
@@ -244,7 +263,9 @@ def test_a_rejected_account_is_asked_often_enough_before_the_end():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("status", "expected"), [("rejected", 0), ("verified", 1)])
+@pytest.mark.parametrize(
+    ("status", "expected"), [("rejected", 0), ("needs_token", 0), ("verified", 1)]
+)
 async def test_renewal_and_node_replacement_wait_for_a_working_credential(
     monkeypatch, status, expected
 ):
@@ -264,7 +285,7 @@ async def test_renewal_and_node_replacement_wait_for_a_working_credential(
     assert h.reconciler.rotation.start.await_count == expected
 
 
-def _view(**row: object) -> dict:
+def _view(extends_within_seconds: int | None = None, **row: object) -> dict:
     registry = SimpleNamespace(
         entries={
             "cloudlab": SimpleNamespace(
@@ -274,13 +295,14 @@ def _view(**row: object) -> dict:
                         acquisition_modes=("attach", "provision"),
                         can_extend=True,
                         can_release=True,
+                        extends_within_seconds=extends_within_seconds,
                     )
                 ),
             )
         }
     )
     queries = ServerQueries(
-        repository=SimpleNamespace(),
+        store=partial_storage(compute_resources=SimpleNamespace()),
         registry=registry,
         secrets=SimpleNamespace(configured=True),
         observation_seconds=lambda: 120,
@@ -321,7 +343,31 @@ def test_a_server_whose_account_is_rejected_says_so_and_offers_no_renewal():
     assert "connection_revision" not in rejected
 
 
-def test_a_released_server_does_not_report_its_account():
-    released = _view(connection_status="rejected", observed_state="terminated")
+def test_a_server_whose_token_is_for_another_address_says_that_first():
+    view = _view(connection_status="needs_token", connection_entered_for="https://old.example.org")
 
-    assert "credential_rejected" not in [reason["code"] for reason in released["blocked_reasons"]]
+    assert [reason["code"] for reason in view["blocked_reasons"]][:2] == [
+        "credential_address_changed",
+        "observation_stale",
+    ]
+    assert view["check_interval_seconds"] == 3600
+    assert "extend" not in view["allowed_actions"]
+    # Neither the raw columns nor the address are projected.
+    assert "old.example.org" not in str(view)
+
+
+@pytest.mark.parametrize("status", ["rejected", "needs_token"])
+def test_a_released_server_does_not_report_its_account(status):
+    released = _view(connection_status=status, observed_state="terminated")
+
+    codes = {reason["code"] for reason in released["blocked_reasons"]}
+    assert not codes & {"credential_rejected", "credential_address_changed"}
+
+
+def test_a_server_says_from_when_its_lease_can_be_extended_only_where_that_is_not_always():
+    end = NOW + timedelta(days=6)
+    shown = _view(extends_within_seconds=48 * 3600, expires_at=end)
+
+    assert shown["extendable_from"] == end - timedelta(hours=48)
+    assert "extendable_from" not in _view(expires_at=end)
+    assert "extendable_from" not in _view(extends_within_seconds=48 * 3600)

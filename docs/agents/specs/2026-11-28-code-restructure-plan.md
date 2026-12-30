@@ -1,7 +1,7 @@
 # Restructuring the code: a plan
 
 - **Date**: 2026-11-28.
-- **Status**: proposed. Steps 0b, 0c, 4a and 4b have shipped, the last two as A2, A3 and A8 of [the frontend plan](2026-12-20-frontend-refactor.md), and code structure now maps every package and schema module, the first part of step 0a. [Layers and platform](2026-12-29-layers-and-platform.md), accepted, replaces phase 1 with folders named after the host's layers.
+- **Status**: proposed. Steps 0b, 0c, 4a and 4b have shipped, the last two as A2, A3 and A8 of the frontend plan of 20 December, and code structure now maps every package and schema module, the first part of step 0a. [Layers and platform](2026-12-29-layers-and-platform.md), accepted, replaces phase 1 with folders named after the host's layers.
 - **Builds on**: the November structural refactor, whose record was deleted in #1186 once its work shipped (`git show fd18c99^:docs/agents/specs/2026-11-05-structural-refactor.zh-CN.md`); [Code structure](../../developer/code-structure.md); [AGENTS.md](../../../AGENTS.md) §2 to §4.
 
 ## Decision
@@ -308,7 +308,7 @@ code:
 
 - **Documented commands**, in operator guides and deploy scripts:
   `uvicorn cloud_agent.app:create_app`; `python -m` with
-  `cloud_agent.accounts.bootstrap_admin`, `cloud_agent.accounts.import_accounts`,
+  `cloud_agent.deployment.bootstrap_admin`, `cloud_agent.deployment.import_accounts`,
   `cloud_agent.deployment.deploy_readiness`, `deployment_keys`, `host_fence`
   and `identity_namespace`; `cloud_agent_host.runner` and `candidate_check`;
   and `cloud_agent.storage.dsn`, which `migrations/env.py` and the release

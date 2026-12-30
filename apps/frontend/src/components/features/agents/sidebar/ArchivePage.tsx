@@ -1,7 +1,7 @@
 'use client';
 
 import { forwardRef, type ForwardedRef, type ReactNode } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { FolderIcon } from '@/components/ui/icons';
@@ -9,6 +9,8 @@ import { SearchField } from '@/components/ui/SearchField';
 import { AGENT_SESSION_SEARCH_MAX_CHARS } from '@/lib/api/agents';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { BarTitle, PhoneBar } from '@/components/ui/phoneBar';
+import { usePhone } from '@/lib/phoneScreen';
 import type { ConversationState } from '../types';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectTitle } from './conversations';
@@ -25,13 +27,23 @@ function ArchivePageImpl(
 ) {
   const t = useT();
   useDocumentTitle({ key: 'archive.title' });
+  const phone = usePhone();
   return (
     <section
       ref={ref}
-      className="relative mx-auto w-full max-w-5xl px-4 py-8 sm:px-5 sm:py-12 lg:px-6 lg:py-16"
+      className="relative mx-auto w-full max-w-5xl px-4 py-8 sm:px-5 sm:py-12 lg:px-6 lg:py-16 phone:px-4 phone:pb-10 phone:pt-4"
       aria-labelledby="archive-page-title"
     >
-      <PageHeader title={t('archive.title')} titleId="archive-page-title" actions={action} />
+      {phone ? (
+        <>
+          <PhoneBar>
+            <BarTitle title={t('archive.title')} titleId="archive-page-title" />
+          </PhoneBar>
+          {action ? <div className="flex">{action}</div> : null}
+        </>
+      ) : (
+        <PageHeader title={t('archive.title')} titleId="archive-page-title" actions={action} />
+      )}
       {children}
     </section>
   );
@@ -63,7 +75,7 @@ export function ArchiveFilters({
   return (
     <div
       {...{ [FLIP_KEY]: 'filters' }}
-      className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]"
+      className="my-7 phone:my-4 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]"
     >
       <SearchField
         value={search}

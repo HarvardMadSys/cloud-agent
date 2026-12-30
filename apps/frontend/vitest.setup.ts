@@ -9,6 +9,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
 import { resetRequestFacts } from './src/components/providers/requestFacts';
 import { resetAccountNames } from './src/app/(agents)/admin/accountNames';
+import { resetOpeningReads } from './src/lib/api/openingReads';
 import { resetServerReach } from './src/lib/api/serverReach';
 // All the English: a test may render a part without the page that brings its strings.
 import './src/lib/i18n/dictionaries/en';
@@ -38,6 +39,7 @@ vi.mock('@/lib/api/queueStatus', () => ({
     alarm: '',
     queue: {},
     servers_to_update: [],
+    removed_servers: [],
     checked_at: '',
   })),
 }));
@@ -95,6 +97,7 @@ beforeEach(() => {
   resetRequestFacts();
   // An outage one test reported must not reach the next, and no test asks the liveness check.
   resetServerReach(async () => false);
+  resetOpeningReads();
   blocked = [];
   vi.stubGlobal('fetch', vi.fn(blockedFetch));
 });

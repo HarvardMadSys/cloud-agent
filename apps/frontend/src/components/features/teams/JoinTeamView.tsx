@@ -7,7 +7,7 @@
 import { Badge } from '@/components/ui/Badge';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
 import {
@@ -17,9 +17,10 @@ import {
   tokenFromHash,
 } from '@/lib/teamInvitation';
 import { APIError } from '@/lib/utils/errors';
-import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 import { formatTeamTime, teamErrorMessage } from './teamUi';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { JoinRequestForm } from './JoinRequestForm';
 import { TeamJoinIcon } from './TeamJoinIcon';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -125,8 +126,6 @@ export function JoinTeamView() {
     }
   };
 
-  const primary = 'ui-button ui-button-primary min-h-11 flex-1 px-5';
-  const secondary = 'ui-button ui-button-secondary min-h-11 flex-1 px-5';
   const kind = request
     ? request.state === 'pending' || request.state === 'approved'
       ? request.state
@@ -167,18 +166,16 @@ export function JoinTeamView() {
           {t(`teams.join.state.${request.state}`)}
         </p>
         <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-          <Link href={SETTINGS_PATHS.teams} className={primary}>
+          <Link
+            href={SETTINGS_PATHS.teams}
+            className={`${buttonClass('primary')} min-h-11 flex-1 px-5`}
+          >
             {t('teams.join.openTeams')}
           </Link>
           {request.state === 'pending' ? (
-            <button
-              type="button"
-              className={`${secondary} ui-button-held`}
-              aria-disabled={busy}
-              onClick={() => void checkAgain()}
-            >
+            <Button className="min-h-11 flex-1 px-5" held={busy} onClick={() => void checkAgain()}>
               {busy ? t('teams.join.checking') : t('teams.join.checkAgain')}
-            </button>
+            </Button>
           ) : null}
         </div>
       </>
@@ -195,7 +192,10 @@ export function JoinTeamView() {
         ) : (
           <p className="text-sm leading-6 text-secondary">{t('teams.join.noLink')}</p>
         )}
-        <Link href={SETTINGS_PATHS.teams} className={primary}>
+        <Link
+          href={SETTINGS_PATHS.teams}
+          className={`${buttonClass('primary')} min-h-11 flex-1 px-5`}
+        >
           {t('teams.join.openTeams')}
         </Link>
       </>
@@ -204,16 +204,16 @@ export function JoinTeamView() {
     body = (
       <>
         <p className="text-sm leading-6 text-secondary">{t('teams.join.signInFirst')}</p>
-        <button
-          type="button"
-          className={primary}
+        <Button
+          look="primary"
+          className="min-h-11 flex-1 px-5"
           onClick={() => {
             const query = new URLSearchParams({ return_to: JOIN_PATH });
             window.location.assign(`/login?${query.toString()}`);
           }}
         >
           {t('teams.join.signIn')}
-        </button>
+        </Button>
       </>
     );
   } else {
@@ -241,7 +241,7 @@ export function JoinTeamView() {
         >
           <div className="px-6 pt-7 sm:px-8 sm:pt-8">
             <span
-              className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl ${kind === 'approved' ? 'bg-status-success/10 text-status-success' : kind === 'closed' ? 'bg-surface-muted text-muted' : 'bg-accent-subtle text-accent'}`}
+              className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl ${kind === 'approved' ? 'bg-status-success-tint text-status-success' : kind === 'closed' ? 'bg-surface-muted text-muted' : 'bg-accent-subtle text-accent'}`}
             >
               <TeamJoinIcon kind={kind} />
             </span>

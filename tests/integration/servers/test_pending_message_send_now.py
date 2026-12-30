@@ -24,9 +24,11 @@ from tests.integration.servers.test_pending_message_queue import (
     Api,
     api as api,
 )
+from tests.support.host_calls import AnswersCalls, Asked, answers
 
-from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.messages import send_now as send_now_delivery
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_sessions import GIVE_INPUT
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     mid_turn_input_capability,
@@ -35,7 +37,7 @@ from cloud_agent_shared.shared_protocol import (
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     """The host's answer to one hand-over, and a record of what it was asked."""
 
     def __init__(self, answer: Any = None, *, during: Any = None) -> None:
@@ -44,10 +46,10 @@ class _SandboxManager:
         self.during = during
         self.calls: list[tuple[str, str, str, str]] = []
 
-    async def inject_shared_input(
-        self, thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> Any:
-        self.calls.append((thread_id, owner, message_id, text))
+    @answers(GIVE_INPUT)
+    async def take(self, asked: Asked) -> Any:
+        said = asked.request
+        self.calls.append((asked.path["thread_id"], said.owner, said.message_id, said.text))
         if self.during is not None:
             await self.during()
         if isinstance(self.answer, Exception):
@@ -55,7 +57,7 @@ class _SandboxManager:
         return self.answer
 
 
-class _ResponseLossSandboxManager:
+class _ResponseLossSandboxManager(AnswersCalls):
     """A host receipt survives the control plane losing its first response."""
 
     def __init__(self) -> None:
@@ -63,13 +65,13 @@ class _ResponseLossSandboxManager:
         self.native_steers: list[str] = []
         self._accepted: set[str] = set()
 
-    async def inject_shared_input(
-        self, _thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> dict[str, Any]:
-        self.calls.append(message_id)
-        if message_id not in self._accepted:
-            self._accepted.add(message_id)
-            self.native_steers.append(f"{owner}:{message_id}:{text}")
+    @answers(GIVE_INPUT)
+    async def take(self, asked: Asked) -> dict[str, Any]:
+        said = asked.request
+        self.calls.append(said.message_id)
+        if said.message_id not in self._accepted:
+            self._accepted.add(said.message_id)
+            self.native_steers.append(f"{said.owner}:{said.message_id}:{said.text}")
             raise SandboxManagerError(503, "response lost after acceptance")
         return {"accepted": True, "reason": None}
 
@@ -92,7 +94,7 @@ async def _steerable(api: Api) -> None:
 
 async def _send_now(api: Api, thread_id: str, message: dict[str, Any]) -> Any:
     return await api.client.post(
-        f"/v1/agent/threads/{thread_id}/messages/{message['id']}/send-now",
+        f"/v1/tasks/{thread_id}/messages/{message['id']}/send-now",
         json={"revision": message["revision"]},
     )
 
@@ -143,9 +145,9 @@ async def test_the_turn_takes_it_before_its_next_tool_call_and_it_is_not_sent_ag
     sandbox_manager = _SandboxManager()
     _route_input_to(monkeypatch, sandbox_manager)
     job, thread_id, running, waiting = await _waiting_behind_a_running_turn(api)
-    polled = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    polled = await api.client.get(f"/v1/tasks/{thread_id}/messages")
     assert polled.json()["mid_turn_input_supported"] is True
-    assert (await api.client.get(f"/v1/agent/jobs/{job['id']}")).json()[
+    assert (await api.client.get(f"/v1/turns/{job['id']}")).json()[
         "mid_turn_input_supported"
     ] is True
 
@@ -258,7 +260,7 @@ async def test_a_message_the_turn_accepted_and_never_took_is_back_in_the_queue(
     assert len(sandbox_manager.calls) == 1
 
     if ending == "cancelled":
-        await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
+        await api.client.post(f"/v1/turns/{job['id']}/cancel")
     await api.finish(running, ending)
 
     queue = await api.queue(thread_id)
@@ -290,13 +292,19 @@ async def test_a_host_out_of_reach_leaves_it_waiting(api, monkeypatch):
     assert (message["state"], message["revision"]) == ("queued", waiting["revision"] + 3)
     assert "host was unreachable" in message["last_error"]
 
+    # Its owner takes it out of the line to edit: held, but not refused.
+    taken = await api.edit(thread_id, message, state="held")
+    assert taken.status_code == 200, taken.text
+    (message,) = (await api.queue(thread_id))["messages"]
+    assert (message["state"], message["last_error"]) == ("held", None)
+
 
 async def test_send_now_with_nothing_running_is_an_ordinary_send(api, monkeypatch):
     await _steerable(api)
     sandbox_manager = _SandboxManager()
     _route_input_to(monkeypatch, sandbox_manager)
     job, thread_id, running, waiting = await _waiting_behind_a_running_turn(api, "after the stop")
-    await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
+    await api.client.post(f"/v1/turns/{job['id']}/cancel")
     await api.finish(running, "cancelled")
     assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
 
@@ -855,14 +863,22 @@ async def test_attempt_expiry_during_sandbox_manager_io_leaves_recovery_the_rece
     assert sent.json()["pending"]["state"] == "sending"
     assert len(sandbox_manager.calls) == 1
     # Neither an accepted nor refused response from an expired attempt is a
-    # durable receipt. Once the handoff lease is reclaimable, recovery treats
-    # that attempt as ended without replaying to it.
+    # durable receipt. Once the handoff lease is reclaimable, recovery does not
+    # replay to that attempt, and leaves the message until its turn has ended.
     async with api.pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_pending_messages "
             "SET updated_at = NOW() - INTERVAL '2 minutes' WHERE id = $1",
             waiting["id"],
         )
+    recovered = await send_now_delivery.recover_handoffs(api.store)
+
+    assert recovered == {"claimed": 0, "accepted": 0, "requeued": 0}
+    (message,) = (await api.queue(thread_id))["messages"]
+    assert message["state"] == "sending"
+
+    (reaped,) = await api.store.attempt_commands.reap_expired()
+    assert reaped["action"] == "failed"
     recovered = await send_now_delivery.recover_handoffs(api.store)
 
     assert recovered == {"claimed": 0, "accepted": 0, "requeued": 1}
@@ -974,10 +990,10 @@ async def test_send_now_refuses_what_it_cannot_do_and_leaves_the_message_as_it_w
 
     # A turn being stopped takes nothing more.
     later = (await api.send(thread_id, "while it stops")).json()["pending"]
-    polled = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    polled = await api.client.get(f"/v1/tasks/{thread_id}/messages")
     assert polled.json()["mid_turn_input_supported"] is True
-    await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
-    polled = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    await api.client.post(f"/v1/turns/{job['id']}/cancel")
+    polled = await api.client.get(f"/v1/tasks/{thread_id}/messages")
     assert polled.json()["mid_turn_input_supported"] is False
     refused = await _send_now(api, thread_id, later)
     assert refused.status_code == 409

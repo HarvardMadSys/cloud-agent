@@ -78,7 +78,7 @@ const DEPLOYMENTS = [
   }),
 ];
 
-// A copy of `NEUTRAL_SITE_CONFIG` in src/config/site.ts, which this script cannot import.
+// A copy of `NEUTRAL_SITE_CONFIG` in src/config/neutralSite.ts, which this script cannot import.
 const NEUTRAL = {
   appName: 'Cloud Agent',
   orgName: '',
@@ -279,7 +279,7 @@ async function assertSavedConfigRequestScope() {
   let mode = 'slow headers';
   const fallbackTimings = [];
   const controlPlane = createServer((request, response) => {
-    if (request.url !== '/v1/agent/site-config') {
+    if (request.url !== '/v1/site-config') {
       response.writeHead(404).end();
       return;
     }

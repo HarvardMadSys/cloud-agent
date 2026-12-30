@@ -13,16 +13,17 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
+from cloud_agent_host.control_plane_client import pause_unless
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.owner_errors import owner_text
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service.attempt_lease import pause_unless
-from cloud_agent_host.turn.run_failure import owner_text, with_reason
+from cloud_agent_host.turn.run_failure import with_reason
 from cloud_agent_host.turn.startup_requests import HandBack
-from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_start import SignInNeeded
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
 
 logger = get_logger("cloud_agent_host.runner")
@@ -34,7 +35,7 @@ _ASK_INTERVAL_S = 1.0
 #: Answers of a sandbox manager that is restarting or busy, which a later one may change.
 _ASK_AGAIN_STATUSES = frozenset({408, 500, 502, 503, 504})
 
-_Opened = tuple["ResidentLaunch", dict[str, Any], str | None]
+_Opened = tuple["ResidentLaunch", dict[str, Any]]
 
 
 def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch) -> _Opened | None:
@@ -47,15 +48,20 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
     try:
         return attempt._open_resident(launch)
     except SandboxManagerError as exc:
-        if exc.sign_ins is None or not attempt.job.waits_for_sign_in:
+        if not isinstance(exc.facts, SignInNeeded) or not attempt.job.waits_for_sign_in:
             raise
-        first, finished = exc, exc.sign_ins
+        first, finished = exc, exc.facts.sign_ins
     ends_at = time.monotonic() + SIGN_IN_WAIT_S
     expires_at = (datetime.now(UTC) + timedelta(seconds=SIGN_IN_WAIT_S)).isoformat()
     runtime = attempt.job.runtime
     while True:
-        attempt._lifecycle(SIGN_IN_WAITING, runtime=runtime, expires_at=expires_at)
-        _enter(attempt, "sign_in_wait")
+        attempt._lifecycle(
+            SIGN_IN_WAITING,
+            news={"waiting_for_sign_in": True},
+            runtime=runtime,
+            expires_at=expires_at,
+        )
+        attempt.begin_stage("sign_in_wait")
         outcome = _wait(attempt, first, finished=finished, ends_at=ends_at)
         logger.info(
             "sign-in wait ended",
@@ -68,23 +74,18 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
         )
         if outcome == "stopped":
             return None
-        _enter(attempt, "resident_start")
+        attempt.begin_stage("resident_start")
         if outcome == "timed_out":
             raise first
-        attempt._lifecycle(SIGNED_IN, runtime=runtime)
+        attempt._lifecycle(SIGNED_IN, news={"waiting_for_sign_in": False}, runtime=runtime)
         try:
             # The kept sign-in the claim brought is older than the one just made, which it
             # would replace or remove.
             return attempt._open_resident(launch, signed_in_here=True)
         except SandboxManagerError as exc:
-            if exc.sign_ins is None:
+            if not isinstance(exc.facts, SignInNeeded):
                 raise
-            finished = exc.sign_ins
-
-
-def _enter(attempt: _SharedLiveAttempt, stage: str) -> None:
-    operation_profiling.mark(attempt.measurement, stage)
-    attempt.stage = stage
+            finished = exc.facts.sign_ins
 
 
 def _wait(

@@ -16,35 +16,30 @@ from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import residency_connection
 from tests.support.process_backend import ProcessBackend
-from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.support.supervisor_stand_ins import StandInManager
-from tests.support.turn_outcomes import completed_turn
 from tests.unit.test_agent_runner import (
     _JOB,
     _configure_host,
-    _enable_profiling,
-    _profiled_measurement,
     _run_shared_boundary_case,
 )
 from tests.unit.test_agent_sandbox_manager import _identity
 from tests.unit.test_runner_host_settings import _run_new_chat
+from tests.unit.test_runner_startup_stages import _startup, _to_the_prompt, _Told
 from tests.unit.test_shared_session_supervisor import (
     _members,
     _spec,
 )
 
-from cloud_agent_host import session_lifecycle
+from cloud_agent_host import control_plane_client, session_lifecycle
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.manager_api import calls, shared_sessions
 from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, supervisor_error
-from cloud_agent_host.manager_api.models import SharedSandboxAcquireRequest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
-    CONTAINER_ACTION_HEADER,
     OWNER_READABLE_HEADER,
     SessionBusy,
     SessionChanged,
@@ -55,28 +50,15 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor import group_registration, shared_session_state
 from cloud_agent_host.supervisor.group_lifecycle import GroupLifecycle, Operation
 from cloud_agent_host.turn import acquire_retry, shared_live_attempt
-from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
+from cloud_agent_shared.contract.call import REFUSAL_HEADER
+from cloud_agent_shared.contract.manager_members import ContainerChange
+from cloud_agent_shared.contract.manager_start import ACQUIRE, SharedSandboxAcquireRequest
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 
-@pytest.fixture(autouse=True)
-def _reset_profiling_cache():
-    """Keep the profiler's process-wide cache from leaking into later tests."""
-    forget_profiling()
-    yield
-    forget_profiling()
-
-
 # ── the sandbox manager names its conflicts ────────────────────────────────
-
-
-def _disk_full(kind: type[SessionBusy]) -> SessionBusy:
-    refusal = kind("shared workspace final archive retry is pending")
-    refusal.disk_full = True
-    return refusal
 
 
 @pytest.mark.parametrize(
@@ -84,9 +66,6 @@ def _disk_full(kind: type[SessionBusy]) -> SessionBusy:
     [
         (SessionInTransition("shared sandbox lifecycle check is in progress"), "transition"),
         (SessionBusy("chat 'athr_a' already has an active turn"), "busy"),
-        (_disk_full(SessionBusy), "disk_full"),
-        # Over by itself, whatever the disk: the archive may be stored this time.
-        (_disk_full(SessionInTransition), "transition"),
         (SessionChanged("shared sandbox lifecycle changed during activation"), "changed"),
         (SessionLeaseLost("member activation generation is stale"), "lease_lost"),
         (StaleStartFence("start fence is sealed"), "lease_lost"),
@@ -111,11 +90,7 @@ def _group_in(**life) -> SimpleNamespace:
                 "start": None,
                 "stop": None,
                 "container_lost": False,
-                "initial_preservation": False,
-                "final_archive_pending": False,
-                "final_archive_blocked": False,
-                "orphan": None,
-                "start_completion_pending": False,
+                "unfinished_stop": None,
                 "archive_request_id": None,
                 **life,
             }
@@ -139,13 +114,9 @@ _HELD = object()
         (Operation.MUTATION, {"exclusive": _HELD}, SessionInTransition),
         # And what lasts until someone acts.
         (Operation.MANIFEST, {"archive_request_id": "arch_1"}, SessionBusy),
-        (Operation.RUN, {"orphan": _HELD}, SessionBusy),
-        (
-            Operation.START,
-            {"final_archive_pending": True, "final_archive_blocked": True},
-            SessionBusy,
-        ),
-        (Operation.MUTATION, {"start_completion_pending": True}, SessionBusy),
+        (Operation.RUN, {"unfinished_stop": _HELD}, SessionBusy),
+        (Operation.START, {"unfinished_stop": _HELD}, SessionBusy),
+        (Operation.MUTATION, {"unfinished_stop": _HELD}, SessionBusy),
     ],
 )
 def test_only_an_operation_in_progress_refuses_as_a_transition(operation, life, refusal):
@@ -174,7 +145,7 @@ def test_another_owners_turn_is_a_conflict_that_lasts():
     with pytest.raises(SessionBusy, match="already has an active turn") as refused:
         _acquire(supervisor)
 
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
 
 
 @pytest.mark.asyncio
@@ -210,8 +181,8 @@ async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_lo
         )
 
     assert answer.status_code == 409
-    assert answer.headers[CONFLICT_HEADER] == "busy"
-    assert answer.headers[CONTAINER_ACTION_HEADER] == "create"
+    assert answer.headers[REFUSAL_HEADER] == "busy"
+    assert answer.headers["X-Sandbox-Container-Action"] == "create"
     assert answer.json() == {"detail": "chat 'athr_source' already has an active turn"}
     # The wait ends 2.5 s after the request arrived, on the supervisor's clock.
     assert asked[0]["wait_until"] == 102.5
@@ -263,7 +234,6 @@ def _refusing_client(status: int, headers: dict[str, str]) -> SandboxManagerClie
     ("status", "headers", "conflict"),
     [
         (409, {CONFLICT_HEADER: "transition"}, "transition"),
-        (409, {CONFLICT_HEADER: "disk_full"}, "disk_full"),
         (409, {CONFLICT_HEADER: "busy"}, "busy"),
         # A 409 naming nothing, or a value this runner does not know, names
         # no conflict.
@@ -288,44 +258,60 @@ def test_the_runner_reads_the_conflict_only_from_a_409(status, headers, conflict
 @pytest.mark.parametrize(
     ("status", "headers", "action"),
     [
-        (409, {CONTAINER_ACTION_HEADER: "create"}, "create"),
-        (409, {}, None),
-        (409, {CONTAINER_ACTION_HEADER: "created"}, None),
-        (503, {CONTAINER_ACTION_HEADER: "create"}, None),
+        (409, {REFUSAL_HEADER: "busy", "X-Sandbox-Container-Action": "create"}, "create"),
+        (409, {REFUSAL_HEADER: "busy"}, None),
+        (409, {REFUSAL_HEADER: "busy", "X-Sandbox-Container-Action": "created"}, None),
+        (409, {"X-Sandbox-Container-Action": "create"}, None),
+        (503, {REFUSAL_HEADER: "unavailable", "X-Sandbox-Container-Action": "create"}, None),
     ],
 )
-def test_the_runner_reads_what_a_refused_acquire_did_only_from_a_409(status, headers, action):
+def test_the_runner_reads_what_a_refused_acquire_did_only_from_a_conflict(status, headers, action):
     client = _refusing_client(status, headers)
     try:
         with pytest.raises(SandboxManagerError) as caught:
-            client.list()
+            _ask_for_a_lease(client)
     finally:
         client.close()
 
-    assert caught.value.container_action == action
+    facts = caught.value.facts
+    assert (facts.container_action if isinstance(facts, ContainerChange) else None) == action
+
+
+def _ask_for_a_lease(client: SandboxManagerClient, *, conflict_wait_s: float | None = None) -> None:
+    client.acquire_shared(
+        _spec(),
+        thread_id="athr_source",
+        activation_generation=1,
+        owner="attempt:1",
+        has_settled_context=True,
+        members=_identity()["members"],
+        conflict_wait_s=conflict_wait_s,
+    )
 
 
 def test_only_a_repeat_tells_the_sandbox_manager_how_long_it_may_wait():
     sent: list[dict] = []
+    lease = dataclasses.asdict(
+        SharedSupervisor().acquire(
+            _spec(),
+            thread_id="athr_source",
+            owner="attempt:1",
+            activation_generation=1,
+            has_settled_context=True,
+            manifest=[],
+        )
+    )
 
     def answer(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content))
-        return httpx.Response(200, json={"token": "lease"})
+        return httpx.Response(200, json=lease)
 
     client = SandboxManagerClient("http://sandbox_manager", "secret")
     client._client.close()
     client._client = httpx.Client(transport=httpx.MockTransport(answer))
     try:
         for wait in (None, 2.5):
-            client.acquire_shared(
-                _spec(),
-                thread_id="athr_source",
-                activation_generation=1,
-                owner="attempt:1",
-                has_settled_context=True,
-                members=_identity()["members"],
-                conflict_wait_s=wait,
-            )
+            _ask_for_a_lease(client, conflict_wait_s=wait)
     finally:
         client.close()
 
@@ -393,15 +379,15 @@ def test_a_container_lost_during_activation_is_lost_not_changed(monkeypatch):
     supervisor.register_manifest(_spec(), _members())
     state = supervisor.state
     group = state.members["athr_source"]
-    start_and_prove = supervisor._lifecycle.start_and_prove
+    start_group = supervisor._lifecycle.start_group
 
     def started_then_lost(*args, **kwargs):
-        inspection = start_and_prove(*args, **kwargs)
+        inspection = start_group(*args, **kwargs)
         with state.lock:
             state.mark_container_lost_locked(group)
         return inspection
 
-    monkeypatch.setattr(supervisor._lifecycle, "start_and_prove", started_then_lost)
+    monkeypatch.setattr(supervisor._lifecycle, "start_group", started_then_lost)
     with pytest.raises(RetainedChatLost, match="container identity was lost"):
         _acquire(supervisor)
 
@@ -454,6 +440,7 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
         shared_live_attempt,
         acquire_retry,
         attempt_lease,
+        control_plane_client,
         shared_sessions,
         session_lifecycle,
         group_registration,
@@ -510,7 +497,7 @@ def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, wait_until, re
 
     assert clock.now == pytest.approx(refused_at)
     # A transition waited out is a conflict that lasts: it is not asked again.
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
     # It got as far as the activation wait, and did nothing to the container.
     assert refused.value.container_action == "none"
     assert group.members["athr_source"].lease_token is None
@@ -560,7 +547,7 @@ async def test_a_repeats_wait_is_counted_from_its_arrival(monkeypatch, wait, ref
         )
 
     assert answer.status_code == 409
-    assert answer.headers[CONFLICT_HEADER] == "busy"
+    assert answer.headers[REFUSAL_HEADER] == "busy"
     assert answer.json() == {"detail": "shared sandbox lifecycle check is in progress"}
     assert clock.now == pytest.approx(refused_at)
 
@@ -582,6 +569,7 @@ def _fake_clock(monkeypatch, *, on_sleep=None) -> SimpleNamespace:
     monkeypatch.setattr(shared_live_attempt, "time", fake)
     monkeypatch.setattr(acquire_retry, "time", fake)
     monkeypatch.setattr(attempt_lease, "time", fake)
+    monkeypatch.setattr(control_plane_client, "time", fake)
     return clock
 
 
@@ -605,8 +593,11 @@ def _refuse_first(*errors: SandboxManagerError, calls: list[dict] | None = None)
     return configure
 
 
-def _refused(conflict: str | None, detail: str) -> SandboxManagerError:
-    return SandboxManagerError(409, detail, conflict=conflict)
+def _refused(
+    conflict: str | None, detail: str, *, container_action: str | None = None
+) -> SandboxManagerError:
+    done = ContainerChange.model_construct(container_action=container_action)
+    return SandboxManagerError(409, detail, refusal=ACQUIRE.refusal(409, conflict), facts=done)
 
 
 def _in_transition() -> SandboxManagerError:
@@ -663,7 +654,6 @@ def test_a_turn_that_meets_a_momentary_conflict_runs_without_going_back_to_the_q
         ("busy", "sandbox_busy"),
         ("lease_lost", "sandbox_busy"),
         (None, "sandbox_busy"),
-        ("disk_full", "sandbox_disk_full"),
     ],
 )
 def test_a_lasting_conflict_a_stale_lease_or_an_unnamed_one_goes_back_at_once(
@@ -840,67 +830,21 @@ def test_a_lease_lost_during_the_pause_ends_the_attempt_as_lost(monkeypatch):
     finish.assert_not_called()
 
 
-def test_a_retried_acquire_owes_the_refused_requests_fragment(monkeypatch, tmp_path):
-    """Only the granted request answers with its breakdown; the refused one did work too."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-    measurement = _profiled_measurement()
-    assert measurement is not None
-    _fake_clock(monkeypatch)
-    calls: list[dict] = []
-    refuse = _refuse_first(_in_transition(), calls=calls)
-
-    def configure(control, supervisor, finish):
-        refuse(control, supervisor, finish)
-
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, _control, _supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-    )
-
-    assert result == 0
-    refused_call, granted_call = (call["profiling"]["call_id"] for call in calls)
-    assert refused_call != granted_call
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["outcome"] == "dispatched"
-    assert record["collection_complete"] is False
-    assert record["missing_fragments"] == [f"sandbox_manager:{refused_call}:supervisor_acquire"]
-    assert record["producers"] == ["runner", "sandbox_manager"]
-
-
 @pytest.mark.parametrize("granted", ["reuse"])
 def test_a_new_chat_whose_refused_request_created_the_container_skips_the_marker_probe(
     monkeypatch, granted
 ):
     """The acquire created the container, whichever of its requests was granted."""
     _fake_clock(monkeypatch)
-    refused = SandboxManagerError(
-        409,
-        "shared sandbox lifecycle check is in progress",
-        conflict="transition",
-        container_action="create",
+    refused = _refused(
+        "transition", "shared sandbox lifecycle check is in progress", container_action="create"
     )
 
     run = _run_new_chat(monkeypatch, None, container_action=granted, acquire_refusals=(refused,))
 
     assert run.result == 0
     assert run.supervisor.acquire_shared.call_count == 2
-    run.supervisor.initial_archive_status.assert_not_called()
+    run.manager.markers.found_workspace.assert_not_called()
 
 
 # ── through a real sandbox manager ─────────────────────────────────────────
@@ -943,7 +887,7 @@ def real_sandbox_manager(monkeypatch):
             try:
                 lease = acquire(*args, **kwargs)
             except (SessionBusy, SessionLeaseLost) as exc:
-                request["refused"] = session_lifecycle.conflict_kind(exc)
+                request["refused"] = session_lifecycle.conflict_refusal(exc).code
                 raise
             else:
                 request["container_action"] = lease.container_action
@@ -1062,16 +1006,10 @@ def test_a_conflict_that_lasts_goes_back_to_the_queue_without_asking_again(
     ]
 
 
-def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
-    monkeypatch, tmp_path, real_sandbox_manager
-):
-    """Create, refused as changed, then reuse: the record says what the user waited for."""
+def test_a_cold_start_that_was_asked_again_is_still_a_new_group(monkeypatch, real_sandbox_manager):
+    """Create, refused as changed, then reuse: the startup says what the user waited for."""
     _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-    measurement = _profiled_measurement()
-    assert measurement is not None
+    told = _Told()
 
     def a_check_begins_and_ends(state, group):
         state.end_lifecycle_check_locked(state.begin_lifecycle_check_locked(group))
@@ -1089,19 +1027,13 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
             **residency_connection("claude-code"),
         }
 
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
     result, control, _harness_supervisor, finish = _run_shared_boundary_case(
         monkeypatch,
         code=0,
         frame={"kind": "result", "status": "completed", "exit_code": 0},
         runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
+        configure=_to_the_prompt(monkeypatch, configure),
+        startup=_startup(told),
         resident_action="new",
     )
 
@@ -1113,18 +1045,9 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     # The repeat found the container the refused request had created.
     assert repeat["container_action"] == "reuse"
     assert len(real.created) == 1
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["facts"]["container_action"] == "create"
-    assert record["facts"]["startup_path"] == "new_group"
-    assert record["outcome"] == "dispatched"
-    # The create's breakdown was in the refused request's answer, which was
-    # never given: a per-path sample would undercount it, so it is not one.
-    assert record["collection_complete"] is False
-    assert [fragment.split(":")[2] for fragment in record["missing_fragments"]] == [
-        "supervisor_acquire"
-    ]
-    assert record["producers"] == ["runner", "sandbox_manager"]
+    [startup] = [span for span in told.spans() if span.name == "startup"]
+    assert startup.facts["container_action"] == "create"
+    assert startup.facts["startup_path"] == "new_group"
 
 
 @pytest.mark.parametrize(
@@ -1139,4 +1062,5 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     ],
 )
 def test_the_acquire_is_reported_by_the_most_any_of_its_requests_did(refused, answered, expected):
-    assert acquire_retry.acquire_container_action(refused, answered) == expected
+    refusals = [_refused("transition", "a check runs", container_action=done) for done in refused]
+    assert acquire_retry.acquire_container_action(refusals, answered) == expected

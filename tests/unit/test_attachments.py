@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import tarfile
 from typing import Any
@@ -9,23 +10,23 @@ from typing import Any
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 
-from cloud_agent.attachments.models import (
-    MAX_ATTACHMENT_PATH_LENGTH,
-    MAX_THREAD_ATTACHMENT_BYTES,
-    MAX_THREAD_ATTACHMENT_FILES,
-    SANDBOX_UPLOAD_DIR,
-    AttachmentError,
-    attachment_max_files,
-    check_paths,
-    check_thread_total,
-    current_uploads,
-    safe_attachment_path,
-)
 from cloud_agent.attachments.selection import (
     check_selection,
     prompt_with_attachments,
     resolve_attachments,
 )
+from cloud_agent.domain.attachments import (
+    MAX_ATTACHMENT_PATH_LENGTH,
+    MAX_THREAD_ATTACHMENT_BYTES,
+    MAX_THREAD_ATTACHMENT_FILES,
+    SANDBOX_UPLOAD_DIR,
+    AttachmentError,
+    check_paths,
+    check_thread_total,
+    current_uploads,
+    safe_attachment_path,
+)
+from cloud_agent.settings import attachment_max_files
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_shared.errors import SandboxError
@@ -65,9 +66,9 @@ def _row(identifier: int, path: str, size: int = 10) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_ordinary_relative_paths_are_kept_verbatim() -> None:
+    """A safe path is never rewritten, only accepted."""
+    paths = [
         "specs/api.md",
         "空格 和中文.md",
         # Surrounding whitespace is part of the name: ``isSafeUploadPath`` accepts
@@ -75,16 +76,13 @@ def _row(identifier: int, path: str, size: int = 10) -> dict[str, Any]:
         # Trimming here would store a path the user never attached.
         " report.csv ",
         "  two  spaces.md  ",
-    ],
-)
-def test_ordinary_relative_paths_are_kept_verbatim(path: str) -> None:
-    """A safe path is never rewritten, only accepted."""
-    assert safe_attachment_path(path) == path
+    ]
+    assert [safe_attachment_path(path) for path in paths] == paths
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_an_unsafe_path_is_refused_rather_than_repaired() -> None:
+    """Rewriting an unsafe path into a safe one would hide the problem."""
+    paths = [
         "../escape.txt",
         "/absolute.txt",
         "C:/windows.txt",
@@ -103,12 +101,12 @@ def test_ordinary_relative_paths_are_kept_verbatim(path: str) -> None:
         "a\nb.txt",
         "nul\x00name.txt",
         "delete\x7fname.txt",
-    ],
-)
-def test_an_unsafe_path_is_refused_rather_than_repaired(path: str) -> None:
-    """Rewriting an unsafe path into a safe one would hide the problem."""
-    with pytest.raises(AttachmentError):
-        safe_attachment_path(path)
+    ]
+    accepted = []
+    for path in paths:
+        with contextlib.suppress(AttachmentError):
+            accepted.append((path, safe_attachment_path(path)))
+    assert accepted == []
 
 
 def test_a_backslash_is_normalized_to_a_separator_then_checked() -> None:
@@ -194,9 +192,9 @@ def test_a_later_turn_replaces_a_held_path_but_cannot_change_its_kind() -> None:
         check_paths(["docs"], held=["docs/a.md"])
 
 
-@pytest.mark.parametrize(
-    ("paths", "kept"),
-    [
+def test_the_sandbox_holds_the_newest_upload_at_each_path() -> None:
+    """What the host imports: one member per path, the one attached last."""
+    chats = [
         (["report.csv", "notes.md", "report.csv"], [2, 3]),
         # Conversations from before a file/folder clash was refused still
         # rebuild cleanly: whatever came later wins.
@@ -204,17 +202,14 @@ def test_a_later_turn_replaces_a_held_path_but_cannot_change_its_kind() -> None:
         (["docs/a.md", "docs/b.md", "docs"], [3]),
         # The file ``docs`` removed ``docs/a.md`` before ``docs/b.md`` replaced it.
         (["docs/a.md", "docs", "docs/b.md"], [3]),
-    ],
-)
-def test_the_sandbox_holds_the_newest_upload_at_each_path(
-    paths: list[str], kept: list[int]
-) -> None:
-    """What the host imports: one member per path, the one attached last."""
-    rows = [_row(index, path) for index, path in enumerate(paths, start=1)]
-    current = current_uploads(rows)
-    assert [row["id"] for row in current] == kept
-    # The archive the host builds refuses a repeated path; this list never has one.
-    _upload_archive([(row["path"], b"x") for row in current])
+    ]
+    held = []
+    for paths, _kept in chats:
+        current = current_uploads([_row(index, path) for index, path in enumerate(paths, start=1)])
+        held.append((paths, [row["id"] for row in current]))
+        # The archive the host builds refuses a repeated path; this list never has one.
+        _upload_archive([(row["path"], b"x") for row in current])
+    assert held == chats
 
 
 def test_a_conversation_is_bounded_by_what_the_host_will_import() -> None:
@@ -278,20 +273,19 @@ def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
     _upload_archive(files[:low])
 
 
-@pytest.mark.parametrize(
-    "files",
-    [
+def test_the_claim_measures_the_upload_archive_exactly() -> None:
+    """The control plane holds paths and sizes; its count is the archive's own length."""
+    chats = [
         [("a.txt", b"x"), ("block.bin", b"y" * 512), ("over.bin", b"z" * 513)],
         [("docs/a.md", b"a"), ("docs/b.md", b"b"), ("docs/sub/c.md", b"c" * 1000)],
         [("空格 和中文.md", b"cv"), ("\U00020000/\U00020001/f", b"x"), ("é" * 101, b"e")],
         [("d" * 99 + "/f", b"x"), ("e" * 100 + "/f", b"x"), ("g" * 300 + "/" + "h" * 211, b"x")],
         [(_deepest_upload(f"{index:03d}"), b"x" * index) for index in range(3)],
-    ],
-)
-def test_the_claim_measures_the_upload_archive_exactly(files: list[tuple[str, bytes]]) -> None:
-    """The control plane holds paths and sizes; its count is the archive's own length."""
-    sized = [(path, len(content)) for path, content in files]
-    assert upload_archive_size(sized) == len(_upload_archive(files))
+    ]
+    counted = [
+        upload_archive_size([(path, len(content)) for path, content in files]) for files in chats
+    ]
+    assert counted == [len(_upload_archive(files)) for files in chats]
 
 
 def test_the_server_bounds_the_selection_as_well_as_the_browser() -> None:
@@ -329,11 +323,11 @@ def test_intermediate_directories_are_emitted_rather_than_implied() -> None:
     assert [name for name in members if members[name].isdir()] == ["a", "a/b", "a/b/c"]
 
 
-@pytest.mark.parametrize("path", ["../escape.txt", "/abs.txt"])
-def test_the_archive_refuses_a_path_that_escapes_the_upload_directory(path: str) -> None:
+def test_the_archive_refuses_a_path_that_escapes_the_upload_directory() -> None:
     """A second refusal, on the host, after the control plane's own."""
-    with pytest.raises(SandboxError):
-        _upload_archive([(path, b"x")])
+    for path in ("../escape.txt", "/abs.txt"):
+        with pytest.raises(SandboxError):
+            _upload_archive([(path, b"x")])
 
 
 def test_the_archive_refuses_two_members_with_the_same_path() -> None:
@@ -397,7 +391,7 @@ class _Control:
         return self.files[attachment_id]
 
 
-class _Manager:
+class _Files:
     """Records where the archive was written, which is the whole invariant."""
 
     def __init__(self) -> None:
@@ -411,22 +405,22 @@ class _Manager:
 def _upload_receipts(tmp_path, monkeypatch):
     monkeypatch.delenv("AGENT_UPLOAD_RECEIPT_DIR", raising=False)
     monkeypatch.setattr(
-        "cloud_agent_host.upload_import.credential_path", lambda: tmp_path / "host.json"
+        "cloud_agent_host.upload_receipts.credential_path", lambda: tmp_path / "host.json"
     )
 
 
 def test_upload_receipt_directory_can_be_shared_without_host_credential(tmp_path, monkeypatch):
-    from cloud_agent_host import upload_import
+    from cloud_agent_host import upload_receipts
 
     shared = tmp_path / "shared-upload-receipts"
     monkeypatch.setenv("AGENT_UPLOAD_RECEIPT_DIR", str(shared))
     monkeypatch.setattr(
-        upload_import,
+        upload_receipts,
         "credential_path",
         lambda: pytest.fail("the dedicated receipt path must not read the host credential path"),
     )
 
-    assert {path.parent for path in upload_import._paths("sandbox")} == {shared}
+    assert {path.parent for path in upload_receipts.receipt_paths("sandbox")} == {shared}
 
 
 @pytest.mark.parametrize(
@@ -442,10 +436,10 @@ def test_uploads_are_fetched_only_when_the_container_needs_them(
     fresh: bool, thread: int, turn: int, expected: bool
 ) -> None:
     """Re-fetching every turn would move the conversation's bytes for nothing."""
-    from cloud_agent_host.upload_import import import_uploads as _import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 
     control = _Control([("a.txt", b"x"), ("b.txt", b"y")])
-    manager = _Manager()
+    files = _Files()
     from types import SimpleNamespace
 
     spec = SimpleNamespace(container_name="test-container")
@@ -453,23 +447,23 @@ def test_uploads_are_fetched_only_when_the_container_needs_them(
         _import_uploads(
             job=_job(thread_attachment_count=thread, turn_attachment_count=thread),
             control=control,
-            manager=manager,
+            files=files,
             spec=spec,
             fresh_container=True,
             container_id="container-1",
         )
         control.read = control.listed = 0
-        manager.imports.clear()
+        files.imports.clear()
     imported = _import_uploads(
         job=_job(thread_attachment_count=thread, turn_attachment_count=turn),
         control=control,
-        manager=manager,
+        files=files,
         spec=spec,
         fresh_container=fresh,
         container_id="container-1",
     )
     assert bool(imported) is expected
-    assert bool(manager.imports) is expected
+    assert bool(files.imports) is expected
     assert control.read == (2 if expected else 0)
 
 
@@ -477,18 +471,18 @@ def test_the_imported_archive_is_written_outside_the_worktree() -> None:
     """The one invariant that keeps an upload out of the user's own diff."""
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads as _import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 
-    manager = _Manager()
+    files = _Files()
     _import_uploads(
         job=_job(thread_attachment_count=1, turn_attachment_count=1),
         control=_Control([("notes.md", b"hello")]),
-        manager=manager,
+        files=files,
         spec=SimpleNamespace(container_name="test-container"),
         fresh_container=True,
         container_id="container-1",
     )
-    path, archive = manager.imports[0]
+    path, archive = files.imports[0]
     assert path == CHAT_UPLOADS_DIR
     assert "notes.md" in _members(archive)
 
@@ -496,17 +490,17 @@ def test_the_imported_archive_is_written_outside_the_worktree() -> None:
 def test_retained_upload_import_transfers_only_new_or_replaced_bodies():
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads
 
     control = _Control([(f"{i}.txt", b"x" * 1024) for i in range(199)])
-    manager = _Manager()
+    files = _Files()
     spec = SimpleNamespace(container_name="test-container")
 
     def run():
         return import_uploads(
             job=_job(thread_attachment_count=len(control.files), turn_attachment_count=1),
             control=control,
-            manager=manager,
+            files=files,
             spec=spec,
             fresh_container=False,
             container_id="container-1",
@@ -517,22 +511,22 @@ def test_retained_upload_import_transfers_only_new_or_replaced_bodies():
     control.read = 0
     assert run() == 1
     assert control.read == 1
-    assert set(_members(manager.imports[-1][1])) == {"new.txt"}
+    assert set(_members(files.imports[-1][1])) == {"new.txt"}
     control.files.append(("0.txt", b"replacement"))
     control.read = 0
     assert run() == 1
     assert control.read == 1
-    assert set(_members(manager.imports[-1][1])) == {"0.txt"}
+    assert set(_members(files.imports[-1][1])) == {"0.txt"}
 
 
 def test_cumulative_deltas_still_obey_the_full_archive_limit(monkeypatch):
     from types import SimpleNamespace
 
-    from cloud_agent_host import upload_import as upload_import_module
+    from cloud_agent_host.turn import upload_import as upload_import_module
 
     content = b"x" * (6 * 1024)
     control = _Control([("a.bin", content)])
-    manager = _Manager()
+    files = _Files()
     spec = SimpleNamespace(container_name="test-container")
     single_archive = upload_archive_size([("a.bin", len(content))])
     monkeypatch.setattr(upload_import_module, "DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES", single_archive)
@@ -541,7 +535,7 @@ def test_cumulative_deltas_still_obey_the_full_archive_limit(monkeypatch):
         return upload_import_module.import_uploads(
             job=_job(thread_attachment_count=len(control.files), turn_attachment_count=1),
             control=control,
-            manager=manager,
+            files=files,
             spec=spec,
             fresh_container=False,
             container_id="container-1",
@@ -553,40 +547,40 @@ def test_cumulative_deltas_still_obey_the_full_archive_limit(monkeypatch):
     with pytest.raises(SandboxError, match="upload import size limit"):
         run()
     assert control.read == 0
-    assert len(manager.imports) == 1
+    assert len(files.imports) == 1
 
 
 def test_interrupted_import_retries_without_requiring_new_turn_uploads():
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads
 
     control = _Control([("a.txt", b"old")])
-    manager = _Manager()
+    files = _Files()
     spec = SimpleNamespace(container_name="test-container")
 
     def run(turn=1, container="container-1"):
         return import_uploads(
             job=_job(thread_attachment_count=len(control.files), turn_attachment_count=turn),
             control=control,
-            manager=manager,
+            files=files,
             spec=spec,
             fresh_container=False,
             container_id=container,
         )
 
     assert run() == 1
-    original = manager.import_archive
+    original = files.import_archive
 
     def interrupted(*args):
         original(*args)
         raise RuntimeError("Docker copied bytes before the reply was lost")
 
-    manager.import_archive = interrupted
+    files.import_archive = interrupted
     control.files.append(("b.txt", b"new"))
     with pytest.raises(RuntimeError, match="reply was lost"):
         run()
-    manager.import_archive = original
+    files.import_archive = original
     control.read = 0
     assert run(turn=0) == 2
     assert control.read == 2
@@ -620,11 +614,11 @@ with tempfile.TemporaryFile() as archive:
 def test_a_sibling_overwrite_is_restored_even_without_new_uploads(tmp_path):
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import import_uploads
+    from cloud_agent_host.turn.upload_import import import_uploads
 
     original = _Control([("shared.txt", b"original")])
     sibling = _Control([("shared.txt", b"original"), ("shared.txt", b"sibling")])
-    manager = _Manager()
+    files = _Files()
     spec = SimpleNamespace(container_name="shared-container")
 
     def run(thread, control):
@@ -635,7 +629,7 @@ def test_a_sibling_overwrite_is_restored_even_without_new_uploads(tmp_path):
                 turn_attachment_count=0,
             ),
             control=control,
-            manager=manager,
+            files=files,
             spec=spec,
             fresh_container=False,
             container_id="container-1",
@@ -645,7 +639,7 @@ def test_a_sibling_overwrite_is_restored_even_without_new_uploads(tmp_path):
     assert run("sibling", sibling) == 1
     assert run("origin", original) == 1
     assert original.read == 2
-    with tarfile.open(fileobj=io.BytesIO(manager.imports[-1][1])) as archive:
+    with tarfile.open(fileobj=io.BytesIO(files.imports[-1][1])) as archive:
         assert archive.extractfile("shared.txt").read() == b"original"
     assert run("origin", original) == 0
 
@@ -658,19 +652,16 @@ def test_a_sibling_overwrite_is_restored_even_without_new_uploads(tmp_path):
 def test_deleted_container_forgets_only_its_upload_receipt(tmp_path):
     from types import SimpleNamespace
 
-    from cloud_agent_host.upload_import import (
-        _paths,
-        forget_deleted_container_uploads,
-        import_uploads,
-    )
+    from cloud_agent_host.turn.upload_import import import_uploads
+    from cloud_agent_host.upload_receipts import forget_deleted_container_uploads, receipt_paths
 
-    manager = _Manager()
+    files = _Files()
 
     def import_for(container_name):
         return import_uploads(
             job=_job(thread_attachment_count=1, turn_attachment_count=1),
             control=_Control([("notes.md", b"hello")]),
-            manager=manager,
+            files=files,
             spec=SimpleNamespace(container_name=container_name),
             fresh_container=True,
             container_id=f"id-{container_name}",
@@ -679,8 +670,8 @@ def test_deleted_container_forgets_only_its_upload_receipt(tmp_path):
     assert import_for("deleted") == 1
     assert import_for("retained") == 1
     root = tmp_path / "upload-receipts"
-    deleted = set(_paths("deleted"))
-    retained = set(_paths("retained"))
+    deleted = set(receipt_paths("deleted"))
+    retained = set(receipt_paths("retained"))
     assert set(root.iterdir()) == deleted | retained
 
     forget_deleted_container_uploads("deleted")
@@ -691,9 +682,9 @@ def test_deleted_container_forgets_only_its_upload_receipt(tmp_path):
 
 
 def test_upload_receipt_cleanup_retries_a_failed_directory_sync(tmp_path, monkeypatch):
-    from cloud_agent_host import upload_import
+    from cloud_agent_host import upload_receipts
 
-    path, lock_path = upload_import._paths("deleted")
+    path, lock_path = upload_receipts.receipt_paths("deleted")
     path.parent.mkdir(parents=True)
     path.write_text("{}")
     lock_path.touch()
@@ -705,14 +696,14 @@ def test_upload_receipt_cleanup_retries_a_failed_directory_sync(tmp_path, monkey
         if syncs == 1:
             raise OSError("directory sync failed")
 
-    monkeypatch.setattr(upload_import.os, "fsync", fsync)
+    monkeypatch.setattr(upload_receipts.os, "fsync", fsync)
 
     with pytest.raises(OSError, match="directory sync"):
-        upload_import.forget_deleted_container_uploads("deleted")
+        upload_receipts.forget_deleted_container_uploads("deleted")
 
     assert not path.exists()
     assert not lock_path.exists()
-    upload_import.forget_deleted_container_uploads("deleted")
+    upload_receipts.forget_deleted_container_uploads("deleted")
     assert syncs == 2
     assert not path.exists()
     assert not lock_path.exists()

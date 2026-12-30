@@ -10,17 +10,18 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, use_session_secret
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import prompt_rewrite
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.application.prompt_rewrite import PromptRewriteError, RewriteUse
+from cloud_agent.application.messages.prompt_rewrite import RewriteUse
+from cloud_agent.domain.agent_access import AgentAccess
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_usage import TokenUsage
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.schemas.prompt_rewrite import PromptRewritePrompt
 
-PATH = "/v1/agent/prompts/rewrite"
+PATH = "/v1/prompts/rewrite"
 _PROVIDED = "oconn_" + "b" * 32
 _BODY = {
     "prompt": "Build a private dashboard",
@@ -43,7 +44,9 @@ def app(monkeypatch):
         _PROVIDED: {"model-a": ModelPrices(input=1_000_000, output=2_000_000)}
     }
     storage = SimpleNamespace(
-        local_accounts=SESSIONS, model_connections=AsyncMock(), operator_models=operator_models
+        local_accounts=DirectorySessions(directory),
+        model_connections=AsyncMock(),
+        operator_models=operator_models,
     )
     application.dependency_overrides[get_owner_directory] = lambda: directory
     application.dependency_overrides[get_storage] = lambda: storage
@@ -83,10 +86,10 @@ async def test_no_session_and_no_agent_access_rewrite_nothing(app, owner, status
 
 
 async def test_a_refusal_keeps_its_type_and_status(app):
-    app.state.service.side_effect = PromptRewriteError(
+    app.state.service.side_effect = Refused(
+        "limited",
+        "rewrite_limit",
         "Too many prompt improvements in the last hour. Try again later.",
-        status_code=429,
-        error_type="rewrite_limit",
     )
 
     response = await _post(app)
@@ -162,7 +165,7 @@ async def test_a_record_that_cannot_be_written_does_not_fail_the_rewrite(app, ca
 
 async def test_a_caller_that_leaves_cancels_its_rewrite_and_frees_the_owner():
     """Cancel in the browser must stop the model call, not leave it holding the owner's slot."""
-    from cloud_agent.application.prompt_rewrite import RewriteLimiter
+    from cloud_agent.application.messages.prompt_rewrite import RewriteLimiter
 
     limiter = RewriteLimiter()
     started, cleaned = asyncio.Event(), asyncio.Event()

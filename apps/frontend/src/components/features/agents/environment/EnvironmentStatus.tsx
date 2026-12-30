@@ -1,9 +1,9 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/environment';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
 import type {
   EnvironmentConfig,
   EnvironmentSnapshotSummary,
@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { StatusTone } from '@/components/ui/StatusText';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CodeBox } from '@/components/ui/CodeBox';
+import { Duration } from '@/components/ui/Duration';
 
 const STATES: Record<string, { key: TranslationKey; tone: StatusTone }> = {
   queued: { key: 'environment.state.queued', tone: 'info' },
@@ -180,7 +181,7 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
                     <span>{t('environment.exitCode', { code: step.exit_code })}</span>
                   ) : null}
                   {step.duration_seconds !== undefined ? (
-                    <span>{formatDuration(step.duration_seconds * 1000)}</span>
+                    <Duration whole ms={step.duration_seconds * 1000} />
                   ) : null}
                 </span>
               </>

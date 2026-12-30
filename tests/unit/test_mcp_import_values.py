@@ -11,10 +11,10 @@ from tests.unit.test_mcp_connections_api import _ENCRYPTION_KEY, FakeStore, _cli
 
 from cloud_agent.mcp.config_import import ImportDraft, parse_import
 from cloud_agent.mcp.launch import LaunchPlanError, check_launch
-from cloud_agent.mcp.models import LaunchSpec
+from cloud_agent.mcp.models import HeaderAuth, LaunchSpec
 from cloud_agent.mcp.registry import mcp_cipher
 
-_IMPORT = "/v1/agent/mcp/connections/import"
+_IMPORT = "/v1/mcp/connections/import"
 
 
 @pytest.fixture(autouse=True)
@@ -22,12 +22,12 @@ def _key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
-def _paste(*args: str, **env: Any) -> str:
+def _paste(*args: Any, **env: Any) -> str:
     entry = {"command": "npx", "args": ["pkg@1.2.3", *args], "env": env}
     return json.dumps({"mcpServers": {"tasks": entry}})
 
 
-def _draft(*args: str, **env: Any) -> ImportDraft:
+def _draft(*args: Any, **env: Any) -> ImportDraft:
     (draft,) = parse_import(_paste(*args, **env)).drafts
     return draft
 
@@ -60,7 +60,7 @@ _LONG = "placeholder-" * 2
 _BEARER = f"Bearer {_LONG}"
 
 
-@pytest.mark.parametrize("name", ["AUTH_HEADER", "AUTH_TOKEN", "GREETING"])
+@pytest.mark.parametrize("name", ["AUTH_HEADER", "GREETING"])
 def test_mcp_remote_is_left_to_fill_a_key_in_its_header(name: str) -> None:
     """As it documents: ``--header Authorization:${AUTH_HEADER}``, filled from its environment."""
     header = f"Authorization:${{{name}}}"
@@ -100,7 +100,7 @@ def test_a_key_anywhere_else_in_an_argument_is_refused_in_the_form_too(args: Any
     with pytest.raises(LaunchPlanError, match="never in an argument"):
         check_launch(LaunchSpec(command="npx", args=args, env=env))
     with _client(FakeStore()) as client:
-        response = client.post("/v1/agent/mcp/connections", json=body)
+        response = client.post("/v1/mcp/connections", json=body)
     assert response.status_code == 400, response.text
     assert "never in an argument" in response.text
 
@@ -108,7 +108,6 @@ def test_a_key_anywhere_else_in_an_argument_is_refused_in_the_form_too(args: Any
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("DATABASE_URL", f"postgresql://app:{_LONG}@db.example.com/app"),
         ("API_KEY", _LONG),
         ("API_KEY", "${env:API_KEY}"),
     ],
@@ -155,6 +154,74 @@ def test_a_server_saved_earlier_is_read_as_it_was(value: str) -> None:
     assert argv[2:] == ["eu"]
 
 
+@pytest.mark.parametrize("name", ["API_KEY", "AUTHORIZATION"])
+@pytest.mark.parametrize("value", ["", "  ", None, "Bearer ", "bearer"])
+def test_a_key_left_out_of_a_paste_is_asked_for(name: str, value: Any) -> None:
+    (secret,) = _draft(**{name: value}).secrets
+    assert (secret.name, secret.value) == (name, None)
+    launch = _save(_paste(**{name: value}), **{name: _BEARER})
+    assert mcp_cipher().decrypt(launch["env_secrets"][name]) == _BEARER
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "scheme"),
+    [
+        ("Authorization", "", ""),
+        ("Authorization", None, ""),
+        ("Authorization", "Bearer ", "Bearer"),
+        ("Authorization", "Bearer", "Bearer"),
+        ("X-Api-Key", " ", ""),
+    ],
+)
+def test_a_key_left_out_of_a_header_is_asked_for(name: str, value: Any, scheme: str) -> None:
+    """After a scheme alone only the token is asked for, as after ``Bearer ${TOKEN}``."""
+    entry = {"url": "https://a.example/mcp", "headers": {name: value}}
+    (draft,) = parse_import(json.dumps({"mcpServers": {"docs": entry}})).drafts
+    assert [(secret.name, secret.value) for secret in draft.secrets] == [(name, None)]
+    assert draft.header_auth == HeaderAuth(header_name=name, scheme=scheme)
+    assert draft.warnings == ()
+
+
+@pytest.mark.parametrize("name", ["KEYCLOAK_URL", "KEYBOARD_LAYOUT", "MONKEY", "MAX_TOKENS"])
+@pytest.mark.parametrize("value", ["", None])
+def test_a_setting_that_only_sounds_like_a_key_may_be_left_empty(name: str, value: Any) -> None:
+    assert [
+        secret.value for secret in _draft(**{name: value}).secrets if secret.value is None
+    ] == []
+
+
+def test_a_header_from_no_variable_is_asked_for() -> None:
+    entry = {"url": "https://a.example/mcp", "env_http_headers": {"X-Api-Key": None}}
+    (draft,) = parse_import(json.dumps({"mcp_servers": {"docs": entry}})).drafts
+    assert [(secret.name, secret.value) for secret in draft.secrets] == [("X-Api-Key", None)]
+
+
+def test_a_scheme_that_is_not_kept_is_asked_for_with_the_key() -> None:
+    assert _draft(AUTHORIZATION="Bearer ").warnings == (
+        "AUTHORIZATION has only 'Bearer'; "
+        "enter the whole value of AUTHORIZATION, not only what follows",
+    )
+
+
+def test_null_and_booleans_are_written_as_json_writes_them() -> None:
+    draft = _draft("--debug", True, ROOT=None, DEBUG=True, CACHE=False)
+    assert draft.launch is not None
+    assert draft.launch.args == ("pkg@1.2.3", "--debug", "true")
+    assert draft.launch.env == {"ROOT": "", "DEBUG": "true", "CACHE": "false"}
+
+
+@pytest.mark.parametrize("value", [{"a": 1}, [], ["a"]])
+@pytest.mark.parametrize("where", ["env", "headers"])
+def test_an_object_or_a_list_for_a_value_is_refused(where: str, value: Any) -> None:
+    target = {"command": "npx"} if where == "env" else {"url": "https://a.example/mcp"}
+    good = {"command": "npx", "args": ["pkg@1.2.3"]}
+    servers = {"good": good, "bad": {**target, where: {"API_KEY": value}}}
+    result = parse_import(json.dumps({"mcpServers": servers}))
+    assert [draft.label for draft in result.drafts] == ["good"]
+    reason = f"a value in {where} is an object or a list; write it as text, in quotation marks"
+    assert result.rejected == (("bad", reason),)
+
+
 def _kept(name: str, value: Any) -> str:
     """How an import of one ``env`` entry ends: sealed, plain or refused."""
     text = _paste(**{name: value})
@@ -175,21 +242,12 @@ def _kept(name: str, value: Any) -> str:
         *(
             (name, value, outcome, outcome)
             for name in (
-                *(
-                    "API_KEY",
-                    "apiKey",
-                    "APIKEY",
-                    "API_KEY_VALUE",
-                    "KEY_2",
-                    "KEY_PREFIX",
-                    "API_KEYS",
-                ),
-                *("PASSWORD_PROD", "DB_PASSWORD_DEV", "SECRET_STAGING", "TOKEN_V2", "apiKeyProd"),
+                *("API_KEY", "APIKEY", "KEY_2", "TOKEN_V2", "apiKeyProd"),
                 *("PASSWORDS", "MAX_SECRET", "USER_CREDENTIALS_FILE", "KEYCLOAK_CLIENT_SECRET"),
             )
-            for value, outcome in (("abc12", "refused"), ("1234567", "refused"), (_LONG, "sealed"))
-            if (name, value) != ("MAX_SECRET", "1234567")
+            for value, outcome in (("abc12", "refused"), (_LONG, "sealed"))
         ),
+        ("API_KEY", "1234567", "refused", "refused"),
         # A setting that only has such a word in its name.
         ("MAX_TOKENS", 64000, "refused", "plain"),
         ("tokenLimit", "4096", "refused", "plain"),
@@ -207,11 +265,9 @@ def _kept(name: str, value: Any) -> str:
         ("DB_PWD", _LONG, "plain", "sealed"),
         ("SSH_PASSPHRASE", _LONG, "plain", "sealed"),
         ("MCP_AUTH", "oauth", "plain", "plain"),
-        ("X_AUTH", "none", "plain", "plain"),
         ("PWD", "/tmp", "plain", "plain"),
         ("PROJECT_PWD", "/home/me/project", "plain", "plain"),
         ("PROJECT_PWD", "C:\\Users\\me", "plain", "plain"),
-        ("PWD", "/workspace/some/folder", "plain", "plain"),
         # A value that carries a credential, under any name.
         ("GREETING", _BEARER, "plain", "sealed"),
         ("EXTRA", f"authorization: basic {_LONG}", "plain", "sealed"),

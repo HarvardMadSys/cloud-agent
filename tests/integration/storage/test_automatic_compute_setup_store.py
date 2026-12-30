@@ -7,8 +7,10 @@ import hashlib
 import json
 
 import pytest
+from tests.support.audit import BY_ADMIN
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_setup import AutomaticComputeSetup
+from cloud_agent.application.compute.compute_setup import AutomaticComputeSetup
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -204,21 +206,32 @@ async def test_activation_refusal_rolls_back_every_slot_and_releases_locks(
     assert await repo.get_deployment_profile(second_id) == second
 
 
+async def _remove(repo, *profile_ids):
+    for profile_id in profile_ids:
+        profile = await repo.get_deployment_profile(profile_id)
+        await repo.remove_deployment_profile(
+            profile_id=profile_id, expected_revision=profile["revision"]
+        )
+
+
 async def test_a_finished_setup_stays_finished_after_one_of_its_slots_is_removed(
     host_pool_store, monkeypatch
 ):
     repo = host_pool_store.compute_resources
     commit = "a" * 40
-    setup = AutomaticComputeSetup(repository=repo, secrets=None, resolver=None, tunnels=None)
+    setup = AutomaticComputeSetup(
+        store=partial_storage(compute_resources=repo), secrets=None, resolver=None, tunnels=None
+    )
     monkeypatch.setattr(setup, "status", lambda: {"deployment_sha": commit})
     slots = [
         await _save_profile(repo, "first-slot"),
         await _save_profile(repo, "second-slot", slot=1),
     ]
     await repo.save_setup_request(
-        {"request": {"request_id": _REQUEST, "slots": 2}, "source_commit": commit},
+        {"request": {"request_id": _REQUEST, "slots": 2}, "source_commit": commit}, **BY_ADMIN
     )
-    assert (await setup.read_status())["pending_request_id"] == _REQUEST
+    status = await setup.read_status()
+    assert (status["pending_request_id"], status["finished_request_ids"]) == (_REQUEST, [])
 
     # Another setup that finishes says nothing about the saved one.
     other = await _save_profile(repo, "other", request_id="other-setup")
@@ -229,9 +242,12 @@ async def test_a_finished_setup_stays_finished_after_one_of_its_slots_is_removed
             request_id=request_id,
             request_fingerprint=_FINGERPRINT,
         )
-    removed = await repo.get_deployment_profile("first-slot")
-    await repo.remove_deployment_profile(
-        profile_id="first-slot", expected_revision=removed["revision"]
-    )
+    await _remove(repo, "first-slot")
 
-    assert (await setup.read_status())["pending_request_id"] is None
+    status = await setup.read_status()
+    assert status["pending_request_id"] is None
+    assert status["finished_request_ids"] == sorted([_REQUEST, "other-setup"])
+
+    # The last run is known to have finished without any of its slots, and an earlier one by them.
+    await _remove(repo, "second-slot", "other")
+    assert (await setup.read_status())["finished_request_ids"] == [_REQUEST]

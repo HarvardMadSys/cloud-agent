@@ -98,7 +98,7 @@ async def test_a_chat_forked_and_left_alone_can_move_with_its_source(
 ) -> None:
     job = await _settled_chat(api)
     forked = await api.client.post(
-        f"/v1/agent/jobs/{job['id']}/fork", headers={"Idempotency-Key": "one"}, json=kind
+        f"/v1/turns/{job['id']}/fork", headers={"Idempotency-Key": "one"}, json=kind
     )
     assert forked.status_code == 201, forked.text
     child = forked.json()["thread_id"]
@@ -108,7 +108,7 @@ async def test_a_chat_forked_and_left_alone_can_move_with_its_source(
     assert _settled(members) == {job["thread_id"]: job["id"], child: None}
     assert await _stop(api, members)
     source_host = await api.pool.fetchval("SELECT host FROM agent_sandboxes")
-    assert await api.store.host_pool.remove_host(host=source_host) == "ok"
+    assert await api.store.host_pool.remove_host(host=source_host, allow_unmoved=True) == "ok"
     assert await api.pool.fetchval("SELECT state FROM agent_sandboxes") == "cold"
 
 

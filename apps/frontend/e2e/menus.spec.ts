@@ -1,6 +1,7 @@
-import { state, taskHeader } from './fixture';
+import { listButton, state, taskHeader } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
 async function openRunSettings(page: import('@playwright/test').Page) {
@@ -91,7 +92,7 @@ for (const variant of variants) {
     await settled(page.locator('main'));
 
     if (variant.name === 'mobile dark') {
-      await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+      await listButton(page).click();
     }
     const account = page.getByRole('button', { name: /^Account menu/ }).first();
     await account.click();
@@ -111,7 +112,10 @@ for (const variant of variants) {
     await expect(accountMenu).toHaveCount(0);
     await expect(account).toBeFocused();
 
-    await page.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
+    // On a phone it is in the list's head.
+    if (variant.name !== 'mobile dark') {
+      await page.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
+    }
     await page.getByRole('button', { name: 'View options', exact: true }).click();
     const viewMenu = page.getByRole('menu', { name: 'View options' });
     await expect(viewMenu).toBeVisible();
@@ -123,9 +127,8 @@ for (const variant of variants) {
     await page.keyboard.press('Escape');
     await expect(viewMenu).toHaveCount(0);
 
-    if (variant.name === 'mobile dark') {
-      await page.getByRole('button', { name: 'Collapse task list', exact: true }).click();
-    }
+    // On a phone a sheet holds them (`phone-bar.spec.ts`).
+    if (variant.name === 'mobile dark') return;
     const actions = page.getByRole('button', { name: 'Task actions', exact: true });
     await actions.click();
     const actionsMenu = page.getByRole('menu', { name: 'Task actions' });
@@ -146,24 +149,14 @@ for (const variant of variants) {
   }, testInfo) => {
     await page.setViewportSize({ width: variant.width, height: variant.height });
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
-    await page.route('**/api/admin/agent/settings', (route) =>
-      route.fulfill({
-        json: {
-          revision: 1,
-          definitions: [],
-          values: {},
-          secret_configured: {},
-          setup: { required: false, groups: [], bootstrap_missing: [] },
-        },
-      }),
-    );
-    await page.route('**/api/admin/agent/database-tools', (route) =>
+    await new SettingsServer().route(page);
+    await page.route('**/api/v1/admin/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
     );
-    await page.route('**/api/admin/agent/database-backup', (route) =>
+    await page.route('**/api/v1/admin/database-backup', (route) =>
       route.fulfill({ json: { enabled: false, available: true } }),
     );
-    await page.route('**/api/admin/agent/database/tables', (route) =>
+    await page.route('**/api/v1/admin/database/tables', (route) =>
       route.fulfill({
         json: {
           tables: ['agent_jobs', 'agent_threads', 'agent_attempts'].map((name) => ({
@@ -195,10 +188,10 @@ for (const variant of variants) {
   });
 }
 
-for (const variant of variants) {
-  test(`action menus focus their first and last row (${variant.name})`, async ({ page }) => {
-    await page.setViewportSize({ width: variant.width, height: variant.height });
-    await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
+for (const theme of ['light', 'dark'] as const) {
+  test(`action menus focus their first and last row (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript((value) => localStorage.setItem('agents.theme', value), theme);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
@@ -256,7 +249,7 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   page,
 }) => {
   const repos = Array.from({ length: 50 }, (_, index) => `owner/repository-${index}`);
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos,
@@ -367,7 +360,7 @@ test('a real containing block does not displace the task actions menu', async ({
 test('scrolling keeps a fixed picker beside its trigger without overshoot', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 560 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],
@@ -439,7 +432,7 @@ test('hovering one model and arrowing to another highlights only the active row'
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],

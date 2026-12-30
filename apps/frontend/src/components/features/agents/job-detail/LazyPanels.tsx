@@ -1,7 +1,6 @@
 'use client';
 
-import { lazy } from 'react';
-import { lazyPanel } from './lazyPanel';
+import { lazyPanel } from '@/components/features/agents/lazyPanel';
 
 // Optional panels, so loading a conversation does not also load them.
 export const TerminalWorkspace = lazyPanel(
@@ -39,12 +38,4 @@ export const RecordedDiffPanel = lazyPanel(
 export const SideChat = lazyPanel(
   () => import('../conversation/SideChat').then((module) => module.SideChat),
   'conversationPage.loadingSideChat',
-);
-export const SkillSelectionDialog = lazy(() =>
-  import('../skills/SkillPicker').then((module) => ({ default: module.SkillSelectionDialog })),
-);
-export const PluginSelectionDialog = lazy(() =>
-  import('../plugins/PluginSelectionDialog').then((module) => ({
-    default: module.PluginSelectionDialog,
-  })),
 );

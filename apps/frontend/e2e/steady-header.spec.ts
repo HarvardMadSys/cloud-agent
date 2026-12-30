@@ -7,23 +7,20 @@ import {
   ONE_ROW_FITS_REM,
   ONE_ROW_FROM_REM,
 } from '../src/components/features/agents/job-detail/useHeaderRows';
-import {
-  ago,
-  box,
-  configure,
-  emitEvents,
-  event,
-  noUnknownCalls,
-  pill,
-  taskHeader,
-} from './fixture';
+import { ago, box, configure, emitRecords, noUnknownCalls, pill, taskHeader } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, ends, opens, setUp } from './turns';
 
 const TODOS = [
   { content: 'Read the code', status: 'in_progress', activeForm: 'Reading the code' },
   { content: 'Fix it', status: 'pending', activeForm: 'Fixing it' },
 ];
+
+const planned = (secondsAgo: number) =>
+  call('TodoWrite', { todos: TODOS }, null, { state: 'open', ...at(secondsAgo) });
+/** The command that runs at the end of the turn. */
+const TESTING = call('commandExecution', 'npm test', null, { state: 'open', ...at(12) });
 
 async function run(
   request: APIRequestContext,
@@ -39,31 +36,20 @@ async function run(
         started_at: ago(60),
       },
     },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 60),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-        ...(todos
-          ? [event(3, 'tool_use', { id: 'call_1', name: 'TodoWrite', input: { todos: TODOS } }, 30)]
-          : []),
-        event(4, 'tool_use', { id: 'call_2', name: 'commandExecution', input: 'npm test' }, 12),
-      ],
-    },
+    attempts: [attempt([...setUp(), ...(todos ? [planned(30)] : []), TESTING])],
     changes: { source: changes },
   };
   await configure(request, config);
 }
 
 async function finish(page: Page, request: APIRequestContext, ended = 'succeeded') {
-  await page.route('**/api/v1/agent/jobs/source/artifacts/images**', (route) =>
+  await page.route('**/api/v1/tasks/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [], truncated: false } }),
   );
   const config = {
     jobs: { source: { state: ended, conversation_state: 'idle', finished_at: ago(0) } },
   };
   await configure(request, config);
-  const frame = { id: 5, event_type: 'job_finished', state: ended, published_pr_url: null };
-  await emitEvents(request, [frame]);
 }
 
 const views = (page: Page) => page.getByRole('navigation', { name: 'Run views' });
@@ -100,9 +86,8 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(noUnknownCalls);
 
-// One header row at 1680px, two at 1084px; an 884px one keeps no place for a to-dos toggle at zero,
-// and a phone's has no Changes either.
-for (const width of [1680, 1084, 884, 404]) {
+// One header row at 1680px, two at 1084px; an 884px one keeps no place for a to-dos toggle at zero.
+for (const width of [1680, 1084, 884]) {
   test(`at ${width}px every control keeps its place as the tab and the run change`, async ({
     page,
     request,
@@ -116,22 +101,20 @@ for (const width of [1680, 1084, 884, 404]) {
     const shownActivity = await place(activity(page));
     const shownWorkspace = await place(workspace(page));
     await expect(stop(page)).toHaveCount(0);
-    const wide = width >= 640;
     const keepsTodos = width >= 1084;
-    if (wide) await expect(changes(page)).toHaveText('Changes0');
-    else await expect(changes(page)).toHaveCount(0);
+    await expect(changes(page)).toHaveText('Changes0');
     if (keepsTodos) await expect(todosToggle(page)).toHaveText('0/0');
     else await expect(todosToggle(page)).toHaveCount(0);
-    const zeroChanges = wide ? await place(changesPlace(page)) : null;
+    const zeroChanges = await place(changesPlace(page));
     const zeroTodos = keepsTodos ? await place(todosToggle(page)) : null;
 
-    await page.route('**/thread/context**', (route) => route.fulfill({ status: 404, json: {} }));
+    await page.route('**/tasks/*/context**', (route) => route.fulfill({ status: 404, json: {} }));
     for (const view of ['trajectory', 'context']) {
       await pick(page, view);
       await expect(activity(page)).toHaveCount(0);
       await expect(todosToggle(page)).toHaveCount(0);
       expect(await place(workspace(page))).toEqual(shownWorkspace);
-      if (zeroChanges) expect(await place(changesPlace(page))).toEqual(zeroChanges);
+      expect(await place(changesPlace(page))).toEqual(zeroChanges);
       expect(await tabs(page)).toEqual(chat);
     }
     await pick(page, 'chat');
@@ -139,30 +122,28 @@ for (const width of [1680, 1084, 884, 404]) {
     expect(await place(activity(page))).toEqual(shownActivity);
     if (zeroTodos) expect(await place(todosToggle(page))).toEqual(zeroTodos);
 
-    await run(request, [{ code: 'M', path: 'src/app.ts' }], wide);
+    await run(request, [{ code: 'M', path: 'src/app.ts' }], true);
     await page.goto('/source');
     await expect(stop(page)).toBeVisible();
-    if (wide) {
-      await expect(changes(page)).toHaveText('Changes1');
-      expect(await place(changesPlace(page))).toEqual(zeroChanges);
-      await expect(todosToggle(page)).toHaveText('0/2');
-      expect((await box(todosToggle(page))).x).toBeLessThan(shownActivity[0]);
-      if (zeroTodos) {
-        expect(await place(todosToggle(page))).toEqual(zeroTodos);
-        // Stop, which comes and goes, is before the controls that stay.
-        expect((await box(stop(page))).x).toBeLessThan(zeroTodos[0]);
-      }
+    await expect(changes(page)).toHaveText('Changes1');
+    expect(await place(changesPlace(page))).toEqual(zeroChanges);
+    await expect(todosToggle(page)).toHaveText('0/2');
+    expect((await box(todosToggle(page))).x).toBeLessThan(shownActivity[0]);
+    if (zeroTodos) {
+      expect(await place(todosToggle(page))).toEqual(zeroTodos);
+      // Stop, which comes and goes, is before the controls that stay.
+      expect((await box(stop(page))).x).toBeLessThan(zeroTodos[0]);
     }
     expect(await place(activity(page))).toEqual(shownActivity);
     expect(await place(workspace(page))).toEqual(shownWorkspace);
     const shownStop = await place(stop(page));
-    const shownChanges = wide ? await place(changes(page)) : null;
+    const shownChanges = await place(changes(page));
     expect((await box(header)).height).toBe(height);
 
     await pick(page, 'trajectory');
     await expect(activity(page)).toHaveCount(0);
     expect(await place(stop(page))).toEqual(shownStop);
-    if (shownChanges) expect(await place(changes(page))).toEqual(shownChanges);
+    expect(await place(changes(page))).toEqual(shownChanges);
     await pick(page, 'chat');
 
     await finish(page, request);
@@ -170,7 +151,7 @@ for (const width of [1680, 1084, 884, 404]) {
     await expect(stop(page)).toHaveCount(0);
     expect(await place(activity(page))).toEqual(shownActivity);
     expect(await place(workspace(page))).toEqual(shownWorkspace);
-    if (shownChanges) expect(await place(changes(page))).toEqual(shownChanges);
+    expect(await place(changes(page))).toEqual(shownChanges);
     expect((await box(header)).height).toBe(height);
   });
 }
@@ -203,33 +184,28 @@ test('Activity, Changes and the workspace stand one gap apart at any count, and 
   expect(hundreds[2][1]).toBeGreaterThan(none[2][1]);
 });
 
-// At 700px its toggle leads the header's row; a phone's header leaves it to the message box.
-for (const width of [700, 404]) {
-  test(`at ${width}px the first to-do of a run moves no control of the header`, async ({
-    page,
-    request,
-  }) => {
-    await page.setViewportSize({ width, height: 685 });
-    await run(request, [], false);
-    await page.goto('/source');
-    await expect(stop(page)).toBeVisible();
-    const header = taskHeader(page);
-    const height = (await box(header)).height;
-    const controls = [activity(page), stop(page), workspace(page)];
-    const before = await Promise.all(controls.map(place));
-    const todos = page.getByRole('button', { name: 'Show to-dos' });
-    await expect(todos).toHaveCount(0);
+// Its toggle leads the header's row.
+test('at 700px the first to-do of a run moves no control of the header', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 700, height: 685 });
+  await run(request, [], false);
+  await page.goto('/source');
+  await expect(stop(page)).toBeVisible();
+  const header = taskHeader(page);
+  const height = (await box(header)).height;
+  const controls = [activity(page), stop(page), workspace(page)];
+  const before = await Promise.all(controls.map(place));
+  const todos = page.getByRole('button', { name: 'Show to-dos' });
+  await expect(todos).toHaveCount(0);
 
-    await emitEvents(request, [
-      event(5, 'tool_use', { id: 'call_1', name: 'TodoWrite', input: { todos: TODOS } }),
-    ]);
-    await expect(page.getByRole('button', { name: 'To-dos 0 of 2 done' })).toBeVisible();
-    if (width === 700) expect((await box(todos)).x).toBeLessThan(before[0][0]);
-    else await expect(todos).toHaveCount(0);
-    expect(await Promise.all(controls.map(place))).toEqual(before);
-    expect((await box(header)).height).toBe(height);
-  });
-}
+  await emitRecords(request, [opens(5, planned(0))]);
+  await expect(page.getByRole('button', { name: 'To-dos 0 of 2 done' })).toBeVisible();
+  expect((await box(todos)).x).toBeLessThan(before[0][0]);
+  expect(await Promise.all(controls.map(place))).toEqual(before);
+  expect((await box(header)).height).toBe(height);
+});
 
 test.describe('in a 1084x685 window', () => {
   test.use({ viewport: { width: 1084, height: 685 } });
@@ -456,15 +432,11 @@ test('beside the widest list a 1680px window has two rows, and one once the list
 
 async function busiest(request: APIRequestContext) {
   const subagents = Array.from({ length: 12 }, (_, index) =>
-    event(
-      10 + index,
-      'tool_use',
-      {
-        id: `agent_${index}`,
-        name: 'Agent',
-        input: { description: `Look ${index}`, subagent_type: 'Explore', prompt: 'Look.' },
-      },
-      40 - index,
+    call(
+      'Agent',
+      { description: `Look ${index}`, subagent_type: 'Explore', prompt: 'Look.' },
+      null,
+      { state: 'open', ...at(40 - index) },
     ),
   );
   const config = {
@@ -480,15 +452,7 @@ async function busiest(request: APIRequestContext) {
         fork_anchor_job_id: 'parent',
       },
     },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 86_000),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 85_990),
-        event(3, 'tool_use', { id: 'call_1', name: 'TodoWrite', input: { todos: TODOS } }, 50),
-        ...subagents,
-        event(40, 'tool_use', { id: 'call_2', name: 'commandExecution', input: 'npm test' }, 12),
-      ],
-    },
+    attempts: [attempt([...setUp(86_000), planned(50), ...subagents, TESTING])],
     changes: { source: [{ code: 'M', path: 'src/app.ts' }] },
   };
   await configure(request, config);
@@ -637,7 +601,7 @@ test('Stop pressed from the keyboard keeps focus while it stops, and leaves it b
 }) => {
   await page.setViewportSize({ width: 1084, height: 685 });
   let cancels = 0;
-  await page.route('**/api/v1/agent/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/turns/source/cancel', (route) => {
     cancels += 1;
     return route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } });
   });
@@ -698,6 +662,30 @@ test.describe('with forced colours', () => {
     await pick(page, 'trajectory');
     await expect.poll(underlined).toEqual(['trajectory']);
   });
+
+  test('Stop has its square, and a run that is live its dots, in the colour of the text', async ({
+    page,
+    request,
+  }) => {
+    await run(request, [], false);
+    await page.goto('/source');
+    await expect(stop(page)).toBeVisible();
+    await pick(page, 'trajectory');
+    // The pill's, and the one of the row that the run is at.
+    await expect(status(page).locator('.ui-pulse')).toHaveCount(1);
+    await expect(page.locator('[data-list-row] .ui-pulse')).not.toHaveCount(0);
+    await expect(stop(page).locator('.bg-current')).toHaveCount(1);
+    const marks = () =>
+      page.locator('.ui-pulse, .bg-current').evaluateAll((all) =>
+        all.map((mark) => {
+          const { backgroundColor } = getComputedStyle(mark);
+          return backgroundColor === getComputedStyle(document.body).color
+            ? 'text'
+            : backgroundColor;
+        }),
+      );
+    await expect.poll(async () => [...new Set(await marks())]).toEqual(['text']);
+  });
 });
 
 /** The most the pill takes of a one-row header, whose least width was measured with it. */
@@ -741,7 +729,7 @@ for (const [locale, words, signIn] of [
     const running = await pillLayout(page);
     expect(running.end).toBeCloseTo(PILL_END, 0);
 
-    await emitEvents(request, [event(5, 'tool_result', { tool_use_id: 'call_2', content: 'ok' })]);
+    await emitRecords(request, [ends(4, { output: 'ok' })]);
     await expect(status(page)).toHaveText(new RegExp(`^${thinking} 1m \\d\\ds$`));
     expect(await pillLayout(page)).toEqual(running);
 

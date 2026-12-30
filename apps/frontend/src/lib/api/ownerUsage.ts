@@ -2,7 +2,7 @@ import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 import type { Sent } from './sent';
 
-const USAGE = '/v1/agent/usage';
+const USAGE = '/v1/usage';
 
 export type ContainerState = ApiSchemas['OwnerContainer']['state'];
 
@@ -35,7 +35,7 @@ export const CONTEXT_SORTS: readonly ContextSort[] = ['recent', 'peak', 'compact
  * Recorded content is an estimate that counts each stored item once; the reported sizes are the
  * CLI's, summed over requests, so retained text counts once per request.
  */
-export type RecordedCategory = ApiSchemas['RecordedShare']['key'];
+export type RecordedCategory = ApiSchemas['RecordedComposition']['categories'][number]['key'];
 
 export type ContextComposition = Sent<ApiSchemas['ContextComposition']>;
 

@@ -13,17 +13,18 @@ from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.ssh_keys import host_key, parses_as_ed25519
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import ssh_servers as api
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.application.ssh_servers import CheckFailed, ssh_key_cipher
+from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.application.integrations.ssh_servers import CheckFailed, ssh_key_cipher
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.ssh_servers import (
     CHECK_EVENTS,
     SshServerConflict,
     SshServerUnavailable,
 )
 
-PATH = "/v1/agent/ssh-servers"
+PATH = "/v1/ssh-servers"
 _HOST_KEY = host_key()
 _SCAN = [{"type": "ssh-ed25519", "key": _HOST_KEY, "fingerprint": "SHA256:abcdefgh"}]
 
@@ -197,6 +198,7 @@ def app(monkeypatch, repository, pushes):
     api._check_locks.clear()
     application = FastAPI()
     application.include_router(api.router)
+    install_domain_errors(application)
 
     class Gateway:
         async def agent_access(self, owner):
@@ -499,6 +501,44 @@ async def test_a_failed_check_is_recorded_and_explained_without_the_remotes_outp
     assert [event["kind"] for event in repository.events].count("check_failed") == 1
 
 
+@pytest.mark.parametrize("step", ["scan", "login"])
+async def test_a_check_that_fails_after_an_edit_leaves_the_edited_server_alone(
+    app, monkeypatch, repository, step
+):
+    async with client(app) as http:
+        server = await _create(http)
+        sid = server["id"]
+        path, body = f"{PATH}/{sid}/scan", {"revision": server["revision"]}
+        _checks(monkeypatch)
+        if step == "login":
+            scanned = await http.post(path, json=body, headers=headers())
+            path = f"{PATH}/{sid}/verify"
+            body = {"revision": scanned.json()["revision"], "fingerprint": "SHA256:abcdefgh"}
+        edited: list[dict[str, Any]] = []
+
+        async def edit_then_fail(*_args, **_kwargs):
+            answer = await http.patch(
+                f"{PATH}/{sid}",
+                json={"revision": body["revision"], "address": "corrected.example.org"},
+                headers=headers(),
+            )
+            assert answer.status_code == 200, answer.text
+            edited.append(answer.json())
+            raise CheckFailed("timeout")
+
+        monkeypatch.setattr(
+            api, "scan_host_keys" if step == "scan" else "check_login", edit_then_fail
+        )
+        failed = await http.post(path, json=body, headers=headers())
+        listed = await http.get(PATH, headers=headers())
+
+    assert failed.status_code == 422
+    assert failed.json()["detail"]["error"]["type"] == "ssh_check_timeout"
+    assert listed.json()["servers"] == edited
+    (check,) = [event for event in repository.events if event["kind"] == "check_failed"]
+    assert check["detail"] == {"step": step, "error": "timeout"}
+
+
 async def test_checks_are_limited_per_owner_per_hour(app, monkeypatch, repository):
     async with client(app) as http:
         server = await _create(http)
@@ -636,12 +676,12 @@ async def test_a_chat_selects_only_its_owners_ready_servers(app, monkeypatch, re
         ready = await _ready(http, monkeypatch)
         pending = await _create(http, name="lab")
         chosen = await http.put(
-            f"{PATH}/threads/athr_mine/bindings",
+            "/v1/tasks/athr_mine/ssh-bindings",
             json={"server_ids": [ready["id"]]},
             headers=headers(),
         )
         refused = await http.put(
-            f"{PATH}/threads/athr_mine/bindings",
+            "/v1/tasks/athr_mine/ssh-bindings",
             json={"server_ids": [pending["id"]]},
             headers=headers(),
         )
@@ -651,14 +691,14 @@ async def test_a_chat_selects_only_its_owners_ready_servers(app, monkeypatch, re
             headers=headers(),
         )
         malformed = await http.put(
-            f"{PATH}/threads/athr_mine/bindings",
+            "/v1/tasks/athr_mine/ssh-bindings",
             json={"server_ids": ["not-a-uuid"]},
             headers=headers(),
         )
         cleared = await http.put(
-            f"{PATH}/threads/athr_mine/bindings", json={"server_ids": []}, headers=headers()
+            "/v1/tasks/athr_mine/ssh-bindings", json={"server_ids": []}, headers=headers()
         )
-        listed = await http.get(f"{PATH}/threads/athr_mine/bindings", headers=headers())
+        listed = await http.get("/v1/tasks/athr_mine/ssh-bindings", headers=headers())
 
     assert chosen.json() == {
         "bindings": [{"server_id": ready["id"], "name": "gpu", "status": "ready", "enabled": True}]

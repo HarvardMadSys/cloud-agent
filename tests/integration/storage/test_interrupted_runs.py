@@ -22,8 +22,8 @@ from tests.support.agent_jobs import expire_attempt
 from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import fork_of, materialized
 
-from cloud_agent.application.session_fork import _numbers_to_count
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.application.turns.session_fork import _numbers_to_count
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent_shared.interrupted_runs import (
     MAX_INTERRUPTED_IN_A_ROW,
     MESSAGE_NOT_SENT_GUIDANCE,
@@ -278,6 +278,7 @@ async def _release(store: Any, job: Any, claim: Any) -> bool:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="control_plane_unavailable",
+        retry_after_seconds=0,
     )
 
 
@@ -358,7 +359,6 @@ async def test_a_fork_is_told_of_an_interrupted_run(job_pool, job_store, interru
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail=f"{RUN_INTERRUPTED} And so on.",
         )
@@ -502,7 +502,7 @@ async def test_a_chat_with_no_settled_turn_moves_to_another_host(job_pool, job_s
     await _finish(job_store, job, claim, "failed")
     await _stopped_with_a_checkpoint(job_pool, job_store, job, job)
     after = await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="on")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await restores.enrol_host(job_store, "runner-c", restores.RESTORE_HOST)
 
     moved = await restores.claim_on_host(job_store, "runner-c", restores.RESTORE_HOST)
@@ -531,7 +531,7 @@ async def test_a_chat_with_an_interrupted_run_moves_to_another_host(job_pool, jo
     await _finish(job_store, job, claim, "failed")
     await _stopped_with_a_checkpoint(job_pool, job_store, first, job)
     after = await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="on")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await restores.enrol_host(job_store, "runner-c", restores.RESTORE_HOST)
 
     moved = await restores.claim_on_host(job_store, "runner-c", restores.RESTORE_HOST)
@@ -574,7 +574,7 @@ async def test_a_chat_given_up_after_an_interrupted_run_does_not_hold_its_sandbo
     assert (kept["context_status"], kept["native_session_id"]) == ("lost", "native-restore")
     await _stopped_with_a_checkpoint(job_pool, job_store, first, job)
 
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     group = await job_store.sandbox.thread_sandbox(thread_id=first["thread_id"])
     assert group["state"] == "cold"

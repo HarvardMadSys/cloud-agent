@@ -209,6 +209,28 @@ def _step_finished(info: dict[str, Any]) -> bool:
     return info.get("role") == "assistant" and done and not info.get("error")
 
 
+def _is_cut_empty(message: dict[str, Any]) -> bool:
+    """Whether the server's end cut off an answer of which it had stored no text and no call.
+
+    Both servers store a text when it ends, and until then an empty one. They would send it
+    with every later request as an answer without content, which some providers refuse.
+    """
+    info = message["info"]
+    if info.get("role") != "assistant" or info.get("summary") is True:
+        return False
+    if info.get("finish") or info.get("error"):
+        return False
+    parts = message.get("parts") or []
+    return bool(parts) and all(
+        isinstance(part, dict)
+        and (
+            part.get("type") in {"step-start", "reasoning"}
+            or (part.get("type") == "text" and not str(part.get("text") or "").strip())
+        )
+        for part in parts
+    )
+
+
 def _is_user(message: dict[str, Any]) -> bool:
     return message["info"].get("role") == "user"
 
@@ -1383,7 +1405,8 @@ class Bridge:
     _errors = TurnErrors()
     #: Whether the history may end in an unfinished compaction, which the next
     #: admission looks for. True for a resumed session, whose last process may
-    #: have been killed in one.
+    #: have been killed in one, and while what a kill left of an answer could not
+    #: be removed.
     _compaction_open = False
     #: The Stop that waits for its turn's run to start.
     _stopper: threading.Thread | None = None
@@ -2337,21 +2360,21 @@ class Bridge:
         The same compaction is asked for only once in vain. If neither it nor summaries in
         pieces can help, the agent's steps for the prompt are left out, or else the prompt
         is shortened, so that every try has less to fit than the one before.
+
+        What a kill left of an answer is removed too, if it holds nothing to read.
         """
         deadline = time.monotonic() + REST_TIMEOUT_S
-        while self._is_running() and time.monotonic() < deadline:
+        while (running := self._is_running()) and time.monotonic() < deadline:
             time.sleep(0.1)
         self._end_piece()
-        history = self.request("GET", self._session_path("message"))
-        if self.runtime == "kilo" and isinstance(history, list):
-            for notice in [message for message in history if _is_transient(message)]:
-                self._delete(notice)
-                history.remove(notice)
+        history = _history(self.request("GET", self._session_path("message")))
+        # What stays is looked for again before the next prompt.
+        stays = self._remove_cut(history, running)
         left = unfinished_compaction(history)
         if left is None:
-            if self.runtime != "kilo" and compacted_in_vain(_history(history)):
-                self._shorten(visible_prompts(_history(history)), history)
-            self._compaction_open = False
+            if self.runtime != "kilo" and compacted_in_vain(history):
+                self._shorten(visible_prompts(history), history)
+            self._compaction_open = stays
             return body
         if self._will_join(left):
             return self._join(left, body, text)
@@ -2367,8 +2390,27 @@ class Bridge:
                 self._shorten([*left.earlier, *left.prompts], history)
         for message in [*left.leftovers, left.request]:
             self._delete(message)
-        self._compaction_open = False
+        self._compaction_open = stays
         return body
+
+    def _remove_cut(self, history: list[dict[str, Any]], running: bool) -> bool:
+        """Remove what a kill left of answers; whether some of it had to stay."""
+        stays = False
+        for message in list(history):
+            cut_empty = _is_cut_empty(message)
+            if not cut_empty and not (self.runtime == "kilo" and _is_transient(message)):
+                continue
+            if cut_empty and running:
+                stays = True  # The run may still be writing its answer.
+                continue
+            try:
+                self._delete(message)
+            except BridgeError as exc:
+                self._log(f"cut answer: {exc}")
+                stays = True
+            else:
+                history.remove(message)
+        return stays
 
     def _delete(self, message: dict[str, Any], *, timeout: float = 30) -> None:
         path = self._session_path("message", message["info"]["id"])
@@ -3221,9 +3263,6 @@ class Bridge:
                     "session_id": str(child["id"]),
                 }
             )
-            return
-        if kind == "ping":
-            self.emit({"bridge": "pong", "id": command_id, "session_id": self.session_id})
             return
         raise BridgeError(f"unknown command type: {kind!r}")
 

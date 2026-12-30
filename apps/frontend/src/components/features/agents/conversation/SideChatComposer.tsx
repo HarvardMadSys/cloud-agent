@@ -5,22 +5,28 @@ import type { FormEvent, MutableRefObject } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { useTouchScreen } from '@/lib/touchScreen';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import type { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { ComposerSendButton, ComposerTextarea } from '../composer/ConversationComposer';
-import type { useOfferedEffort } from '../composer/effort';
+import { useDraftTextBox, type ComposerDraftStore } from '../composer/useComposerDraft';
+import { focusAfterSend } from '../composer/useMessageSend';
+import type { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import { choiceLabel, type ModelChoice, type turnModelPicker } from '../composer/modelSource';
 import { Picker } from '../composer/Picker';
+import { usePhone } from '@/lib/phoneScreen';
 import { sideChatBusy } from './sideChatState';
 
 export function SideChatComposer({
   send,
   attachments,
-  setActionError,
+  onError,
   draft,
-  setDraft,
+  box,
+  waiting,
+  text,
   userId,
   ready,
   unavailable,
@@ -44,9 +50,13 @@ export function SideChatComposer({
     ReturnType<typeof useAttachments>,
     'entries' | 'remove' | 'onPaste' | 'addDropped' | 'uploading'
   >;
-  setActionError: (error: string | null) => void;
-  draft: string;
-  setDraft: (draft: string) => void;
+  onError: (error: string | null) => void;
+  draft: ComposerDraftStore;
+  box: MutableRefObject<HTMLTextAreaElement | null>;
+  /** What the box holds goes once the server is back. */
+  waiting: boolean;
+  /** What the draft says now. */
+  text: string;
   userId?: string;
   ready: boolean;
   unavailable: boolean;
@@ -68,17 +78,24 @@ export function SideChatComposer({
   status: string;
 }) {
   const t = useT();
+  const boxRef = useDraftTextBox(draft, box);
+  const touch = useTouchScreen();
+  // There the two pickers are their values alone, so that Send stands beside them.
+  const phone = usePhone();
   /** Whether a paste or a drop attaches its files. */
   const takesFiles = ready && !unavailable && Boolean(userId) && !submitting;
   const drop = useFileDrop({
     disabled: !takesFiles,
-    onDrop: (files) => void attachments.addDropped(files, setActionError),
+    onDrop: (files) => void attachments.addDropped(files, onError),
   });
   return (
     <form
-      onSubmit={(event) => void send(event)}
+      onSubmit={(event) => {
+        focusAfterSend(box.current);
+        void send(event);
+      }}
       {...drop.handlers}
-      className={`rounded-xl border border-gray-200 bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 ${drop.className}`}
+      className={`rounded-xl border border-border bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus ${drop.className}`}
     >
       <AttachmentStrip
         entries={attachments.entries}
@@ -89,19 +106,21 @@ export function SideChatComposer({
         aria-label={t('sideChat.message')}
         placeholder={t('sideChat.message')}
         rows={2}
-        value={draft}
+        textareaRef={boxRef}
+        readOnly={waiting}
         disabled={unavailable || !userId}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => draft.setValue(event.target.value)}
         onPaste={(event) => {
           if (takesFiles) attachments.onPaste(event);
         }}
-        className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
+        className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
       />
       <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
         {picker ? (
           <>
             <Picker
               label={t('sideChat.model')}
+              compact={phone}
               {...picker}
               onChange={(value) => {
                 pickedModel.current = true;
@@ -109,7 +128,7 @@ export function SideChatComposer({
               }}
             />
             <EffortPicker
-              compact={false}
+              compact={phone}
               label={t('sideChat.effort')}
               value={effort}
               offer={effortChoice.offer}
@@ -145,13 +164,13 @@ export function SideChatComposer({
           ) : null}
           <ComposerSendButton
             label={t('sideChat.send')}
-            title={t('sideChat.sendHint')}
+            title={t(touch ? 'sideChat.send' : 'sideChat.sendHint')}
             busy={sideChatBusy(submitting, active, status)}
             disabled={
               !ready ||
               unavailable ||
               modelUnavailable ||
-              !draft.trim() ||
+              !text.trim() ||
               submitting ||
               attachments.uploading
             }

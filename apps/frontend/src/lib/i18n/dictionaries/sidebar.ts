@@ -1,5 +1,8 @@
 export const sidebarEn = {
   'sidebar.pinned': 'Pinned',
+  'sidebar.tasks': 'Tasks',
+  'sidebar.forYou': 'For you',
+  'sidebar.latest': 'Latest',
   'sidebar.projects': 'Projects',
   'sidebar.addWorkspace': 'New project',
   'sidebar.closeWorkspacePicker': 'Close project picker',
@@ -63,4 +66,5 @@ export const sidebarEn = {
   'sidebar.moreActionsTask': 'More actions',
   'sidebar.deleteForever': 'Permanently delete…',
   'sidebar.pinFailed': 'Could not pin the task.',
+  'sidebar.unpinFailed': 'Could not unpin the task.',
 };

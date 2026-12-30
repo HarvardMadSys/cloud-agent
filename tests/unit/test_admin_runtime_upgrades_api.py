@@ -12,7 +12,7 @@ from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import admin_runtime_upgrades
 from cloud_agent.api.deps import get_storage, verify_admin_access
-from cloud_agent.application.runtime_upgrades import RegistryClient
+from cloud_agent.application.compute.runtime_upgrades import RegistryClient
 
 LATEST = {
     "@anthropic-ai/claude-code": "2.1.300",
@@ -130,7 +130,7 @@ def _by_runtime(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
 async def test_each_updatable_agent_is_listed_beside_its_latest_release(api):
     client, _store, _audited, _registry = api
 
-    response = await client.get("/admin/agent/runtime-upgrades")
+    response = await client.get("/v1/admin/runtime-upgrades")
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -160,7 +160,7 @@ async def test_a_vendor_release_installs_only_a_version_this_deployment_pins(api
     """Muse Code is in no image: the page offers Meta's pinned release, and npm is not asked."""
     client, store, audited, _registry = api
 
-    listed = _by_runtime((await client.get("/admin/agent/runtime-upgrades")).json())
+    listed = _by_runtime((await client.get("/v1/admin/runtime-upgrades")).json())
     assert listed["muse"] == {
         "runtime": "muse",
         "current_version": None,
@@ -172,11 +172,11 @@ async def test_a_vendor_release_installs_only_a_version_this_deployment_pins(api
         "source": "release",
         "publisher": "Meta",
     }
-    menu = (await client.get("/admin/agent/runtime-upgrades/muse/versions")).json()
+    menu = (await client.get("/v1/admin/runtime-upgrades/muse/versions")).json()
     assert (menu["versions"], menu.get("error"), menu.get("deprecated")) == ([MUSE], None, None)
 
     refused = await client.post(
-        "/admin/agent/runtime-upgrades", json={"runtime": "muse", "version": "1.4.26-R1.1"}
+        "/v1/admin/runtime-upgrades", json={"runtime": "muse", "version": "1.4.26-R1.1"}
     )
     assert refused.status_code == 422
     assert (
@@ -185,7 +185,7 @@ async def test_a_vendor_release_installs_only_a_version_this_deployment_pins(api
     assert (store.host_pool.requests, audited) == ([], [])
 
     installed = await client.post(
-        "/admin/agent/runtime-upgrades", json={"runtime": "muse", "version": MUSE}
+        "/v1/admin/runtime-upgrades", json={"runtime": "muse", "version": MUSE}
     )
     assert installed.status_code == 200
     assert store.host_pool.requests == [
@@ -214,7 +214,7 @@ async def test_a_chosen_version_shows_only_once_a_host_cannot_download_it(api):
         "activated_at": "2026-10-15T00:05:00+00:00",
     }
 
-    quiet = _by_runtime((await client.get("/admin/agent/runtime-upgrades")).json())
+    quiet = _by_runtime((await client.get("/v1/admin/runtime-upgrades")).json())
     assert quiet["claude-code"]["upgrade"] is None
     assert quiet["claude-code"]["current_version"] == "2.1.235"
     assert quiet["claude-code"]["update_available"] is True
@@ -229,7 +229,7 @@ async def test_a_chosen_version_shows_only_once_a_host_cannot_download_it(api):
             "error": "npm could not reach the registry",
         }
     ]
-    failed = _by_runtime((await client.get("/admin/agent/runtime-upgrades")).json())
+    failed = _by_runtime((await client.get("/v1/admin/runtime-upgrades")).json())
     upgrade = failed["claude-code"]["upgrade"]
     assert (upgrade["kind"], upgrade["state"], upgrade["version"]) == (
         "selection",
@@ -243,7 +243,7 @@ async def test_updating_records_a_target_audits_it_and_shows_it_downloading(api)
     client, store, audited, _registry = api
 
     response = await client.post(
-        "/admin/agent/runtime-upgrades", json={"runtime": "claude-code", "version": "2.1.300"}
+        "/v1/admin/runtime-upgrades", json={"runtime": "claude-code", "version": "2.1.300"}
     )
 
     assert response.status_code == 200
@@ -276,7 +276,7 @@ async def test_only_a_published_exact_version_of_an_updatable_agent_is_accepted(
 ):
     client, store, audited, _registry = api
 
-    response = await client.post("/admin/agent/runtime-upgrades", json=payload)
+    response = await client.post("/v1/admin/runtime-upgrades", json=payload)
 
     assert response.status_code == status
     assert store.host_pool.requests == []
@@ -288,12 +288,12 @@ async def test_an_unreachable_registry_shows_on_the_page_and_blocks_updating(api
     client, store, _audited, registry = api
     registry["client"] = _registry(reachable=False)
 
-    listed = _by_runtime((await client.get("/admin/agent/runtime-upgrades")).json())
+    listed = _by_runtime((await client.get("/v1/admin/runtime-upgrades")).json())
     assert listed["codex"]["latest_version"] is None
     assert listed["codex"]["latest_error"] == "could not reach the npm registry: ConnectError"
     assert listed["codex"]["update_available"] is False
 
-    menu = await client.get("/admin/agent/runtime-upgrades/codex/versions")
+    menu = await client.get("/v1/admin/runtime-upgrades/codex/versions")
     assert menu.status_code == 200
     assert menu.json() == {
         "runtime": "codex",
@@ -303,7 +303,7 @@ async def test_an_unreachable_registry_shows_on_the_page_and_blocks_updating(api
     }
 
     response = await client.post(
-        "/admin/agent/runtime-upgrades", json={"runtime": "codex", "version": "0.162.1"}
+        "/v1/admin/runtime-upgrades", json={"runtime": "codex", "version": "0.162.1"}
     )
     assert response.status_code == 503
     assert store.host_pool.requests == []
@@ -321,7 +321,7 @@ async def test_a_finished_update_shows_as_updated_with_its_rollback(api):
         "activated_at": "2026-10-15T00:04:00+00:00",
     }
 
-    item = _by_runtime((await client.get("/admin/agent/runtime-upgrades")).json())["claude-code"]
+    item = _by_runtime((await client.get("/v1/admin/runtime-upgrades")).json())["claude-code"]
 
     assert item["current_version"] == "2.1.300"
     assert item["update_available"] is False
@@ -352,7 +352,7 @@ async def test_holding_what_roll_back_returns_to_is_not_the_updates_progress(api
         {**held, "runtime": "claude-code", "state": "failed", "progress": 0, "error": "npm"}
     ]
 
-    item = _by_runtime((await client.get("/admin/agent/runtime-upgrades")).json())["claude-code"]
+    item = _by_runtime((await client.get("/v1/admin/runtime-upgrades")).json())["claude-code"]
 
     upgrade = item["upgrade"]
     assert (upgrade["state"], upgrade["progress"], upgrade["error"]) == ("updated", 100, None)
@@ -362,7 +362,7 @@ async def test_holding_what_roll_back_returns_to_is_not_the_updates_progress(api
 async def test_the_version_menu_lists_every_stable_release_from_npm(api):
     client, _store, _audited, _registry = api
 
-    response = await client.get("/admin/agent/runtime-upgrades/claude-code/versions")
+    response = await client.get("/v1/admin/runtime-upgrades/claude-code/versions")
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -373,13 +373,13 @@ async def test_the_version_menu_lists_every_stable_release_from_npm(api):
         "error": None,
     }
     # pi's menu is the package it moved to, which deprecates nothing.
-    pi = (await client.get("/admin/agent/runtime-upgrades/pi/versions")).json()
+    pi = (await client.get("/v1/admin/runtime-upgrades/pi/versions")).json()
     assert (pi["versions"], pi["deprecated"]) == (["1.2.0", "1.1.0", "0.74.0"], None)
 
 
 async def test_only_an_agent_the_page_can_update_has_a_version_menu(api):
     client, _store, _audited, _registry = api
-    response = await client.get("/admin/agent/runtime-upgrades/kilo/versions")
+    response = await client.get("/v1/admin/runtime-upgrades/kilo/versions")
     assert response.status_code == 422
 
 
@@ -396,10 +396,10 @@ async def test_no_update_starts_while_an_online_server_uses_another_registry(api
             "runtime_registry_url": "https://registry.npmjs.org"
         }
         # The page names whom an update waits for before anyone presses Update.
-        listed = await client.get("/admin/agent/runtime-upgrades")
+        listed = await client.get("/v1/admin/runtime-upgrades")
         assert listed.json()["registry_waiting_on"] == ["runner-a"]
         refused = await client.post(
-            "/admin/agent/runtime-upgrades", json={"runtime": "claude-code", "version": "2.1.300"}
+            "/v1/admin/runtime-upgrades", json={"runtime": "claude-code", "version": "2.1.300"}
         )
         assert refused.status_code == 409
         assert "runner-a" in refused.json()["detail"]
@@ -407,17 +407,17 @@ async def test_no_update_starts_while_an_online_server_uses_another_registry(api
         assert audited == []
         # A vendor's own release comes from no package registry.
         vendor = await client.post(
-            "/admin/agent/runtime-upgrades", json={"runtime": "muse", "version": MUSE}
+            "/v1/admin/runtime-upgrades", json={"runtime": "muse", "version": MUSE}
         )
         assert vendor.status_code == 200
 
         store.host_pool.hosts[0]["config_reports"] = {
             "runtime_registry_url": "https://npm.example.org"
         }
-        listed = await client.get("/admin/agent/runtime-upgrades")
+        listed = await client.get("/v1/admin/runtime-upgrades")
         assert listed.json()["registry_waiting_on"] == []
         accepted = await client.post(
-            "/admin/agent/runtime-upgrades", json={"runtime": "claude-code", "version": "2.1.300"}
+            "/v1/admin/runtime-upgrades", json={"runtime": "claude-code", "version": "2.1.300"}
         )
         assert accepted.status_code == 200
     finally:

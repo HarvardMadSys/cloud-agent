@@ -12,12 +12,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
-from tests.support.observers import running_reads, subscribers
+from tests.support.observers import owners_remembered, running_reads, subscribers
 
 from cloud_agent.api import changes
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
-from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
+from cloud_agent.workers.owner_change_signal import QUIET_KEPT_S, OwnerChangeSignal
 
 OWNER = "u1"
 AT_ONCE_S = 0.5
@@ -116,28 +116,116 @@ async def _open(queries: Queries, signal: OwnerChangeSignal | None) -> Any:
     return response.body_iterator
 
 
-def _listening() -> OwnerChangeSignal:
+class Clock:
+    """A clock the test moves."""
+
+    def __init__(self) -> None:
+        self.now = 1_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _listening(clock: Clock | None = None) -> OwnerChangeSignal:
     signal = OwnerChangeSignal()
+    signal.clock = clock or Clock()
     signal.reset(listening=True)
     return signal
 
 
 @pytest.fixture(autouse=True)
 def no_keepalive(monkeypatch):
-    monkeypatch.setattr(changes, "_KEEPALIVE_S", 30.0)
+    monkeypatch.setattr(changes, "KEEPALIVE_S", 30.0)
 
 
 async def test_hello_comes_once_changes_are_collected_and_says_whether_pushes_flow():
     signal = _listening()
     stream = await _open(Queries(), signal)
-    assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == ("hello", {"live": True})
+    assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == (
+        "hello",
+        {"live": True, "quiet_ms": 0},
+    )
     assert subscribers(signal, OWNER) == 1
     await stream.aclose()
     assert subscribers(signal, OWNER) == 0
 
     stream = await _open(Queries(), OwnerChangeSignal())
-    assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == ("hello", {"live": False})
+    assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S)) == (
+        "hello",
+        {"live": False, "quiet_ms": 0},
+    )
     await stream.aclose()
+
+
+async def test_no_change_falls_between_the_quiet_time_of_hello_and_the_pushes():
+    """A page read its lists at some moment. A change after that either cuts the quiet time
+    short of that moment, so the page reads again, or is pushed."""
+    clock = Clock()
+    signal = _listening(clock)
+    queries = Queries()
+    queries.jobs["ajob_1"] = _job_row("ajob_1", 2)
+    clock.now += 10
+    page_read_at = clock.now
+
+    clock.now += 0.5
+    stream = await _open(queries, signal)
+    clock.now += 0.5
+    _notify(signal, "job", "ajob_1")  # before hello
+    clock.now += 0.25
+    hello = _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S))
+    assert hello == ("hello", {"live": True, "quiet_ms": 250})
+    assert clock.now - page_read_at > 0.25, "the page's read is older than the quiet time"
+    await stream.aclose()
+
+    page_read_at = clock.now
+    clock.now += 0.125
+    stream = await _open(queries, signal)
+    hello = _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S))
+    assert hello == ("hello", {"live": True, "quiet_ms": 375}), "nothing changed since the read"
+    _notify(signal, "job", "ajob_1")  # hello is out, and the stream does not wait yet
+    assert _parse(await asyncio.wait_for(anext(stream), AT_ONCE_S))[0] == "job"
+    await stream.aclose()
+
+
+def test_quiet_reaches_back_to_the_owners_last_change_and_only_as_far_as_was_heard():
+    clock = Clock()
+    signal = OwnerChangeSignal()
+    signal.clock = clock
+    clock.now += 5
+    assert signal.quiet_s(OWNER) == 0, "nothing listens"
+    signal.reset(listening=True)
+    clock.now += 5
+    assert signal.quiet_s(OWNER) == 5, "no further back than the connection"
+
+    for kind in ("thread", "usage", "question"):
+        _notify(signal, kind, "athr_1")
+        clock.now += 2
+        assert signal.quiet_s(OWNER) == 2
+    assert signal.quiet_s("u2") == 11, "another owner's changes are not theirs"
+
+    signal.reset(listening=False)
+    assert signal.quiet_s("u2") == 0
+    clock.now += 5
+    signal.reset(listening=True)
+    clock.now += 1
+    assert signal.quiet_s("u2") == 1, "a change during the outage was not heard"
+
+    clock.now += 10 * QUIET_KEPT_S
+    assert signal.quiet_s(OWNER) == QUIET_KEPT_S
+
+
+def test_owners_whose_last_change_is_long_ago_are_forgotten():
+    clock = Clock()
+    signal = _listening(clock)
+    for number in range(100):
+        _notify(signal, "job", "ajob_1", user=f"u{number}")
+    clock.now += QUIET_KEPT_S - 1
+    _notify(signal, "job", "ajob_1", user="u0")
+    assert owners_remembered(signal) == 100
+    clock.now += 2
+    _notify(signal, "job", "ajob_1", user="u100")
+    assert owners_remembered(signal) == 2
+    assert signal.quiet_s("u0") == 2
 
 
 async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisions():
@@ -557,7 +645,7 @@ async def test_an_outage_resynchronises_once_when_lost_and_once_when_recovered()
 
 
 async def test_an_idle_stream_sends_keepalives(monkeypatch):
-    monkeypatch.setattr(changes, "_KEEPALIVE_S", 0.05)
+    monkeypatch.setattr(changes, "KEEPALIVE_S", 0.05)
     queries = Queries()
     stream = await _open(queries, _listening())
     await anext(stream)

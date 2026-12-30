@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/metrics';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { AgentJobUsageApi } from '@/lib/api/agents';
@@ -12,14 +13,15 @@ import type { AgentJob } from '../types';
 import { useJobUsageReads } from '../AgentReadProvider';
 import { isActiveJobState } from '../conversationJob';
 import { restLeft } from '../taskOpening';
-import { usageSourceKey } from '../composer/providedModels';
+import { usageSourceKey } from '@/components/features/agents/models/providedModels';
 import { counted, reportedInput } from './reportedInput';
 import {
+  isAgentPushLive,
   isOlderUsage,
+  onAgentPushLiveChanged,
   onAgentRecordsChanged,
   PUSH_FALLBACK_POLL_MS,
-  useAgentPushLive,
-} from '../agentPush';
+} from '../pushedRecords';
 
 const POLL_INTERVAL_MS = 15_000;
 const MAX_RETRY_INTERVAL_MS = 60_000;
@@ -56,13 +58,12 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   const usageReads = useJobUsageReads();
   const [loaded, setLoaded] = useState<LoadedUsage | null>(null);
   const latest = useRef<Pick<LoadedUsage, 'jobId' | 'data'> | null>(null);
-  // While the owner's change stream flows, the clock below is only a backstop.
-  const pushLive = useAgentPushLive();
 
   useEffect(() => {
     let failures = 0;
     const active = isActiveJobState(job.state);
-    const pollMs = pushLive ? PUSH_FALLBACK_POLL_MS : POLL_INTERVAL_MS;
+    // While the owner's change stream flows, the clock below is only a backstop.
+    const pollMs = () => (isAgentPushLive() ? PUSH_FALLBACK_POLL_MS : POLL_INTERVAL_MS);
 
     function show(data: AgentJobUsageApi | null) {
       const cached = latest.current?.jobId === job.id ? latest.current.data : null;
@@ -85,7 +86,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
         if (signal.aborted) return null;
         failures = 0;
         show(response);
-        return response && active ? pollMs : null;
+        return response && active ? pollMs() : null;
       } catch {
         if (signal.aborted) return null;
         setLoaded((previous) => ({
@@ -107,18 +108,23 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
       if (pushed && !reread) show(usageReads.keep(job.id, pushed));
       else if (reread || change.usage.includes(job.id)) poll.now();
     });
+    // Read again at once as the stream goes down. As it comes up, it says itself what to read.
+    const unfollow = onAgentPushLiveChanged(() => {
+      if (!isAgentPushLive()) poll.now();
+    });
     return () => {
       unwatch();
       unsubscribe();
+      unfollow();
       poll();
     };
-  }, [job.id, job.state, pushLive, usageReads]);
+  }, [job.id, job.state, usageReads]);
 
   // Effects run after render; never expose the previous job in that first frame.
   return loaded?.jobId === job.id ? loaded : null;
 }
 
-const USAGE_CLASS = 'text-xs leading-5 text-gray-500 dark:text-gray-400';
+const USAGE_CLASS = 'text-xs leading-5 text-muted';
 
 /** The shown turn's usage, read once for the page (`useLedgerUsage`). */
 const RunUsage = createContext<LoadedUsage | null>(null);
@@ -163,7 +169,7 @@ export function LedgerUsage({ usage, turnNo }: { usage: LoadedUsage | null; turn
       aria-label={t('conversationPage.usage')}
       className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${USAGE_CLASS}`}
     >
-      <span className="flex items-center gap-1 font-medium text-gray-700 dark:text-gray-300">
+      <span className="flex items-center gap-1 font-medium text-secondary">
         {title}
         {hasValues ? (
           <About name={title}>

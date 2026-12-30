@@ -1,6 +1,7 @@
 'use client';
 
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -178,12 +179,10 @@ function CapabilityList({
             {items.map((capability) => (
               <div
                 key={capability.name}
-                className="mt-2 flex flex-col gap-2 border-t border-gray-100 dark:border-white/5 pt-2 first:border-t-0 sm:flex-row sm:items-center sm:justify-between"
+                className="mt-2 flex flex-col gap-2 border-t border-border/60 pt-2 first:border-t-0 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-mono text-xs text-gray-800 dark:text-gray-200">
-                    {capability.name}
-                  </p>
+                  <p className="truncate font-mono text-xs text-foreground">{capability.name}</p>
                   {capability.description ? (
                     <p className="mt-0.5 text-xs text-secondary">{capability.description}</p>
                   ) : null}
@@ -319,7 +318,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
             type="button"
             onClick={() => void run(load, 'load')}
             aria-disabled={busy !== false}
-            className="ui-button-held hover:underline"
+            className="ui-button-held ready:hover:underline"
           >
             {t(loading ? 'mcpSession.refreshing' : 'mcpSession.refresh')}
           </button>
@@ -350,15 +349,10 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
         {bindings.map((binding) => {
           const selection = selections[binding.connection_id] ?? draftSelection(binding);
           return (
-            <div
-              key={binding.connection_id}
-              className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10"
-            >
+            <div key={binding.connection_id} className="mt-3 rounded-xl border border-border p-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-medium text-gray-900 dark:text-gray-50">
-                    {binding.connection_label}
-                  </p>
+                  <p className="font-medium text-foreground">{binding.connection_label}</p>
                   <p className="mt-0.5 text-xs text-secondary">
                     {!binding.enabled
                       ? t('mcpSession.off')
@@ -399,20 +393,20 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
                     }
                   />
                   <div className="mt-3 flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      aria-disabled={busy !== false}
-                      aria-busy={busy === 'save'}
+                    <Button
+                      look="primary"
+                      size="sm"
+                      busy={busy === 'save'}
+                      held={busy !== false}
                       onClick={() => savePermissions(binding)}
-                      className="ui-button ui-button-primary ui-button-held text-[13px]"
                     >
                       {t('mcpSession.save')}
-                    </button>
+                    </Button>
                     <button
                       type="button"
                       aria-disabled={busy !== false}
                       onClick={() => savePermissions(binding, true)}
-                      className="ui-button-held text-xs text-secondary hover:underline"
+                      className="ui-button-held text-xs text-secondary ready:hover:underline"
                     >
                       {t('mcpSession.reset')}
                     </button>

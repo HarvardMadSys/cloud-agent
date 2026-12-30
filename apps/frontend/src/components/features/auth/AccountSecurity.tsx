@@ -9,17 +9,13 @@ import { useRead } from '@/components/providers/useRead';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
-import {
-  SettingsGroup,
-  SettingsLoading,
-  SettingsSection,
-} from '@/components/features/settings/layout';
-import { authOptions, ownAccount } from '@/components/features/settings/settingsReads';
+import { SettingsGroup, SettingsLoading, SettingsSection } from '@/components/ui/SettingsRows';
+import { authOptions, ownAccount } from '@/components/features/agents/accountReads';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import type { AccountIdentity } from '@/lib/api/accounts';
 import { changePassword, deleteOwnAccount, requestEmailBind } from '@/lib/api/accountSelf';
-import { announceSession } from '@/lib/auth/sessionSync';
+import { announceSession, announceSignOut } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { clearAccountDrafts } from './accountDrafts';
 import { AccountNotice } from './AccountFrame';
@@ -122,6 +118,7 @@ function DeleteForm({ account, options, onCancel }: FormProps & Omit<RowProps, '
       send={async (proof) => {
         await deleteOwnAccount(confirm.trim(), proof);
         clearAccountDrafts(userId);
+        if (userId) announceSignOut([userId]);
         announceSession(null);
         window.location.assign('/login');
       }}

@@ -1,0 +1,24 @@
+/*
+ * A conversation on a phone. An answer's code and tables, and the ground of its steps, reach both
+ * edges of the screen, over the padding of the column (16px). Code in a list or a quote keeps to
+ * it. A phone on its side is wider than the column (48rem), so there nothing reaches past it.
+ */
+@media theme('phone') {
+  .ui-reasoning-body :is([data-markdown], p.text-sm) {
+    font-size: 15px;
+  }
+
+  @media (max-width: 48rem) {
+    .ui-step-ground,
+    [data-answer] > [data-markdown] > :is(pre, [data-table]) {
+      max-width: none;
+      margin-inline: -1rem;
+      padding-inline: 1rem;
+      border-radius: 0;
+    }
+
+    [data-answer] > [data-markdown] > pre {
+      border: 0;
+    }
+  }
+}

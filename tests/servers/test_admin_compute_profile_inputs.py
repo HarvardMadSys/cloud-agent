@@ -49,7 +49,7 @@ def fingerprint(text: str) -> tuple[int, str]:
 
 async def stored_inputs(app: FastAPI, profile_id: str) -> tuple[str, dict[str, str]]:
     """Read back through the resolver the Host deployment uses."""
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     resolver = ComputeSecretResolver(commands.secrets)
     row = await commands.repository.get_deployment_profile(profile_id)
     environment = await resolver.resolve(f"stored-profile:{profile_id}:environment")
@@ -81,7 +81,7 @@ async def test_admin_profile_inputs_are_stored_byte_for_byte(compute_api, enviro
     }
 
     response = await client.post(
-        "/admin/agent/compute-deployment-profiles",
+        "/v1/admin/compute-deployment-profiles",
         headers=ADMIN,
         json=profile_body(environment=environment, files=files),
     )
@@ -98,7 +98,7 @@ async def test_admin_profile_inputs_are_stored_byte_for_byte(compute_api, enviro
 async def test_admin_profile_identifiers_and_labels_are_still_trimmed(compute_api):
     client, repo, app = compute_api
     response = await client.post(
-        "/admin/agent/compute-deployment-profiles",
+        "/v1/admin/compute-deployment-profiles",
         headers=ADMIN,
         json=profile_body(
             id="  byte-exact\n",
@@ -145,7 +145,7 @@ async def test_admin_profile_inputs_keep_their_limits(compute_api, changes):
     # changes nothing beside it.
     before = {key: dict(row) for key, row in repo.profiles.items()}
     response = await client.post(
-        "/admin/agent/compute-deployment-profiles", headers=ADMIN, json=profile_body(**changes)
+        "/v1/admin/compute-deployment-profiles", headers=ADMIN, json=profile_body(**changes)
     )
 
     assert response.status_code == 422, response.text

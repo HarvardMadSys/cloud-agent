@@ -39,7 +39,7 @@ type PendingMessageEdit = Omit<ApiSchemas['AgentPendingMessageUpdate'], 'revisio
 type PendingQueue = ApiSchemas['AgentThreadQueueResponse'];
 
 function threadPath(threadId: string): string {
-  return `/v1/agent/threads/${encodeURIComponent(threadId)}`;
+  return `/v1/tasks/${encodeURIComponent(threadId)}`;
 }
 
 function messagePath(threadId: string, messageId: string): string {

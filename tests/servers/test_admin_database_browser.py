@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_database_browser
 from cloud_agent.api.deps import verify_admin_access
@@ -21,7 +22,7 @@ from cloud_agent.schemas.admin_database import (
 )
 
 ADMIN = {"Authorization": "Bearer test-browser-admin"}
-ROOT = "/admin/agent/database"
+ROOT = "/v1/admin/database"
 
 
 @pytest.fixture
@@ -40,7 +41,7 @@ async def browser_api(monkeypatch):
         text_limit=2048,
     )
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_database=queries, audit=audit)
+    use_services(app, storage=SimpleNamespace(admin_database=queries, audit=audit))
     app.include_router(admin_database_browser.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
@@ -142,6 +143,6 @@ async def test_permission_is_rechecked_after_metadata_read(browser_api):
 )
 async def test_missing_database_is_a_non_cached_503(browser_api, method, path, body):
     client, _, _, app = browser_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.request(method, ROOT + path, headers=ADMIN, json=body)
     assert response.status_code == 503 and response.headers["cache-control"] == "no-store"

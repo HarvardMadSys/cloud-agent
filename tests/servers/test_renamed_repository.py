@@ -12,6 +12,7 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.fake_storage import _OWNER, FakeStorage
+from tests.support.host_calls import AnswersCalls, answers
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -34,6 +35,7 @@ from cloud_agent.source_control.github_app import (
     GitHubAppCredentials,
     RepositoryMoved,
 )
+from cloud_agent_shared.contract.manager_files import OPEN_PATH
 
 if TYPE_CHECKING:
     from cloud_agent.source_control.github_app import AppConfig
@@ -293,16 +295,14 @@ async def test_a_chat_s_workspace_stays_open_after_its_repository_was_renamed(
     _attach_shared_workspace(store, job["id"])
     job["state"] = "succeeded"
 
-    class SandboxManager:
+    class SandboxManager(AnswersCalls):
         def with_start_fence(self, count_start):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox):
-            return None
-
-        async def files(self, _workspace_id, path, *, profiling=None):
+        @answers(OPEN_PATH)
+        async def files(self, asked):
             return {
-                "path": path,
+                "path": asked.request.path,
                 "kind": "directory",
                 "entries": [],
                 "writable": True,
@@ -314,11 +314,11 @@ async def test_a_chat_s_workspace_stays_open_after_its_repository_was_renamed(
     app = _build_app(store)
     credentials = connect(github)
     app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
-    files = f"/v1/agent/jobs/{job['id']}/files"
+    files = f"/v1/tasks/{job['id']}/files"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         opened = await client.get(files)
         followed_up = await client.post(
-            f"/v1/agent/threads/{job['thread_id']}/messages", json={"prompt": "go on"}
+            f"/v1/tasks/{job['thread_id']}/messages", json={"prompt": "go on"}
         )
         github.repositories[7].push = False
         credentials.forget_user(_OWNER)

@@ -3,13 +3,15 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import {
   finishGitHubAppManifest,
   postManifestToGitHub,
   startGitHubAppManifest,
 } from '@/lib/api/adminGitHubApp';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { configurationOf } from '@/test/settings';
+
 import { adminSettingsQuery } from '../../adminReads';
 import GitHubAppSetupPage from './page';
 
@@ -25,7 +27,7 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/api/adminGitHubApp', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminGitHubApp')>()),
   startGitHubAppManifest: vi.fn(),
@@ -33,8 +35,9 @@ vi.mock('@/lib/api/adminGitHubApp', async (original) => ({
   postManifestToGitHub: vi.fn(),
 }));
 
-function snapshot(values: Record<string, string>): AgentAdminSettings {
-  return { revision: 3, definitions: [], values, secret_configured: {} };
+function snapshot(values: Record<string, string>): Configuration {
+  const states = Object.entries(values).map(([key, value]) => [`application/${key}`, { value }]);
+  return configurationOf(Object.fromEntries(states));
 }
 
 const STARTED = {
@@ -46,7 +49,7 @@ beforeEach(() => {
   search.value = '';
   permissions.value = ['agent.use', 'agent.admin'];
   window.sessionStorage.clear();
-  vi.mocked(getAgentAdminSettings).mockResolvedValue(
+  vi.mocked(getConfiguration).mockResolvedValue(
     snapshot({ 'site.app_name': 'Example', github_app_id: '' }),
   );
   vi.mocked(startGitHubAppManifest).mockResolvedValue(STARTED);
@@ -107,7 +110,7 @@ describe('creating the App', () => {
   });
 
   it('replaces a configured App only once the administrator confirms', async () => {
-    vi.mocked(getAgentAdminSettings).mockResolvedValue(snapshot({ github_app_id: '77' }));
+    vi.mocked(getConfiguration).mockResolvedValue(snapshot({ github_app_id: '77' }));
     render(<GitHubAppSetupPage />);
 
     expect(await screen.findByText(/This deployment uses GitHub App 77/)).toBeInTheDocument();
@@ -125,14 +128,14 @@ describe('creating the App', () => {
   });
 
   it('shows the server’s refusal and stays on the page', async () => {
-    vi.mocked(startGitHubAppManifest).mockRejectedValue(new Error('Set the Web app URL first.'));
+    vi.mocked(startGitHubAppManifest).mockRejectedValue(new Error('Set the Web address first.'));
     render(<GitHubAppSetupPage />);
 
     await screen.findByLabelText('App name');
     fireEvent.click(screen.getByLabelText('My own GitHub account'));
     fireEvent.click(screen.getByRole('button', { name: 'Continue on GitHub' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Set the Web app URL first.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Set the Web address first.');
     expect(postManifestToGitHub).not.toHaveBeenCalled();
   });
 });
@@ -159,7 +162,7 @@ describe('coming back from GitHub', () => {
       'href',
       'https://github.com/apps/example-agents/installations/new',
     );
-    expect(getAgentAdminSettings).not.toHaveBeenCalled();
+    expect(getConfiguration).not.toHaveBeenCalled();
   });
 
   it('has the settings that other admin pages show read again', async () => {

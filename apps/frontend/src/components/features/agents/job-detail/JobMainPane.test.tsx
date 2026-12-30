@@ -21,14 +21,14 @@ function renderChat() {
   return render(
     <div className="flex flex-col">
       <JobMainPane
-        panels={{ tab: 'chat', subagent: null } as unknown as JobDetailPanels}
+        panels={{ tab: 'chat', column: 'chat', subagent: null } as unknown as JobDetailPanels}
         job={{ id: 'job-1' } as AgentJob}
-        events={[]}
         threadJobs={[]}
         presentation={{ mode: 'standard' }}
         subagentView={{ openSubagent: null, subagentOfCall: null } as unknown as OpenSubagent}
         run="done"
-        eventsLoading={false}
+        loading={false}
+        incomplete={false}
         transcript={<p>The transcript</p>}
       />
       <textarea aria-label="Composer" />

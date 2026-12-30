@@ -19,6 +19,7 @@ from tests.servers.test_profiling_control_api import (
     _FakeStorage,
 )
 from tests.support.process_state import forget_profiling
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_measurements, admin_profiling_control
 from cloud_agent.measurement import measurement_writer
@@ -26,13 +27,14 @@ from cloud_agent.measurement.measurement_writer import MeasurementWriter
 from cloud_agent.schemas import measurement_views as views
 from cloud_agent_shared import operation_profiling
 
-CONTROL = "/admin/agent/profiling-control"
-RUNS = "/admin/agent/profiling-runs"
+CONTROL = "/v1/admin/profiling-control"
+RUNS = "/v1/admin/profiling-runs"
 
 
 @pytest.mark.parametrize("router", [admin_measurements.router, admin_profiling_control.router])
 def test_every_route_publishes_its_answer_without_filtering_it(router) -> None:
     app = FastAPI()
+    use_services(app)
     app.include_router(router)
     paths = app.openapi()["paths"]
     for route in router.routes:
@@ -54,7 +56,7 @@ def test_a_start_a_live_run_and_a_stop_are_described() -> None:
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
-                "operations": ["attempt.startup", "files.list"],
+                "operations": ["terminal.open", "files.list"],
                 "target": {"host": HOST},
                 "duration_seconds": 600,
             },
@@ -112,9 +114,10 @@ def test_the_writer_status_is_described() -> None:
     measurement_writer.reset_writer(local)
     try:
         app = FastAPI()
+        use_services(app)
         app.include_router(admin_measurements.router)
         with TestClient(app, headers={"Authorization": "Bearer test-admin-token"}) as client:
-            response = client.get("/admin/agent/measurement-writer")
+            response = client.get("/v1/admin/measurement-writer")
     finally:
         measurement_writer.reset_writer(None)
     assert response.status_code == 200, response.text

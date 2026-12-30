@@ -16,7 +16,7 @@ from tests.support.supervisor_stand_ins import StandInManager, StandInTransportF
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxStatus
-from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
+from cloud_agent_host.container.chat_sandbox_models import SandboxListing
 from cloud_agent_host.container.sandbox import SandboxError
 
 if TYPE_CHECKING:

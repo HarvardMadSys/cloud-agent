@@ -2,10 +2,10 @@
 
 import type { ReactNode } from 'react';
 import { WorkspaceLinkProvider } from '@/components/ui/Markdown';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { ThreadContextProvider } from '../context/threadContextData';
 import { RunUsageProvider } from '../conversation/LedgerUsage';
 import { FileRestoresProvider } from '../restore/FileRestoresProvider';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { ConversationMetricsProvider } from './conversationMetrics';
 import { LatestRequestProvider } from './latestRequestContext';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -13,41 +13,23 @@ import type { JobDetailPanels } from './useJobDetailPanels';
 /** What the conversation page hands everything inside it, each read once for all its readers. */
 export function JobDetailProviders({
   panels,
-  events,
-  eventsLoading,
-  eventsFailed,
+  trajectory,
+  loading,
+  failed,
   children,
 }: {
-  panels: Pick<
-    JobDetailPanels,
-    | 'job'
-    | 'openWorkspaceFile'
-    | 'openContextView'
-    | 'threadJobs'
-    | 'getTrajectorySteps'
-    | 'trajectorySteps'
-    | 'trajectoryBuilt'
-  >;
-  events: readonly StoredEvent[];
-  eventsLoading: boolean;
-  eventsFailed: boolean;
+  panels: Pick<JobDetailPanels, 'job' | 'openWorkspaceFile' | 'openContextView' | 'threadJobs'>;
+  trajectory: Trajectory;
+  /** The trajectory is still being read, or could not all be read. */
+  loading: boolean;
+  failed: boolean;
   children: ReactNode;
 }) {
   return (
     <WorkspaceLinkProvider onOpenFile={panels.openWorkspaceFile}>
       <ThreadContextProvider job={panels.job} onOpen={panels.openContextView}>
-        <ConversationMetricsProvider
-          job={panels.job}
-          jobs={panels.threadJobs}
-          getSteps={panels.getTrajectorySteps}
-          builtSteps={panels.trajectoryBuilt ? panels.trajectorySteps : null}
-        >
-          <LatestRequestProvider
-            events={events}
-            jobs={panels.threadJobs}
-            loading={eventsLoading}
-            failed={eventsFailed}
-          >
+        <ConversationMetricsProvider jobs={panels.threadJobs} trajectory={trajectory}>
+          <LatestRequestProvider jobs={panels.threadJobs} {...{ trajectory, loading, failed }}>
             <RunUsageProvider job={panels.job}>
               <FileRestoresProvider job={panels.job} threadJobs={panels.threadJobs}>
                 {children}

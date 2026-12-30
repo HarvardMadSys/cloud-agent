@@ -20,8 +20,11 @@ import {
 } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
-import { keyboardShortcutsStorageKey, useKeyboardShortcuts } from './keyboardShortcutPreferences';
-import { singleKeysStorageKey } from './singleKeysPreference';
+import {
+  keyboardShortcutsStorageKey,
+  useKeyboardShortcuts,
+} from '@/lib/keyboardShortcutPreferences';
+import { singleKeysStorageKey } from '@/lib/singleKeysPreference';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {
@@ -111,7 +114,7 @@ describe('keyboard shortcut settings', () => {
     renderSettings();
     const input = record();
     fireEvent.keyDown(input, { key: 'k', ctrlKey: true });
-    expect(screen.getByRole('alert')).toHaveTextContent('Already used by “Search tasks”');
+    expect(screen.getByRole('alert')).toHaveTextContent('Already used by “Search”');
     fireEvent.keyDown(input, { key: 'w', ctrlKey: true });
     expect(screen.getByRole('alert')).toHaveTextContent('reserved');
     fireEvent.keyDown(input, { key: 'g' });
@@ -192,7 +195,7 @@ describe('keyboard shortcut settings', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     renderSettings();
     expect(screen.getByRole('region', { name: '导航' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '修改“搜索任务”的快捷键' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改“搜索”的快捷键' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '内置快捷键' })).toHaveTextContent('Shift + Enter');
     expect(
       screen.getByRole('region', { name: '在“轨迹”标签页中，焦点不在文本框时' }),
@@ -216,10 +219,18 @@ describe('keyboard shortcut settings', () => {
     expect(caps('Search steps')).toEqual(['/']);
   });
 
+  it('says of Search what it searches, whoever reads it', () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'About Search' }));
+    expect(screen.getByRole('dialog', { name: 'About Search' })).toHaveTextContent(
+      'Searches your tasks. In the admin console, it searches the console.',
+    );
+  });
+
   it('disables editing without an account', () => {
     auth.userId = undefined;
     renderSettings();
-    expect(screen.getByRole('button', { name: 'Change shortcut for Search tasks' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change shortcut for Search' })).toBeDisabled();
   });
 });
 

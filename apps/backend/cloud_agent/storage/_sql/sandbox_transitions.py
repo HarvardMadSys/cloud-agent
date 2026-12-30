@@ -9,11 +9,17 @@ locks it takes and in the transaction it owns. The ``state`` and
 
 from __future__ import annotations
 
+from cloud_agent.domain.metrics import BackgroundQueue
+from cloud_agent.domain.sandbox_deletion import (
+    DELETION_RETRY_MAX_ATTEMPTS,
+    DELETION_RETRY_WINDOW_SECONDS,
+)
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.fences import LIVE_ATTEMPT, leased_attempt_sql
 from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.mcp_residency import mint_residency_sql
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 from cloud_agent.storage._sql.sandbox import (
     FENCE_START_SQL,
     checkpoint_given_up,
@@ -138,21 +144,35 @@ EXHAUST_SPENT_DELETIONS_SQL = f"""
                 RETURNING g.*
                 """
 
+#: The deletion requests that are not over.
+_OPEN_DELETION_SQL = f"deletion_state IN {sql_list(DeletionState.PENDING, DeletionState.ARCHIVED)}"
+
+
+def _deletion_still_tried_sql(attempts: str, window: str) -> str:
+    """Of an open request: tries and time are left, and the sandbox is still the reviewed one."""
+    return f"""deletion_retry_exhausted_at IS NULL
+                      AND deletion_retry_count < {attempts}
+                      AND (deletion_retry_count = 0
+                           OR deletion_retry_started_at > clock_timestamp()
+                               - make_interval(secs => {window}))
+                      AND generation = deletion_generation
+                      AND container_id IS NOT DISTINCT FROM deletion_container_id
+                      AND last_activity_at = deletion_last_activity_at"""
+
+
+_DELETION_RETRY_DUE_SQL = "(deletion_retry_at IS NULL OR deletion_retry_at <= NOW())"
+_DELETION_UNCLAIMED_SQL = (
+    "(deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())"
+)
+
 #: The first claim opens the retry window: the request may have waited long behind others.
 CLAIM_DUE_DELETION_SQL = f"""
                 WITH due AS (
                     SELECT id FROM agent_sandboxes
-                    WHERE deletion_state IN {sql_list(DeletionState.PENDING, DeletionState.ARCHIVED)}
-                      AND deletion_retry_exhausted_at IS NULL
-                      AND deletion_retry_count < $3
-                      AND (deletion_retry_count = 0
-                           OR deletion_retry_started_at > clock_timestamp()
-                               - make_interval(secs => $4))
-                      AND generation = deletion_generation
-                      AND container_id IS NOT DISTINCT FROM deletion_container_id
-                      AND last_activity_at = deletion_last_activity_at
-                      AND (deletion_retry_at IS NULL OR deletion_retry_at <= NOW())
-                      AND (deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())
+                    WHERE {_OPEN_DELETION_SQL}
+                      AND {_deletion_still_tried_sql("$3", "$4")}
+                      AND {_DELETION_RETRY_DUE_SQL}
+                      AND {_DELETION_UNCLAIMED_SQL}
                       AND ($5::boolean IS NULL OR $5 = (
                           deletion_state = {DeletionState.PENDING.sql}
                           AND NOT deletion_discard AND NOT deletion_cleanup_required))
@@ -176,6 +196,27 @@ CLAIM_DUE_DELETION_SQL = f"""
                           g.deletion_size_bytes, g.deletion_retry_count,
                           g.deletion_retry_started_at
                 """
+
+_DELETION_STILL_TRIED_SQL = _deletion_still_tried_sql(
+    str(DELETION_RETRY_MAX_ATTEMPTS), str(DELETION_RETRY_WINDOW_SECONDS)
+)
+
+#: Given up are the failed requests, and the open ones that no claim takes any more. An
+#: administrator resumes them or asks again. The sweep of deleted chats does so for some.
+DELETION_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.SANDBOX_DELETIONS,
+    f"""
+    SELECT CASE WHEN {_DELETION_RETRY_DUE_SQL}
+                THEN GREATEST(COALESCE(deletion_retry_at, deletion_requested_at),
+                              deletion_claim_expires_at)
+           END AS due_since,
+           ({_DELETION_STILL_TRIED_SQL}) IS NOT TRUE AS given_up
+    FROM agent_sandboxes
+    WHERE {_OPEN_DELETION_SQL} AND {_DELETION_UNCLAIMED_SQL}
+    UNION ALL
+    SELECT NULL, TRUE FROM agent_sandboxes WHERE deletion_state = {DeletionState.FAILED.sql}
+    """,
+)
 
 RECORD_ADMIN_SANDBOX_ARCHIVE_GROUP_SQL = f"""
                 UPDATE agent_sandboxes
@@ -476,13 +517,23 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                         WHEN g.state = {GroupState.RESTORING.sql} THEN {GroupState.COLD.sql}
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
                         WHEN g.container_id IS NULL THEN {GroupState.PROVISIONING.sql}
+                        -- Its host reported the container stopped since the turn began. As a rule
+                        -- it is not recorded while a turn runs, so this is only a safeguard.
+                        WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN g.state
                         WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
                         WHEN {_keeps_container("$5")} THEN {GroupState.RUNNING.sql}
                         ELSE {GroupState.STOPPING.sql}
                     END,
+                    -- The count of a start its host was never asked for ($7), unless another
+                    -- request counted one since.
+                    start_seq = CASE
+                        WHEN g.container_id IS NOT NULL AND g.start_seq = $7::bigint
+                        THEN g.start_seq - 1 ELSE g.start_seq
+                    END,
                     last_activity_at = NOW(),
                     idle_timeout_seconds = $2,
                     idle_deadline = CASE
+                        WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN NULL
                         WHEN g.container_id IS NOT NULL
                          AND {group_is_quiet("g")}
                          AND {_keeps_container("$5")}
@@ -499,6 +550,36 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                     updated_at = NOW()
                 WHERE g.id = $1
                 RETURNING g.state
+                """
+
+#: Take chat ``$1`` out of group ``$2``, which it alone was in and no turn has ever used. The
+#: caller holds both rows. A container on record may hold files, and its host may still have it.
+#: What the deletion of the group would silently delete too keeps it, each table named here.
+FORGET_UNUSED_MEMBER_SQL = f"""
+                DELETE FROM agent_thread_sandbox_memberships m
+                USING agent_sandboxes g
+                WHERE m.thread_id = $1 AND m.sandbox_id = $2 AND g.id = m.sandbox_id
+                  AND g.generation = $3 AND m.activation_generation = $4
+                  AND g.container_id IS NULL
+                  AND g.origin_thread_id = m.thread_id AND g.restore_checkpoint_id IS NULL
+                  AND g.active_operation_count = 0 AND g.stop_requested_at IS NULL
+                  AND g.deletion_state = {DeletionState.NONE.sql}
+                  AND m.native_state = 'new' AND m.context_status = 'new'
+                  AND m.active_attempt_id IS NULL AND m.admitted_job_id IS NULL
+                  AND m.last_settled_job_id IS NULL AND m.residency_generation = 0
+                  AND m.forked_from_thread_id IS NULL AND m.fork_operation_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM agent_sandbox_checkpoints c WHERE c.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_sandbox_usage_days d WHERE d.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_superseded_container_removals r WHERE r.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_sandbox_deletion_attempts a WHERE a.sandbox_id = g.id
+                      UNION ALL
+                      SELECT 1 FROM agent_file_restores f WHERE f.sandbox_id = g.id
+                  )
+                RETURNING m.thread_id
                 """
 
 INSERT_SANDBOX_GROUP_SQL = """
@@ -830,6 +911,8 @@ TRANSITION_GROUP_SQL = f"""
                             UPDATE agent_sandboxes g
                             SET state = CASE
                                     WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
+                                    -- Its host reported the container stopped before this end.
+                                    WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN g.state
                                     WHEN $2 THEN {GroupState.RUNNING.sql}
                                     WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
                                     WHEN {_keeps_container("$4")} THEN {GroupState.RUNNING.sql}
@@ -837,6 +920,7 @@ TRANSITION_GROUP_SQL = f"""
                                 END,
                                 last_activity_at = NOW(),
                                 idle_deadline = CASE
+                                    WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN NULL
                                     WHEN ($2 OR {_keeps_container("$4")})
                                      AND {group_is_quiet("g")}
                                     THEN COALESCE(

@@ -30,7 +30,7 @@ from tests.support.sandbox_restores import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.sandbox import TerminalControlRoute
+    from cloud_agent.domain.sandbox_group import TerminalControlRoute
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -108,12 +108,11 @@ async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(
     preparing = await _answers_as_the_reads_it_replaced(job_store, job)
     assert (preparing.group_state, preparing.workspace_ready) == ("running", False)
 
-    for phase, ready in (("workspace_ready", True), ("workspace_preparing", False)):
-        assert await job_store.attempt_commands.append_event(
+    for ready in (True, False):
+        assert await job_store.attempt_commands.set_workspace_ready(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            event_type="lifecycle",
-            payload={"phase": phase},
+            ready=ready,
         )
         assert (await _answers_as_the_reads_it_replaced(job_store, job)).workspace_ready is ready
 
@@ -129,7 +128,6 @@ async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     settled = await _answers_as_the_reads_it_replaced(job_store, job)
@@ -198,7 +196,7 @@ async def test_reading_the_route_fences_nothing(job_pool, job_store: Storage):
     assert await _group(job_pool, group["sandbox_id"]) == before
 
     # The checkpoint still holds the group, so it is reported cold once its host leaves.
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     route = await _answers_as_the_reads_it_replaced(job_store, job)
     assert (route.group_state, route.host_revoked) == ("cold", True)
 
@@ -238,7 +236,7 @@ async def test_a_moved_group_is_reached_on_its_new_host_from_an_earlier_turn(
         job_pool, parent_job_id=job["id"], user_id=_OWNER, prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim_on(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]

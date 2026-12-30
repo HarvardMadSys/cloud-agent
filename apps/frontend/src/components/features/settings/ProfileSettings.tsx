@@ -7,16 +7,22 @@ import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/use
 import { APIError } from '@/lib/utils/errors';
 import { AvatarGuide } from '@/components/features/profile/AvatarGuide';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
+import { CompanionRow } from '@/components/features/profile/CompanionRow';
 import {
   formNames,
   PROFILE_NAME_MAX_LENGTH,
   profileName,
   type ProfileNames,
 } from '@/components/features/profile/accountName';
-import { cacheUserProfile, lastUserProfile } from '@/components/features/profile/useUserProfile';
+import {
+  cacheUserProfile,
+  lastUserProfile,
+  useLastUserProfile,
+} from '@/components/features/profile/useUserProfile';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SECTION_HEADING } from '@/components/ui/Section';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 /**
@@ -117,7 +123,7 @@ function SaveButton({ ready, saving }: { ready: boolean; saving: boolean }) {
   return (
     <button
       type="submit"
-      className="ui-button ui-button-primary ui-button-held"
+      className={`${buttonClass('primary')} ui-button-held`}
       disabled={!ready && !focused}
       aria-disabled={!ready && focused}
       aria-busy={saving}
@@ -208,6 +214,11 @@ function ProfileStatus({
   );
 }
 
+/** The companion as last picked, which is saved apart from the form. */
+function useCompanionPicture(userId: string, saved: UserProfile | null): string | undefined {
+  return (useLastUserProfile(userId) ?? saved)?.companion_data_url;
+}
+
 function ProfileEditor({
   userId,
   signUpName,
@@ -223,6 +234,7 @@ function ProfileEditor({
   // The form opens with the profile the app has, as the account menu shows it, and reads it again.
   const [kept] = useState(() => lastUserProfile(userId));
   const [saved, setSaved] = useState<UserProfile | null>(kept);
+  const companion = useCompanionPicture(userId, saved);
   // The names the form started from: the saved ones, or the sign-up name.
   const [shownNames, setShownNames] = useState<ProfileNames>(() =>
     kept ? formNames(kept, signUpName) : { first_name: '', last_name: '' },
@@ -446,7 +458,7 @@ function ProfileEditor({
           }
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-base text-foreground">
-            <AvatarImage imageDataUrl={image} companionDataUrl={saved?.companion_data_url} />
+            <AvatarImage imageDataUrl={image} companionDataUrl={companion} />
           </div>
           <input
             ref={input}
@@ -462,23 +474,20 @@ function ProfileEditor({
               event.target.value = '';
             }}
           />
-          <button
+          <Button
             ref={upload}
-            type="button"
-            className="ui-button ui-button-secondary shrink-0 ui-button-held"
+            className="shrink-0"
             disabled={disabled}
             // Waiting, not disabled, so it keeps focus.
-            aria-disabled={readingImage}
-            onClick={() => {
-              if (!readingImage) input.current?.click();
-            }}
+            held={readingImage}
+            onClick={() => input.current?.click()}
           >
             {readingImage ? t('settings.profile.reading') : t('settings.profile.upload')}
-          </button>
+          </Button>
           {image ? (
-            <button
-              type="button"
-              className="ui-button ui-button-ghost ui-ghost-end shrink-0"
+            <Button
+              look="ghost"
+              className="ui-ghost-end shrink-0"
               disabled={disabled || readingImage}
               onClick={() => {
                 setImage(null);
@@ -489,9 +498,10 @@ function ProfileEditor({
               }}
             >
               {t('settings.profile.remove')}
-            </button>
+            </Button>
           ) : null}
         </SettingsRow>
+        <CompanionRow userId={userId} disabled={disabled} />
         <AvatarGuide />
         <SettingsRow
           fill

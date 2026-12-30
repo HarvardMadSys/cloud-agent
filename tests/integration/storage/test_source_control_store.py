@@ -17,6 +17,7 @@ import pytest_asyncio
 from tests.support.db import db_config, wait_for_lock_wait as _wait_for_lock_wait
 
 import cloud_agent.source_control.source_control as source_control
+from cloud_agent.source_control.github_app import GITHUB_API
 from cloud_agent.source_control.source_control import (
     GitLabOAuthClient,
     GitLabOAuthConfig,
@@ -33,7 +34,10 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from contextlib import AbstractAsyncContextManager
 
-    from cloud_agent.ports.source_control import GitHubAccountSession, GitLabAccountSession
+    from cloud_agent.source_control.account_sessions import (
+        GitHubAccountSession,
+        GitLabAccountSession,
+    )
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -117,6 +121,7 @@ async def _connect_github(
             {"installation_id": installation_id, "account_login": account}
             for installation_id, account in installations
         ],
+        connected_to=GITHUB_API,
     )
 
 
@@ -170,6 +175,7 @@ async def _connect_with_token(
         github_user_id=583231,
         login="octocat",
         installations=[{"installation_id": 7, "account_login": "acme"}],
+        connected_to=GITHUB_API,
         access_token_ciphertext=access,
         access_expires_at=datetime.now(UTC) + expires_in,
         refresh_token_ciphertext="ct-refresh",
@@ -440,6 +446,7 @@ async def test_serialized_account_operations_reuse_a_single_pool_connection(pool
                 github_user_id=583231,
                 login="octocat",
                 installations=[{"installation_id": 7, "account_login": "acme"}],
+                connected_to=GITHUB_API,
                 access_token_ciphertext="ct-single",
             )
             account = await account_store.disconnect_github_account(user_id=_OWNER)
@@ -499,6 +506,7 @@ async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> 
         """GitHub's token endpoint, answering when the test says."""
 
         request_timeout_s = 30.0
+        api_address = GITHUB_API
 
         def __init__(self) -> None:
             self.cipher = cipher
@@ -523,6 +531,7 @@ async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> 
             github_user_id=583231,
             login="octocat",
             installations=[],
+            connected_to=GITHUB_API,
             access_token_ciphertext=cipher.encrypt(access),
             access_expires_at=datetime.now(UTC) + expires_in,
             refresh_token_ciphertext=cipher.encrypt("ghr_old"),

@@ -7,8 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent.application import pending_messages
-from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.settings import integer_setting
 from cloud_agent.workers import attempts, recovery_maintenance
 from cloud_agent.workers.periodic import run_every
@@ -37,12 +35,13 @@ async def _empty() -> list[object]:
     return []
 
 
-@pytest.mark.parametrize(
-    "blocked_operation",
-    ["goal_wakeups", "pending_messages"],
-)
+async def _no_goals(**_kwargs: object) -> dict[str, list[str]]:
+    return {"rearmed": [], "stalled": []}
+
+
+@pytest.mark.parametrize("blocked_pass", ["repair of goals", "sweep over the chats"])
 async def test_blocked_recovery_does_not_delay_attempt_reaping(
-    monkeypatch: pytest.MonkeyPatch, blocked_operation: str
+    monkeypatch: pytest.MonkeyPatch, blocked_pass: str
 ) -> None:
     operation_started = asyncio.Event()
     operation_cancelled = asyncio.Event()
@@ -60,16 +59,10 @@ async def test_blocked_recovery_does_not_delay_attempt_reaping(
             operation_cancelled.set()
 
     store = _reaper_store(attempt_reaped)
-    if blocked_operation == "goal_wakeups":
-        monkeypatch.setattr(recovery_maintenance, "run_goal_wakeups", block)
-        maintenance = recovery_maintenance.run_goal_wakeup_maintenance(
-            store, github_app=None, owners=None
-        )
-    else:
-        store.pending_messages = SimpleNamespace(threads_to_settle=block)
-        maintenance = recovery_maintenance.run_pending_message_maintenance(
-            store, interval_seconds=0.001
-        )
+    repair = block if blocked_pass == "repair of goals" else _no_goals
+    store.goals = SimpleNamespace(sweep_goal_scheduling=repair)
+    store.conversation_queries = SimpleNamespace(chats_to_advance=block)
+    maintenance = recovery_maintenance.run_conversation_advance(store, github_app=None, owners=None)
 
     maintenance_task = asyncio.create_task(maintenance)
     reaper_task = asyncio.create_task(attempts._run_attempt_reaper(store, interval_seconds=0.001))
@@ -84,10 +77,10 @@ async def test_blocked_recovery_does_not_delay_attempt_reaping(
     assert operation_cancelled.is_set()
 
 
-async def test_a_hanging_queue_sweep_does_not_hold_up_the_reaper(
+async def test_a_hanging_sweep_over_the_chats_does_not_hold_up_the_reaper(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The next lease pass never waits on a waiting queue."""
+    """The next lease pass never waits on a chat with something to do."""
     monkeypatch.setattr(attempts, "_reap_offline_hosts", _noop)
     monkeypatch.setattr(attempts, "_reap_lapsed_residencies", _noop)
     monkeypatch.setattr(attempts, "_cleanup_reaped_shared_residencies", _noop)
@@ -107,7 +100,7 @@ async def test_a_hanging_queue_sweep_does_not_hold_up_the_reaper(
 
     store = _reaper_store(asyncio.Event())
     store.attempt_commands = SimpleNamespace(reap_expired=reap_expired)
-    store.pending_messages = SimpleNamespace(threads_to_settle=hang)
+    store.conversation_queries = SimpleNamespace(chats_to_advance=hang)
 
     reaper_task = asyncio.create_task(attempts._run_attempt_reaper(store, interval_seconds=0.001))
     try:
@@ -115,51 +108,6 @@ async def test_a_hanging_queue_sweep_does_not_hold_up_the_reaper(
     finally:
         reaper_task.cancel()
         await asyncio.gather(reaper_task, return_exceptions=True)
-
-
-async def test_the_queue_sweep_resumes_from_its_cursor_after_a_deadline(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A pass cut short goes on from the last queue it finished, not the first."""
-    after_values: list[str | None] = []
-    visited: list[str] = []
-    resumed = asyncio.Event()
-    threads = ["thread-a", "thread-b", "thread-c"]
-
-    async def threads_to_settle(
-        *, limit: int, after: str | None, max_queued_turns_per_user: int
-    ) -> list[str]:
-        after_values.append(after)
-        return [thread for thread in threads if after is None or thread > after][:limit]
-
-    async def settle(
-        _store: object, *, thread_id: str, owners: object, app_credentials: object
-    ) -> SettleOutcome:
-        visited.append(thread_id)
-        if visited == ["thread-a", "thread-b"]:
-            await asyncio.Event().wait()
-        if thread_id == "thread-c":
-            resumed.set()
-        return SettleOutcome()
-
-    monkeypatch.setattr(pending_messages, "_settle_with", settle)
-    store = SimpleNamespace(pending_messages=SimpleNamespace(threads_to_settle=threads_to_settle))
-    task = asyncio.create_task(
-        recovery_maintenance.run_pending_message_maintenance(
-            store,  # type: ignore[arg-type]
-            interval_seconds=0.001,
-            deadline_seconds=0.05,
-        )
-    )
-    try:
-        await asyncio.wait_for(resumed.wait(), timeout=1)
-    finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-
-    assert task.cancelled()
-    assert after_values[:2] == [None, "thread-a"]
-    assert visited[:4] == ["thread-a", "thread-b", "thread-b", "thread-c"]
 
 
 async def test_timed_out_maintenance_retries_on_the_next_pass(

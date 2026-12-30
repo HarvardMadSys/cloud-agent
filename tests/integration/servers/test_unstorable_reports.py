@@ -22,6 +22,9 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
+from tests.support.agent_jobs import job_events
+from tests.support.host_calls import terminal as terminal_answer
+from tests.support.session_requests import REGISTERED
 
 from cloud_agent.api import environments
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -88,7 +91,7 @@ async def test_tool_output_and_a_message_holding_unstorable_text_are_stored(api:
 
     assert tool.status_code == 201, tool.text
     assert message.status_code == 201, message.text
-    events = (await api.client.get(f"/v1/agent/jobs/{job['id']}/events")).json()["events"]
+    events = await job_events(api.pool, job["id"])
     assert [event["payload"] for event in events[-2:]] == [
         {"tool_use_id": "toolu_1", "content": stored},
         {"text": f"It printed {stored}"},
@@ -128,7 +131,7 @@ async def test_a_failed_turn_ends_with_the_reason_its_sandbox_printed(api: Api, 
 
     assert abandoned.status_code == 200, abandoned.text
     assert finished.status_code == 200, finished.text
-    ended = (await api.client.get(f"/v1/agent/jobs/{job['id']}")).json()
+    ended = (await api.client.get(f"/v1/turns/{job['id']}")).json()
     assert (ended["state"], ended["detail"]) == ("failed", f"agent exited 1: {stored}")
     async with api.pool.acquire() as conn:
         released = await conn.fetchrow(
@@ -202,7 +205,7 @@ async def _environment(api: Api, monkeypatch: pytest.MonkeyPatch) -> dict[str, A
     )
     api.app.include_router(environments.router)
     response = await api.client.post(
-        "/v1/agent/environments",
+        "/v1/environments",
         json={
             "name": "Development",
             "repo": "owner/name",
@@ -234,7 +237,7 @@ def _sandbox_manager(replies: dict[str, dict[str, Any]]) -> SandboxManagerClient
 async def _bound_job(api: Api, env: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """A chat that uses ``env``, and the binding its workspace was given."""
     job = await api.create(environment_id=env["id"], environment_revision=1, global_revision=0)
-    view = await api.client.get(f"/v1/agent/jobs/{job['id']}/thread/environment")
+    view = await api.client.get(f"/v1/tasks/{job['id']}/environment")
     assert view.status_code == 200, view.text
     return job, view.json()["binding_id"]
 
@@ -247,7 +250,7 @@ async def test_an_environment_test_whose_setup_printed_a_nul_is_recorded(api: Ap
     """
     env = await _environment(api, monkeypatch)
     queued = await api.client.post(
-        "/v1/agent/environment-runs",
+        "/v1/environment-runs",
         json={"environment_id": env["id"], "environment_revision": 1, "global_revision": 0},
     )
     assert queued.status_code == 201, queued.text
@@ -276,7 +279,7 @@ async def test_an_environment_test_whose_setup_printed_a_nul_is_recorded(api: Ap
     ]
 
     assert [report.status_code for report in reports] == [200, 200], reports[0].text
-    ended = (await api.client.get(f"/v1/agent/environment-runs/{run['id']}")).json()
+    ended = (await api.client.get(f"/v1/environment-runs/{run['id']}")).json()
     assert ended["state"] == "succeeded"
     assert [step["output"] for step in ended["steps"]] == [_KEPT]
 
@@ -299,19 +302,16 @@ async def test_a_saved_command_that_printed_a_nul_reports_its_result(api: Api, m
     terminal = f"term_{run['id']}"
     sandbox_manager = _sandbox_manager(
         {
-            f"terminals/{terminal}/output": {
-                "id": terminal,
-                "state": "exited",
-                "exit_code": 1,
-                "output": _PRINTED,
-            }
+            f"terminals/{terminal}/output": terminal_answer(
+                id=terminal, state="exited", exit_code=1, output=_PRINTED
+            )
         }
     )
     monkeypatch.setattr(
         environments, "_action_context", AsyncMock(return_value=(job, sandbox_manager))
     )
 
-    looked = await api.client.get(f"/v1/agent/environment-action-runs/{run['id']}")
+    looked = await api.client.get(f"/v1/environment-action-runs/{run['id']}")
 
     assert looked.status_code == 200, looked.text
     assert (looked.json()["state"], looked.json()["output"]) == ("failed", _KEPT)
@@ -335,7 +335,7 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
         {
             "/health": {"ok": True},
             # Told of the group before the preparation's fence is taken.
-            "/register": {},
+            "/register": REGISTERED,
             "environment/prepare": receipt,
         }
     )
@@ -353,7 +353,7 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
     monkeypatch.setattr(pending_message_queue, "_claim_body", lambda _worker_id: claim)
     await api.start(job)
 
-    retried = await api.client.post(f"/v1/agent/jobs/{job['id']}/thread/environment/retry")
+    retried = await api.client.post(f"/v1/tasks/{job['id']}/environment/retry")
 
     assert retried.status_code == 200, retried.text
     async with api.pool.acquire() as conn:

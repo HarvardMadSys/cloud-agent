@@ -4,22 +4,26 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
-import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
+import { Button } from '@/components/ui/Button';
+import {
+  changedMeanwhile,
+  getConfiguration,
+  saveApplicationSetting,
+  SAVED_NOT_LOADED,
+} from '@/lib/api/adminConfiguration';
 import { useAction } from '@/lib/useAction';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { AccountFrame, AccountNotice } from './AccountFrame';
 
 const KEY = 'web_base_url';
 
 interface Loaded {
   revision: number;
-  saved: string;
+  /** Null once a save got no answer: either address may be the saved one. */
+  saved: string | null;
 }
 
-function savedValue(values: Record<string, unknown>): string {
-  const value = values[KEY];
-  return typeof value === 'string' ? value.trim() : '';
-}
+const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
 /**
  * The saved address, else the one this page is open at. Nothing can be saved until the settings
@@ -32,11 +36,11 @@ function useSiteAddress() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    getAgentAdminSettings(controller.signal)
-      .then((snapshot) => {
+    getConfiguration(controller.signal)
+      .then(({ documents }) => {
         if (controller.signal.aborted) return;
-        const saved = savedValue(snapshot.values);
-        setLoaded({ revision: snapshot.revision, saved });
+        const saved = textOf(documents.application?.settings[KEY]?.value);
+        setLoaded({ revision: documents.application?.revision ?? 0, saved });
         if (saved) setValue(saved);
       })
       .catch((cause) => {
@@ -48,7 +52,7 @@ function useSiteAddress() {
     setError(null);
     setAttempt((count) => count + 1);
   };
-  return { value, setValue, loaded, loadError: error, retry };
+  return { value, setValue, loaded, setLoaded, loadError: error, retry };
 }
 
 export function SiteAddressStep({
@@ -59,15 +63,37 @@ export function SiteAddressStep({
   onDone: () => Promise<void>;
 }) {
   const t = useT();
-  const { value, setValue, loaded, loadError, retry } = useSiteAddress();
-  const { busy, error, run } = useAction();
+  const { value, setValue, loaded, setLoaded, loadError, retry } = useSiteAddress();
+  const { busy, error, cause, run, clear } = useAction((failure) => {
+    const theirs = changedMeanwhile(failure, KEY);
+    if (!theirs) return getErrorMessage(failure);
+    const address = textOf(theirs.value);
+    return t(address ? 'setup.siteChanged' : 'setup.siteRemoved', {
+      who: theirs.by ?? t('setup.siteSomebody'),
+      address,
+    });
+  });
+  const replaced = textOf(changedMeanwhile(cause, KEY)?.value);
+  async function store(address: string, { revision }: Loaded) {
+    try {
+      await saveApplicationSetting(KEY, address, revision);
+    } catch (failure) {
+      const theirs = changedMeanwhile(failure, KEY);
+      // Saving again is the answer to what this says.
+      if (theirs) setLoaded({ revision: theirs.revision, saved: textOf(theirs.value) });
+      else if (failure instanceof APIError && failure.code === SAVED_NOT_LOADED)
+        setLoaded({ revision, saved: address });
+      else if (!(failure instanceof APIError && (failure.statusCode ?? 500) < 500))
+        setLoaded({ revision, saved: null });
+      throw failure;
+    }
+  }
   function save(event: FormEvent) {
     event.preventDefault();
     if (!loaded) return;
     const address = value.trim();
     void run(async () => {
-      if (loaded.saved !== address)
-        await setAgentAdminSettings({ [KEY]: address }, loaded.revision);
+      if (loaded.saved !== address) await store(address, loaded);
       await onDone();
     });
   }
@@ -81,11 +107,22 @@ export function SiteAddressStep({
       <form className="space-y-4" onSubmit={save}>
         {shownError && <AccountNotice error>{shownError}</AccountNotice>}
         {loadError && !loaded && (
-          <button type="button" className="ui-button ui-button-secondary w-full" onClick={retry}>
+          <Button className="w-full" onClick={retry}>
             {t('setup.siteRetry')}
-          </button>
+          </Button>
         )}
-        {loaded?.saved && <AccountNotice>{t('setup.siteSaved')}</AccountNotice>}
+        {replaced && (
+          <Button
+            className="w-full"
+            onClick={() => {
+              setValue(replaced);
+              clear();
+            }}
+          >
+            {t('setup.siteUseSaved')}
+          </Button>
+        )}
+        {loaded?.saved && !replaced && <AccountNotice>{t('setup.siteSaved')}</AccountNotice>}
         <FormField
           label={t('setup.siteUrl')}
           about={t('setup.siteAbout')}
@@ -104,22 +141,12 @@ export function SiteAddressStep({
             onChange={(e) => setValue(e.target.value)}
           />
         </FormField>
-        <button
-          className="ui-button ui-button-primary ui-button-held w-full"
-          disabled={!loaded}
-          aria-disabled={busy}
-          aria-busy={busy}
-        >
+        <Button type="submit" look="primary" className="w-full" disabled={!loaded} busy={busy}>
           {busy ? t('account.saving') : loaded ? t('setup.siteSave') : t('setup.siteLoading')}
-        </button>
-        <button
-          type="button"
-          className="ui-button ui-button-secondary w-full"
-          disabled={busy}
-          onClick={() => void onDone()}
-        >
+        </Button>
+        <Button className="w-full" disabled={busy} onClick={() => void onDone()}>
           {t('setup.siteSkip')}
-        </button>
+        </Button>
       </form>
     </AccountFrame>
   );

@@ -1,129 +1,75 @@
 'use client';
 
-// The Overview's headline figures, one strip: each is a count an area below
-// shows, and opens the page that area opens.
-
-import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import Link from 'next/link';
-import type { ReactNode } from 'react';
-
-import type {
-  AdminOverview,
-  AdminOverviewTopUsers,
-  AdminSecurityChecks,
-} from '@/lib/api/adminOverview';
+import { StatStrip } from '@/components/ui/StatStrip';
+import type { AdminUsageProvidedCost } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
+import { formatUsd } from '@/lib/money';
 
-import { EMPTY_VALUE } from '../console';
-import type { ServerSummary } from '../hosts/serverStatus';
+import { Figure, NO_READING, ServersFigure, turnsNow, type Shown } from '../Figure';
+import { SERVERS_HREF } from '../serverName';
 import { number } from '../shared';
 import { reportedTokens } from '../usage/dashboard';
-import { SECURITY_ID } from './attention';
-import { SERVERS_HREF } from '../serverName';
-import type { AreaRead } from './OverviewSection';
-import { failedTurnsHref, isOnline, PENDING_HREF, USAGE_DAYS, usageHref } from './present';
+import { hasNoPrice } from '../usage/dashboard';
+import { costHint } from '../usage/Headline';
+import type { SandboxObservation } from '../sandboxes/present';
+import { isIdle } from '../sandboxes/sandboxKinds';
+import { useSilentHosts } from '../sandboxes/useSilentHosts';
+import { RUNNING_HREF, SANDBOXES_HREF, USAGE_DAYS, usageHref } from './present';
+import type { OverviewReads } from './useOverview';
 
-const FIGURE_LINK =
-  'ui-focus-ring rounded-sm underline decoration-border-strong decoration-1 underline-offset-4 hover:decoration-foreground';
+const NO_SANDBOXES: SandboxObservation[] = [];
+const WEEK = `Last ${USAGE_DAYS} days`;
 
-interface Shown {
-  value: string;
-  unit?: string;
-  href: string;
-  /** The exact figure, when the value is shortened. */
-  title?: string;
+function costOf(cost: AdminUsageProvidedCost | null): Shown {
+  if (cost === null) return NO_READING;
+  const value = hasNoPrice(cost) ? NO_READING.value : formatUsd(cost.cost_microusd);
+  return { value, title: costHint(cost), note: WEEK };
 }
 
-/** One figure: a link to where it is acted on, or a dash while its read is coming or failed. */
-function Figure<T>({
-  label,
-  note,
-  read,
-  children,
-}: {
-  label: string;
-  note?: string;
-  read: AreaRead<T>;
-  children: (data: T) => Shown;
-}) {
-  if (read.data === null) {
-    return (
-      <Stat
-        label={label}
-        value={<span className={EMPTY_VALUE}>—</span>}
-        note={read.error ? 'Could not load' : 'Loading…'}
-      />
-    );
-  }
-  const shown = children(read.data);
-  const name = `${label}: ${[shown.value, shown.unit].filter(Boolean).join(' ')}`;
-  const value: ReactNode = shown.href.startsWith('#') ? (
-    <a href={shown.href} aria-label={name} title={shown.title} className={FIGURE_LINK}>
-      {shown.value}
-    </a>
-  ) : (
-    <Link
-      href={shown.href}
-      prefetch={false}
-      aria-label={name}
-      title={shown.title}
-      className={FIGURE_LINK}
-    >
-      {shown.value}
-    </Link>
+export function Figures({ label, reads }: { label?: string; reads: OverviewReads }) {
+  const { overview, servers, sandboxes, week } = reads;
+  const usage = usageHref(week.data?.filters ?? null);
+  const silent = useSilentHosts(
+    sandboxes.data?.sandboxes ?? NO_SANDBOXES,
+    sandboxes.data?.appliedAtMs,
   );
-  return <Stat label={label} value={value} unit={shown.unit} note={note} />;
-}
-
-export function Figures({
-  overview,
-  servers,
-  topUsers,
-  security,
-}: {
-  overview: AreaRead<AdminOverview>;
-  servers: AreaRead<ServerSummary[]>;
-  topUsers: AreaRead<AdminOverviewTopUsers>;
-  security: AreaRead<AdminSecurityChecks>;
-}) {
-  const week = `Last ${USAGE_DAYS} days`;
   return (
-    <StatStrip label="Headline figures">
-      <Figure label="Waiting for approval" read={overview}>
-        {(data) => ({ value: number(data.pending_applications.count), href: PENDING_HREF })}
+    <StatStrip label={label}>
+      <Figure label="Turns running" href={RUNNING_HREF} read={overview}>
+        {({ turns }) => turnsNow(turns, servers.data?.turnsAtOnce ?? null)}
       </Figure>
-      <Figure label="Failed turns" note="Last 24 hours" read={overview}>
-        {(data) => ({
-          value: number(data.failed_turns.count),
-          href: failedTurnsHref(data.failed_turns),
-        })}
-      </Figure>
-      <Figure label="Servers online" read={servers}>
-        {(data) => ({
-          value: number(data.filter(isOnline).length),
-          unit: `of ${number(data.length)}`,
-          href: SERVERS_HREF,
-        })}
-      </Figure>
-      <Figure label="Turns" note={week} read={topUsers}>
-        {(data) => ({ value: number(data.summary.run_count), href: usageHref(data) })}
-      </Figure>
-      <Figure label="Tokens" note={week} read={topUsers}>
-        {(data) => {
-          const tokens = reportedTokens(data.summary);
+      <Figure label="Sandboxes" href={SANDBOXES_HREF} read={sandboxes}>
+        {({ sandboxes: rows }) => {
+          const idle = rows.filter(
+            ({ sandbox }) => isIdle(sandbox) && !silent.has(sandbox.host),
+          ).length;
           return {
-            value: compactCount(tokens),
-            href: usageHref(data),
-            title: tokens === null ? 'No usage reported yet' : `${number(tokens)} tokens`,
+            value: number(rows.length),
+            note: idle === 0 ? 'None idle' : `${number(idle)} idle`,
           };
         }}
       </Figure>
-      <Figure label="Security checks passed" read={security}>
-        {(data) => ({
-          value: number(data.checks.filter((check) => check.status === 'passed').length),
-          unit: `of ${number(data.checks.length)}`,
-          href: `#${SECURITY_ID}`,
-        })}
+      <ServersFigure
+        label="Servers online"
+        href={SERVERS_HREF}
+        read={{ data: servers.data?.list ?? null, error: servers.error }}
+      />
+      <Figure label="Turns" href={usage} read={week}>
+        {({ usage: { summary } }) => ({ value: number(summary.run_count), note: WEEK })}
+      </Figure>
+      <Figure label="Tokens" href={usage} read={week}>
+        {({ usage: { summary } }) => {
+          // No turn has no totals either, and used none.
+          const tokens = summary.run_count === 0 ? 0 : reportedTokens(summary);
+          return {
+            value: compactCount(tokens),
+            title: tokens === null ? 'No usage reported yet' : `${number(tokens)} tokens`,
+            note: WEEK,
+          };
+        }}
+      </Figure>
+      <Figure label="Estimated cost" href={usage} read={week}>
+        {({ usage: { provided_cost: cost } }) => costOf(cost)}
       </Figure>
     </StatStrip>
   );

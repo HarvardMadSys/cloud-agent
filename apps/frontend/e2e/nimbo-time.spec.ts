@@ -21,7 +21,7 @@ test.describe('after five days away', () => {
 
   test('Nimbo greets the reader once, and leaves the caret alone', async ({ page }) => {
     // No task has moved in those days either.
-    await page.route('**/api/v1/agent/projects*', async (route) => {
+    await page.route('**/api/v1/task-groups*', async (route) => {
       const response = await route.fetch();
       const { projects } = await response.json();
       const last_activity_at = new Date(Date.now() - 6 * 24 * 60 * 60_000).toISOString();

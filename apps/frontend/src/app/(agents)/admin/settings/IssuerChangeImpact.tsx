@@ -9,8 +9,6 @@ import { getProviderLinks, type ProviderLinks } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { countOf } from '../shared';
 
-export const ISSUER_KEY = 'sign_in_provider.issuer';
-
 export function unlinkSentence(links: ProviderLinks): string {
   if (links.accounts === 0)
     return 'No account is linked at the current issuer, so none is unlinked.';

@@ -23,13 +23,14 @@ from cloud_agent_host.memory_room import (
 )
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor.group_history import SERVICES
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.supervisor.group_lifecycle_controller import (
         GroupLifecycleController,
-        StoppedFinal,
+        HandedOffStop,
     )
     from cloud_agent_host.supervisor.shared_session_state import (
         SharedSessionDescriptor,
@@ -88,7 +89,7 @@ class MemoryRelief:
         *,
         lifecycle: GroupLifecycleController,
         probe: MemoryProbe | None,
-        hand_off: Callable[[StoppedFinal], None],
+        hand_off: Callable[[HandedOffStop], None],
     ) -> None:
         self._state = state
         self._lifecycle = lifecycle
@@ -102,7 +103,7 @@ class MemoryRelief:
         self._fruitless: dict[str, _Fruitless] = {}
 
     def sweep(
-        self, hand_off: Callable[[StoppedFinal], None] | None
+        self, hand_off: Callable[[HandedOffStop], None] | None
     ) -> SharedSessionDescriptor | None:
         """Stop at most one sandbox, and give its memory time to come back."""
         if self._probe is None or not self._one.acquire(blocking=False):
@@ -182,43 +183,44 @@ class MemoryRelief:
     def _stop_longest_idle(
         self,
         room: MemoryRoom,
-        hand_off: Callable[[StoppedFinal], None] | None,
+        hand_off: Callable[[HandedOffStop], None] | None,
         *,
         idle_for: float = 0.0,
     ) -> SharedSessionDescriptor | None:
         """Stop the sandbox that has been idle longest; one that refuses or fails is passed over."""
-        for deadline, thread_id, generation in self._candidates(idle_for):
-            try:
-                stopped = self._lifecycle.stop_if_idle(
-                    thread_id, generation=generation, idle_deadline=deadline, hand_off=hand_off
-                )
-            except (SessionBusy, SessionLeaseLost):
-                continue
-            except Exception as exc:
-                logger.error(
-                    "idle shared sandbox could not be stopped for its memory",
+        for sandbox_id, deadline, thread_id, generation in self._candidates(idle_for):
+            with bind(sandbox_id=sandbox_id):
+                try:
+                    stopped = self._lifecycle.stop_if_idle(
+                        thread_id, generation=generation, idle_deadline=deadline, hand_off=hand_off
+                    )
+                except (SessionBusy, SessionLeaseLost):
+                    continue
+                except Exception as exc:
+                    logger.error(
+                        "idle shared sandbox could not be stopped for its memory",
+                        extra={
+                            "event": "shared_chat_memory_stop_failed",
+                            "thread_id": thread_id,
+                            "generation": generation,
+                            "error_type": _safe_error_type(exc),
+                        },
+                    )
+                    continue
+                logger.info(
+                    "idle shared sandbox stopped early: the server is short of memory",
                     extra={
-                        "event": "shared_chat_memory_stop_failed",
+                        "event": "shared_chat_stopped_for_memory",
                         "thread_id": thread_id,
                         "generation": generation,
-                        "error_type": _safe_error_type(exc),
+                        "pool": room.name,
+                        "available_mib": room.available_mib,
                     },
                 )
-                continue
-            logger.info(
-                "idle shared sandbox stopped early: the server is short of memory",
-                extra={
-                    "event": "shared_chat_stopped_for_memory",
-                    "thread_id": thread_id,
-                    "generation": generation,
-                    "pool": room.name,
-                    "available_mib": room.available_mib,
-                },
-            )
-            return stopped
+                return stopped
         return None
 
-    def _candidates(self, idle_for: float = 0.0) -> list[tuple[float, str, int]]:
+    def _candidates(self, idle_for: float = 0.0) -> list[tuple[str, float, str, int]]:
         """The groups idle for that long, longest idle first, those with services last.
 
         A start script's services start again with the sandbox. A command that a turn left in the
@@ -239,7 +241,12 @@ class MemoryRelief:
                 and not _left_commands(group)
             )
             return [
-                (group.idle_deadline or 0.0, next(iter(group.members)), group.spec.generation)
+                (
+                    group.spec.sandbox_id,
+                    group.idle_deadline or 0.0,
+                    next(iter(group.members)),
+                    group.spec.generation,
+                )
                 for *_, group in found
             ]
 

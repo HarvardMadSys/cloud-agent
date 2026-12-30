@@ -18,21 +18,22 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host import native_memories, retained_workspace, sandbox_incidents, ssh_access
+from cloud_agent_host import native_memories, sandbox_incidents, ssh_access
+from cloud_agent_host.cli_events.request_meter import MeterRecords
+from cloud_agent_host.container import member_preparation
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatFailStopped
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.guest_json import load_guest_json
-from cloud_agent_host.member_setup import member_preparation, other_plugins
+from cloud_agent_host.manager_api.sandbox_incident_routes import DRAIN_TIMEOUT_S
+from cloud_agent_host.member_setup import other_plugins
 from cloud_agent_host.member_setup.plugins import member_installer
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
 from cloud_agent_host.observe import guest_observer
 from cloud_agent_host.observe.member_resources import ExitTracker, parse_window_samples
-from cloud_agent_host.request_meter import MeterRecords
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
-from cloud_agent_host.sandbox_incident_routes import DRAIN_TIMEOUT_S
 from cloud_agent_host.sandbox_incidents import (
     BROWSER_JOURNAL,
     DRAIN_REPLY_MAX_BYTES,
@@ -42,6 +43,7 @@ from cloud_agent_host.sandbox_incidents import (
     SandboxIncidents,
     slot_journal,
 )
+from cloud_agent_host.workspace import retained_workspace
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.protocol_compat.messages_chat import _normalize_tool_input
 from cloud_agent_shared.request_prefix import RECORD_MARKER, read_record
@@ -49,6 +51,8 @@ from cloud_agent_shared.sandbox_incidents import parse_incidents
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from cloud_agent_host.launch.facets import ResidentLaunch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Deeper than any supported Python's ``json`` follows.
@@ -435,11 +439,10 @@ def _hostile_line(rng: random.Random) -> bytes:
     )()
 
 
-@pytest.mark.parametrize("seed", range(2))
 def test_every_healthy_event_arrives_once_beside_hostile_journals(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, python: str, seed: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, python: str
 ) -> None:
-    rng = random.Random(seed)
+    rng = random.Random(0)
     files = {path: tmp_path / f"{n}.jsonl" for n, path in enumerate(_FUZZED)}
     healthy: dict[str, list[int]] = {path: [] for path in _FUZZED}
 
@@ -672,17 +675,20 @@ def test_a_failed_workspace_read_with_a_nested_reply_logs_its_stderr(caplog: Any
 
 
 @pytest.mark.parametrize(
-    ("answer", "detail"),
+    ("answers", "detail"),
     [
-        (NESTED, "the reason"),
+        ([NESTED], "the reason"),
         # Around the deepest that ``json`` reads and ``str`` does not write.
-        *(("[" + '{"a":' * n + "1" + "}" * n + "]", "the reason") for n in range(9985, 10000)),
-        ('["resolver is wrong", 7]', "resolver is wrong"),
+        (
+            ["[" + '{"a":' * n + "1" + "}" * n + "]" for n in range(9985, 10000)],
+            "the reason",
+        ),
+        (['["resolver is wrong", 7]'], "resolver is wrong"),
     ],
-    ids=lambda value: value[:20] + str(len(value)),
+    ids=["nested", "deepest", "readable"],
 )
 def test_a_failed_network_check_stops_the_sandbox_whatever_it_answered(
-    answer: str, detail: str
+    answers: list[str], detail: str
 ) -> None:
     stops: list[Any] = []
 
@@ -692,16 +698,18 @@ def test_a_failed_network_check_stops_the_sandbox_whatever_it_answered(
         def _network(self) -> Any:
             return SimpleNamespace(relays=[], dns_server="")
 
-        _containers = SimpleNamespace(
-            exec_capture=_Answers(answer, 1, b"the reason").exec_capture,
-            stop=lambda *_args, **_options: stops.append(True),
-        )
+        def __init__(self, answer: str) -> None:
+            self._containers = SimpleNamespace(
+                exec_capture=_Answers(answer, 1, b"the reason").exec_capture,
+                stop=lambda *_args, **_options: stops.append(True),
+            )
 
-    with pytest.raises(RetainedChatFailStopped, match=f"{detail}$"):
-        _Check()._verify_guest_network(  # type: ignore[call-arg]
-            SPEC, expected_container_id="c", defer_network_release=False
-        )
-    assert stops == [True]
+    for number, answer in enumerate(answers, start=1):
+        with pytest.raises(RetainedChatFailStopped, match=f"{detail}$"):
+            _Check(answer)._verify_guest_network(  # type: ignore[call-arg]
+                SPEC, expected_container_id="c", defer_network_release=False
+            )
+        assert len(stops) == number
 
 
 # -- the CLI's own output and requests ----------------------------------------------

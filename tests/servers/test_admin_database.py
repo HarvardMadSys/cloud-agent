@@ -9,14 +9,16 @@ import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import admin_database
 from cloud_agent.api.deps import verify_admin_access
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.app import install_admin_no_store
 
 ADMIN = {"Authorization": "Bearer test-database-admin"}
-ROOT = "/admin/agent/pgadmin"
+ROOT = "/v1/admin/pgadmin"
 PUBLIC = f"https://agents.example.org/agents/api{ROOT}"
 
 
@@ -32,7 +34,7 @@ async def database_api(monkeypatch):
     monkeypatch.delenv("AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL", raising=False)
     app = FastAPI()
     audit = AsyncMock()
-    app.state.storage = SimpleNamespace(audit=audit)
+    use_services(app, storage=SimpleNamespace(audit=audit))
     app.include_router(admin_database.router)
     install_admin_no_store(app)
     seen = []
@@ -61,18 +63,18 @@ async def database_api(monkeypatch):
     settings.reset_settings()
 
 
-@pytest.mark.parametrize("path", ["/database-tools", "/pgadmin/static/app.js"])
-async def test_every_entry_point_requires_admin_before_contacting_pgadmin(database_api, path):
+async def test_every_entry_point_requires_admin_before_contacting_pgadmin(database_api):
     client, seen, _, _, _, _ = database_api
-    response = await client.get(f"/admin/agent{path}")
-    assert response.status_code == 401
-    assert response.headers["cache-control"] == "no-store"
+    for path in ("/database-tools", "/pgadmin/static/app.js"):
+        response = await client.get(f"/v1/admin{path}")
+        assert response.status_code == 401, path
+        assert response.headers["cache-control"] == "no-store", path
     assert seen == []
 
 
 async def test_the_status_checks_health_and_returns_only_the_public_url(database_api):
     client, seen, _, _, clients, _ = database_api
-    response = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    response = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert response.json() == {
         "enabled": True,
         "available": True,
@@ -89,7 +91,7 @@ async def test_the_status_checks_health_and_returns_only_the_public_url(database
 async def test_an_unconfigured_service_has_no_launch_link(database_api, monkeypatch):
     client, seen, _, _, _, _ = database_api
     monkeypatch.delenv("AGENT_PGADMIN_URL")
-    response = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    response = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert response.json() == {
         "enabled": False,
         "available": False,
@@ -104,7 +106,7 @@ async def test_an_unconfigured_service_has_no_launch_link(database_api, monkeypa
 async def test_an_unavailable_service_has_no_launch_link_and_no_private_error_details(database_api):
     client, _, result, _, clients, _ = database_api
     result["error"] = httpx.ConnectError("private service diagnostics")
-    status = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    status = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert status.json() == {
         "enabled": True,
         "available": False,
@@ -191,9 +193,9 @@ async def redirected(database_api, monkeypatch, location: str) -> str:
     return response.headers["location"]
 
 
-@pytest.mark.parametrize(
-    "location",
-    [
+async def test_a_redirect_cannot_take_pgadmin_off_its_path(database_api, monkeypatch):
+    """After a redirect CSP checks the host but not the path, so the proxy keeps the path."""
+    locations = [
         # A dot segment after the prefix, which the browser resolves.
         f"{API_ROOT}/../settings",
         # A relative address, which the browser resolves against the page.
@@ -208,32 +210,26 @@ async def redirected(database_api, monkeypatch, location: str) -> str:
         # This origin, spelled another way.
         f"//user@agents.example.org{API_ROOT}/../settings",
         f"http://2130706433{API_ROOT}/../settings",
-    ],
-)
-async def test_a_redirect_cannot_take_pgadmin_off_its_path(database_api, monkeypatch, location):
-    """After a redirect CSP checks the host but not the path, so the proxy keeps the path."""
-    assert await redirected(database_api, monkeypatch, location) == f"{API_ROOT}/"
+    ]
+    sent = {at: await redirected(database_api, monkeypatch, at) for at in locations}
+    assert sent == dict.fromkeys(locations, f"{API_ROOT}/")
 
 
-@pytest.mark.parametrize(
-    ("location", "expected"),
-    [
-        # pgAdmin's own address from its root gains the prefix, and keeps its query.
-        ("/browser/?next=%2F..%2F", f"{API_ROOT}/browser/?next=%2F..%2F"),
-        ("http://pgadmin:5050/login?next=%2Fbrowser", f"{API_ROOT}/login?next=%2Fbrowser"),
-        # A relative address resolves against the page the browser asked for.
-        ("../misc/ping", f"{API_ROOT}/misc/ping"),
-        # Another host's address passes unchanged; CSP refuses it by its host.
-        (
-            "https://login.example.com/authorize?state=1",
-            "https://login.example.com/authorize?state=1",
-        ),
-    ],
-)
 async def test_a_redirect_within_pgadmin_or_to_another_host_keeps_its_target(
-    database_api, monkeypatch, location, expected
+    database_api, monkeypatch
 ):
-    assert await redirected(database_api, monkeypatch, location) == expected
+    elsewhere = "https://login.example.com/authorize?state=1"
+    expected = {
+        # pgAdmin's own address from its root gains the prefix, and keeps its query.
+        "/browser/?next=%2F..%2F": f"{API_ROOT}/browser/?next=%2F..%2F",
+        "http://pgadmin:5050/login?next=%2Fbrowser": f"{API_ROOT}/login?next=%2Fbrowser",
+        # A relative address resolves against the page the browser asked for.
+        "../misc/ping": f"{API_ROOT}/misc/ping",
+        # Another host's address passes unchanged; CSP refuses it by its host.
+        elsewhere: elsewhere,
+    }
+    sent = {at: await redirected(database_api, monkeypatch, at) for at in expected}
+    assert sent == expected
 
 
 #: The proxy's framing policy, which every proxied page carries as well.
@@ -308,21 +304,15 @@ async def test_the_proxys_own_answers_are_sandboxed(database_api, path, error, s
     assert len(seen) == (1 if status == 503 else 0)
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "..%2Fsettings",
-        "%2e%2E/x",
-        "browser%5C..%5Cx",
-        "browser/.%2Fx",
-    ],
-)
-async def test_a_dot_segment_is_refused_before_pgadmin_is_asked(database_api, path):
+async def test_a_dot_segment_is_refused_before_pgadmin_is_asked(database_api):
     """A browser resolves dot segments before sending, and the edges refuse escaped ones."""
     client, seen, _, _, _, _ = database_api
-    response = await client.get(f"{ROOT}/{path}", headers=ADMIN)
-    assert response.status_code == 404
-    assert response.headers["content-security-policy"] == "sandbox"
+    answers = {}
+    for path in ("..%2Fsettings", "%2e%2E/x", "browser%5C..%5Cx", "browser/.%2Fx"):
+        response = await client.get(f"{ROOT}/{path}", headers=ADMIN)
+        policy = response.headers.get("content-security-policy")
+        answers[path] = (response.status_code, policy)
+    assert answers == dict.fromkeys(answers, (404, "sandbox"))
     assert seen == []
 
 
@@ -384,7 +374,7 @@ async def test_bad_configuration_is_refused_without_echoing_secrets(
 ):
     client, seen, _, _, _, _ = database_api
     monkeypatch.setenv("AGENT_PGADMIN_URL", upstream)
-    response = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    response = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert response.status_code == 503
     assert upstream not in response.text
     assert seen == []
@@ -398,6 +388,16 @@ async def test_bare_path_and_root_variant_and_custom_api_prefix(database_api, mo
     monkeypatch.setenv("AGENT_PGADMIN_PUBLIC_URL", f"https://api.example.org/control{ROOT}/")
     response = await client.get(ROOT, headers=ADMIN)
     assert response.headers["location"] == f"https://api.example.org/control{ROOT}/"
+
+
+async def test_a_public_url_saved_before_the_paths_were_shorter_still_works(
+    database_api, monkeypatch
+):
+    client, _, _, _, _, _ = database_api
+    former = "/".join(["https://agents.example.org/api/admin", "agent", "pgadmin"])
+    monkeypatch.setenv("AGENT_PGADMIN_PUBLIC_URL", former)
+    response = await client.get(ROOT, headers=ADMIN)
+    assert response.headers["location"] == f"https://agents.example.org/api{ROOT}/"
 
 
 async def test_path_cannot_change_the_private_upstream_host(database_api):
@@ -429,7 +429,7 @@ async def test_a_saved_url_the_deployment_does_not_name_is_never_contacted(datab
     client, seen, _, audit, _, _ = database_api
     save_pgadmin_url(saved)
     for path in (
-        "/admin/agent/database-tools",
+        "/v1/admin/database-tools",
         ROOT,
         f"{ROOT}/",
         f"{ROOT}/latest/meta-data/iam/security-credentials/",
@@ -466,14 +466,14 @@ async def test_a_saved_url_may_name_any_pgadmin_service_the_deployment_names(
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     save_pgadmin_url(saved)
-    status = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    status = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert status.json()["available"] is True
     response = await client.get(f"{ROOT}/browser/", headers=ADMIN)
     assert response.status_code == 200
     assert {request.url.host for request in seen} == {httpx.URL(saved).host}
 
 
-SETUP = "/admin/agent/database-tools/setup"
+SETUP = "/v1/admin/database-tools/setup"
 CREDENTIALS = {"email": "first-admin@example.org", "password": "test-initial-password-42"}
 
 
@@ -507,7 +507,7 @@ async def test_setup_requires_current_admin_and_same_origin(database_api, setup_
 
 async def test_first_setup_is_private_once_only_and_audited(database_api, setup_volume):
     client, _, _, audit, _, _ = database_api
-    assert (await client.get("/admin/agent/database-tools", headers=ADMIN)).json()["setup_required"]
+    assert (await client.get("/v1/admin/database-tools", headers=ADMIN)).json()["setup_required"]
     response = await client.post(
         SETUP, headers={**ADMIN, "Origin": "https://agents.example.org"}, json=CREDENTIALS
     )
@@ -528,7 +528,7 @@ async def test_first_setup_is_private_once_only_and_audited(database_api, setup_
     audit.record_admin_action.assert_awaited_once()
     assert audit.record_admin_action.call_args.kwargs["actor_id"] == "admin-token"
     assert CREDENTIALS["password"] not in str(audit.record_admin_action.call_args)
-    assert not (await client.get("/admin/agent/database-tools", headers=ADMIN)).json()[
+    assert not (await client.get("/v1/admin/database-tools", headers=ADMIN)).json()[
         "setup_required"
     ]
 
@@ -537,6 +537,24 @@ async def test_first_setup_is_private_once_only_and_audited(database_api, setup_
     )
     assert repeat.status_code == 409
     assert (setup_volume / "password").read_text() == CREDENTIALS["password"]
+
+
+async def test_setup_says_that_its_settings_are_saved_when_they_cannot_be_loaded(
+    database_api, setup_volume, monkeypatch
+):
+    settings.apply_settings(1, {"pgadmin_url": "", "pgadmin_public_url": ""})
+    repository = SimpleNamespace(update_settings=AsyncMock(return_value=(2, {})))
+    database_api[5].state.services.storage.settings = repository
+
+    def unreadable(revision, encoded):
+        raise settings.SettingsEncryptionError("unreadable")
+
+    monkeypatch.setattr(settings, "apply_settings", unreadable)
+    install_domain_errors(database_api[5])
+    response = await database_api[0].post(SETUP, headers=ADMIN, json=CREDENTIALS)
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"]["type"] == "settings_saved_not_loaded"
+    assert list(setup_volume.iterdir()) == []
 
 
 async def test_setup_cannot_replace_a_running_pgadmin_account(database_api, setup_volume):
@@ -594,10 +612,10 @@ async def test_first_setup_enables_saved_settings_but_later_resets_remain_author
         2,
         {**initial, "pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC},
     )
-    app.state.storage.settings = repository
+    app.state.services.storage.settings = repository
 
     # A deployment can enable first setup after an existing settings row imported a blank URL.
-    status = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    status = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert status.json()["setup_required"] is True
     assert (await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)).status_code == 202
     repository.update_settings.assert_awaited_once_with(
@@ -607,13 +625,13 @@ async def test_first_setup_enables_saved_settings_but_later_resets_remain_author
     )
     assert CREDENTIALS["password"] not in str(audit.record_admin_action.call_args_list)
     result["error"] = None
-    assert (await client.get("/admin/agent/database-tools", headers=ADMIN)).json()[
+    assert (await client.get("/v1/admin/database-tools", headers=ADMIN)).json()[
         "url"
     ] == f"{PUBLIC}/"
 
     # Resetting the runtime URL must not resurrect it from legacy environment values.
     settings.apply_settings(3, initial)
-    disabled = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    disabled = await client.get("/v1/admin/database-tools", headers=ADMIN)
     # #1720: setup is done, so the page names the setting to restore, not "never enabled".
     assert disabled.json() == {
         "enabled": False,
@@ -640,7 +658,7 @@ async def test_first_setup_does_not_replace_a_different_saved_pgadmin_service(
             "pgadmin_public_url": PUBLIC,
         },
     )
-    status = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    status = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert status.json()["setup_required"] is False
     assert (await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)).status_code == 409
     assert list(setup_volume.iterdir()) == []
@@ -670,7 +688,7 @@ async def test_a_failed_first_setup_can_be_retried(database_api, monkeypatch, tm
     settings.apply_settings(1, initial)
     saved = {**initial, "pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC}
     repository = SimpleNamespace(update_settings=AsyncMock(return_value=(2, saved)))
-    app.state.storage.settings = repository
+    app.state.services.storage.settings = repository
 
     failed = await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)
     assert failed.status_code == 503
@@ -682,7 +700,7 @@ async def test_a_failed_first_setup_can_be_retried(database_api, monkeypatch, tm
     )
     assert setup_actions(audit) == [("agent.database.pgadmin.setup", False)]
     # Saved without the slash, the connection is still the bootstrap service.
-    status = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    status = await client.get("/v1/admin/database-tools", headers=ADMIN)
     assert status.json()["setup_required"] is True
 
     volume.mkdir()

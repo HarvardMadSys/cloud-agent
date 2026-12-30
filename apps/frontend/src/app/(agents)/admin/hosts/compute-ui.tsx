@@ -1,22 +1,11 @@
 'use client';
 
-import { type ReactNode, type SyntheticEvent } from 'react';
-import { StatusText, type StatusTone } from '@/components/ui/StatusText';
+import { type SyntheticEvent } from 'react';
+import type { StatusTone } from '@/components/ui/StatusText';
 
-import { FormField } from '@/components/ui/FormField';
-import type {
-  BlockedReason,
-  ComputeAllocation,
-  ComputeField,
-  ComputeOperation,
-} from '@/lib/api/compute';
-import { LiveText } from '@/lib/liveClock';
-import { DialogFrame } from '@/components/ui/DialogFrame';
+import { FormField, type FieldLayout } from '@/components/ui/FormField';
+import type { BlockedReason, ComputeAllocation, ComputeField } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
-import { BackLink } from '@/components/ui/BackLink';
-
-import { Notice } from '../console';
-import { Time } from '../shared';
 
 /** A line a form or a panel says about itself, in the warning ink: the console's. */
 export { WARNING_TEXT } from '../console';
@@ -24,10 +13,6 @@ export { WARNING_TEXT } from '../console';
 export const inputClass = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
-/** Opens the confirmation of something that can't be undone. */
-export const dangerClass = 'ui-button ui-button-secondary text-status-error';
-/** Confirms it. */
-export const confirmDangerClass = 'ui-button ui-button-danger';
 
 /**
  * A form's `onInvalid`: open each collapsed section around a control the
@@ -43,7 +28,7 @@ export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
 }
 
 /** One row of a form that is not a labelled field: a tick box, a note or a choice. */
-export const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
+const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
 
 /** A tick box with its words, as a form row. */
 export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 text-foreground`;
@@ -51,46 +36,6 @@ export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 t
 /** A link inside a sentence. */
 export const TEXT_LINK =
   'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
-
-/** A server's or an operation's own dialog. What it holds is not lost to a press outside it. */
-export function Panel({
-  title,
-  status,
-  onClose,
-  onBack,
-  actions,
-  children,
-}: {
-  title: string;
-  /** The state of what the panel is about, under its name. */
-  status?: ReactNode;
-  onClose: () => void;
-  onBack?: () => void;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <DialogFrame
-      size="3xl"
-      title={title}
-      description={status && <div className="text-foreground">{status}</div>}
-      back={
-        onBack && (
-          <div className="mb-2 flex">
-            <BackLink onClick={onBack}>Back</BackLink>
-          </div>
-        )
-      }
-      headerEnd={actions}
-      closeLabel="Close panel"
-      closeOnScrim={false}
-      onClose={onClose}
-      lang="en"
-    >
-      {children}
-    </DialogFrame>
-  );
-}
 
 export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
   if (!reasons.length) return null;
@@ -173,11 +118,13 @@ export function ProviderFields({
   values,
   onChange,
   errors = {},
+  layout = 'setting',
 }: {
   fields: ComputeField[];
   values: Record<string, string>;
   onChange: (values: Record<string, string>) => void;
   errors?: Record<string, string>;
+  layout?: FieldLayout;
 }) {
   return (
     <>
@@ -192,7 +139,7 @@ export function ProviderFields({
         };
         return (
           <FormField
-            layout="setting"
+            layout={layout}
             key={field.key}
             label={field.label}
             about={field.description}
@@ -229,53 +176,6 @@ export function ProviderFields({
   );
 }
 
-/**
- * The end of a credential's form, after its fieldset: disabled with the fields, the button just
- * pressed would lose focus.
- */
-export function FormEnd({
-  busy,
-  error,
-  children,
-  className = '',
-  onCancel,
-}: {
-  /** What the button says while the form is sent. */
-  busy: string | false;
-  error: string | null;
-  children: string;
-  className?: string;
-  onCancel?: () => void;
-}) {
-  return (
-    <>
-      <Notice error className="my-3">
-        {error}
-      </Notice>
-      <div className={`flex flex-wrap gap-2 pt-2 ${className}`}>
-        <button
-          className={`${primaryClass} ui-button-held`}
-          type="submit"
-          aria-disabled={busy !== false}
-          aria-busy={busy !== false}
-        >
-          {busy || children}
-        </button>
-        {onCancel && (
-          <button
-            className={buttonClass}
-            type="button"
-            disabled={busy !== false}
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
 /** An absent provider resource that never existed: no identity or node was ever recorded. */
 export function neverCreated(allocation: ComputeAllocation): boolean {
   return (
@@ -286,21 +186,14 @@ export function neverCreated(allocation: ComputeAllocation): boolean {
   );
 }
 
-/** How long ago something started, in whole minutes: "less than a minute", "6 min", "1h 5m". */
+/** How long ago something started: "less than a minute", "6 min", "1h 5m", "4d 12h". */
 export function elapsedSince(value: string, now: number = Date.now()): string {
   const minutes = Math.floor((now - new Date(value).getTime()) / 60_000);
   if (minutes < 1) return 'less than a minute';
   if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-const IN_PROGRESS = new Set(['pending', 'running', 'waiting']);
-
-export function remainingTime(value: string): string {
-  const minutes = Math.ceil((new Date(value).getTime() - Date.now()) / 60_000);
-  if (minutes <= 0) return 'Deadline passed';
-  if (minutes < 60) return `${minutes}m remaining`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m remaining`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
 const OPERATION_TONES: Record<string, StatusTone> = {
@@ -317,53 +210,4 @@ const OPERATION_TONES: Record<string, StatusTone> = {
 /** The dot an operation's state takes wherever the console names one. */
 export function operationTone(state: string): StatusTone {
   return OPERATION_TONES[state] ?? 'neutral';
-}
-
-export function OperationDetails({ operation }: { operation: ComputeOperation }) {
-  return (
-    <div className="space-y-3 break-words text-sm leading-6" aria-live="polite">
-      <p className="font-semibold text-foreground">
-        <StatusText tone={operationTone(operation.state)}>
-          <span>
-            {operation.kind}: {operation.state}
-          </span>
-        </StatusText>
-      </p>
-      <p>Current step: {operation.step}</p>
-      {IN_PROGRESS.has(operation.state) && (
-        <p>
-          Started <LiveText read={() => elapsedSince(operation.created_at)} /> ago (
-          <Time value={operation.created_at} />)
-        </p>
-      )}
-      {operation.message && <p>{operation.message}</p>}
-      {typeof operation.result?.target_expires_at === 'string' && (
-        <p>
-          Requested expiry: <Time value={operation.result.target_expires_at} />
-        </p>
-      )}
-      {typeof operation.result?.actual_expires_at === 'string' && (
-        <p>
-          Observed expiry: <Time value={operation.result.actual_expires_at} />
-        </p>
-      )}
-      {Boolean(operation.result?.checks) && typeof operation.result?.checks === 'object' && (
-        <ul className="list-inside list-disc">
-          {Object.entries(operation.result.checks ?? {}).map(([key, value]) => (
-            <li key={key}>
-              {typeof value === 'string'
-                ? value
-                : `${key.replaceAll('_', ' ')}: ${value ? 'passed' : 'not ready'}`}
-            </li>
-          ))}
-        </ul>
-      )}
-      <Reasons
-        reasons={operation.blocked_reasons.filter(({ message }) => message !== operation.message)}
-      />
-      <p className="text-xs text-muted">
-        Last update: <Time value={operation.updated_at} fallback="Not observed" />
-      </p>
-    </div>
-  );
 }

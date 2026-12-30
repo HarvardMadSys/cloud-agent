@@ -12,9 +12,11 @@ from types import SimpleNamespace
 import pytest
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host import runtime_qualification as qualification
+from cloud_agent_host.container import runtime_epoch, sandbox
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S, VERIFICATION_KEY
+from cloud_agent_host.service import runtime_qualification as qualification
 
 
 def _write_epoch(path, *, state="ready"):
@@ -26,9 +28,9 @@ def _write_epoch(path, *, state="ready"):
 def lab(tmp_path, monkeypatch):
     # A macOS checkout is user-owned. Keep all file-type/mode/symlink checks;
     # exercise the production root-ownership check separately below.
-    safe_mode = qualification._require_safe_mode
+    safe_mode = runtime_epoch._require_safe_mode
     monkeypatch.setattr(
-        qualification,
+        runtime_epoch,
         "_require_safe_mode",
         lambda observed, *, directory, root: safe_mode(observed, directory=directory, root=False),
     )
@@ -46,12 +48,13 @@ def lab(tmp_path, monkeypatch):
     backend = ContainerBackend(image="fixture@sha256:abc", runtime=KATA_RUNTIME)
     probes: list[str] = []
 
-    def preflight(*, check_network=True):
+    def preflight(given, *, check_network=True):
+        assert given is backend
         assert check_network is False, "mutable network verification remains per turn"
         probes.append("probe")
         backend._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": "guest-kernel"}
 
-    monkeypatch.setattr(backend, "preflight", preflight)
+    monkeypatch.setattr(qualification, "preflight", preflight)
     monkeypatch.setattr(backend, "version_stamp", lambda **_: dict(backend._kernel_probe))
     host = qualification.HostQualification(backend, runtime_state_path=str(epoch))
     return SimpleNamespace(backend=backend, host=host, probes=probes, epoch=epoch, image=image)
@@ -148,7 +151,7 @@ def test_a_verdict_from_before_an_update_is_not_adopted(lab):
 
 @pytest.mark.parametrize("failure", ["epoch_change", "image_change", "probe_error"])
 def test_a_change_during_the_probe_leaves_no_verdict(lab, monkeypatch, failure):
-    def preflight(*, check_network):
+    def preflight(_backend, *, check_network):
         lab.backend._kernel_probe["guest_kernel"] = "guest-kernel"
         if failure == "epoch_change":
             _write_epoch(lab.epoch)
@@ -157,7 +160,7 @@ def test_a_change_during_the_probe_leaves_no_verdict(lab, monkeypatch, failure):
         else:
             raise SandboxError("probe failed")
 
-    monkeypatch.setattr(lab.backend, "preflight", preflight)
+    monkeypatch.setattr(qualification, "preflight", preflight)
     with pytest.raises(SandboxError):
         lab.host.refresh()
     assert lab.host.verdict() is None
@@ -168,14 +171,14 @@ def test_a_failing_probe_backs_off_instead_of_running_on_every_poll(lab, monkeyp
     monkeypatch.setattr(qualification.time, "monotonic", lambda: clock[0])
     failing = [True]
 
-    def preflight(*, check_network):
+    def preflight(_backend, *, check_network):
         lab.probes.append("probe")
         lab.backend._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": None}
         if failing[0]:
             raise SandboxError("observer self-test failed")
         lab.backend._kernel_probe["guest_kernel"] = "guest-kernel"
 
-    monkeypatch.setattr(lab.backend, "preflight", preflight)
+    monkeypatch.setattr(qualification, "preflight", preflight)
     for _ in range(3):
         with pytest.raises(SandboxError, match="self-test"):
             lab.host.refresh()
@@ -193,6 +196,21 @@ def test_a_failing_probe_backs_off_instead_of_running_on_every_poll(lab, monkeyp
     assert lab.host.refresh()
     assert lab.probes == ["probe", "probe", "probe"]
     assert lab.host.verdict() is not None, "a recovered runtime is reused at once"
+
+
+def test_a_probe_that_always_fails_keeps_its_longest_backoff(lab, monkeypatch):
+    """Doubled without a bound, the wait overflows a float after about a thousand failures."""
+    monkeypatch.setattr(qualification.time, "monotonic", lambda: 1000.0)
+
+    def preflight(_backend, *, check_network):
+        raise SandboxError("observer self-test failed")
+
+    monkeypatch.setattr(qualification, "preflight", preflight)
+    lab.host._failures = 5000
+
+    with pytest.raises(SandboxError, match="self-test"):
+        lab.host.refresh()
+    assert lab.host._retry_at == 1000.0 + qualification.LAUNCH_BACKOFF_CAP_S
 
 
 def test_without_an_epoch_or_kata_every_child_probes_for_itself(lab):
@@ -216,12 +234,12 @@ def test_a_runtime_update_stops_claims_turns_and_full_probes(lab, monkeypatch):
     with pytest.raises(SandboxError, match="being updated"):
         _child(lab, verdict)
     monkeypatch.setattr(
-        qualification,
+        sandbox,
         "check_runtime_state",
         lambda: (_ for _ in ()).throw(SandboxError("being updated")),
     )
     with pytest.raises(SandboxError, match="being updated"):
-        ContainerBackend(image="fixture", runtime=KATA_RUNTIME).preflight()
+        preflight(ContainerBackend(image="fixture", runtime=KATA_RUNTIME))
 
 
 @pytest.mark.parametrize(
@@ -235,7 +253,7 @@ def test_a_runtime_update_stops_claims_turns_and_full_probes(lab, monkeypatch):
 )
 def test_a_child_probes_for_itself_rather_than_trust_an_unusable_verdict(lab, verdict):
     if isinstance(verdict, dict) and "epoch" not in verdict:
-        verdict = {**verdict, "epoch": qualification.check_runtime_state(str(lab.epoch))}
+        verdict = {**verdict, "epoch": runtime_epoch.check_runtime_state(str(lab.epoch))}
     adopted, child = _child(lab, verdict)
     assert not adopted
     assert child._kernel_probe["guest_kernel"] is None
@@ -279,13 +297,13 @@ def test_runtime_marker_must_be_safe(lab, kind):
     else:
         lab.epoch.write_text("{}")
     with pytest.raises(SandboxError):
-        qualification.check_runtime_state(str(lab.epoch))
+        runtime_epoch.check_runtime_state(str(lab.epoch))
 
 
 def test_runtime_marker_must_be_root_owned():
     observed = SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=1234)
     with pytest.raises(SandboxError, match="ownership"):
-        qualification._require_safe_mode(observed, directory=False, root=True)
+        runtime_epoch._require_safe_mode(observed, directory=False, root=True)
 
 
 class _Stop:

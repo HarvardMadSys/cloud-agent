@@ -6,6 +6,7 @@ import type { RefObject } from 'react';
 import { SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
 import type { ForkKind } from '../fork/forkKinds';
+import { ForkedFrom } from '../fork/ForkedFrom';
 import { SharedWorkspaceBadge } from '../fork/ForkParent';
 import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { projectLabel, projectTitle } from '../sidebar/conversations';
@@ -14,8 +15,8 @@ import {
   type TranscriptPresentationChange,
   type TranscriptPresentationState,
 } from '../conversation/transcriptPresentation';
+import { usePhone } from '@/lib/phoneScreen';
 import { isLiveRunState, type RunState } from '../runState';
-import { TaskLink } from '../taskMove';
 import type { AgentJob } from '../types';
 import { shownChangeCount } from '../workspace/changeCount';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -33,49 +34,16 @@ import {
   WorkspaceToggle,
 } from './HeaderControls';
 import { ContextMeter } from './ContextMeter';
+import { PhoneTaskBar } from './PhoneTaskBar';
 import { RunStatusPill } from './RunStatusPill';
 import { useHeaderRows } from './useHeaderRows';
-
-function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
-  const t = useT();
-  if (!source) return null;
-  return (
-    <span
-      className="agent-conversation-fork min-w-0 truncate text-xs text-secondary"
-      title={`${t('conversationPage.forkedFrom')} ${source.title}`}
-    >
-      {t('conversationPage.forkedFrom')}{' '}
-      <TaskLink
-        to={source}
-        className="ui-focus-ring rounded-sm hover:text-foreground hover:underline"
-      >
-        {source.title}
-      </TaskLink>
-    </span>
-  );
-}
+import { useStopsBelow } from './useStopsBelow';
 
 /** The turn a sent message is starting, before its row says when it was made. */
-const NEXT_TURN = { id: 'next' };
+export const NEXT_TURN = { id: 'next' };
 
-export function JobDetailHeader({
-  panels,
-  job,
-  title,
-  forkBlocked,
-  making,
-  onFork,
-  onRename,
-  presentation,
-  onPresentationChange,
-  activity,
-  activityToggleRef,
-  subagentPane,
-  run,
-  sending,
-  stopping,
-  onStop,
-}: {
+export interface JobDetailHeaderProps {
+  userId?: string;
   panels: JobDetailPanels;
   job: AgentJob;
   title: string;
@@ -104,10 +72,34 @@ export function JobDetailHeader({
   sending: boolean;
   stopping: boolean;
   onStop: () => void;
-}) {
+}
+
+export function JobDetailHeader(props: JobDetailHeaderProps) {
+  return usePhone() ? <PhoneTaskBar {...props} /> : <TaskHeader {...props} />;
+}
+
+function TaskHeader({
+  panels,
+  job,
+  title,
+  forkBlocked,
+  making,
+  onFork,
+  onRename,
+  presentation,
+  onPresentationChange,
+  activity,
+  activityToggleRef,
+  subagentPane,
+  run,
+  sending,
+  stopping,
+  onStop,
+}: JobDetailHeaderProps) {
   const t = useT();
   const isArchived = Boolean(job.archivedAt);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
+  const stopsBelow = useStopsBelow(job, panels.subagent !== null);
   const { oneRow, headerRef, titleRef, probeRef } = useHeaderRows();
   return (
     <header
@@ -153,7 +145,7 @@ export function JobDetailHeader({
                   {isNamedProject(job.repo) ? projectLabel(job.repo, t, job.projectName) : job.repo}
                 </span>
               )}
-              <ForkedFrom source={job.forkedFrom} />
+              <ForkedFrom source={job.forkedFrom} className="agent-conversation-fork text-xs" />
               <SharedWorkspaceBadge sandboxId={job.sandboxId} />
             </span>
           </div>
@@ -190,8 +182,12 @@ export function JobDetailHeader({
                 />
               )}
             </SubagentsSlot>
-            <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
-            {/* A header below 42rem draws the to-dos' toggle before Stop (`globals.css`). */}
+            <StopSlot
+              live={isLiveRunState(run) && !stopsBelow}
+              stopping={stopping}
+              onStop={onStop}
+            />
+            {/* A header below 42rem draws the to-dos' toggle before Stop (`task-header.css`). */}
             <TodosSlot
               shown={activity.todosShown}
               empty={!activity.hasTodos}

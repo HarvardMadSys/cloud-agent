@@ -9,16 +9,18 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import Depends, FastAPI, Header
+from fastapi import Depends, FastAPI, Header, Request
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_surface_guards import _flatten
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, CountedAccounts, use_session_secret
+from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
-from cloud_agent.accounts.directory import OwnerDirectoryError
+from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
+from cloud_agent.api import _owner_auth
 from cloud_agent.api._owner_auth import (
     authenticate_agent_owner,
+    owner_stream_guard,
     require_agent_owner,
 )
 from cloud_agent.api.deps import (
@@ -28,6 +30,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.worker import _worker_claims
+from cloud_agent.domain.agent_access import AgentAccess
 
 pytestmark = pytest.mark.asyncio
 _OWNER = "user_1"
@@ -139,6 +142,67 @@ async def test_the_admin_surface_asks_the_directory_on_every_request(admin_env):
     assert directory.asked == [_OWNER, _OWNER, _OWNER]
 
 
+def _session_app(accounts: CountedAccounts) -> FastAPI:
+    """The owner check over real sessions, and an owner stream's check beside it."""
+    app = FastAPI()
+    storage = SimpleNamespace(local_accounts=accounts)
+    use_services(app, storage=storage, owners=LocalOwnerDirectory(accounts))
+
+    @app.get("/probe")
+    async def owner(user: dict[str, Any] = Depends(require_agent_owner)):
+        return user
+
+    @app.get("/stream/{change}")
+    async def stream(
+        change: str, request: Request, user: dict[str, Any] = Depends(require_agent_owner)
+    ):
+        still_admitted = owner_stream_guard(request, user["user_id"])
+        before = await still_admitted()
+        if change == "withdrawn":
+            accounts.add(_OWNER, approved=False)
+        elif change == "signed-out":
+            accounts.revoke_all()
+        return [before, await still_admitted()]
+
+    return app
+
+
+async def test_an_owner_request_reads_its_account_once(monkeypatch):
+    """The session read brings the whole account, and the next request reads it anew."""
+    use_session_secret(monkeypatch)
+    accounts = CountedAccounts()
+    async with AsyncClient(
+        transport=ASGITransport(app=_session_app(accounts)), base_url="https://test"
+    ) as client:
+        client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_OWNER))
+        admitted = await client.get("/probe")
+        assert admitted.status_code == 200
+        assert admitted.json()["agent_access"] == {"allowed": True, "permissions": ["agent.use"]}
+        assert accounts.reads == ["browser_state"]
+
+        accounts.add(_OWNER, approved=False)
+        refused = await client.get("/probe")
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "Agent access has not been granted for this account."
+    assert accounts.reads == ["browser_state"] * 2
+
+
+@pytest.mark.parametrize(
+    ("change", "after"), [("none", True), ("withdrawn", False), ("signed-out", False)]
+)
+async def test_an_open_stream_ends_with_its_owners_access(monkeypatch, change, after):
+    """The check between frames never answers from what the request was admitted on."""
+    use_session_secret(monkeypatch)
+    monkeypatch.setattr(_owner_auth, "LOCAL_STREAM_RECHECK_S", 0.0)
+    accounts = CountedAccounts()
+    async with AsyncClient(
+        transport=ASGITransport(app=_session_app(accounts)), base_url="https://test"
+    ) as client:
+        client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_OWNER))
+        response = await client.get(f"/stream/{change}")
+    assert response.json() == [True, after]
+
+
 def _gates(route: Any) -> list[Any]:
     """Every dependency callable reachable from a route, inherited ones included."""
     calls: list[Any] = []
@@ -152,7 +216,7 @@ def _gates(route: Any) -> list[Any]:
     return calls
 
 
-#: Gates that re-ask the directory before they allow a request. Compared by
+#: Gates that read the account again before they allow a request. Compared by
 #: identity, so a dependency that merely shares the name does not count.
 #: verify_admin_access is a browser gate too: its session path requires a fresh
 #: agent.admin decision, even though ADMIN_TOKEN needs no user lookup.
@@ -172,8 +236,8 @@ MACHINE_GATES = (authenticate_host,)
 PUBLIC_ROUTES = {
     ("GET", "/healthz"): "liveness only; it reads nothing about anyone",
     ("GET", "/readyz"): "says whether the service is ready, naming a check and nothing else",
-    ("GET", "/v1/agent/site-config"): "the deployment's public appearance, read before sign-in",
-    ("GET", "/v1/agent/site-config/photos/{digest}"): (
+    ("GET", "/v1/site-config"): "the deployment's public appearance, read before sign-in",
+    ("GET", "/v1/site-config/photos/{digest}"): (
         "a photo of the public Team page, read before sign-in"
     ),
     ("POST", "/v1/session/logout"): "only ends the session it was sent with",
@@ -186,7 +250,7 @@ PUBLIC_ROUTES = {
     ("GET", "/docs"): "the API reference page, served only while api_docs is on",
     ("GET", "/docs/oauth2-redirect"): "the reference page's redirect, only while api_docs is on",
     ("GET", "/redoc"): "the API reference page, served only while api_docs is on",
-    ("GET", "/v1/agent/mcp/oauth/callback/{provider}"): (
+    ("GET", "/v1/mcp/oauth/callback/{provider}"): (
         "finishes only the OAuth flow the signed-in account started"
     ),
     # Accounts. Sign-in and recovery run before there is a session.
@@ -253,6 +317,10 @@ PUBLIC_ROUTES = {
     ("POST", "/v1/auth/provider/link"): (
         "identity only, re-read per request, and the owner proves it again in the handler"
     ),
+    ("POST", "/v1/auth/provider/open"): (
+        "identity only, re-read per request, and the owner proves it again in the handler"
+    ),
+    ("GET", "/v1/auth/provider/account"): "identity only, re-read per request",
     ("POST", "/v1/auth/provider/finish"): (
         "redeems a single-use state bound to the browser or the account that started it"
     ),
@@ -305,12 +373,12 @@ async def test_every_route_a_session_can_reach_revalidates():
     # The walk is not answering an empty question: owner reads and writes from
     # surfaces mounted in different places are all in it.
     for expected in (
-        ("POST", "/v1/agent/jobs"),
-        ("GET", "/v1/agent/jobs/{job_id}"),
-        ("GET", "/v1/agent/mcp/connections"),
-        ("GET", "/v1/agent/jobs/{job_id}/usage"),
-        ("GET", "/v1/agent/skills"),
-        ("POST", "/v1/agent/uploads"),
+        ("POST", "/v1/tasks"),
+        ("GET", "/v1/turns/{turn_id}"),
+        ("GET", "/v1/mcp/connections"),
+        ("GET", "/v1/turns/{turn_id}/usage"),
+        ("GET", "/v1/skills"),
+        ("POST", "/v1/uploads"),
     ):
         assert expected in served, f"{expected} is not served; the walk cannot see it"
     stale = sorted(set(PUBLIC_ROUTES) - served)
@@ -326,7 +394,7 @@ async def test_every_route_a_session_can_reach_revalidates():
 def _probe_app() -> FastAPI:
     app = FastAPI()
 
-    @app.get("/v1/agent/stale-session")
+    @app.get("/v1/stale-session")
     async def stale_session(user: dict[str, Any] = Depends(authenticate_agent_owner)):
         return user
 
@@ -335,7 +403,7 @@ def _probe_app() -> FastAPI:
 
     impostor.__name__ = require_agent_owner.__name__
 
-    @app.post("/v1/agent/impostor", dependencies=[Depends(impostor)])
+    @app.post("/v1/impostor", dependencies=[Depends(impostor)])
     async def impersonated():
         return {}
 
@@ -357,9 +425,9 @@ async def test_the_walk_sees_a_read_a_name_and_a_mention_for_what_they_are():
     unguarded = _unguarded(_flatten(_probe_app().routes))
 
     assert sorted(unguarded) == [
-        "GET /v1/agent/stale-session",
-        "POST /v1/agent/impostor",
+        "GET /v1/stale-session",
         "POST /v1/agent/worker/jobs/{job_id}/mentioned",
+        "POST /v1/impostor",
     ]
 
 
@@ -387,9 +455,9 @@ async def test_admin_permission_is_scoped_separately(admin_env, permissions, exp
 
 async def test_the_machine_token_stays_independent_of_directory_permissions(admin_env):
     directory = _Directory(outage=True)
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(directory)), base_url="https://test"
-    ) as client:
+    app = _app(directory)
+    app.dependency_overrides[get_storage] = lambda: None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
         response = await client.post(
             "/admin/probe", headers={"Authorization": "Bearer the-machine-token"}
         )

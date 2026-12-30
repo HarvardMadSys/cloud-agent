@@ -7,11 +7,15 @@ import { deferred } from '@/test/deferred';
 
 import { sessions } from './reads/activity';
 import { auditLog } from './reads/audit';
-import { samples } from './reads/measurements';
+import { startups } from './reads/startups';
 import { people } from './reads/users';
 import { preloadAdminPages } from './adminPreload';
-import { selectionFromQuery } from './conversations/filters';
-import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
+import { selectionFromQuery } from './activity/filters';
+import {
+  listFilters,
+  NO_STARTUP_SELECTION,
+  rangeOf,
+} from './measurements/startups/startupSelection';
 import { CHANGES_SETTLED_MS, usePreloadedAdminPages } from './usePreloadedAdminPages';
 
 vi.unmock('@/lib/api/compute');
@@ -21,13 +25,7 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
 }));
 
 /** Read by the pages that show them: each adds up many records, or asks another service. */
-const NOT_AHEAD = [
-  /\/top-users$/,
-  /\/usage$/,
-  /\/summary$/,
-  /\/database-tools$/,
-  /\/runtime-upgrades/,
-];
+const NOT_AHEAD = [/\/usage$/, /\/summary$/, /\/database-tools$/, /\/runtime-upgrades/];
 
 type Sent = { path: string; answer: (body: unknown, status?: number) => void };
 let sent: Sent[] = [];
@@ -47,8 +45,7 @@ afterEach(cleanup);
 const ANSWERS: Record<string, unknown> = {
   '/accounts': { accounts: [], total: 0, counts: {} },
   '/audit-log': { entries: [], next_before: null },
-  '/profiling-runs': { runs: [{ run_id: 'run-2' }, { run_id: 'run-1' }] },
-  '/measurements': { measurements: [], next_cursor: null },
+  '/startups': { startups: [], next_cursor: null },
   '/sandboxes': { mode: 'delta', sandboxes: [], change_cursor: 'c', next_cursor: null },
 };
 /** Answers each request as it comes, until none is sent any more. The most there were at once. */
@@ -73,7 +70,10 @@ describe('reading the admin pages ahead', () => {
     expect(auditLog.last('admin', '')).not.toBeNull();
     const { days, filters } = selectionFromQuery('');
     expect(sessions.last('admin', days, filters)).not.toBeNull();
-    expect(samples.last('admin', sampleFilters(EMPTY_SELECTION, 'run-2'))).not.toBeNull();
+    const range = rangeOf(NO_STARTUP_SELECTION);
+    expect(startups.last('admin', range, listFilters(NO_STARTUP_SELECTION), null)).not.toBeNull();
+    // Measurements opens with Startup, which has nothing of the profiler.
+    expect(sent.filter(({ path }) => /profiling|measurement/.test(path))).toEqual([]);
   });
 
   it('asks for nothing that is heavy for the control plane, or that it asks another service', async () => {
@@ -107,12 +107,12 @@ describe('while Admin is open', () => {
     const { unmount } = renderHook(() => usePreloadedAdminPages());
     await vi.waitFor(() => expect(sent).toHaveLength(3));
     await answerAll();
-    expect(asked('/audit-log')).toBe(1);
+    expect(asked('/overview')).toBe(1);
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const before = sent.length;
-      const changed = fetchWithAuth('/admin/agent/runner-hosts/one', { method: 'PATCH' });
+      const changed = fetchWithAuth('/v1/admin/hosts/one', { method: 'PATCH' });
       sent.at(-1)!.answer({});
       await changed;
       await vi.advanceTimersByTimeAsync(CHANGES_SETTLED_MS / 2);
@@ -126,7 +126,7 @@ describe('while Admin is open', () => {
       sent.slice(-3).forEach(({ answer }) => answer({}));
       await vi.advanceTimersByTimeAsync(0);
       expect(sent).toHaveLength(after);
-      const later = fetchWithAuth('/admin/agent/runner-hosts/one', { method: 'PATCH' });
+      const later = fetchWithAuth('/v1/admin/hosts/one', { method: 'PATCH' });
       sent.at(-1)!.answer({});
       await later;
       await vi.advanceTimersByTimeAsync(CHANGES_SETTLED_MS * 2);

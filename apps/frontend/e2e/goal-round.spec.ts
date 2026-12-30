@@ -4,15 +4,14 @@ import { type APIRequestContext, type Page } from '@playwright/test';
 import {
   box,
   configure,
-  emit,
-  emitEvents,
-  event,
+  emitRecords,
   noUnknownCalls,
   openTrajectory,
   outlineGone,
   view,
 } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, ends, grows, happened, opens, text } from './turns';
 
 const PROMPT = [
   '<goal_round kind="work" round="1">',
@@ -38,8 +37,11 @@ const ROUND = {
   goal_round: 1,
   current_attempt_id: 1,
 };
-const piece = (id: number, delta: string) =>
-  event(id, 'raw', { protocol: 'reply-preview', preview_id: 'reply', delta });
+/** A turn that begins, under a goal of its conversation if `data` says so. */
+const begun = (data: Record<string, unknown> = {}) =>
+  attempt([happened('started', data, at(9)), happened('turn_started', {}, at(8))]);
+/** The number of the reply's span. */
+const WRITTEN = 3;
 
 /** Keeps what the page draws of the conversation on every frame, from each load of it on. */
 async function watchFrames(page: Page) {
@@ -64,18 +66,20 @@ async function watchFrames(page: Page) {
 
 /** Sends the reply in pieces that end inside the fence, inside its name and inside the JSON. */
 async function write(page: Page, request: APIRequestContext) {
-  const ends = [REPLY.length, 2, 5, 14, 40, 70, REPORT.length + 2].map((at, index) =>
+  const stops = [REPLY.length, 2, 5, 14, 40, 70, REPORT.length + 2].map((at, index) =>
     index ? REPLY.length + at : at,
   );
-  for (const [index, end] of ends.entries()) {
-    const from = index ? ends[index - 1] : 0;
-    await emitEvents(request, [piece(10 + index, TEXT.slice(from, end))]);
+  await emitRecords(request, [opens(WRITTEN, text(''))]);
+  for (const [index, end] of stops.entries()) {
+    const from = index ? stops[index - 1] : 0;
+    await emitRecords(request, [grows(WRITTEN, TEXT.slice(from, end))]);
     await page.waitForTimeout(150);
   }
   await expect(view(page).getByText(REPLY)).toBeVisible();
 }
 
 async function finish(request: APIRequestContext, fields: Record<string, unknown>) {
+  await emitRecords(request, [ends(WRITTEN, { output: TEXT })]);
   await configure(request, {
     jobs: {
       source: {
@@ -85,11 +89,6 @@ async function finish(request: APIRequestContext, fields: Record<string, unknown
         finished_at: new Date().toISOString(),
       },
     },
-  });
-  await emitEvents(request, [event(40, 'message', { text: TEXT, preview_id: 'reply' })]);
-  await emit(request, {
-    job: 'source',
-    events: [{ id: 90, event_type: 'job_finished', state: 'succeeded', published_pr_url: null }],
   });
 }
 
@@ -101,12 +100,7 @@ test('a goal round opens with a note, and its reply never shows the report', asy
 }) => {
   await configure(request, {
     jobs: { source: { ...ROUND, state: 'running', conversation_state: 'running' } },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 9),
-        event(2, 'lifecycle', { phase: 'turn_started' }, 8),
-      ],
-    },
+    attempts: [begun()],
   });
   const expectNoProtocol = await watchFrames(page);
   await page.goto('/source');
@@ -154,18 +148,10 @@ test('an owner’s turn under a goal keeps the report folded under its reply', a
   request,
 }) => {
   const own = { task_prompt: 'Make hello.txt', current_attempt_id: 1 };
-  const started = {
-    phase: 'started',
-    context_injections: [{ producer: 'goal', items: 1, chars: 1900 }],
-  };
+  const started = { context_injections: [{ producer: 'goal', items: 1, chars: 1900 }] };
   await configure(request, {
     jobs: { source: { ...own, state: 'running', conversation_state: 'running' } },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', started, 9),
-        event(2, 'lifecycle', { phase: 'turn_started' }, 8),
-      ],
-    },
+    attempts: [begun(started)],
   });
   const expectNoProtocol = await watchFrames(page);
   await page.goto('/source');
@@ -179,7 +165,7 @@ test('an owner’s turn under a goal keeps the report folded under its reply', a
   await expectNoProtocol();
 
   // The stored reply is on the page before the log that says what its run was told.
-  await page.route(/\/thread(\?|$)/, async (route) => {
+  await page.route(/\/v1\/tasks\/[^/]+(\?|$)/, async (route) => {
     const response = await route.fetch();
     const thread = await response.json();
     const reply = { id: 90, role: 'assistant', content: TEXT, job_id: 'source', created_at: null };
@@ -187,7 +173,7 @@ test('an owner’s turn under a goal keeps the report folded under its reply', a
   });
   let read = () => {};
   const held = new Promise<void>((resolve) => (read = resolve));
-  await page.route(/\/thread\/events/, async (route) => {
+  await page.route(/\/tasks\/[^/]+\/trajectory/, async (route) => {
     await held;
     await route.continue();
   });

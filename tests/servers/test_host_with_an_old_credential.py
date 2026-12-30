@@ -6,11 +6,13 @@ Its update waits for the turns it runs, so those must be able to end.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.host_calls import HostOf, terminal
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -25,6 +27,7 @@ from cloud_agent.api import kept_logins
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.workers.terminal_replay import ReplayCursor, _reconcile_settled_terminals
+from cloud_agent_shared.contract.manager_terminals import START_SIGN_IN, SignInScreen
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -163,7 +166,7 @@ async def test_an_owner_reads_that_the_server_is_being_updated(
 ) -> None:
     job_id, _auth = running
 
-    response = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
+    response = await client.get(f"/v1/tasks/{job_id}/terminals")
 
     assert response.status_code == 503
     assert response.json()["detail"]["error"]["message"] == _UPDATING
@@ -201,7 +204,8 @@ async def test_the_replay_keeps_a_turns_terminals_until_the_host_takes_the_crede
 async def test_a_sign_in_goes_on_to_a_host_that_can_serve_it(
     old_host: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    updated = SimpleNamespace(create_ephemeral_sign_in=AsyncMock(return_value={"session_id": "s"}))
+    started = {**terminal(id="sgn_1"), "runtime_id": "claude"}
+    updated = HostOf({START_SIGN_IN: AsyncMock(return_value=started)})
     route = sandbox_manager_routing.sandbox_manager_for_host
     monkeypatch.setattr(
         kept_logins,
@@ -214,8 +218,12 @@ async def test_a_sign_in_goes_on_to_a_host_that_can_serve_it(
             "status": "online",
             "sandbox_manager_url": old_host,
             "runtime_versions_available": {"claude": ["1"]},
+            "last_seen_at": seen,
         }
-        for name in ("not-updated", "updated")
+        for name, seen in (
+            ("not-updated", datetime(2026, 1, 1, 0, 1, tzinfo=UTC)),
+            ("updated", datetime(2026, 1, 1, tzinfo=UTC)),
+        )
     ]
     held: list[str] = []
     logins = SimpleNamespace(
@@ -231,7 +239,7 @@ async def test_a_sign_in_goes_on_to_a_host_that_can_serve_it(
         storage, runtime="claude", slot_id="slot", rows=24, cols=80
     )
 
-    assert (manager, session) == (updated, {"session_id": "s"})
+    assert (manager, session) == (updated, SignInScreen(**started))
     assert held == ["not-updated", "updated"]
     logins.release_sign_in_slot.assert_awaited_once_with(slot_id="slot")
 

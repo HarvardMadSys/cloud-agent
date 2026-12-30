@@ -10,7 +10,7 @@ through the application ``create_app`` builds, over the real store.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
@@ -23,8 +23,10 @@ from tests.integration.servers.test_pending_message_queue import (
     _REPO,
     _claim_body,
 )
+from tests.support.agent_jobs import job_events
 from tests.support.model_connections import verified_connection
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection
+from tests.support.services import use_services
 
 from cloud_agent.api import worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
@@ -39,6 +41,9 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
 )
+
+if TYPE_CHECKING:
+    import asyncpg
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -70,6 +75,7 @@ async def http(pool, monkeypatch):
 
     monkeypatch.setattr(worker, "_worker_sandbox_manager", no_sandbox_manager)
     app = create_app()
+    use_services(app)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_owner_directory] = lambda: FakeOwners()
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
@@ -86,12 +92,12 @@ async def http(pool, monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         team = await store.teams.create_team(_OWNER, name="Platform", request_key="bodies")
         environment = await client.post(
-            "/v1/agent/environments",
+            "/v1/environments",
             json={"name": "Development", "repo": _REPO, "revision": 0, "setup_script": ""},
         )
         assert environment.status_code == 201, environment.text
         job = await client.post(
-            "/v1/agent/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {"repo": _REPO, "task_prompt": "fix it", "model": "glm-5.1", "base_sha": "a" * 40}
             ),
@@ -123,33 +129,33 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
     [
         (
             "POST",
-            "/v1/agent/jobs",
+            "/v1/tasks",
             {"repo": _REPO, "task_prompt": "fix\x00it", "model": "glm-5.1", "base_sha": "a" * 40},
         ),
-        ("POST", "/v1/agent/threads/{thread}/messages", {"prompt": "and\x00then"}),
-        ("PATCH", "/v1/agent/jobs/{job}/title", {"title": "A\x00title"}),
-        ("PUT", "/v1/agent/threads/{thread}/goal", {"goal": {"objective": "Ship\x00it"}}),
-        ("POST", "/v1/agent/environments", {"name": "Dev\x00", "repo": _REPO, "revision": 0}),
+        ("POST", "/v1/tasks/{thread}/messages", {"prompt": "and\x00then"}),
+        ("PATCH", "/v1/tasks/{job}", {"title": "A\x00title"}),
+        ("PUT", "/v1/tasks/{thread}/goal", {"goal": {"objective": "Ship\x00it"}}),
+        ("POST", "/v1/environments", {"name": "Dev\x00", "repo": _REPO, "revision": 0}),
         (
             "POST",
-            "/v1/agent/environments",
+            "/v1/environments",
             {"name": "Team dev", "repo": _REPO, "revision": 0, "team_id": "{team}\x00"},
         ),
         (
             "POST",
-            "/v1/agent/environment-runs",
+            "/v1/environment-runs",
             {"environment_id": "{env}\x00", "environment_revision": 1, "global_revision": 0},
         ),
         (
             "POST",
-            "/v1/agent/environment-import/preview",
+            "/v1/environment-import/preview",
             {"environment_id": "{env}\x00", "revision": 1, "text": "A=1"},
         ),
-        ("POST", "/v1/agent/mcp/connections", {"label": "Docs\x00", "url": "https://mcp.test/"}),
-        ("POST", "/v1/agent/mcp/connections", {"label": "Docs", "url": "https://mcp.test/\ud83d"}),
+        ("POST", "/v1/mcp/connections", {"label": "Docs\x00", "url": "https://mcp.test/"}),
+        ("POST", "/v1/mcp/connections", {"label": "Docs", "url": "https://mcp.test/\ud83d"}),
         (
             "POST",
-            "/v1/agent/jobs",
+            "/v1/tasks",
             on_connection(
                 {
                     "repo": _REPO,
@@ -162,7 +168,7 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
         ),
         (
             "POST",
-            "/v1/agent/jobs",
+            "/v1/tasks",
             on_connection(
                 {
                     "repo": _REPO,
@@ -188,7 +194,9 @@ async def test_a_body_postgres_cannot_take_is_refused(
     assert response.status_code == 422, response.text
 
 
-async def test_what_a_host_reports_is_still_kept(http: tuple[AsyncClient, dict[str, str]]):
+async def test_what_a_host_reports_is_still_kept(
+    pool: asyncpg.Pool, http: tuple[AsyncClient, dict[str, str]]
+):
     """Only a person's body is refused; a turn's tool output is stored with U+FFFD."""
     client, ids = http
     claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w"))
@@ -212,5 +220,5 @@ async def test_what_a_host_reports_is_still_kept(http: tuple[AsyncClient, dict[s
     )
 
     assert event.status_code == 201, event.text
-    events = (await client.get(f"/v1/agent/jobs/{ids['job']}/events")).json()["events"]
+    events = await job_events(pool, ids["job"])
     assert events[-1]["payload"] == {"content": "cat\ufffd/proc/self/cmdline"}

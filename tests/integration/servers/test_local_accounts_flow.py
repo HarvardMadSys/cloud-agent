@@ -10,15 +10,15 @@ import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
+from tests.support.host_calls import AnswersCalls, Asked, answers, terminal
 from tests.support.local_accounts import LOCAL_SECRET
+from tests.support.services import use_services
 
 from cloud_agent.accounts import config
-from cloud_agent.accounts.directory import (
-    LocalOwnerDirectory,
-)
 from cloud_agent.api import _owner_auth
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.storage.assembly import Storage
+from cloud_agent_shared.contract.manager_terminals import CLOSE_TERMINAL
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -55,9 +55,7 @@ async def env(pool, monkeypatch):
 
     app = create_app()
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
-    app.state.account_mailer = _Mailer()
+    use_services(app, storage=storage, account_mailer=_Mailer())
     # A browser on the internet: a loopback peer is a proxy's, and keys no
     # per-address window.
     async with AsyncClient(
@@ -74,7 +72,7 @@ async def _sign_up_and_verify(http, app) -> None:
     )
     assert response.status_code == 200, response.text
     assert response.json() == {"ok": True}
-    token = app.state.account_mailer.token("verify_email")
+    token = app.state.services.account_mailer.token("verify_email")
     assert (await http.post("/v1/auth/verify-email", json={"token": token})).json() == {"ok": True}
 
 
@@ -110,13 +108,13 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
     first = await http.post(
         "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
     )
-    pending = app.state.account_mailer.token("verify_email")
+    pending = app.state.services.account_mailer.token("verify_email")
     again = await http.post(
         "/v1/auth/signup",
         json={"email": _EMAIL.upper(), "password": "Stranger1Pass", "accepted_tos": True},
     )
     assert first.json() == again.json() == {"ok": True}
-    kinds = [mail.kind for mail in app.state.account_mailer.sent]
+    kinds = [mail.kind for mail in app.state.services.account_mailer.sent]
     assert kinds == ["verify_email", "account_exists"]
     # Another sign-up for an unproven address voids the link already mailed for it:
     # the earlier link must not prove the address for whoever made it.
@@ -126,7 +124,7 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
     assert (await _login(http, "Stranger1Pass")).status_code == 401
     assert (await _login(http)).status_code == 403
     await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
-    fresh = app.state.account_mailer.token("verify_email")
+    fresh = app.state.services.account_mailer.token("verify_email")
     assert fresh != pending
     assert (await http.post("/v1/auth/verify-email", json={"token": fresh})).json() == {"ok": True}
     assert (await _login(http, "Stranger1Pass")).status_code == 401
@@ -148,7 +146,7 @@ async def test_sign_in_refusals_say_nothing_about_who_exists(env):
     unverified = await _login(http)
     assert unverified.status_code == 403
     assert unverified.json()["detail"]["error"]["type"] == "email_not_verified"
-    replayed = app.state.account_mailer.token("verify_email")
+    replayed = app.state.services.account_mailer.token("verify_email")
     assert (await http.post("/v1/auth/verify-email", json={"token": replayed})).status_code == 200
     again = await http.post("/v1/auth/verify-email", json={"token": replayed})
     assert again.status_code == 400
@@ -163,7 +161,7 @@ async def test_a_verification_link_proves_the_address_only_for_whoever_chose_the
     holder resets the password instead, which ends the stranger's.
     """
     stranger, app = env
-    mailer = app.state.account_mailer
+    mailer = app.state.services.account_mailer
     signed_up = await stranger.post(
         "/v1/auth/signup", json={"email": _EMAIL, "password": "Stranger1Pass", "accepted_tos": True}
     )
@@ -191,7 +189,7 @@ async def test_a_verification_link_proves_the_address_only_for_whoever_chose_the
     holder_in = await _login(stranger)
     assert holder_in.status_code == 200, holder_in.text
     # The guess counted as a failed sign-in to the account.
-    events = await app.state.storage.local_accounts.login_events(
+    events = await app.state.services.storage.local_accounts.login_events(
         account_id=holder_in.json()["id"], limit=10
     )
     assert ("password", "failure", "invalid_password") in [
@@ -208,7 +206,7 @@ async def test_the_account_verifies_in_another_browser_with_its_password(env):
     cookie = signed_up.headers["set-cookie"]
     assert re.match(r"__Host-cloud_agent_signup=[A-Za-z0-9_-]{43};", cookie), cookie
     assert "HttpOnly" in cookie and "Secure" in cookie and "samesite=lax" in cookie.lower()
-    token = app.state.account_mailer.token("verify_email")
+    token = app.state.services.account_mailer.token("verify_email")
     async with _browser(app) as phone:
         asked = await phone.post("/v1/auth/verify-email", json={"token": token})
         assert asked.json()["detail"]["error"]["type"] == "verification_needs_password"
@@ -229,7 +227,7 @@ async def test_a_sign_in_refused_only_for_the_unverified_address_lets_the_link_o
     await http.post(
         "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
     )
-    token = app.state.account_mailer.token("verify_email")
+    token = app.state.services.account_mailer.token("verify_email")
     async with _browser(app) as laptop:
         wrong = await _login(laptop, "Wrong1Horse")
         assert wrong.json()["detail"]["error"]["type"] == "invalid_credentials"
@@ -260,7 +258,7 @@ async def test_a_taken_address_gives_the_browser_a_cookie_of_the_same_form(env):
         )
         # The second sign-up ended the first link; a fresh one is no different.
         await other.post("/v1/auth/resend-verification", json={"email": _EMAIL})
-        token = app.state.account_mailer.token("verify_email")
+        token = app.state.services.account_mailer.token("verify_email")
         # Its random entry signed nothing up.
         refused = await other.post("/v1/auth/verify-email", json={"token": token})
         assert refused.json()["detail"]["error"]["type"] == "verification_needs_password"
@@ -289,7 +287,7 @@ async def test_the_whole_waiting_list_lifecycle(env):
     assert body["waitlist"]["status"] == "not_applied"
 
     # Pending: identity works, owner routes do not.
-    assert (await http.get("/v1/agent/profile")).status_code == 403
+    assert (await http.get("/v1/profile")).status_code == 403
     applied = await http.post("/v1/waitlist", json={"purpose": "  build things  "})
     assert applied.status_code == 200, applied.text
     assert applied.json()["status"] == "pending" and applied.json()["purpose"] == "build things"
@@ -313,10 +311,10 @@ async def test_the_whole_waiting_list_lifecycle(env):
     # Approved: Agent use, answered locally, including Profile's email.
     me = (await http.get("/v1/session/me")).json()
     assert me["agent_access"] == {"allowed": True, "permissions": ["agent.use"]}
-    profile = await http.get("/v1/agent/profile")
+    profile = await http.get("/v1/profile")
     assert profile.status_code == 200, profile.text
     assert profile.json()["email"] == "Flow.Person@example.edu"
-    config_body = (await http.get("/v1/agent/config")).json()
+    config_body = (await http.get("/v1/config")).json()
     # No platform catalog: models come only from the account's own connections.
     assert "models" not in config_body and config_body["model_connection_required"] is True
 
@@ -336,7 +334,7 @@ async def test_the_whole_waiting_list_lifecycle(env):
 
     # Recovery works while suspended, and restoring grants nothing back.
     assert (await http.post("/v1/auth/forgot-password", json={"email": _EMAIL})).status_code == 200
-    reset = app.state.account_mailer.token("reset_password")
+    reset = app.state.services.account_mailer.token("reset_password")
     weak = await http.post("/v1/auth/reset-password", json={"token": reset, "password": "weak"})
     assert weak.status_code == 400
     assert weak.json()["detail"]["error"]["type"] == "weak_password"
@@ -383,23 +381,24 @@ async def test_a_stream_and_a_late_terminal_both_end_once_access_ends(env, monke
     still_admitted = _owner_auth.owner_stream_guard(request, account_id)
     assert await still_admitted()
 
-    class Manager:
+    class Manager(AnswersCalls):
         def __init__(self) -> None:
             self.deleted: list[str] = []
             self.fail = False
 
-        async def delete_terminal(self, workspace: str, terminal_id: str) -> dict[str, Any]:
+        @answers(CLOSE_TERMINAL)
+        async def delete_terminal(self, asked: Asked) -> dict[str, Any]:
             if self.fail:
                 raise ConnectionError("host away")
-            self.deleted.append(terminal_id)
-            return {}
+            self.deleted.append(asked.path["terminal_id"])
+            return terminal(id=asked.path["terminal_id"], state="closed")
 
     async def open_terminal(terminal_id: str) -> None:
         async with terminal_open_fence(storage, account_id, manager, "thread") as opened:
             opened["terminal"] = {"id": terminal_id}
 
     manager = Manager()
-    storage = app.state.storage
+    storage = app.state.services.storage
     await open_terminal("t-ok")
     assert manager.deleted == []
 

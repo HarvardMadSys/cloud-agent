@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentType,
@@ -97,17 +98,21 @@ export function useLoadWhen(reachable: boolean, component: { load: () => Promise
 const ASK_AGAIN_MS = 60_000;
 
 /** Asks again after a minute, and when the network is back or the page is hidden or shown. */
-function AskAgain({ retry }: { retry: () => void }) {
+export function AskAgain({ retry }: { retry: () => void }) {
+  const latest = useRef(retry);
+  latest.current = retry;
+  // Once: `retry` is a new function each time the page is drawn, and the minute has to go on.
   useEffect(() => {
-    const timer = setTimeout(retry, ASK_AGAIN_MS);
-    window.addEventListener('online', retry);
-    document.addEventListener('visibilitychange', retry);
+    const again = () => latest.current();
+    const timer = setTimeout(again, ASK_AGAIN_MS);
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener('online', retry);
-      document.removeEventListener('visibilitychange', retry);
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
     };
-  }, [retry]);
+  }, []);
   return null;
 }
 

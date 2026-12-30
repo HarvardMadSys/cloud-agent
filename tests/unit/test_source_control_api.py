@@ -5,17 +5,18 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from tests.support.services import use_services
+from tests.support.storage import capability_mock
 
 from cloud_agent.api import source_control
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_gitlab_oauth, get_storage
-from cloud_agent.ports import SourceControlRepository
 from cloud_agent.source_control.source_control import (
     GitLabOAuthClient,
     GitLabOAuthConfig,
@@ -31,6 +32,7 @@ _OWNER = "user-owner"
 
 def _app(store: Storage, gitlab: GitLabOAuthClient) -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(source_control.router)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": _OWNER}
     app.dependency_overrides[get_storage] = lambda: store
@@ -43,7 +45,7 @@ def store() -> Storage:
     # Use the real assembly: flat capability fakes also expose repository
     # methods at the top level and hide a miswired client argument.
     assembly = Storage(Mock())
-    repository = AsyncMock(spec=SourceControlRepository)
+    repository = capability_mock("source_control")
 
     @asynccontextmanager
     async def try_serialize_gitlab_account(*, user_id: str):
@@ -128,7 +130,7 @@ async def test_integrations_gitlab_uses_source_control_repository(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.get("/v1/agent/integrations")
+        response = await client.get("/v1/integrations")
 
     assert response.status_code == 200
     provider = response.json()["providers"][1]
@@ -182,7 +184,7 @@ async def test_a_gitlab_connection_says_whether_it_has_to_be_made_again(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.get("/v1/agent/integrations")
+        response = await client.get("/v1/integrations")
 
     provider = response.json()["providers"][1]
     assert provider["connected"] is True
@@ -211,7 +213,7 @@ async def test_disconnect_gitlab_revokes_only_the_deleted_connection_token(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.delete("/v1/agent/integrations/gitlab/connections/7")
+        response = await client.delete("/v1/integrations/gitlab/connections/7")
 
     assert response.status_code == 200
     assert revoked == ["access-one"]
@@ -238,7 +240,7 @@ async def test_missing_gitlab_disconnect_returns_404_without_revoking(store: Sto
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.delete("/v1/agent/integrations/gitlab/connections/7")
+        response = await client.delete("/v1/integrations/gitlab/connections/7")
 
     assert response.status_code == 404
     assert revoked == []

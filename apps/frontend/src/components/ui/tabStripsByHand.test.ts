@@ -32,10 +32,10 @@ const CHOICE_BY_HAND =
   /aria-pressed=\{([^}]*===|(active|selected|current|chosen|pressed)\})|role="radio"/;
 
 const OTHER_CHOICES = [
-  // Kinds of machine as cards, none of them chosen at first.
-  'app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx',
-  // Buttons that each start a review.
-  'app/(agents)/admin/sandboxes/BatchSandboxManagement.tsx',
+  // The names over the blocks of a drawing, one for each server, of which one can narrow the list.
+  'app/(agents)/admin/sandboxes/SandboxMap.tsx',
+  // The users or the models by size, of which one can narrow the page.
+  'app/(agents)/admin/usage/Ranking.tsx',
   // The programs a run called, of which one can narrow the list.
   'components/features/agents/context/commands/CommandExecutionsRail.tsx',
   // Requests ranked by size, any of which can be the one shown.

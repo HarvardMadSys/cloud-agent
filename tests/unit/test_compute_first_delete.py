@@ -10,7 +10,7 @@ from datetime import timedelta
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.application import compute_release, compute_steps
+from cloud_agent.application.compute import compute_release, compute_steps
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 
 

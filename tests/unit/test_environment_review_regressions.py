@@ -10,15 +10,21 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi import HTTPException
+from tests.support.host_calls import HostOf, terminal
 from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess, RunningTerminalProcess
 from tests.unit.test_agent_sandbox_manager import _SlowSpawner, _Spawner, _wait_for
 
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
-from cloud_agent_host import environment_tests
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import (
+    EnvironmentPreparation,
+    EnvironmentStepFailed,
+)
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+from cloud_agent_host.service import environment_tests
+from cloud_agent_shared.contract.manager_environment import PREPARE_ENVIRONMENT
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentAction,
@@ -27,6 +33,7 @@ from cloud_agent_shared.environment import (
     merge_variables,
     parse_env,
 )
+from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
@@ -359,7 +366,9 @@ def test_a_poll_claims_with_the_loops_proof_on_the_workers_client(monkeypatch):
     def second_proof(*_args, **_kwargs):
         raise AssertionError("the poll built a proof of its own")
 
-    monkeypatch.setattr("cloud_agent_host.environment_tests.claim_attestation", second_proof)
+    monkeypatch.setattr(
+        "cloud_agent_host.service.environment_tests.claim_attestation", second_proof
+    )
     with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://control") as client:
         claimed = environment_tests.claim_and_execute(
             backend=object(),
@@ -384,7 +393,7 @@ def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=N
 
     class _RunManager:
         def __init__(self, backend):
-            self.backend = backend
+            self.backend, self.files = backend, self
 
         def create(self, spec):
             pass
@@ -405,7 +414,7 @@ def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=N
         def __init__(self, request, **kwargs):
             pass
 
-        def import_into(self, manager, spec):
+        def import_into(self, files, spec):
             return "c" * 40
 
         def discard(self):
@@ -620,7 +629,9 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
                 container_id="container-1", running=True, started_at="boot"
             ),
             exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
-            read_environment_setup_marker=lambda *_args, **_kwargs: None,
+            markers=SimpleNamespace(
+                read_environment_setup_marker=lambda *_args, **_kwargs: None,
+            ),
             backend=SimpleNamespace(gid=10001),
         ),
         spawn_environment_script=lambda **_: script,
@@ -656,6 +667,52 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
     worker.close()
     assert [(step["phase"], step["state"]) for step in accepted[0]["steps"]] == [(phase, "running")]
     return reports[-1]
+
+
+def _outcome_of(monkeypatch, tmp_path, error: Exception) -> str:
+    """What the owner reads of a run whose preparation raised ``error``."""
+
+    def prepare(callback, cancel):
+        raise error
+
+    worker, _, reports = _environment_worker(monkeypatch, tmp_path, prepare, 200)
+    worker.poll("credential", settings={})
+    worker._thread.join(20)
+    worker.close()
+    assert reports[-1]["state"] == "failed"
+    return reports[-1]["detail"]
+
+
+_FROM_DOCKER = "Error response from daemon: mkdir /var/lib/docker/overlay2/ab: file exists"
+
+
+def test_a_run_tells_its_owner_nothing_docker_or_the_host_said(monkeypatch, tmp_path, caplog):
+    told = _outcome_of(monkeypatch, tmp_path, SandboxError(_FROM_DOCKER))
+
+    assert told == "The server could not finish this run. Try again."
+    assert _FROM_DOCKER in caplog.text
+
+
+def test_a_run_tells_of_a_failed_request_without_its_internal_address(monkeypatch, tmp_path):
+    request = httpx.Request("GET", "http://control-plane.internal:8000/v1")
+    error = httpx.HTTPStatusError(
+        f"503 for {request.url}", request=request, response=httpx.Response(503, request=request)
+    )
+
+    told = _outcome_of(monkeypatch, tmp_path, error)
+
+    assert told == "the control plane answered HTTP 503"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        SourceRefused("The file notes.txt is too large."),
+        EnvironmentStepFailed("Environment setup failed (3): npm ERR! 401"),
+    ],
+)
+def test_a_run_tells_what_is_written_for_its_owner(monkeypatch, tmp_path, error):
+    assert _outcome_of(monkeypatch, tmp_path, error) == str(error)
 
 
 @pytest.mark.parametrize("phase", ["setup"])
@@ -694,13 +751,13 @@ async def test_terminal_prepares_at_the_broker_once_and_empty_bindings_need_no_c
         requests.append(request)
         return httpx.Response(
             200,
-            json={"ok": True} if request.url.path == "/health" else {"id": "term"},
+            json={"ok": True} if request.url.path == "/health" else terminal(),
         )
 
     bound = BoundEnvironment(binding_id="b", setup_script="install" if configured else "")
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         broker = SandboxManagerClient("http://broker", "credential", client=client)
-        await broker.create_terminal("workspace", environment=bound, rows=24, cols=80)
+        await open_terminal(broker, "workspace", environment=bound, rows=24, cols=80)
     assert len(requests) == (2 if configured else 1)
     assert not any("environment/prepare" in str(request.url) for request in requests)
     assert (b'"environment"' in requests[-1].content) == configured
@@ -713,10 +770,11 @@ async def test_empty_binding_fork_reaches_coordination_without_environment_prepa
     from tests.support.owners import CONNECTION_ID, CONNECTION_MODEL, connection_row
     from tests.support.refusals import raises_http
 
-    from cloud_agent.application import session_fork
+    from cloud_agent.application.turns import session_fork
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "fork-regression-encryption-key")
-    broker = SimpleNamespace(prepare_environment=AsyncMock(side_effect=RuntimeError("old broker")))
+    prepare = AsyncMock(side_effect=RuntimeError("old broker"))
+    broker = HostOf({PREPARE_ENVIRONMENT: prepare})
     monkeypatch.setattr(session_fork, "sandbox_manager_for_job", AsyncMock(return_value=broker))
     store = SimpleNamespace(
         host_pool=object(),
@@ -748,7 +806,7 @@ async def test_empty_binding_fork_reaches_coordination_without_environment_prepa
     with raises_http() as failure:
         await session_fork.materialize_session_fork(operation, job_id="job", job_store=store)
     assert failure.value.detail["error"]["type"] == "fork_in_progress"
-    broker.prepare_environment.assert_not_awaited()
+    prepare.assert_not_awaited()
     store.session_fork.claim_session_fork_materialization.assert_awaited_once()
 
 

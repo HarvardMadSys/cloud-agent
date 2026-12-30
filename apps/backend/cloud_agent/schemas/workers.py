@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
-
-from cloud_agent.attachments.models import (
-    AttachmentView,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    field_validator,
 )
+
 from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.schemas._host_reports import (
     WORKER_ID_MAX_CHARS,
@@ -17,6 +24,9 @@ from cloud_agent.schemas._host_reports import (
     _HostReportKey,
     _HostReportVersion,
     _HostVersionMenu,
+)
+from cloud_agent.schemas.attachments import (
+    AttachmentView,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.file_restores import (
     EndedFileRestore,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -47,8 +57,7 @@ from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint, StorableName
-from cloud_agent_shared.storable_text import storable_json
+from cloud_agent_shared.storable_fields import BIGINT_MAX, INTEGER_MAX, DbBigint, StorableName
 
 # Without this cap a worker could pick a lease that never expires, and its token
 # would be neither self-revoking nor cancellable. 15 minutes is far above any
@@ -103,6 +112,11 @@ class WorkerClaimRequest(BaseModel):
     )
     attestation: WorkerClaimAttestation = Field(
         ..., description="What this exact runner replica runs; required for every claim."
+    )
+    # COMPAT(remove-after=2027-01-31): every host writes records, so none has to say it.
+    writes_records: bool = Field(
+        False,
+        description="The host tells of the turn in records. One that does not sends events.",
     )
 
 
@@ -251,6 +265,9 @@ class WorkerClaimResponse(BaseModel):
     #: Whether this control plane shows its owner a turn that waits for their sign-in. A host
     #: fails the turn at once without it, as the control plane of an earlier release expects.
     waits_for_sign_in: bool = False
+    #: Whether this control plane reads the ``stage`` events of a turn's startup. A host sends none
+    #: without it, since they would be kept as events that nobody can place.
+    reads_stages: bool = False
     #: Uploads of the whole conversation, which a rebuilt sandbox restores; zero skips the fetch.
     thread_attachment_count: int = 0
     #: Uploads this turn added; a retained container already holds the earlier ones.
@@ -261,6 +278,8 @@ class WorkerClaimResponse(BaseModel):
     turn_no: int = 1
     attempt_id: int
     attempt_no: int
+    #: This and the next only for a host of the release before, which decides by them whether the
+    #: turn is tried again.
     unserved_attempts: int = Field(
         0, description="Earlier attempts handed back because their sandbox manager was away."
     )
@@ -404,6 +423,31 @@ class WorkerSandboxAdmissionRequest(BaseModel):
     files_restores_heard: HeardFileRestores | None = None
 
 
+def _trim_detail(value: str) -> str:
+    if len(value) <= WORKER_FINISH_DETAIL_MAX_CHARS:
+        return value
+    return value[: WORKER_FINISH_DETAIL_MAX_CHARS - 1] + "\u2026"
+
+
+#: What a turn ended with, for its owner to read.
+_EndingDetail = Annotated[ReportedText, AfterValidator(_trim_detail)]
+
+
+class WorkerSettledOutcome(BaseModel):
+    """How the worker has decided that a turn ends, before its finish says the same."""
+
+    state: Literal["succeeded", "failed", "cancelled"]
+    detail: _EndingDetail | None = None
+
+
+def _none_if_invalid(value: Any, read: ValidatorFunctionWrapHandler) -> Any:
+    """Read an outcome, or leave it out: a refused settlement loses the chat its context."""
+    try:
+        return read(value)
+    except ValidationError:
+        return None
+
+
 class WorkerSandboxSettleRequest(BaseModel):
     """A native context boundary that may safely begin the idle timeout."""
 
@@ -417,6 +461,10 @@ class WorkerSandboxSettleRequest(BaseModel):
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
     #: The CLI kept no record of the turn's prompt, so the turn gets no native number.
     prompt_lost: bool = False
+    outcome: Annotated[WorkerSettledOutcome | None, WrapValidator(_none_if_invalid)] = Field(
+        None,
+        description="How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn.",
+    )
 
     @field_validator("repository_bases")
     @classmethod
@@ -458,8 +506,48 @@ class WorkerSandboxAbandonRequest(BaseModel):
         None,
         description="Whether the stored checkpoint is what its record says, as far as a failed restore got.",
     )
+    unused_start_seq: DbBigint | None = Field(
+        None,
+        ge=1,
+        description="The reservation's start_seq when the sandbox manager was never asked to start anything under it.",
+    )
     detail: ReportedText | None = Field(None, max_length=ABANDON_DETAIL_MAX_CHARS)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
+
+
+class WorkerSandboxForgetRequest(BaseModel):
+    """The sandbox of a new chat for which its host never made a container."""
+
+    sandbox_id: StorableName = Field(..., min_length=1, max_length=256)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
+
+
+class WorkerSandboxForgetResponse(BaseModel):
+    """Whether the sandbox is off the record, so that any host may take the chat."""
+
+    forgotten: bool
+
+
+class WorkerStartFailedRequest(BaseModel):
+    """A claimed turn that its host could not start."""
+
+    reason: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="Why the turn never started, as its release would say.",
+    )
+
+
+class WorkerStartFailedResponse(BaseModel):
+    """What the host does with a turn that it could not start."""
+
+    goes_back: bool = Field(
+        ...,
+        description="Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+    )
 
 
 class WorkerReleaseRequest(BaseModel):
@@ -477,7 +565,7 @@ class WorkerReleaseRequest(BaseModel):
         ge=30,
         le=600,
         allow_inf_nan=False,
-        description="How long no host claims the turn again; null leaves it to the control plane.",
+        description="How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
     )
 
 
@@ -485,7 +573,7 @@ class WorkerFinishRequest(BaseModel):
     """Terminal transition reported by a worker."""
 
     state: str = Field(..., description="succeeded|failed|cancelled")
-    detail: ReportedText | None = Field(None)
+    detail: _EndingDetail | None = Field(None)
     base_sha: str | None = Field(
         None,
         pattern=r"^[0-9a-fA-F]{7,64}$",
@@ -495,6 +583,12 @@ class WorkerFinishRequest(BaseModel):
         None,
         max_length=10,
         description="Per-repository starting commits resolved for a Named Project conversation.",
+    )
+    uploads: int | None = Field(
+        None,
+        ge=0,
+        le=INTEGER_MAX,
+        description="The number of the host's last upload of records, whether or not it arrived.",
     )
 
     @field_validator("repository_bases")
@@ -511,38 +605,9 @@ class WorkerFinishRequest(BaseModel):
                 raise ValueError("invalid repository base SHA entry")
         return value
 
-    @field_validator("detail")
-    @classmethod
-    def _trim_detail(cls, value: str | None) -> str | None:
-        if value is None or len(value) <= WORKER_FINISH_DETAIL_MAX_CHARS:
-            return value
-        return value[: WORKER_FINISH_DETAIL_MAX_CHARS - 1] + "\u2026"
-
 
 class WorkerAckResponse(BaseModel):
     """Generic worker acknowledgement."""
 
     ok: bool
     state: str | None = None
-
-
-class WorkerMeasurementRequest(BaseModel):
-    """One finished measurement, opaque here: the route validates the record."""
-
-    record: dict[str, Any]
-    #: The experiment manifest the record is checked against.
-    run: dict[str, Any] | None = None
-
-    @field_validator("record", "run", mode="before")
-    @classmethod
-    def _storable(cls, value: Any) -> Any:
-        """Replace the characters Postgres cannot store, as in a host's other reports."""
-        return storable_json(value)
-
-
-class WorkerMeasurementResponse(BaseModel):
-    """What became of one measurement; a refused one must not be retried."""
-
-    result: Literal["stored", "duplicate", "conflict", "run_conflict", "rejected"]
-    measurement_id: str | None = None
-    reason: str | None = None

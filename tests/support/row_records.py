@@ -48,6 +48,10 @@ _STRENGTHS = ("key share", "share", "no key update", "update")
 #: on how many statements write the row, so the record says only that it moved.
 _COUNTERS = frozenset({"revision", "change_xid"})
 
+#: The column of a table that puts its rows in order. It counts on from one test to the next, so the
+#: record says the row's place instead.
+_ORDERED_BY = {"agent_pending_messages": "position"}
+
 #: Tables whose rows are named by what they say, in this column. A step before the call may add such
 #: a row at any time, and that must not give the others another number.
 _TOLD_BY = {"agent_admin_audit_log": "action"}
@@ -142,7 +146,7 @@ class Recorder:
         self._refuse_two_connections()
         ended = await self._observer.fetchval("SELECT clock_timestamp()")
         after = await self._snapshot()
-        names = _Names(before, after, started, ended, self._delays_s)
+        names = _Names(before, after, started, ended, self._delays_s, self._keys)
         lines = [*self._locks(names), "", *_changes(before, after, names, self._keys)]
         self._text = _numbered("\n".join(lines)) + "\n"
 
@@ -358,8 +362,9 @@ class _Names:
         started: datetime,
         ended: datetime,
         delays_s: Collection[int],
+        keys: dict[str, list[str]],
     ) -> None:
-        self._before = before
+        self._before, self._after, self._keys = before, after, keys
         self._started, self._ended, self._delays_s = started, ended, delays_s
         #: What an id is called wherever a text holds it.
         self._texts: dict[str, str] = {}
@@ -414,7 +419,9 @@ class _Names:
     def _is_untold(self, table: str, key: str) -> bool:
         """Whether the row's key is a count or random, so that it tells a reader nothing."""
         values = json.loads(key)
-        if table == "agent_attempts" or len(values) != 1 or str(values[0]) in self._texts:
+        if table == "agent_attempts" or "attempt_id" in self._keys[table]:
+            return False
+        if len(values) != 1 or str(values[0]) in self._texts:
             return False
         return isinstance(values[0], int) or bool(_RANDOM.search(str(values[0])))
 
@@ -429,12 +436,19 @@ class _Names:
         values = json.loads(key)
         if table == "agent_attempts":
             return self._attempts[values[0]]
-        return " ".join(self._words(str(value)) for value in values)
+        return " ".join(
+            self._attempts[value] if column == "attempt_id" else self._words(str(value))
+            for column, value in zip(self._keys[table], values, strict=True)
+        )
 
     def show(self, row: _Row, column: str, value: Any, *, new: bool = True) -> str:
         """A row's value as JSON, with stable names in it; ``new`` if the call wrote it."""
         if column.endswith("attempt_id") and value in self._attempts:
             return self._attempts[value]
+        if _ORDERED_BY.get(row[0]) == column:
+            rows = self._after if new else self._before
+            order = sorted(held[column] for (table, _), held in rows.items() if table == row[0])
+            return f"{order.index(value) + 1} of {len(order)}"
         if isinstance(value, str) and _TIME.fullmatch(value):
             source = self._source(row, value) if new else ""
             return self._time(datetime.fromisoformat(value), new=new, source=source)

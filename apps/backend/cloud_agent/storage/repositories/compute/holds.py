@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, override
+from typing import Any
 
 from cloud_agent.domain.compute import observation_error_blocks
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import cancel_enroll_tokens
@@ -16,10 +15,9 @@ from cloud_agent.storage.repositories.compute._common import (
 )
 
 
-class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class HoldsMixin(ComputeRepositoryBase):
     """The holds that keep new work off an allocation."""
 
-    @override
     async def prepare_bootstrap_binding(
         self,
         *,
@@ -29,6 +27,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> dict[str, Any]:
+        """Bind before token issuance; no runner-supplied cloud identity is trusted."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             if generation is not None:
@@ -56,7 +55,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ):
                 raise StorageConflict(ConflictCode.RESOURCE_OBSERVATION_NOT_READY)
             existing = await conn.fetchrow(
-                "SELECT * FROM agent_runner_hosts WHERE host=$1 FOR UPDATE", host
+                "SELECT compute_node_id FROM agent_runner_hosts WHERE host=$1 FOR UPDATE", host
             )
             if existing is not None and existing["compute_node_id"] != node_id:
                 # Even an idle unbound Host may own stopped groups.
@@ -94,7 +93,6 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 "allocation_id": node["allocation_id"],
             }
 
-    @override
     async def clear_bootstrap_hold(
         self,
         *,
@@ -104,6 +102,11 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> bool:
+        """Open an exact ready binding without clearing other restrictions.
+
+        Also ends every enrollment token issued for the Host so far, spent or not:
+        one left over from its setup could replace a Host that works.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             if generation is not None:
@@ -130,7 +133,6 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             return True
 
-    @override
     async def set_admission_hold(
         self,
         *,
@@ -142,6 +144,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> None:
+        """Controller-owned restrictions never mutate Host status or sibling holds."""
         if purpose == "autoscaling_slots" and scope is None:
             raise ValueError("autoscaling_slot_fence_required")
         async with self._pool.acquire() as conn, conn.transaction():
@@ -171,7 +174,6 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     scope,
                 )
 
-    @override
     async def set_move_out_hold(
         self,
         *,
@@ -181,6 +183,16 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> bool:
+        """Set or clear this allocation's ``move_out`` hold; return whether it holds.
+
+        Inside its window (``due``) the Host holds every claim only while its
+        groups can actually move: checkpoints are on and its Hosts capture
+        them, and another Host would claim the groups now, by the claim's own
+        admission rule. A started move continues without a target; it stops
+        if checkpoints stop. The check and the write share one exclusive
+        topology fence, so two Hosts entering their windows together cannot
+        each count on the other and both stop taking work.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)

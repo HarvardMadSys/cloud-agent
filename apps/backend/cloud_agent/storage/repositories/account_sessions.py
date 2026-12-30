@@ -7,18 +7,18 @@ lock the browser row, so concurrent tabs cannot leave its count or active accoun
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.accounts import may_sign_in
-from cloud_agent.ports.accounts import (
+from cloud_agent.domain.account_records import (
     BrowserAccount,
     BrowserFull,
     BrowserState,
-    LocalAccountRepository,
 )
+from cloud_agent.domain.accounts import may_sign_in
 from cloud_agent.storage._sql.local_accounts import (
     ACCOUNT_COLUMNS,
     ACCOUNT_FROM,
+    PROVE_PROVIDER_SQL,
     lock_account_row,
     record,
 )
@@ -41,12 +41,11 @@ async def _lock_browser(conn: Any, browser_id: str) -> bool:
     )
 
 
-class SessionsMixin(LocalAccountRepository):
+class SessionsMixin:
     """Sessions and browsers; mixed into the local-account repository."""
 
     _pool: asyncpg.Pool
 
-    @override
     async def create_session(
         self,
         *,
@@ -58,6 +57,16 @@ class SessionsMixin(LocalAccountRepository):
         phone: str | None = None,
         provider_key: str | None = None,
     ) -> AccountRecord | None:
+        """Open a session if the account may still sign in with the proof it gave.
+
+        The proof is exactly one of: the password hash the sign-in verified
+        (still the stored one), the phone number whose code it spent (still
+        the account's), or the identity provider link its token named (still
+        linked to it). The account row is share-locked, so a suspension,
+        deletion, password change or unlinking that commits first is seen
+        here, and one that starts later waits for this session to exist before
+        it revokes every session.
+        """
         if sum(proof is not None for proof in (password_hash, phone, provider_key)) != 1:
             return None
         async with self._pool.acquire() as conn, conn.transaction():
@@ -99,10 +108,12 @@ class SessionsMixin(LocalAccountRepository):
             await conn.execute(
                 "UPDATE agent_local_accounts SET last_login_at = NOW() WHERE id = $1", account_id
             )
+            if provider_key is not None:
+                await conn.execute(PROVE_PROVIDER_SQL, account_id, provider_key)
         return account
 
-    @override
     async def revoke_session(self, token_hash: bytes, *, reason: str) -> None:
+        """End one session."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_local_sessions SET revoked_at = NOW(), revoke_reason = $2 "
@@ -111,8 +122,8 @@ class SessionsMixin(LocalAccountRepository):
                 reason,
             )
 
-    @override
     async def browser_state(self, token_hash: bytes) -> BrowserState | None:
+        """The live browser a cookie names, with every account signed in on it."""
         async with self._pool.acquire() as conn:
             browser = await conn.fetchrow(
                 "SELECT id, active_account_id FROM agent_local_browser_sessions "
@@ -147,8 +158,8 @@ class SessionsMixin(LocalAccountRepository):
             ],
         )
 
-    @override
     async def create_browser(self, *, browser_id: str, token_hash: bytes, ttl_s: float) -> None:
+        """Start a browser with no account yet."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "INSERT INTO agent_local_browser_sessions (id, token_hash, expires_at) "
@@ -163,7 +174,6 @@ class SessionsMixin(LocalAccountRepository):
                 "WHERE expires_at < NOW() - INTERVAL '1 day' LIMIT 100)"
             )
 
-    @override
     async def attach_browser_account(
         self,
         *,
@@ -174,6 +184,15 @@ class SessionsMixin(LocalAccountRepository):
         new_token_hash: bytes,
         ttl_s: float,
     ) -> bool:
+        """Add a fresh session to a live browser, make its account active and rotate the cookie.
+
+        A session the account already held here is revoked: its place is
+        taken. ``False`` when the browser has ended meanwhile; the caller then
+        starts a new one.
+
+        Raises:
+            BrowserFull: The browser already holds ``max_accounts`` other accounts.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # The account, the browser, then sessions: the order a deletion takes.
             if not await lock_account_row(conn, account_id, mode="SHARE"):
@@ -218,8 +237,8 @@ class SessionsMixin(LocalAccountRepository):
             )
             return True
 
-    @override
     async def set_browser_active(self, *, browser_id: str, account_id: str) -> bool:
+        """Make a signed-in account the browser's active one; ``False`` if it is not here."""
         async with self._pool.acquire() as conn, conn.transaction():
             if not await _lock_browser(conn, browser_id):
                 return False
@@ -232,8 +251,12 @@ class SessionsMixin(LocalAccountRepository):
             )
             return bool(changed)
 
-    @override
     async def detach_browser_account(self, *, browser_id: str, account_id: str) -> int | None:
+        """Sign one account out of a browser; how many remain, or ``None`` if it was not here.
+
+        The browser itself ends with its last account, in the same
+        transaction, so a sign-in in another tab cannot land in between.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await _lock_browser(conn, browser_id):
                 return None
@@ -267,8 +290,13 @@ class SessionsMixin(LocalAccountRepository):
             )
             return remaining
 
-    @override
     async def revoke_browser(self, *, browser_id: str) -> None:
+        """Sign every account out of a browser and end it.
+
+        The browser row first, then its sessions: the order a sign-in and a
+        deletion take (each after its account row, which this never waits
+        for), so signing out everywhere cannot deadlock against either.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT 1 FROM agent_local_browser_sessions WHERE id = $1 FOR UPDATE", browser_id

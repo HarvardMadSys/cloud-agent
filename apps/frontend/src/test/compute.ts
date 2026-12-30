@@ -20,7 +20,9 @@ export const allocationFields = {
   check_interval_seconds: null,
   created_at: null,
   predecessor_id: null,
+  creation: null,
   rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
+  policy_revision: 0,
   management_mode: 'observe',
   desired_state: 'present',
 } satisfies Partial<ComputeAllocation>;
@@ -38,6 +40,8 @@ export const hostFields = {
   last_heartbeat_at: null,
   physical_host: null,
   sandbox_manager_url: null,
+  running_sandboxes: 0,
+  stopped_sandboxes: 0,
   allows_new_groups: true,
   allows_claims: true,
 } satisfies Partial<ComputeServerSnapshot['hosts'][number]>;
@@ -108,10 +112,22 @@ export function passingCheck(overrides: Partial<ServerCheck> = {}): ServerCheck 
   };
 }
 
-/** Tick the box and type the server's `name`, in `scope`. */
-export function confirmServerRemoval(scope: HTMLElement, name: string) {
-  fireEvent.click(within(scope).getByRole('checkbox', { name: /I confirm permanent removal/ }));
-  fireEvent.change(within(scope).getByLabelText('Type the server name to confirm'), {
+/** Types the `name` that a dialog asks for before it takes a server away. */
+export function typeServerName(scope: HTMLElement, name: string) {
+  fireEvent.change(within(scope).getByLabelText(`Type ${name} to confirm`), {
     target: { value: name },
   });
+}
+
+/** An inventory in which each of these hosts is the machine of a server with the name given. */
+export function serversNamed(names: Record<string, string>): ComputeServerSnapshot {
+  const hosts = Object.entries(names);
+  return {
+    allocations: hosts.map(([host, name]) => ({ id: `of-${host}`, name }) as ComputeAllocation),
+    hosts: hosts.map(([host]) =>
+      serverHost(host, 'online', { allocation_id: `of-${host}`, physical_host: `machine-${host}` }),
+    ),
+    active_host: null,
+    observed_at: '2026-12-21T12:00:00Z',
+  };
 }

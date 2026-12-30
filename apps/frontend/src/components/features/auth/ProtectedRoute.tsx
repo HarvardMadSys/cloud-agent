@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/providers';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { safeReturnTo } from '@/lib/auth/signin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
@@ -42,13 +43,9 @@ function SessionProblem({
         error === 'configuration' ? (
           <SetupLink />
         ) : error === 'unavailable' ? (
-          <button
-            type="button"
-            onClick={() => void retry()}
-            className="ui-button ui-button-primary"
-          >
+          <Button look="primary" onClick={() => void retry()}>
             {t('sessionGate.tryAgain')}
-          </button>
+          </Button>
         ) : null
       }
     >
@@ -60,7 +57,7 @@ function SessionProblem({
 function SetupLink() {
   const { t } = useLocale();
   return (
-    <Link href="/setup" className="ui-button ui-button-secondary">
+    <Link href="/setup" className={buttonClass('secondary')}>
       {t('sessionGate.setup')}
     </Link>
   );
@@ -69,10 +66,19 @@ function SetupLink() {
 function Waiting({ opening }: { opening: ReactNode }) {
   if (opening) return <>{opening}</>;
   return (
-    <div className="flex min-h-screen items-center justify-center">
+    <div className="flex min-h-dvh items-center justify-center">
       <Spinner size="lg" />
     </div>
   );
+}
+
+/**
+ * `opening` where the server sent it, in the reader's language. The browser draws none of its own:
+ * until that language has loaded it would be in English.
+ */
+function useSentOpening(signedIn: boolean, opening: ReactNode): ReactNode {
+  const [sent] = useState(signedIn);
+  return sent && signedIn ? opening : undefined;
 }
 
 /**
@@ -101,6 +107,8 @@ export function ProtectedRoute({
   const { settling, t } = useLocale();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  const signedIn = state.isAuthenticated && !state.loading;
+  const sentOpening = useSentOpening(signedIn, opening);
   // A flag, translated as it is shown: the language may land after the refusal.
   const [signInRefused, setSignInRefused] = useState(false);
   // One redirect per mount: a second would mint a second verifier, invalidating the first.
@@ -143,8 +151,7 @@ export function ProtectedRoute({
   const signedOutNow = !state.isAuthenticated && (!state.loading || noSessionCookie === true);
   if (signedOut && !settling && signedOutNow) return <>{signedOut}</>;
 
-  const signedIn = state.isAuthenticated && !state.loading;
-  if (!signedIn || settling || !mounted) return <Waiting opening={signedIn && opening} />;
+  if (!signedIn || settling || !mounted) return <Waiting opening={sentOpening} />;
 
   return <>{children}</>;
 }

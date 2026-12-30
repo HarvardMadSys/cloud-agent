@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
-import type { LiveTool } from '../trajectory/agentLiveStatus';
+import type { LiveTool } from '../types';
 import { latestOutputLines } from './latestOutputLines';
 
 /** How often the line may change: a command can print faster than anyone reads. */

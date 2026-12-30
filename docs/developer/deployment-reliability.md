@@ -1,8 +1,8 @@
 # Deployment failure checks and queue monitoring
 
-Every activation must pass the exact-SHA readiness fence. The control-plane
-wait allows 900 seconds (`SHARED_READY_TIMEOUT`) for cold host builds; host-local
-checks keep a 120-second budget after the build. When an Actions deployment sets
+Every activation must pass the exact-SHA readiness fence. The control plane's
+wait for a host and the host's own checks after its build each allow 900
+seconds by default (`SHARED_READY_TIMEOUT`). When an Actions deployment sets
 `DEPLOY_PEER_JOB`, [`deploy/watch_peer.py`](../../deploy/watch_peer.py) watches
 the peer host job in the current run attempt during the read-only readiness
 wait. A failed or cancelled peer ends the wait and removes its one-off
@@ -46,7 +46,7 @@ replayed.
 ### Reaching the fence without a credential
 
 The orchestrator can read the pool and hold the fence through the admin API
-(`GET /admin/agent/runner-hosts`, `POST …/<host>/drain` and `…/undrain`), which
+(`GET /v1/admin/hosts`, `POST …/<host>/drain` and `…/undrain`), which
 needs a [named admin token](local-accounts.md#admin-tokens) with the `deploy`
 scope, or `ADMIN_TOKEN`, every use of which is recorded and alerted. On the
 control-plane machine it can instead run the same
@@ -61,7 +61,7 @@ docker exec -i <project>-control-plane-1 python -m cloud_agent.deployment.host_f
 
 `drain` and `undrain` read the API's request body on standard input, never as
 arguments, which any process on the machine can read. Each command prints the
-`GET /admin/agent/runner-hosts` document. A refusal prints
+`GET /v1/admin/hosts` document. A refusal prints
 `{"status", "code", "detail"}` on standard error, with the status the API would
 answer, and exits 2. The audit trail records `agent.runner_host.drain` and
 `agent.runner_host.undrain` with the actor `service:deployment-drain`.
@@ -148,13 +148,17 @@ Postgres reports queued, requeued or ended work for the host, or after two and a
 half to five seconds, a length drawn at random for each wait; the host then
 claims again. Work only one host can take, such as a retained chat's next turn,
 or a new chat while new chats are pinned to one host, wakes that host. Work any
-host may take, such as a new chat, wakes one waiting host, the one whose wait
-ends soonest. If that host's claim finds nothing, the next waiting host is
-woken, until a claim takes the work or every waiting host has claimed since; a
-woken host that has not claimed within a second is passed over. Changes the
-triggers cannot see, such as a moved placement pin or a finished Fork, are still
-found within five seconds. A wait that fails costs the host the same two and a
-half to five seconds before it claims again.
+host may take, such as a new chat, wakes one waiting host: the one that would have
+the most CPUs for each turn if it ran one more, and among equals the one whose wait
+ends soonest. A host that has not reported its CPUs counts as having one. If the
+woken host's claim finds nothing, the next waiting host is woken, until a claim
+takes the work or every waiting host has claimed since; a woken host that has not
+claimed within a second is passed over. A host that was woken for a turn another
+host then took is woken after the others for a minute, or until it takes such a
+turn, so a large host that is slow or paused does not hold up every new chat.
+Changes the triggers cannot see, such as a moved placement pin or a finished Fork,
+are still found within five seconds. A wait that fails costs the host the same two
+and a half to five seconds before it claims again.
 
 For reviewed `dev` commits that change the runner or sandbox image, or CI,
 since the newest release, CI runs the candidate check on the real Kata host
@@ -177,15 +181,17 @@ minutes old:
 
 | Event | Meaning |
 | --- | --- |
-| `execution_unconfigured` | The host and worker signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
+| `execution_unconfigured` | The server signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain, not counting those in `storage_low`, and no job is running, even if host heartbeats look healthy. |
 | `queued_for_server_update` | Some of the waiting turns can only run on a host that is online and takes no turn until it is updated, because it refuses its new sandbox manager credential. `update_outstanding` counts them. The log and the notice in Admin name the hosts. Other hosts go on. |
 | `queued_without_storage` | Some of the waiting turns need a new sandbox, for a new chat or a restore, and every host that could run them is below its [storage reserve](operations.md#how-full-is-the-sandbox-storage) or [short of memory](operations.md#when-a-server-runs-short-of-memory). `storage_low` counts them. Turns of sandboxes those hosts hold go on. |
 | `sandbox_restore_failing` | Restores of at least one `cold` sandbox that a turn waits for have failed three times or more. `restore_failing` counts these sandboxes. The queue goes on; see [Restores on another host](operations.md#restoring-a-removed-hosts-sandboxes). |
+| `queued_for_removed_host` | At least one waiting turn belongs to a chat whose sandbox is on a host that was removed before the sandbox was saved. `host_removed` counts these turns, and no other count includes them. The admin console and the log line (`removed_servers`) name the hosts. Such a turn starts only if that host is enrolled again, and its owner is told so. Other alarms are reported first. |
 | `queue_health_unavailable` | Repeated database observations failed. |
 | `queue_recovered` | A reported problem cleared. |
 | `sandbox_restore_not_waited_for` | `sandbox_restore_failing` ended: no turn waits for such a sandbox any more. A restore worked, its checkpoint was found invalid, or the waiting messages were cancelled. In the last case the sandbox is still `cold`, and its page still shows the failed restores. |
+| `removed_host_not_waited_for` | `queued_for_removed_host` ended: no turn waits for a removed host any more. The host was enrolled again, or the waiting messages were cancelled. |
 
 Follow-ups waiting behind an earlier turn are excluded, and occupied slots with
 running work are normal backpressure. So is a turn held back by its user's limit
@@ -198,8 +204,8 @@ its user runs. The monitor only reports: it never claims jobs, restarts hosts,
 changes scheduling or relaxes isolation. A dead API cannot monitor itself, so
 keep external process and HTTP monitoring.
 
-Events are always logged. For notifications, set **Alert webhook URL** in
-Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a receiver
+Events are always logged. For notifications, set **Webhook** in
+Admin → Settings → Alerts and logs (initially `AGENT_ALERT_WEBHOOK_URL`) to a receiver
 you own; the alert timings are under Advanced there. Queue alerts send JSON with
 `text`, `event`, `deployment_sha` and aggregate `queue` counts, never prompts,
 repository names, job IDs, credentials or logs; chat providers may need an
@@ -207,20 +213,51 @@ adapter. The receiver must be on a public address: a URL whose host resolves to
 loopback, a private or link-local network, the cloud metadata service or a block
 in `AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before every
 delivery, and each delivery connects only to the addresses just checked.
-Redirects are refused, and a failed delivery is logged without the URL and does
-not affect requests. Notifications follow state changes, repeat at most every 30
-minutes while unchanged, and retry a failed delivery the next minute.
+Redirects are refused, a delivery fails after 30 seconds in all, and a failed one
+is logged with the reason but without the URL and does not affect requests.
+Notifications follow state changes, repeat at most every 30 minutes while
+unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
+
+`POST /v1/admin/settings/test-alert` sends one test message (`event` is
+`test_alert`) to the saved URL in the same way and answers in words what came
+back: whether it was delivered, the HTTP status, or why nothing arrived. It
+neither replaces nor delays another notification. The Audit log records it with
+that answer; a test whose control plane stops before the answer has no record. A
+deployment sends at most 5 in each ten-minute period and 30 in each day, UTC.
+
+### A server that goes offline
+
+A host that has sent no heartbeat for 90 seconds is marked `offline` and logged
+as `agent_hosts_offline`. If the next check, 30 seconds later, still finds it
+offline, the alert webhook receives the event `host_offline` with the host's
+name in `details`. Each time a host goes offline is reported once, and a host at
+most once in the time that **Remind every** sets: one that goes offline again
+sooner is reported when that time ends, if it is offline then. A failed delivery
+is tried again at the next check. If the control plane restarts between the two
+checks, the event is not sent.
+
+These hosts send no event:
+
+- one that an administrator disabled or removed;
+- one whose server its provider ended during a release, or an autoscaled server
+  past the end of its lease. While a release still waits, the host is reported
+  like any other, also when the release has stopped its runner and then cannot
+  go on;
+- one that a [move to another server](operations-compute.md#automatic-cloudlab-node-replacement)
+  has stopped. If the move fails then, `compute_rotation_failed` says so;
+- one that was draining when its heartbeats ended. It stays `draining` and is
+  never marked `offline`.
 
 ### An empty signing key
 
-The control plane starts without a host and worker signing key, and an
+The control plane starts without a server signing key, and an
 administrator can clear it while turns run. Until one is saved, nothing it signs
 can be verified, and every request that needs it is refused:
 
 - Worker requests of running turns, and the MCP, model and GitHub relays, answer
-  503 with `Retry-After`. A runner retries an event upload for up to 60 seconds
-  and its lease renewal until the lease runs out, 120 seconds by default after the
+  503 with `Retry-After`. A runner retries an upload of the turn's log for up to
+  60 seconds and its lease renewal until the lease runs out, 120 seconds by default after the
   last one. If the same key is saved again before either ends, the turn goes on;
   otherwise it ends as failed or lost.
 - Host requests answer 503 with `Retry-After`. A host gets no work, but keeps
@@ -242,7 +279,7 @@ check fails, or 200 when none does:
 | --- | --- |
 | `database` | The database gave no answer within two seconds, the wait for a free connection of the API's pool included. |
 | `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, crashed more than once in a row and has not yet run for five minutes since, or runs without a successful pass for longer than [its limit](#loops-that-run-and-fail). |
-| `execution` | The host and worker signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names it, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
+| `execution` | The server signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names it, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
 
 ```json
 {"status": "unavailable", "failed": ["database"]}
@@ -270,8 +307,9 @@ five minutes before it crashed starts again at 1 second. Each crash is logged as
 `agent_background_task_failed` with its traceback and each restart as
 `agent_background_task_restarted`. The alert webhook described above receives
 the event `background_loop_failed` with the loop's name in `details`, and never
-the error. Each process sends it for a loop at most once per alert reminder
-interval. A loop that keeps crashing needs its cause fixed: read the traceback.
+the error. Each process sends it for a loop at most once in the time that
+**Remind every** sets. A loop that keeps crashing needs its cause fixed: read the
+traceback.
 
 ### Loops that run and fail
 
@@ -300,6 +338,57 @@ and the one of a pass that ran out of time within 10 seconds. A statement that
 never reached the database, in work without a time limit, waits until the kernel
 gives up, on Linux up to about 15 minutes.
 
+### The loops of a host
+
+A host's runner and sandbox manager work in loops too. After a failed pass a loop
+goes on with the next one. Each heartbeat reports the seconds since each loop's
+last success, and the control plane keeps the times, by its own clock. Each loop
+passes at least once a minute when it has nothing to do.
+
+| Loop | Process | What waits while it fails |
+| --- | --- | --- |
+| `claims` | Runner | New turns. It succeeds when a turn's process accepted the turn, when no turn waited, and when the host is full, but not while the host reports why it claims nothing. A draining host always succeeds. |
+| `network_guard` | Sandbox manager | The check of the host's network rules between turns. |
+| `lost_turns` | Sandbox manager | Ending turns whose connection to the runner was lost. |
+| `idle_sweep` | Sandbox manager | Stopping idle sandboxes, so their memory stays in use. |
+| `member_samples` | Sandbox manager | Measuring the running chats. It fails when none of them can be measured. With one running chat, it cannot tell a sandbox that does not answer from a fault of the host. |
+| `run_recorder` | Sandbox manager | Noting on disk what a running sandbox's next checkpoint must cover, without which another host cannot take the sandbox over if this sandbox manager is killed. It fails when nothing can be noted. |
+| `checkpoint_retry` | Sandbox manager | Taking the checkpoints that could not be taken when their sandbox stopped. One that fails again is reported on its sandbox and does not count here. |
+| `terminal_reaper` | Sandbox manager | Closing terminals that nobody uses. |
+| `sign_in_reaper` | Sandbox manager | Removing the containers of sign-ins that ended. |
+
+A failed pass is logged as `host_loop_failed` with `loop` and `failed_passes`, the
+number of failed passes since the last logged success. A pass that ended with an
+error adds `error_type` and `errors`, the types of the errors and the lines of
+code they came from, without their messages, which can quote Docker or the archive
+provider. Any other failed pass adds `reason`. The first failure is logged, then a
+change of its cause, then one record every ten minutes. The first success after a
+failure is logged as `host_loop_recovered`. A loop that fails and succeeds in turn
+writes the same record at most once a minute.
+
+For `claims`, `reason` is one of these:
+
+| `reason` | Meaning |
+| --- | --- |
+| `launch_error` | The host reports why it claims nothing, and the Servers page shows it. After several turns in a row did not start, this ends with the next turn that starts, so a host that has nothing to do keeps it. |
+| `runtime_unqualified` | The [check of the runtime](#host-runtime-qualification) failed. |
+| `deployment_not_ready` | The checks of a deployment have not passed yet. One record during a deployment is normal. |
+| `sandbox_manager_away` | The sandbox manager did not answer, or does not serve chats yet. |
+| `control_plane_unreachable`, `claim_refused`, `claim_failed` | The control plane gave no answer, refused the claim, or answered with something the runner cannot use. The runner's log has the details. |
+| `turn_not_accepted` | A claimed turn's process did not take the turn. |
+
+For `network_guard`, `host_rules` means that the host could not show its network
+rules, and `running_sandboxes` that its running sandboxes could not be listed.
+
+A host also claims nothing until its sandbox manager has confirmed the archive
+settings. A failed confirmation is logged as
+`agent_sandbox_archive_settings_apply_failed`.
+
+A loop without a success since its process started keeps the time it had, since a
+restart is not a success. If the sandbox manager does not answer, its loops keep
+their times too, and the runner claims nothing, so all nine grow old together. A
+runner that is stopping reports its loop as passing until its last turn has ended.
+
 ## Metrics
 
 The control-plane API process serves metrics in Prometheus's text format at
@@ -317,8 +406,8 @@ metrics, as `deploy/local/docker-compose.yml` does for the MCP relay:
 `create_mcp_app`, `create_github_relay_app` or `create_model_relay_app`.
 
 **Keep it private.** No listener asks for a credential, and the API's answer
-names your Hosts and shows how busy they are. Never publish the port on a public
-address or add it to a proxy. No label holds an account, task, repository name
+names your Hosts and shows how busy they are and how many of their turns fail.
+Never publish the port on a public address or add it to a proxy. No label holds an account, task, repository name
 or raw path, or anything else a user supplies.
 
 To scrape them, run Prometheus on that network, with one job for each process:
@@ -357,11 +446,12 @@ A relay needs the same, with another port of the machine for each, such as
 
 | Metric | Meaning |
 | --- | --- |
-| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
+| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted, nor is one that only a removed host could run (`queued_for_removed_host`). Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
 | `cloud_agent_oldest_queued_turn_age_seconds` | How long the turn that has waited longest for a Host has waited; 0 when none waits. A wait begins no earlier than when the turn's user was last at their limit on running turns. |
 | `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, the turn before it ended, or its user was last at their limit on running turns, whichever is latest) to when a Host first took it. |
-| `cloud_agent_turns_finished_total{result}` | Turns that ended as `succeeded`, `failed` or `cancelled`. |
+| `cloud_agent_turns_finished_total{result,host}` | Turns that ended as `succeeded`, `failed` or `cancelled`, by the Host of their last attempt. `host` is empty for a turn that ended without an attempt, or after its Host was deleted. Sum over `host` for the whole deployment. |
 | `cloud_agent_host_slots_total{host}`, `cloud_agent_host_slots_used{host}` | The slots each Host may fill, and those filled, environment runs included. Only `online` and `draining` Hosts are listed, and a draining one takes no new turns. |
+| `cloud_agent_host_loop_last_success_timestamp_seconds{host,loop}` | When a pass of a [host's loop](#the-loops-of-a-host) last succeeded, in seconds since 1970. The loop `heartbeat` is the Host's last heartbeat. Every Host that has sent a heartbeat and is not disabled is listed, offline ones too. |
 | `cloud_agent_http_requests_total{route,method,status_class}` | The process's requests by route template, method and status class (`2xx`). Requests that no route matched share `unmatched`. An upload its client abandoned counts as `client_disconnect` if no response had begun, and never as `5xx`; an abandoned upload counts as `4xx` if the process was reading a whole JSON body. A streamed answer counts by the status it began with, also when its client stops reading. The GitHub and model relays have one route for everything they forward, `/{path:path}`; a model request whose caller leaves before the provider answers counts as `4xx`. |
 | `cloud_agent_http_request_duration_seconds{route,method}` | Histogram: the time until the response starts, for requests that got one, so an event stream counts as fast however long it stays open. Hosts' long polls wait on purpose. |
 | `cloud_agent_db_pool_connections_in_use`, `cloud_agent_db_pool_connections_max` | The process's database connections taken, and how many there can be. |
@@ -369,6 +459,9 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_background_loop_up{loop}` | 1 while a [background loop](#readiness-and-background-loops) runs; 0 when it stopped, waits to be restarted, or crashed more than once in a row and has not yet run for five minutes since. |
 | `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
 | `cloud_agent_background_loop_last_success_timestamp_seconds{loop}` | When a pass of the loop last ended without a failure, in seconds since 1970, or when the loop was first started if none has. |
+| `cloud_agent_background_queue_waiting{queue}` | Work in a [background queue](#background-queues) that nobody has taken up, due now or later. |
+| `cloud_agent_background_queue_oldest_due_age_seconds{queue}` | Age of the oldest due work, which can include time when something else held it back; 0 when none is due. |
+| `cloud_agent_background_queue_given_up{queue}` | Work of the queue that is not tried again unless a person asks for it. |
 | `cloud_agent_github_relay_certificate_end_timestamp_seconds` | When the certificate that the GitHub relay serves ends, in seconds since 1970. Only that relay has it. |
 
 The queue, turn and Host values come from one database read, at most every 10
@@ -376,6 +469,13 @@ seconds and only while something scrapes. When the read fails or takes over 5
 seconds, the scrape still answers, without the queue and Host values. Alert on
 `absent(cloud_agent_queued_turns)` too, since an alert on a missing value never
 fires.
+
+The values of the [background queues](#background-queues) come from a second read,
+which runs beside the first and may take 3 seconds. When it fails, only these
+values are missing. An empty queue reports 0, so a scrape without them means that
+this read failed or took too long, and says nothing about the queues. The control
+plane logs `background_queues_read_failed` when that begins. Alert on
+`absent(cloud_agent_background_queue_waiting)` as well.
 
 When a user was at their limit is worked out from when their turns ran and the
 limit they have now, since earlier limits are not recorded. After a limit is
@@ -401,12 +501,44 @@ the first of the next, and a turn deleted before a scrape saw it end. After more
 than an hour without a scrape they also miss turns that both began and ended
 more than an hour before the next one.
 
+`increase()` does not count the value that a series first appears with. The
+counts of a new Host are therefore 0 in the first scrape that shows them, and a
+turn that ended there before that scrape is counted in the next one.
+
 The relays serve only the `cloud_agent_http_*` and `cloud_agent_db_pool_*`
 metrics, and the GitHub relay the end of its certificate. The queue, turn and
 Host values describe the whole deployment and, like the background loop values,
 come from the API process alone, so nothing is counted twice. The GitHub and model
 relays pass answers through, so their status classes and times are largely
 GitHub's and the model providers' own.
+
+### Background queues
+
+Besides turns, eight kinds of work wait in the database until a pass of the control
+plane, a host or a request takes them. Work is due when it would be taken now.
+
+| `queue` | What waits | What was given up |
+| --- | --- | --- |
+| `compute_operations` | An operation on a server, such as adding, updating or releasing it. While another operation holds the server, it is not due. | One that ended as `blocked`, `failed` or `unknown`. |
+| `sandbox_deletions` | The deletion of a stopped sandbox, with its archive. | One that failed, used up its eight tries or its 24 hours, or whose sandbox changed after the request. For some sandboxes of deleted chats the control plane asks again by itself. |
+| `goal_wakeups` | The decision on the next round of a goal. While the goal's owner is at the limit on [queued turns](operations.md#queued-turns-per-user), it is not due. | A goal that was paused because its next round could not be scheduled. |
+| `announcements` | Mail that an administrator sends to many accounts. Nothing takes it while no mail provider is configured. | Mail that the provider accepted for nobody. |
+| `environment_runs` | A test of an environment, or a build of its snapshot. | One that failed after ten claims. |
+| `snapshot_deletions` | A stored snapshot that a host has to delete. | None: it is tried until a host confirms it. |
+| `forks` | A Fork whose request stopped before the end. | A Fork that no request goes on with. Its host or the control plane ends it, and the owner can fork again. |
+| `messages_sent_now` | A message sent into a running turn that the turn's host does not have yet. | None: it goes back to the chat's own queue. |
+
+Work that somebody holds under a claim that has not run out does not wait and is not
+due. Such work is in none of the three values, except a Fork: it counts as given up as
+soon as that is decided, also while the request that decided it still holds it.
+
+The age counts from the time the work itself names: its schedule, its next try, or
+the end of the last claim. Work that something else held back can therefore show a
+long age for the short time until it is taken.
+
+Finished rows are kept, so a failed environment run or announcement stays in
+`cloud_agent_background_queue_given_up`. To hear of new ones, alert on
+`delta(cloud_agent_background_queue_given_up[1h]) > 0`.
 
 ## Sample dashboard and alerts
 
@@ -449,9 +581,36 @@ without a successful pass. It leaves out three loops: `mcp_catalog_task` and
 pass can take an hour when an administrator writes to many accounts. The
 dashboard shows those too.
 
+`CloudAgentBackgroundQueueStuck` fires when the oldest due work in a
+[background queue](#background-queues) stays older than an hour. It names the queue.
+It cannot fire while the values are missing, which
+`CloudAgentBackgroundQueueMetricsMissing` reports.
+
 `CloudAgentHostSlotsFull` counts the free slots of a draining host, which takes
 no new turns, so it can stay silent while one drains.
 `CloudAgentQueuedTurnTooOld` still reports the turns that wait.
+
+`CloudAgentHostTurnsFailing` fires when at least five turns failed on one host in
+30 minutes and they are more than half of the turns that ended there. A turn that
+failed on one host and was run again on another counts only for the last one.
+When it fires, look in this order:
+
+1. The dashboard shows the failed turns of each host. If other hosts fail too,
+   the cause is probably a model provider.
+2. If the failed turns are all of one chat, the cause is probably that chat's
+   model key.
+3. Otherwise look for the cause on the host, in the logs of its runner and
+   sandbox manager.
+
+`CloudAgentHostSilent` fires when a host's last heartbeat is over five minutes
+old. It also finds a host that died while it drained, which is never marked
+`offline`. If you retired the machine, remove the host to end the alert.
+`CloudAgentHostLoopFailing` fires when a [loop of a host](#the-loops-of-a-host) has
+not succeeded for 15 minutes while the host still sends heartbeats. It is a
+`warning` for `member_samples`, `terminal_reaper` and `sign_in_reaper`, which hold
+up no turn, and `critical` for the others. For `claims` with the reason
+`launch_error`, it can last until the next turn that starts. Group these alerts by
+`host` in Alertmanager: a sandbox manager that is down stops all nine loops at once.
 
 The API error alerts do not count the errors that a route already had when its
 first error was scraped, so a single short burst can go unreported. Errors that

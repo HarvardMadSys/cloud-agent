@@ -2,12 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import type { HostSettingDefinition } from '@/lib/api/admin';
 
-import { auditChanges, changeField, changeValue } from './changes';
+import { SETTINGS_PAGES } from '@/test/settings';
+
+import { auditChanges, changeField, changeValue, type NamedSetting } from './changes';
+import { recordNames, withSetups } from './recordNames';
+
+/** Every setting of the pages, with the title of its group, as the page names them. */
+const PUBLISHED: NamedSetting[] = SETTINGS_PAGES.flatMap(({ groups }) =>
+  groups.flatMap(({ title: group, settings }) => settings.map((one) => ({ ...one, group }))),
+);
 
 const TIMEOUT: HostSettingDefinition = {
   key: 'agent_timeout_s',
   env: 'AGENT_TIMEOUT_S',
-  label: 'Turn time limit',
+  label: 'Longest turn',
   description: '',
   unit: 'seconds',
   default: 3600,
@@ -122,17 +130,71 @@ describe('what a recorded change changed', () => {
 
 describe('a change as the page shows it', () => {
   it('names a sandbox setting as Settings does, and anything else by its key', () => {
-    expect(changeField('agent_timeout_s', [TIMEOUT])).toBe('Turn time limit');
+    expect(changeField('agent_timeout_s', [TIMEOUT])).toBe('Longest turn');
     expect(changeField('admission', [TIMEOUT])).toBe('admission');
   });
 
+  it('says in words which one it is where two settings of a document have one name', () => {
+    const of = (document: string) => PUBLISHED.filter((one) => one.document === document);
+    const said = (document: string, key: string) => changeField(key, of(document));
+    expect(said('autoscaling', 'cloudlab.duration')).toBe('CloudLab lease length');
+    expect(said('autoscaling', 'chameleon.node_types')).toBe('Chameleon node types, in order');
+    expect(said('compute', 'cloudlab.ssh_username')).toBe('CloudLab SSH user');
+    expect(said('compute', 'server_setup.control.username')).toBe('Control plane server SSH user');
+    expect(said('application', 'mcp_request_timeout_s')).toBe('Request timeout, MCP connections');
+    // The archive has one that others have too, in a document of its own.
+    expect(changeField('region', of('sandbox-archive'), PUBLISHED)).toBe('Archive region');
+    expect(changeField('bucket', of('sandbox-archive'), PUBLISHED)).toBe('Bucket');
+    const all = PUBLISHED.map(({ document, key }) => [
+      changeField(key, of(document!), PUBLISHED),
+      key,
+    ]);
+    for (const [name, key] of all)
+      expect(all.filter(([other, of]) => other === name && of !== key)).toEqual([]);
+    for (const document of new Set(PUBLISHED.map((one) => one.document!))) {
+      const names = of(document).map(({ key }) => said(document, key));
+      expect(names.filter((name, at) => names.indexOf(name) !== at)).toEqual([]);
+      expect(names.filter((name) => /[(_]/.test(name))).toEqual([]);
+    }
+  });
+
   it('shows each kind of value in words', () => {
-    expect(changeValue(7200, 'agent_timeout_s', [TIMEOUT])).toBe('2 h');
+    expect(changeValue(7200, 'agent_timeout_s', [TIMEOUT])).toBe('2 hours');
     expect(changeValue(7200, 'other', [TIMEOUT])).toBe('7200');
+    const days = { key: 'days', label: 'Sign in again after', unit: 'days' };
+    expect(changeValue(30, 'days', [days])).toBe('30 days');
+    expect(changeValue(1, 'days', [days])).toBe('1 day');
     expect(changeValue(undefined, 'x', [])).toBe('Not recorded');
     expect(changeValue(null, 'x', [])).toBe('Not set');
-    expect(changeValue('', 'x', [])).toBe('Empty');
-    expect(changeValue(false, 'x', [])).toBe('false');
-    expect(changeValue(['a', 'b'], 'x', [])).toBe('["a","b"]');
+    expect(changeValue('', 'x', [])).toBe('Not set');
+    expect(changeValue(false, 'x', [])).toBe('Off');
+  });
+
+  it('shows a list as the review of a change does, recorded as a list or as the text of one', () => {
+    const types = {
+      key: 'node_types',
+      label: 'Node types, in order',
+      comma_separated: true,
+      choices: [{ value: 'c6525', label: 'C6525' }],
+    };
+    expect(changeValue('c6525,d430', 'node_types', [types])).toBe('C6525, d430');
+    expect(changeValue('', 'node_types', [types])).toBe('Not set');
+    expect(changeValue(['a', 'b'], 'x', [])).toBe('a, b');
+    expect(changeValue([], 'x', [])).toBe('Not set');
+    const setups = { key: 'deployment_profiles', label: 'Server setups', unset: 'None' };
+    const names = withSetups(recordNames(new Map(), []), [{ id: 'setup-1', label: 'Setup 1' }]);
+    expect(changeValue(['setup-1', 'setup-2'], setups.key, [setups], names)).toBe(
+      'Setup 1, setup-2',
+    );
+    expect(changeValue([], setups.key, [setups], names)).toBe('None');
+    expect(changeValue('setup-1', 'reason', [], names)).toBe('setup-1');
+    const twice = withSetups(recordNames(new Map(), []), [
+      { id: 'auto-1a', label: 'Server 1' },
+      { id: 'auto-2b', label: 'Server 2' },
+      { id: 'auto-3c', label: 'Server 1' },
+    ]);
+    expect(changeValue(['auto-1a', 'auto-2b', 'auto-3c'], setups.key, [setups], twice)).toBe(
+      'Server 1 · auto-1a, Server 2, Server 1 · auto-3c',
+    );
   });
 });

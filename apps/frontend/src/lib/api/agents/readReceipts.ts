@@ -6,7 +6,7 @@ export type AgentReadReceiptApi = ApiSchemas['AgentReadReceipt'];
 
 /** `sync_cursor` is the next incremental poll's checkpoint, null on a save. */
 export type AgentReadReceiptsResponse = Sent<ApiSchemas['AgentReadReceiptsResponse']>;
-const PATH = '/v1/agent/conversations/read-receipts';
+const PATH = '/v1/read-receipts';
 
 export async function listAgentReadReceipts(
   cursor?: string,

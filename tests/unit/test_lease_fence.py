@@ -295,10 +295,10 @@ def test_the_starred_fence_dicts_do_carry_a_generation() -> None:
     """The two ``**fence`` call sites pass a dict that names the generation.
 
     A starred argument defeats the check above, so it needs its own: the dict
-    is built once in ``application/turn_claim.py`` and must keep carrying all three fields.
+    is built once in ``application/turns/turn_claim.py`` and must keep carrying all three fields.
     Dropping ``lease_generation`` from it would fence on attempt id alone.
     """
-    source = (BACKEND / "cloud_agent/application/turn_claim.py").read_text(encoding="utf-8")
+    source = (BACKEND / "cloud_agent/application/turns/turn_claim.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     fence_dicts = [
         node
@@ -332,7 +332,9 @@ def test_the_reaper_selects_expired_attempts_by_the_database_clock() -> None:
     source = COMMANDS.read_text(encoding="utf-8")
     assert "async def reap_expired" in source
     reap_start = source.index("async def reap_expired")
-    sweep = source[reap_start : reap_start + 1200]
+    # What follows the docstring: its own words are no evidence, and may be long.
+    body_start = source.index('"""', source.index('"""', reap_start) + 3)
+    sweep = source[body_start : body_start + 1200]
     assert "lease_expires_at < clock_timestamp()" in sweep, (
         "the reaper's sweep no longer compares against the database clock"
     )

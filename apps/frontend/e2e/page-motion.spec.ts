@@ -149,7 +149,8 @@ test('on a phone a toast stays under the app’s bar when the task list opens', 
   await expect(toasts(page)).toHaveCount(1);
   const toggle = page.locator('#agents-sidebar-toggle');
   await toggle.click();
-  await expect(page.locator('#agents-workspace')).toBeHidden();
+  await expect(page.locator('#agents-sidebar')).toBeVisible();
+  await settled(page.locator('body'));
   const bar = (await page.locator('header', { has: toggle }).boundingBox())!;
   await settled(page.locator('[data-toasts]'));
   expect((await toasts(page).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
@@ -172,7 +173,7 @@ test('with reduced motion a toast fades where it stands, and Copy swaps at once'
 
 /** Hold the conversation's read for `wait` ms or until it is over. */
 async function slowTask(page: Page, wait: number | Promise<void>) {
-  await page.route('**/api/v1/agent/jobs/other/thread**', async (route: Route) => {
+  await page.route('**/api/v1/tasks/other**', async (route: Route) => {
     if (typeof wait === 'number') await new Promise((resolve) => setTimeout(resolve, wait));
     else await wait;
     await route.continue();
@@ -262,8 +263,8 @@ const REPO = 'fixture/repository';
 /** The archive with `count` tasks in it, each answer held for `wait` ms or until it is over. */
 async function archive(page: Page, count: number, wait: number | Promise<void> = 0) {
   let left = Array.from({ length: count }, (_, index) => index + 1);
-  const job = await (await page.request.get('/api/v1/agent/jobs/other')).json();
-  await page.route('**/api/v1/agent/sessions?**', async (route) => {
+  const job = await (await page.request.get('/api/v1/turns/other')).json();
+  await page.route('**/api/v1/tasks?**', async (route) => {
     const url = new URL(route.request().url());
     if (typeof wait === 'number') await new Promise((resolve) => setTimeout(resolve, wait));
     else await wait;
@@ -283,7 +284,7 @@ async function archive(page: Page, count: number, wait: number | Promise<void> =
     });
   });
   for (const action of ['archive', 'delete']) {
-    await page.route(`**/api/v1/agent/sessions/${action}`, async (route) => {
+    await page.route(`**/api/v1/tasks/${action}`, async (route) => {
       const { thread_ids: ids } = route.request().postDataJSON() as { thread_ids: string[] };
       left = left.filter((id) => !ids.includes(`archived-${id}`));
       await route.fulfill({
@@ -414,7 +415,7 @@ test('an archive read within the wait draws no outline', async ({ page }) => {
 });
 
 async function openModels(page: Page) {
-  await page.route('**/api/v1/agent/model-connections', (route) =>
+  await page.route('**/api/v1/model-connections', (route) =>
     route.fulfill({
       json: connectionList([
         connectionView({
@@ -458,7 +459,7 @@ test('a model’s details open and close with the rows under them moving', async
   // Closing, the rows come up from below the list's edge, which lets them show.
   const uncut = frames<string>(
     page,
-    120,
+    700,
     "getComputedStyle(document.querySelector('.ui-rows')).overflowY",
   );
   await details.click();

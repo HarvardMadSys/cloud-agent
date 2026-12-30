@@ -6,17 +6,15 @@ from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations a
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StrictInt, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from cloud_agent.schemas.capacity_protocol import (
     AgentHostCapacity,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS,
-    MAX_SETTINGS_KEYS,
     SettingScope,
     SettingUnit,
-    validate_admin_change,
 )
 from cloud_agent_shared.shared_protocol import (
     HOST_CONCURRENCY_MAX_SLOTS,
@@ -130,16 +128,15 @@ class AgentRunnerHost(BaseModel):
         default_factory=dict,
         description="Runtime settings set for this server, which win over the global values.",
     )
+    settings_revision: int = Field(
+        0,
+        description="Raised by one with each change of `settings_desired` or of the turns at once.",
+    )
     settings_applied: dict[str, int | float] | None = Field(
         None, description="Settings the host last reported applying; null means not reported."
     )
     settings_local: dict[str, int | float] | None = Field(
         None, description="The host's bootstrap environment values, for diagnostics."
-    )
-    sandbox_archive_settings_applied_revision: StrictInt | None = Field(
-        None,
-        ge=0,
-        description="Archive policy revision the host confirmed; null means not synchronized yet.",
     )
     untrusted_without_disk_quota: bool = Field(
         False, description="A recommendation only: Kata work here has no writable-layer quota."
@@ -186,6 +183,9 @@ class HostSettingDefinition(BaseModel):
         ..., description="The host environment variable a host's first complete heartbeat imports."
     )
     label: str
+    former_label: str | None = Field(
+        None, description="The name the admin pages showed before, a search word."
+    )
     description: str
     guide: str = Field(
         ..., description="The guide section that explains the setting, as page.md#section."
@@ -204,6 +204,7 @@ def host_setting_definitions() -> list[HostSettingDefinition]:
             key=setting.key,
             env=setting.env,
             label=setting.label,
+            former_label=setting.former_label or None,
             description=setting.description,
             guide=setting.guide,
             unit=setting.unit,
@@ -233,6 +234,9 @@ class ListAgentRunnerHostsResponse(BaseModel):
     )
     host_settings: dict[str, int] = Field(
         default_factory=dict, description="Runtime settings set for every server."
+    )
+    host_settings_revision: int = Field(
+        0, description="Raised by one with each change of `host_settings` or `active_host`."
     )
     host_setting_definitions: list[HostSettingDefinition] = Field(
         default_factory=list,
@@ -276,19 +280,3 @@ class SetHostSlotsRequest(BaseModel):
         le=HOST_CONCURRENCY_MAX_SLOTS,
         description="At least two, because a fork runs beside its parent. Null is the host's default.",
     )
-
-
-class SetHostSettingsRequest(BaseModel):
-    """Set or clear runtime settings, for every server or for one."""
-
-    settings: dict[str, StrictInt | None] = Field(
-        ...,
-        min_length=1,
-        max_length=MAX_SETTINGS_KEYS,
-        description="The settings to change, by key; null clears one. Settings not named are kept.",
-    )
-
-    @field_validator("settings")
-    @classmethod
-    def _known_and_in_bounds(cls, value: dict[str, int | None]) -> dict[str, int | None]:
-        return validate_admin_change(value)

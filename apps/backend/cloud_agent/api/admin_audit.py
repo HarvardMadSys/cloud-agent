@@ -2,32 +2,41 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, HTTPException, Query
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.deps import get_required_storage
+from cloud_agent.application.audit_view import audit_actor
 from cloud_agent.domain.audit import (
     PEOPLE,
     AuditCategory,
+    AuditKind,
     actions_in,
-    actor_account_id,
-    actor_token_id,
     audit_action,
 )
-from cloud_agent.ports import AuditLogQueries  # noqa: TC001 — FastAPI resolves this at runtime.
+from cloud_agent.domain.configuration import (
+    WHAT_NAMES_ONE,
+    DocumentName,
+    names_one,
+)
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
 from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
-    AuditActorToken,
+    AuditedChange,
     AuditWriteFailures,
 )
-from cloud_agent_shared.storable_fields import DbBigint
+from cloud_agent.schemas.hosts import HOST_NAME_PATTERN
+from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 MAX_PAGE = 100
 
@@ -36,20 +45,7 @@ FAILURE_WINDOW = timedelta(days=7)
 MAX_TEXT = 200
 
 
-class _AdminAuditStorage(Protocol):
-    """The one capability this module reaches the storage layer for."""
-
-    audit_log: AuditLogQueries
-
-
-def get_audit_log_queries(
-    store: _AdminAuditStorage | None = Depends(get_storage),
-) -> AuditLogQueries:
-    """Expose only the audit trail's read to this route."""
-    return require_store(store).audit_log
-
-
-router = admin_router("/admin/agent/audit-log")
+router = admin_router("/v1/admin/audit-log")
 
 
 def _text(value: str | None) -> str | None:
@@ -57,33 +53,34 @@ def _text(value: str | None) -> str | None:
     return (value or "").strip() or None
 
 
-def _actor_token(row: dict[str, Any]) -> AuditActorToken | None:
-    token_id = actor_token_id(row.get("actor_id"))
-    if token_id is None:
+def _actions(category: AuditCategory | None, kind: AuditKind | None) -> tuple[str, ...]:
+    """The actions two filters leave; none narrows nothing, and no match is a name no row has."""
+    if category is None and kind is None:
+        return ()
+    return actions_in(category, kind) or ("",)
+
+
+def _setting(
+    document: DocumentName | None, host: str | None, allocation_id: str | None, key: str | None
+) -> tuple[DocumentName, str | None, str] | None:
+    """The setting to keep to, or ``None`` when none is asked for."""
+    if not names_one(document, host=host, allocation_id=allocation_id):
+        raise HTTPException(422, WHAT_NAMES_ONE)
+    if document is None and key is None:
         return None
-    return AuditActorToken(
-        id=token_id,
-        name=row.get("actor_token_name"),
-        owner_account_id=row.get("actor_token_owner_id"),
-    )
+    if document is None or key is None:
+        raise HTTPException(422, "Pass document and setting together.")
+    return document, host or allocation_id, key
 
 
 def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
-    details = row.get("details")
-    details = details if isinstance(details, dict) else None
     declared = audit_action(row["action"])
     return AdminAuditLogEntry(
         id=row["id"],
         action=row["action"],
         category=declared.category if declared is not None else None,
         kind=declared.kind if declared is not None else None,
-        actor_id=row.get("actor_id"),
-        actor_type=row["actor_type"],
-        actor_account_id=actor_account_id(row.get("actor_id")),
-        actor_label=row.get("actor_label"),
-        actor_deleted=bool(row.get("actor_deleted")),
-        actor_erased=bool(row.get("actor_erased")),
-        actor_token=_actor_token(row),
+        **audit_actor(row),
         admin_ip=row["admin_ip"],
         target_user_id=row.get("target_user_id"),
         subject_label=row.get("subject_label"),
@@ -92,7 +89,8 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         target_type=row["target_type"],
         target_id=row["target_id"],
         target_label=row.get("target_label"),
-        details=details,
+        details=row["details"],
+        changes=[AuditedChange(**asdict(change)) for change in row["changes"]],
         success=row["success"],
         outcome=row["outcome"],
         result=row.get("result"),
@@ -106,6 +104,13 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
 @router.get("", response_model=AdminAuditLogResponse)
 async def list_admin_audit_log(
     category: AuditCategory | None = None,
+    kind: AuditKind | None = Query(
+        None,
+        description=(
+            "Only actions of this kind: ``change`` leaves out those that only opened someone's "
+            "data, ``access``, and accounts changing themselves, ``self_service``."
+        ),
+    ),
     actors: Literal["people", "all"] = Query(
         "people",
         description=(
@@ -119,6 +124,32 @@ async def list_admin_audit_log(
     ),
     target_type: str | None = Query(None, max_length=64),
     target_id: str | None = Query(None, max_length=512),
+    document: DocumentName | None = Query(
+        None, description="The document of the configuration that has ``setting``."
+    ),
+    setting: str | None = Query(
+        None,
+        min_length=1,
+        max_length=128,
+        pattern=NO_NUL_PATTERN,
+        description=(
+            "Only the saves that changed this setting, by its key: the records of "
+            "``/v1/admin/configuration/history``. With ``actors=all`` they are all there."
+        ),
+    ),
+    host: str | None = Query(
+        None,
+        max_length=253,
+        pattern=HOST_NAME_PATTERN,
+        description="The server whose own ``setting`` it is, with the document ``server``.",
+    ),
+    allocation_id: str | None = Query(
+        None,
+        min_length=1,
+        max_length=128,
+        pattern=NO_NUL_PATTERN,
+        description="The allocation whose ``setting`` it is, with the document ``lease``.",
+    ),
     action: str | None = Query(
         None,
         max_length=MAX_TEXT,
@@ -153,7 +184,7 @@ async def list_admin_audit_log(
     ),
     before: DbBigint | None = Query(None, ge=1, description="Return entries older than this id."),
     limit: int = Query(50, ge=1, le=MAX_PAGE),
-    queries: AuditLogQueries = Depends(get_audit_log_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminAuditLogResponse:
     """Return recorded actions, newest first, a page at a time."""
     if (target_type is None) != (target_id is None):
@@ -162,11 +193,12 @@ async def list_admin_audit_log(
         )
     if since is not None and until is not None and since >= until:
         raise HTTPException(status_code=422, detail="since must be before until.")
-    rows = await queries.list_admin_actions(
-        actions=actions_in(category) if category is not None else (),
+    rows = await store.audit_log.list_admin_actions(
+        actions=_actions(category, kind),
         actor_types=PEOPLE if actors == "people" else (),
         subject_user_id=user,
         target=(target_type, target_id) if target_type and target_id else None,
+        setting=_setting(document, host, allocation_id, setting),
         action=_text(action),
         actor=_text(actor),
         target_text=_text(target),
@@ -178,7 +210,9 @@ async def list_admin_audit_log(
         limit=limit + 1,
     )
     page = rows[:limit]
-    failures, latest = await queries.write_failures_since(datetime.now(UTC) - FAILURE_WINDOW)
+    failures, latest = await store.audit_log.write_failures_since(
+        datetime.now(UTC) - FAILURE_WINDOW
+    )
     return AdminAuditLogResponse(
         entries=[_entry(row) for row in page],
         next_before=page[-1]["id"] if len(rows) > limit else None,

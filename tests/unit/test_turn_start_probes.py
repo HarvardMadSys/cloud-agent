@@ -18,9 +18,9 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
+from cloud_agent_host.container.install_locks import install_lock
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.turn import group_reservation, shared_live_attempt
 from cloud_agent_shared import shared_protocol
@@ -174,7 +174,9 @@ def _run_turn(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
-    prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
+    prepared = SimpleNamespace(
+        import_into=lambda *_args, **_kwargs: _JOB.base_sha, discard=lambda: None
+    )
     monkeypatch.setattr(
         shared_live_attempt, "GitSourcePrefetch", lambda *_args, **_kwargs: prepared
     )
@@ -197,17 +199,11 @@ def _run_turn(
         "context_status": "new",
         "resident_state": resident_state,
     }
-    supervisor.initial_archive_status.return_value = {
-        "enabled": False,
-        "prepared": False,
-        "stored": False,
-    }
-    supervisor.capture_initial_archive.return_value = {"enabled": False, "stored": False}
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
+    supervisor.send_step.return_value = {"native_session_id": "native-1"}
     if configure is not None:
         configure(supervisor)
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
@@ -257,7 +253,7 @@ def test_a_vendor_release_is_on_no_path_until_its_member_copies_it_in(monkeypatc
 
 
 def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(monkeypatch):
-    """Neither exec can see the other; both end before the workspace is archived."""
+    """Neither exec can see the other; both end before the workspace counts as finished."""
     together = threading.Barrier(2, timeout=30)
     done: list[str] = []
 
@@ -271,42 +267,35 @@ def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(mon
         done.append("permissions")
 
     manager = Mock()
-    manager.prepare_shared_workspace.side_effect = open_to_group
-
-    def archive_last(supervisor: Mock) -> None:
-        def capture(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-            done.append("archive")
-            return {"enabled": False, "stored": False}
-
-        supervisor.capture_initial_archive.side_effect = capture
+    manager.files.prepare_shared_workspace.side_effect = open_to_group
+    manager.markers.mark_workspace_finished.side_effect = lambda *_args, **_kwargs: done.append(
+        "marker"
+    )
 
     retained, finish = _run_turn(
         monkeypatch,
         resident_state="stopped",
         has_binary=look,
         manager=manager,
-        configure=archive_last,
     )
 
     assert sorted(done[:2]) == ["binary", "permissions"]
-    assert done[2:] == ["archive"]
+    assert done[2:] == ["marker"]
     retained.has_binary.assert_called_once()
     assert not any("is not installed" in str(call) for call in finish.call_args_list)
 
 
 def test_a_workspace_that_cannot_be_opened_to_the_group_still_fails_the_turn(monkeypatch):
     manager = Mock()
-    manager.prepare_shared_workspace.side_effect = SandboxError("permission preparation failed")
-
-    def no_archive(supervisor: Mock) -> None:
-        supervisor.capture_initial_archive.side_effect = AssertionError("must not be archived")
+    manager.files.prepare_shared_workspace.side_effect = SandboxError(
+        "permission preparation failed"
+    )
 
     _retained, finish = _run_turn(
         monkeypatch,
         resident_state="stopped",
         has_binary=True,
         manager=manager,
-        configure=no_archive,
     )
 
     assert finish.call_args.args[0] == "failed"

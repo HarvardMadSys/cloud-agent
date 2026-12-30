@@ -32,8 +32,14 @@ cannot tell the effect of runs in full, so a wrong choice runs too much:
   limits changed, and every file when a pattern or a top-level rule changed.
   A new page lints every file, since one that links to it may now have to use
   `next/link`.
+- The web app's tests and scripts read a few files outside it (`READ_BY_WEB`),
+  such as the examples in tests/fixtures/ that hold the server and the browser
+  to one rule. A change to one counts as a change to the web app: the import
+  graph has the files that a test imports, and the tests that read files from
+  disk always run.
 - `Web builds` is skipped when the web app's changes are only unit tests,
-  Markdown, the ESLint ratchets or the backend's OpenAPI snapshot: the build,
+  Markdown, the ESLint ratchets, the backend's OpenAPI snapshot or those
+  examples: the build,
   its runtime check and the browser tests read none of them, and the type
   check and ESLint that `next build` repeats run in `Web` on every such
   change.
@@ -70,6 +76,14 @@ ROOT = Path(__file__).resolve().parents[1]
 READERS = "tests/reads_docs_or_web.txt"
 WEB = "apps/frontend/"
 OPENAPI = "apps/backend/openapi.json"
+#: The files outside the web app that its tests and scripts read. The `web`
+#: filter of ci.yml's classifier names them too; a test derives both from what
+#: the web app's sources name.
+READ_BY_WEB = re.compile(
+    rf"^{re.escape(OPENAPI)}$|^deploy/release/artifact_catalog\.json$"
+    r"|^tests/fixtures/(?:(?:edit_line_counts|goal_reports|side_chat_job_receipt)\.json$"
+    r"|trajectory(?:_events)?/)"
+)
 
 #: The checks themselves, and what they select with.
 CI_ITSELF = re.compile(
@@ -97,17 +111,17 @@ FROM_IMPORT = re.compile(r"^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]
 PLAIN_IMPORT = re.compile(r"^[ \t]*import[ \t]+([\w., \t]+)", re.M)
 
 CODE = r"\.(?:js|jsx|ts|tsx|cjs|cjsx|cts|ctsx|mjs|mjsx|mts|mtsx)$"
-#: Web app files whose effect on the unit tests the import graph decides.
+#: Files whose effect on the web app's unit tests the import graph decides.
 UNIT_TEST_INPUTS = re.compile(
     rf"^apps/frontend/(?:(?:src|scripts|e2e)/.*{CODE}|src/.*\.json$|.*\.md$"
     r"|eslint-ratchet\.json$|eslint-test-ratchet\.json$)"
-    rf"|^{re.escape(OPENAPI)}$"
+    rf"|{READ_BY_WEB.pattern}"
 )
-#: Web app files that no build, runtime check or browser test reads.
+#: Files read by the web app that no build, runtime check or browser test reads.
 NOT_BUILT = re.compile(
     rf"^apps/frontend/(?!e2e/)(?:.*\.(?:test|spec){CODE}|.*\.md$"
     r"|eslint-ratchet\.json$|eslint-test-ratchet\.json$)"
-    rf"|^{re.escape(OPENAPI)}$"
+    rf"|^{re.escape(OPENAPI)}$|^tests/fixtures/"
 )
 #: What VS Code on a task's workspace is made of: its own files, its packages,
 #: what builds every module, the policy its page runs under with all that the
@@ -333,7 +347,7 @@ def plan(
     if not web:
         result.reasons.append("web: no web app change, the web jobs are skipped")
         return result
-    web_paths = [path for path in paths if path.startswith(WEB) or path == OPENAPI]
+    web_paths = [path for path in paths if path.startswith(WEB) or READ_BY_WEB.search(path)]
     if len(web_paths) > MAX_LISTED:
         result.reasons.append(f"web: {len(web_paths)} changed files, every web check runs in full")
         return result

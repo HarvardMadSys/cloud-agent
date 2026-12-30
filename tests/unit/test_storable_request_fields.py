@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import pytest
 from pydantic import BaseModel, ValidationError
 
 from cloud_agent.schemas import resources, workers
@@ -31,7 +30,6 @@ _UNBOUNDED = {
     "UploadArchivePart.content_length": "signed into a request to S3, never stored",
     "HostHeartbeatRequest.settings_applied": "reported_values drops one out of range",
     "HostHeartbeatRequest.settings_local": "reported_values drops one out of range",
-    "SetHostSettingsRequest.settings": "validate_admin_change holds each to its setting's range",
     "SandboxIncident.details": "kept as jsonb, which holds a number of any size",
     **dict.fromkeys(
         (
@@ -114,13 +112,13 @@ def test_every_integer_a_request_carries_has_a_bound() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
+def test_a_number_for_an_integer_column_is_bounded_by_it() -> None:
+    integers = _request_integers()
+    names = [
         "AgentPendingMessageSendNow.revision",
         "AgentPendingMessageUpdate.revision",
-        "DELETE /v1/agent/skills/{skill_id} revision",
-        "DELETE /v1/agent/threads/{thread_id}/messages/{message_id} revision",
+        "DELETE /v1/skills/{skill_id} revision",
+        "DELETE /v1/tasks/{task_id}/messages/{message_id} revision",
         "GoalInput.max_rounds",
         "GoalRequest.revision",
         "GoalRevisionRequest.revision",
@@ -129,10 +127,9 @@ def test_every_integer_a_request_carries_has_a_bound() -> None:
         "WorkerProcessObservation.tool_call_seqs",
         "WorkerToolCallResources.call_seq",
         "WorkerToolCallResources.process_count",
-    ],
-)
-def test_a_number_for_an_integer_column_is_bounded_by_it(name: str) -> None:
-    assert {found["maximum"] for found in _request_integers()[name]} == {INTEGER_MAX}
+    ]
+    bounds = {name: {found["maximum"] for found in integers[name]} for name in names}
+    assert bounds == {key: {INTEGER_MAX} for key in names}
 
 
 _GENERATIONS = {
@@ -166,10 +163,8 @@ _TURN = {
 }
 
 
-@pytest.mark.parametrize("text", ["name\x00", "name\ud800"], ids=["nul", "surrogate"])
-@pytest.mark.parametrize(
-    ("model", "body", "names"),
-    [
+def test_a_host_names_nothing_with_a_character_postgres_refuses() -> None:
+    requests: list[tuple[type[BaseModel], dict[str, Any], list[str]]] = [
         (workers.WorkerClaimRequest, {"attestation": {}}, ["worker_id"]),
         (
             workers.WorkerSandboxReserveRequest,
@@ -198,17 +193,21 @@ _TURN = {
             ["native_session_id", "base_sha"],
         ),
         (resources.WorkerTurnResourcesRequest, _TURN, ["measurement_id"]),
-    ],
-    ids=lambda value: value.__name__ if isinstance(value, type) else "",
-)
-def test_a_host_names_nothing_with_a_character_postgres_refuses(
-    model: type[BaseModel], body: dict[str, Any], names: list[str], text: str
-) -> None:
-    model.model_validate({**body, **dict.fromkeys(names, "name-one")})
-    for name in names:
-        with pytest.raises(ValidationError) as refused:
-            model.model_validate({**body, **dict.fromkeys(names, "name-one"), name: text})
-        assert [error["loc"] for error in refused.value.errors()] == [(name,)]
+    ]
+    wrong = []
+    for model, body, names in requests:
+        whole = {**body, **dict.fromkeys(names, "name-one")}
+        model.model_validate(whole)
+        for name in names:
+            for text in ("name\x00", "name\ud800"):
+                refused = []
+                try:
+                    model.model_validate({**whole, name: text})
+                except ValidationError as error:
+                    refused = [found["loc"] for found in error.errors()]
+                if refused != [(name,)]:
+                    wrong.append((model.__name__, name, text, refused))
+    assert not wrong
 
 
 def test_what_a_host_describes_itself_with_is_cleaned() -> None:

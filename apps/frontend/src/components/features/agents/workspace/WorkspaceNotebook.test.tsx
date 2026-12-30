@@ -41,7 +41,7 @@ describe('a notebook', () => {
       },
     ]);
     expect(screen.getByRole('group', { name: 'Code' })).toHaveTextContent('import os');
-    expect(screen.getByText('import')).toHaveClass('text-purple-700');
+    expect(screen.getByText('import')).toHaveClass('text-hue-plum');
     expect(container).toHaveTextContent('[4]');
     expect(screen.getByRole('group', { name: 'Output' })).toHaveTextContent('a b');
     expect(screen.getByRole('img', { name: 'Output image' })).toHaveAttribute(
@@ -62,6 +62,32 @@ describe('a notebook', () => {
     show([{ cell_type: 'code', source: 'x', outputs: [{ output_type: 'display_data', data }] }]);
     expect(screen.getByText('<Figure size 640x480>')).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('gives the frame of a drawing the height of the drawing', () => {
+    const drawing = (attributes: string) => ({
+      output_type: 'display_data',
+      data: {
+        'image/svg+xml': `<svg xmlns="http://www.w3.org/2000/svg"${attributes}><g/></svg>`,
+      },
+    });
+    const outputs = [drawing(' width="40pt" id="a" height="30" stroke-width="2"'), drawing('')];
+    const { container } = show([{ cell_type: 'code', source: 'x', outputs }]);
+    const frames = screen.getAllByRole('img', { name: 'Output image' });
+    expect(frames.map((frame) => frame.getAttribute('sandbox'))).toEqual(['', '']);
+    const sizes = [...container.querySelectorAll('img')].map((image) =>
+      decodeURIComponent(image.src.slice(image.src.indexOf(',') + 1)),
+    );
+    expect(sizes).toEqual([
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40pt" height="30"/>',
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    ]);
+  });
+
+  it('says so in place of an output that is no drawing', () => {
+    const data = { 'image/svg+xml': '<svg>' };
+    show([{ cell_type: 'code', source: 'x', outputs: [{ output_type: 'display_data', data }] }]);
+    expect(screen.getByText('This image could not be decoded.')).toBeInTheDocument();
   });
 
   it('follows a link to a heading in another cell and to a file beside it', () => {

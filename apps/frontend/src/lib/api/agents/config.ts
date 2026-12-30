@@ -43,7 +43,7 @@ export type AgentConfigApi = Sent<Omit<ApiSchemas['AgentConfigResponse'], 'named
 export interface AgentConfigRead {
   /** Ask GitHub again instead of reusing the service's minute-old answer. */
   fresh?: boolean;
-  /** Ask GitHub again if it has just failed. That failure answers for half a minute otherwise. */
+  /** Ask GitHub again if it has just failed or withheld some, instead of reusing that answer. */
   retry?: boolean;
 }
 
@@ -51,5 +51,5 @@ export async function getAgentConfig({
   fresh,
   retry,
 }: AgentConfigRead = {}): Promise<AgentConfigApi> {
-  return requestJson(`/v1/agent/config${fresh ? '?fresh=true' : retry ? '?retry=true' : ''}`);
+  return requestJson(`/v1/config${fresh ? '?fresh=true' : retry ? '?retry=true' : ''}`);
 }

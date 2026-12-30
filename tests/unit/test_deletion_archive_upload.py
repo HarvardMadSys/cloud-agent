@@ -38,9 +38,9 @@ from cloud_agent.domain.sandbox_deletion import (
     DELETION_RETRY_MAX_ATTEMPTS,
     DELETION_RETRY_WINDOW_SECONDS,
     DeletionFailure,
+    DeletionFailureDecision,
     decide_deletion_failure,
 )
-from cloud_agent.ports.sandbox import DeletionFailureDecision
 from cloud_agent.sandbox_archive.sandbox_archive import (
     ArchiveParts,
     S3SandboxArchiveStore,
@@ -51,22 +51,38 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.workers import sandbox_deletion as worker
-from cloud_agent_host.archive import sandbox_deletion_backup as deletion_backup
 from cloud_agent_host.archive.deletion_upload import archive_checksums, send_parts
+from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
 from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import _shut_down, create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.supervisor import sandbox_deletion_backup as deletion_backup
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_deletion import (
+    DELETE_ARCHIVED,
+    PREPARE_ARCHIVE,
+    READ_SANDBOX,
+    SEND_ARCHIVE,
+    AbortedDeletion,
+    AbsentSandbox,
+    ArchivedDeletion,
+    DiscardedSandbox,
+    PreparedArchive,
+    SandboxArchiveUploadRequest,
+    SentParts,
+    StoredPart,
+)
 from cloud_agent_shared.sandbox_archive_settings import GIB, SandboxArchivePolicy
 
 PART_BYTES = 1024
@@ -360,18 +376,19 @@ class Deletion:
         assert self.bucket.uploads == {}
 
 
-def _upload_body(archive, upload_id, signed):
-    """What the control plane sends the host for some parts."""
-    return {
-        "request_id": "delete-1",
-        "generation": 2,
-        "expected_container_id": CONTAINER_ID,
-        "archive_key": KEY,
-        "sha256": archive.sha256,
-        "size_bytes": archive.size_bytes,
-        "upload_id": upload_id,
-        "parts": signed,
-    }
+async def _send_parts(deletion, archive, upload_id, signed):
+    """What the host answers when the control plane has it send some parts."""
+    upload = SandboxArchiveUploadRequest(
+        request_id="delete-1",
+        generation=2,
+        expected_container_id=CONTAINER_ID,
+        archive_key=KEY,
+        sha256=archive.sha256,
+        size_bytes=archive.size_bytes,
+        upload_id=upload_id,
+        parts=signed,
+    )
+    return await deletion.client.send(SEND_ARCHIVE, upload, thread_id="thread-origin")
 
 
 @pytest.fixture
@@ -486,10 +503,8 @@ async def test_a_part_list_unlike_what_s3_stored_creates_no_object(deletion, wro
     count = len(archive.part_sha256s)
     upload_id = await deletion.archives.start_upload(KEY)
     signed = await deletion.archives.sign_parts(KEY, upload_id, archive, list(range(1, count + 1)))
-    sent = await deletion.client.upload_sandbox_deletion_archive(
-        "thread-origin", _upload_body(archive, upload_id, signed)
-    )
-    etags = {part["number"]: part["etag"] for part in sent["parts"]}
+    sent = await _send_parts(deletion, archive, upload_id, signed)
+    etags = {part.number: part.etag for part in sent.parts}
     sums = archive.part_sha256s
     if wrong == "etag":
         etags[2] = etags[3]
@@ -544,12 +559,17 @@ async def test_an_archive_recorded_after_a_single_put_still_verifies(deletion):
         await deletion.archives.verify_archive(uri, "0" * 64, len(body), None)
 
 
-def _once_after(owner, name, raised, monkeypatch, *, before=False):
-    """Have the control plane end once, as soon as ``owner.name`` has answered."""
+def _once_after(owner, name, raised, monkeypatch, *, asks=None, before=False):
+    """Have the control plane end once, as soon as ``owner.name`` has answered.
+
+    ``asks`` is the call to the host after which it ends, where ``name`` sends them all.
+    """
     call = getattr(owner, name)
     pending = [raised]
 
     async def answer(*args, **kwargs):
+        if asks is not None and args[0] is not asks:
+            return await call(*args, **kwargs)
         if before and pending:
             raise pending.pop()
         result = await call(*args, **kwargs)
@@ -569,15 +589,15 @@ async def test_a_deletion_goes_on_after_the_control_plane_ended_at_any_step(
     deletion, monkeypatch, step, ending, host_restarts
 ):
     raised = _Killed() if ending == "killed" else asyncio.CancelledError()
-    owner, name = {
-        "prepared": (deletion.client, "prepare_sandbox_deletion"),
-        "some parts": (deletion.client, "upload_sandbox_deletion_archive"),
-        "all parts": (deletion.archives, "complete_upload"),
-        "completed": (deletion.archives, "complete_upload"),
-        "recorded": (deletion.ledger, "record_admin_sandbox_archive"),
-        "removed": (deletion.client, "commit_sandbox_deletion"),
+    owner, name, asks = {
+        "prepared": (deletion.client, "send", PREPARE_ARCHIVE),
+        "some parts": (deletion.client, "send", SEND_ARCHIVE),
+        "all parts": (deletion.archives, "complete_upload", None),
+        "completed": (deletion.archives, "complete_upload", None),
+        "recorded": (deletion.ledger, "record_admin_sandbox_archive", None),
+        "removed": (deletion.client, "send", DELETE_ARCHIVED),
     }[step]
-    _once_after(owner, name, raised, monkeypatch, before=step == "all parts")
+    _once_after(owner, name, raised, monkeypatch, asks=asks, before=step == "all parts")
     with monkeypatch.context() as patch, pytest.raises(type(raised)):
         if ending == "killed":
             # A killed process cleans nothing up; the next attempt drops its upload.
@@ -850,11 +870,9 @@ async def test_two_workers_on_one_request_leave_an_archive_the_host_accepts(dele
     async def send(name, chosen):
         upload_id = uploads[name]
         signed = await deletion.archives.sign_parts(KEY, upload_id, archive, chosen)
-        answer = await deletion.client.upload_sandbox_deletion_archive(
-            "thread-origin", _upload_body(archive, upload_id, signed)
-        )
+        answer = await _send_parts(deletion, archive, upload_id, signed)
         if name == completes:
-            etags.update({part["number"]: part["etag"] for part in answer["parts"]})
+            etags.update({part.number: part.etag for part in answer.parts})
 
     for name, chosen in (
         ("first", numbers[:half]),
@@ -935,6 +953,50 @@ async def test_a_manager_that_ends_and_stays_away_is_waited_for_without_an_admin
 # -- what the control plane checks of a host's answers ----------------------------------
 
 
+@pytest.mark.parametrize("then", ["delete", "abort", "discard"])
+async def test_a_receipt_has_only_fields_that_the_contract_names(deletion, then):
+    """The host leaves out what the type of the answer does not have."""
+    sent_as = {
+        "prepare": PreparedArchive,
+        "upload": SentParts,
+        "commit": ArchivedDeletion,
+        "abort": AbortedDeletion,
+        "discard": DiscardedSandbox,
+        "discard_absent": AbsentSandbox,
+    }
+    archive = ArchiveParts.from_receipt(deletion.service.prepare(deletion.identity))
+    upload_id = await deletion.archives.start_upload(KEY)
+    numbers = list(range(1, len(archive.part_sha256s) + 1))
+    # Nobody completes the upload, so the receipts name it.
+    signed = await deletion.archives.sign_parts(KEY, upload_id, archive, numbers)
+    named = {"sha256": archive.sha256, "size_bytes": archive.size_bytes}
+    receipts = {
+        "upload": deletion.service.upload(
+            deletion.identity,
+            **named,
+            upload_id=upload_id,
+            parts={part.pop("number"): SignedArchiveRequest("PUT", **part) for part in signed},
+        ),
+        "prepare": deletion.service.prepare(deletion.identity),
+    }
+    if then == "delete":
+        receipts["commit"] = deletion.service.commit(deletion.identity, **named)
+    elif then == "abort":
+        receipts["abort"] = deletion.service.abort(deletion.identity)
+    else:
+        without = replace(deletion.identity, archive_key="")
+        receipts["discard"] = deletion.service.discard(without, sandbox_id="sandbox-1")
+        receipts["discard_absent"] = deletion.service.discard_absent(
+            "delete-2", thread_id="thread-origin", sandbox_id="sandbox-1", generation=2
+        )
+
+    assert {step: set(receipt) for step, receipt in receipts.items()} == {
+        step: set(sent_as[step].model_fields) for step in receipts
+    }
+    for part in receipts["upload"]["parts"]:
+        assert set(part) == set(StoredPart.model_fields)
+
+
 @pytest.mark.parametrize("route", ["prepare", "upload"])
 @pytest.mark.parametrize("field", ["request_id", "container_id", "archive_key"])
 async def test_an_answer_for_another_request_or_container_completes_nothing(deletion, route, field):
@@ -959,8 +1021,8 @@ async def test_an_upload_answer_for_other_bytes_completes_nothing(deletion, chan
 async def test_a_sandbox_held_for_another_request_is_not_archived(deletion, held_by):
     """The host holds it for this one too, from an earlier attempt, and answers it busy."""
     deletion.service.prepare(replace(deletion.identity, request_id=held_by))
-    status = await deletion.client.shared_chat_sandbox_status("thread-origin")
-    assert (status["group_busy"], status["archive_request_id"]) == (True, held_by)
+    status = await deletion.client.send(READ_SANDBOX, NoFields(), thread_id="thread-origin")
+    assert (status.group_busy, status.archive_request_id) == (True, held_by)
     assert await deletion.attempt()
     if held_by == "delete-1":
         deletion.check_deleted()
@@ -974,19 +1036,18 @@ async def test_a_claim_is_renewed_while_the_host_packs_and_a_lost_one_ends_the_u
     deletion, monkeypatch
 ):
     monkeypatch.setattr(worker, "CLAIM_RENEWAL_SECONDS", 0.01)
-    prepare = deletion.client.prepare_sandbox_deletion
+    send = deletion.client.send
 
-    async def slow(*args):
-        while deletion.ledger.renewals < 3:
-            await asyncio.sleep(0.01)
-        return await prepare(*args)
+    async def slow(call, *args, **kwargs):
+        if call is PREPARE_ARCHIVE:
+            while deletion.ledger.renewals < 3:
+                await asyncio.sleep(0.01)
+        if call is SEND_ARCHIVE:
+            deletion.ledger.owned = False
+            await asyncio.Event().wait()
+        return await send(call, *args, **kwargs)
 
-    async def never(*_args):
-        deletion.ledger.owned = False
-        await asyncio.Event().wait()
-
-    monkeypatch.setattr(deletion.client, "prepare_sandbox_deletion", slow)
-    monkeypatch.setattr(deletion.client, "upload_sandbox_deletion_archive", never)
+    monkeypatch.setattr(deletion.client, "send", slow)
     assert await asyncio.wait_for(deletion.attempt(), timeout=10)
     deletion.check_kept()
     # Another worker has the request, so this one leaves the host's archive alone.

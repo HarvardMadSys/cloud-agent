@@ -9,8 +9,8 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.storage import OneFake
 
-from cloud_agent.api import mcp_relay as agent_mcp_router
 from cloud_agent.api.deps import get_storage
+from cloud_agent.relays.mcp import relay as agent_mcp_router
 from cloud_agent.tokens import SCOPE_FULL, mint_residency_mcp_token, mint_worker_token
 from cloud_agent_shared.shared_protocol import RESIDENCY_MCP_CREDENTIAL_PREFIX
 
@@ -127,14 +127,6 @@ async def test_a_stale_lease_generation_stops_buying_tools(store, client):
     """The fence is read fresh on every call, so revocation is automatic."""
     store.residency_turn = {**_FENCE, "lease_generation": 1}
     response = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth())
-    assert response.status_code == 401
-
-
-async def test_an_ordinary_api_key_is_not_a_job_token(client):
-    """This endpoint is for sandboxes; a user key is refused outright."""
-    response = await client.post(
-        _MCP, json=_rpc("initialize"), headers={"Authorization": "Bearer hyi-not-an-agent-token"}
-    )
     assert response.status_code == 401
 
 

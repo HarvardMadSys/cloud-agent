@@ -8,9 +8,6 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_core import InitErrorDetails, ValidationError
 
-from cloud_agent.attachments.models import (
-    AttachmentRef,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.domain.goals import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     GoalReportOutcome,
@@ -18,12 +15,13 @@ from cloud_agent.domain.goals import (  # noqa: TC001 — Pydantic resolves anno
 )
 from cloud_agent.domain.projects import PROJECT_ID_PATTERN
 from cloud_agent.domain.source_control import REPO_PATTERN, is_ref_name
-from cloud_agent.goals.models import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    GoalView,
-)
 from cloud_agent.schemas._prompts import _visible_prompt
+from cloud_agent.schemas.attachments import (
+    AttachmentRef,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 from cloud_agent.schemas.goals import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     GoalInput,
+    GoalView,
 )
 from cloud_agent.schemas.mcp import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     McpBindingInput,
@@ -32,11 +30,7 @@ from cloud_agent.schemas.mcp import (  # noqa: TC001 — Pydantic resolves annot
 from cloud_agent.schemas.projects import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     ThreadRepositoryView,
 )
-from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    AgentAttemptSummary,
-    AttemptResources,
-)
-from cloud_agent.skills.models import (
+from cloud_agent.schemas.skills import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.event_payloads import nested_past
@@ -265,7 +259,7 @@ class AgentJobResponse(BaseModel):
     project_name: str | None = None
     repositories: list[ThreadRepositoryView] = Field(default_factory=list)
     task_prompt: str
-    #: Thread pages may preview wide fields; ``GET /jobs/{id}`` returns full detail.
+    #: Thread pages may preview wide fields; ``GET /v1/turns/{turn_id}`` returns full detail.
     thread_preview: bool = False
     title: str | None = None
     title_source: str | None = None
@@ -322,8 +316,8 @@ class AgentJobResponse(BaseModel):
     updated_at: str | None = None
     pinned_at: str | None = None
     archived_at: str | None = None
-    # The telemetry fields below are populated only by ``GET /jobs/{id}``: null elsewhere
-    # means "not fetched", which is not ``resources.coverage == 0``.
+    # The telemetry fields below are populated only by ``GET /v1/turns/{turn_id}``: null elsewhere
+    # means "not fetched".
     telemetry_attempt_id: int | None = None
     continuity_mode: Literal["hot", "warm_native"] | None = None
     context_status: Literal["new", "live", "restored", "lost"] | None = None
@@ -349,14 +343,10 @@ class AgentJobResponse(BaseModel):
         default_factory=list,
         description="All pull requests opened by this conversation through the GitHub relay, newest first.",
     )
-    workspace_epoch: int | None = None
     # The newest attempt's clocks, not queue time or a sum across attempts.
     started_at: str | None = None
     finished_at: str | None = None
     duration_ms: int | None = None
-    resources: AttemptResources | None = None
-    # Summaries only; an attempt's details have their own endpoint.
-    attempt_telemetry: list[AgentAttemptSummary] = Field(default_factory=list)
     # The composer is gated on these.
     github_connected: bool = False
     github_install_url: str | None = None

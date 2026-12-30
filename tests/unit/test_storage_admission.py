@@ -14,10 +14,10 @@ from tests.support.owners import connection_access
 from tests.support.process_backend import ProcessBackend
 from tests.unit.test_runner_host_service import FakeHeartbeat, service as service
 
-from cloud_agent_host import storage_admission
+from cloud_agent_host import local_settings, storage_admission
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.host_capacity import StorageMissing, StorageSample
-from cloud_agent_host.service import host_service, local_settings, runner_stop
+from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_host.service.host_runtime import HANDOVER_DECLINED, encode_turn
 from cloud_agent_host.turn import turn_child
 
@@ -68,12 +68,10 @@ def test_existing_sandbox_resume_does_not_depend_on_available_disk_space(monkeyp
     monkeypatch.setattr(
         local_settings, "new_sandbox_storage_error", lambda **kw: called.append(kw) or "disk full"
     )
-    assert (
-        local_settings._new_sandbox_storage_error(job, {"storage_min_available_mib": 2048}) is None
-    )
+    assert turn_child._new_sandbox_storage_error(job, {"storage_min_available_mib": 2048}) is None
     assert called == []
     assert (
-        local_settings._new_sandbox_storage_error(
+        turn_child._new_sandbox_storage_error(
             replace(job, thread_sandbox=None), {"storage_min_available_mib": 2048}
         )
         == "disk full"

@@ -12,34 +12,42 @@ const labels = (element: HTMLElement) =>
 afterEach(cleanup);
 
 describe('AdminSectionLinks', () => {
-  it('lists the Overview, then what an administrator governs, named groups, and Settings last', () => {
+  it('lists the Overview, the users and Settings, then three named groups', () => {
     render(<AdminSectionLinks current="settings" />);
     const nav = screen.getByRole('navigation', { name: 'Admin sections' });
     expect(nav).toHaveAttribute('lang', 'en');
     expect(labels(nav)).toEqual([
       'Overview',
       'Users',
-      'Usage',
-      'Audit log',
+      'Settings',
       'Servers',
       'Sandboxes',
+      'Agents',
       'Models',
       'Activity',
+      'Usage',
       'Measurements',
+      'Security',
+      'Audit log',
       'Database',
-      'Settings',
     ]);
     expect(labels(within(nav).getByRole('group', { name: 'Infrastructure' }))).toEqual([
       'Servers',
       'Sandboxes',
+      'Agents',
       'Models',
     ]);
-    expect(labels(within(nav).getByRole('group', { name: 'Diagnostics' }))).toEqual([
+    expect(labels(within(nav).getByRole('group', { name: 'Monitoring' }))).toEqual([
       'Activity',
+      'Usage',
       'Measurements',
+    ]);
+    expect(labels(within(nav).getByRole('group', { name: 'Administration' }))).toEqual([
+      'Security',
+      'Audit log',
       'Database',
     ]);
-    expect(within(nav).getAllByRole('group')).toHaveLength(2);
+    expect(within(nav).getAllByRole('group')).toHaveLength(3);
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -49,7 +57,7 @@ describe('AdminSectionLinks', () => {
   it('keeps the Servers section at its address and marks it on a server page', () => {
     render(<AdminSectionLinks current="servers" />);
     const servers = screen.getByRole('link', { name: 'Servers' });
-    expect(servers).toHaveAttribute('href', '/admin/hosts');
+    expect(servers).toHaveAttribute('href', '/admin/servers');
     expect(servers).toHaveAttribute('aria-current', 'page');
   });
 

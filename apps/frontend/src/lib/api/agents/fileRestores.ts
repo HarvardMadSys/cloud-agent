@@ -7,7 +7,7 @@ export type FileChangesApi = Sent<ApiSchemas['FileChanges']>;
 
 export type FileRestoreApi = Sent<ApiSchemas['FileRestore']>;
 
-const path = (jobId: string) => `/v1/agent/jobs/${encodeURIComponent(jobId)}/files/restore`;
+const path = (jobId: string) => `/v1/tasks/${encodeURIComponent(jobId)}/files/restore`;
 
 const REFUSALS = {
   files_no_longer_saved: 'restore.noLongerSaved',

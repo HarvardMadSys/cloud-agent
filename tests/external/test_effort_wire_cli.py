@@ -46,14 +46,13 @@ from tests.support.compat_cli import FakeChatUpstream
 
 from cloud_agent.domain.model_connections import model_effort_offer
 from cloud_agent.domain.model_efforts import ListingRead, effort_facts
-from cloud_agent_host.runtimes import (
-    ClaudeCodeRuntime,
-    CodexRuntime,
+from cloud_agent_host.cli_connection import (
     ExactBaseUrl,
     MessagesBaseUrl,
     MessagesViaChatUrl,
     ResponsesViaChatUrl,
 )
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.model_connections import PROTOCOLS
 

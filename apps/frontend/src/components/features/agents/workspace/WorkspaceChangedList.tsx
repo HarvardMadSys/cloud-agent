@@ -2,15 +2,12 @@
 
 import { useT } from '@/components/providers';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 
 import type { AgentDiffFile } from '../types';
 import { FileGlyph } from './FileGlyph';
 import type { ChangeListFailure, WorkspaceChanges } from './useWorkspaceChanges';
-
-export function basename(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
-}
+import { basename } from './WorkspaceImage';
 
 export function dirname(path: string): string {
   const parts = path.split('/').filter(Boolean);
@@ -76,10 +73,10 @@ export function ChangedList({
           aria-current={selected === row.path ? 'true' : undefined}
           data-workspace-file={row.path}
           title={row.path}
-          className={`ui-focus-ring flex min-h-10 w-full items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left text-[13px] ${
+          className={`ui-focus-ring flex min-h-10 w-full items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left text-[13px] phone:gap-2.5 phone:text-[16px] phone:leading-5 [@media(pointer:coarse)]:min-h-11 ${
             selected === row.path
-              ? 'bg-gray-200/60 dark:bg-white/10 text-gray-900 dark:text-gray-50'
-              : 'text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10'
+              ? 'bg-border/80 text-foreground'
+              : 'text-foreground hover:bg-surface-hover'
           }`}
         >
           <FileGlyph name={basename(row.path)} />

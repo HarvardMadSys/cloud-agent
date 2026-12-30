@@ -276,7 +276,7 @@ test.describe('the link to Context insights', () => {
   test('reaches it when they fail', async ({ page }) => {
     await holdUsage(page);
     for (const read of ['containers', 'tokens', 'resources'])
-      await page.route(`**/v1/agent/usage/${read}*`, (route) =>
+      await page.route(`**/v1/usage/${read}*`, (route) =>
         route.fulfill({ status: 400, json: { error: { code: 'refused', message: 'No.' } } }),
       );
     await page.goto('/usage#usage-context-insights');
@@ -408,9 +408,7 @@ test.describe('where the page is', () => {
     await account.click();
     const all = ['containers', 'context', 'resources', 'tokens'] as const;
     await expect.poll(() => [...reads.sent].sort()).toEqual(all);
-    const answered = Promise.all(
-      all.map((read) => page.waitForResponse(`**/v1/agent/usage/${read}*`)),
-    );
+    const answered = Promise.all(all.map((read) => page.waitForResponse(`**/v1/usage/${read}*`)));
     for (const read of all) reads.answer(read);
     await answered;
     // Nothing it asks from here on is answered.

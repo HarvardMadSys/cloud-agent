@@ -22,17 +22,18 @@ from tests.support.sandbox_manager_stand_ins import (
     manager_app,
     session_descriptor,
 )
+from tests.support.session_requests import forked_child
 
 from cloud_agent_host import sandbox_manager, terminal_session
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
-from cloud_agent_host.harness_event import HarnessEvent
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.manager_api import context, workspaces
-from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S, SessionLeaseLost
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_shared.contract.manager_start import SharedTurnRequest
 from cloud_agent_shared.environment import BoundEnvironment, environment_payload
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
 from cloud_agent_shared.owner_requests import WorkspaceGate
@@ -238,7 +239,7 @@ def _snapshot_ref() -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_starts(
+async def test_restore_calls_leave_the_default_executor_to_turn_starts(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Calls waiting for the archive service's capture slot hold none of the loop's executor."""
@@ -252,10 +253,6 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
     def wait_for_the_slot() -> None:
         waited_on.append(threading.current_thread().name)
         assert slot.wait(10)
-
-    def capture_initial_archive(*_args, **_kwargs) -> dict[str, object]:
-        wait_for_the_slot()
-        return {"enabled": True, "stored": True}
 
     leased = supervisor.acquire
 
@@ -283,7 +280,6 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         def stderr_text() -> str:
             return ""
 
-    supervisor.capture_initial_archive = capture_initial_archive  # type: ignore[attr-defined]
     supervisor.acquire = acquire  # type: ignore[method-assign]
     supervisor.start_turn = lambda *_args, **_kwargs: Turn()  # type: ignore[attr-defined]
     supervisor.complete_turn = lambda *_args, **_kwargs: None  # type: ignore[attr-defined]
@@ -293,7 +289,6 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
         sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
-    initial = {**IDENTITY, "token": "lease", "preparation_id": "ajob_initial", "base_sha": "a" * 40}
     restoring = {
         **IDENTITY,
         "owner": "attempt:1",
@@ -306,17 +301,10 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         await deliver_archive_policy(client, TOKEN)
         archive_calls = [
             asyncio.ensure_future(
-                client.post(
-                    "/shared-sandboxes/athr_source/archive-initial", headers=AUTH, json=initial
-                )
-            )
-            for _ in range(2)
-        ]
-        archive_calls.append(
-            asyncio.ensure_future(
                 client.post("/shared-sandboxes/athr_source/acquire", headers=AUTH, json=restoring)
             )
-        )
+            for _ in range(3)
+        ]
         try:
             assert await _until(lambda: len(waited_on) == len(archive_calls), timeout=5)
             # All three still wait for the slot, and a turn starts and ends.
@@ -421,7 +409,7 @@ class _SilentSandboxes:
         supervisor.new_sign_in = self.waits_for(None)  # type: ignore[attr-defined]
         supervisor.kept_login = self.waits_for(None)  # type: ignore[attr-defined]
         supervisor.native_memories = self.waits_for([])  # type: ignore[attr-defined]
-        supervisor.fork_native = self.waits_for(session_descriptor())  # type: ignore[attr-defined]
+        supervisor.fork_native = self.waits_for(forked_child())  # type: ignore[attr-defined]
         supervisor.register_manifest = self.waits_for([])  # type: ignore[method-assign]
         self.supervisor = supervisor
         self.app = manager_app(supervisor)
