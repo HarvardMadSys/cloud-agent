@@ -31,25 +31,6 @@ const PICTURES = [
   'lib/theme.ts',
 ];
 
-/** Still to move here. The list only shrinks. */
-const PENDING: string[] = [
-  'app/(agents)/admin/hosts/serverDials.module.css',
-  'app/(agents)/admin/overview/LeasesEnding.tsx',
-  'app/(agents)/admin/sandboxes/sandboxMap.module.css',
-  'components/features/agents/context/ContextEvents.tsx',
-  'components/features/agents/context/dashboard/TrendLegend.tsx',
-  'components/features/agents/context/dashboard/TrendMarks.tsx',
-  'components/features/agents/context/dashboard/timingModel.ts',
-  'components/features/agents/conversation/SubagentConversation.tsx',
-  'components/features/agents/conversation/SubagentPane.tsx',
-  'components/features/agents/conversation/steps/SubagentStep.tsx',
-  'components/features/agents/sidebar/ArchiveProjectSection.tsx',
-  'components/features/agents/trajectory/SteerBadge.tsx',
-  'components/features/agents/trajectory/TrajectorySection.tsx',
-  'components/features/agents/trajectory/TrajectoryStepRow.tsx',
-  'components/features/landing/ProductDemo.module.css',
-];
-
 const isColour = (code: string) => [PALETTE_CLASS, BRAND, VALUE].some((each) => each.test(code));
 const writesColour = (path: string) => {
   const code = withoutComments(read(path));
@@ -65,10 +46,9 @@ describe('the one home of colours', () => {
     const found = paths.filter(
       (path) => !PICTURES.some((picture) => path.startsWith(picture)) && writesColour(path),
     );
-    expect(
-      found.sort(),
-      'Name a token, or add the colour to src/design (README.md says where).',
-    ).toEqual([...PENDING].sort());
+    expect(found, 'Name a token, or add the colour to src/design (README.md says where).').toEqual(
+      [],
+    );
   });
 
   it('still needs each of its exceptions', () => {

@@ -129,6 +129,7 @@ function Load({ node: { host }, facts }: { node: ServerNode; facts: HostGroupCap
           cell={cpuCell(capacity)}
           muted={stale}
           meter={capacity?.cpu_percent ?? null}
+          of="cpu"
         />
       </Fact>
       <Fact label="Memory">
@@ -136,6 +137,7 @@ function Load({ node: { host }, facts }: { node: ServerNode; facts: HostGroupCap
           cell={memoryCell(capacity)}
           muted={stale}
           meter={capacity?.memory_used_percent ?? null}
+          of="memory"
         />
       </Fact>
       <Fact label="Storage">
@@ -143,6 +145,7 @@ function Load({ node: { host }, facts }: { node: ServerNode; facts: HostGroupCap
           cell={storageCell(capacity)}
           muted={stale}
           meter={capacity?.storage_used_percent ?? null}
+          of="storage"
         />
         {/* A recommendation, not a refusal: this host takes untrusted work and gives each new
             sandbox an unbounded writable layer on the disk above. */}

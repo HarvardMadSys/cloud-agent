@@ -48,7 +48,7 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
           value={cumulative ?? t('executions.duration.none')}
           label={t('executions.rail.cumulative')}
           title={t('executions.rail.cumulativeTip')}
-          tone={CHIP_INK.sky}
+          tone={CHIP_INK.blue}
         />
         <CountTile
           value={summary.background.toLocaleString(locale)}
@@ -154,7 +154,7 @@ export function Programs({
               </span>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-0 left-1.5 h-px rounded bg-accent/40"
+                className="pointer-events-none absolute bottom-0 left-1.5 h-px rounded bg-data-turns"
                 style={{ width: `calc(${Math.max(2, program.share * 100)}% - 12px)` }}
               />
             </button>

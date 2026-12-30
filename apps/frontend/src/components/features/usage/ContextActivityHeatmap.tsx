@@ -10,20 +10,13 @@ import { Button } from '@/components/ui/Button';
 import type { ContextActivityDay } from '@/lib/api/ownerUsage';
 import { cachedDateTimeFormat, cachedNumberFormat } from '@/lib/intlCache';
 import { compactCount } from '@/lib/metricFormat';
+import { HEATMAP } from '@/design/colors/charts';
 import {
   heatmapWeeks,
   heatmapWindow,
   type HeatmapCell,
   type HeatmapWeek,
 } from './contextInsightsPresent';
-
-const LEVEL_CLASS = [
-  'bg-surface-muted',
-  'bg-accent/25',
-  'bg-accent/45',
-  'bg-accent/70',
-  'bg-accent',
-];
 
 interface Tip {
   day: string;
@@ -178,7 +171,7 @@ export function HeatmapFrame({
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
         <span className="flex items-center gap-1" aria-hidden="true">
           {t('contextInsights.heatmap.less')}
-          {LEVEL_CLASS.map((className) => (
+          {HEATMAP.map((className) => (
             <span key={className} className={`h-2.5 w-2.5 rounded-sm ${className}`} />
           ))}
           {t('contextInsights.heatmap.more')}
@@ -263,7 +256,7 @@ function Cell({
     return (
       <span
         title={t('contextInsights.heatmap.empty', { day: cell.day })}
-        className={`${base} ${LEVEL_CLASS[0]}`}
+        className={`${base} ${HEATMAP[0]}`}
       />
     );
   }
@@ -285,7 +278,7 @@ function Cell({
       onFocus={(event) => onTip(event.currentTarget)}
       onBlur={() => onTip(null)}
       onClick={() => onSelect(selected ? null : cell.day)}
-      className={`${base} ${LEVEL_CLASS[cell.level]} ui-focus-ring ${
+      className={`${base} ${HEATMAP[cell.level]} ui-focus-ring ${
         selected ? 'outline outline-2 outline-offset-1 outline-foreground/40' : ''
       }`}
     />

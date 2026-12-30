@@ -3,12 +3,13 @@ import type { ReactNode } from 'react';
 /** What a state means, for every state shown in colour: `StatusText`'s dot and `Badge`'s fill. */
 export type StatusTone = 'success' | 'info' | 'warning' | 'error' | 'neutral';
 
-const DOT: Record<StatusTone, string> = {
+const DOT: Record<StatusTone | 'busy', string> = {
   success: 'bg-status-success-mark',
   info: 'bg-status-info-mark',
   warning: 'bg-status-warning-mark',
   error: 'bg-status-error-mark',
   neutral: 'bg-border-strong',
+  busy: 'bg-data-in-use',
 };
 
 /**
@@ -22,7 +23,8 @@ export function StatusText({
   className = '',
   children,
 }: {
-  tone?: StatusTone;
+  /** `busy` is in use by something that is not a turn. */
+  tone?: StatusTone | 'busy';
   dot?: boolean;
   className?: string;
   children: ReactNode;

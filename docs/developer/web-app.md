@@ -1385,7 +1385,7 @@ its name. Trajectory links a child step to its delegating step through runtime
 ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
-In Chat, a call that started a subagent is a row like any step's, with a violet
+In Chat, a call that started a subagent is a row like any step's, with a plum
 mark (`steps/SubagentStep.tsx`). It names the subagent's task, its type, how
 many calls it made and its recorded status, or how the starting call ended when
 no status is recorded, and how long the starting call took. The instructions the

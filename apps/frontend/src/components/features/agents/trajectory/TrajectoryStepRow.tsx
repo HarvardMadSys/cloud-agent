@@ -3,7 +3,7 @@
 import { memo } from 'react';
 
 import { useT } from '@/components/providers';
-import { ACTOR_INK, TOOL_INK } from '@/design/colors/trajectory';
+import { ACTOR_INK, SUBAGENT_INK, TOOL_INK } from '@/design/colors/trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
@@ -184,7 +184,7 @@ function StepName({ step }: { step: TrajectoryStep }) {
       <SteerBadge steer={step.steer} shrinks />
       {step.delegationParentKey ? (
         <span
-          className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
+          className={`shrink-0 text-[12px] ${SUBAGENT_INK}`}
           title={t('trajectory.delegatedTitle')}
         >
           {t('trajectory.delegated')}

@@ -9,24 +9,25 @@ export interface Swatch {
 const swatch = (bg: string, fill: string): Swatch => ({ bg, fill });
 
 /**
- * Content categories, by the server's keys. The steps were picked per theme with a script: every
- * two differ by an OKLab ΔE of at least 15, and neighbours by at least 8 to a reader with red-green
- * colour blindness. Change one, and measure the set again.
+ * Content categories, by the server's keys. A family of parts shares a hue: teal the reader, gold
+ * the agent, blue its tools, plum what the platform adds, grey the fixed parts. Within a hue the
+ * parts differ by lightness, and `dataPalette.test.ts` measures how far apart they stay, to a
+ * reader with red-green colour blindness too.
  */
 export const PALETTE: Record<string, Swatch> = {
-  system_prompt: swatch('bg-indigo-800 dark:bg-indigo-700', 'fill-indigo-800 dark:fill-indigo-700'),
-  tool_schemas: swatch('bg-amber-500', 'fill-amber-500'),
-  user: swatch('bg-emerald-600 dark:bg-green-500', 'fill-emerald-600 dark:fill-green-500'),
-  inject: swatch('bg-orange-600', 'fill-orange-600'),
-  skill: swatch('bg-lime-500 dark:bg-lime-300', 'fill-lime-500 dark:fill-lime-300'),
-  summary: swatch('bg-rose-700 dark:bg-rose-700', 'fill-rose-700'),
-  assistant: swatch('bg-fuchsia-400 dark:bg-pink-500', 'fill-fuchsia-400 dark:fill-pink-500'),
-  reasoning: swatch('bg-purple-600 dark:bg-purple-500', 'fill-purple-600 dark:fill-purple-500'),
-  tool_calls: swatch('bg-sky-500 dark:bg-sky-400', 'fill-sky-500 dark:fill-sky-400'),
-  tool_results: swatch('bg-blue-600 dark:bg-blue-500', 'fill-blue-600 dark:fill-blue-500'),
-  other: swatch('bg-slate-400 dark:bg-slate-500', 'fill-slate-400 dark:fill-slate-500'),
+  system_prompt: swatch('bg-context-system-prompt', 'fill-context-system-prompt'),
+  tool_schemas: swatch('bg-context-tool-schemas', 'fill-context-tool-schemas'),
+  user: swatch('bg-context-user', 'fill-context-user'),
+  inject: swatch('bg-context-inject', 'fill-context-inject'),
+  skill: swatch('bg-context-skill', 'fill-context-skill'),
+  summary: swatch('bg-context-summary', 'fill-context-summary'),
+  assistant: swatch('bg-context-assistant', 'fill-context-assistant'),
+  reasoning: swatch('bg-context-reasoning', 'fill-context-reasoning'),
+  tool_calls: swatch('bg-context-tool-calls', 'fill-context-tool-calls'),
+  tool_results: swatch('bg-context-tool-results', 'fill-context-tool-results'),
+  other: swatch('bg-context-other', 'fill-context-other'),
   /** A DNA column's earliest items, folded into one band by the server. */
-  folded: swatch('bg-slate-300 dark:bg-slate-600', 'fill-slate-300 dark:fill-slate-600'),
+  folded: swatch('bg-context-folded', 'fill-context-folded'),
 };
 
 /**
@@ -34,43 +35,66 @@ export const PALETTE: Record<string, Swatch> = {
  * and no category. The trend draws the same marks as an SVG pattern.
  */
 export const HATCH =
-  'bg-[repeating-linear-gradient(45deg,transparent_0_3px,rgb(148_163_184/0.6)_3px_5px)]';
+  'bg-[repeating-linear-gradient(45deg,transparent_0_3px,rgb(var(--ui-data-idle))_3px_5px)]';
+export const HATCH_FILL = 'fill-data-idle';
+
+/** A compaction in the trend, in the colour of the summary it leaves. */
+export const COMPACTION = { stroke: 'stroke-context-summary', fill: 'fill-context-summary' };
+
+/** How long each request took, under the trend. */
+export const DURATION = swatch('bg-data-idle', 'fill-data-idle');
+
+/** Events that are about no kind of content. */
+export const EVENT_MARK = {
+  prune: 'bg-data-in-use',
+  model_switch: 'bg-data-idle',
+  mode: 'border border-muted bg-transparent',
+};
 
 export const TIMING_SWATCH: Record<string, Swatch> = {
   reasoning: PALETTE.reasoning,
   text: PALETTE.assistant,
   toolarg: PALETTE.tool_calls,
   tools: PALETTE.tool_results,
-  unsplit: swatch('bg-slate-500 dark:bg-slate-400', 'fill-slate-500 dark:fill-slate-400'),
+  unsplit: swatch('bg-data-lease', 'fill-data-lease'),
   // Start-up and wrap-up: Elapsed outside the recorded spans, lighter than their slices.
-  overhead: swatch('bg-slate-300 dark:bg-slate-600', 'fill-slate-300 dark:fill-slate-600'),
+  overhead: PALETTE.folded,
+};
+
+/** The same as values, for a gradient: classes cannot be put into one. */
+export const TIMING_CSS = {
+  reasoning: 'rgb(var(--ui-context-reasoning))',
+  text: 'rgb(var(--ui-context-assistant))',
+  toolarg: 'rgb(var(--ui-context-tool-calls))',
+  tools: 'rgb(var(--ui-context-tool-results))',
+  unsplit: 'rgb(var(--ui-data-lease))',
 };
 
 /** What the input cost: one hue, stronger as a token costs more. The output is another thing. */
 export const BILLING_SWATCH = {
-  uncached: swatch('bg-teal-800 dark:bg-teal-200', 'fill-teal-800 dark:fill-teal-200'),
-  cache_read: swatch('bg-teal-300 dark:bg-teal-800', 'fill-teal-300 dark:fill-teal-800'),
-  cache_write: swatch('bg-teal-500', 'fill-teal-500'),
-  output: swatch('bg-fuchsia-500', 'fill-fuchsia-500'),
+  uncached: swatch('bg-ramp-7', 'fill-ramp-7'),
+  cache_read: swatch('bg-ramp-3', 'fill-ramp-3'),
+  cache_write: swatch('bg-ramp-5', 'fill-ramp-5'),
+  output: PALETTE.reasoning,
 };
 
 /** Bar and dot colours: the dashboard's for the categories it has, others for the CLI's own. */
 export const CATEGORY_COLOR: Record<string, string> = {
   system_prompt: PALETTE.system_prompt.bg,
   tool_definitions: PALETTE.tool_schemas.bg,
-  mcp_tools: 'bg-yellow-400 dark:bg-yellow-600',
-  instructions: 'bg-stone-600 dark:bg-stone-300',
+  mcp_tools: 'bg-context-mcp-tools',
+  instructions: 'bg-context-instructions',
   skills: PALETTE.skill.bg,
-  agents: 'bg-emerald-300 dark:bg-emerald-600',
+  agents: 'bg-context-agents',
   injected: PALETTE.inject.bg,
   compaction_summary: PALETTE.summary.bg,
-  turn_prompts: 'bg-green-800 dark:bg-green-800',
-  platform_context: 'bg-rose-300 dark:bg-pink-200',
+  turn_prompts: 'bg-context-turn-prompts',
+  platform_context: 'bg-context-platform-context',
   user_messages: PALETTE.user.bg,
   assistant: PALETTE.assistant.bg,
   reasoning: PALETTE.reasoning.bg,
   tool_calls: PALETTE.tool_calls.bg,
   tool_results: PALETTE.tool_results.bg,
-  messages: 'bg-slate-600 dark:bg-slate-300',
+  messages: 'bg-context-messages',
   other: PALETTE.other.bg,
 };
