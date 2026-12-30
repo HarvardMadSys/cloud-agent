@@ -17,6 +17,10 @@ export interface SettingWords {
   formerly: (name: string) => string;
   key: string;
   default: string;
+  /** Under a name, while the value is the default that another setting has. */
+  followsDefault: (whose: string) => string;
+  /** Such a default behind the (i). */
+  defaultOf: (value: string, whose: string) => string;
   changed: string;
   /** What a server still uses in place of the value. */
   inUseNow: string;
@@ -186,6 +190,8 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
     formerly: (name) => ` · was ${name}`,
     key: 'Key',
     default: 'Default',
+    followsDefault: (whose) => `Default of ${whose}`,
+    defaultOf: (value, whose) => `${value}, as ${whose}`,
     changed: 'Changed',
     inUseNow: 'In use now',
     ownValueOn: 'Own value on',

@@ -49,6 +49,7 @@ export function Editor({
   counts,
   takesNote,
   theirs = { turns: 12 },
+  defaults,
   ...options
 }: {
   fields: SettingField[];
@@ -60,6 +61,8 @@ export function Editor({
   takesNote?: boolean;
   /** What somebody else saves. */
   theirs?: Values;
+  /** The revision of the defaults: a setting with `defaultOf` follows them until it has a value. */
+  defaults?: number;
 } & Partial<ValueEditorOptions>) {
   const [{ values, revision }, setSaved] = useState({ values: initial, revision: 1 });
   const setValues = (next: (all: Values) => Values) =>
@@ -69,6 +72,8 @@ export function Editor({
     revision,
     everyServer: everyServer[one.key],
     own: values[one.key] !== undefined,
+    followsDefault: (one.defaultOf && values[one.key] === undefined) || undefined,
+    defaults,
   });
   server.store.set = (changes) => {
     setValues((all) => ({
@@ -98,7 +103,10 @@ export function Editor({
           everyServer={savedOf(one).everyServer}
           own={savedOf(one).own}
           draft={editor.draftOf(one)}
+          followsDefault={savedOf(one).followsDefault}
           refusal={editor.refusalAt(one)}
+          needs={editor.needsAt(one)}
+          onGo={editor.goTo}
           id={`control-${one.key}`}
           link={`https://agent.example.org/admin/settings#control-${one.key}`}
           onChange={editor.edit}

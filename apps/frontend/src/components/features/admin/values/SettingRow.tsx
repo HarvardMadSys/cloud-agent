@@ -6,6 +6,8 @@ import { memo, type KeyboardEvent, type ReactNode } from 'react';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
+import type { Needed } from './besides';
+import { NeededSettings } from './NeededSettings';
 import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
 import { SETTING_FIELD_ROW, SETTING_ROW_BOX } from './SettingRowsOutline';
@@ -16,8 +18,10 @@ import {
   followsAll,
   idOf,
   isChange,
+  isEmpty,
   valueInLine,
   valueInWords,
+  valueNow,
   valueWithout,
 } from './words';
 
@@ -67,6 +71,15 @@ interface LineProps {
   onUndo: () => void;
 }
 
+/** Where the default of a setting comes from while it is used, or else what it is. */
+function besideDefault(field: SettingField, saved: Saved, words: ValueWords): ReactNode {
+  if (saved.followsDefault && field.defaultOf && !isEmpty(field.default)) {
+    return words.settings.followsDefault(field.defaultOf);
+  }
+  const usual = defaultInLine(field, saved.value, words);
+  return usual && <span className="min-w-0 truncate">{usual}</span>;
+}
+
 /** The one thing there is to say under a name, if any. It never explains the setting. */
 function lineUnder({
   words,
@@ -84,7 +97,7 @@ function lineUnder({
     return (
       <>
         <span className="min-w-0 truncate font-medium text-status-info">
-          {words.was(valueInLine(field, saved.value, words))}
+          {words.was(valueInLine(field, valueNow(field, saved), words))}
           {followsAll(saved) ? shared.after : null}
         </span>
         <span aria-hidden="true">·</span>
@@ -128,8 +141,7 @@ function lineUnder({
       </>
     );
   }
-  const usual = defaultInLine(field, saved.value, words);
-  return usual && <span className="min-w-0 truncate">{usual}</span>;
+  return besideDefault(field, saved, words);
 }
 
 export interface SettingRowProps {
@@ -142,6 +154,8 @@ export interface SettingRowProps {
   own?: boolean;
   /** What this server still uses, until it has taken up `value`. */
   inUse?: SettingValue;
+  /** It has no value of its own, so it shows the default and changes with it. */
+  followsDefault?: boolean;
   /** Why the stored value cannot be used. */
   problem?: string;
   /** The servers with a value of their own. The same array while they are the same. */
@@ -152,6 +166,9 @@ export interface SettingRowProps {
   draft?: SettingValue | null;
   /** Why the value is not accepted. */
   refusal?: string;
+  /** What it needs from other settings, and the way to each. */
+  needs?: Needed[];
+  onGo?: (field: SettingField) => void;
   /** Something does not work until it is set. */
   missing?: boolean;
   /** The id of the control, which a link to the setting goes to. */
@@ -172,9 +189,19 @@ export interface SettingRowProps {
 }
 
 function useRow(row: SettingRowProps) {
-  const { field, value, everyServer, own, inUse, problem, ownOn, rollout } = row;
+  const { field, everyServer, own, inUse, followsDefault, problem, ownOn, rollout } = row;
   const { draft, onChange, onUndo } = row;
-  const saved: Saved = { value, everyServer, own, inUse, problem, ownOn, rollout };
+  const value = valueNow(field, row);
+  const saved: Saved = {
+    value,
+    everyServer,
+    own,
+    inUse,
+    followsDefault,
+    problem,
+    ownOn,
+    rollout,
+  };
   const unsaved = draft !== undefined && isChange(field, saved, draft);
   const shown = draft === undefined ? value : (draft ?? valueWithout(field, saved));
   return {
@@ -331,8 +358,15 @@ function warningAt(
   return field.warn?.(shown) ?? null;
 }
 
+/** The ids of what there is to say of a control. */
+const describedBy = (id: string, parts: Record<string, unknown>) =>
+  Object.keys(parts)
+    .filter((part) => parts[part])
+    .map((part) => `${id}-${part}`)
+    .join(' ') || undefined;
+
 function Row(props: SettingRowProps) {
-  const { field, refusal, missing = false, id, draft } = props;
+  const { field, refusal, needs, missing = false, id, draft } = props;
   const words = useValueWords();
   const { saved, unsaved, shown, change, undo, escape } = useRow(props);
   const reset = () => change(null);
@@ -354,13 +388,13 @@ function Row(props: SettingRowProps) {
     onReset: then(reset),
     onUndo: then(undo),
   });
-  const described = [
-    props.href && `${id}-place`,
-    line && `${id}-line`,
-    warning && `${id}-warning`,
-    refusal && `${id}-error`,
-  ];
-  const said = described.filter(Boolean).join(' ') || undefined;
+  const said = describedBy(id, {
+    place: props.href,
+    line,
+    warning,
+    error: refusal,
+    needs,
+  });
   return (
     <div
       data-setting={idOf(field)}
@@ -384,7 +418,7 @@ function Row(props: SettingRowProps) {
               onUndo={undo}
               id={id}
               aria-describedby={said}
-              aria-invalid={refusal ? true : undefined}
+              aria-invalid={refusal || needs ? true : undefined}
             />
           ) : (
             <FixedValue id={id} aria-describedby={said}>
@@ -394,6 +428,14 @@ function Row(props: SettingRowProps) {
         </div>
         {refusal ? <Refusal id={`${id}-error`}>{refusal}</Refusal> : null}
       </div>
+      {needs ? (
+        <NeededSettings
+          id={`${id}-needs`}
+          needs={needs}
+          onGo={props.onGo}
+          className="col-span-full mt-1.5 space-y-0.5 text-right text-xs leading-4 max-[899px]:text-left"
+        />
+      ) : null}
       {warning ? (
         <p
           id={`${id}-warning`}

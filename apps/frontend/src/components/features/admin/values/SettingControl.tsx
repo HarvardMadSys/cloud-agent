@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type Ref } fro
 
 import { AmountField } from '@/components/ui/AmountField';
 import { Button } from '@/components/ui/Button';
+import { ChoiceListField } from '@/components/ui/ChoiceListField';
 import { ListField } from '@/components/ui/ListField';
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
@@ -214,6 +215,20 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
 function EntriesControl({ field, value, onChange, ...props }: ValueControlProps) {
   const { notSet, settings } = useValueWords();
   const entries = Array.isArray(value) ? value : [];
+  const { choices, most } = field;
+  if (choices) {
+    return (
+      <ChoiceListField
+        {...props}
+        label={field.label}
+        ordered={field.ordered}
+        entries={entries}
+        choices={choices}
+        most={most}
+        onChange={onChange}
+      />
+    );
+  }
   return (
     <ListField
       {...props}

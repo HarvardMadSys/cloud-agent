@@ -15,6 +15,9 @@ export interface ValueRef {
   key: string;
 }
 
+/** Reads a setting as the page shows it: what is entered, else what is saved. */
+export type ValueReader = (setting: ValueRef) => SettingValue | undefined;
+
 /**
  * One change of a review. `to: null` means the default, or on a server the value for every server.
  * A secret's value is never read, so `from` says whether it was set.
@@ -24,6 +27,8 @@ export interface Change extends ValueRef {
   to: SettingValue | null;
   /** The revision of its document that it was made from. */
   revision: number;
+  /** The same of the document that has its document's defaults, where another one has them. */
+  defaults?: number;
 }
 
 /** One value that a save replaced, from the server's record of it. */
@@ -59,6 +64,12 @@ export interface ChangedDestination {
   at?: string;
 }
 
+/** Another setting that a value was entered with, as somebody else changed it. */
+export interface ChangedBeside extends ChangedDestination {
+  /** The document with the defaults, or its own. */
+  document: string;
+}
+
 /**
  * Somebody else changed the value since the person saw it, or where it is sent, for a secret.
  * `value: null` is a server that has no value of its own any more. `revision` is that of the
@@ -71,6 +82,10 @@ export type Conflict = ValueRef & {
   by?: string;
   at?: string;
   destinations?: ChangedDestination[];
+  /** What else was changed that the value was reviewed with, as the defaults it would store. */
+  beside?: ChangedBeside[];
+  /** Of the document with those defaults, the revision that has them as they are now. */
+  defaults?: number;
 };
 
 export type SaveOutcome =
@@ -107,6 +122,8 @@ export interface SettingField extends ValueRef {
   path: string[];
   kind: 'boolean' | 'choice' | 'number' | 'text' | 'longText' | 'list' | 'secret';
   default: SettingValue;
+  /** Whose value the default is, where another setting has it: `new servers`. */
+  defaultOf?: string;
   /**
    * What it is without a value, where that is not known here: `The number from its installation`.
    * Its default is `''` then, and so is its value while it has none.
@@ -120,6 +137,8 @@ export interface SettingField extends ValueRef {
    * from choosing it.
    */
   choices?: { value: string; label: string; disabled?: boolean; consequence?: string | null }[];
+  /** The most entries of a list whose entries are chosen. */
+  most?: number;
   /** The unit a number is stored in (`lib/amounts.ts`). */
   unit?: string;
   integer?: boolean;
@@ -169,6 +188,8 @@ export interface Saved {
   own?: boolean;
   /** What this server still uses, until it has taken up `value`. */
   inUse?: SettingValue;
+  /** It has no value of its own: `value` is the default, and changes with it. */
+  followsDefault?: boolean;
   /** Why the stored value cannot be used. `value` is what is used in its place. */
   problem?: string;
   /** The servers with a value of their own, by name. */
@@ -177,5 +198,8 @@ export interface Saved {
   rollout?: Rollout;
 }
 
-/** The same, with the revision of its document that it was read with. */
-export type SavedAt = Saved & { revision: number };
+/**
+ * The same, with the revision of its document that it was read with, and that of the document which
+ * has its document's defaults, where another one has them.
+ */
+export type SavedAt = Saved & { revision: number; defaults?: number };

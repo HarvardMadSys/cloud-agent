@@ -35,7 +35,7 @@ interface RowsProps {
 export function Rows({ fields, settings, missing, address, placeOf }: RowsProps) {
   const { editor, savedOf } = settings;
   return fields.map((field) => {
-    const { value, problem, ownOn, rollout } = savedOf(field);
+    const { value, followsDefault, problem, ownOn, rollout } = savedOf(field);
     const place = placeOf?.(field);
     const link = place ? `${window.location.origin}${place.href}` : `${address}#${field.key}`;
     return (
@@ -43,11 +43,14 @@ export function Rows({ fields, settings, missing, address, placeOf }: RowsProps)
         key={idOf(field)}
         field={field}
         value={value}
+        followsDefault={followsDefault}
         problem={problem}
         ownOn={ownOn}
         rollout={rollout}
         draft={editor.draftOf(field)}
         refusal={editor.refusalAt(field)}
+        needs={editor.needsAt(field)}
+        onGo={editor.goTo}
         missing={missing.has(field.key) && !value}
         id={controlId(field)}
         link={place || address ? link : undefined}
@@ -75,6 +78,7 @@ function FoldedGroup({
     (field) =>
       editor.draftOf(field) !== undefined ||
       editor.refusalAt(field) !== undefined ||
+      editor.needsAt(field) !== undefined ||
       savedOf(field).problem !== undefined,
   );
   const changed = rows.fields.filter((field) => isChanged(field, savedOf(field))).length;
@@ -158,12 +162,13 @@ export function SubjectGroups({
   parts?: GroupParts;
 } & Omit<RowsProps, 'fields'>) {
   const { unfolded, unfold } = useReveal(subject, settings);
-  const applying = new Set(settings.editor.fields.map(idOf));
+  // As they are with what is entered elsewhere, such as the choices of an account.
+  const applying = new Map(settings.editor.fields.map((field) => [idOf(field), field]));
   const shownIn = (groups: SettingGroup[]) =>
     groups
       .map(({ title, fields }) => ({
         title,
-        fields: fields.filter((one) => applying.has(idOf(one))),
+        fields: fields.flatMap((one) => applying.get(idOf(one)) ?? []),
       }))
       .filter(({ fields }) => fields.length);
   const shared = { settings, missing, address };

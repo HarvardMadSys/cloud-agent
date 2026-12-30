@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { showActionToast } from '@/components/ui/ActionToast';
 import { useAction } from '@/lib/useAction';
 
+import { changeAbout, keptWith, resolvedWith, type Needed, type Resolve } from './besides';
 import { questionAt, type Question } from './conflicts';
 import { focusAfterToast } from './focusSetting';
 import { sayItIsSaved, sayWithWarning } from './savedMessage';
@@ -17,6 +18,7 @@ import type {
   SavedAt,
   SettingField,
   SettingValue,
+  ValueReader,
   ValueRef,
 } from './types';
 import { useValueWords } from './valueWords';
@@ -29,8 +31,11 @@ import {
   refusalOf,
   sameValue,
   valueInWords,
+  valueNow,
   valueWithout,
 } from './words';
+
+export type { ValueReader };
 
 /** What an administrator has entered and not saved. */
 interface Draft {
@@ -44,6 +49,8 @@ interface Draft {
    * Only an answer to a question about the setting does.
    */
   revision: number;
+  /** The same of the document with its defaults, where another one has them. */
+  defaults?: number;
 }
 type Drafts = Record<string, Draft>;
 
@@ -56,6 +63,10 @@ export interface Unsaved {
   /** The value it leaves the setting at. */
   after: SettingValue;
   refusal: string | null;
+  /** The settings it needs that are not in the review themselves, as the last save said. */
+  needs: Needed[];
+  /** The settings without a value whose defaults it stores with it, so that they stay. */
+  keeps: { field: SettingField; value: SettingValue }[];
   conflict: Question | null;
   /** Of a secret that is saved, the settings that say where it is sent, as they will be. */
   destinations: { field: SettingField; value: SettingValue }[];
@@ -68,9 +79,6 @@ export interface LeftOut {
   why: string;
 }
 
-/** Reads a setting as the page shows it: what is entered, else what is saved. */
-export type ValueReader = (setting: ValueRef) => SettingValue | undefined;
-
 export interface ValueEditorOptions {
   /** Every setting of the editor, in the order of the page: the same array until they change. */
   fields: readonly SettingField[];
@@ -78,10 +86,14 @@ export interface ValueEditorOptions {
   save: Save;
   /** Whether a setting applies while others have the values `valueOf` reads. */
   applies?: (field: SettingField, valueOf: ValueReader) => boolean;
+  /** A field as it is while others have the values `valueOf` reads, such as its default. */
+  resolve?: Resolve;
+  /** The change with which every setting of its document that has no value keeps its default. */
+  keeper?: (changes: Change[], valueOf: ValueReader) => Change | undefined;
   /** The setting that keeps one from applying. */
   governor?: (field: SettingField, valueOf: ValueReader) => SettingField | null;
   /** Refusals by a rule between settings, by the `idOf` the setting to correct. */
-  check?: (changes: Change[]) => Record<string, string>;
+  check?: (changes: Change[], valueOf: ValueReader) => Record<string, string>;
   /** Reads again what is saved for a setting, for the page too. */
   readAgain?: (field: SettingField) => Promise<SavedAt>;
   /** Takes the administrator to a setting, wherever the editor shows it. */
@@ -104,18 +116,8 @@ const brokenOf = (refusals: Refusal[], { fields, savedOf }: ValueEditorOptions) 
       savedOf(field).problem !== undefined,
   );
 
-/** The change that a refusal of `named`, which is not in the review, is about. */
-function otherHalf(named: Refusal, unsaved: Unsaved[], fields: readonly SettingField[]) {
-  const about = fields.find((field) => idOf(field) === idOf(named));
-  const near = unsaved.filter(({ change }) => inOneDocument(change, named));
-  return (
-    // A saved secret is refused because of where it would be sent now.
-    near.find(({ change }) => about?.sentTo?.includes(change.key)) ??
-    near.find(({ field }) => field.path.join('/') === about?.path.join('/')) ??
-    near[0] ??
-    unsaved[0]
-  );
-}
+/** Whether something has to be entered before it can be saved, here or for another setting. */
+export const isRefused = ({ refusal, needs }: Unsaved) => refusal !== null || needs.length > 0;
 
 /** Whether this is the field of a secret that is open and still empty. */
 const isOpened = (field: SettingField, draft: SettingValue | null) =>
@@ -129,7 +131,7 @@ const DISCARDED = 'settings-discarded';
  * editor is on screen, whichever part of it is shown.
  */
 export function useValueEditor(options: ValueEditorOptions) {
-  const { fields, savedOf, save, applies, governor, check } = options;
+  const { fields, savedOf, save, applies, resolve, keeper, governor, check } = options;
   const words = useValueWords();
   const [drafts, setDrafts] = useState<Drafts>({});
   /** What the last save said about single values, until each is answered. */
@@ -154,45 +156,38 @@ export function useValueEditor(options: ValueEditorOptions) {
     if (done.length) setDrafts((all) => without(all, done.map(idOf)));
   }, [fields, savedOf, drafts]);
 
-  const known = useMemo(() => new Map(fields.map((field) => [idOf(field), field])), [fields]);
-  const valueOf = useMemo(
-    (): ValueReader => (setting) => {
-      const field = known.get(idOf(setting));
-      if (!field) return undefined;
-      const saved = savedOf(field);
-      const draft = drafts[idOf(field)];
-      if (!draft || field.kind === 'secret') return saved.value;
-      return draft.to ?? valueWithout(field, saved);
-    },
-    [known, savedOf, drafts],
+  const { fieldOf, valueOf } = useMemo(
+    () => resolvedWith(fields, savedOf, drafts, resolve),
+    [fields, savedOf, drafts, resolve],
   );
-  const shown = useMemo(
-    () => (applies ? fields.filter((field) => applies(field, valueOf)) : fields),
-    [fields, applies, valueOf],
-  );
+  const shown = useMemo(() => {
+    const some = applies ? fields.filter((field) => applies(field, valueOf)) : fields;
+    return resolve ? some.map((field) => fieldOf(field) ?? field) : some;
+  }, [fields, applies, resolve, fieldOf, valueOf]);
 
-  const entered = shown.flatMap((field): Omit<Unsaved, 'refusal'>[] => {
+  const entered = shown.flatMap((field): Omit<Unsaved, 'refusal' | 'needs' | 'keeps'>[] => {
     const id = idOf(field);
     const draft = drafts[id];
     if (!draft || field.readOnly !== undefined) return [];
     const saved = savedOf(field);
     if (!isChange(field, saved, draft.to)) return [];
     const savedAt = (place: ValueRef) => {
-      const one = known.get(idOf(place));
+      const one = fieldOf(place);
       return one && savedOf(one);
     };
     const destinations = (draft.to === null ? [] : (field.sentTo ?? [])).flatMap((place) => {
-      const one = known.get(idOf({ ...refOf(field), key: place }));
+      const one = fieldOf({ ...refOf(field), key: place });
       return one ? [{ field: one, value: valueOf(one) ?? one.default }] : [];
     });
     // Every server has got meanwhile what I entered for this one: there is nothing to ask.
-    const from = isShared(saved, draft.to) ? saved.value : draft.from;
+    const goesOn = isShared(saved, draft.to) || saved.followsDefault;
+    const from = goesOn ? valueNow(field, saved) : draft.from;
     return [
       {
         id,
         field,
         saved,
-        change: { ...refOf(field), ...draft },
+        change: { ...refOf(field), ...draft, from },
         after: draft.to ?? valueWithout(field, saved),
         conflict: questionAt(field, from, saved, conflicts[id], savedAt),
         destinations,
@@ -202,23 +197,35 @@ export function useValueEditor(options: ValueEditorOptions) {
   const leftOut = fields.flatMap((field): LeftOut[] => {
     const id = idOf(field);
     const draft = drafts[id];
-    if (!draft || !isChange(field, savedOf(field), draft.to)) return [];
+    if (!draft || !isChange(fieldOf(field) ?? field, savedOf(field), draft.to)) return [];
     if (entered.some((one) => one.id === id)) return [];
     const by = governor?.(field, valueOf);
     const now = by && words.isNow(by.label, valueInWords(by, valueOf(by) ?? by.default, words));
     return [{ id, field, why: field.readOnly ?? now ?? words.noLongerApplies }];
   });
-  const crossed = check?.(entered.map(({ change }) => change)) ?? {};
+  const changes = entered.map(({ change }) => change);
+  const crossed = check?.(changes, valueOf) ?? {};
+  const keeps = keeper?.(changes, valueOf);
+  const kept = keeps ? keptWith(keeps, shown, changes, savedOf) : [];
   const waiting = entered.map((one): Unsaved => {
     const own = refusalOf(one.field, one.change.to, words) ?? crossed[one.id];
-    return { ...one, refusal: own ?? refused[one.id]?.message ?? null };
+    return {
+      ...one,
+      refusal: own ?? refused[one.id]?.message ?? null,
+      needs: [],
+      keeps: keeps && idOf(keeps) === one.id ? kept : [],
+    };
   });
   // The other half of a pair may not be in the review: what it refuses is said at one that is.
   // A stored value that cannot be used is said at its own row (`refusalAt`).
   for (const refusal of Object.values(refused)) {
-    if (waiting.some(({ id }) => id === idOf(refusal)) || brokenOf([refusal], options)) continue;
-    const at = otherHalf(refusal, waiting, fields);
-    if (at) at.refusal ??= refusal.message;
+    const id = idOf(refusal);
+    if (waiting.some((one) => one.id === id) || brokenOf([refusal], options)) continue;
+    const field = fieldOf(refusal);
+    // What another choice has made needless is not missing any more.
+    if (field && applies && !applies(field, valueOf)) continue;
+    const at = changeAbout(refusal, waiting, field, keeps);
+    at?.needs.push({ id, field, message: refusal.message });
   }
   // The new values are read before the save has ended: until then the review shows what was sent.
   const unsaved = sending.busy && sentNow.current ? sentNow.current : waiting;
@@ -241,7 +248,11 @@ export function useValueEditor(options: ValueEditorOptions) {
   /** An edit may answer a refusal of another value too, so the next save asks again about all. */
   const answered = useCallback(
     (id: string) => {
-      setRefused({});
+      const { unsaved: others } = latest.current;
+      // What another change still needs is listed with it until it is entered.
+      const needed = others.flatMap((one) => (one.id === id ? [] : one.needs));
+      const still = needed.map((one) => one.id).filter((one) => one !== id);
+      setRefused((all) => Object.fromEntries(still.map((one) => [one, all[one]])));
       setConflicts((all) => without(all, [id]));
       clear();
     },
@@ -261,8 +272,9 @@ export function useValueEditor(options: ValueEditorOptions) {
         const draft = all[id];
         // One that somebody else has saved meanwhile is no change, and this starts from theirs.
         const goesOn = draft && (field.kind === 'secret' || isNew(draft.to));
-        const { from, revision } = goesOn ? draft : { from: saved.value, revision: saved.revision };
-        return { ...all, [id]: { from, to, revision } };
+        const { revision, defaults } = saved;
+        const start = goesOn ? draft : { from: valueNow(field, saved), revision, defaults };
+        return { ...all, [id]: { ...start, to } };
       });
       answered(id);
     },
@@ -295,9 +307,17 @@ export function useValueEditor(options: ValueEditorOptions) {
   /** Saves over what somebody else saved, or sends a secret where it goes now. */
   const keepMine = ({ id, field, saved, conflict }: Unsaved) => {
     if (!conflict) return;
-    const { revision } = conflict;
+    const { revision, defaults } = conflict;
     const from = conflict.value ?? valueWithout(field, saved);
-    setDrafts((all) => ({ ...all, [id]: { ...all[id], from, revision } }));
+    const beside = unsaved.filter(({ change }) => inOneDocument(change, field));
+    setDrafts((all) => ({
+      ...all,
+      // One save names one revision of the defaults, for every change of the document.
+      ...(defaults === undefined
+        ? {}
+        : Object.fromEntries(beside.map((one) => [one.id, { ...all[one.id], defaults }]))),
+      [id]: { ...all[id], from, revision, ...(defaults === undefined ? {} : { defaults }) },
+    }));
     answered(id);
   };
 
@@ -361,8 +381,13 @@ export function useValueEditor(options: ValueEditorOptions) {
   /** Goes back to the rows, to the one that was refused if one was. */
   const closeReview = useCallback(() => {
     setReviewing(false);
-    const refusedOne = latest.current.unsaved.find(({ refusal }) => refusal !== null);
+    const refusedOne = latest.current.unsaved.find(isRefused);
     if (refusedOne) latest.current.options.onShow?.(refusedOne.field);
+  }, []);
+  /** Goes to a setting that a change needs, from its row or from the review. */
+  const goTo = useCallback((field: SettingField) => {
+    setReviewing(false);
+    latest.current.options.onShow?.(field);
   }, []);
 
   const saveAll = (note: string) =>
@@ -407,6 +432,7 @@ export function useValueEditor(options: ValueEditorOptions) {
   return {
     /** The settings that apply now, in the order of the page. */
     fields: shown,
+    fieldOf,
     valueOf,
     unsaved,
     leftOut,
@@ -414,6 +440,12 @@ export function useValueEditor(options: ValueEditorOptions) {
     blocked,
     draftOf: (field: SettingField) => drafts[idOf(field)]?.to,
     refusalAt,
+    /** What the setting needs from others, as the last save said. */
+    needsAt: (field: SettingField) => {
+      const needs = unsaved.find((one) => one.id === idOf(field))?.needs;
+      return needs?.length ? needs : undefined;
+    },
+    goTo,
     edit,
     undo,
     keepHere,

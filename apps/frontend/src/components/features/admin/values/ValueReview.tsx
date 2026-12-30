@@ -13,6 +13,7 @@ import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Fact, Facts } from '@/components/ui/Facts';
 import { FormField } from '@/components/ui/FormField';
 import { IconButton } from '@/components/ui/IconButton';
 import { CloseIcon, WarningIcon } from '@/components/ui/icons';
@@ -21,9 +22,10 @@ import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { useAction } from '@/lib/useAction';
 
 import type { Question } from './conflicts';
+import { NeededSettings } from './NeededSettings';
 import type { Change, ChangedDestination, SettingField, SettingValue } from './types';
 import { useReviewWords, type ReviewWords } from './reviewWords';
-import type { Unsaved, ValueEditor } from './useValueEditor';
+import { isRefused, type Unsaved, type ValueEditor } from './useValueEditor';
 import { useValueWords, type ValueWords } from './valueWords';
 import {
   appliesInLine,
@@ -148,7 +150,7 @@ function changeInWords(
  * the new value.
  */
 const isUnnamed = ({ conflict }: Unsaved) =>
-  conflict !== null && !conflict.by && !conflict.destinations?.length;
+  conflict !== null && !conflict.by && !conflict.destinations?.length && !conflict.beside?.length;
 
 /** Where a secret would be sent, by what somebody else saved: my own changes are not named. */
 function movedTo(unsaved: Unsaved, editor: ValueEditor): ChangedDestination[] {
@@ -156,6 +158,40 @@ function movedTo(unsaved: Unsaved, editor: ValueEditor): ChangedDestination[] {
   return unsaved.destinations
     .filter(({ field }) => editor.draftOf(field) === undefined)
     .map(({ field: { key }, value }) => ({ key, value }));
+}
+
+/** The defaults that a change stores with it, so that a later change of them leaves it as it is. */
+function KeptDefaults({ of }: { of: Unsaved['keeps'] }) {
+  const words = useValueWords();
+  const { keeps } = useReviewWords().settings;
+  if (!of.length) return null;
+  const title = keeps(of[0].field.defaultOf);
+  return (
+    <div className="mt-2">
+      <p className="mb-1 text-[13px] leading-5 text-secondary">{title}</p>
+      <Facts look="plain" label={title}>
+        {of.map(({ field, value }) => (
+          <Fact key={field.key} label={field.label}>
+            {valueInWords(field, value, words)}
+          </Fact>
+        ))}
+      </Facts>
+    </div>
+  );
+}
+
+/** What somebody else changed that the value was reviewed with, by its place in the settings. */
+function ChangedBesides({ of, editor }: { of: Question['beside']; editor: ValueEditor }) {
+  const words = useValueWords();
+  const says = useReviewWords();
+  return of?.map(({ value, by, at, ...place }) => {
+    const field = editor.fieldOf(place);
+    const name = field ? [...field.path, field.label].join(' › ') : place.key;
+    const now = field ? valueInLine(field, value, words) : String(value);
+    return (
+      <p key={`${place.document}/${place.key}`}>{says.settings.destination(name, now, by, at)}</p>
+    );
+  });
 }
 
 /** Where a secret is sent, whether or not that was changed. */
@@ -169,6 +205,40 @@ function Destinations({ of }: { of: Unsaved['destinations'] }) {
       {goesWith(words.list(places))}
     </p>
   );
+}
+
+/** What the question about a change by somebody else is called, says and offers. */
+function questionInWords(unsaved: Unsaved, conflict: Question, editor: ValueEditor, said: Said) {
+  const { field, saved, change } = unsaved;
+  const { by, beside, defaults } = conflict;
+  const { says } = said;
+  const { settings } = says;
+  // Without a record the server names every setting of the save, also one that nobody changed.
+  const untold =
+    isUnnamed(unsaved) && sameValue(conflict.value ?? valueWithout(field, saved), change.from);
+  const destinations = movedTo(unsaved, editor);
+  const moved = destinations.length > 0;
+  const onlyMoved = moved && !by && !isUnnamed(unsaved);
+  // The value itself is as it was, and it was reviewed with others that are not.
+  const onlyBeside = !by && Boolean(beside?.length);
+  const nameOf = () => {
+    if (onlyMoved) return settings.whereSentChanged;
+    if (untold) return settings.untoldOf;
+    return onlyBeside ? settings.besideOf : says.changedOf;
+  };
+  const changed = () => {
+    if (onlyMoved || onlyBeside) return null;
+    return untold ? settings.untold : changeInWords(unsaved, conflict, said);
+  };
+  const answers = () => {
+    if (moved) return [settings.sendItThere, settings.discardMine(field.label)];
+    if (onlyBeside || (untold && defaults !== undefined)) {
+      return [settings.saveWithThese, says.leaveOut(field.label)];
+    }
+    return [says.keepMine, by ? settings.keepOf(by) : says.keepTheirs];
+  };
+  const [mine, theirs] = answers();
+  return { name: nameOf()(field.label), changed: changed(), destinations, mine, theirs };
 }
 
 /**
@@ -187,19 +257,13 @@ function ConflictQuestion({
   onAnswer: () => void;
   onLeaveOut: () => void;
 }) {
-  const { field, saved, change, conflict } = unsaved;
+  const { field, conflict } = unsaved;
   const words = useValueWords();
   const says = useReviewWords();
-  const { settings } = says;
   const reading = useAction();
   if (!conflict) return null;
-  const { by } = conflict;
-  // Without a record the server names every setting of the save, also one that nobody changed.
-  const untold =
-    isUnnamed(unsaved) && sameValue(conflict.value ?? valueWithout(field, saved), change.from);
-  const destinations = movedTo(unsaved, editor);
-  const moved = destinations.length > 0;
-  const onlyMoved = moved && !by && !isUnnamed(unsaved);
+  const question = questionInWords(unsaved, conflict, editor, { words, says });
+  const { destinations } = question;
   const mine = () => {
     onAnswer();
     editor.keepMine(unsaved);
@@ -211,34 +275,60 @@ function ConflictQuestion({
   return (
     <div
       role="group"
-      aria-label={
-        onlyMoved
-          ? settings.whereSentChanged(field.label)
-          : (untold ? settings.untoldOf : says.changedOf)(field.label)
-      }
+      aria-label={question.name}
       className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-status-warning-tint py-2 pl-3 pr-2 text-[13px] leading-5"
     >
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        {onlyMoved ? null : (
-          <p>{untold ? settings.untold : changeInWords(unsaved, conflict, { words, says })}</p>
-        )}
+        {question.changed ? <p>{question.changed}</p> : null}
         {destinations.map((one) => {
           const at = unsaved.destinations.find(({ field: { key } }) => key === one.key);
           return at ? (
             <p key={one.key}>{destinationInWords(one, at.field, { words, says })}</p>
           ) : null;
         })}
-        {moved ? <p>{settings.sentThere(field.label)}</p> : null}
+        {destinations.length ? <p>{says.settings.sentThere(field.label)}</p> : null}
+        <ChangedBesides of={conflict.beside} editor={editor} />
       </div>
       <span className="ml-auto flex flex-wrap justify-end gap-1.5">
         <Button data-answer="" held={reading.busy !== false} onClick={mine}>
-          {moved ? settings.sendItThere : says.keepMine}
+          {question.mine}
         </Button>
         <Button busy={reading.busy !== false} onClick={() => void theirs()}>
-          {moved ? settings.discardMine(field.label) : by ? settings.keepOf(by) : says.keepTheirs}
+          {question.theirs}
         </Button>
       </span>
     </div>
+  );
+}
+
+/** What follows from a change, as far as it is known before it is saved. */
+function Consequences({
+  unsaved,
+  counts,
+  onCounted,
+}: {
+  unsaved: Unsaved;
+  counts: ConsequenceCounts;
+  onCounted: (unsaved: Unsaved) => void;
+}) {
+  const { field, change, after } = unsaved;
+  const { removedWarning } = useReviewWords().settings;
+  const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
+  const Count = follows?.count ? counts[follows.count] : undefined;
+  const chosen = field.choices?.find(({ value }) => value === after)?.consequence;
+  const warning = change.to === null ? null : (field.warn?.(after) ?? null);
+  return (
+    <>
+      {Count ? (
+        <Warned>
+          <Count change={change} after={after} onCounted={() => onCounted(unsaved)} />
+        </Warned>
+      ) : null}
+      {follows?.text ? <Warned>{follows.text}</Warned> : null}
+      {chosen && !sameValue(change.from, after) ? <Warned>{chosen}</Warned> : null}
+      {field.kind === 'secret' && change.to === null ? <Warned>{removedWarning}</Warned> : null}
+      {warning ? <Warned>{warning}</Warned> : null}
+    </>
   );
 }
 
@@ -257,13 +347,9 @@ function ReviewedChange({
   onAnswer: () => void;
   onLeaveOut: () => void;
 }) {
-  const { field, change, after, refusal, conflict } = unsaved;
+  const { field, refusal, needs, conflict } = unsaved;
   const says = useReviewWords();
   const applies = appliesInLine(field);
-  const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
-  const Count = follows?.count ? counts[follows.count] : undefined;
-  const chosen = field.choices?.find(({ value }) => value === after)?.consequence;
-  const warning = change.to === null ? null : (field.warn?.(after) ?? null);
   return (
     <li className="border-b border-border/60 py-3 text-sm leading-5 last:border-b-0">
       <p className="text-xs leading-4 text-muted">{field.path.join(' › ')}</p>
@@ -286,21 +372,19 @@ function ReviewedChange({
       </div>
       <OldAndNew unsaved={unsaved} />
       <Destinations of={unsaved.destinations} />
-      {Count ? (
-        <Warned>
-          <Count change={change} after={after} onCounted={() => onCounted(unsaved)} />
-        </Warned>
-      ) : null}
-      {follows?.text ? <Warned>{follows.text}</Warned> : null}
-      {chosen && !sameValue(change.from, after) ? <Warned>{chosen}</Warned> : null}
-      {field.kind === 'secret' && change.to === null ? (
-        <Warned>{says.settings.removedWarning}</Warned>
-      ) : null}
-      {warning ? <Warned>{warning}</Warned> : null}
+      <KeptDefaults of={unsaved.keeps} />
+      <Consequences unsaved={unsaved} counts={counts} onCounted={onCounted} />
       {refusal ? (
         <ErrorText role="alert" className="mt-1 break-words text-[13px]">
           {refusal}
         </ErrorText>
+      ) : null}
+      {needs.length ? (
+        <NeededSettings
+          needs={needs}
+          onGo={editor.goTo}
+          className="mt-1 space-y-0.5 text-[13px] leading-5"
+        />
       ) : null}
       {conflict ? (
         <ConflictQuestion
@@ -395,7 +479,7 @@ export function ValueReview({
       one.field.consequence.count in counts &&
       !counted.has(countId(one)),
   );
-  const open = unsaved.some(({ refusal, conflict }) => refusal !== null || conflict !== null);
+  const open = unsaved.some((one) => isRefused(one) || one.conflict !== null);
   const held = waits || open || !unsaved.length;
   const save = () => {
     if (!held && !saving) void editor.save(note.trim());

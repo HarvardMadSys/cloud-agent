@@ -25,6 +25,11 @@ export interface ReviewSettingWords {
   /** The server says that something was changed, and not what. */
   untold: string;
   untoldOf: (label: string) => string;
+  /** Over the defaults that a change stores with it. */
+  keeps: (whose: string | undefined) => string;
+  /** They changed another setting that the value was reviewed with. */
+  besideOf: (label: string) => string;
+  saveWithThese: string;
 }
 
 /** What the review of changed values says by itself. English comes with the review. */
@@ -95,6 +100,9 @@ export const ENGLISH_REVIEW_WORDS: ReviewWords = {
     whereSentChanged: (label) => `Where ${label} is sent was changed meanwhile`,
     untold: 'Somebody changed settings meanwhile, and it is not known which.',
     untoldOf: (label) => `${label}: settings were changed meanwhile`,
+    keeps: (whose) => `Takes ${whose ? `the values of ${whose}` : 'the defaults of now'}`,
+    besideOf: (label) => `${label}: values it was reviewed with were changed meanwhile`,
+    saveWithThese: 'Save with these',
   },
 };
 

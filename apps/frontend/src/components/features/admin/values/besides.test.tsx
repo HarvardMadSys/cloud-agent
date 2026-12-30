@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import toast from 'react-hot-toast';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { openReview } from './editingTestHelpers';
+import { Editor, field, saver, type Values } from './editorTestFixture';
+import type { SaveOutcome, SettingField } from './types';
+import type { ValueEditorOptions } from './useValueEditor';
+
+afterEach(() => {
+  act(() => toast.remove());
+  cleanup();
+});
+
+const NEW = { path: ['Servers', 'CloudLab'], unit: 'hours', minimum: 1, maximum: 168 };
+/** What new servers get, and a pool that keeps those values once it is on. */
+const FIELDS: SettingField[] = [
+  field('lease', 'number', { ...NEW, document: 'compute', label: 'Lease length', default: 168 }),
+  field('enabled', 'boolean', { document: 'pool', label: 'Auto-scaling', path: ['Pool'] }),
+  field('account', 'choice', {
+    document: 'pool',
+    label: 'Account',
+    path: ['Pool'],
+    choices: [
+      { value: '', label: 'Not set' },
+      { value: 'lab', label: 'Lab' },
+    ],
+  }),
+  field('hours', 'number', { ...NEW, document: 'pool', label: 'Pool lease', path: ['Pool'] }),
+  field('user', 'text', { document: 'pool', label: 'SSH user', path: ['Pool'] }),
+];
+const DEFAULTS: Record<string, string> = { hours: 'lease' };
+
+const options: Partial<ValueEditorOptions> = {
+  resolve: (one, valueOf) => {
+    if (one.key === 'user') return { ...one, defaultOf: 'new servers' };
+    const from = DEFAULTS[one.key];
+    if (!from) return one;
+    const value = valueOf({ document: 'compute', key: from }) as number;
+    return { ...one, default: value, defaultOf: 'new servers' };
+  },
+  keeper: (changes, valueOf) =>
+    valueOf({ document: 'pool', key: 'enabled' })
+      ? changes.find(({ key }) => key === 'enabled')
+      : undefined,
+};
+
+function editor(answers: SaveOutcome[] = [], initial: Values = {}, more = {}) {
+  const server = saver(answers);
+  render(
+    <Editor
+      fields={FIELDS}
+      initial={initial}
+      server={server}
+      defaults={3}
+      {...options}
+      {...more}
+    />,
+  );
+  return server;
+}
+
+const rowOf = (key: string) =>
+  document.getElementById(`control-${key}`)!.closest<HTMLElement>('[data-setting]')!;
+const enter = (key: string, value: string) =>
+  fireEvent.change(document.getElementById(`control-${key}`)!, { target: { value } });
+const turnOn = () => fireEvent.click(document.getElementById('control-enabled')!);
+const review = async () => within(await openReview());
+
+describe('A setting that follows the default of another', () => {
+  it('shows that value, and says whose it is', () => {
+    editor();
+    expect(rowOf('hours')).toHaveTextContent('Default of new servers');
+    expect(document.getElementById('control-hours')).toHaveValue('7');
+    expect(rowOf('user')).not.toHaveTextContent('Default of');
+  });
+
+  it('follows what is entered for the other, and is no change itself', async () => {
+    editor();
+    enter('lease', '2');
+    expect(document.getElementById('control-hours')).toHaveValue('2');
+    const dialog = await review();
+    expect(dialog.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+  });
+
+  it('has a value of its own only where that differs', async () => {
+    const server = editor();
+    enter('hours', '3');
+    expect(rowOf('hours')).toHaveTextContent('Was 7 days');
+    const dialog = await review();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(server.save).toHaveBeenCalled());
+    expect(server.sent[0].changes).toEqual([
+      { document: 'pool', key: 'hours', from: 168, to: 72, revision: 1, defaults: 3 },
+    ]);
+  });
+});
+
+describe('A change that keeps the defaults of now', () => {
+  it('names each of them with its value, and leaves out the empty ones', async () => {
+    editor();
+    turnOn();
+    const dialog = await review();
+    const kept = dialog.getByLabelText('Takes the values of new servers');
+    expect(kept).toHaveTextContent('Pool lease7 days');
+    expect(kept).not.toHaveTextContent('SSH user');
+  });
+
+  it('names none that is in the review itself', async () => {
+    editor();
+    turnOn();
+    enter('hours', '3');
+    const dialog = await review();
+    expect(dialog.queryByLabelText('Takes the values of new servers')).toBeNull();
+  });
+
+  const CHANGED: SaveOutcome = {
+    conflicts: [
+      {
+        document: 'pool',
+        key: 'enabled',
+        value: false,
+        revision: 1,
+        defaults: 5,
+        beside: [{ document: 'compute', key: 'lease', value: 24, by: 'Ben Holt' }],
+      },
+    ],
+  };
+
+  it('asks again when one of them was changed, and saves with the newer ones', async () => {
+    const server = editor([CHANGED]);
+    turnOn();
+    enter('user', 'ada');
+    const dialog = await review();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    const question = await dialog.findByRole('group', {
+      name: 'Auto-scaling: values it was reviewed with were changed meanwhile',
+    });
+    expect(question).toHaveTextContent(
+      'Servers › CloudLab › Lease length is now 1 day, changed by Ben Holt.',
+    );
+    fireEvent.click(within(question).getByRole('button', { name: 'Save with these' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(server.sent).toHaveLength(2));
+    // One revision of the defaults goes with all of a document.
+    expect(server.sent[1].changes.map(({ key, defaults }) => [key, defaults])).toEqual([
+      ['enabled', 5],
+      ['user', 5],
+    ]);
+  });
+
+  it('asks also where nobody can tell which was changed', async () => {
+    const [conflict] = 'conflicts' in CHANGED ? CHANGED.conflicts : [];
+    editor([{ conflicts: [{ ...conflict, beside: undefined }] }]);
+    turnOn();
+    const dialog = await review();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    const question = await dialog.findByRole('group', {
+      name: 'Auto-scaling: settings were changed meanwhile',
+    });
+    fireEvent.click(within(question).getByRole('button', { name: 'Leave out Auto-scaling' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.getElementById('control-enabled')).not.toBeChecked();
+  });
+
+  it('takes back what the save stored besides', async () => {
+    const server = editor([
+      {
+        saved: [
+          {
+            document: 'pool',
+            revision: 2,
+            replaced: [
+              { key: 'enabled', previous: false },
+              { key: 'hours', previous: null },
+            ],
+          },
+        ],
+      },
+    ]);
+    turnOn();
+    const dialog = await review();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(server.sent).toHaveLength(2));
+    expect(server.sent[1].changes).toEqual([
+      expect.objectContaining({ key: 'enabled', to: null, revision: 2, defaults: undefined }),
+      expect.objectContaining({ key: 'hours', to: null, revision: 2 }),
+    ]);
+  });
+});
+
+describe('Settings that a change needs', () => {
+  const REFUSED: SaveOutcome = {
+    refused: [
+      { document: 'pool', key: 'account', message: 'Choose an account.' },
+      { document: 'pool', key: 'user', message: 'SSH user: auto-scaling needs a value.' },
+      { document: 'compute', key: 'ssh', message: 'Choose the SSH key of new servers.' },
+    ],
+  };
+  const refused = async (more = {}) => {
+    const onShow = vi.fn();
+    editor([REFUSED], {}, { onShow, ...more });
+    turnOn();
+    const dialog = await review();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await dialog.findByText('Choose the SSH key of new servers.');
+    return { dialog, onShow };
+  };
+
+  it('are listed at that change, each with its link', async () => {
+    const { dialog, onShow } = await refused();
+    const said = dialog.getByRole('alert');
+    expect(said).toHaveTextContent('Account: Choose an account.');
+    expect(said).toHaveTextContent('SSH user: auto-scaling needs a value.');
+    expect(dialog.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(dialog.getByRole('button', { name: 'SSH user' }));
+    expect(onShow).toHaveBeenCalledWith(expect.objectContaining({ key: 'user' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stay under its row until each is entered', async () => {
+    const { dialog } = await refused();
+    fireEvent.click(dialog.getByRole('button', { name: 'Close review' }));
+    const row = rowOf('enabled');
+    expect(within(row).getByRole('button', { name: 'Account' })).toBeVisible();
+    expect(document.getElementById('control-enabled')).toHaveAccessibleDescription(
+      expect.stringContaining('Choose an account.'),
+    );
+    enter('user', 'ada');
+    expect(row).toHaveTextContent('Choose an account.');
+    expect(row).not.toHaveTextContent('SSH user');
+    turnOn();
+    expect(row).not.toHaveTextContent('Choose an account.');
+  });
+
+  it('go when another choice makes them needless', async () => {
+    const { dialog } = await refused({
+      applies: (one: SettingField, valueOf: (ref: SettingField) => unknown) =>
+        one.key !== 'account' || valueOf(FIELDS[4]) !== 'ada',
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Close review' }));
+    enter('user', 'ada');
+    expect(rowOf('enabled')).not.toHaveTextContent('Choose an account.');
+  });
+});
+
+describe('A list whose entries are chosen', () => {
+  const setups = field('setups', 'list', {
+    default: [],
+    label: 'Server setups',
+    ordered: true,
+    choices: [
+      { value: 'a', label: 'Setup for cedar' },
+      { value: 'b', label: 'Setup for larch' },
+    ],
+  });
+
+  it('is named by their labels in the review', async () => {
+    const server = saver();
+    render(<Editor fields={[setups]} initial={{ setups: ['a', 'b'] }} server={server} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Setup for larch' }));
+    const dialog = await review();
+    expect(dialog.getByRole('listitem')).toHaveTextContent('Setup for cedar, Setup for larch');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(server.sent[0].changes[0].to).toEqual(['a']));
+  });
+});

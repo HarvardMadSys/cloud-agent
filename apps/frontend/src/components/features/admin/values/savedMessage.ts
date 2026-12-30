@@ -22,10 +22,12 @@ function valueBefore({ field, saved, change }: Unsaved, was: Replaced | undefine
   const { from } = change;
   if (field.kind === 'secret') return (was ? was.previous : from) ? undefined : null;
   if (saved.problem !== undefined) return undefined;
+  if (saved.followsDefault) return null;
   const value = was ? recordedIn(was, from) : followsAll(saved) ? null : from;
-  // A server's own value stays its own, also where it is the default.
+  // A value of its own stays its own, also where it is what others have.
   const isDefault =
     saved.everyServer === undefined &&
+    field.defaultOf === undefined &&
     value !== undefined &&
     sameValue(value ?? field.default, field.default);
   return isDefault ? null : value;
@@ -53,6 +55,23 @@ const id = 'settings-saved';
 /** Says what is wrong after a save that was made. It names something to do, so it stays longer. */
 export const sayWithWarning = (warning: string) => toast.error(warning, { id, duration: 20_000 });
 
+/** What a save changed of a document besides what was sent, such as the defaults that it stored. */
+function changedBeside(sent: Unsaved[], document: SavedDocument): Change[] | null {
+  const { revision, replaced = [], ...place } = document;
+  const keys = sent
+    .filter(({ change }) => inOneDocument(change, place))
+    .map(({ change }) => change.key);
+  const beside = replaced.filter(({ key }) => !keys.includes(key));
+  if (beside.some(({ final, cut }) => final !== undefined || cut !== undefined)) return null;
+  return beside.map(({ key, previous }) => ({
+    ...place,
+    key,
+    from: previous ?? '',
+    to: previous,
+    revision,
+  }));
+}
+
 /** Says that `sent` was saved, with the way back to what the server says it replaced. */
 export function sayItIsSaved(
   sent: Unsaved[],
@@ -72,15 +91,18 @@ export function sayItIsSaved(
     else if (to === undefined) lost.push(one);
     else {
       const from = one.field.kind === 'secret' ? true : after;
-      back.push({ ...change, revision: document.revision, from, to });
+      // The defaults have the revision of then, which the save itself may have raised.
+      back.push({ ...change, defaults: undefined, revision: document.revision, from, to });
     }
   }
+  const beside = documents.map((document) => changedBeside(sent, document));
+  if (back.length) back.push(...beside.flatMap((some) => some ?? []));
   const saved = words.saved(sent.length);
   const names = (some: Unsaved[]) => words.list(some.map(({ field }) => field.label));
   const texts = lost.filter(({ field }) => field.kind !== 'secret');
   // Not without a secret that is lost: a server that was changed with its password goes back only
   // with the password.
-  if (!back.length || texts.length < lost.length) {
+  if (!back.length || texts.length < lost.length || beside.includes(null)) {
     const said = texts.length
       ? `${words.sentence(saved)} ${words.cannotGoBack(names(texts))}`
       : saved;
