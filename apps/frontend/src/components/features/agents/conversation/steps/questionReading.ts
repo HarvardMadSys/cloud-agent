@@ -1,7 +1,7 @@
 // A call by which the agent asks the owner: its questions, and what the record says was answered.
 
 import { asRecord } from '@/lib/record';
-import { asParsedRecord, firstText } from '../../trajectory/payload';
+import { asParsedRecord, firstText } from '@/lib/payload';
 import type { ToolUseEvent } from '../../types';
 import { toolKey } from '../toolActivity';
 

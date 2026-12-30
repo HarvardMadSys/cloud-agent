@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getInsights, type WorkInsights } from '@/lib/api/insights';
@@ -23,12 +23,14 @@ const profile: UserProfile = {
   last_name: '',
   image_data_url: null,
   revision: 1,
+  companion: 'pikachu',
+  companion_chosen: false,
   companion_data_url: 'data:image/svg+xml,<svg id="fixed"></svg>',
 };
 const photo = 'data:image/png;base64,cGhvdG8=';
 
 const view: WorkInsights = {
-  avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
+  avatar: { data_url: 'data:image/svg+xml,<svg></svg>', species: 'pikachu', style: 'illustrated' },
   suggestions: [],
 };
 
@@ -61,7 +63,7 @@ describe('homepage avatar', () => {
     expect(companion).toHaveAttribute('src', view.avatar.data_url);
     expect(companion).toHaveAttribute(
       'title',
-      'Your Pokémon stays the same while its habitat and orbiting badges reflect your recent work.',
+      'The habitat and badges around your Pokémon reflect your recent work.',
     );
     first.unmount();
     let resolveInsights!: (next: WorkInsights) => void;
@@ -201,7 +203,9 @@ describe('homepage avatar', () => {
     expect(await screen.findByRole('img')).toHaveAttribute('src', photo);
     rendered.unmount();
     render(avatar());
-    expect(await screen.findByRole('img')).toHaveAttribute('src', view.avatar.data_url);
+    await waitFor(() =>
+      expect(screen.getByRole('img')).toHaveAttribute('src', view.avatar.data_url),
+    );
   });
 
   it('clears another account photo immediately and aborts its pending lookup', async () => {

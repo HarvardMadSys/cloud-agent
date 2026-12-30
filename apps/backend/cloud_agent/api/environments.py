@@ -36,6 +36,11 @@ from cloud_agent.environments.environments import (
     EnvironmentNotFound,
 )
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.sandbox_manager.sandbox_commands import (
+    open_terminal,
+    prepare_environment,
+    terminal_output,
+)
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.environments import (
     EnvironmentActionRunView,
@@ -60,6 +65,14 @@ from cloud_agent.source_control.entitlement import (
     RepoWithheld,
 )
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared.contract.call import NoFields, Unread
+from cloud_agent_shared.contract.manager_environment import (
+    READ_PREPARATION,
+    EnvironmentStatusRequest,
+    PreparedSteps,
+    StartOutcome,
+)
+from cloud_agent_shared.contract.manager_terminals import CLOSE_TERMINAL
 from cloud_agent_shared.environment import (
     MAX_IMPORT_BYTES,
     MIN_SECRET_CHARS,
@@ -76,6 +89,7 @@ from cloud_agent_shared.storable_text import storable_json
 if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 
 logger = get_logger(__name__)
@@ -882,14 +896,35 @@ async def workspace_environment(
         broker = await sandbox_manager_for_job(store.host_pool, job_id)
         if broker is not None:
             try:
-                receipt = await broker.environment_status(str(job["thread_id"]), view["binding_id"])
-                if receipt.get("binding_id") == view["binding_id"]:
+                receipt = await _preparation_status(
+                    broker, str(job["thread_id"]), view["binding_id"], PreparedSteps
+                )
+                if receipt.binding_id == view["binding_id"]:
+                    steps = receipt.model_dump(exclude_unset=True).get("steps", [])
                     view["steps"] = await store.environments.redact_environment_steps(
-                        user["user_id"], view["binding_id"], receipt.get("steps", [])
+                        user["user_id"], view["binding_id"], steps
                     )
             except SandboxManagerError:
                 pass
     return view
+
+
+async def _preparation_status[Part: BaseModel](
+    host: SandboxManagerClient, workspace_id: str, binding_id: str, reading: type[Part]
+) -> Part:
+    """What the host's receipt says of the environment's scripts."""
+    asked = EnvironmentStatusRequest.model_construct(binding_id=binding_id)
+    return await host.send(READ_PREPARATION, asked, reading=reading, workspace_id=workspace_id)
+
+
+async def _close_terminal(host: SandboxManagerClient, workspace_id: str, terminal_id: str) -> None:
+    await host.send(
+        CLOSE_TERMINAL,
+        NoFields(),
+        reading=Unread,
+        workspace_id=workspace_id,
+        terminal_id=terminal_id,
+    )
 
 
 #: Why an action's command was not started.
@@ -977,7 +1012,8 @@ async def start_action(
         async with terminal_open_fence(
             store, str(user["user_id"]), broker, str(job["thread_id"])
         ) as opened:
-            terminal = await broker.create_terminal(
+            terminal = await open_terminal(
+                broker,
                 str(job["thread_id"]),
                 rows=24,
                 cols=100,
@@ -1005,7 +1041,7 @@ async def start_action(
         # Stopped while the host was still preparing: nothing tracks this terminal, so end it
         # here.
         try:
-            await broker.delete_terminal(str(job["thread_id"]), terminal["id"])
+            await _close_terminal(broker, str(job["thread_id"]), terminal["id"])
         except SandboxManagerError as exc:
             if exc.status_code != 404:
                 raise
@@ -1043,15 +1079,17 @@ async def _result_after_refusal(
         raise refusal
     # The host records a run before its command can start, and reads that record as ``unknown``
     # until the command runs. While a request may still be under way, neither that nor a missing
-    # record settles the run. So it is when a gateway answered in the host's place.
+    # record settles the run. So it is when a gateway answered in the host's place, and when the
+    # host opened the terminal and only its answer is unreadable.
     gateway = refusal.status_code == 504 or (refusal.status_code >= 500 and not refusal.explained)
+    undecided = gateway or refusal.unreadable or not created
     try:
-        result = _action_result(await broker.terminal_output(thread_id, "term_" + run_id))
+        result = _action_result(await terminal_output(broker, thread_id, "term_" + run_id))
     except SandboxManagerError as exc:
-        if exc.status_code != 404 or gateway or not created:
+        if exc.status_code != 404 or undecided:
             raise refusal from exc
         return _refused_action_result(refusal)
-    if result["state"] == "unknown" and (gateway or not created):
+    if result["state"] == "unknown" and undecided:
         raise refusal
     return result
 
@@ -1090,7 +1128,7 @@ async def action_status(
     job, broker = await _action_context(user, store, run, credentials)
     terminal_id = run["terminal_id"] or "term_" + run["id"]
     try:
-        terminal = await broker.terminal_output(str(job["thread_id"]), terminal_id)
+        terminal = await terminal_output(broker, str(job["thread_id"]), terminal_id)
         update = _action_result(terminal)
     except SandboxManagerError as exc:
         if exc.status_code != 404:
@@ -1125,17 +1163,19 @@ async def stop_action(
     update: dict[str, Any] = {"state": "stopped"}
     terminal_id = run["terminal_id"] or "term_" + run["id"]
     try:
-        output = await broker.terminal_output(str(job["thread_id"]), terminal_id)
+        output = await terminal_output(broker, str(job["thread_id"]), terminal_id)
         update["output"] = output.get("output", "")
         update["exit_code"] = output.get("exit_code")
         if output.get("state") in {"exited", "unknown", "failed"}:
             update = _action_result(output)
     except SandboxManagerError as exc:
-        if exc.status_code != 404:
+        # The command is stopped below, whatever can be read of it.
+        if exc.status_code == 404:
+            update = _missing_action_result()
+        elif not exc.unreadable:
             raise
-        update = _missing_action_result()
     try:
-        await broker.delete_terminal(str(job["thread_id"]), terminal_id)
+        await _close_terminal(broker, str(job["thread_id"]), terminal_id)
     except SandboxManagerError as exc:
         if exc.status_code != 404:
             raise
@@ -1185,7 +1225,7 @@ async def retry_preparation(
     async def prepare(report: ReportProgress | None) -> EnvironmentPreparationReceipt:
         if report is not None:
             report({"state": "preparing"})
-        receipt = await workspace.host.prepare_environment(str(job["thread_id"]), bound)
+        receipt = await prepare_environment(workspace.host, str(job["thread_id"]), bound)
         await store.environments.record_environment_preparation(
             user["user_id"], str(job["thread_id"]), receipt
         )
@@ -1245,10 +1285,9 @@ async def skip_environment_start(
     broker = await sandbox_manager_for_job(store.host_pool, job_id)
     if broker is None:
         raise HTTPException(503, "Workspace host is unavailable")
-    receipt = await broker.environment_status(str(job["thread_id"]), binding_id)
-    if not receipt.get("setup_done") or not any(
-        step.get("phase") == "start" and step.get("state") == "failed"
-        for step in receipt.get("steps", [])
+    receipt = await _preparation_status(broker, str(job["thread_id"]), binding_id, StartOutcome)
+    if not receipt.setup_done or not any(
+        step.phase == "start" and step.state == "failed" for step in receipt.steps
     ):
         raise HTTPException(
             409, "Only a failed startup after successful installation may be skipped"

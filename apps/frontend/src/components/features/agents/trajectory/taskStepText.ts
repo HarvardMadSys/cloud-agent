@@ -4,7 +4,7 @@
 import type { Translator } from '@/lib/i18n/translate';
 
 import { isMcpCall, recordedTasks, toolKey } from '../conversation/toolActivity';
-import { asParsedRecord, firstText, parseJsonText } from './payload';
+import { asParsedRecord, firstText, parseJsonText } from '@/lib/payload';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /** Claude Code's acknowledgement of a created task, which names its number. */

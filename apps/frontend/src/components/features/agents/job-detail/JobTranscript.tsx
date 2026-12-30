@@ -37,7 +37,7 @@ import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { TurnPrompt } from '../conversation/TurnPrompt';
 import { TurnSection, type TurnParts } from '../conversation/TurnSection';
-import { EventsRead, useArrivals } from '../conversation/useArrivals';
+import { EventsRead, useArrivals } from '@/components/features/agents/useArrivals';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
@@ -276,6 +276,7 @@ export function JobTranscript({
   laterTurn,
   recovery,
   outgoing = null,
+  sending = false,
   run,
   atEnd,
 }: {
@@ -305,6 +306,8 @@ export function JobTranscript({
   recovery?: RunRecovery;
   /** A sent message whose turn the page does not show yet. */
   outgoing?: OutgoingMessageView | null;
+  /** One of the page's own messages is on its way (`FollowUpAction`). */
+  sending?: boolean;
   run: RunState;
   /** The reader is at the end, so the view shows its last turns. */
   atEnd: boolean;
@@ -595,7 +598,7 @@ export function JobTranscript({
         }),
         lastPlace(job, newestTurn, outgoing, currentRewindAnchor),
       ]}
-      <OutgoingArrival message={outgoing} />
+      <OutgoingArrival message={outgoing} sending={sending} />
     </div>
   );
 }

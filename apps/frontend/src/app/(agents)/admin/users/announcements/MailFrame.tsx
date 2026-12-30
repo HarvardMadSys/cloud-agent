@@ -4,7 +4,11 @@ import type { ReactNode } from 'react';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { useT } from '@/components/providers/LocaleProvider';
 
-/** A mail as it arrives: sender and subject over its text, which runs no script on this page. */
+/**
+ * A mail as it arrives: subject and sender over its text, which runs no script on this page. Its
+ * height is fixed, and the text gives the room that a long subject or sender takes, so that nothing
+ * around it moves as a preview arrives. Where that leaves the text too little, the two scroll.
+ */
 export function MailFrame({
   sender,
   subject,
@@ -20,11 +24,14 @@ export function MailFrame({
 }) {
   const t = useT();
   return (
-    <div className="mt-2 overflow-hidden rounded-xl border border-border">
+    <div className="mt-2 flex h-[25rem] flex-col overflow-y-auto rounded-xl border border-border">
       <Facts
         look="plain"
-        className="border-b border-border bg-surface-muted px-[18px] py-3.5 !grid-cols-[4rem_minmax(0,1fr)]"
+        className="shrink-0 border-b border-border bg-surface-muted px-[18px] py-3.5 !grid-cols-[4rem_minmax(0,1fr)]"
       >
+        <Fact label={t('adminAccounts.mail.subject')}>
+          <span className="block min-h-5 font-medium">{subject}</span>
+        </Fact>
         {sender !== undefined && (
           <Fact label={t('adminAccounts.mail.from')} tone={sender === null ? 'muted' : undefined}>
             <span className="block min-h-5 [overflow-wrap:anywhere]">
@@ -32,12 +39,9 @@ export function MailFrame({
             </span>
           </Fact>
         )}
-        <Fact label={t('adminAccounts.mail.subject')}>
-          <span className="block min-h-5 font-medium">{subject}</span>
-        </Fact>
       </Facts>
       {html === null ? (
-        <div className="flex h-80 items-center justify-center px-[18px] text-center text-sm text-muted">
+        <div className="flex flex-1 items-center justify-center px-[18px] text-center text-sm text-muted">
           {children}
         </div>
       ) : (
@@ -45,7 +49,7 @@ export function MailFrame({
         <iframe
           title={t('adminAccounts.mail.previewFrame')}
           sandbox=""
-          className="block h-80 w-full bg-white dark:bg-white"
+          className="block min-h-48 w-full flex-1 bg-white dark:bg-white"
           srcDoc={html}
         />
       )}

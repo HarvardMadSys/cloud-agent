@@ -139,7 +139,7 @@ describe('ModelConnectionNotice', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Create a Example Inference account, or link the one you have',
+      'Create an account at Example Inference, or link the one you have',
     );
     expect(screen.getByRole('link', { name: 'Add a connection by hand' })).toHaveAttribute(
       'href',
@@ -147,7 +147,7 @@ describe('ModelConnectionNotice', () => {
     );
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+      screen.getByRole('button', { name: 'Create or link an account at Example Inference' }),
     );
 
     await waitFor(() =>
@@ -177,7 +177,7 @@ describe('ModelConnectionNotice', () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+      screen.getByRole('button', { name: 'Create or link an account at Example Inference' }),
     );
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://app.example/?repo=acme%2Fapp'),
@@ -201,7 +201,7 @@ describe('ModelConnectionNotice', () => {
     );
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+      screen.getByRole('button', { name: 'Create or link an account at Example Inference' }),
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

@@ -10,15 +10,18 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi import HTTPException
+from tests.support.host_calls import HostOf, terminal
 from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess, RunningTerminalProcess
 from tests.unit.test_agent_sandbox_manager import _SlowSpawner, _Spawner, _wait_for
 
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.service import environment_tests
+from cloud_agent_shared.contract.manager_environment import PREPARE_ENVIRONMENT
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentAction,
@@ -698,13 +701,13 @@ async def test_terminal_prepares_at_the_broker_once_and_empty_bindings_need_no_c
         requests.append(request)
         return httpx.Response(
             200,
-            json={"ok": True} if request.url.path == "/health" else {"id": "term"},
+            json={"ok": True} if request.url.path == "/health" else terminal(),
         )
 
     bound = BoundEnvironment(binding_id="b", setup_script="install" if configured else "")
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         broker = SandboxManagerClient("http://broker", "credential", client=client)
-        await broker.create_terminal("workspace", environment=bound, rows=24, cols=80)
+        await open_terminal(broker, "workspace", environment=bound, rows=24, cols=80)
     assert len(requests) == (2 if configured else 1)
     assert not any("environment/prepare" in str(request.url) for request in requests)
     assert (b'"environment"' in requests[-1].content) == configured
@@ -720,7 +723,8 @@ async def test_empty_binding_fork_reaches_coordination_without_environment_prepa
     from cloud_agent.application import session_fork
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "fork-regression-encryption-key")
-    broker = SimpleNamespace(prepare_environment=AsyncMock(side_effect=RuntimeError("old broker")))
+    prepare = AsyncMock(side_effect=RuntimeError("old broker"))
+    broker = HostOf({PREPARE_ENVIRONMENT: prepare})
     monkeypatch.setattr(session_fork, "sandbox_manager_for_job", AsyncMock(return_value=broker))
     store = SimpleNamespace(
         host_pool=object(),
@@ -752,7 +756,7 @@ async def test_empty_binding_fork_reaches_coordination_without_environment_prepa
     with raises_http() as failure:
         await session_fork.materialize_session_fork(operation, job_id="job", job_store=store)
     assert failure.value.detail["error"]["type"] == "fork_in_progress"
-    broker.prepare_environment.assert_not_awaited()
+    prepare.assert_not_awaited()
     store.session_fork.claim_session_fork_materialization.assert_awaited_once()
 
 

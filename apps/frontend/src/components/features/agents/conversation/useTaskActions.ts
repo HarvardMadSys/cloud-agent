@@ -7,7 +7,7 @@ import { pinAgentJob, renameAgentJob, unpinAgentJob } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { failure, say } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
-import { saveTaskLog } from '../trajectory/taskLog';
+import { saveTaskLog } from '@/components/features/agents/taskLog';
 import type { AgentJob } from '../types';
 
 const ACTION_FAILED = {

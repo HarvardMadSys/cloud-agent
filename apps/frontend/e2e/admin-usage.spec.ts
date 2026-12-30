@@ -183,9 +183,15 @@ for (const { width, touch } of [
   test.describe(`at ${width}px${touch ? ' with touch' : ''}`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
 
-    for (const figures of ['the figures', 'very large figures'])
+    for (const figures of ['the figures', 'very large figures', 'the first figures'])
       test(`nothing moves as ${figures} arrive`, async ({ page }) => {
-        if (figures !== 'the figures')
+        // Agents that report nothing from a cache, and no turn in the week before.
+        if (figures === 'the first figures')
+          await routeAdminUsage(page, ({ summary }, previous) => {
+            if (previous) Object.assign(summary, { run_count: 0, totals: null });
+            else Object.assign(summary.totals!, { cache_read: null });
+          });
+        if (figures === 'very large figures')
           await routeAdminUsage(page, ({ summary, provided_cost }, previous) => {
             summary.run_count = previous ? 87_654_321 : 98_765_432;
             summary.totals!.tokens_in = 9_876_543_210_000;

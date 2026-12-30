@@ -567,6 +567,15 @@
     animation-delay: -0.16s;
   }
 
+  /* It looks over the edge of a panel (`peek.ts`), and leans towards what is in it. */
+  .ui-nimbo[data-away] {
+    pointer-events: none;
+  }
+
+  .ui-nimbo[data-away][data-mood='amazed'] .ui-nimbo-body {
+    rotate: -7deg;
+  }
+
   /* It reads the book it holds (`props/book.tsx`), and blinks at a new light (`props/blink.tsx`). */
   .ui-nimbo:has(.ui-nimbo-book) .ui-nimbo-eyes {
     transform: translateY(4.4px);

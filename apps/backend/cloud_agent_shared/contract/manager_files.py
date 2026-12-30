@@ -10,10 +10,18 @@ from typing import Any, Final
 
 from pydantic import BaseModel, Field
 
-from cloud_agent_shared.contract.call import Bytes, Call, NoFields
+from cloud_agent_shared.contract.call import (
+    Bytes,
+    Call,
+    MeasuredFlag,
+    MeasuredStages,
+    MeasuredText,
+    NoFields,
+)
 from cloud_agent_shared.contract.manager_workspaces import (
     COMMAND_REFUSALS,
     FILE_REFUSALS,
+    OWNER_PLACES,
     RESTORE_REFUSALS,
 )
 from cloud_agent_shared.host_settings import (
@@ -31,11 +39,6 @@ MAX_FILE_WRITE_BYTES: Final = (
 #: How long a Git read waits: the longest that an administrator may let one run on the host, and a
 #: little more for its answer to arrive.
 _GIT_READ_S: Final = HOST_SETTINGS_BY_KEY["workspace_command_timeout_s"].maximum + 10.0
-
-
-#: The places that the requests of a chat's owner share. A host refuses a command, such as Git's,
-#: when too many run, so it takes none.
-_OF_THE_CHAT: Final = "{workspace_id}"
 
 
 class WorkspaceFileRequest(BaseModel):
@@ -130,11 +133,11 @@ class FileView(BaseModel):
     #: Why there is no content.
     omitted_reason: str | None = None
     #: What the host measured, for a request whose measurement selects it.
-    profiling_call_id: str | None = None
-    profiling_recorded: bool = False
-    profiling_operation: str | None = None
-    profiling_truncated: bool = False
-    stages: list[dict[str, Any]] = Field(default_factory=list)
+    profiling_call_id: MeasuredText = None
+    profiling_recorded: MeasuredFlag = False
+    profiling_operation: MeasuredText = None
+    profiling_truncated: MeasuredFlag = False
+    stages: MeasuredStages = Field(default_factory=list)
 
 
 class BaseFile(BaseModel):
@@ -312,7 +315,7 @@ OPEN_PATH: Final = Call(
     refusals=FILE_REFUSALS,
     timeout_s=30,
     may_start=True,
-    places=_OF_THE_CHAT,
+    places=OWNER_PLACES,
     largest_answer=MOST_CONTENT_BYTES,
     repeatable=True,
 )
@@ -324,7 +327,7 @@ OPEN_IMAGE: Final = Call(
     refusals=FILE_REFUSALS,
     timeout_s=30,
     may_start=True,
-    places=_OF_THE_CHAT,
+    places=OWNER_PLACES,
     largest_answer=MOST_CONTENT_BYTES,
     repeatable=True,
 )
@@ -336,7 +339,7 @@ READ_BYTES: Final = Call(
     refusals=FILE_REFUSALS,
     timeout_s=30,
     may_start=True,
-    places=_OF_THE_CHAT,
+    places=OWNER_PLACES,
     largest_answer=MOST_CONTENT_BYTES,
     repeatable=True,
 )
@@ -348,7 +351,7 @@ LIST_IMAGES: Final = Call(
     refusals=FILE_REFUSALS,
     timeout_s=30,
     may_start=True,
-    places=_OF_THE_CHAT,
+    places=OWNER_PLACES,
     repeatable=True,
 )
 SAVE_FILE: Final = Call(
@@ -360,7 +363,7 @@ SAVE_FILE: Final = Call(
     refusals=FILE_REFUSALS,
     timeout_s=30,
     may_start=True,
-    places=_OF_THE_CHAT,
+    places=OWNER_PLACES,
     largest_answer=MOST_CONTENT_BYTES,
     # The file can have changed again since.
     repeatable=False,
@@ -374,7 +377,7 @@ COMPARE_FILES: Final = Call(
     # It waits for one that runs already, up to 50 s, and may itself take 45.
     timeout_s=110,
     may_start=True,
-    places=_OF_THE_CHAT,
+    places=OWNER_PLACES,
     repeatable=True,
 )
 RESTORE_FILES: Final = Call(
@@ -386,7 +389,7 @@ RESTORE_FILES: Final = Call(
     # It waits for requests and a capture to end, and then replaces files however large.
     timeout_s=1200,
     may_start=True,
-    places=_OF_THE_CHAT,
+    places=OWNER_PLACES,
     # The host knows the request by its id, and answers with what the first one did.
     repeatable=True,
 )

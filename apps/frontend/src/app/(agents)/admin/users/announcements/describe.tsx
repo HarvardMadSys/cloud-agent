@@ -84,7 +84,11 @@ export const STATUSES: {
   { value: 'suspended', label: 'adminAccounts.state.suspended' },
 ];
 
-/** `Approved users`, `Approved and waiting users (active and suspended)`, `Everyone`. */
+/**
+ * `Approved users`, `Approved and waiting users (active and suspended)`, `Everyone`. Suspending an
+ * account withdraws the access it had, and one without access keeps its state. So the suspended
+ * accounts under Withdrawn are those that had access, and not every suspended one.
+ */
 export function audience(
   { target_admissions, target_statuses }: MailEntry,
   t: Translator,
@@ -95,13 +99,16 @@ export function audience(
     options.filter(({ value }) => chosen.includes(value)).map(({ label }) => t(label));
   const inSentence = ([first, ...rest]: string[]) =>
     list.format([first ?? '', ...rest.map((word) => word.toLocaleLowerCase(locale))]);
+  const only = (chosen: string[], value: string) => chosen.length === 1 && chosen[0] === value;
+  if (only(target_admissions, 'revoked') && only(target_statuses, 'suspended'))
+    return t('adminAccounts.mail.audienceHadAccess');
   const access = inSentence(named(ADMISSIONS, target_admissions));
   const who =
     target_admissions.length === ADMISSIONS.length
       ? t('adminAccounts.mail.everyone')
       : t('adminAccounts.mail.audience', { access });
   // Active accounts alone is what an announcement goes to unless somebody chose otherwise.
-  if (target_statuses.length === 1 && target_statuses[0] === 'active') return who;
+  if (only(target_statuses, 'active')) return who;
   const accounts = list.format(
     named(STATUSES, target_statuses).map((word) => word.toLocaleLowerCase(locale)),
   );

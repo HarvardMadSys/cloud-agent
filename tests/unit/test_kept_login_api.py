@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.host_calls import AnswersCalls, Asked, answers
 
 from cloud_agent import settings
 from cloud_agent.api import kept_logins as kept_logins_api
@@ -26,6 +27,7 @@ from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.tokens import ENV_SIGNING_SECRET, mint_worker_token
+from cloud_agent_shared.contract.manager_terminals import TAKE_NEW_SIGN_IN
 from cloud_agent_shared.kept_logins import KeptLogin, encode_login, login_digest
 
 _KEY = "unit-test-user-credential-key-" + "0" * 16
@@ -206,15 +208,16 @@ async def test_an_owner_sees_only_the_agents_whose_sign_in_is_still_kept(deploym
     ]
 
 
-class _Host:
+class _Host(AnswersCalls):
     """A sandbox manager holding a chat's new sign-in, or none."""
 
     def __init__(self, answer: dict[str, Any]) -> None:
         self.answer = answer
         self.calls: list[dict[str, Any]] = []
 
-    async def new_sign_in(self, thread_id: str, **values: Any) -> dict[str, Any]:
-        self.calls.append({"thread_id": thread_id, **values})
+    @answers(TAKE_NEW_SIGN_IN)
+    async def new_sign_in(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append({**asked.path, **dict(asked.request)})
         return self.answer
 
 

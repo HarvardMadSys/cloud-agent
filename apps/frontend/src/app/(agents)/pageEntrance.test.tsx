@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { showTurn } from '@/components/features/agents/conversation/turnAddress';
+import { showTurn } from '@/components/features/agents/turnAddress';
 import {
   openSection,
   provideSectionNavigation,

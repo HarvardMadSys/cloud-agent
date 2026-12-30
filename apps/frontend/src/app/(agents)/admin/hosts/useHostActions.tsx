@@ -33,13 +33,13 @@ export function useHostActions({ pool, servers, run, load }: RunnerPool) {
     [],
   );
 
-  const pin = (host: string | null) =>
+  const pin = (host: string | null) => {
+    const chosen = servers.find(({ members }) => members.some((member) => member.host === host));
     run(
       () => setActiveAgentRunnerHost(host),
-      host
-        ? `New chats now go to ${servers.find((server) => server.host?.host === host)?.name ?? host}. Existing retained chats stay on their owning hosts.`
-        : 'New chats are assigned automatically. Existing retained chats stay on their owning hosts.',
+      `New sandboxes start on ${host ? (chosen?.name ?? host) : 'any server'}. Existing ones stay on their server.`,
     );
+  };
 
   /** The same from the server's own page, with the way back. */
   const startHere = (host: string, name: string) => {

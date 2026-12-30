@@ -3,10 +3,13 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { Bone } from '@/components/ui/Bone';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
 import { DETAIL_LINK, FINE_PRINT } from '../console';
 import type { PartRead } from '../useAdminRead';
+import { USAGE_DAYS } from './present';
 
 /** One row of a list in a part: a name, and what is said of it at the far end. */
 export const LIST_ROW =
@@ -67,5 +70,23 @@ export function OverviewPart<T>({
         )}
       </div>
     </Section>
+  );
+}
+
+const ONE_LINE = 'py-2.5 text-sm leading-5';
+
+/** What a part about the week's turns has where there were none. */
+export function NoTurns() {
+  return <EmptyState className={ONE_LINE}>No turns in the last {USAGE_DAYS} days</EmptyState>;
+}
+
+/** Its outline, as tall. */
+export function NoTurnsOutline() {
+  return (
+    <div className={ONE_LINE}>
+      <span className="flex h-5 items-center">
+        <Bone className="h-2.5 w-40" />
+      </span>
+    </div>
   );
 }

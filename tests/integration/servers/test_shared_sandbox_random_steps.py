@@ -30,12 +30,11 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
+from tests.support.due_chats import advance_due
 
 from cloud_agent import settings
 from cloud_agent.api import worker
 from cloud_agent.application import send_now as send_now_delivery, session_fork
-from cloud_agent.application.goals.controller import run_goal_wakeups
-from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.application.residency import finish_ended_residencies
 from cloud_agent.domain.conversation_refusals import (
     SelectedSessionForking,
@@ -897,20 +896,16 @@ class _World:
 
     def _passes(self) -> list[Any]:
         return [
-            self._start_goal_rounds,
-            self._settle_queues,
+            self._advance_due_chats,
             self._recover_hand_overs,
             self._sweep,
             lambda: finish_ended_residencies(self.store),
             lambda: session_fork.end_given_up_forks(self.store),
         ]
 
-    async def _start_goal_rounds(self) -> None:
+    async def _advance_due_chats(self) -> None:
         await self.pool.execute("UPDATE agent_goal_wakeups SET not_before = NOW()")
-        await run_goal_wakeups(store=self.store, owners=self.api.owners)
-
-    async def _settle_queues(self) -> None:
-        await settle_waiting_queues(self.store, owners=self.api.owners, github_app=None)
+        await advance_due(self.store, owners=self.api.owners)
 
     async def _recover_hand_overs(self) -> None:
         await self.pool.execute(

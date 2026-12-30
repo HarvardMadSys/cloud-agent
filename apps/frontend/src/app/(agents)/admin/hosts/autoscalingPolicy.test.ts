@@ -503,7 +503,7 @@ describe('autoscalingView: blockers', () => {
     expect(result.saveBlockers).toEqual([]);
     expect(result.enableBlockers).toEqual([
       'Set Maximum hosts to at least 1.',
-      'Placement is pinned to one Host. Select Automatic placement before enabling auto-scaling.',
+      'New sandboxes go to one server. Set New sandbox location to Any server before enabling auto-scaling.',
       'Select a verified CloudLab account connection.',
       SSH_MISSING,
     ]);
@@ -567,7 +567,7 @@ describe('autoscalingView: blockers', () => {
       ORDERING,
       unavailable,
       'Set Maximum hosts to at least 1.',
-      'Placement is pinned to one Host. Select Automatic placement before enabling auto-scaling.',
+      'New sandboxes go to one server. Set New sandbox location to Any server before enabling auto-scaling.',
     ]);
   });
 

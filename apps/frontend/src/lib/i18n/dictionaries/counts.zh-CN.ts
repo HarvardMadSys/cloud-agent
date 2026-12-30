@@ -1,11 +1,8 @@
 // Chinese counts have one form; only "this" and "these" (这个 / 这些) differ.
-// Admin-only account counts live in `countsAdmin.zh-CN.ts` so regular pages never download them.
 
 import type { countsEn } from './counts';
 
-type CoreCountKey = Exclude<keyof typeof countsEn, `adminAccounts.${string}`>;
-
-export const countsZhCN: Record<CoreCountKey, string> = {
+export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'environment.variableCountOne': '1 个变量',
   'environment.variableCount': '{count} 个变量',
   'environment.confirmImportOne': '导入 1 个变量',

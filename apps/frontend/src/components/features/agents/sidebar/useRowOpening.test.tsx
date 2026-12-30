@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import type { MouseEvent, PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJob } from '../types';
-import { useTaskPageAddress } from '../conversation/turnAddress';
+import { useTaskPageAddress } from '@/components/features/agents/turnAddress';
 import { resetTaskOpenings, useShownTaskOpening, useTaskOpening } from '../taskOpening';
 import type { SidebarConversation } from './useConversationList';
 import { ROW_PREFETCH_MS, ROW_TOUCH_PREFETCH_MS, useRowOpening } from './useRowOpening';

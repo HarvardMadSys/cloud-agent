@@ -89,7 +89,7 @@ async def test_a_message_whose_check_failed_once_goes_with_the_next_pass(
     await scene.finish("succeeded")
     assert await _turns(scene) == [("human", "succeeded")]
 
-    await scene.queue_pass()
+    await scene.sweep()
     assert await _turns(scene) == [("human", "succeeded"), ("human", "queued")]
 
 
@@ -116,10 +116,9 @@ async def test_a_message_that_cannot_be_checked_still_goes_before_the_goal(
                 "FROM agent_goal_wakeups WHERE state = 'pending'"
             ) == ([(0, True)] if goal else [])
             await _wakeups_are_due(scene)
-            await scene.queue_pass()
-            await scene.wakeup_pass()
+            await scene.sweep()
 
-    await scene.queue_pass()
+    await scene.sweep()
     assert await _turns(scene) == [("human", "succeeded"), ("human", "queued")]
     if goal:
         # The goal follows that turn at once, although it was put back for longer than it took.
@@ -173,8 +172,8 @@ async def test_a_goal_goes_on_with_the_next_pass_when_the_message_before_it_is_r
         raise AttachmentsUnavailable
 
     monkeypatch.setattr(pending_messages, "prepare_follow_up", refused)
-    await scene.queue_pass()
-    await scene.wakeup_pass()
+    await scene.sweep()
+    await scene.sweep()
 
     assert await _turns(scene) == [("human", "succeeded"), ("goal", "queued")]
 
@@ -232,7 +231,7 @@ async def test_a_goal_waits_for_the_turn_that_starts_as_it_is_put_back(
     await scene.send("and the changelog")
     await scene.settle()
     _no_check_answers(monkeypatch, times=2)
-    _once_after(monkeypatch, controller, "settle_queue", scene.queue_pass)
+    _once_after(monkeypatch, controller, "settle_queue", scene.sweep)
 
     await scene.finish("succeeded")
 
@@ -315,3 +314,39 @@ async def test_a_stop_answers_once_the_goal_waits_for_the_turn(
     assert (await _stops_the_turn(scene, {})).status_code == 200
 
     assert await _parked_behind(scene) == [scene.job["id"]]
+
+
+@pytest.mark.parametrize("step", ["prepare_message", "chat_repository_access"])
+async def test_a_look_that_is_cut_short_gives_the_goal_back(
+    scene: _Scene, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """A pass has a deadline. The next one judges the goal, with all of its attempts left."""
+    await scene.first_turn(goal=_OBJECTIVE)
+    if step == "prepare_message":
+        await scene.send()
+    await scene.settle()
+    await scene.finish_is_stored()
+    asked = asyncio.Event()
+
+    async def hangs(*_args: Any, **_kwargs: Any) -> None:
+        asked.set()
+        await asyncio.Event().wait()
+
+    owner = pending_messages if step == "prepare_message" else controller
+    with monkeypatch.context() as silent:
+        silent.setattr(owner, step, hangs)
+        looking = asyncio.create_task(scene.sweep())
+        await asyncio.wait_for(asked.wait(), 60)
+        looking.cancel()
+        await asyncio.wait({looking})
+
+    [wakeup] = await scene.api.pool.fetch(
+        "SELECT attempts, lease_owner, lease_expires_at, not_before <= NOW() AS due "
+        "FROM agent_goal_wakeups WHERE state = 'pending'"
+    )
+    assert dict(wakeup) == {
+        "attempts": 0,
+        "lease_owner": None,
+        "lease_expires_at": None,
+        "due": True,
+    }

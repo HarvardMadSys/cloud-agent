@@ -47,7 +47,7 @@ def stand_in_manager(credential: str) -> Iterator[str]:
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "DELETE"])
     async def anything(path: str) -> dict[str, Any]:
-        return {"ok": True}
+        return {"ok": True, "suspended": 0, "resumed": 0}
 
     with serving(app) as server:
         yield address(server)

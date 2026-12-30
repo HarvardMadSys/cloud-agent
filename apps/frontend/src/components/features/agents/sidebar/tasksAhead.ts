@@ -16,7 +16,7 @@ import { readThrough } from '@/lib/api/agents/trajectoryPlaces';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { APIError } from '@/lib/utils/errors';
 import { isActiveJobState } from '@/components/features/agents/conversationJob';
-import { createThreadHistoryReader } from '@/components/features/agents/conversation/threadHistory';
+import { createThreadHistoryReader } from '@/components/features/agents/reading/threadHistory';
 import { isForbidden, isMissing } from '@/components/features/agents/readFailures';
 import { createReadsPace, READS_PER_TASK } from './readsPace';
 import type { SidebarConversation } from './useConversationList';

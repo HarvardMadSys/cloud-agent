@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { BrandMark } from '@/components/BrandMark';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { returnToPage } from '../sectionOpening';
 
 /** A small heading over a group of sidebar rows. */
 export const SIDEBAR_SECTION_LABEL = 'text-[12px] font-medium text-muted';
@@ -22,12 +23,19 @@ export function SidebarBrand({ action }: { action: React.ReactNode }) {
       {branding.orgName ? (
         <div className="group flex min-w-0 items-center gap-[9px]">
           {/* The name beside it is the link a keyboard or screen reader uses. */}
-          <Link href="/" tabIndex={-1} aria-hidden="true" className="shrink-0 rounded-md">
+          <Link
+            href="/"
+            onNavigate={() => returnToPage('/')}
+            tabIndex={-1}
+            aria-hidden="true"
+            className="shrink-0 rounded-md"
+          >
             <BrandMark className="h-[22px] w-[22px] transition-transform group-hover:-rotate-6" />
           </Link>
           <div className="flex min-w-0 flex-col">
             <Link
               href="/"
+              onNavigate={() => returnToPage('/')}
               className="ui-focus-ring truncate rounded-sm text-sm font-semibold leading-[18px] tracking-[-0.01em] text-foreground"
             >
               {branding.appName}
@@ -52,6 +60,7 @@ export function SidebarBrand({ action }: { action: React.ReactNode }) {
       ) : (
         <Link
           href="/"
+          onNavigate={() => returnToPage('/')}
           className="ui-focus-ring group flex min-w-0 items-center gap-[9px] rounded-md text-sm font-semibold tracking-[-0.01em] text-foreground"
         >
           <BrandMark className="h-[22px] w-[22px] transition-transform group-hover:-rotate-6" />

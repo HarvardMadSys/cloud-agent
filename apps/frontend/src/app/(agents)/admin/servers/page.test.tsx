@@ -195,17 +195,19 @@ describe('AdminServersPage', () => {
     expect(within(row).getByRole('button')).toHaveAccessibleName('Actions for gpu-box');
   });
 
-  it('keeps the multi-server selector visible after choosing Automatic', async () => {
+  it('keeps the multi-server selector visible after choosing any server', async () => {
     const rows = [host({ active: true }), host({ host: 'runner-b' })];
     answerPool(pool(rows, 'runner-a'));
     mocked.pin.mockResolvedValue(pool([host(), host({ host: 'runner-b' })]));
     renderPage();
     const select = await screen.findByLabelText('New sandbox location');
     expect(select).toHaveTextContent('runner-a');
-    chooseOption(select, 'Automatic — available servers');
+    chooseOption(select, 'Any server');
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith(null));
-    expect(screen.getByLabelText('New sandbox location')).toHaveTextContent(/^Automatic/);
-    expect(await screen.findByRole('status')).toHaveTextContent('assigned automatically');
+    expect(screen.getByLabelText('New sandbox location')).toHaveTextContent('Any server');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'New sandboxes start on any server. Existing ones stay on their server.',
+    );
   });
 
   it('selects the exact Host when a physical server has multiple ready environments', async () => {
@@ -221,6 +223,9 @@ describe('AdminServersPage', () => {
     chooseOption(select, 'gpu-box / gpu-kata-b');
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith('gpu-kata-b'));
     expect(select).toHaveTextContent('gpu-box / gpu-kata-b');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'New sandboxes start on gpu-box. Existing ones stay on their server.',
+    );
   });
 
   it('allows clearing a stale selection even with only one available server', async () => {
@@ -261,7 +266,7 @@ describe('AdminServersPage', () => {
     );
     renderPage();
     const select = await screen.findByLabelText('New sandbox location');
-    expect(optionNames(select)).toEqual(['Automatic — available servers', 'runner-a', 'runner-b']);
+    expect(optionNames(select)).toEqual(['Any server', 'runner-a', 'runner-b']);
   });
 
   it('forgets only a disabled Host record after explaining the scope', async () => {

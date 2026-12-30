@@ -1,7 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  Fragment,
+  Suspense,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 import { ListArea, ListHead } from '@/components/features/admin/list/ListHead';
 import { ListTable } from '@/components/features/admin/list/ListTable';
@@ -12,12 +21,15 @@ import { GearIcon } from '@/components/features/settings/icons';
 import { motionAllowed } from '@/lib/motion';
 
 import { useShownNames } from '../accountNames';
+import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
-import { FINE_PRINT } from '../console';
+import { FINE_PRINT, LIST_LINK } from '../console';
+import { overviewSummary } from '../reads/overview';
 import { useServerNames } from '../serverNames';
 import { AdminRequired, countOf, Time } from '../shared';
 import { useQueryFilters } from '../useQueryFilters';
 import { useFailure } from '../useFailure';
+import { current, useFigure } from '../useFigure';
 import {
   DEFAULT_SANDBOX_FILTERS,
   inView,
@@ -38,8 +50,9 @@ import { SandboxFigures } from './SandboxFigures';
 import { SandboxMap, type SandboxMapProps } from './SandboxMap';
 import { hostOptions, sandboxListFilters } from './sandboxListFilters';
 import { wasAccepted, type SandboxResult } from './sandboxReview';
+import { useElsewhere, type Match } from './useElsewhere';
 import { useFleet } from './useFleet';
-import { useSandboxInventory } from './useSandboxInventory';
+import { REFRESH_MS, useSandboxInventory } from './useSandboxInventory';
 import { useSilentHosts } from './useSilentHosts';
 import { keyOf, useTicks } from './useTicks';
 
@@ -112,8 +125,51 @@ function selectionActions(
   }));
 }
 
-/** How many rows the filters leave, and when they were read. */
-function ListCount({ snapshot, shown }: { snapshot: SandboxInventorySnapshot; shown: number }) {
+/** Where else a search finds sandboxes, each a link: `2 under Stopped · 1 under Removed`. */
+function Matches({ matches, onOpen }: { matches: Match[]; onOpen: (match: Match) => void }) {
+  return matches.map((match, at) => (
+    <Fragment key={match.where}>
+      <span className="whitespace-nowrap">
+        <button type="button" className={LIST_LINK} onClick={() => onOpen(match)}>
+          {match.count} {match.where}
+        </button>
+        {at < matches.length - 1 ? ' ·' : null}
+      </span>{' '}
+    </Fragment>
+  ));
+}
+
+/** Under "No sandboxes match". It has its line while the other lists are read. */
+function NothingHere({
+  matches,
+  failed,
+  onOpen,
+}: {
+  matches: Match[] | null;
+  failed: boolean;
+  onOpen: (match: Match) => void;
+}) {
+  let words: ReactNode = 'Looking under the other tabs…';
+  if (failed) words = 'The other tabs could not be searched.';
+  else if (matches)
+    words = matches.length ? <Matches {...{ matches, onOpen }} /> : 'None under the other tabs.';
+  return (
+    <p role="status" className="text-center">
+      {words}
+    </p>
+  );
+}
+
+/** How many rows the filters leave, what a search finds elsewhere, and when they were read. */
+function ListCount({
+  snapshot,
+  shown,
+  children,
+}: {
+  snapshot: SandboxInventorySnapshot;
+  shown: number;
+  children: ReactNode;
+}) {
   const all = snapshot.sandboxes.length;
   return (
     <p className={`flex flex-wrap justify-between gap-x-4 pt-3 ${FINE_PRINT}`}>
@@ -121,6 +177,7 @@ function ListCount({ snapshot, shown }: { snapshot: SandboxInventorySnapshot; sh
         {shown === all
           ? countOf(all, 'sandbox', 'sandboxes')
           : `${shown} of ${countOf(all, 'sandbox', 'sandboxes')}`}
+        {children ? <> · {children}</> : null}
       </span>
       <span>
         Read <Time value={snapshot.observedAt} />
@@ -228,6 +285,8 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
   const servers = useServerNames();
   const { all, rows, ofAnyKind, silent: silentHosts } = useRows(snapshot, filters, servers);
   const fleet = useFleet(filters, { snapshot, error }, onDenied);
+  const overview = useFigure(useAdminView(overviewSummary), REFRESH_MS, onDenied);
+  const elsewhere = useElsewhere(filters, { snapshot, error }, servers, onDenied);
   const ticks = useTicks(snapshot && rows, loading, listName(filters));
   const { ask, open, close, returnFocus } = useAsk();
   const columns = useMemo(
@@ -248,6 +307,8 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
   function reload() {
     refresh();
     fleet.refresh();
+    elsewhere?.refresh();
+    overview.retry();
   }
 
   function done(results: SandboxResult[]) {
@@ -277,9 +338,10 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
   const serverChoices = hostOptions(hosts, servers, filters.host);
   const silent = useSilentHosts(fleet.running ?? NO_ROWS, fleet.readAtMs);
   const list = useRef<HTMLDivElement>(null);
+  const goTo = ({ held }: Match) => change({ ...held, activity: 'all' });
   return (
     <>
-      <SandboxFigures running={fleet.running} silent={silent} />
+      <SandboxFigures running={fleet.running} silent={silent} overview={current(overview)} />
       <OldReads reads={old} busy={loading} onRetry={reload} />
       <MapOfRunning
         read={snapshot && { all, rows, ofAnyKind }}
@@ -308,6 +370,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
               onChange: (search) => change({ search }),
             }}
             views={{
+              name: 'sandboxes',
               items: [
                 { value: 'running', label: 'Running', count: fleet.counts.running },
                 { value: 'stopped', label: 'Stopped', count: fleet.counts.stopped },
@@ -342,9 +405,14 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
             filtered={all.length > 0 || isNarrowed(filters)}
             onClearFilters={clear}
             empty={EMPTY[viewOf(filters) ?? 'running']}
+            elsewhere={elsewhere && <NothingHere {...elsewhere} onOpen={goTo} />}
             more={
               snapshot ? (
-                <ListCount snapshot={{ ...snapshot, sandboxes: all }} shown={rows.length} />
+                <ListCount snapshot={{ ...snapshot, sandboxes: all }} shown={rows.length}>
+                  {rows.length > 0 && elsewhere?.matches?.length ? (
+                    <Matches matches={elsewhere.matches} onOpen={goTo} />
+                  ) : null}
+                </ListCount>
               ) : null
             }
           />

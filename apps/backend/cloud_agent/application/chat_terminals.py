@@ -33,6 +33,12 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.source_control.entitlement import GitHubReconnectRequired, RepoAccessUnavailable
+from cloud_agent_shared.contract.call import NoFields, Unread
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    LIST_TERMINALS,
+    TerminalIds,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -176,9 +182,17 @@ async def _close_terminals(job: JobRow, store: Any) -> None:
         host = await registered_host(store, job)
         if host is None:
             return
-        listed = await host.list_terminals(workspace_id)
-        for terminal in listed.get("terminals") or []:
-            await host.delete_terminal(workspace_id, str(terminal["id"]))
+        listed = await host.send(
+            LIST_TERMINALS, NoFields(), reading=TerminalIds, workspace_id=workspace_id
+        )
+        for terminal in listed.terminals:
+            await host.send(
+                CLOSE_TERMINAL,
+                NoFields(),
+                reading=Unread,
+                workspace_id=workspace_id,
+                terminal_id=terminal.id,
+            )
     except (Refused, Unavailable, SandboxManagerError) as exc:
         logger.warning(
             "terminals_left_open_after_lost_access",

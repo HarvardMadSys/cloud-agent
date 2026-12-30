@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { LiveTool } from '../../trajectory/liveStatus';
-import type { AgentEvent, ToolUseEvent } from '../../types';
+import type { AgentEvent, LiveTool, ToolUseEvent } from '../../types';
 import { backgroundCaller, callingGroup, liveSpeaker } from './liveSpeaker';
 import type {
   ChatBlock,

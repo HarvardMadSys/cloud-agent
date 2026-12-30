@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
+from tests.support.host_calls import Asked, HostOf
 from tests.support.storage import OneFake
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -21,6 +22,10 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 from cloud_agent.workers import terminal_replay
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.terminal_replay import ReplayCursor, _reconcile_settled_terminals
+from cloud_agent_shared.contract.manager_terminals import (
+    RESUME_TERMINALS,
+    TerminalCoordinationRequest,
+)
 from cloud_agent_shared.logging_utils import TextLogFormatter
 
 pytestmark = pytest.mark.asyncio
@@ -48,16 +53,31 @@ def store() -> OneFake:
     )
 
 
+_RESUMED = {"ok": True, "resumed": 1}
+
+
+class _Host(HostOf):
+    """A sandbox manager that takes the chat's registration and resumes its terminals."""
+
+    def __init__(self) -> None:
+        self.register_shared_sandbox = AsyncMock(return_value={"ok": True})
+        self.resume = AsyncMock(return_value=_RESUMED)
+        super().__init__({RESUME_TERMINALS: self.resume})
+
+
+def _asked(workspace_id: str, job_id: str) -> Asked:
+    return Asked(workspace_id, TerminalCoordinationRequest(job_id=job_id))
+
+
 async def test_a_settled_terminal_resume_retries_until_the_sandbox_manager_confirms(
     monkeypatch, store: SimpleNamespace
 ) -> None:
     """A refused resume leaves the marker set; the next pass clears it."""
-    sandbox_manager = SimpleNamespace(
-        register_shared_sandbox=AsyncMock(return_value={"ok": True}),
-        resume_settled_terminals=AsyncMock(
-            side_effect=[SandboxManagerError(503, "sandbox manager unavailable"), {"ok": True}]
-        ),
-    )
+    sandbox_manager = _Host()
+    sandbox_manager.resume.side_effect = [
+        SandboxManagerError(503, "sandbox manager unavailable"),
+        _RESUMED,
+    ]
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
         Mock(return_value=sandbox_manager),
@@ -68,24 +88,18 @@ async def test_a_settled_terminal_resume_retries_until_the_sandbox_manager_confi
 
     await _reconcile_settled_terminals(store, cursor=ReplayCursor())
     store.mark_terminal_resume_complete.assert_awaited_once_with(job_id="ajob_test")
-    assert sandbox_manager.resume_settled_terminals.await_count == 2
-    sandbox_manager.resume_settled_terminals.assert_awaited_with(
-        "athr_test",
-        job_id="ajob_test",
-    )
+    assert sandbox_manager.resume.await_count == 2
+    sandbox_manager.resume.assert_awaited_with(_asked("athr_test", "ajob_test"))
 
 
-@pytest.mark.parametrize("step", ["register_shared_sandbox", "resume_settled_terminals"])
+@pytest.mark.parametrize("step", ["register_shared_sandbox", "resume"])
 @pytest.mark.parametrize(("status", "ended"), [(404, True), (410, True), (503, False)])
 async def test_a_workspace_its_manager_no_longer_holds_has_nothing_to_resume(
     monkeypatch, store: SimpleNamespace, step: str, status: int, ended: bool
 ) -> None:
     """An update of the host archives its groups, and their terminals end with it."""
     failed = SandboxManagerError(status, "shared chat workspace is not materialized")
-    manager = SimpleNamespace(
-        register_shared_sandbox=AsyncMock(return_value={"ok": True}),
-        resume_settled_terminals=AsyncMock(),
-    )
+    manager = _Host()
     getattr(manager, step).side_effect = failed
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
@@ -195,10 +209,7 @@ async def test_one_broken_host_does_not_skip_other_terminal_markers(
             side_effect=SandboxManagerError(503, "sandbox manager unavailable")
         )
     )
-    ready = SimpleNamespace(
-        register_shared_sandbox=AsyncMock(return_value={"ok": True}),
-        resume_settled_terminals=AsyncMock(return_value={"ok": True}),
-    )
+    ready = _Host()
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
         Mock(side_effect=[broken, ready]),
@@ -207,10 +218,7 @@ async def test_one_broken_host_does_not_skip_other_terminal_markers(
     await _reconcile_settled_terminals(store, cursor=ReplayCursor())
 
     store.mark_terminal_resume_complete.assert_awaited_once_with(job_id="ajob_ready")
-    ready.resume_settled_terminals.assert_awaited_once_with(
-        "athr_ready",
-        job_id="ajob_ready",
-    )
+    ready.resume.assert_awaited_once_with(_asked("athr_ready", "ajob_ready"))
 
 
 async def test_a_sandbox_manager_that_never_answers_does_not_hold_up_the_reaper(
