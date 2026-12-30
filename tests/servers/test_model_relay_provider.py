@@ -26,7 +26,7 @@ from tests.servers.test_model_relay import (
 )
 from tests.support.model_connections import CHAT_COMPLETIONS_ONLY
 
-from cloud_agent.application.model_connection_stream import CheckStop
+from cloud_agent.application.models.model_connection_stream import CheckStop
 from cloud_agent.relays.model import key_checks as _model_relay_key
 from cloud_agent.relays.model.key_checks import key_refused
 

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.workspace_repositories import (
+from cloud_agent.application.workspace.workspace_repositories import (
     WorkspaceRepositories,
     open_repositories,
     require_every_repository,

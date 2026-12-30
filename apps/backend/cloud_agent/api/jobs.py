@@ -26,12 +26,12 @@ from cloud_agent.api.deps import (
     get_storage,
     require_store,
 )
-from cloud_agent.application.chat_workspace import chat_workspace_id, registered_host
 from cloud_agent.application.goals.start import start_goal
 from cloud_agent.application.job_admission import create_job_as
-from cloud_agent.application.terminal_coordination import resume_settled_terminal
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
 from cloud_agent.application.turns.advance import advance
+from cloud_agent.application.workspace.chat_workspace import chat_workspace_id, registered_host
+from cloud_agent.application.workspace.terminal_coordination import resume_settled_terminal
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.domain.source_control import REPO_PATTERN

@@ -13,7 +13,7 @@ from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtur
 )
 
 from cloud_agent.application.prompt_injections import claim_prompt
-from cloud_agent.application.sandbox_incidents import (
+from cloud_agent.application.workspace.sandbox_incidents import (
     BROWSER_NOTE,
     SandboxNotes,
     incident_line,

@@ -11,8 +11,8 @@ import pytest
 from tests.support.owners import CONNECTION_ID, TEST_PROVIDER_KEY, connection_row
 from tests.support.storage import partial_storage
 
-from cloud_agent.application import model_sign_in_secret as secret
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models import model_sign_in_secret as secret
+from cloud_agent.application.models.model_connections import (
     access_for_job,
     claim_model_connection,
     residency_credential,
