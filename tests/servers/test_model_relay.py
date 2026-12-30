@@ -441,25 +441,29 @@ async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request() -> None
 # -- who may use it --------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "credential",
-    [
-        None,
-        "sk-an-owners-own-key",
-        "amd.forged.signature",
-        # Another relay's credential for the same residency buys nothing here.
-        mint_residency_mcp_token,
-    ],
-    ids=["none", "provider-key", "forged", "mcp-relay"],
-)
-async def test_anything_but_a_placeholder_is_refused_and_never_passed_on(credential) -> None:
-    if callable(credential):
-        credential = credential(thread_id="athr_1", residency_generation=2)
-    store, provider = _Store(), _Provider()
-    response = await _send(store, provider, bearer=credential)
-    assert response.status_code == 401
-    assert response.json()["error"]["code"] == "invalid_credential"
-    assert provider.requests == [] and store.charges == []
+async def _refusals(requests: dict[str, dict[str, Any]]) -> dict[str, tuple[int, str]]:
+    """How each request is refused, by its name. None may reach the provider or cost anything."""
+    refusals = {}
+    for name, request in requests.items():
+        store, provider = _Store(), _Provider()
+        response = await _send(store, provider, **request)
+        assert provider.requests == [] and store.charges == [], name
+        refusals[name] = (response.status_code, response.json()["error"]["code"])
+    return refusals
+
+
+async def test_anything_but_a_placeholder_is_refused_and_never_passed_on() -> None:
+    # Another relay's credential for the same residency buys nothing here.
+    of_the_mcp_relay = mint_residency_mcp_token(thread_id="athr_1", residency_generation=2)
+    refusals = await _refusals(
+        {
+            "none": {"bearer": None},
+            "provider-key": {"bearer": "sk-an-owners-own-key"},
+            "forged": {"bearer": "amd.forged.signature"},
+            "mcp-relay": {"bearer": of_the_mcp_relay},
+        }
+    )
+    assert refusals == dict.fromkeys(refusals, (401, "invalid_credential"))
 
 
 async def test_a_stopped_turn_or_a_rotated_residency_buys_nothing() -> None:
@@ -503,21 +507,12 @@ async def test_a_connection_changed_under_a_running_process_stops_serving_it(cha
 # -- what may be asked -----------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        # ``test_operator_models_domain`` has the other spellings, and dot
-        # segments, which this client normalizes away before sending them.
-        ("POST", "/v1/chat/completions/"),
-        ("POST", "/v1/chat%2Fcompletions"),
-    ],
-)
-async def test_only_the_listed_paths_are_forwarded(method, path) -> None:
-    store, provider = _Store(), _Provider()
-    response = await _send(store, provider, method, path)
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "not_found"
-    assert provider.requests == [] and store.charges == []
+async def test_only_the_listed_paths_are_forwarded() -> None:
+    # ``test_operator_models_domain`` has the other spellings, and dot
+    # segments, which this client normalizes away before sending them.
+    paths = ("/v1/chat/completions/", "/v1/chat%2Fcompletions")
+    refusals = await _refusals({path: {"path": path} for path in paths})
+    assert refusals == dict.fromkeys(paths, (404, "not_found"))
 
 
 @pytest.mark.parametrize(
@@ -574,121 +569,88 @@ async def test_a_model_the_connection_does_not_list_is_refused() -> None:
     assert provider.requests == [] and store.charges == []
 
 
-@pytest.mark.parametrize(
-    "routing",
-    [
-        {"models": ["model-9"]},
-        {"fallbacks": ["model-9"]},
-        {"route": "fallback", "models": ["model-1", "model-9"]},
-        {"context_window_fallbacks": [{"model-1": ["model-9"]}]},
-        {"router_settings_override": {"fallbacks": [{"model-1": ["model-9"]}]}},
-        {"extra_body": {"model": "model-9"}},
-        {"providerOptions": {"gateway": {"models": ["model-9"]}}},
-        # LiteLLM's proxy builds a router of the request's own from it, whose
-        # ``model-1`` can be any model at all.
-        {
-            "user_config": {
-                "model_list": [
-                    {"model_name": "model-1", "litellm_params": {"model": "openai/model-9"}}
-                ]
-            }
-        },
-    ],
-    ids=[
-        "openrouter-models",
-        "litellm-fallbacks",
-        "openrouter-route",
-        "litellm-context-window-fallbacks",
-        "litellm-router-settings-override",
-        "litellm-extra-body",
-        "vercel-provider-options",
-        "litellm-user-config",
-    ],
-)
-async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:
+async def test_a_listed_model_cannot_route_to_an_unlisted_one() -> None:
     """A gateway reads these fields and may serve a model the connection does not list."""
-    store, provider = _Store(), _Provider()
-    response = await _send(store, provider, json={"model": "model-1", "messages": [], **routing})
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "model_not_allowed"
-    assert provider.requests == [] and store.charges == []
+    # LiteLLM's proxy builds a router of the request's own from it, whose
+    # ``model-1`` can be any model at all.
+    listed = {"model_name": "model-1", "litellm_params": {"model": "openai/model-9"}}
+    routings: dict[str, dict[str, Any]] = {
+        "openrouter-models": {"models": ["model-9"]},
+        "litellm-fallbacks": {"fallbacks": ["model-9"]},
+        "openrouter-route": {"route": "fallback", "models": ["model-1", "model-9"]},
+        "litellm-context-window-fallbacks": {
+            "context_window_fallbacks": [{"model-1": ["model-9"]}]
+        },
+        "litellm-router-settings-override": {
+            "router_settings_override": {"fallbacks": [{"model-1": ["model-9"]}]}
+        },
+        "litellm-extra-body": {"extra_body": {"model": "model-9"}},
+        "vercel-provider-options": {"providerOptions": {"gateway": {"models": ["model-9"]}}},
+        "litellm-user-config": {"user_config": {"model_list": [listed]}},
+    }
+    refusals = await _refusals(
+        {
+            name: {"json": {"model": "model-1", "messages": [], **routing}}
+            for name, routing in routings.items()
+        }
+    )
+    assert refusals == dict.fromkeys(routings, (403, "model_not_allowed"))
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        b'{"model": "model-1", "Model": "model-9"}',
-        b'{"model": "model-1", "Models": ["model-9"]}',
-        # A long s folds to ``s`` there too: this key fills ``models``.
-        b'{"model": "model-1", "model\\u017f": ["model-9"]}',
-    ],
-    ids=["model", "models", "models-long-s"],
-)
-async def test_a_model_field_in_another_letter_case_is_refused(body) -> None:
+async def test_a_model_field_in_another_letter_case_is_refused() -> None:
     """The relay reads the exact name and forwards the body's bytes unchanged."""
-    store, provider = _Store(), _Provider()
-    response = await _send(
-        store, provider, content=body, headers={"content-type": "application/json"}
-    )
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "model_not_allowed"
-    assert provider.requests == [] and store.charges == []
+    bodies = {
+        "model": b'{"model": "model-1", "Model": "model-9"}',
+        "models": b'{"model": "model-1", "Models": ["model-9"]}',
+        # A long s folds to ``s`` there too: this key fills ``models``.
+        "models-long-s": b'{"model": "model-1", "model\\u017f": ["model-9"]}',
+    }
+    refusals = await _refusals({name: _json_bytes(body) for name, body in bodies.items()})
+    assert refusals == dict.fromkeys(bodies, (403, "model_not_allowed"))
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        b'{"\\u006dodel": "model-9", "model": "model-1"}',
-        b'{"model": "model-1", "messages": [], "messages": []}',
-    ],
-    ids=["model-escaped", "another-field"],
-)
-async def test_a_body_that_repeats_a_field_is_refused(body) -> None:
+def _json_bytes(body: bytes) -> dict[str, Any]:
+    return {"content": body, "headers": {"content-type": "application/json"}}
+
+
+async def test_a_body_that_repeats_a_field_is_refused() -> None:
     """The relay keeps the last of repeated keys; a gateway may keep the first."""
-    store, provider = _Store(), _Provider()
-    response = await _send(
-        store, provider, content=body, headers={"content-type": "application/json"}
-    )
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "invalid_request"
-    assert provider.requests == [] and store.charges == []
+    bodies = {
+        "model-escaped": b'{"\\u006dodel": "model-9", "model": "model-1"}',
+        "another-field": b'{"model": "model-1", "messages": [], "messages": []}',
+    }
+    refusals = await _refusals({name: _json_bytes(body) for name, body in bodies.items()})
+    assert refusals == dict.fromkeys(bodies, (400, "invalid_request"))
 
 
-@pytest.mark.parametrize(
-    ("path", "content_type"),
-    [
-        ("/v1/chat/completions", "application/x-www-form-urlencoded"),
-        ("/v1/chat/completions", "multipart/form-data; boundary=x"),
-        ("/v1/chat/completions", "application/vnd.api+json"),
-        ("/v1/messages/count_tokens", "text/plain; charset=utf-8"),
-    ],
-)
-async def test_a_body_sent_as_anything_but_json_is_refused(path, content_type) -> None:
+async def test_a_body_sent_as_anything_but_json_is_refused() -> None:
     """The relay reads the body as JSON; a gateway reads it as the type it is sent as."""
     body = b'{"x":"&model=model-9&messages=hi&","model":"model-1"}'
-    store, provider = _Store(), _Provider()
-    response = await _send(
-        store, provider, path=path, content=body, headers={"content-type": content_type}
+    types = {
+        "application/x-www-form-urlencoded": "/v1/chat/completions",
+        "multipart/form-data; boundary=x": "/v1/chat/completions",
+        "application/vnd.api+json": "/v1/chat/completions",
+        "text/plain; charset=utf-8": "/v1/messages/count_tokens",
+    }
+    refusals = await _refusals(
+        {
+            sent_as: {"path": path, "content": body, "headers": {"content-type": sent_as}}
+            for sent_as, path in types.items()
+        }
     )
-    assert response.status_code == 415
-    assert response.json()["error"]["code"] == "unsupported_media_type"
-    assert provider.requests == [] and store.charges == []
+    assert refusals == dict.fromkeys(types, (415, "unsupported_media_type"))
 
 
-@pytest.mark.parametrize(
-    "content_type",
-    ["application/json", "Application/JSON; charset=utf-8", None],
-    ids=["json", "json-with-charset", "untyped"],
-)
-async def test_the_provider_is_always_told_the_body_is_json(content_type) -> None:
+async def test_the_provider_is_always_told_the_body_is_json() -> None:
     body = json.dumps({"model": "model-1", "messages": []}).encode()
-    headers = {} if content_type is None else {"content-type": content_type}
-    store, provider = _Store(), _Provider()
-    response = await _send(store, provider, content=body, headers=headers)
-    assert response.status_code == 200
-    [sent] = provider.requests
-    assert sent.headers.get_list("content-type") == ["application/json"]
-    assert provider.bodies == [body]
+    told = {}
+    for content_type in ("application/json", "Application/JSON; charset=utf-8", None):
+        headers = {} if content_type is None else {"content-type": content_type}
+        store, provider = _Store(), _Provider()
+        response = await _send(store, provider, content=body, headers=headers)
+        types = [sent.headers.get_list("content-type") for sent in provider.requests]
+        told[content_type] = (response.status_code, types, provider.bodies)
+    assert told == dict.fromkeys(told, (200, [["application/json"]], [body]))
 
 
 async def test_a_listing_is_sent_with_no_body_type_whatever_the_client_says() -> None:
@@ -717,19 +679,14 @@ async def test_names_below_the_top_level_do_not_choose_the_model() -> None:
     assert provider.bodies == [body]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [b"not json", b'{"messages": []}', b"[" * 50_000 + b"]" * 50_000],
-    ids=["not-json", "no-model", "nested-too-deep"],
-)
-async def test_an_inference_request_must_name_its_model(body) -> None:
-    store, provider = _Store(), _Provider()
-    response = await _send(
-        store, provider, content=body, headers={"content-type": "application/json"}
-    )
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "invalid_request"
-    assert provider.requests == []
+async def test_an_inference_request_must_name_its_model() -> None:
+    bodies = {
+        "not-json": b"not json",
+        "no-model": b'{"messages": []}',
+        "nested-too-deep": b"[" * 50_000 + b"]" * 50_000,
+    }
+    refusals = await _refusals({name: _json_bytes(body) for name, body in bodies.items()})
+    assert refusals == dict.fromkeys(bodies, (400, "invalid_request"))
 
 
 async def test_a_body_too_large_is_refused_before_it_is_read(monkeypatch) -> None:

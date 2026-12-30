@@ -240,48 +240,31 @@ def test_the_resolved_value_answers_the_check_not_the_ambient_one(
         )
 
 
-@pytest.mark.parametrize(
-    ("mutate", "stack"),
-    [
-        pytest.param(
-            lambda m: m["artifacts"].remove(
-                next(a for a in m["artifacts"] if a["role"] == "sandbox")
-            ),
-            "host",
-            id="a role the stack runs is missing",
-        ),
-        pytest.param(
-            lambda m: m["artifacts"][0].update(image="ghcr.io/harvardmadsys/cloud-agent:latest"),
-            "control-plane",
-            id="a tag instead of a digest",
-        ),
-        pytest.param(
-            lambda m: m.update(source_commit="cba9a47"),
-            "control-plane",
-            id="a short commit",
-        ),
-        pytest.param(
-            lambda m: m.update(source_commit=COMMIT + "\n"),
-            "control-plane",
-            id="a commit with a trailing newline",
-        ),
-        pytest.param(
-            lambda m: m["artifacts"][0].update(image=image("control") + "\n"),
-            "control-plane",
-            id="an image with a trailing newline",
-        ),
-        pytest.param(
-            lambda m: m["artifacts"].append(dict(m["artifacts"][0])),
-            "control-plane",
-            id="a role twice",
-        ),
-    ],
-)
-def test_a_manifest_that_cannot_configure_a_deployment_is_refused(mutate, stack: str) -> None:
-    document = manifest()
-    mutate(document)
-    with pytest.raises(re_.ReleaseEnvError):
-        re_.environment_for(document, stack, ambient={})
+def test_a_manifest_that_cannot_configure_a_deployment_is_refused() -> None:
+    whole = manifest()
+    control, *others = whole["artifacts"]
+    without_sandbox = [a for a in whole["artifacts"] if a["role"] != "sandbox"]
+    tag = "ghcr.io/harvardmadsys/cloud-agent:latest"
+    manifests = {
+        ("host", "a role the stack runs is missing"): {"artifacts": without_sandbox},
+        ("control-plane", "a tag instead of a digest"): {
+            "artifacts": [{**control, "image": tag}, *others]
+        },
+        ("control-plane", "a short commit"): {"source_commit": "cba9a47"},
+        ("control-plane", "a commit with a trailing newline"): {"source_commit": COMMIT + "\n"},
+        ("control-plane", "an image with a trailing newline"): {
+            "artifacts": [{**control, "image": image("control") + "\n"}, *others]
+        },
+        ("control-plane", "a role twice"): {"artifacts": [control, *others, control]},
+    }
+    accepted = []
+    for (stack, name), changes in manifests.items():
+        try:
+            re_.environment_for({**whole, **changes}, stack, ambient={})
+        except re_.ReleaseEnvError:
+            continue
+        accepted.append(name)
+    assert accepted == []
 
 
 def test_the_web_image_needs_no_variant_and_a_deployer_may_still_pass_one(

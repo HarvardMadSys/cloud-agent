@@ -90,23 +90,28 @@ def test_a_signature_that_is_lost_is_replaced_once_refused(upstream, cli) -> Non
     assert extras == [[], [None], [_PLACEHOLDER], [_PLACEHOLDER]]
 
 
-@pytest.mark.parametrize("shape", provider_shapes("Bash"))
-def test_a_provider_that_signs_nothing_never_sees_the_field(upstream, cli, shape) -> None:  # noqa: F811
-    payloads = provider_shapes("Bash")[shape]
-    upstream.respond = lambda handler, _body: upstream.stream(handler, _sse(*payloads))
-    for turns in (_FIRST, _SECOND, _THIRD):
-        assert cli.ask(*turns)[0] == 200
-    assert len(upstream.requests) == 3
-    assert "extra_content" not in json.dumps([request["body"] for request in upstream.requests])
+def test_a_provider_that_signs_nothing_never_sees_the_field(upstream, cli) -> None:  # noqa: F811
+    seen = {}
+    for shape, payloads in provider_shapes("Bash").items():
+        cli.restart()
+        answer = _sse(*payloads)
+        upstream.respond = lambda handler, _body, answer=answer: upstream.stream(handler, answer)
+        statuses = [cli.ask(*turns)[0] for turns in (_FIRST, _SECOND, _THIRD)]
+        named = ["extra_content" in json.dumps(request["body"]) for request in upstream.requests]
+        seen[shape] = (statuses, named)
+        upstream.requests.clear()
+    assert seen == dict.fromkeys(seen, ([200] * 3, [False] * 3))
 
 
-@pytest.mark.parametrize(
-    "calls", ["text", {"id": "c1"}, ["text"], [{"id": "c1", "function": "text"}]]
-)
-def test_an_answer_with_malformed_calls_is_not_remembered(calls) -> None:
-    kept = kept_answers.KeptAnswers()
-    kept.keep({"role": "assistant", "content": "a", "tool_calls": calls, "reasoning_content": "r"})
-    assert kept.signed({"messages": [{"role": "assistant", "content": "a"}]}) is None
+def test_an_answer_with_malformed_calls_is_not_remembered() -> None:
+    remembered = []
+    for calls in ("text", {"id": "c1"}, ["text"], [{"id": "c1", "function": "text"}]):
+        kept = kept_answers.KeptAnswers()
+        answer = {"role": "assistant", "content": "a", "reasoning_content": "r"}
+        kept.keep({**answer, "tool_calls": calls})
+        if kept.signed({"messages": [{"role": "assistant", "content": "a"}]}) is not None:
+            remembered.append(calls)
+    assert remembered == []
 
 
 @pytest.mark.parametrize("calls", ["text", {"id": "c1"}, ["text"]])
@@ -219,11 +224,12 @@ def test_the_script_replaces_a_signature_that_is_lost_once_refused() -> None:
 
 
 @needs_node
-@pytest.mark.parametrize("shape", provider_shapes("Bash"))
-@pytest.mark.parametrize("model", ["m", "gemini-2.5-pro"])
-def test_the_script_changes_nothing_for_a_provider_that_signs_nothing(shape, model) -> None:
-    bodies = _bodies(model)
-    stream = _sse(*provider_shapes("Bash")[shape])
-    answers, received = _script(lambda _body: None, *bodies, answer=stream)
-    assert received == list(bodies)
-    assert answers == [[200, stream.decode()]] * 2
+def test_the_script_changes_nothing_for_a_provider_that_signs_nothing() -> None:
+    bodies, streams = [], []
+    for model in ("m", "gemini-2.5-pro"):
+        for payloads in provider_shapes("Bash").values():
+            bodies += _bodies(model)
+            streams += [_sse(*payloads)] * 2
+    answers, received = _script(lambda _body: None, *bodies, answer=streams)
+    assert received == bodies
+    assert answers == [[200, stream.decode()] for stream in streams]

@@ -10,13 +10,16 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
 from deploy.release import artifact_compose as ac
 
 from cloud_agent_host.action_receipts import ActionReceipts
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LOCAL_SOURCE = REPO_ROOT / "deploy/local/docker-compose.yml"
@@ -61,6 +64,15 @@ def source(stack: str) -> dict[str, Any]:
 def rendered(stack: str) -> dict[str, Any]:
     images = ac.images_from_manifest(manifest())
     return ac.render(source(stack), stack, images)
+
+
+def refusal(call: Callable[[], object]) -> str:
+    """Why ``call`` is refused, or nothing."""
+    try:
+        call()
+    except ac.ComposeError as refused:
+        return str(refused)
+    return ""
 
 
 @pytest.mark.parametrize("stack", STACKS)
@@ -127,28 +139,32 @@ def test_every_third_party_image_is_pinned_by_version_and_index_digest(stack: st
 PINNED_POSTGRES = "postgres:16.16-alpine@sha256:" + "0" * 64
 
 
-@pytest.mark.parametrize(
-    "image",
-    [
-        pytest.param("postgres:16-alpine", id="a tag alone"),
-        pytest.param("postgres@sha256:" + "0" * 64, id="a digest without its version"),
-        pytest.param("postgres:16.16-alpine@sha256:" + "0" * 63, id="a truncated digest"),
-        pytest.param(f"${{AGENT_POSTGRES_IMAGE:-{PINNED_POSTGRES}}}", id="a host-chosen image"),
-        pytest.param(None, id="no image at all"),
-    ],
-)
-def test_a_third_party_image_named_any_other_way_is_refused(image: str | None) -> None:
+def test_a_third_party_image_named_any_other_way_is_refused() -> None:
+    named = {
+        "a tag alone": "postgres:16-alpine",
+        "a digest without its version": "postgres@sha256:" + "0" * 64,
+        "a truncated digest": "postgres:16.16-alpine@sha256:" + "0" * 63,
+        "a host-chosen image": f"${{AGENT_POSTGRES_IMAGE:-{PINNED_POSTGRES}}}",
+        "no image at all": None,
+    }
     document = source("control-plane")
-    if image is None:
-        document["services"]["postgres"].pop("image")
-    else:
-        document["services"]["postgres"]["image"] = image
+    postgres = document["services"]["postgres"]
     images = ac.images_from_manifest(manifest())
-
-    with pytest.raises(ac.ComposeError, match=r"version tag and the digest.*postgres runs"):
-        ac.render(document, "control-plane", images)
-    with pytest.raises(ac.ComposeError, match="postgres runs"):
-        ac.recipe_template(document, "control-plane")
+    said = {}
+    for name, image in named.items():
+        postgres.pop("image", None)
+        if image is not None:
+            postgres["image"] = image
+        said[name] = (
+            refusal(lambda: ac.render(document, "control-plane", images)),
+            refusal(lambda: ac.recipe_template(document, "control-plane")),
+        )
+    rule = r"version tag and the digest.*postgres runs"
+    assert {
+        name: refusals
+        for name, refusals in said.items()
+        if not re.search(rule, refusals[0]) or "postgres runs" not in refusals[1]
+    } == {}
 
 
 def test_a_third_party_service_on_the_host_is_held_to_the_same_rule() -> None:
@@ -210,34 +226,29 @@ def test_the_control_image_is_pulled_once_for_every_service_that_runs_it() -> No
     assert {deployed[name]["image"] for name in ("keys", *CONTROL_FOLLOWERS)} == {images["control"]}
 
 
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        pytest.param(
-            lambda services: services["mcp-relay"].update(image="cloudagent-mcp-relay:latest"),
-            id="a follower names an image nobody here builds",
+def test_a_follower_must_run_exactly_its_roles_built_image() -> None:
+    drifts = {
+        "a follower names an image nobody here builds": lambda services: services[
+            "mcp-relay"
+        ].update(image="cloudagent-mcp-relay:latest"),
+        "a follower that may pull a name only the builder makes": lambda services: services[
+            "mcp-relay"
+        ].pop("pull_policy"),
+        "a follower of another role's build": lambda services: services["mcp-relay"].update(
+            image=services["web"]["image"]
         ),
-        pytest.param(
-            lambda services: services["mcp-relay"].pop("pull_policy"),
-            id="a follower that may pull a name only the builder makes",
-        ),
-        pytest.param(
-            lambda services: services["mcp-relay"].update(image=services["web"]["image"]),
-            id="a follower of another role's build",
-        ),
-        pytest.param(
-            lambda services: services["keys"].pop("image"),
-            id="a builder that names no image",
-        ),
-    ],
-)
-def test_a_follower_must_run_exactly_its_roles_built_image(mutate) -> None:
-    document = source("control-plane")
-    document["services"]["web"]["image"] = "cloudagent-web:local"
-    mutate(document["services"])
+        "a builder that names no image": lambda services: services["keys"].pop("image"),
+    }
     images = ac.images_from_manifest(manifest())
-    with pytest.raises(ac.ComposeError, match="drifted apart"):
-        ac.render(document, "control-plane", images)
+    accepted = []
+    for name, mutate in drifts.items():
+        document = source("control-plane")
+        document["services"]["web"]["image"] = "cloudagent-web:local"
+        mutate(document["services"])
+        said = refusal(lambda document=document: ac.render(document, "control-plane", images))
+        if "drifted apart" not in said:
+            accepted.append((name, said))
+    assert accepted == []
 
 
 def test_kata_epoch_mount_is_host_wide_read_only_and_tracks_atomic_replacements():
@@ -319,35 +330,27 @@ def test_action_receipts_outlive_the_sandbox_managers_container(monkeypatch):
     ) in manager["volumes"]
 
 
-@pytest.mark.parametrize(
-    ("mutate", "stack"),
-    [
-        pytest.param(
-            lambda m: m["artifacts"].remove(
-                next(a for a in m["artifacts"] if a["role"] == "control")
-            ),
-            "control-plane",
-            id="a role this stack needs is missing",
-        ),
-        pytest.param(
-            lambda m: m["artifacts"][0].update(image="ghcr.io/harvardmadsys/cloud-agent:latest"),
-            "control-plane",
-            id="a tag instead of a digest",
-        ),
-        pytest.param(
-            lambda m: m["artifacts"].append(dict(m["artifacts"][0])),
-            "control-plane",
-            id="a role appears twice",
-        ),
-    ],
-)
-def test_a_manifest_that_cannot_describe_a_deployment_is_refused(mutate, stack: str) -> None:
+def test_a_manifest_that_cannot_describe_a_deployment_is_refused() -> None:
     """A role the stack runs is not optional, and a tag is not a digest."""
-    document = manifest()
-    mutate(document)
-    with pytest.raises(ac.ComposeError):
-        images = ac.images_from_manifest(document)
-        ac.render(source(stack), stack, images)
+    control, *others = manifest()["artifacts"]
+    tag = "ghcr.io/harvardmadsys/cloud-agent:latest"
+    manifests = {
+        "a role this stack needs is missing": others,
+        "a tag instead of a digest": [{**control, "image": tag}, *others],
+        "a role appears twice": [control, *others, control],
+    }
+    accepted = [
+        name
+        for name, artifacts in manifests.items()
+        if not refusal(
+            lambda artifacts=artifacts: ac.render(
+                source("control-plane"),
+                "control-plane",
+                ac.images_from_manifest({"artifacts": artifacts}),
+            )
+        )
+    ]
+    assert accepted == []
 
 
 def test_the_cli_writes_a_file_with_no_build_left(tmp_path: Path) -> None:

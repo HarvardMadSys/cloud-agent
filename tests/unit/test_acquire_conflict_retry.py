@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import logging
@@ -67,9 +68,8 @@ def _disk_full(kind: type[SessionBusy]) -> SessionBusy:
     return refusal
 
 
-@pytest.mark.parametrize(
-    ("error", "kind"),
-    [
+def test_every_409_says_which_conflict_it_is():
+    conflicts = [
         (SessionInTransition("shared sandbox lifecycle check is in progress"), "transition"),
         (SessionBusy("chat 'athr_a' already has an active turn"), "busy"),
         (_disk_full(SessionBusy), "disk_full"),
@@ -78,15 +78,14 @@ def _disk_full(kind: type[SessionBusy]) -> SessionBusy:
         (SessionChanged("shared sandbox lifecycle changed during activation"), "changed"),
         (SessionLeaseLost("member activation generation is stale"), "lease_lost"),
         (StaleStartFence("start fence is sealed"), "lease_lost"),
-    ],
-)
-def test_every_409_says_which_conflict_it_is(error, kind):
-    refusal = supervisor_error(error)
+    ]
+    refusals = [supervisor_error(error) for error, _kind in conflicts]
 
-    assert isinstance(refusal, HTTPException)
-    assert refusal.status_code == 409
-    assert refusal.detail == str(error)
-    assert refusal.headers == {CONFLICT_HEADER: kind, OWNER_READABLE_HEADER: "1"}
+    assert all(isinstance(refusal, HTTPException) for refusal in refusals)
+    assert [(refusal.status_code, refusal.detail, refusal.headers) for refusal in refusals] == [
+        (409, str(error), {CONFLICT_HEADER: kind, OWNER_READABLE_HEADER: "1"})
+        for error, kind in conflicts
+    ]
 
 
 def _group_in(**life) -> SimpleNamespace:
@@ -118,9 +117,9 @@ def _group_in(**life) -> SimpleNamespace:
 _HELD = object()
 
 
-@pytest.mark.parametrize(
-    ("operation", "life", "refusal"),
-    [
+def test_only_an_operation_in_progress_refuses_as_a_transition():
+    blocked = {"final_archive_pending": True, "final_archive_blocked": True}
+    refusals = [
         # What an acquire meets while an operation is in progress: over by itself.
         (Operation.MANIFEST, {"check": _HELD}, SessionInTransition),
         (Operation.START, {"stop": _HELD}, SessionInTransition),
@@ -128,18 +127,13 @@ _HELD = object()
         # And what lasts until someone acts.
         (Operation.MANIFEST, {"archive_request_id": "arch_1"}, SessionBusy),
         (Operation.RUN, {"orphan": _HELD}, SessionBusy),
-        (
-            Operation.START,
-            {"final_archive_pending": True, "final_archive_blocked": True},
-            SessionBusy,
-        ),
+        (Operation.START, blocked, SessionBusy),
         (Operation.MUTATION, {"start_completion_pending": True}, SessionBusy),
-    ],
-)
-def test_only_an_operation_in_progress_refuses_as_a_transition(operation, life, refusal):
-    refused = GroupLifecycle(_group_in(**life)).refusal(operation)
-
-    assert type(refused) is refusal
+    ]
+    assert [
+        (operation, life, type(GroupLifecycle(_group_in(**life)).refusal(operation)))
+        for operation, life, _refusal in refusals
+    ] == refusals
 
 
 def test_a_transition_is_still_a_busy_session_to_every_older_caller():
@@ -247,9 +241,8 @@ def _refusing_client(status: int, headers: dict[str, str]) -> SandboxManagerClie
     return client
 
 
-@pytest.mark.parametrize(
-    ("status", "headers", "conflict"),
-    [
+def test_the_runner_reads_the_conflict_only_from_a_409():
+    answers = [
         (409, {CONFLICT_HEADER: "transition"}, "transition"),
         (409, {CONFLICT_HEADER: "disk_full"}, "disk_full"),
         (409, {CONFLICT_HEADER: "busy"}, "busy"),
@@ -258,41 +251,34 @@ def _refusing_client(status: int, headers: dict[str, str]) -> SandboxManagerClie
         (409, {}, None),
         (409, {CONFLICT_HEADER: "maybe-later"}, None),
         (503, {CONFLICT_HEADER: "busy"}, None),
-    ],
-)
-def test_the_runner_reads_the_conflict_only_from_a_409(status, headers, conflict):
-    client = _refusing_client(status, headers)
-    try:
-        with pytest.raises(SandboxManagerError) as caught:
+    ]
+    read = []
+    for status, headers, _conflict in answers:
+        client = _refusing_client(status, headers)
+        with contextlib.closing(client), pytest.raises(SandboxManagerError) as caught:
             client.list()
-    finally:
-        client.close()
-
-    assert caught.value.status_code == status
-    assert caught.value.conflict == conflict
-    assert str(caught.value) == "refused"
+        assert (caught.value.status_code, str(caught.value)) == (status, "refused")
+        read.append((status, headers, caught.value.conflict))
+    assert read == answers
 
 
-@pytest.mark.parametrize(
-    ("status", "headers", "action"),
-    [
+def test_the_runner_reads_what_a_refused_acquire_did_only_from_a_conflict():
+    answers = [
         (409, {REFUSAL_HEADER: "busy", "X-Sandbox-Container-Action": "create"}, "create"),
         (409, {REFUSAL_HEADER: "busy"}, None),
         (409, {REFUSAL_HEADER: "busy", "X-Sandbox-Container-Action": "created"}, None),
         (409, {"X-Sandbox-Container-Action": "create"}, None),
         (503, {REFUSAL_HEADER: "unavailable", "X-Sandbox-Container-Action": "create"}, None),
-    ],
-)
-def test_the_runner_reads_what_a_refused_acquire_did_only_from_a_conflict(status, headers, action):
-    client = _refusing_client(status, headers)
-    try:
-        with pytest.raises(SandboxManagerError) as caught:
+    ]
+    read = []
+    for status, headers, _action in answers:
+        client = _refusing_client(status, headers)
+        with contextlib.closing(client), pytest.raises(SandboxManagerError) as caught:
             _ask_for_a_lease(client)
-    finally:
-        client.close()
-
-    facts = caught.value.facts
-    assert (facts.container_action if isinstance(facts, ContainerChange) else None) == action
+        facts = caught.value.facts
+        action = facts.container_action if isinstance(facts, ContainerChange) else None
+        read.append((status, headers, action))
+    assert read == answers
 
 
 def _ask_for_a_lease(client: SandboxManagerClient, *, conflict_wait_s: float | None = None) -> None:
@@ -1069,17 +1055,20 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(monkeypatch, rea
     assert startup.facts["startup_path"] == "new_group"
 
 
-@pytest.mark.parametrize(
-    ("refused", "answered", "expected"),
-    [
+def test_the_acquire_is_reported_by_the_most_any_of_its_requests_did():
+    acquires = [
         ([], "create", "create"),
         (["create"], "reuse", "create"),
         (["start"], "reuse", "start"),
         (["none", "reuse"], "reuse", "reuse"),
         # A refusal that names no action adds none.
         ([None, "create"], "reuse", "create"),
-    ],
-)
-def test_the_acquire_is_reported_by_the_most_any_of_its_requests_did(refused, answered, expected):
-    refusals = [_refused("transition", "a check runs", container_action=done) for done in refused]
-    assert acquire_retry.acquire_container_action(refusals, answered) == expected
+    ]
+    reported = []
+    for refused, answered, _expected in acquires:
+        refusals = [
+            _refused("transition", "a check runs", container_action=done) for done in refused
+        ]
+        most = acquire_retry.acquire_container_action(refusals, answered)
+        reported.append((refused, answered, most))
+    assert reported == acquires
