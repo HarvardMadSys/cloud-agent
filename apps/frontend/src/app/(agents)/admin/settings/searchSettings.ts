@@ -64,18 +64,38 @@ function wordsAround(subject: Subject): Map<string, string[]> {
 
 const namesOf = ({ label, former }: SettingField) => (former ? [label, former] : [label]);
 
-/** Every unit that a size may be asked for in: people write GB for what the pages call GiB. */
-const SIZE_UNITS = 'KB KiB MB MiB GB GiB TB TiB';
-
-/** `query` without the numbers before such a unit: "4 GB" finds the sizes, whatever they are. */
-const withoutAmounts = (query: string) => query.replace(/[\d.,]+\s*(?=[KMGT]i?B(?!\p{L}))/giu, '');
-
-const isSize = ({ unit }: SettingField) => amountSizes(unit).some(({ name }) => name === 'GiB');
+/** What people write for a unit, by a name that `amountSizes` has for it: a word, or `4GB`. */
+const UNITS = Object.entries({ GiB: '[KMGT]i?B', cores: 'cores?|v?CPUs?' }).map(
+  ([name, written]) => ({
+    name,
+    pattern: new RegExp(
+      `(?:^|[^\\p{L}\\p{N}_])(?:[\\d.,]+\\s*)?(?:${written})(?![\\p{L}\\p{N}_])`,
+      'iu',
+    ),
+  }),
+);
 
 function wordsOf(field: SettingField, around: string[] = []): string[] {
   const { key, description = '', searchWords = '', document } = field;
   const everywhere = document === 'servers' ? 'every server all servers' : '';
-  return [key, description, searchWords, everywhere, isSize(field) ? SIZE_UNITS : '', ...around];
+  return [key, description, searchWords, everywhere, ...around];
+}
+
+/**
+ * How well `query` finds `field`. One that names a unit, such as "4 GB memory", finds what has that
+ * unit or says it, whatever the value is. A unit inside a word is none: "MB" is not in "number".
+ */
+function rankOf(field: SettingField, words: string[], query: string): number | null {
+  const names = namesOf(field);
+  const unit = UNITS.find(({ pattern }) => pattern.test(query));
+  if (!unit) return rankIn(names, words, normal(query));
+  const named = rankIn(names, [], normal(query));
+  if (named !== null && named < RANK.inside) return named;
+  const said = [...names, ...words];
+  const has =
+    amountSizes(field.unit).some(({ name }) => name === unit.name) ||
+    unit.pattern.test(said.join(' '));
+  return has ? rankIn([], said, normal(query.replace(unit.pattern, ' '))) : null;
 }
 
 /** The former name of `field`, if the search names that and not the present one. */
@@ -92,7 +112,7 @@ export function findSettings(
   query: string,
   insteadOf: (field: SettingField) => SettingField | null,
 ): Found[] {
-  const asked = normal(withoutAmounts(query));
+  const asked = normal(query);
   if (!asked) return [];
   const around = new Map(subjects.flatMap((subject) => [...wordsAround(subject)]));
   const found = new Map<string, { rank: number; hit: Found }>();
@@ -101,7 +121,7 @@ export function findSettings(
     if (!before || rank < before.rank) found.set(id, { rank, hit });
   };
   for (const field of fields) {
-    const rank = rankIn(namesOf(field), wordsOf(field, around.get(idOf(field))), asked);
+    const rank = rankOf(field, wordsOf(field, around.get(idOf(field))), query);
     const shown = rank === null ? null : insteadOf(field);
     if (rank === null || !shown) continue;
     if (idOf(shown) === idOf(field)) {
