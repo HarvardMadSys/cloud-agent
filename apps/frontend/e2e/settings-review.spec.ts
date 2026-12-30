@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { heldAdministrator, readsOf } from './adminPages';
+import { computeDefaults, heldAdministrator, readsOf } from './adminPages';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
@@ -14,21 +14,7 @@ test.beforeEach(async ({ page }) => {
     await answer(read);
   server = new SettingsServer({ 'application/web_base_url': { value: ALIAS } });
   await server.route(page);
-  await page.route('**/api/admin/agent/compute-defaults/cloudlab', (route) =>
-    route.fulfill({
-      json: {
-        defaults: {
-          project: 'example-lab',
-          duration: 24,
-          node_types: ['xl170'],
-          profile_project: 'example-lab',
-          profile_name: 'agent-server',
-          node_type_binding: 'phystype',
-          ssh_username: 'operator',
-        },
-      },
-    }),
-  );
+  await computeDefaults(page);
 });
 
 const bar = (page: Page) => page.getByRole('region', { name: 'Unsaved changes' });

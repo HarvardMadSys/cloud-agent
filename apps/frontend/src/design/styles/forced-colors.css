@@ -5,9 +5,45 @@
  * The system greys a disabled button itself, and not a held one.
  */
 @media (forced-colors: active) {
+  /* A mark that is only a ground in the ink of its words, such as the square of Stop. */
+  .bg-current {
+    background-color: CanvasText;
+  }
+
   button.ui-button-held[aria-disabled='true'] {
     border-color: GrayText;
     color: GrayText;
+  }
+
+  /*
+   * The colour of a mark says something, so charts, meters and their legends keep it, the hatch and
+   * a failed step's red too. The theme made it for its own ground, which is the system's unless a
+   * reader chose the other.
+   */
+  :is([class*='bg-data-'], [class*='bg-ramp-'], [class*='bg-context-'], [class*='--ui-data-']),
+  :is(
+    .bg-status-error-mark,
+    .bg-status-warning-mark,
+    .bg-status-success-mark,
+    .bg-status-info-mark
+  ) {
+    forced-color-adjust: none;
+  }
+
+  /* The open step has the bar that the open task has in the sidebar. */
+  [data-list-row][aria-current='true']::before {
+    content: '';
+    position: absolute;
+    inset-block: 0.5rem;
+    left: 0;
+    width: 2px;
+    background-color: Highlight;
+  }
+
+  /* A switch: its track, and its thumb at the end that says on or off. */
+  [role='switch'] span {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
   }
 
   .agent-view-tabs > [aria-current='page']::after {

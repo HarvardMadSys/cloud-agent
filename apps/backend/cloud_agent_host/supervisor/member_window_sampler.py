@@ -146,7 +146,7 @@ class WindowSampler:
         try:
             with self._state.lock:
                 if member.window is not window:
-                    return  # The final report reads the journal.
+                    return  # The turn's end read the rest of the journal.
                 spec, cursor = group.spec, member.observer_cursor
             with bind(sandbox_id=spec.sandbox_id):
                 self._park_checkpoint(window, spec, cursor, report_seq)

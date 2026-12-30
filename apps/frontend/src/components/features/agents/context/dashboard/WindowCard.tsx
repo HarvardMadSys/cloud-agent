@@ -8,6 +8,7 @@
 // live one, or the one selected.
 
 import { useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
@@ -24,7 +25,7 @@ import { labelOf, partOf } from './palette';
 import { PartsBar, barSpans, type BarPart, type BarSpan } from './PartsBar';
 import { requestLedger, type RequestLedger } from './requestLedger';
 import type { LoadedComposition } from './useComposition';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 
 interface Coverage {
   parts: { key: string; tokens: number; widthPct: number }[];
@@ -169,6 +170,7 @@ export function WindowCard({
   onPart: (key: string) => void;
 }) {
   const { t, locale } = useLocale();
+  const title = useRef<HTMLHeadingElement>(null);
   if (!point) {
     return (
       <DashCard first title={t('dashboard.window.latest')}>
@@ -186,6 +188,7 @@ export function WindowCard({
   return (
     <DashCard
       first
+      titleRef={title}
       title={t(titleKey(reading.latest))}
       notes={windowNotes(reading, t)}
       aside={
@@ -193,7 +196,11 @@ export function WindowCard({
           {!reading.latest && latest ? (
             <Button
               look="link"
-              onClick={() => onSelect(latest.point.index)}
+              onClick={() => {
+                // The button goes, and the card's title says what is shown now.
+                flushSync(() => onSelect(latest.point.index));
+                title.current?.focus({ preventScroll: true });
+              }}
               className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
             >
               {t('dashboard.window.showLatest')}

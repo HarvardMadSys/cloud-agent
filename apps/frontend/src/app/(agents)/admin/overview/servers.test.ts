@@ -16,14 +16,15 @@ const EMPTY: ComputeServerSnapshot = {
   observed_at: '2026-12-21T12:00:00Z',
 };
 
+const atOnce = (...hosts: Partial<AgentRunnerHost>[]) =>
+  overviewServers(EMPTY, {
+    pool: runnerPool({
+      hosts: hosts.map((host, index) => runnerHost({ host: `h${index}`, ...host })),
+    }),
+    readAtMs: 0,
+  }).turnsAtOnce;
+
 it('adds up what the servers that report in run at once, or says nothing of an unmetered one', () => {
-  const atOnce = (...hosts: Partial<AgentRunnerHost>[]) =>
-    overviewServers(EMPTY, {
-      pool: runnerPool({
-        hosts: hosts.map((host, index) => runnerHost({ host: `h${index}`, ...host })),
-      }),
-      readAtMs: 0,
-    }).turnsAtOnce;
   expect(
     atOnce(
       { slots_total: 8 },
@@ -35,6 +36,12 @@ it('adds up what the servers that report in run at once, or says nothing of an u
   ).toBe(14);
   expect(atOnce({ slots_total: 8 }, { slots_total: null })).toBeNull();
   expect(atOnce()).toBe(0);
+});
+
+it('counts the places of a server that went silent for as long as turns are running there', () => {
+  const online = { slots_total: 8, slots_used: 3 };
+  expect(atOnce(online, { slots_total: 2, slots_used: 1, status: 'offline' })).toBe(10);
+  expect(atOnce(online, { slots_total: 2, slots_used: 0, status: 'offline' })).toBe(8);
 });
 
 it('takes the last word of any of a server’s agents', () => {

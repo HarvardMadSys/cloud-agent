@@ -19,12 +19,12 @@ from cloud_agent.domain.conversation_refusals import (
     TurnAlreadyWaiting,
 )
 from cloud_agent.domain.execution import QUEUED, SUCCEEDED
-from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.domain.ids import new_job_id, new_thread_id
 from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.requests import check_client_request
+from cloud_agent.settings import default_execution_profile
 from cloud_agent.storage._sql.attachments import claim_attachments
 from cloud_agent.storage._sql.conversation_ends import (
     delete_conversations,

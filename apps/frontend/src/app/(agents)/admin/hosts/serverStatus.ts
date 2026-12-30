@@ -73,6 +73,14 @@ export function allocationHosts(
   );
 }
 
+/** What a managed server is found by: the names at its provider and the IDs of its hosts too. */
+export const allocationWords = ({ name, external_id, nodes }: ComputeAllocation) =>
+  [name, external_id, ...nodes.flatMap((node) => [node.name, ...node.hosts])].join(' ');
+
+/** What a server added by hand is found by. */
+export const existingServerWords = ({ name, members }: ExistingServer) =>
+  [name, ...members.map(({ host }) => host)].join(' ');
+
 /** An existing server's status, from its representative enrollment. */
 export function existingServerStatus(host: InventoryHost): string {
   return host.status === 'online' && host.allows_new_groups === false
@@ -147,6 +155,8 @@ export interface ServerSummary {
   status: string;
   /** When its lease ends; null for a server without one. */
   expiresAt: string | null;
+  /** What a search finds it by. */
+  words: string;
 }
 
 /** Every current server the inventory lists, managed ones first, as the inventory reads them. */
@@ -161,12 +171,14 @@ export function currentServers(
       name: allocation.name,
       status: serverStatus(allocation, allocationHosts(allocation, inventory)),
       expiresAt: allocation.expires_at,
+      words: allocationWords(allocation),
     })),
     ...existingServersInUse(current, inventory, serverGroups).map((server) => ({
       key: server.host,
       name: server.name,
       status: existingServerStatus(server),
       expiresAt: null,
+      words: existingServerWords(server),
     })),
   ];
 }

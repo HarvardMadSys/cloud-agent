@@ -12,7 +12,6 @@ from typing import Any, NamedTuple
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.support.audit import BY_ADMIN
 from tests.support.change_wakes import RecordedWakes
 from tests.unit.test_autoscaling_archive_policy import (
     _Connection as _AutoscalingConnection,
@@ -207,26 +206,6 @@ async def test_the_admin_read_fails_on_a_policy_it_cannot_read(stored: _Stored) 
             await read
 
 
-async def test_the_admin_write_fails_over_a_policy_it_cannot_read(stored: _Stored) -> None:
-    connection = SimpleNamespace(
-        transaction=_transaction,
-        execute=AsyncMock(),
-        fetchrow=AsyncMock(return_value=stored.row),
-        fetchval=AsyncMock(),
-    )
-    write = PostgresHostPoolRepository(_pool(connection)).set_sandbox_archive_settings(
-        expected_revision=_POLICY.revision, settings=_SETTINGS, **BY_ADMIN
-    )
-
-    if stored.readable:
-        # The same request again: the stored key opened, and matches it.
-        assert (await write)["revision"] == _POLICY.revision
-    else:
-        with pytest.raises(SandboxArchivePolicyError):
-            await write
-    connection.fetchval.assert_not_awaited()
-
-
 async def test_the_autoscaler_counts_a_host_only_under_a_policy_it_can_read(
     stored: _Stored,
 ) -> None:
@@ -307,13 +286,8 @@ async def test_the_store_read_and_deletion_archives_open_only_a_policy_they_can_
     assert archives.available is stored.readable
 
 
-#: Where the control plane parses a policy mapping, and why each may.
-PARSES = {
-    # Opens a stored key before it parses: every reader's way in.
-    "sandbox_archive/sandbox_archive_credentials.py:stored_archive_policy",
-    # The administrator's request, which holds the key as they typed it.
-    "storage/repositories/host_pool/settings.py:SettingsMixin.set_sandbox_archive_settings",
-}
+#: Where the control plane parses a policy mapping: it opens a stored key before it parses.
+PARSES = {"sandbox_archive/sandbox_archive_credentials.py:stored_archive_policy"}
 
 
 class _Parses(ast.NodeVisitor):

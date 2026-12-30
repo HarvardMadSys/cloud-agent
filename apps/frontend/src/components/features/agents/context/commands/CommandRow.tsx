@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { readAttemptRecords, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
+import { durationTip, formatDuration } from '@/lib/metricFormat';
 import { apply } from '@/lib/trajectory/apply';
 import type { ToldSpan } from '@/lib/api/agents/spans';
 import { useAction } from '@/lib/useAction';
@@ -19,6 +19,7 @@ import { ShowMore } from '@/components/ui/ShowMore';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { clip, statusTone } from './commandsPresent';
 import { CodeBox } from '@/components/ui/CodeBox';
+import { Button } from '@/components/ui/Button';
 
 const STATUS_LABEL: Record<CommandExecutionApi['status'], TranslationKey> = {
   running: 'executions.status.running',
@@ -42,7 +43,7 @@ export function CommandRow({
   const [open, setOpen] = useState(false);
   const tone = statusTone(execution.status);
   const duration = formatDuration(execution.duration_ms);
-  const durationTip = execution.duration_measured ? undefined : t('executions.duration.eventsTip');
+  const estimated = execution.duration_measured ? undefined : t('executions.duration.eventsTip');
   // What the dense row cannot show inline.
   const tooltip = [t(STATUS_LABEL[execution.status]), ...rowFacts(execution, t)];
   if (execution.exit_code == null) tooltip.push(t('executions.noExit'));
@@ -77,8 +78,8 @@ export function CommandRow({
         {duration ? (
           <span
             className="w-14 shrink-0 whitespace-nowrap text-right tabular-nums text-muted"
-            title={durationTip}
-            aria-label={durationTip}
+            title={durationTip(execution.duration_ms, estimated)}
+            aria-label={estimated}
           >
             {duration}
           </span>
@@ -214,8 +215,8 @@ function CommandDetails({
         </div>
       </dl>
       <div className="mt-2 flex flex-wrap gap-1">
-        <button
-          type="button"
+        <Button
+          size="compact"
           onClick={() =>
             onOpenPoint({
               jobId: execution.job_id,
@@ -223,17 +224,16 @@ function CommandDetails({
               spanId: execution.span_id,
             })
           }
-          className="ui-button ui-button-secondary px-2 text-[12px]"
         >
           {t('executions.openStep')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          look="ghost"
+          size="compact"
           onClick={() => onOpenTurn(execution.job_id, execution.turn_no)}
-          className="ui-button ui-button-ghost px-2 text-[12px]"
         >
           {t('executions.openTurn')}
-        </button>
+        </Button>
       </div>
     </div>
   );
