@@ -27,16 +27,14 @@ import { setPageHidden } from '@/test/pageVisibility';
 import { fakePollTimers } from '@/test/pollTimers';
 import { inTimeZone } from '@/test/timeZone';
 
-import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminReads';
+import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminKept';
 import { changeUnderWay } from '../../changeUnderWay';
 import AdminSandboxPage from './page';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));

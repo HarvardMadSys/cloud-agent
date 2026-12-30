@@ -11,8 +11,13 @@ const CONFIGURATION = '/admin/agent/configuration';
 export type SettingDefinition = ApiSchemas['SettingDefinition'];
 export type SettingState = ApiSchemas['SettingState'];
 export type SettingsPageView = ApiSchemas['SettingsPageView'];
-/** The settings pages, and what each setting is now. */
-export type Configuration = ApiSchemas['ConfigurationResponse'];
+/** What the deployment still needs before its features work. */
+export type SetupState = ApiSchemas['SetupState'];
+/** The settings pages, what each setting is now, and what is not set up. */
+export type Configuration = Omit<ApiSchemas['ConfigurationResponse'], 'setup'> & {
+  // COMPAT(remove-after=2027-01-31): every control plane sends it; then the published type does.
+  setup?: SetupState;
+};
 export type ConfigurationChange = ApiSchemas['SaveConfigurationRequest'];
 export type SavedConfiguration = ApiSchemas['SaveConfigurationResponse'];
 /** A value that a setting got. Every field is sent, null where there is nothing to say. */

@@ -16,9 +16,6 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getConfiguration: vi.fn(),
   saveConfiguration: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => Promise.reject(new Error('not part of this test')),
-}));
 
 const ALIAS = 'https://agent.example.org';
 
