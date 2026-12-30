@@ -21,14 +21,14 @@ and `Badge`, are in `components/ui`.
 
 ## What the colours mean
 
-| Colour                    | Means                                                                | Not for              |
-| ------------------------- | -------------------------------------------------------------------- | -------------------- |
-| Crimson, `accent`         | The brand: links, the selected item, the main button (`accent-fill`) | States, data         |
-| Blue, `status-info`       | At work: a running turn or command                                   | Waiting for a person |
-| Green, `status-success`   | Done, online                                                         |                      |
-| Amber, `status-warning`   | Waits for the reader, nearly full, ends soon                         |                      |
-| Vermilion, `status-error` | Failed, offline, destructive                                         | Links                |
-| Blue, `focus`             | The focus ring                                                       | Anything else        |
+| Colour                    | Means                                                                                          | Not for              |
+| ------------------------- | ---------------------------------------------------------------------------------------------- | -------------------- |
+| Crimson, `accent`         | The brand: links, the selected item, the names of menu groups, the main button (`accent-fill`) | States, data         |
+| Blue, `status-info`       | At work: a running turn or command                                                             | Waiting for a person |
+| Green, `status-success`   | Done, online                                                                                   |                      |
+| Amber, `status-warning`   | Waits for the reader, nearly full, ends soon                                                   |                      |
+| Vermilion, `status-error` | Failed, offline, destructive                                                                   | Links                |
+| Blue, `focus`             | The focus ring                                                                                 | Anything else        |
 
 Data has colours of its own, so that a chart never looks like a warning:
 

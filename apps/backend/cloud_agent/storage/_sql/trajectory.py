@@ -58,6 +58,7 @@ JOIN_LOG_SQL: Final = "".join(
     for name, place in (("opening", "opened"), ("ending", "ended"))
 )
 #: What came out of ``s``: the output of its end, or else the text it has grown since the last reset.
+#: The range of places keeps it from reading the log past the end of the span.
 OUTPUT_SQL: Final = """COALESCE(ending.value->>'output', (
     SELECT STRING_AGG(piece.text, '' ORDER BY piece.seq) FILTER (WHERE piece.resets = 0)
     FROM (
@@ -67,7 +68,7 @@ OUTPUT_SQL: Final = """COALESCE(ending.value->>'output', (
                ) AS resets
         FROM agent_records r
         WHERE r.attempt_id = s.attempt_id AND r.no = s.no AND r.record = 'grow'
-              AND r.seq > s.opened AND (s.ended IS NULL OR r.seq < s.ended)
+              AND r.seq > s.opened AND r.seq < COALESCE(s.ended, 2147483647)
     ) AS piece
 ))"""
 
