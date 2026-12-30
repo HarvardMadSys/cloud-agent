@@ -110,6 +110,7 @@ from cloud_agent_host.turn.startup_requests import (
 )
 from cloud_agent_host.turn.startup_stages import StartupStages, startup_facts
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
+from cloud_agent_host.turn.terminal_suspension import resume_terminals, suspend_terminals
 from cloud_agent_host.turn.turn_stream import (
     _reportable_turn_resources,
     _stream_shared_agent_turn,
@@ -399,7 +400,7 @@ class _SharedLiveAttempt:
         """Make a control-plane request before the prompt: repeated, or the turn goes back."""
         return ask_control_plane(operation, self.job, call, heart=self.heart, failure=UNEXPECTED)
 
-    def _ask_after_events(self, operation: str, call: Callable[[], None]) -> None:
+    def ask_after_events(self, operation: str, call: Callable[[], None]) -> None:
         """Make a request that writes an event of its own, after the events queued before it.
 
         They are delivered first, under their own retry: once the sender has given up on
@@ -580,12 +581,7 @@ class _SharedLiveAttempt:
         )
         if self._stopped_before_admission(None):
             return 0
-        self.begin_stage("terminal_suspend")
-        self.terminals_suspended = True  # also when the answer that says so is lost
-        self._ask_after_events(
-            "terminal_suspend_retry",
-            lambda: self.control.suspend_terminals("workspace_preparing"),
-        )
+        suspend_terminals(self, *self._acquired())
         return None
 
     def _prepare_workspace(self) -> None:
@@ -831,9 +827,7 @@ class _SharedLiveAttempt:
             exit_code = self._prepare_environment(job.environment)
             if exit_code is not None:
                 return exit_code
-        self.begin_stage("terminal_resume")
-        self._ask_after_events("terminal_resume_retry", self.control.resume_terminals)
-        self.terminals_suspended = False
+        resume_terminals(self, *self._acquired())
         return None
 
     def _prepare_environment(self, environment: BoundEnvironment) -> int | None:

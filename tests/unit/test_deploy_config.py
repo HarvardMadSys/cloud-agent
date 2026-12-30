@@ -29,7 +29,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10
     import tomli as tomllib
 
-from cloud_agent.attachments.models import (
+from cloud_agent.domain.attachments import (
     MAX_ATTACHMENT_FILE_BYTES,
     MAX_ATTACHMENT_PATH_LENGTH,
     MAX_CONTENT_TYPE_LENGTH,

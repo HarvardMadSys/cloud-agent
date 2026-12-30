@@ -15,13 +15,16 @@ import { useRequestFacts, type RequestFacts } from '@/components/providers/reque
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { ToastProvider } from '@/components/providers/ToastProvider';
-import { clearAnnouncementDraft } from '@/lib/announcementDraft';
+import { clearAdminDrafts } from '@/lib/adminDrafts';
 import { followTouchKeyboard } from '@/lib/windowEdges';
 
-/** The composer's drafts stay: the account may sign in again and send them. */
+/**
+ * The composer's drafts stay, and what was typed about servers: the account may sign in again and
+ * send them.
+ */
 function clearDraftsOfExpired(accountId?: string) {
   clearSideChatDrafts(accountId);
-  clearAnnouncementDraft(accountId);
+  clearAdminDrafts(accountId, 'announcement');
 }
 
 export function Providers({

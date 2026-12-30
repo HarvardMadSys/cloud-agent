@@ -94,9 +94,7 @@ function TaskMark({ status }: { status?: string }) {
     <span
       aria-hidden="true"
       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
-        done
-          ? 'border-status-success/30 text-status-success'
-          : 'border-gray-300 text-muted dark:border-gray-600'
+        done ? 'border-status-success/30 text-status-success' : 'border-border-strong text-muted'
       }`}
     >
       {done ? <CheckIcon size={12} /> : status === 'in_progress' ? '•' : ''}
@@ -151,7 +149,7 @@ export function ToolActivityDetails({
     return (
       <section aria-label={title} className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-medium text-gray-700 dark:text-gray-200">{title}</h3>
+          <h3 className="text-xs font-medium text-secondary">{title}</h3>
           {tasks.length ? (
             <span className="text-[12px] tabular-nums text-muted">
               <span aria-hidden="true">
@@ -178,7 +176,7 @@ export function ToolActivityDetails({
                         #{task.id}
                       </span>
                     ) : null}
-                    <span className="min-w-0 break-words text-xs text-gray-700 dark:text-gray-200">
+                    <span className="min-w-0 break-words text-xs text-secondary">
                       {task.subject}
                     </span>
                     <TaskState status={task.status} />
@@ -222,7 +220,7 @@ export function ToolActivityDetails({
   ].filter((value): value is string => !!value);
   return (
     <section aria-label={title} className="min-w-0 space-y-1.5">
-      <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium text-gray-700 dark:text-gray-200">
+      <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium text-secondary">
         {activity.description ?? title}
         {activity.description && activity.description !== activity.title ? (
           <>
@@ -232,7 +230,7 @@ export function ToolActivityDetails({
         ) : null}
       </h3>
       {meta.length ? (
-        <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-500 dark:text-gray-400">
+        <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
           {meta.map((value) => (
             <span key={value} className="min-w-0 break-words">
               {value}
@@ -241,12 +239,12 @@ export function ToolActivityDetails({
         </p>
       ) : null}
       {activity.prompt ? (
-        <details className="w-fit max-w-full rounded-md border border-gray-100 text-xs dark:border-white/5">
+        <details className="w-fit max-w-full rounded-md border border-border/60 text-xs">
           <summary className={`${DISCLOSURE_SUMMARY} px-2 py-1 text-secondary`}>
             <DisclosureChevron />
             {t(PROMPT_LABELS[activity.promptLabel])}
           </summary>
-          <p className="max-h-60 overflow-auto whitespace-pre-wrap border-t border-gray-100 px-2 py-2 text-gray-600 [overflow-wrap:anywhere] dark:border-white/5 dark:text-gray-300">
+          <p className="max-h-60 overflow-auto whitespace-pre-wrap border-t border-border/60 px-2 py-2 text-secondary [overflow-wrap:anywhere]">
             {activity.prompt}
           </p>
         </details>
@@ -256,7 +254,7 @@ export function ToolActivityDetails({
           {states.map((state) => (
             <li key={state.id} className="min-w-0 space-y-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="min-w-0 break-all font-mono text-[12px] text-gray-500 dark:text-gray-400">
+                <span className="min-w-0 break-all font-mono text-[12px] text-muted">
                   {state.id}
                 </span>
                 <Status value={state.status} />
@@ -333,7 +331,7 @@ export function DelegationReplyDetails({
         <div
           id={bodyId}
           className={`min-w-0 [overflow-wrap:anywhere] ${
-            reply.state === 'failed' ? 'text-status-error' : 'text-gray-700 dark:text-gray-200'
+            reply.state === 'failed' ? 'text-status-error' : 'text-secondary'
           } ${
             collapsed
               ? 'max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]'

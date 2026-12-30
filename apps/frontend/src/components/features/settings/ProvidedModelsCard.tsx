@@ -46,7 +46,7 @@ export function ProvidedModelsCard({ sources }: { sources: ProvidedModelSourceAp
         <div key={source.id}>
           {named ? (
             <h3
-              className={`text-[13px] font-medium leading-5 text-foreground/80 ${index > 0 ? 'mt-6' : 'mt-3'}`}
+              className={`text-[13px] font-medium leading-5 text-secondary ${index > 0 ? 'mt-6' : 'mt-3'}`}
             >
               {source.name}
             </h3>

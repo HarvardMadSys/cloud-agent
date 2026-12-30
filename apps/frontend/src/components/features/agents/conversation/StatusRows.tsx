@@ -43,7 +43,7 @@ function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' 
   // first drawn with is simply there.
   const replaced = useChanged(mark);
   return (
-    <span className="flex w-4 shrink-0 justify-center text-gray-500 dark:text-gray-400">
+    <span className="flex w-4 shrink-0 justify-center text-muted">
       <svg
         key={mark}
         aria-hidden="true"
@@ -131,7 +131,7 @@ export function LifecycleRow({
         className="flex items-start gap-2.5 py-1 text-xs text-secondary"
       >
         <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-          <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
+          <span className="h-1 w-1 rounded-full bg-data-idle" />
         </span>
         <span className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
           {message ? say(t, message) : label}

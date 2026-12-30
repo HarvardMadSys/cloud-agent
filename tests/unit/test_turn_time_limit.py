@@ -6,6 +6,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from tests.support.runner_fakes import settlements
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
@@ -62,12 +63,12 @@ def test_the_chat_goes_on_after_the_time_limit_when_the_cli_ended_the_turn(monke
     supervisor.interrupt_shared.assert_called_once()
     said = "shared Agent CLI turn exceeded its execution timeout"
     if settled:
-        supervisor.send_step.assert_called_once()
+        assert len(settlements(supervisor)) == 1
         control.settle_chat_sandbox.assert_called_once()
         control.abandon_chat_sandbox.assert_not_called()
         said += " of 60 seconds; send a message to continue"
     else:
-        supervisor.send_step.assert_not_called()
+        assert settlements(supervisor) == []
         assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
     assert finish.call_args.args[:2] == ("failed", said)
     events = [call.args[0].payload for call in control.append_event.call_args_list]
@@ -123,7 +124,7 @@ def test_a_turn_that_ends_another_way_at_the_limit_says_how(monkeypatch, frame, 
         monkeypatch, 0, None, "claude-code", configure=configure, heart=heart
     )
 
-    supervisor.send_step.assert_called_once()
+    assert len(settlements(supervisor)) == 1
     control.abandon_chat_sandbox.assert_not_called()
     state, detail = finish.call_args.args[:2]
     assert (code, state) == ends[:2]

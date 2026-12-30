@@ -74,7 +74,7 @@ export function TermsBody({ terms, model }: { terms: TextTerms; model: TermsDocu
         : terms.locale
       : '';
   return (
-    <div className="space-y-6 text-[15px] leading-7 text-foreground/[0.86] sm:space-y-7 sm:text-base sm:leading-[1.8]">
+    <div className="space-y-6 text-[15px] leading-7 text-secondary sm:space-y-7 sm:text-base sm:leading-[1.8]">
       {language && (
         <p className="rounded-lg border border-border bg-surface-muted/70 px-3 py-2 text-[13px] leading-5 text-secondary">
           {t('terms.shownIn', { language })}

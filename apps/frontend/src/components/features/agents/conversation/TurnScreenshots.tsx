@@ -151,7 +151,7 @@ function Thumbnail({
       disabled={!url}
       onClick={() => url && onOpen(url)}
       aria-label={t('turnScreenshots.open', { name: basename(image.path) })}
-      className="block h-24 w-36 overflow-hidden rounded-md border border-gray-200 bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-default dark:border-white/10 dark:bg-white/5"
+      className="block h-24 w-36 overflow-hidden rounded-md border border-border bg-surface-hover/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-default"
     >
       {url ? (
         // An authorized Blob from the workspace, not a remote image to optimize.
@@ -183,7 +183,7 @@ function ScreenshotDialog({
       onClose={onClose}
       initialFocus="button[data-close]"
       // Darker than a dialog's, so the page behind does not show through around the picture.
-      scrimClassName="bg-gray-900/60 dark:bg-black/70"
+      scrimClassName="bg-black/60 dark:bg-black/70"
       className="ui-card max-w-5xl gap-3 p-4"
     >
       <div className="flex items-center gap-3">

@@ -21,10 +21,10 @@ from tests.support.jobs import (
 from tests.support.services import use_services
 from tests.support.trajectories import trajectory_of
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.app import create_app
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent_shared.trajectory.spans import Span
 
 if TYPE_CHECKING:

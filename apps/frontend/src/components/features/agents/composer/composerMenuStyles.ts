@@ -22,7 +22,7 @@ export function iconButtonSize(toolbar?: boolean): string {
 
 export function iconButtonTone(open: boolean, toolbar?: boolean): string {
   if (open) return 'bg-surface-hover text-foreground';
-  const rest = toolbar ? 'text-foreground/80' : 'text-muted';
+  const rest = toolbar ? 'text-secondary' : 'text-muted';
   return `${rest} hover:bg-surface-hover hover:text-foreground`;
 }
 

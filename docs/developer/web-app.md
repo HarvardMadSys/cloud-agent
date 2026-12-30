@@ -3018,11 +3018,23 @@ Add to such a list only for a control that is something else.
   double from 1 second to 15 seconds. The first answer to that check or to
   any other request, an error included, ends the outage, and every read still
   waiting reads again at once. After 5 seconds without an answer, one
-  **Reconnecting…** notice appears over the top of the page, and the task
-  list and the open task's view are dimmed in place. The header and the
-  composer keep their contrast, and nothing on the page moves
+  **Reconnecting…** notice, or **Offline** when the browser has no network,
+  appears over the top of the page, and the task list and the open task's view
+  are dimmed in place. The header and the composer keep their contrast, and
+  nothing on the page moves
   ([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts)). An
-  error the server answers with is still shown where it happened.
+  error the server answers with is still shown where it happened. A phone
+  loses its connection often, so there nothing is dimmed, and a task's bar
+  says it in place of the run's state.
+- **A message without a connection**: a message whose request gets no answer
+  waits, with **Waiting for connection** under it, and goes once the server
+  answers again (`sendOnceReached` in `serverReach.ts`). All tries carry one
+  key, so the server takes the message once. **Edit** puts the text back in
+  the box; the conversation is then read again, since the message may have
+  arrived with only its answer lost. Leaving the page ends the wait and keeps
+  the text as the draft. A request that timed out is not sent again, since it
+  may still be running, and fails as any other does; so do Watch PR, Resume
+  and Retry.
 
 Watch PR and merge works as the owner through the GitHub relay, with git and
 `gh api` REST calls, so the owner needs a GitHub account that may push to the

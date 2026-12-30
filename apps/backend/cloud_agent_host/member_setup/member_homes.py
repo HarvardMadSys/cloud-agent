@@ -14,17 +14,17 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
+from cloud_agent_host.container.member_preparation import MemberStep, run_member_steps
 from cloud_agent_host.container.sandbox_files import PRIVATE_MEMBER_HOME_COLLECTIONS
 from cloud_agent_host.driver_errors import DriverError
-from cloud_agent_host.member_setup.member_preparation import MemberStep, run_member_steps
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.member_preparation import MemberPreparation
     from cloud_agent_host.launch_record import LaunchRecord
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
 
 # These CLIs perform owner-only chmod, SQLite or project-lock operations on their homes, so
 # fork siblings, which run as distinct UIDs, cannot share one. The state captured at a fork

@@ -269,4 +269,9 @@
   .app-bar:has([data-bar-back]) #agents-sidebar-toggle {
     display: none;
   }
+
+  /* The bar says that the connection is lost; the notice stays for screen readers. */
+  .app-bar:has([data-connection-lost]) + [role='status'] > * {
+    opacity: 0;
+  }
 }

@@ -77,6 +77,9 @@ OWNED_LABELS = frozenset(
     }
 )
 
+#: The local repository of the images that checkpoints are taken into and restored from.
+CHECKPOINT_IMAGE_REPOSITORY = "freeinference-checkpoint"
+
 MEMBER_UID_BASE = 11001
 
 #: Private tmpfs mounts: the sandbox UID's activation state, and one per member slot.
@@ -100,6 +103,12 @@ CLAUDE_SHARED_PROJECTS_DIR = f"{CHAT_STATE_DIR}/claude/projects"
 #: path, with ``-`` for every character that is not an ASCII letter or digit, and every
 #: member's ``projects`` links to the group's shared root.
 CLAUDE_MEMORY_DIR = f"{CLAUDE_SHARED_PROJECTS_DIR}/{CHAT_WORKDIR.replace('/', '-')}/memory"
+
+
+def checkpoint_image_reference(sandbox_id: str, checkpoint_id: str) -> str:
+    """The one local name a checkpoint image has, on the host that took it or restores it."""
+    sandbox_hash = hashlib.sha256(sandbox_id.encode("utf-8")).hexdigest()[:32]
+    return f"{CHECKPOINT_IMAGE_REPOSITORY}/{sandbox_hash}:{checkpoint_id}"
 
 
 def _member_state_dir(slot_id: int, thread_id: str, collection: str) -> str:

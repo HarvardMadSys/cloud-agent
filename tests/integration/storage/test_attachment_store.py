@@ -14,13 +14,14 @@ from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import ARCHIVE_HOST, claim_on_host, settled_stopped_group
 from tests.support.uploads import thread_uploads
 
-from cloud_agent.attachments import models, selection
-from cloud_agent.attachments.models import (
+from cloud_agent.attachments import selection
+from cloud_agent.attachments.selection import resolve_attachments
+from cloud_agent.domain import attachments
+from cloud_agent.domain.attachments import (
     MAX_ATTACHMENT_FILE_BYTES,
     AttachmentError,
     AttachmentLeaseLost,
 )
-from cloud_agent.attachments.selection import resolve_attachments
 from cloud_agent.storage.repositories import attachments as attachment_repository
 from cloud_agent_shared.git.source_archive import write_upload_archive
 
@@ -241,7 +242,7 @@ async def test_a_conversation_cannot_attach_more_than_the_host_will_import(
     job_store, job_pool, monkeypatch
 ):
     """Each turn fits its own limit; the conversation's sum is bounded as well."""
-    monkeypatch.setattr(models, "MAX_THREAD_ATTACHMENT_BYTES", 10)
+    monkeypatch.setattr(attachments, "MAX_THREAD_ATTACHMENT_BYTES", 10)
     first = await stage(job_store, "a.bin", content=b"x" * 6)
     job = await _create_job(job_store, attachments=await manifest(job_store, first))
     # The same path, replaced: still six bytes in the sandbox.
@@ -266,7 +267,7 @@ async def test_a_conversation_cannot_attach_more_than_the_host_will_import(
 
 
 async def test_a_conversation_holds_a_bounded_number_of_files(job_pool, job_store, monkeypatch):
-    monkeypatch.setattr(models, "MAX_THREAD_ATTACHMENT_FILES", 2)
+    monkeypatch.setattr(attachments, "MAX_THREAD_ATTACHMENT_FILES", 2)
     job = await _create_job(
         job_store,
         attachments=await manifest(

@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Concatenate, ParamSpec, TypeVar
 
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus, RetainedChatLost
 from cloud_agent_host.container.exact_container import NOT_RUNNING
+from cloud_agent_host.container.github_relay_trust import ensure_github_relay_trust
+from cloud_agent_host.container.install_locks import install_lock
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.github_relay_trust import ensure_github_relay_trust
-from cloud_agent_host.member_setup.install_locks import install_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable

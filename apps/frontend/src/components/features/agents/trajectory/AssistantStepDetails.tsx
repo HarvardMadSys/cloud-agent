@@ -45,11 +45,9 @@ function ToolCallList({
           <button
             type="button"
             onClick={() => onSelectStep?.(tool.key)}
-            className="flex w-full items-baseline gap-2 rounded border border-gray-200 px-2 py-1 text-left transition-colors hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5"
+            className="flex w-full items-baseline gap-2 rounded border border-border px-2 py-1 text-left transition-colors hover:bg-surface-hover/60"
           >
-            <span className="shrink-0 font-medium text-gray-800 dark:text-gray-200">
-              {stepLabel(t, tool)}
-            </span>
+            <span className="shrink-0 font-medium text-foreground">{stepLabel(t, tool)}</span>
             <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-secondary">
               <ToolStepText step={tool} />
             </span>
@@ -94,10 +92,10 @@ export function AssistantStepDetails({
             <Disclosure
               key={index}
               row
-              className="rounded border border-gray-200 dark:border-white/10"
+              className="rounded border border-border"
               summary={t('stepDetails.thinking')}
               summaryClassName="text-[12px] text-secondary"
-              bodyClassName="border-t border-gray-100 px-3 py-2 text-[12px] leading-relaxed text-gray-700 dark:border-white/5 dark:text-gray-300"
+              bodyClassName="border-t border-border/60 px-3 py-2 text-[12px] leading-relaxed text-secondary"
             >
               <Markdown text={block.text} />
             </Disclosure>
@@ -156,7 +154,7 @@ export function AssistantStepDetails({
 
       <DetailSection title={t('stepDetails.preview')} onOpen={() => onSelectTab('preview')}>
         {texts.length > 0 ? (
-          <div className="max-h-40 space-y-2 overflow-hidden text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
+          <div className="max-h-40 space-y-2 overflow-hidden text-[12px] leading-relaxed text-secondary">
             {texts.map(({ text }, index) => (
               <Markdown key={index} text={text} />
             ))}

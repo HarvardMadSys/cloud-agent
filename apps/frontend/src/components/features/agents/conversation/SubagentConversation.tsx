@@ -77,7 +77,7 @@ export function SubagentConversation({
 
   return (
     <section aria-label={t('subagent.region', { title })} className="flex-1">
-      <header className="sticky top-0 z-10 -mx-1 -mt-4 mb-3 border-b border-gray-200 bg-gray-50 px-1 pb-3 pt-4 dark:border-white/10 dark:bg-gray-950">
+      <header className="sticky top-0 z-10 -mx-1 -mt-4 mb-3 border-b border-border bg-surface-muted px-1 pb-3 pt-4">
         <button
           ref={backRef}
           type="button"
@@ -96,13 +96,11 @@ export function SubagentConversation({
           <h2 className="min-w-0 break-words text-sm font-semibold text-foreground">{title}</h2>
           {status ? <Status value={status} /> : null}
           {duration ? (
-            <span className="text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
-              {duration}
-            </span>
+            <span className="text-[12px] tabular-nums text-muted">{duration}</span>
           ) : null}
         </div>
         {meta.length ? (
-          <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
             {meta.map((value) => (
               <span key={value}>{value}</span>
             ))}

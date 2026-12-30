@@ -16,7 +16,7 @@ import { MoreIcon, TrashIcon } from '@/components/ui/icons';
 import { IconButton } from '@/components/ui/IconButton';
 
 export const ARCHIVE_FOCUS =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
 
 /** Why the server refused to archive or delete a selected session. */
 export const SESSION_ERROR_KEYS = {

@@ -99,7 +99,7 @@ export function OutcomeMessage({ text, onFold }: { text: string; onFold?: () => 
       <div
         ref={box}
         id={id}
-        className={`mt-1 leading-relaxed text-gray-700 dark:text-gray-300 ${
+        className={`mt-1 leading-relaxed text-secondary ${
           expanded ? '' : 'max-h-40 overflow-hidden'
         }`}
       >

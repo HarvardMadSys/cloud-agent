@@ -3,6 +3,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 import { arriveUnder, GlideOnChange } from '@/lib/glide';
+import type { WaitingSend } from '../composer/useMessageSend';
+import { WaitingToSend } from '../composer/WaitingToSend';
 import { UserMessage } from '../conversation/MessageBubbles';
 import { TurnActionRow } from '../conversation/TurnActionRow';
 import type { TurnParts } from '../conversation/TurnSection';
@@ -16,10 +18,19 @@ export interface OutgoingMessageView {
   attachments: AttachedFile[];
   /** Until the server has it. */
   sending: boolean;
+  /** The server is out of reach, and it goes once that is back. */
+  waiting?: WaitingSend | null;
 }
 
-function OutgoingStatus({ sending }: { sending: boolean }) {
+function OutgoingStatus({ sending, waiting }: Pick<OutgoingMessageView, 'sending' | 'waiting'>) {
   const t = useT();
+  if (waiting) {
+    return (
+      <WaitingLine>
+        <WaitingToSend waiting={waiting} />
+      </WaitingLine>
+    );
+  }
   return (
     // `OutgoingArrival` tells a screen reader that it is being sent.
     <div aria-hidden={sending || undefined}>
@@ -35,7 +46,7 @@ const notYet = () => undefined;
  * nothing moves when the page has read it: the actions it will have keep their places.
  */
 export function outgoingTurnParts(
-  { prompt, attachments, sending }: OutgoingMessageView,
+  { prompt, attachments, sending, waiting }: OutgoingMessageView,
   {
     displayNo,
     rewindable,
@@ -61,7 +72,7 @@ export function outgoingTurnParts(
         />
       </>
     ),
-    underRows: <OutgoingStatus sending={sending} />,
+    underRows: <OutgoingStatus {...{ sending, waiting }} />,
     end: (
       <div className="invisible">
         <TurnActionRow jobId="outgoing" onOpenRun={notYet} />
@@ -91,7 +102,11 @@ export function OutgoingArrival({ message }: { message: OutgoingMessageView | nu
       {/* Mounted, empty, before any send: a screen reader announces a status region's text when
           it changes, not one that appears already filled. */}
       <p role="status" className="sr-only">
-        {message?.sending ? t('transcript.sending') : ''}
+        {message?.waiting
+          ? t('transcript.waitsForConnection')
+          : message?.sending
+            ? t('transcript.sending')
+            : ''}
       </p>
     </div>
   );
