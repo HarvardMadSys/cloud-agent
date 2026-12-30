@@ -35,7 +35,7 @@ import { codeReviewFixPrompt } from './codeReview';
 import { sideChatKeys } from './sideChatStorage';
 import { SideChat } from './SideChat';
 import { loadPopupParts } from '@/test/popupParts';
-import { conversationReadStorageKey } from '../sidebar/useConversationReadState';
+import { conversationReadStorageKey } from '../conversationReceipts';
 import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { uploadAttachment } from '@/lib/api/attachments';

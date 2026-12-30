@@ -28,7 +28,15 @@ import {
   WARNING_TEXT,
 } from './compute-ui';
 import { everyInterval } from './format';
+import { needsAttention } from './serverStatus';
 import { useComputeIntent } from './useComputeIntent';
+
+/** Whether it waits for its agent. The page says itself why a creation stopped. */
+function needsDeployment(allocation: ComputeAllocation): boolean {
+  const { creation, management_mode: management } = allocation;
+  if (management !== 'observe' || (creation && needsAttention(creation))) return false;
+  return !allocation.nodes.some((node) => node.hosts.length);
+}
 
 export default function ComputeResourcePanel({
   allocation,
@@ -54,8 +62,6 @@ export default function ComputeResourcePanel({
   const { intend } = useComputeIntent(onOperation);
   const allows = (action: ComputeAllocation['allowed_actions'][number]) =>
     allocation.allowed_actions.includes(action);
-  const needsDeployment =
-    allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
 
   async function savePolicy() {
     setNotice(null);
@@ -83,7 +89,7 @@ export default function ComputeResourcePanel({
           }
         >
           <Reasons reasons={allocation.blocked_reasons} />
-          {needsDeployment && (
+          {needsDeployment(allocation) && (
             <p className={`mt-3 ${WARNING_TEXT}`}>
               Agent not installed. Use Add server → Connect existing with this resource ID to
               deploy.
