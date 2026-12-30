@@ -69,7 +69,7 @@ export function TurnFigures({
       ...estimated(statistics?.model_seconds),
       note: 'Estimated',
       description:
-        'Estimated time from the agent getting the prompt to its result, outside tool intervals, including agent harness overhead. It leaves out startup.',
+        'Estimated time from the agent getting the prompt to its last activity, outside tool intervals, including agent harness overhead. It leaves out startup.',
     },
     {
       label: 'Tool time',

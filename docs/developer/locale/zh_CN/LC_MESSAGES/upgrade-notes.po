@@ -3045,8 +3045,8 @@ msgid "Model time and output speed leave out the sandbox's start"
 msgstr "模型时间和输出速度不再包含沙箱的启动"
 
 #: ../developer/upgrade-notes.md
-msgid "**Model time** and **Output speed** of a turn in Admin, and the output speed and Timing stats in Context, count from the agent getting the prompt to its last result. Before, they counted the start of the sandbox too, so a chat's first turn looked slower than it was. No migration is needed."
-msgstr "Admin 中一轮的 **Model time** 和 **Output speed**，以及 Context 中的输出速度和 Timing stats，现在都从 agent 收到提示词算起，算到它的最后一个结果。以前连沙箱的启动也算在内，所以一个聊天的第一轮看起来比实际慢。这次改动不需要迁移。"
+msgid "**Model time** and **Output speed** of a turn in Admin, and the output speed and Timing stats in Context, count from the agent getting the prompt to the last thing recorded of it. Before, they counted the start of the sandbox and the platform's wrap-up too, so a chat's first turn looked slower than it was. No migration is needed."
+msgstr "Admin 中一轮的 **Model time** 和 **Output speed**，以及 Context 中的输出速度和 Timing stats，现在都从 agent 收到提示词算起，算到它的最后一条记录。以前连沙箱的启动和平台的收尾也算在内，所以一个聊天的第一轮看起来比实际慢。这次改动不需要迁移。"
 
 #: ../developer/upgrade-notes.md
 msgid "Timing stats are right at once. The other figures of earlier turns are stored, so a worker makes them again, newest first, at the pace in the entry on [their tables](#tables-for-the-trajectories-of-turns). A turn shows its old figures until the worker has come to it. For a turn that was stored as events, the worker makes the log again too, and `check_trajectories` counts that log as still to be made. A log that a host wrote stays as it is."

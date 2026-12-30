@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -151,6 +152,71 @@ async def test_a_log_that_a_host_wrote_is_never_made_again(job_store, job_pool) 
 
     assert (await _settle(job_store)).attempts == 0
     assert await _log(job_pool, claim["attempt_id"]) == written
+
+
+async def _written_by_hosts(job_store, job_pool, turns: int, texts: int) -> list[int]:
+    """Turns that are over, whose hosts wrote their logs and whose sums an earlier release made."""
+    attempts = []
+    for _ in range(turns):
+        await create_job(job_store)
+        claim = await claim_job(
+            job_store, worker_id="w1", lease_ttl_seconds=600, writes_records=True
+        )
+        said = [Open(no=no, kind="text", at=NOON, state="done") for no in range(1, texts + 1)]
+        await job_store.attempt_commands.store_upload(
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            upload=RecordUpload(number=1, records=tuple(said)),
+        )
+        attempts.append(claim["attempt_id"])
+        await job_pool.execute("UPDATE agent_jobs SET state = 'cancelled'")
+        await _end(job_pool)
+    await job_pool.execute("UPDATE agent_attempts SET log_version = 3")
+    return attempts
+
+
+async def test_a_pass_stops_after_the_spans_it_may_sum_up_again(job_store, job_pool) -> None:
+    await _written_by_hosts(job_store, job_pool, turns=4, texts=6)
+    convert = job_store.trajectory_conversion.convert
+
+    first = await convert(before=None, window=100, max_events=10)
+    assert (first.attempts, first.events, first.settled) == (2, 14, False)
+    second = await convert(before=None, window=100, max_events=10)
+    assert (second.attempts, second.settled) == (2, True)
+    assert (await convert(before=None, window=100, max_events=10)).events == 0
+
+
+@pytest.mark.parametrize("by_its_host", [False, True], ids=["in events", "in records"])
+async def test_a_turn_that_a_pass_was_cut_off_at_is_tried_again(
+    job_store, job_pool, monkeypatch, by_its_host
+) -> None:
+    if by_its_host:
+        await _written_by_hosts(job_store, job_pool, turns=1, texts=1)
+    else:
+        fence = await _fence(job_store)
+        event = ReportedEvent("message", {"text": "Hi."}, 1, NOON)
+        await job_store.attempt_commands.append_events(**fence, events=[event])
+        await _end(job_pool)
+        await job_pool.execute("UPDATE agent_attempts SET log_version = 3")
+
+    async def slow(*_: object) -> None:
+        await asyncio.sleep(60)
+
+    async def cut_off() -> None:
+        with monkeypatch.context() as slowed, pytest.raises(TimeoutError):
+            slowed.setattr(trajectory_conversion, "keep_totals", slow)
+            async with asyncio.timeout(0.5):
+                await _settle(job_store)
+
+    await cut_off()
+    assert (await _settle(job_store)).attempts == 1
+
+    # One that no pass can finish may not hold up those behind it for good.
+    await job_pool.execute("UPDATE agent_attempts SET log_version = 3")
+    for _ in range(3):
+        await cut_off()
+    left = await _settle(job_store)
+    assert (left.attempts, left.settled) == (0, True)
 
 
 async def test_a_long_turn_is_summed_up_once(job_store, job_pool, monkeypatch) -> None:

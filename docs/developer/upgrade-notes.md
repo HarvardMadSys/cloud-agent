@@ -1629,9 +1629,9 @@ curl -fsS -X PATCH -H "$auth" -H "$json" "$account/values" -d '{
 ### Model time and output speed leave out the sandbox's start
 
 **Model time** and **Output speed** of a turn in Admin, and the output speed and Timing
-stats in Context, count from the agent getting the prompt to its last result. Before,
-they counted the start of the sandbox too, so a chat's first turn looked slower than it
-was. No migration is needed.
+stats in Context, count from the agent getting the prompt to the last thing recorded of
+it. Before, they counted the start of the sandbox and the platform's wrap-up too, so a
+chat's first turn looked slower than it was. No migration is needed.
 
 Timing stats are right at once. The other figures of earlier turns are stored, so a worker
 makes them again, newest first, at the pace in the entry on [their

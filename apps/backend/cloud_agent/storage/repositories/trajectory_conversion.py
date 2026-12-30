@@ -8,7 +8,8 @@ records themselves and every older attempt is converted.
 
 from __future__ import annotations
 
-from asyncio import to_thread
+from asyncio import CancelledError, to_thread
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
@@ -39,6 +40,10 @@ NO_DATABASE = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError)
 
 #: Events read at once.
 _PAGE = 1_000
+
+#: How often an attempt is tried that the pass's deadline cuts off. One pass may have been slow, or
+#: had begun the attempt late.
+_MOST_CUTS = 3
 
 #: What tells whether the attempt ``a`` lacks its log.
 STORED_SQL = """
@@ -72,7 +77,9 @@ _OLD_SUMS_SQL = f"""
     a.status <> 'running' AND a.uploads IS NOT NULL AND a.log_version < {LOG_VERSION}
 """
 
-#: Bounded by ids, so a pass costs the same on any history.
+#: Bounded by ids, so a pass costs the same on any history. What an attempt costs is the events that
+#: are read for it, or the spans that are summed up if its host wrote its log. Those are numbered
+#: from 1, beside the attempt's own.
 _UNCONVERTED_SQL = f"""
     /* trajectory_conversion_unsettled */
     WITH recent AS (
@@ -85,7 +92,10 @@ _UNCONVERTED_SQL = f"""
     SELECT bounds.oldest, bounds.attempts, lacking.*
     FROM (SELECT MIN(id) AS oldest, COUNT(*) AS attempts FROM recent) bounds
     LEFT JOIN LATERAL (
-        SELECT a.id AS attempt_id, COALESCE(event.seq, 0) AS event_seq
+        SELECT a.id AS attempt_id, COALESCE(event.seq, 0) AS event_seq,
+               CASE WHEN a.uploads IS NULL THEN event.seq
+                    ELSE (SELECT COALESCE(MAX(no), 0) + 1 FROM agent_spans WHERE attempt_id = a.id)
+               END AS cost
         FROM recent a {STORED_SQL}
         WHERE ({LACKS_SQL}) OR ({_OLD_SUMS_SQL})
     ) lacking ON TRUE
@@ -123,16 +133,18 @@ class PostgresTrajectoryConversion:
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
         self._pool = pool
-        #: Attempts that failed or were cut short, and their newest event then: left alone until
-        #: they have another, or one would hold up those behind it on every pass.
+        #: Attempts that failed or were cut off too often, and their newest event then: left alone
+        #: until they have another, or one would hold up those behind it on every pass.
         self._given_up: dict[int, int] = {}
+        #: How often a pass's deadline has cut off an attempt.
+        self._cut_off: Counter[int] = Counter()
 
     async def convert(self, *, before: int | None, window: int, max_events: int) -> ConversionPass:
         """Convert what lacks a whole log among one window of attempts, newest first.
 
         The window is the ``window`` newest attempts with an id under ``before``, or of all. A
         running attempt is left alone. No further attempt is started once ``max_events`` events
-        were read; one that was started is finished.
+        were read or spans summed up; one that was started is finished.
         """
         # The rows are the window's attempts that lack something, each with the window's bounds. One
         # row has the bounds alone when none does.
@@ -148,24 +160,28 @@ class PostgresTrajectoryConversion:
             if events >= max_events:
                 break
             attempt_id = row["attempt_id"]
-            # Before it starts, so that one the pass's deadline cancels is given up too.
-            self._given_up[attempt_id] = row["event_seq"]
             try:
                 # A connection for each attempt: a backlog must not keep one from the requests.
                 async with self._pool.acquire() as conn:
                     await _convert(conn, attempt_id)
             except NO_DATABASE:
-                del self._given_up[attempt_id]
+                raise
+            except CancelledError:
+                self._cut_off[attempt_id] += 1
+                if self._cut_off[attempt_id] >= _MOST_CUTS:
+                    self._give_up(attempt_id, row["event_seq"])
                 raise
             except Exception:
+                self._give_up(attempt_id, row["event_seq"])
                 logger.warning(
                     "agent_trajectory_conversion_failed",
                     exc_info=True,
                     extra={"attempt_id": attempt_id},
                 )
             else:
-                del self._given_up[attempt_id]
-            events += row["event_seq"]
+                self._given_up.pop(attempt_id, None)
+                self._cut_off.pop(attempt_id, None)
+            events += row["cost"]
             done += 1
         return ConversionPass(
             events=events,
@@ -173,6 +189,10 @@ class PostgresTrajectoryConversion:
             settled=done == len(lacking),
             oldest=rows[0]["oldest"] if rows[0]["attempts"] == window else None,
         )
+
+    def _give_up(self, attempt_id: int, event_seq: int) -> None:
+        self._given_up[attempt_id] = event_seq
+        self._cut_off.pop(attempt_id, None)
 
 
 async def _convert(conn: Any, attempt_id: int) -> None:

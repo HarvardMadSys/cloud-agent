@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from cloud_agent.domain.attempt_totals import TOKEN_COUNTS, TOTALS, AttemptTotals
+from cloud_agent.domain.attempt_totals import (
+    PLATFORM_EVENTS,
+    TOKEN_COUNTS,
+    TOTALS,
+    AttemptTotals,
+)
 from cloud_agent.domain.carried_context import CONTEXT_TOTALS, AttemptContext, Share
 from cloud_agent.storage._sql.context_steps import CONTEXT_TOTALS_SQL
 from cloud_agent.storage._sql.rows import load_json
@@ -63,15 +68,20 @@ STARTED_SQL: Final = "FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint"
 
 #: The spans that are the agent's own work.
 _WORK_SQL: Final = "kind IN ('answer', 'thinking', 'text', 'tool')"
+#: The spans that never say when the agent ran. A process can outlive everything else.
+_BESIDE_THE_AGENT_SQL: Final = f"""(
+    kind IN ('process', 'stage')
+    OR kind = 'event' AND COALESCE(name, '') IN ({", ".join(f"'{name}'" for name in sorted(PLATFORM_EVENTS))})
+)"""
 
 #: The spans that ``{{spans}}`` selects with their times in milliseconds, as :data:`_SUMS` reads them:
 #: ``started``, and for a tool call the range in which it ``ran``.
 #:
-#: Only what counts for the agent's time has ``started``: its work, and what else was recorded from
-#: the prompt's handover to the last result, or to the end if there is none. So neither the
-#: sandbox's start nor the platform's wrap-up counts, and a process, which can outlive everything
-#: else, never does. A run from before hosts recorded ``turn_started`` begins with the CLI's
-#: ``init``, which answers the prompt, or else with the first work.
+#: Only what counts for the agent's time has ``started``: its work, and whatever else was recorded of
+#: it since the prompt's handover. So neither the sandbox's start nor the platform's wrap-up counts.
+#: No event ends that time: some agents tell of no result, and one can go on after a result. A run
+#: from before hosts recorded ``turn_started`` begins with the CLI's ``init``, which answers the
+#: prompt, or else with the first work.
 _TIMED_SPANS_SQL: Final = f"""
     SELECT span.*, span.kind = 'tool' AS is_tool,
            CASE WHEN span.started + span.returned_ms IS NOT NULL
@@ -82,8 +92,7 @@ _TIMED_SPANS_SQL: Final = f"""
                CASE WHEN facts ? 'returned_ms' THEN facts ? 'returned_exact'
                     ELSE clock = 'exact' END AS is_exact,
                CASE WHEN {_WORK_SQL}
-                         OR kind NOT IN ('process', 'stage') AND started_at >= handed_over
-                            AND started_at <= COALESCE(result_at, started_at)
+                         OR started_at >= handed_over AND NOT {_BESIDE_THE_AGENT_SQL}
                     THEN {STARTED_SQL} END AS started,
                covered
         FROM (
@@ -91,9 +100,6 @@ _TIMED_SPANS_SQL: Final = f"""
                    MIN(started_at) FILTER (
                        WHERE {_WORK_SQL} OR kind = 'event' AND name IN ('{TURN_STARTED}', 'init')
                    ) OVER attempt AS handed_over,
-                   MAX(started_at) FILTER (
-                       WHERE kind = 'event' AND name = 'result' AND agent IS NULL
-                   ) OVER attempt AS result_at,
                    MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER attempt
                        AS covered
             FROM agent_spans WHERE {{spans}}

@@ -244,7 +244,7 @@ def _event(no: int, name: str, start: int, length: int = 0, **more: Any) -> Open
                 _event(8, "shared_workspace_settled", 25_200),
             ],
             3800,
-            id="from the prompt's handover to the result",
+            id="from the prompt's handover to the result, without the wrap-up",
         ),
         pytest.param(
             [
@@ -263,8 +263,53 @@ def _event(no: int, name: str, start: int, length: int = 0, **more: Any) -> Open
                 _event(3, "result", 900),
                 _event(4, "background_task_ended", 950),
             ],
-            900,
+            950,
             id="a turn that went on after a result",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _open(2, "text", 1000, 8000),
+                _event(3, "result", 10_000),
+                _event(4, "init", 12_000),
+                *(_event(5 + n, "api_retry", 30_000 * (n + 1)) for n in range(9)),
+                _event(14, "error", 300_000, state="failed"),
+                _event(15, "shared_workspace_settled", 302_000),
+            ],
+            300_000,
+            id="two results, of which the last is an error",
+        ),
+        pytest.param(
+            [
+                _event(1, "started", 0),
+                _event(2, "turn_started", 20_000),
+                _open(3, "text", 21_000, 2000),
+                _event(4, "usage", 23_000),
+                _event(5, "shared_tool_errors_observed", 25_000),
+                _event(6, "shared_workspace_settled", 26_000),
+            ],
+            3000,
+            id="an agent that tells of no result",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _open(2, "text", 1000, 4000),
+                _event(-1, "sandbox_incident", 60_000),
+                _event(-2, "attempt_superseded", 140_000),
+            ],
+            5000,
+            id="a host that was lost",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _open(2, "text", 1000, 4000),
+                _event(3, "cancelled_by_owner", 60_000),
+                _event(4, "shared_workspace_settled", 61_000),
+            ],
+            60_000,
+            id="an agent that worked in silence until its owner stopped it",
         ),
         pytest.param(
             [
@@ -334,7 +379,7 @@ def _random_span(chance: random.Random, no: int) -> Open:
         facts = {"returned_ms": chance.randrange(50)}
         if chance.random() < 0.8:
             facts["returned_exact"] = True
-    names = [None, "started", "turn_started", "init", "result"]
+    names = [None, "started", "turn_started", "init", "result", "shared_workspace_settled"]
     return _open(
         no,
         kind,
@@ -358,12 +403,12 @@ def _by_hand(spans: list[Open], whole: dict[str, int], untimed: list[Open]) -> A
         for span, start in zip(spans, started, strict=True)
         if span.kind in work or span.name in ("turn_started", "init")
     ]
-    results = [s for span, s in zip(spans, started, strict=True) if span.name == "result"]
+    platforms = ("started", "shared_workspace_settled")
     seen = [
         (start, start + (span.duration_ms or 0))
         for span, start in zip(spans, started, strict=True)
         if span.kind in work
-        or (span.kind == "event" and begun and min(begun) <= start <= max(results, default=start))
+        or (span.kind == "event" and span.name not in platforms and begun and start >= min(begun))
     ]
     busy = {
         (span.at - NOON) // timedelta(milliseconds=1) + passed
