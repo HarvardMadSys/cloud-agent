@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -92,28 +91,6 @@ def test_a_log_keeps_so_many_stages_and_times_the_rest_for_the_profiler() -> Non
     assert len(recorder.stages) == MAX_STAGES + 1
 
 
-def test_the_profiler_and_the_trajectory_have_one_time_for_a_stage() -> None:
-    clock = _Clock()
-    log = StageLog(clock)
-    recorder = operation_profiling.StageRecorder(deadline_mono=time.monotonic() + 60)
-    observer = operation_profiling.timed_by(log, recorder)
-    with operation_profiling.substage(observer, "container_create"):
-        clock.pass_(3)
-    recorder.deadline_mono = 0.0
-    with operation_profiling.substage(observer, "container_start"):
-        clock.pass_(5)
-
-    assert [(stage["name"], stage["duration_ms"]) for stage in log.told()] == [
-        ("container_create", 3000),
-        ("container_start", 5000),
-    ]
-    # Only the profiler has a deadline.
-    assert recorder.stages == [
-        {"name": "container_create", "duration_us": 3_000_000, "outcome": "ok"}
-    ]
-    assert recorder.skipped == 1
-
-
 def test_every_stage_that_a_startup_times_is_in_the_list() -> None:
     """What the sandbox manager times for a terminal or a file is no part of a startup, and neither
     is what the runner does once the prompt has reached the agent."""
@@ -173,7 +150,6 @@ def test_the_sandbox_manager_tells_its_stages_though_nothing_is_measured() -> No
     finally:
         client.close()
 
-    assert lease["profiling_recorded"] is opened["profiling_recorded"] is False
     assert lease["startup_stages"][0]["name"] == "container_create"
     assert [stage["name"] for stage in opened["startup_stages"]] == ["cli_spawn"]
     for stage in (*lease["startup_stages"], *opened["startup_stages"]):

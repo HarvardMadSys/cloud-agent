@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { EVENTS } from './contextFixture';
+import { ATTEMPT } from './contextFixture';
 import { box, configure, messageBox, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
@@ -14,7 +14,6 @@ const RUNNING = {
   telemetry_attempt_id: 1,
   finished_at: null,
 };
-const WORKING = EVENTS.slice(0, 3);
 
 test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page }) => {
@@ -27,10 +26,9 @@ const inBox = (page: Page, name: string) =>
   messageBox(page).getByRole('button', { name, exact: true });
 const sheetOf = (page: Page, name: string | RegExp = 'Add to message') =>
   page.getByRole('dialog', { name, exact: true });
-const finished = (request: APIRequestContext) =>
-  configure(request, { threadEvents: { source: EVENTS } });
+const finished = (request: APIRequestContext) => configure(request, { attempts: [ATTEMPT] });
 const running = (request: APIRequestContext) =>
-  configure(request, { jobs: { source: RUNNING }, threadEvents: { source: WORKING } });
+  configure(request, { jobs: { source: RUNNING }, attempts: [ATTEMPT] });
 
 /** Where an element ends up once what brings it has ended. */
 async function atRest(element: Locator) {

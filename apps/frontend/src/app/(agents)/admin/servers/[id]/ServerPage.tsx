@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { BackLink } from '@/components/ui/BackLink';
@@ -29,11 +29,12 @@ import { AdminRequired } from '../../shared';
 import { HistoryTab } from './HistoryTab';
 import { LeaseTab } from './LeaseTab';
 import { NodeBar } from './NodeBar';
-import { findServer, namesOf, serverNodes, withPool, type OneServer } from './oneServer';
+import { isGroup, serverNodes, type OneServer } from './oneServer';
 import { OverviewTab } from './OverviewTab';
 import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
 import { SettingsTab } from './SettingsTab';
+import { useServer } from './useServer';
 
 /** Whether the server's lease can be changed, and so has a tab. */
 function hasLease(allocation: ComputeAllocation | null): boolean {
@@ -42,23 +43,12 @@ function hasLease(allocation: ComputeAllocation | null): boolean {
   );
 }
 
-/** The server that the address names, or that it named when the page last showed it. */
-function useServer(id: string, pool: RunnerPool, inventory: ServerInventory): OneServer | null {
-  const before = useRef<OneServer | null>(null);
-  const servers = withPool(inventory.inventory, pool.hosts);
-  const groups = pool.pool === null ? undefined : pool.servers;
-  let server: OneServer | null = null;
-  for (const name of namesOf(id, before.current, pool.hosts))
-    server ??= findServer(name, servers, groups);
-  useEffect(() => {
-    before.current = server ?? before.current;
-  });
-  return server;
-}
-
 export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) {
   const pool = useRunnerPool();
-  const inventory = useServerInventory({ onHostsChanged: () => void pool.load(true) });
+  const inventory = useServerInventory({
+    onHostsChanged: () => void pool.load(true),
+    onInventory: pool.learn,
+  });
   const actions = useHostActions(pool);
   const { acted } = pool;
   const { refresh } = inventory;
@@ -213,7 +203,7 @@ function FoundServer({
     inventory.keepOperation(operation);
     setDialog({ operation: operation.id });
   };
-  const nodeBar = nodes.length > 1 && node && (
+  const nodeBar = isGroup(server, nodes) && node && (
     <NodeBar
       nodes={nodes}
       node={node}

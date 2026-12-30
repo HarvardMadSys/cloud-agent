@@ -10,14 +10,17 @@ export type CommandSort = 'latest' | 'slowest';
 
 export type CommandExecutionApi = Sent<ApiSchemas['CommandExecution']>;
 
-/** The schema leaves `repeats` an open object; the server sends the command and its count. */
-export type CommandAttentionApi = Sent<Omit<ApiSchemas['CommandAttention'], 'repeats'>> & {
-  repeats: { command: string; count: number } | null;
-};
+export type CommandProgramApi = Sent<ApiSchemas['CommandProgram']>;
 
-export type ThreadCommandsApi = Sent<Omit<ApiSchemas['CommandExecutions'], 'attention'>> & {
-  attention: CommandAttentionApi;
-};
+export type CommandSummaryApi = Sent<ApiSchemas['CommandSummary']>;
+
+export type CommandCoverageApi = Sent<ApiSchemas['CommandCoverage']>;
+
+export type CommandAttentionApi = Sent<ApiSchemas['CommandAttention']>;
+
+export type CommandPageApi = Sent<ApiSchemas['CommandPage']>;
+
+export type ThreadCommandsApi = Sent<ApiSchemas['CommandExecutions']>;
 
 export interface CommandQuery {
   filter?: CommandFilter;

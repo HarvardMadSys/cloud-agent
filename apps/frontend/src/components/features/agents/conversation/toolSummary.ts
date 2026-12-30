@@ -94,6 +94,12 @@ function commandSubject(event: ToolUseEvent, input: Record<string, unknown>): st
   return command ? shellCommand(command) : text(input.description);
 }
 
+/** The files of a change by Codex, which names them in a list. */
+function changedPaths({ changes }: Record<string, unknown>): string | undefined {
+  if (!Array.isArray(changes)) return undefined;
+  return text(changes.flatMap((change) => text(record(change).path) ?? []).join(', '));
+}
+
 function subjectOf(event: ToolUseEvent, input: Record<string, unknown>): string | undefined {
   const key = toolKey(event.tool);
   const kind = callKindOf(key);
@@ -106,6 +112,7 @@ function subjectOf(event: ToolUseEvent, input: Record<string, unknown>): string 
   }
   if (FETCH_TOOLS.includes(key)) return text(input.url);
   if (WEB_SEARCH_TOOLS.includes(key)) return text(input.query);
+  if (key === 'filechange') return changedPaths(input);
   return taskSubject(event);
 }
 
@@ -134,7 +141,7 @@ const KIND_NAMES: [ToolKind, string[]][] = [
   ['web', ['web', ...FETCH_TOOLS]],
   ['search', ['grep', 'glob', 'search', 'find']],
   ['command', ['bash', 'shell', 'exec', 'command', 'terminal']],
-  ['edit', ['edit', 'write', 'patch', 'replace']],
+  ['edit', ['edit', 'write', 'patch', 'replace', 'filechange']],
   ['read', ['read', 'view']],
 ];
 

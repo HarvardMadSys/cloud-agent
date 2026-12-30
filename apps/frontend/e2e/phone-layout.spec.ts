@@ -1,11 +1,19 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { configure, noUnknownCalls, openWorkspace } from './fixture';
+import {
+  box as boxOf,
+  configure,
+  holdDown,
+  listButton,
+  noUnknownCalls,
+  openWorkspace,
+} from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 async function measured(request: APIRequestContext) {
-  const timing = { attempt_id: 1, attempt_no: 1, continuity_mode: null, context_status: null };
-  const config = { jobs: { source: { attempt_telemetry: [{ ...timing, duration_ms: 12_000 }] } } };
-  await configure(request, config);
+  await configure(request, {
+    jobs: { source: { telemetry_attempt_id: 1, duration_ms: 12_000 } },
+  });
 }
 async function box(page: Page, selector: string) {
   const found = await page.locator(selector).first().boundingBox();
@@ -80,29 +88,23 @@ test.describe('on a phone', () => {
     expect(bounds.height).toBeGreaterThanOrEqual(44);
   });
 
-  test('a conversation row gives its title the width beside More alone', async ({ page }) => {
+  test('a row gives its title and its second line all of its width but the mark’s', async ({
+    page,
+  }) => {
     await page.goto('/source');
-    await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    await listButton(page).click();
     const sidebar = page.locator('#agents-sidebar');
-    const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+    const row = sidebar.getByRole('link', { name: /^Other conversation/ });
     await expect(row).toBeVisible();
-    await expect(row.locator('..').getByRole('button')).toHaveCount(1);
-    const more = sidebar.getByRole('button', {
-      name: 'More actions for Other conversation',
-      exact: true,
-    });
-    await expect(more).toBeVisible();
-    const padding = () => row.evaluate((element) => getComputedStyle(element).paddingRight);
-    expect(await padding()).toBe('48px');
-    await row.hover();
-    expect(await padding()).toBe('48px');
-    await row.focus();
-    expect(await padding()).toBe('48px');
-    const rowBox = await row.boundingBox();
-    const moreBox = await more.boundingBox();
-    if (!rowBox || !moreBox) throw new Error('Not laid out: the row or its More');
-    expect(rowBox.x + rowBox.width - 48).toBeLessThanOrEqual(moreBox.x);
+    // For a screen reader and the keyboard; a finger holds the row.
+    const more = row.locator('..').getByRole('button');
+    await expect(more).toHaveAccessibleName('More actions for Other conversation');
+    await expect(more).toHaveCSS('opacity', '0');
+    const at = await boxOf(row);
+    const mark = await boxOf(row.getByRole('img'));
+    expect(at.x + at.width - (mark.x + mark.width)).toBe(12);
+    const words = row.getByText('Other conversation', { exact: true });
+    expect(mark.x - (await boxOf(words)).x - (await boxOf(words)).width).toBe(8);
   });
 
   test('a long press on a conversation row opens its menu, not the conversation', async ({
@@ -110,18 +112,12 @@ test.describe('on a phone', () => {
   }) => {
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    await listButton(page).click();
     const sidebar = page.locator('#agents-sidebar');
-    const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+    const row = sidebar.getByRole('link', { name: /^Other conversation/ });
     await expect(row).toBeVisible();
-    const bounds = await row.boundingBox();
-    if (!bounds) throw new Error('Not laid out: the row');
-    const point = { x: bounds.x + bounds.width / 3, y: bounds.y + bounds.height / 2 };
-    // Playwright's touchscreen only taps, so the press goes to Chromium directly.
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    await page.waitForTimeout(800);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await settled(page.locator('body'));
+    await holdDown(page, row);
 
     const menu = page.getByRole('menu', { name: 'More actions for Other conversation' });
     await expect(menu).toBeVisible();
@@ -159,7 +155,7 @@ test.describe('on a phone', () => {
     });
     const target = { left: false, right: true, inside: true };
     await page.goto('/source');
-    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    await listButton(page).click();
     const sidebar = page.locator('#agents-sidebar');
     const projects = sidebar.getByRole('button', { name: 'Retry', exact: true });
     await expect(projects).toBeVisible();
@@ -180,22 +176,13 @@ test.describe('on a phone', () => {
   test('a conversation row keeps permanent delete in its More menu', async ({ page }) => {
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    await listButton(page).click();
     const sidebar = page.locator('#agents-sidebar');
-    await expect(
-      sidebar.getByRole('link', { name: 'Other conversation', exact: true }),
-    ).toBeVisible();
+    const row = sidebar.getByRole('link', { name: /^Other conversation/ });
+    await expect(row).toBeVisible();
     await expect(sidebar.getByRole('button', { name: /delete/i })).toHaveCount(0);
-    const more = sidebar.getByRole('button', {
-      name: 'More actions for Other conversation',
-      exact: true,
-    });
-    await expect(more).toBeVisible();
-    const target = await more.boundingBox();
-    if (!target) throw new Error('Not laid out: More');
-    expect(target.height).toBeGreaterThanOrEqual(44);
-
-    await more.tap();
+    await settled(page.locator('body'));
+    await holdDown(page, row);
     const remove = page.getByRole('menuitem', { name: 'Permanently delete…', exact: true });
     await expect(remove).toBeVisible();
     const menu = await page.getByRole('menu').boundingBox();
@@ -207,28 +194,31 @@ test.describe('on a phone', () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await expect(dialog).toBeHidden();
-    await expect(more).toBeFocused();
+    await expect(row.locator('..').getByRole('button')).toBeFocused();
   });
 });
 
-test('a narrow window keeps More alone on a row, with Pin and Archive in its menu', async ({
+test('a narrow window shows a row’s More to the mouse and the keyboard, with every action in it', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 404, height: 685 });
   await page.goto('/source');
-  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+  await listButton(page).click();
   const sidebar = page.locator('#agents-sidebar');
-  const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+  const row = sidebar.getByRole('link', { name: /^Other conversation/ });
   await expect(row).toBeVisible();
-  await expect(row.locator('..').getByRole('button')).toHaveCount(1);
-  expect(await row.evaluate((element) => getComputedStyle(element).paddingRight)).toBe('48px');
-  const more = sidebar.getByRole('button', {
-    name: 'More actions for Other conversation',
-    exact: true,
-  });
-  await expect(more).toBeVisible();
-  await more.focus();
+  await settled(page.locator('body'));
+  const more = row.locator('..').getByRole('button');
+  await expect(more).toHaveCount(1);
+  await expect(more).toHaveCSS('opacity', '0');
+  await row.hover();
+  await expect(more).toHaveCSS('opacity', '1');
+  await page.mouse.move(0, 0);
+  await expect(more).toHaveCSS('opacity', '0');
+  await row.focus();
+  await page.keyboard.press('Tab');
+  await expect(more).toBeFocused();
+  await expect(more).toHaveCSS('opacity', '1');
   await page.keyboard.press('ArrowDown');
   const menu = page.getByRole('menu', { name: 'More actions for Other conversation' });
   await expect(menu.getByRole('menuitem')).toHaveText([

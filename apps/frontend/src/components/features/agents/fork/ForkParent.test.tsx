@@ -32,7 +32,6 @@ function step(key: string, jobId: string, turnNo: number, detail: string): Traje
     actor: 'assistant',
     status: 'done',
     timing: { startedAt: null, endedAt: null, durationMs: null },
-    sourceEvents: [],
   } as unknown as TrajectoryStep;
 }
 
@@ -47,7 +46,7 @@ function trajectory(inherited: InheritedSteps, parent: ForkParent = PARENT, step
   return inTask(
     parent,
     <TrajectoryView
-      events={[]}
+      jobId="f-4"
       steps={[...inherited.steps, ...steps]}
       inherited={inherited}
       query=""

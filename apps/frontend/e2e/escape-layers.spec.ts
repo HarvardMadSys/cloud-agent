@@ -1,4 +1,4 @@
-import { EVENTS, routeContext } from './contextFixture';
+import { ATTEMPT, routeContext } from './contextFixture';
 import { box, configure, noUnknownCalls, openTrajectory, taskHeader } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -10,17 +10,7 @@ test('one Escape puts away the numbers of the trend, and the next closes the ste
   page,
   request,
 }) => {
-  const call = {
-    id: 501,
-    attempt_id: 1,
-    seq: 501,
-    event_type: 'tool_use',
-    job_id: 'source',
-    turn_no: 1,
-    created_at: '2026-10-17T00:01:00Z',
-    payload: { id: 'one', name: 'Bash', input: { command: 'ls' } },
-  };
-  await configure(request, { threadEvents: { source: [...EVENTS, call] } });
+  await configure(request, { attempts: [ATTEMPT] });
   await routeContext(page);
   await openTrajectory(page);
   await page.locator('[data-step-key]').last().click();

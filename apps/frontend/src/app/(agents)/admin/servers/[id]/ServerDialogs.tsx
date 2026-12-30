@@ -21,6 +21,7 @@ export function ServerDialogs({
   onHistory,
   onRemoved,
   onGone,
+  onLeaving,
 }: {
   open: ServerDialog;
   onOpen: (dialog: ServerDialog) => void;
@@ -34,6 +35,8 @@ export function ServerDialogs({
   onRemoved: (name: string) => void;
   /** The list no longer has the server. */
   onGone: () => void;
+  /** Its release or its removal is under way, or done: the list will not have it for long. */
+  onLeaving?: () => void;
 }) {
   const { allocation } = server;
   const close = () => onOpen(null);
@@ -56,7 +59,10 @@ export function ServerDialogs({
         source={source}
         sandboxes={sandboxesOn(server.hosts)}
         turns={own.reduce((total, host) => total + host.slots_used, 0)}
-        onOperation={onOperation}
+        onOperation={(operation) => {
+          onLeaving?.();
+          onOperation(operation);
+        }}
         onHistory={onHistory}
         onDenied={pool.deny}
         onClose={close}
@@ -82,12 +88,14 @@ export function ServerDialogs({
           allocation?.allowed_actions.includes('retire') ? () => onOpen('release') : undefined
         }
         onStopped={(pending) => {
+          onLeaving?.();
           // What a removal waits for is in the page's own status.
           if (pending) return close();
           onRemoved(server.name);
           if (!allocation) onGone();
         }}
         onForgotten={() => {
+          onLeaving?.();
           onRemoved(server.name);
           onGone();
         }}

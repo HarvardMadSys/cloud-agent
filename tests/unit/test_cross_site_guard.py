@@ -254,7 +254,11 @@ async def test_a_get_that_starts_a_container_is_checked_as_a_write(guarded, path
 
 @pytest.mark.parametrize(
     "path",
-    ["/v1/agent/jobs/ajob_1", "/v1/agent/jobs/ajob_1/events", "/v1/agent/environment-runs/a"],
+    [
+        "/v1/agent/jobs/ajob_1",
+        "/v1/agent/jobs/ajob_1/trajectory/stream",
+        "/v1/agent/environment-runs/a",
+    ],
 )
 async def test_a_get_that_only_reads_still_passes_from_anywhere(guarded, path):
     response = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": "cross-site"})

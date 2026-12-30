@@ -1,6 +1,6 @@
 'use client';
 
-// What the turns stored, each item once, by category: an estimate from characters, not billed
+// What the turns recorded, each item once, by category: an estimate from characters, not billed
 // usage. CLI system prompts and tool definitions are never stored.
 
 import { useLocale } from '@/components/providers';
@@ -51,9 +51,8 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
           <Bar parts={parts} label={t('contextInsights.composition.recorded')} />
           <Legend parts={parts} />
           <p className="mt-3 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-secondary">
-            {t('contextInsights.composition.coverage', {
-              profiled: recorded.turns_profiled.toLocaleString(locale),
-              turns: recorded.turns.toLocaleString(locale),
+            {t('contextInsights.composition.runs', {
+              count: recorded.turns.toLocaleString(locale),
             })}
             {recorded.turns_truncated > 0 ? ` · ${truncated}` : ''}
           </p>

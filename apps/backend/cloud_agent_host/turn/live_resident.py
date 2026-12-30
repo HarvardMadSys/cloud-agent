@@ -1,39 +1,24 @@
-"""Borrow a chat's live CLI process for a turn, or record why it could not be borrowed.
+"""Borrow a chat's live CLI process for a turn.
 
 When the lease says a member's resident is ``live``, the runner first probes the sandbox
 manager with no credential, which may only borrow, never open, a process. A refused probe
-costs a process restart, seconds slower, and ``resident_probe`` reads what differed out of the
-refusal. The answer to an accepted probe names what the process was started with, which its
-turn masks.
+costs a process restart, seconds slower, and the sandbox manager logs what differed. The answer
+to an accepted probe names what the process was started with, which its turn masks.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.resident_probe import probe_refusal_fields
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.launch.facets import ResidentLaunch
 
-_LEASE_STATES = frozenset({"starting", "restarting", "stopped", "live", "lost"})
-
-
-def probe_lease_state(value: Any) -> str:
-    """A lease's resident state from a known vocabulary, for a measurement fact."""
-    state = str(value or "")
-    if not state:
-        return "absent"
-    return state if state in _LEASE_STATES else "other"
-
 
 def probe_live_resident(
-    measurement: operation_profiling.Measurement | None,
     supervisor: Any,
     *,
     lease: dict[str, Any],
@@ -41,42 +26,21 @@ def probe_live_resident(
     token: str,
     launch: ResidentLaunch,
     call: Callable[..., dict[str, Any]] = lambda ask, *args, **kwargs: ask(*args, **kwargs),
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Borrow the member's live process if the lease says it has one.
+) -> dict[str, Any] | None:
+    """Borrow the member's live process if the lease says it has one, and return its descriptor.
 
-    ``call`` makes the call to the sandbox manager, and hears its answer or its error.
-    Returns the sandbox manager's descriptor and the fragment call id it answered, or
-    ``(None, None)``: the caller then rotates this member's grant and resumes its session.
+    ``call`` makes the call to the sandbox manager, and hears its answer or its error. Without a
+    descriptor, the caller rotates this member's grant and resumes its session.
     """
     if lease.get("resident_state") != "live":
-        operation_profiling.set_attributes(
-            measurement,
-            resident_probe="skipped",
-            resident_probe_lease_state=probe_lease_state(lease.get("resident_state")),
-        )
-        return None, None
-    call_id = operation_profiling.expect_fragment(
-        measurement, SANDBOX_MANAGER_PRODUCER, "resident_start"
-    )
-    # Timed here: a refused probe answers with an error, which carries no fragment.
-    started = measurement.offset_us() if measurement is not None else 0
+        return None
     try:
-        descriptor = call(
+        return call(
             supervisor.ensure_shared_resident,
             thread_id,
             token=token,
             launch=launch,
-            profiling=operation_profiling.measurement_context(measurement, call_id),
             borrow_only=True,
         )
-    except SandboxManagerError as exc:
-        operation_profiling.set_attributes(
-            measurement,
-            resident_probe="refused",
-            resident_probe_us=measurement.offset_us() - started if measurement is not None else 0,
-            resident_probe_status=exc.status_code,
-            resident_probe_differs=probe_refusal_fields(exc.message),
-        )
-        return None, None
-    operation_profiling.set_attributes(measurement, resident_probe="accepted")
-    return descriptor, call_id
+    except SandboxManagerError:
+        return None

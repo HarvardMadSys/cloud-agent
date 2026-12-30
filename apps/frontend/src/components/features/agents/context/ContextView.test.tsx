@@ -9,7 +9,7 @@ import {
   getAgentFileActivity,
   getAgentFileOperations,
   getAgentThreadContext,
-  getEventContent,
+  getCarriedContent,
   getRequestComposition,
   getThreadContextCommands,
   getThreadContextDna,
@@ -19,7 +19,16 @@ import {
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { commandsPage } from '@/test/contextCalls';
 import { LanguageMenu } from '@/test/locale';
+import {
+  compositionEntry,
+  contextEvent,
+  contextPoint,
+  promptEntry,
+  requestComposition,
+  threadContext,
+} from '@/test/threadContext';
 import { ContextView } from './ContextView';
 import { ThreadContextProvider } from './threadContextData';
 
@@ -28,7 +37,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentThreadContext: vi.fn(),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getRequestComposition: vi.fn(),
-  getEventContent: vi.fn(),
+  getCarriedContent: vi.fn(),
   getThreadContextTiming: vi.fn(),
   getThreadContextDna: vi.fn(),
   getThreadContextCommands: vi.fn(),
@@ -36,92 +45,46 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentFileOperations: vi.fn().mockResolvedValue(null),
 }));
 
-function point(
-  index: number,
-  prompt: number,
-  overrides: Partial<ContextPointApi> = {},
-): ContextPointApi {
-  return {
-    index,
-    job_id: index < 2 ? 'j1' : 'j2',
+function point(index: number, prompt: number, overrides: Partial<ContextPointApi> = {}) {
+  return contextPoint(index, {
     turn_no: index < 2 ? 1 : 2,
-    attempt_id: index < 2 ? 1 : 2,
-    seq: index + 1,
-    event_id: 500 + index,
     at: '2026-10-15T11:00:00Z',
     prompt_tokens: prompt,
     cache_read_tokens: 1000,
     cache_write_tokens: 0,
     uncached_input_tokens: 10,
     output_tokens: 20,
-    context_window: null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-    categories: null,
-    step_ms: null,
-    usage_id: null,
     ...overrides,
-  };
+  });
 }
 
+/** Two runs of two requests each. The agent compacted as the second one began. */
 function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
-  const requests = [
-    point(0, 1_010),
-    point(1, 60_010, { delta_tokens: 59_000 }),
-    point(2, 8_010, { delta_tokens: -52_000, after_compaction: true }),
-    point(3, 2_010, { delta_tokens: -6_000 }),
-  ];
-  return {
-    thread_id: 't1',
+  return threadContext({
     generated_at: '2026-10-15T12:00:00Z',
-    latest: { point: requests[3], compacted_after: false, turn_active: false },
-    peak: requests[1],
-    turns: [
-      {
-        job_id: 'j1',
-        turn_no: 1,
-        state: 'succeeded',
-        requests: 2,
-      },
-      {
-        job_id: 'j2',
-        turn_no: 2,
-        state: 'succeeded',
-        requests: 2,
-      },
+    requests: [
+      point(0, 1_010),
+      point(1, 60_010, { delta_tokens: 59_000 }),
+      point(2, 8_010, { delta_tokens: -52_000, after_compaction: true }),
+      point(3, 2_010, { delta_tokens: -6_000 }),
     ],
-    requests,
-    compactions: [
-      {
-        job_id: 'j2',
+    subagent_requests: 3,
+    events: [
+      contextEvent({
+        kind: 'compaction',
+        source: 'cli_compact_boundary',
+        label: 'auto',
         turn_no: 2,
-        attempt_id: 2,
-        seq: 1,
-        event_id: 777,
+        span_id: '2:2',
         at: '2026-10-15T11:30:00Z',
-        source: 'claude_compact_boundary',
-        trigger: 'auto',
-        pre_tokens: 60_000,
-        post_tokens: null,
-        completed: true,
+        before_tokens: 60_000,
         observed_before: 60_010,
         observed_after: 8_010,
-      },
+        next_request: 2,
+      }),
     ],
-    coverage: {
-      attempts_observed: 2,
-      main_requests: 4,
-      subagent_requests: 3,
-    },
-    category_keys: [],
-    tokens: null,
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
     ...overrides,
-  };
+  });
 }
 
 type ContextJob = ComponentProps<typeof ContextView>['job'];
@@ -152,14 +115,22 @@ async function fact(label: string): Promise<HTMLElement> {
   return name.parentElement!;
 }
 
+const PRINTED = compositionEntry({
+  turn_no: 2,
+  span_id: '2:7',
+  position: 1,
+  tokens: 1000,
+  truncated: true,
+  preview: 'line line line',
+});
+const PROMPT = promptEntry({ turn_no: 2, chars: 8, tokens: 6, preview: '继续 continue' });
+
 function composition(
-  eventId: number,
-  overrides: Partial<RequestCompositionApi> = {},
+  spanId: string,
+  overrides: Partial<Omit<RequestCompositionApi, 'reconstructed'>> = {},
 ): RequestCompositionApi {
-  const request = view().requests.find((p) => p.event_id === eventId)!;
-  return {
-    request,
-    runtime: 'claude-code',
+  const request = view().requests.find((one) => one.span_id === spanId)!;
+  return requestComposition(request, [PRINTED, PROMPT], {
     native: {
       status: 'ok',
       token_basis: 'names_only',
@@ -182,92 +153,20 @@ function composition(
     },
     native_relation: { requests_before: 1, compacted_since: true },
     native_status: 'ok',
-    prefix: null,
-    platform: [],
     reconstructed: {
-      categories: [
-        { key: 'user_messages', entries: 1, chars: 8, tokens: 6, truncated_entries: 0 },
-        { key: 'tool_results', entries: 1, chars: 4000, tokens: 1000, truncated_entries: 1 },
-      ],
-      entries: [
-        {
-          category: 'tool_results',
-          label: 'Bash',
-          event_id: 777,
-          job_id: 'j2',
-          turn_no: 2,
-          chars: 4000,
-          tokens: 1000,
-          truncated: true,
-          preview: 'line line line',
-        },
-        {
-          category: 'user_messages',
-          label: 'prompt',
-          event_id: null,
-          job_id: 'j2',
-          turn_no: 2,
-          chars: 8,
-          tokens: 6,
-          preview: '继续 continue',
-          truncated: false,
-        },
-      ],
-      entries_omitted: 0,
-      boundary: {
-        turn_no: 2,
-      },
-      excluded: {
-        compacted: 6,
-        superseded_attempts: 0,
-        subagent: 1,
-        this_request_output: 0,
-      },
-      copied_turns: 0,
-      events_capped: false,
+      boundary: { turn_no: 2 },
+      excluded: { compacted: 6, superseded_attempts: 0, subagent: 1, this_request_output: 0 },
     },
     ...overrides,
-  };
+  });
 }
 
 beforeEach(() => {
   vi.mocked(getAgentThreadContext).mockResolvedValue(view());
   vi.mocked(getThreadContextTiming).mockResolvedValue(null);
   vi.mocked(getThreadContextDna).mockResolvedValue(null);
-  vi.mocked(getThreadContextCommands).mockResolvedValue({
-    generated_at: '2026-10-30T09:00:00Z',
-    slow_cutoff_ms: 10_000,
-    summary: {
-      total: 0,
-      settled: 0,
-      failed: 0,
-      failure_rate: null,
-      cumulative_ms: 0,
-      durations_known: 0,
-      durations_missing: 0,
-      running: 0,
-      unknown: 0,
-      duration_basis: 'recorded',
-      background: 0,
-    },
-    coverage: {
-      executions_total: 0,
-      executions_covered: 0,
-      truncated: false,
-      copied_jobs_excluded: 0,
-      unsupported_runtimes: [],
-      results_partial: false,
-    },
-    counts: { all: 0, failed: 0, slow: 0, background: 0 },
-    attention: { slowest: null, failing: null, repeats: null, background: 0 },
-    programs: [],
-    executions: [],
-    page: { total: 0, next_cursor: null },
-    program: null,
-  });
-  vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-    composition(eventId),
-  );
+  vi.mocked(getThreadContextCommands).mockResolvedValue(commandsPage([]));
+  vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) => composition(spanId));
   // resetAllMocks() drops every implementation, so this section's read is restored too.
   vi.mocked(getAgentFileActivity).mockResolvedValue(null);
   vi.mocked(getAgentFileOperations).mockResolvedValue(null);
@@ -408,7 +307,6 @@ describe('ContextView', () => {
     await openDiagnostics();
     const events = await vi.waitFor(() => card('Context events'));
     const filters = within(events).getByRole('group', { name: 'Show events of one kind' });
-    // The compaction is in the view's record, not in its events.
     expect(within(filters).getByRole('button', { name: /Compactions 1/ })).toBeInTheDocument();
     const rows = within(events).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
@@ -423,7 +321,7 @@ describe('ContextView', () => {
     ).toBeInTheDocument();
     expect(card('Selected request')).toBeInTheDocument();
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 777 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: '2:2' });
   });
 
   it.each([
@@ -450,39 +348,25 @@ describe('ContextView', () => {
   });
 
   it('links a compaction to its turn column when its request is not the turn’s last', async () => {
-    const data = view();
     // 130 turns of two requests each: request 5 is turn 3's first, and the
     // default window of 120 turn columns would not show turn 3.
-    data.requests = Array.from({ length: 260 }, (_, i) =>
-      point(i, 1_000 + i * 10, {
-        job_id: `t${1 + Math.floor(i / 2)}`,
-        turn_no: 1 + Math.floor(i / 2),
-        attempt_id: 1 + Math.floor(i / 2),
-        seq: i + 1,
-        event_id: 500 + i,
-      }),
-    );
-    data.latest = { ...data.latest!, point: data.requests[259] };
-    data.peak = data.requests[259];
-    data.events = [];
-    data.event_counts = { ...data.event_counts, compaction: 1 };
-    data.compactions = [
-      {
-        job_id: 't3',
-        turn_no: 3,
-        attempt_id: 3,
-        seq: 4,
-        event_id: 900,
-        at: '2026-10-15T11:30:00Z',
-        source: 'cli_compact_boundary',
-        trigger: 'auto',
-        pre_tokens: 90_000,
-        post_tokens: 9_000,
-        completed: true,
-        observed_before: 1_040,
-        observed_after: 1_040,
-      },
-    ];
+    const data = threadContext({
+      requests: Array.from({ length: 260 }, (_, i) =>
+        point(i, 1_000 + i * 10, {
+          job_id: `t${1 + Math.floor(i / 2)}`,
+          turn_no: 1 + Math.floor(i / 2),
+        }),
+      ),
+      events: [
+        contextEvent({
+          kind: 'compaction',
+          source: 'cli_compact_boundary',
+          label: 'auto',
+          turn_no: 3,
+          next_request: 4,
+        }),
+      ],
+    });
     vi.mocked(getAgentThreadContext).mockResolvedValue(data);
     vi.mocked(getRequestComposition).mockResolvedValue(null);
     show();
@@ -515,7 +399,7 @@ describe('ContextView', () => {
     const trend = card('Context trend');
     expect(trend).toContainElement(strip());
     fireEvent.click(within(strip()).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 503 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: '2:4' });
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
     fireEvent.click(within(strip()).getByRole('button', { name: 'Open run' }));
@@ -523,15 +407,7 @@ describe('ContextView', () => {
   });
 
   it('is honestly empty for a conversation without request sizes', async () => {
-    vi.mocked(getAgentThreadContext).mockResolvedValue(
-      view({
-        requests: [],
-        latest: null,
-        peak: null,
-        compactions: [],
-        coverage: { ...view().coverage, attempts_observed: 0, main_requests: 0 },
-      }),
-    );
+    vi.mocked(getAgentThreadContext).mockResolvedValue(threadContext());
     show();
     expect(
       (await screen.findAllByText('No model request sizes are recorded for this task.')).length,
@@ -555,19 +431,16 @@ describe('ContextView', () => {
     show();
     expect(await screen.findByText('Context browser')).toBeInTheDocument();
     expect(await screen.findByText('Request 4 · run 2')).toBeInTheDocument();
-    expect(getRequestComposition).toHaveBeenCalledWith('j2', 503, expect.anything());
-    expect(getRequestComposition).toHaveBeenCalledWith('j2', 502, expect.anything());
+    expect(getRequestComposition).toHaveBeenCalledWith('j2', '2:4', expect.anything());
+    expect(getRequestComposition).toHaveBeenCalledWith('j2', '2:3', expect.anything());
     for (let i = 0; i < 3; i += 1) fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
     await vi.waitFor(() =>
-      expect(getRequestComposition).toHaveBeenCalledWith('j2', 500, expect.anything()),
+      expect(getRequestComposition).toHaveBeenCalledWith('j2', '1:1', expect.anything()),
     );
   });
 
   it('filters the reconstruction by category, expands an item into its stored text and opens its step or turn', async () => {
-    vi.mocked(getEventContent).mockResolvedValue({
-      event_id: 777,
-      event_type: 'tool_result',
-      phase: null,
+    vi.mocked(getCarriedContent).mockResolvedValue({
       offset: 0,
       text: '中文 output',
       total_chars: 9,
@@ -584,19 +457,19 @@ describe('ContextView', () => {
     expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0);
     fireEvent.click(await screen.findByRole('button', { name: 'Show content' }));
     expect(await screen.findByText('中文 output')).toBeInTheDocument();
-    expect(getEventContent).toHaveBeenCalledWith('j2', 777, 0);
+    expect(getCarriedContent).toHaveBeenCalledWith('j2', { spanId: '2:7', side: 'output' }, 0);
     expect(screen.getByText(/This is the clipped preview the platform stored/)).toBeInTheDocument();
     const steps = screen.getAllByRole('button', { name: 'Open step' });
     fireEvent.click(steps[steps.length - 1]);
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 777 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: '2:7' });
     const turns = screen.getAllByRole('button', { name: 'Open run' });
     fireEvent.click(turns[turns.length - 1]);
     expect(onOpenTurn).toHaveBeenLastCalledWith('j2', 2);
   });
 
   it('says why there is no CLI account, without inventing one', async () => {
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-      composition(eventId, { native: null, native_relation: null, native_status: 'not_collected' }),
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+      composition(spanId, { native: null, native_relation: null, native_status: 'not_collected' }),
     );
     show();
     expect(await screen.findByText('Not read for this run.')).toBeInTheDocument();
@@ -604,15 +477,15 @@ describe('ContextView', () => {
       ['not_settled', /retried, failed or was cancelled first/],
       ['pending', 'Not read yet.'],
     ] as const) {
-      vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-        composition(eventId, { native: null, native_relation: null, native_status: status }),
+      vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+        composition(spanId, { native: null, native_relation: null, native_status: status }),
       );
       cleanup();
       show();
       expect(await screen.findByText(text)).toBeInTheDocument();
     }
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-      composition(eventId, {
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+      composition(spanId, {
         runtime: 'codex',
         native: null,
         native_relation: null,
@@ -628,8 +501,8 @@ describe('ContextView', () => {
 
   it('says when a read at the turn start came before this request', async () => {
     const read = (relation: RequestCompositionApi['native_relation']) =>
-      vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-        composition(eventId, {
+      vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+        composition(spanId, {
           runtime: 'opencode',
           native: {
             status: 'ok',

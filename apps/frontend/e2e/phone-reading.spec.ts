@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import { configure, event, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, call, happened, text as said } from './turns';
 
 // An answer on a phone: its sizes, what reaches the edges of the screen, and where it opens.
 
@@ -37,14 +38,13 @@ async function answered(request: APIRequestContext, text = LONG, files = 2) {
   await configure(request, {
     jobs: { source: { current_attempt_id: 1, result: text } },
     changes: { source: changes },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 60),
-        event(2, 'tool_use', { id: 'c1', name: 'commandExecution', input: 'npm test' }, 50),
-        event(3, 'tool_result', { tool_use_id: 'c1', content: '142 passed' }, 40),
-        event(4, 'message', { text }, 10),
-      ],
-    },
+    attempts: [
+      attempt([
+        happened('started', {}, at(60)),
+        call('commandExecution', 'npm test', '142 passed', at(50, 10)),
+        said(text, at(10)),
+      ]),
+    ],
   });
 }
 

@@ -9,8 +9,7 @@ from pathlib import Path
 
 import jsonschema
 import pytest
-from tests.support.context_cuts import profile_at_every_cut
-from tests.support.usage import reported_tokens
+from tests.support.usage import reported_requests, reported_tokens
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent.domain.attempt_totals import TokenCounts
@@ -144,14 +143,6 @@ def _tokens(events: list) -> TokenCounts:
     return reported_tokens("codex", events)
 
 
-def _context(events: list) -> dict:
-    """The turn's context profile, from the events as they are stored."""
-    return profile_at_every_cut(
-        {"seq": seq, "event_type": event.event_type, "payload": event.payload}
-        for seq, event in enumerate(events, 1)
-    )
-
-
 def _started(thread: str, turn: str) -> dict:
     return {"method": "turn/started", "params": {"threadId": thread, "turn": {"id": turn}}}
 
@@ -217,11 +208,11 @@ def test_two_turns_on_one_resident_thread_count_each_call_once_with_its_subagent
         reasoning_tokens=20 + 10 + 0,
     )
 
-    context = _context(first)
     # Each call's own size: Codex's input already includes the 800 and 1000 cached tokens.
-    assert [point[3] for point in context["requests"]] == [1000, 1200]
-    assert context["summary"]["context_window"] == 200_000
-    assert (context["subagent_requests"], context["subagent_peak"]) == (1, 300)
+    assert reported_requests("codex", first) == [1000, 1200]
+    assert reported_requests("codex", first, of_subagents=True) == [300]
+    windows = {e.payload["context_window"] for e in first if e.event_type == "usage"}
+    assert windows == {200_000}
 
     # The thread's total carries the first turn; the second counts only its own call.
     second = _run(
@@ -276,9 +267,7 @@ def test_codexs_own_estimate_is_no_model_call(tmp_path, last, total):
     # Kept as it came, with the total that tells it from a call without counts.
     assert _uncounted(events) == [estimate["params"]]
     assert _tokens(events).prompt_tokens == 1000
-
-    summary = _context(events)["summary"]
-    assert (summary["main_requests"], summary["latest_prompt_tokens"]) == (1, 1000)
+    assert reported_requests("codex", events) == [1000]
 
 
 def test_a_call_whose_endpoint_reports_no_counts_is_still_a_call(tmp_path):
@@ -305,7 +294,7 @@ def test_a_resumed_thread_counts_only_the_calls_of_the_turn_it_runs(tmp_path):
     assert _tokens(events).prompt_tokens == 500
     assert _tokens(events).output_tokens == 20
     assert _tokens(events).reasoning_tokens == 5
-    assert [point[3] for point in _context(events)["requests"]] == [500]
+    assert reported_requests("codex", events) == [500]
 
 
 def _compaction(thread: str, turn: str, *reports: dict) -> list[dict]:
@@ -352,7 +341,7 @@ def test_a_turn_that_starts_with_a_compaction_does_not_count_the_last_call_again
     )
     assert _counted(second) == ["codex:thread-a:191050", "codex:thread-a:192570"]
     assert _tokens(second).prompt_tokens == 900 + 1500
-    assert [point[3] for point in _context(second)["requests"]] == [900, 1500]
+    assert reported_requests("codex", second) == [900, 1500]
 
 
 @pytest.mark.parametrize("compacted_by", ["codex", "provider"])
@@ -382,7 +371,7 @@ def test_a_resumed_turn_that_starts_with_a_compaction_counts_only_its_own_calls(
         _completed("thread-prev", "turn-r"),
     )
     assert _tokens(events).prompt_tokens == sum(counted)
-    assert [point[3] for point in _context(events)["requests"]] == counted
+    assert reported_requests("codex", events) == counted
 
 
 def test_a_resumed_turn_whose_first_answer_breaks_off_does_not_count_the_last_call_again(tmp_path):
@@ -525,4 +514,4 @@ def test_a_call_without_a_readable_window_still_counts_and_names_none(tmp_path, 
     [usage] = [event.payload for event in events if event.event_type == "usage"]
     assert "context_window" not in usage
     assert _tokens(events).prompt_tokens == 10
-    assert _context(events)["summary"]["latest_prompt_tokens"] == 10
+    assert reported_requests("codex", events) == [10]

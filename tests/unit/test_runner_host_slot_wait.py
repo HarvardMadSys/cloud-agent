@@ -302,7 +302,7 @@ def test_an_environment_test_that_ends_at_capacity_frees_its_slot_at_once(servic
     """Below its limit but full with a test, the loop waited a whole interval for it."""
     _identity, _process_backend, _released = service
     backend = sandbox.ContainerBackend(image="img")
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
+    monkeypatch.setattr(host_service, "preflight", lambda _backend: None)
     monkeypatch.setattr(
         backend, "version_stamp", lambda **_: {"sandbox_image_digest": "sha256:" + "a" * 64}
     )

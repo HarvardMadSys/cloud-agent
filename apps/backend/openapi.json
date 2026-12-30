@@ -6187,79 +6187,6 @@
         "title": "AgentAttemptRecords",
         "type": "object"
       },
-      "AgentAttemptSummary": {
-        "description": "Identity, continuity and duration without unselected resource details.",
-        "properties": {
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
-          "attempt_no": {
-            "title": "Attempt No",
-            "type": "integer"
-          },
-          "context_status": {
-            "anyOf": [
-              {
-                "enum": [
-                  "new",
-                  "live",
-                  "restored",
-                  "lost"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Context Status"
-          },
-          "continuity_mode": {
-            "anyOf": [
-              {
-                "enum": [
-                  "hot",
-                  "warm_native"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Continuity Mode"
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          }
-        },
-        "required": [
-          "attempt_id",
-          "attempt_no"
-        ],
-        "title": "AgentAttemptSummary",
-        "type": "object"
-      },
       "AgentAttemptTrajectory": {
         "description": "An attempt and those of its spans that were asked for, in the order they were opened.",
         "properties": {
@@ -6732,13 +6659,6 @@
               "$ref": "#/components/schemas/AttachmentRef"
             },
             "title": "Attachments",
-            "type": "array"
-          },
-          "attempt_telemetry": {
-            "items": {
-              "$ref": "#/components/schemas/AgentAttemptSummary"
-            },
-            "title": "Attempt Telemetry",
             "type": "array"
           },
           "base_ref": {
@@ -8579,86 +8499,6 @@
         "title": "AgentJobCreate",
         "type": "object"
       },
-      "AgentJobEvent": {
-        "description": "One normalized event from an agent job's append-only stream.",
-        "properties": {
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "payload": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payload"
-          },
-          "seq": {
-            "title": "Seq",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "attempt_id",
-          "seq",
-          "event_type"
-        ],
-        "title": "AgentJobEvent",
-        "type": "object"
-      },
-      "AgentJobEventsResponse": {
-        "description": "A page of events plus the cursor to resume from.",
-        "properties": {
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/AgentJobEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "has_more": {
-            "description": "Whether more events may follow. Large events make a page shorter than its limit.",
-            "title": "Has More",
-            "type": "boolean"
-          },
-          "next_cursor": {
-            "title": "Next Cursor",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "events",
-          "next_cursor",
-          "has_more"
-        ],
-        "title": "AgentJobEventsResponse",
-        "type": "object"
-      },
       "AgentJobListResponse": {
         "description": "A page of agent jobs.",
         "properties": {
@@ -8695,13 +8535,6 @@
               "$ref": "#/components/schemas/AttachmentRef"
             },
             "title": "Attachments",
-            "type": "array"
-          },
-          "attempt_telemetry": {
-            "items": {
-              "$ref": "#/components/schemas/AgentAttemptSummary"
-            },
-            "title": "Attempt Telemetry",
             "type": "array"
           },
           "base_ref": {
@@ -11523,96 +11356,6 @@
         "title": "AgentThreadArchiveResponse",
         "type": "object"
       },
-      "AgentThreadEvent": {
-        "description": "One event, with the turn it belongs to.",
-        "properties": {
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          },
-          "payload": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payload"
-          },
-          "seq": {
-            "title": "Seq",
-            "type": "integer"
-          },
-          "turn_no": {
-            "default": 1,
-            "title": "Turn No",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "attempt_id",
-          "seq",
-          "event_type",
-          "job_id"
-        ],
-        "title": "AgentThreadEvent",
-        "type": "object"
-      },
-      "AgentThreadEventsResponse": {
-        "description": "A page of a whole thread's events, plus the cursor to resume from.",
-        "properties": {
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/AgentThreadEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "has_more": {
-            "description": "Whether more events may follow. Large events make a page shorter than its limit.",
-            "title": "Has More",
-            "type": "boolean"
-          },
-          "next_cursor": {
-            "title": "Next Cursor",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "events",
-          "next_cursor",
-          "has_more"
-        ],
-        "title": "AgentThreadEventsResponse",
-        "type": "object"
-      },
       "AgentThreadForkSource": {
         "description": "The conversation a Fork, an Edit & rewind or a side chat was copied from.",
         "properties": {
@@ -12237,165 +11980,6 @@
           "next"
         ],
         "title": "AgentThreadTrajectory",
-        "type": "object"
-      },
-      "AgentTrajectoryAttemptTiming": {
-        "description": "When an attempt ran, and how long at least one of its tool calls did.",
-        "properties": {
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
-          "attempt_no": {
-            "title": "Attempt No",
-            "type": "integer"
-          },
-          "context_status": {
-            "anyOf": [
-              {
-                "enum": [
-                  "new",
-                  "live",
-                  "restored",
-                  "lost"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Context Status"
-          },
-          "continuity_mode": {
-            "anyOf": [
-              {
-                "enum": [
-                  "hot",
-                  "warm_native"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Continuity Mode"
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "tool_time_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tool Time Ms"
-          },
-          "tool_timing_exact": {
-            "default": false,
-            "title": "Tool Timing Exact",
-            "type": "boolean"
-          },
-          "whole": {
-            "title": "Whole",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "attempt_id",
-          "attempt_no",
-          "status",
-          "whole"
-        ],
-        "title": "AgentTrajectoryAttemptTiming",
-        "type": "object"
-      },
-      "AgentTrajectoryJobTiming": {
-        "description": "The attempts of one requested turn; a queued one has none yet.",
-        "properties": {
-          "attempts": {
-            "items": {
-              "$ref": "#/components/schemas/AgentTrajectoryAttemptTiming"
-            },
-            "title": "Attempts",
-            "type": "array"
-          },
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "job_id"
-        ],
-        "title": "AgentTrajectoryJobTiming",
-        "type": "object"
-      },
-      "AgentTrajectoryTimingRequest": {
-        "description": "The caller's turns whose times are asked for.",
-        "properties": {
-          "job_ids": {
-            "items": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[^\\x00]+$",
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Job Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "job_ids"
-        ],
-        "title": "AgentTrajectoryTimingRequest",
-        "type": "object"
-      },
-      "AgentTrajectoryTimingResponse": {
-        "description": "The turns in the order of the request, each with its attempts oldest first.",
-        "properties": {
-          "jobs": {
-            "items": {
-              "$ref": "#/components/schemas/AgentTrajectoryJobTiming"
-            },
-            "title": "Jobs",
-            "type": "array"
-          }
-        },
-        "required": [
-          "jobs"
-        ],
-        "title": "AgentTrajectoryTimingResponse",
         "type": "object"
       },
       "AgentWorkspaceEntry": {
@@ -14114,6 +13698,49 @@
         "title": "CaptchaSecurityCheck",
         "type": "object"
       },
+      "CarriedContent": {
+        "additionalProperties": false,
+        "description": "A part of a text that a request can carry.",
+        "properties": {
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "total_chars": {
+            "minimum": 0.0,
+            "title": "Total Chars",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offset",
+          "text",
+          "total_chars",
+          "truncated"
+        ],
+        "title": "CarriedContent",
+        "type": "object"
+      },
       "CatalogResponse": {
         "description": "One page of the public MCP Registry directory.\n\nEach entry is the object the last directory sync stored, as it was stored: rows an earlier\nrelease saved are served unchanged, so their shape is not pinned here.",
         "properties": {
@@ -14165,6 +13792,19 @@
         ],
         "title": "CatalogResponse",
         "type": "object"
+      },
+      "Category": {
+        "enum": [
+          "user",
+          "inject",
+          "skill",
+          "summary",
+          "assistant",
+          "reasoning",
+          "tool_calls",
+          "tool_results"
+        ],
+        "type": "string"
       },
       "ChameleonDefaults": {
         "additionalProperties": false,
@@ -14831,17 +14471,16 @@
       },
       "CommandAttention": {
         "additionalProperties": false,
-        "description": "The executions worth a second look, over the same narrowed set.",
+        "description": "What stands out among the commands that the filters leave.",
         "properties": {
           "background": {
-            "minimum": 0.0,
             "title": "Background",
             "type": "integer"
           },
           "failing": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CommandProgram"
+                "$ref": "#/components/schemas/FailingProgram"
               },
               {
                 "type": "null"
@@ -14851,19 +14490,17 @@
           "repeats": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/RepeatedCommand"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Repeats"
+            ]
           },
           "slowest": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CommandExecution"
+                "$ref": "#/components/schemas/SlowestCommand"
               },
               {
                 "type": "null"
@@ -14872,6 +14509,9 @@
           }
         },
         "required": [
+          "slowest",
+          "failing",
+          "repeats",
           "background"
         ],
         "title": "CommandAttention",
@@ -14879,25 +14519,21 @@
       },
       "CommandCounts": {
         "additionalProperties": false,
-        "description": "Filter counts over the searched/program-narrowed executions.",
+        "description": "How many commands each filter shows, under the search and the chosen program.",
         "properties": {
           "all": {
-            "minimum": 0.0,
             "title": "All",
             "type": "integer"
           },
           "background": {
-            "minimum": 0.0,
             "title": "Background",
             "type": "integer"
           },
           "failed": {
-            "minimum": 0.0,
             "title": "Failed",
             "type": "integer"
           },
           "slow": {
-            "minimum": 0.0,
             "title": "Slow",
             "type": "integer"
           }
@@ -14913,38 +14549,23 @@
       },
       "CommandCoverage": {
         "additionalProperties": false,
-        "description": "What this read covered, so a bounded subset is never the whole story.",
+        "description": "Which commands of the conversation were read.",
         "properties": {
           "copied_jobs_excluded": {
-            "minimum": 0.0,
             "title": "Copied Jobs Excluded",
             "type": "integer"
           },
           "executions_covered": {
-            "minimum": 0.0,
             "title": "Executions Covered",
             "type": "integer"
           },
           "executions_total": {
-            "minimum": 0.0,
             "title": "Executions Total",
             "type": "integer"
-          },
-          "results_partial": {
-            "default": false,
-            "title": "Results Partial",
-            "type": "boolean"
           },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
-          },
-          "unsupported_runtimes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Unsupported Runtimes",
-            "type": "array"
           }
         },
         "required": [
@@ -14958,7 +14579,7 @@
       },
       "CommandExecution": {
         "additionalProperties": false,
-        "description": "One command execution, with only what its records carried.",
+        "description": "One command. What is not known of it is null.",
         "properties": {
           "at": {
             "anyOf": [
@@ -14972,17 +14593,11 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
           "attempt_no": {
-            "minimum": 0.0,
             "title": "Attempt No",
             "type": "integer"
           },
           "background": {
-            "default": false,
             "title": "Background",
             "type": "boolean"
           },
@@ -15005,25 +14620,13 @@
             ],
             "title": "Cwd"
           },
-          "duration_basis": {
-            "anyOf": [
-              {
-                "enum": [
-                  "recorded",
-                  "events"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Basis"
+          "duration_measured": {
+            "title": "Duration Measured",
+            "type": "boolean"
           },
           "duration_ms": {
             "anyOf": [
               {
-                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -15031,17 +14634,6 @@
               }
             ],
             "title": "Duration Ms"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
           },
           "exit_code": {
             "anyOf": [
@@ -15054,27 +14646,19 @@
             ],
             "title": "Exit Code"
           },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
           "job_id": {
             "title": "Job Id",
             "type": "string"
           },
           "output_chars": {
-            "default": 0,
-            "minimum": 0.0,
             "title": "Output Chars",
             "type": "integer"
           },
           "output_preview": {
-            "default": "",
             "title": "Output Preview",
             "type": "string"
           },
           "output_truncated": {
-            "default": false,
             "title": "Output Truncated",
             "type": "boolean"
           },
@@ -15082,19 +14666,8 @@
             "title": "Program",
             "type": "string"
           },
-          "result_event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result Event Id"
-          },
-          "runtime": {
-            "title": "Runtime",
+          "span_id": {
+            "title": "Span Id",
             "type": "string"
           },
           "status": {
@@ -15103,50 +14676,47 @@
               "completed",
               "failed",
               "stopped",
+              "left_running",
               "unknown"
             ],
             "title": "Status",
             "type": "string"
           },
           "superseded": {
-            "default": false,
             "title": "Superseded",
             "type": "boolean"
           },
-          "tool": {
-            "title": "Tool",
-            "type": "string"
-          },
-          "tool_error": {
-            "default": false,
-            "title": "Tool Error",
-            "type": "boolean"
-          },
           "turn_no": {
-            "minimum": 0.0,
             "title": "Turn No",
             "type": "integer"
           }
         },
         "required": [
-          "id",
+          "span_id",
           "job_id",
           "turn_no",
-          "attempt_id",
           "attempt_no",
-          "runtime",
-          "tool",
           "command",
           "command_truncated",
+          "cwd",
+          "program",
           "status",
-          "program"
+          "exit_code",
+          "background",
+          "superseded",
+          "at",
+          "duration_ms",
+          "duration_measured",
+          "output_preview",
+          "output_chars",
+          "output_truncated"
         ],
         "title": "CommandExecution",
         "type": "object"
       },
       "CommandExecutions": {
         "additionalProperties": false,
-        "description": "One conversation's command executions and their cumulative totals.",
+        "description": "One page of a conversation's commands, with what all of them add up to.",
         "properties": {
           "attention": {
             "$ref": "#/components/schemas/CommandAttention"
@@ -15207,14 +14777,15 @@
           "attention",
           "programs",
           "executions",
-          "page"
+          "page",
+          "program"
         ],
         "title": "CommandExecutions",
         "type": "object"
       },
       "CommandPage": {
         "additionalProperties": false,
-        "description": "The rows this page carries and how many the narrowed set has.",
+        "description": "How many commands the filters leave, and the cursor of the next page.",
         "properties": {
           "next_cursor": {
             "anyOf": [
@@ -15228,23 +14799,22 @@
             "title": "Next Cursor"
           },
           "total": {
-            "minimum": 0.0,
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
-          "total"
+          "total",
+          "next_cursor"
         ],
         "title": "CommandPage",
         "type": "object"
       },
       "CommandProgram": {
         "additionalProperties": false,
-        "description": "One parsed program and its share of the covered executions.",
+        "description": "A program, and its share of the commands that were read.",
         "properties": {
           "count": {
-            "minimum": 0.0,
             "title": "Count",
             "type": "integer"
           },
@@ -15269,40 +14839,25 @@
       },
       "CommandSummary": {
         "additionalProperties": false,
-        "description": "Cumulative totals over every covered execution, independent of filters.",
+        "description": "Totals of all commands that were read, whatever the filters.",
         "properties": {
           "background": {
-            "minimum": 0.0,
             "title": "Background",
             "type": "integer"
           },
           "cumulative_ms": {
-            "minimum": 0.0,
             "title": "Cumulative Ms",
             "type": "integer"
           },
-          "duration_basis": {
-            "enum": [
-              "recorded",
-              "mixed",
-              "events",
-              "none"
-            ],
-            "title": "Duration Basis",
-            "type": "string"
-          },
           "durations_known": {
-            "minimum": 0.0,
             "title": "Durations Known",
             "type": "integer"
           },
           "durations_missing": {
-            "minimum": 0.0,
             "title": "Durations Missing",
             "type": "integer"
           },
           "failed": {
-            "minimum": 0.0,
             "title": "Failed",
             "type": "integer"
           },
@@ -15319,24 +14874,12 @@
             ],
             "title": "Failure Rate"
           },
-          "running": {
-            "minimum": 0.0,
-            "title": "Running",
-            "type": "integer"
-          },
           "settled": {
-            "minimum": 0.0,
             "title": "Settled",
             "type": "integer"
           },
           "total": {
-            "minimum": 0.0,
             "title": "Total",
-            "type": "integer"
-          },
-          "unknown": {
-            "minimum": 0.0,
-            "title": "Unknown",
             "type": "integer"
           }
         },
@@ -15344,12 +14887,10 @@
           "total",
           "settled",
           "failed",
-          "running",
-          "unknown",
+          "failure_rate",
           "cumulative_ms",
           "durations_known",
           "durations_missing",
-          "duration_basis",
           "background"
         ],
         "title": "CommandSummary",
@@ -15419,8 +14960,7 @@
             "type": "integer"
           },
           "key": {
-            "title": "Key",
-            "type": "string"
+            "$ref": "#/components/schemas/Category"
           },
           "tokens": {
             "minimum": 0.0,
@@ -15445,39 +14985,60 @@
       },
       "CompositionEntry": {
         "additionalProperties": false,
-        "description": "One piece of stored content this request is reconstructed to carry.",
+        "description": "One text that the request carried.",
         "properties": {
           "category": {
-            "title": "Category",
-            "type": "string"
+            "$ref": "#/components/schemas/Category"
           },
           "chars": {
             "minimum": 0.0,
             "title": "Chars",
             "type": "integer"
           },
-          "event_id": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "name": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Event Id"
+            "title": "Name"
           },
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
+          "position": {
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
           },
           "preview": {
             "title": "Preview",
             "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Id"
           },
           "tokens": {
             "minimum": 0.0,
@@ -15496,9 +15057,9 @@
         },
         "required": [
           "category",
-          "label",
           "job_id",
           "turn_no",
+          "position",
           "chars",
           "tokens",
           "preview"
@@ -17800,133 +17361,9 @@
         "title": "ContextActivityDay",
         "type": "object"
       },
-      "ContextCompaction": {
-        "additionalProperties": false,
-        "description": "A compaction the CLI reported, with the requests observed around it.",
-        "properties": {
-          "at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "At"
-          },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
-          "completed": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
-          },
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          },
-          "observed_after": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed After"
-          },
-          "observed_before": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed Before"
-          },
-          "post_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Post Tokens"
-          },
-          "pre_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pre Tokens"
-          },
-          "seq": {
-            "title": "Seq",
-            "type": "integer"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          },
-          "trigger": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trigger"
-          },
-          "turn_no": {
-            "title": "Turn No",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "job_id",
-          "turn_no",
-          "attempt_id",
-          "seq",
-          "source"
-        ],
-        "title": "ContextCompaction",
-        "type": "object"
-      },
       "ContextComposition": {
         "additionalProperties": false,
-        "description": "One or more conversations' recorded content.",
+        "description": "What one or more conversations recorded.",
         "properties": {
           "recorded": {
             "$ref": "#/components/schemas/RecordedComposition"
@@ -17936,32 +17373,6 @@
           "recorded"
         ],
         "title": "ContextComposition",
-        "type": "object"
-      },
-      "ContextCoverage": {
-        "additionalProperties": false,
-        "description": "How much of the conversation was observed.",
-        "properties": {
-          "attempts_observed": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Attempts Observed",
-            "type": "integer"
-          },
-          "main_requests": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Main Requests",
-            "type": "integer"
-          },
-          "subagent_requests": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Subagent Requests",
-            "type": "integer"
-          }
-        },
-        "title": "ContextCoverage",
         "type": "object"
       },
       "ContextEvent": {
@@ -17991,17 +17402,6 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Id"
-          },
           "before_tokens": {
             "anyOf": [
               {
@@ -18028,17 +17428,6 @@
             "default": false,
             "title": "Copied",
             "type": "boolean"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
           },
           "from_value": {
             "anyOf": [
@@ -18095,7 +17484,7 @@
             "title": "Names",
             "type": "array"
           },
-          "seq": {
+          "next_request": {
             "anyOf": [
               {
                 "type": "integer"
@@ -18104,11 +17493,44 @@
                 "type": "null"
               }
             ],
-            "title": "Seq"
+            "title": "Next Request"
+          },
+          "observed_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed After"
+          },
+          "observed_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Before"
           },
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Id"
           },
           "superseded": {
             "default": false,
@@ -18136,21 +17558,6 @@
               }
             ],
             "title": "Tokens"
-          },
-          "tokens_basis": {
-            "anyOf": [
-              {
-                "enum": [
-                  "cli",
-                  "estimate"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tokens Basis"
           },
           "turn_no": {
             "title": "Turn No",
@@ -18220,9 +17627,6 @@
           "period": {
             "$ref": "#/components/schemas/UsageRange"
           },
-          "profiling": {
-            "$ref": "#/components/schemas/ContextProfiling"
-          },
           "projects": {
             "anyOf": [
               {
@@ -18245,7 +17649,6 @@
           "period",
           "generated_at",
           "summary",
-          "profiling",
           "conversations"
         ],
         "title": "ContextInsightsPage",
@@ -18335,10 +17738,6 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
           "cache_read_tokens": {
             "anyOf": [
               {
@@ -18362,18 +17761,11 @@
             "title": "Cache Write Tokens"
           },
           "categories": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Categories"
+            "items": {
+              "type": "integer"
+            },
+            "title": "Categories",
+            "type": "array"
           },
           "context_window": {
             "anyOf": [
@@ -18396,17 +17788,6 @@
               }
             ],
             "title": "Delta Tokens"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
           },
           "index": {
             "minimum": 0.0,
@@ -18451,9 +17832,9 @@
             ],
             "title": "Prompt Tokens"
           },
-          "seq": {
-            "title": "Seq",
-            "type": "integer"
+          "span_id": {
+            "title": "Span Id",
+            "type": "string"
           },
           "step_ms": {
             "anyOf": [
@@ -18480,53 +17861,16 @@
               }
             ],
             "title": "Uncached Input Tokens"
-          },
-          "usage_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Usage Id"
           }
         },
         "required": [
           "index",
           "job_id",
           "turn_no",
-          "attempt_id",
-          "seq"
+          "span_id",
+          "categories"
         ],
         "title": "ContextPoint",
-        "type": "object"
-      },
-      "ContextProfiling": {
-        "additionalProperties": false,
-        "description": "How complete the profiles behind this page are.",
-        "properties": {
-          "complete": {
-            "title": "Complete",
-            "type": "boolean"
-          },
-          "pending_attempts": {
-            "minimum": 0.0,
-            "title": "Pending Attempts",
-            "type": "integer"
-          },
-          "pending_capped": {
-            "default": false,
-            "title": "Pending Capped",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "pending_attempts",
-          "complete"
-        ],
-        "title": "ContextProfiling",
         "type": "object"
       },
       "ContextProject": {
@@ -18628,15 +17972,8 @@
             "type": "integer"
           },
           "state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "State"
+            "title": "State",
+            "type": "string"
           },
           "turn_no": {
             "title": "Turn No",
@@ -18645,14 +17982,15 @@
         },
         "required": [
           "job_id",
-          "turn_no"
+          "turn_no",
+          "state"
         ],
         "title": "ContextTurn",
         "type": "object"
       },
       "ConversationContext": {
         "additionalProperties": false,
-        "description": "One conversation's context profile over its runs in the range.",
+        "description": "What one conversation's requests carried in its runs in the range.",
         "properties": {
           "archived": {
             "default": false,
@@ -18662,11 +18000,6 @@
           "attempts": {
             "minimum": 0.0,
             "title": "Attempts",
-            "type": "integer"
-          },
-          "attempts_profiled": {
-            "minimum": 0.0,
-            "title": "Attempts Profiled",
             "type": "integer"
           },
           "compactions": {
@@ -18800,7 +18133,6 @@
           "runtimes",
           "models",
           "attempts",
-          "attempts_profiled",
           "main_requests",
           "subagent_requests",
           "compactions"
@@ -19817,19 +19149,19 @@
       },
       "DnaBands": {
         "additionalProperties": false,
-        "description": "DNA bands for a window of requests; recorded estimates throughout.",
+        "description": "DNA bands for a window of requests, estimated.",
         "properties": {
-          "events_capped": {
-            "default": false,
-            "title": "Events Capped",
-            "type": "boolean"
-          },
           "requests": {
             "items": {
               "$ref": "#/components/schemas/DnaRequest"
             },
             "title": "Requests",
             "type": "array"
+          },
+          "texts_capped": {
+            "default": false,
+            "title": "Texts Capped",
+            "type": "boolean"
           }
         },
         "required": [
@@ -19840,12 +19172,8 @@
       },
       "DnaRequest": {
         "additionalProperties": false,
-        "description": "One request's items, in transcript order: ``[key, category, tokens]``.",
+        "description": "One request's texts, in the order of the conversation.",
         "properties": {
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
-          },
           "folded_tokens": {
             "default": 0,
             "minimum": 0.0,
@@ -19866,7 +19194,7 @@
                   "type": "string"
                 },
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/Category"
                 },
                 {
                   "type": "integer"
@@ -19876,11 +19204,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "span_id": {
+            "title": "Span Id",
+            "type": "string"
           }
         },
         "required": [
           "index",
-          "event_id",
+          "span_id",
           "items"
         ],
         "title": "DnaRequest",
@@ -21358,70 +20690,6 @@
         "title": "EventCapability",
         "type": "object"
       },
-      "EventContent": {
-        "additionalProperties": false,
-        "description": "A window of one stored content event's text.",
-        "properties": {
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "next_offset": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Offset"
-          },
-          "offset": {
-            "minimum": 0.0,
-            "title": "Offset",
-            "type": "integer"
-          },
-          "phase": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          },
-          "total_chars": {
-            "minimum": 0.0,
-            "title": "Total Chars",
-            "type": "integer"
-          },
-          "truncated": {
-            "title": "Truncated",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "event_id",
-          "event_type",
-          "offset",
-          "text",
-          "total_chars",
-          "truncated"
-        ],
-        "title": "EventContent",
-        "type": "object"
-      },
       "ExecutionLocation": {
         "description": "Where a server runs, decided by what was added: a URL, or a program for the task's sandbox.",
         "enum": [
@@ -21470,27 +20738,43 @@
         "title": "ExtendComputeRequest",
         "type": "object"
       },
+      "FailingProgram": {
+        "additionalProperties": false,
+        "description": "The program whose commands failed most often.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count"
+        ],
+        "title": "FailingProgram",
+        "type": "object"
+      },
       "FileActivityCoverage": {
         "additionalProperties": false,
-        "description": "What the read covered.",
+        "description": "Which calls were read.",
         "properties": {
           "attempts": {
-            "minimum": 0.0,
             "title": "Attempts",
             "type": "integer"
           },
-          "events_capped": {
-            "default": false,
-            "title": "Events Capped",
-            "type": "boolean"
-          },
-          "events_scanned": {
-            "minimum": 0.0,
-            "title": "Events Scanned",
+          "calls": {
+            "title": "Calls",
             "type": "integer"
           },
+          "capped": {
+            "title": "Capped",
+            "type": "boolean"
+          },
           "turns": {
-            "minimum": 0.0,
             "title": "Turns",
             "type": "integer"
           }
@@ -21498,14 +20782,15 @@
         "required": [
           "turns",
           "attempts",
-          "events_scanned"
+          "calls",
+          "capped"
         ],
         "title": "FileActivityCoverage",
         "type": "object"
       },
       "FileActivityRow": {
         "additionalProperties": false,
-        "description": "One file's recorded activity over the conversation's scanned attempts.",
+        "description": "One file, and what the calls that were read did to it.",
         "properties": {
           "added": {
             "default": 0,
@@ -21616,46 +20901,34 @@
       },
       "FileActivityTotals": {
         "additionalProperties": false,
-        "description": "What the scanned window holds, not a claim about all history.",
+        "description": "What the files that the search finds add up to, and what no file could be named for.",
         "properties": {
           "added": {
-            "minimum": 0.0,
             "title": "Added",
             "type": "integer"
           },
           "added_unknown_files": {
-            "minimum": 0.0,
             "title": "Added Unknown Files",
             "type": "integer"
           },
           "files": {
-            "minimum": 0.0,
             "title": "Files",
             "type": "integer"
           },
           "incomplete_changes": {
-            "minimum": 0.0,
             "title": "Incomplete Changes",
             "type": "integer"
           },
           "removed": {
-            "minimum": 0.0,
             "title": "Removed",
             "type": "integer"
           },
           "removed_unknown_files": {
-            "minimum": 0.0,
             "title": "Removed Unknown Files",
             "type": "integer"
           },
-          "search_unknown_scope": {
-            "minimum": 0.0,
-            "title": "Search Unknown Scope",
-            "type": "integer"
-          },
-          "unknown_path_operations": {
-            "minimum": 0.0,
-            "title": "Unknown Path Operations",
+          "unattributed": {
+            "title": "Unattributed",
             "type": "integer"
           }
         },
@@ -21665,16 +20938,15 @@
           "removed",
           "added_unknown_files",
           "removed_unknown_files",
-          "unknown_path_operations",
-          "incomplete_changes",
-          "search_unknown_scope"
+          "unattributed",
+          "incomplete_changes"
         ],
         "title": "FileActivityTotals",
         "type": "object"
       },
       "FileActivityView": {
         "additionalProperties": false,
-        "description": "One page of the conversation's File Activity, with its own bounds.",
+        "description": "One page of a conversation's files.",
         "properties": {
           "coverage": {
             "$ref": "#/components/schemas/FileActivityCoverage"
@@ -21689,6 +20961,15 @@
           "filter_counts": {
             "additionalProperties": {
               "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "all",
+                "read",
+                "written",
+                "searched",
+                "images"
+              ]
             },
             "title": "Filter Counts",
             "type": "object"
@@ -21717,7 +20998,9 @@
           "generated_at",
           "totals",
           "filter_counts",
-          "coverage"
+          "coverage",
+          "files",
+          "next_cursor"
         ],
         "title": "FileActivityView",
         "type": "object"
@@ -21747,7 +21030,7 @@
       },
       "FileOperation": {
         "additionalProperties": false,
-        "description": "One recorded operation on one file, or one search of unknown scope.",
+        "description": "What one call did to one file, or a call that names no file.",
         "properties": {
           "action": {
             "title": "Action",
@@ -21776,33 +21059,13 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
           "attempt_no": {
             "title": "Attempt No",
             "type": "integer"
           },
-          "call_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Call Id"
-          },
           "clipped": {
-            "default": false,
             "title": "Clipped",
             "type": "boolean"
-          },
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
           },
           "job_id": {
             "title": "Job Id",
@@ -21852,17 +21115,6 @@
             ],
             "title": "Path"
           },
-          "path_basis": {
-            "default": "unknown",
-            "enum": [
-              "absolute",
-              "cwd_relative",
-              "relative",
-              "unknown"
-            ],
-            "title": "Path Basis",
-            "type": "string"
-          },
           "removed": {
             "anyOf": [
               {
@@ -21885,16 +21137,9 @@
             ],
             "title": "Renamed To"
           },
-          "result_event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result Event Id"
+          "span_id": {
+            "title": "Span Id",
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -21909,12 +21154,10 @@
             "type": "string"
           },
           "subagent": {
-            "default": false,
             "title": "Subagent",
             "type": "boolean"
           },
           "superseded": {
-            "default": false,
             "title": "Superseded",
             "type": "boolean"
           },
@@ -21928,22 +21171,26 @@
           }
         },
         "required": [
-          "event_id",
-          "attempt_id",
-          "attempt_no",
+          "span_id",
           "job_id",
           "turn_no",
+          "attempt_no",
+          "at",
           "tool",
           "action",
           "kind",
-          "status"
+          "status",
+          "path",
+          "subagent",
+          "superseded",
+          "clipped"
         ],
         "title": "FileOperation",
         "type": "object"
       },
       "FileOperationsPage": {
         "additionalProperties": false,
-        "description": "One page of one file's recorded operations, newest first.",
+        "description": "One page of what was done to one file, the newest first.",
         "properties": {
           "next_cursor": {
             "anyOf": [
@@ -21964,13 +21211,14 @@
             "type": "array"
           },
           "total": {
-            "minimum": 0.0,
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
-          "total"
+          "total",
+          "operations",
+          "next_cursor"
         ],
         "title": "FileOperationsPage",
         "type": "object"
@@ -24907,7 +24155,7 @@
       },
       "LatestContext": {
         "additionalProperties": false,
-        "description": "The latest observed request, and what is known about it.",
+        "description": "The latest request with a known size, or the latest if none has one.",
         "properties": {
           "compacted_after": {
             "title": "Compacted After",
@@ -30311,7 +29559,7 @@
       },
       "ReconstructedComposition": {
         "additionalProperties": false,
-        "description": "Stored content selected for this request, in transcript order.",
+        "description": "The recorded texts that the request carried.",
         "properties": {
           "boundary": {
             "anyOf": [
@@ -30322,6 +29570,11 @@
                 "type": "null"
               }
             ]
+          },
+          "capped": {
+            "default": false,
+            "title": "Capped",
+            "type": "boolean"
           },
           "categories": {
             "items": {
@@ -30347,11 +29600,6 @@
             "title": "Entries Omitted",
             "type": "integer"
           },
-          "events_capped": {
-            "default": false,
-            "title": "Events Capped",
-            "type": "boolean"
-          },
           "excluded": {
             "additionalProperties": {
               "type": "integer"
@@ -30372,11 +29620,11 @@
       },
       "RecordedComposition": {
         "additionalProperties": false,
-        "description": "What the turns' kept attempts recorded, each stored item once, by category.\n\nAn estimate from characters. CLI system prompts and tool definitions were never stored.",
+        "description": "What the last attempts of the turns recorded, each text once, by category.\n\nAn estimate from characters. CLI system prompts and tool definitions were never stored.",
         "properties": {
           "categories": {
             "items": {
-              "$ref": "#/components/schemas/RecordedShare"
+              "$ref": "#/components/schemas/cloud_agent__domain__context_insights__RecordedShare"
             },
             "title": "Categories",
             "type": "array"
@@ -30391,11 +29639,6 @@
             "title": "Turns",
             "type": "integer"
           },
-          "turns_profiled": {
-            "minimum": 0.0,
-            "title": "Turns Profiled",
-            "type": "integer"
-          },
           "turns_truncated": {
             "minimum": 0.0,
             "title": "Turns Truncated",
@@ -30406,10 +29649,52 @@
           "categories",
           "total_tokens",
           "turns",
-          "turns_profiled",
           "turns_truncated"
         ],
         "title": "RecordedComposition",
+        "type": "object"
+      },
+      "RecordedContent": {
+        "additionalProperties": false,
+        "description": "The conversation's recorded content, each stored item once, in its turns' kept attempts.",
+        "properties": {
+          "not_recorded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Recorded",
+            "type": "array"
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/cloud_agent__context__context_view__RecordedShare"
+            },
+            "title": "Shares",
+            "type": "array"
+          },
+          "total_tokens": {
+            "minimum": 0.0,
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "turns": {
+            "minimum": 0.0,
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shares",
+          "total_tokens",
+          "not_recorded",
+          "turns"
+        ],
+        "title": "RecordedContent",
         "type": "object"
       },
       "RecordedSetting": {
@@ -30496,39 +29781,6 @@
           "value"
         ],
         "title": "RecordedSetting",
-        "type": "object"
-      },
-      "RecordedShare": {
-        "additionalProperties": false,
-        "description": "One category's recorded content, estimated in tokens.",
-        "properties": {
-          "key": {
-            "enum": [
-              "turn_prompts",
-              "platform_context",
-              "user_messages",
-              "assistant",
-              "reasoning",
-              "tool_calls",
-              "tool_results",
-              "compaction_summary",
-              "injected",
-              "skills"
-            ],
-            "title": "Key",
-            "type": "string"
-          },
-          "tokens": {
-            "minimum": 0.0,
-            "title": "Tokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "key",
-          "tokens"
-        ],
-        "title": "RecordedShare",
         "type": "object"
       },
       "RefreshedConnectionView": {
@@ -30819,6 +30071,26 @@
           }
         },
         "title": "RenewalPolicy",
+        "type": "object"
+      },
+      "RepeatedCommand": {
+        "additionalProperties": false,
+        "description": "The command that ran most often, if more than once.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command",
+          "count"
+        ],
+        "title": "RepeatedCommand",
         "type": "object"
       },
       "RepoBranchesResponse": {
@@ -32888,13 +32160,6 @@
             "title": "File Access",
             "type": "array"
           },
-          "sandbox_startup": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sandbox Startup",
-            "type": "array"
-          },
           "terminal_open": {
             "items": {
               "type": "string"
@@ -32993,33 +32258,6 @@
         "title": "ServiceLoadResponse",
         "type": "object"
       },
-      "SessionCategoryShare": {
-        "additionalProperties": false,
-        "description": "One category of recorded content, estimated.",
-        "properties": {
-          "items": {
-            "minimum": 0.0,
-            "title": "Items",
-            "type": "integer"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "tokens": {
-            "minimum": 0.0,
-            "title": "Tokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "key",
-          "tokens",
-          "items"
-        ],
-        "title": "SessionCategoryShare",
-        "type": "object"
-      },
       "SessionStatistics": {
         "description": "Where the time of a turn's attempts went, as far as it was recorded.",
         "properties": {
@@ -33073,54 +32311,6 @@
           }
         },
         "title": "SessionStatistics",
-        "type": "object"
-      },
-      "SessionTokens": {
-        "additionalProperties": false,
-        "description": "The conversation's recorded content, each stored item once, in its turns' kept attempts.",
-        "properties": {
-          "not_recorded": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Not Recorded",
-            "type": "array"
-          },
-          "recorded": {
-            "items": {
-              "$ref": "#/components/schemas/SessionCategoryShare"
-            },
-            "title": "Recorded",
-            "type": "array"
-          },
-          "recorded_total": {
-            "minimum": 0.0,
-            "title": "Recorded Total",
-            "type": "integer"
-          },
-          "truncated": {
-            "default": false,
-            "title": "Truncated",
-            "type": "boolean"
-          },
-          "turns": {
-            "minimum": 0.0,
-            "title": "Turns",
-            "type": "integer"
-          },
-          "turns_read": {
-            "minimum": 0.0,
-            "title": "Turns Read",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "recorded",
-          "recorded_total",
-          "turns_read",
-          "turns"
-        ],
-        "title": "SessionTokens",
         "type": "object"
       },
       "SessionUserResponse": {
@@ -34433,6 +33623,13 @@
         "title": "SetupState",
         "type": "object"
       },
+      "Side": {
+        "enum": [
+          "input",
+          "output"
+        ],
+        "type": "string"
+      },
       "SignInKey": {
         "additionalProperties": false,
         "description": "The one saved SSH key every server and Server setup's machine sign in with.",
@@ -35039,6 +34236,26 @@
         "title": "SkillView",
         "type": "object"
       },
+      "SlowestCommand": {
+        "additionalProperties": false,
+        "description": "The slow command that took longest.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command",
+          "duration_ms"
+        ],
+        "title": "SlowestCommand",
+        "type": "object"
+      },
       "SnapshotQueued": {
         "additionalProperties": false,
         "description": "The snapshot build queued, and the commit it installs.",
@@ -35279,6 +34496,10 @@
       "SpanFacts": {
         "description": "What a span holds beside its times, as ``cloud_agent_shared.trajectory.facts`` says it.\n\nA fact that is not known is absent. ``member_window`` is left out: only the admin pages show\nit, in a form of its own.",
         "properties": {
+          "about_task": {
+            "title": "About Task",
+            "type": "string"
+          },
           "block_id": {
             "title": "Block Id",
             "type": "string"
@@ -35353,6 +34574,14 @@
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "output_chars": {
+            "title": "Output Chars",
+            "type": "integer"
+          },
+          "output_estimate": {
+            "title": "Output Estimate",
+            "type": "integer"
           },
           "output_tokens": {
             "title": "Output Tokens",
@@ -35462,6 +34691,10 @@
             "title": "Summary",
             "type": "boolean"
           },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
           "uid": {
             "title": "Uid",
             "type": "integer"
@@ -35469,6 +34702,10 @@
           "workspace_action": {
             "title": "Workspace Action",
             "type": "string"
+          },
+          "written_ms": {
+            "title": "Written Ms",
+            "type": "integer"
           }
         },
         "title": "SpanFacts",
@@ -36765,20 +36002,10 @@
         "properties": {
           "category_keys": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Category"
             },
             "title": "Category Keys",
             "type": "array"
-          },
-          "compactions": {
-            "items": {
-              "$ref": "#/components/schemas/ContextCompaction"
-            },
-            "title": "Compactions",
-            "type": "array"
-          },
-          "coverage": {
-            "$ref": "#/components/schemas/ContextCoverage"
           },
           "event_capabilities": {
             "items": {
@@ -36802,7 +36029,6 @@
             "type": "array"
           },
           "events_omitted": {
-            "default": 0,
             "minimum": 0.0,
             "title": "Events Omitted",
             "type": "integer"
@@ -36822,6 +36048,11 @@
               }
             ]
           },
+          "main_requests": {
+            "minimum": 0.0,
+            "title": "Main Requests",
+            "type": "integer"
+          },
           "peak": {
             "anyOf": [
               {
@@ -36832,6 +36063,9 @@
               }
             ]
           },
+          "recorded": {
+            "$ref": "#/components/schemas/RecordedContent"
+          },
           "requests": {
             "items": {
               "$ref": "#/components/schemas/ContextPoint"
@@ -36839,19 +36073,14 @@
             "title": "Requests",
             "type": "array"
           },
+          "subagent_requests": {
+            "minimum": 0.0,
+            "title": "Subagent Requests",
+            "type": "integer"
+          },
           "thread_id": {
             "title": "Thread Id",
             "type": "string"
-          },
-          "tokens": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SessionTokens"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "turns": {
             "items": {
@@ -36866,8 +36095,13 @@
           "generated_at",
           "turns",
           "requests",
-          "compactions",
-          "coverage"
+          "main_requests",
+          "subagent_requests",
+          "recorded",
+          "events",
+          "event_counts",
+          "events_omitted",
+          "event_capabilities"
         ],
         "title": "ThreadContextView",
         "type": "object"
@@ -37044,6 +36278,9 @@
             "additionalProperties": {
               "type": "integer"
             },
+            "propertyNames": {
+              "$ref": "#/components/schemas/WrittenKind"
+            },
             "title": "Blocks",
             "type": "object"
           },
@@ -37069,11 +36306,6 @@
             "title": "Tool Calls",
             "type": "integer"
           },
-          "tool_calls_unpaired": {
-            "minimum": 0.0,
-            "title": "Tool Calls Unpaired",
-            "type": "integer"
-          },
           "totals": {
             "additionalProperties": {
               "type": "integer"
@@ -37089,6 +36321,11 @@
             },
             "title": "Totals",
             "type": "object"
+          },
+          "untimed_tool_calls": {
+            "minimum": 0.0,
+            "title": "Untimed Tool Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -37096,7 +36333,8 @@
           "totals",
           "executions",
           "tool_calls",
-          "tool_calls_unpaired",
+          "untimed_tool_calls",
+          "blocks",
           "segments"
         ],
         "title": "ThreadTiming",
@@ -39704,76 +38942,6 @@
         "title": "WorkerKeepLoginResponse",
         "type": "object"
       },
-      "WorkerMeasurementRequest": {
-        "description": "One finished measurement, opaque here: the route validates the record.",
-        "properties": {
-          "record": {
-            "additionalProperties": true,
-            "title": "Record",
-            "type": "object"
-          },
-          "run": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run"
-          }
-        },
-        "required": [
-          "record"
-        ],
-        "title": "WorkerMeasurementRequest",
-        "type": "object"
-      },
-      "WorkerMeasurementResponse": {
-        "description": "What became of one measurement; a refused one must not be retried.",
-        "properties": {
-          "measurement_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Id"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "result": {
-            "enum": [
-              "stored",
-              "duplicate",
-              "conflict",
-              "run_conflict",
-              "rejected"
-            ],
-            "title": "Result",
-            "type": "string"
-          }
-        },
-        "required": [
-          "result"
-        ],
-        "title": "WorkerMeasurementResponse",
-        "type": "object"
-      },
       "WorkerNativeMemoriesRequest": {
         "additionalProperties": false,
         "description": "The notes a chat's agent keeps in its sandbox, as the turn left them.",
@@ -41676,6 +40844,74 @@
           "steps"
         ],
         "title": "WorkspaceEnvironmentView",
+        "type": "object"
+      },
+      "WrittenKind": {
+        "enum": [
+          "reasoning",
+          "text",
+          "toolarg"
+        ],
+        "type": "string"
+      },
+      "cloud_agent__context__context_view__RecordedShare": {
+        "additionalProperties": false,
+        "description": "The recorded content of one category, estimated.",
+        "properties": {
+          "items": {
+            "minimum": 0.0,
+            "title": "Items",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "tokens": {
+            "minimum": 0.0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "tokens",
+          "items"
+        ],
+        "title": "RecordedShare",
+        "type": "object"
+      },
+      "cloud_agent__domain__context_insights__RecordedShare": {
+        "additionalProperties": false,
+        "description": "The recorded texts of one category, estimated in tokens.",
+        "properties": {
+          "key": {
+            "enum": [
+              "turn_prompts",
+              "platform_context",
+              "user_messages",
+              "assistant",
+              "reasoning",
+              "tool_calls",
+              "tool_results",
+              "compaction_summary",
+              "injected",
+              "skills"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "tokens": {
+            "minimum": 0.0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "tokens"
+        ],
+        "title": "RecordedShare",
         "type": "object"
       }
     }
@@ -54766,66 +54002,6 @@
         "summary": "Create Agent Job"
       }
     },
-    "/v1/agent/jobs/trajectory-telemetry": {
-      "post": {
-        "description": "When each attempt of some of the caller's turns ran, and how long its tools did.",
-        "operationId": "read_attempt_times_v1_agent_jobs_trajectory_telemetry_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentTrajectoryTimingRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentTrajectoryTimingResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Read Attempt Times",
-        "tags": [
-          "trajectory"
-        ]
-      }
-    },
     "/v1/agent/jobs/{job_id}": {
       "get": {
         "description": "Fetch one of the caller's agent jobs, with what it has spent so far.",
@@ -55317,88 +54493,6 @@
           }
         },
         "summary": "Cancel Agent Job"
-      }
-    },
-    "/v1/agent/jobs/{job_id}/events": {
-      "get": {
-        "description": "Page through a job's append-only event log (non-streaming).",
-        "operationId": "list_agent_job_events_v1_agent_jobs__job_id__events_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Return events with a global id greater than this.",
-            "in": "query",
-            "name": "after",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "description": "Return events with a global id greater than this.",
-              "maximum": 9223372036854775807,
-              "minimum": 0,
-              "title": "After",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 500,
-              "maximum": 1000,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentJobEventsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Agent Job Events"
       }
     },
     "/v1/agent/jobs/{job_id}/files": {
@@ -56348,88 +55442,6 @@
         "summary": "Pin Agent Thread"
       }
     },
-    "/v1/agent/jobs/{job_id}/stream": {
-      "get": {
-        "description": "Stream a job's events as SSE, resumable via ``Last-Event-ID`` (or ``after``).\n\nA stream ends after at most ``OWNER_STREAM_MAX_S``, without ``job_finished`` if the job is\nstill going; the client reconnects from its cursor. 429 when the account holds too many\nstreams.",
-        "operationId": "stream_agent_job_events_v1_agent_jobs__job_id__stream_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "after",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "maximum": 9223372036854775807,
-              "minimum": 0,
-              "title": "After",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Last-Event-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Last-Event-Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Stream Agent Job Events"
-      }
-    },
     "/v1/agent/jobs/{job_id}/terminals": {
       "get": {
         "description": "List interactive terminals, including exited sessions kept for replay.",
@@ -57237,10 +56249,10 @@
         ]
       }
     },
-    "/v1/agent/jobs/{job_id}/thread/context/content/{event_id}": {
+    "/v1/agent/jobs/{job_id}/thread/context/content/{span_id}/{side}": {
       "get": {
-        "description": "A window of one stored content event of the caller's conversation, already masked.",
-        "operationId": "get_event_content_v1_agent_jobs__job_id__thread_context_content__event_id__get",
+        "description": "A part of what went into a span of the caller's conversation, or came out of it.",
+        "operationId": "get_carried_content_v1_agent_jobs__job_id__thread_context_content__span_id___side__get",
         "parameters": [
           {
             "in": "path",
@@ -57253,12 +56265,24 @@
           },
           {
             "in": "path",
-            "name": "event_id",
+            "name": "span_id",
             "required": true,
             "schema": {
-              "minimum": 1,
-              "title": "Event Id",
-              "type": "integer"
+              "title": "Span Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "side",
+            "required": true,
+            "schema": {
+              "enum": [
+                "input",
+                "output"
+              ],
+              "title": "Side",
+              "type": "string"
             }
           },
           {
@@ -57295,7 +56319,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EventContent"
+                  "$ref": "#/components/schemas/CarriedContent"
                 }
               }
             },
@@ -57312,7 +56336,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Event Content",
+        "summary": "Get Carried Content",
         "tags": [
           "context"
         ]
@@ -57320,7 +56344,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/context/dna": {
       "get": {
-        "description": "The items each request in ``from``..``to`` carried (recorded estimates).",
+        "description": "The texts that each request from ``from`` to ``to`` carried.",
         "operationId": "get_thread_context_dna_v1_agent_jobs__job_id__thread_context_dna_get",
         "parameters": [
           {
@@ -57399,10 +56423,10 @@
         ]
       }
     },
-    "/v1/agent/jobs/{job_id}/thread/context/requests/{event_id}": {
+    "/v1/agent/jobs/{job_id}/thread/context/requests/{span_id}": {
       "get": {
-        "description": "What one request of the caller's conversation carried, labelled by kind.",
-        "operationId": "get_request_composition_v1_agent_jobs__job_id__thread_context_requests__event_id__get",
+        "description": "What the request carried that the span ``span_id`` answered, labelled by kind.",
+        "operationId": "get_request_composition_v1_agent_jobs__job_id__thread_context_requests__span_id__get",
         "parameters": [
           {
             "in": "path",
@@ -57415,12 +56439,11 @@
           },
           {
             "in": "path",
-            "name": "event_id",
+            "name": "span_id",
             "required": true,
             "schema": {
-              "minimum": 1,
-              "title": "Event Id",
-              "type": "integer"
+              "title": "Span Id",
+              "type": "string"
             }
           },
           {
@@ -57857,104 +56880,10 @@
         ]
       }
     },
-    "/v1/agent/jobs/{job_id}/thread/events": {
-      "get": {
-        "description": "Page every turn's event log, with payloads and turn labels intact.",
-        "operationId": "list_agent_thread_events_v1_agent_jobs__job_id__thread_events_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Return events with a global id greater than this.",
-            "in": "query",
-            "name": "after",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "description": "Return events with a global id greater than this.",
-              "maximum": 9223372036854775807,
-              "minimum": 0,
-              "title": "After",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 500,
-              "maximum": 1000,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Whether to return the streamed pieces of an answer whose complete message is in the log too. Those of a running turn are always returned.",
-            "in": "query",
-            "name": "replaced_pieces",
-            "required": false,
-            "schema": {
-              "default": true,
-              "description": "Whether to return the streamed pieces of an answer whose complete message is in the log too. Those of a running turn are always returned.",
-              "title": "Replaced Pieces",
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentThreadEventsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Agent Thread Events"
-      }
-    },
     "/v1/agent/jobs/{job_id}/thread/files": {
       "get": {
         "description": "One page of the caller's conversation's File Activity.",
-        "operationId": "read_file_activity_v1_agent_jobs__job_id__thread_files_get",
+        "operationId": "get_file_activity_v1_agent_jobs__job_id__thread_files_get",
         "parameters": [
           {
             "in": "path",
@@ -58084,7 +57013,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read File Activity",
+        "summary": "Get File Activity",
         "tags": [
           "file-activity"
         ]
@@ -58093,7 +57022,7 @@
     "/v1/agent/jobs/{job_id}/thread/files/operations": {
       "get": {
         "description": "One page of one file's recorded operations; ``path`` is only ever compared as a string.",
-        "operationId": "read_file_operations_v1_agent_jobs__job_id__thread_files_operations_get",
+        "operationId": "get_file_operations_v1_agent_jobs__job_id__thread_files_operations_get",
         "parameters": [
           {
             "in": "path",
@@ -58183,7 +57112,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read File Operations",
+        "summary": "Get File Operations",
         "tags": [
           "file-activity"
         ]
@@ -67336,8 +66265,8 @@
     },
     "/v1/agent/worker/jobs/{job_id}/measurements": {
       "post": {
-        "description": "Store one finished measurement without requiring a still-live lease.",
-        "operationId": "worker_record_measurement_v1_agent_worker_jobs__job_id__measurements_post",
+        "description": "Take a startup that an earlier host measured, and keep nothing of it.\n\nWithout this address it would log a warning for every turn.",
+        "operationId": "worker_discard_measurement_v1_agent_worker_jobs__job_id__measurements_post",
         "parameters": [
           {
             "in": "path",
@@ -67365,25 +66294,8 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkerMeasurementRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerMeasurementResponse"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -67397,7 +66309,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Worker Record Measurement"
+        "summary": "Worker Discard Measurement"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/native-memories": {

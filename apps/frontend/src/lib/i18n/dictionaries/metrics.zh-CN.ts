@@ -4,10 +4,8 @@ export const metricsZhCN: Record<keyof typeof metricsEn, string> = {
   'metric.recordedExecution':
     '每次运行从开始到结束的耗时，按运行相加。轨迹、上下文和输入框上的状态行显示的都是这个数字。',
   'metric.usingTools':
-    '沙箱测得的工具调用运行时间；重叠的调用只算一次。“上下文”中的“工具运行”按平台收到调用和结果的时间计算同一批调用，所以两者可能差几秒。',
+    '工具调用的运行时间：由沙箱测得，没有测得时从调用算到结果；重叠的调用只算一次。',
   'metric.otherWork': '耗时减去工具用时：模型请求、思考和运行框架自身的工作。',
-  'metric.toolRuns':
-    '从工具调用到结果，以平台收到的时间为准，扣除与模型请求重叠的部分；并行调用只算一次。轨迹中的“工具用时”按沙箱的测量计算同一批调用，所以两者可能差几秒。',
   'metric.inputTokens':
     '模型读取的全部内容，以 Agent 的报告为准，包含缓存读取和缓存写入。每个页面都这样计算输入 token。',
   'metric.inputTokensCount': '输入 {count} Token，包含缓存读取和缓存写入。',

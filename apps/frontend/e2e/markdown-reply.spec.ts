@@ -1,6 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, text } from './turns';
 
 // One block a line, apart from the table.
 const REPLY = [
@@ -37,18 +38,7 @@ async function openReply(page: Page): Promise<Locator> {
 }
 
 test.beforeEach(async ({ request }) => {
-  const message = {
-    id: 1,
-    attempt_id: 1,
-    seq: 1,
-    event_type: 'message',
-    payload: { text: REPLY },
-    created_at: '2026-10-17T00:00:01Z',
-    job_id: 'source',
-    turn_no: 1,
-  };
-  const config = { threadEvents: { source: [message] } };
-  await configure(request, config);
+  await configure(request, { attempts: [attempt([text(REPLY)])] });
 });
 test.afterEach(noUnknownCalls);
 

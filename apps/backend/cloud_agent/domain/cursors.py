@@ -6,14 +6,19 @@ import base64
 import binascii
 import hashlib
 import json
+from bisect import bisect_right
 from datetime import UTC, datetime
-from typing import Annotated, Any, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
-from pydantic import AfterValidator, BaseModel, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from cloud_agent_shared.storable_fields import BIGINT_MAX, BIGINT_MIN
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
 _Cursor = TypeVar("_Cursor", bound=BaseModel)
+_Item = TypeVar("_Item")
 
 #: The longest cursor that holds a :data:`DatabaseSnapshot`, which lists transactions.
 LONGEST_SNAPSHOT_CURSOR = 32768
@@ -84,3 +89,41 @@ def decode_cursor(
         return parsed
     except (ValueError, binascii.Error, ValidationError):
         raise ValueError("Invalid pagination cursor for these filters.") from None
+
+
+class PlaceCursor(BaseModel):
+    """Where a page of a list that is sorted in memory ended."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope: str
+    place: tuple[int | str, ...]
+
+
+def page_of(
+    items: Iterable[_Item],
+    *,
+    place: Callable[[_Item], tuple[int | str, ...]],
+    cursor: str | None,
+    limit: int,
+    scope: str,
+) -> tuple[list[_Item], str | None]:
+    """The items after ``cursor`` in the order of ``place``, and the cursor of the next page.
+
+    Every item needs a place of its own. The page goes on from there when items were added.
+
+    Raises:
+        ValueError: the cursor is malformed or belongs to another list.
+    """
+    ordered = sorted(items, key=place)
+    after = decode_cursor(cursor, PlaceCursor, scope)
+    start = 0
+    if after is not None:
+        try:
+            start = bisect_right(ordered, after.place, key=place)
+        except TypeError:
+            # A number stands where this list has a text.
+            raise ValueError("Invalid pagination cursor for these filters.") from None
+    page = ordered[start : start + limit]
+    more = start + limit < len(ordered)
+    return page, encode_cursor(PlaceCursor(scope=scope, place=place(page[-1]))) if more else None

@@ -1,17 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getAgentJob, listAllAgentThreadEvents } from '@/lib/api/agents';
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { getAgentJob, readTrajectory, type AgentJobApi } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { isMissing } from '../readFailures';
-import { buildTrajectorySteps, type TrajectoryStep } from '../trajectory/trajectorySteps';
+import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 import type { AgentJob } from '../types';
 import {
   MAX_FORK_DEPTH,
   copiedRows,
   forkAnchorOf,
-  inheritedContext,
-  inheritedEvents,
+  inheritedSteps,
   withInheritedSteps,
   type ForkParent,
   type InheritedSteps,
@@ -26,27 +25,29 @@ export interface ForkLineage {
 const IDLE: InheritedSteps = { status: 'idle', steps: [] };
 const LOADING: InheritedSteps = { status: 'loading', steps: [] };
 
-async function readTaskEvents(
-  row: AgentJobApi,
+/** What the task that `jobId` is a turn of did in its own turns up to `through`. */
+async function readAttempts(
+  jobId: string,
   through: number,
   signal: AbortSignal,
-): Promise<AgentThreadEventApi[]> {
-  return inheritedEvents(await listAllAgentThreadEvents(row.id, { signal }), through);
+): Promise<AttemptLog[]> {
+  const attempts = (await readTrajectory(jobId, { signal })) ?? [];
+  return attempts.filter((attempt) => attempt.turn_no <= through);
 }
 
 /**
- * Read the inherited turns' events up the chain of forks. Only the task the fork came from must be
- * readable: an earlier one that is not, or is past `MAX_FORK_DEPTH`, makes the result not
+ * Read the inherited turns' attempts up the chain of forks. Only the task the fork came from must
+ * be readable: an earlier one that is not, or is past `MAX_FORK_DEPTH`, makes the result not
  * `complete`.
  */
-async function readInheritedEvents(
+async function readInherited(
   anchorJobId: string,
   through: number,
   signal: AbortSignal,
-): Promise<{ events: AgentThreadEventApi[]; complete: boolean }> {
+): Promise<{ attempts: AttemptLog[]; complete: boolean }> {
   let row = await getAgentJob(anchorJobId);
   let last = through;
-  const events = await readTaskEvents(row, last, signal);
+  const attempts = await readAttempts(row.id, last, signal);
   let complete = true;
   for (let depth = 2; row.fork_anchor_job_id; depth += 1) {
     if (depth > MAX_FORK_DEPTH) {
@@ -57,7 +58,7 @@ async function readInheritedEvents(
       row = await getAgentJob(row.fork_anchor_job_id);
       // The turns a task copied from the one before end at its fork point.
       last = Math.min(last, row.turn_no);
-      events.push(...(await readTaskEvents(row, last, signal)));
+      attempts.push(...(await readAttempts(row.id, last, signal)));
     } catch {
       signal.throwIfAborted();
       complete = false;
@@ -65,8 +66,7 @@ async function readInheritedEvents(
     }
   }
   signal.throwIfAborted();
-  events.sort((left, right) => left.turn_no - right.turn_no || left.id - right.id);
-  return { events, complete };
+  return { attempts, complete };
 }
 
 /** Where the shown fork came from, or null. The inherited steps are read once `load` is true. */
@@ -130,13 +130,12 @@ export function useForkLineage({
     const controller = new AbortController();
     started.current = { anchorJobId, controller };
     setSteps({ anchorJobId, inherited: LOADING });
-    readInheritedEvents(anchorJobId, turnNo, controller.signal).then(
-      ({ events, complete }) => {
+    readInherited(anchorJobId, turnNo, controller.signal).then(
+      ({ attempts, complete }) => {
         if (controller.signal.aborted) return;
-        const context = inheritedContext(copied, events);
         const inherited: InheritedSteps = {
           status: complete ? 'ready' : 'partial',
-          steps: buildTrajectorySteps(events, context),
+          steps: inheritedSteps(attempts, copied),
         };
         setSteps({ anchorJobId, inherited });
       },

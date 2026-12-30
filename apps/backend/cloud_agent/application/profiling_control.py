@@ -33,14 +33,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-OPERATION_STARTUP = "attempt.startup"
 OPERATION_TERMINAL_OPEN = "terminal.open"
 OPERATION_FILES_LIST = "files.list"
 OPERATION_FILES_OPEN = "files.open"
 
-#: What the three checkboxes select, in the measurement contract's own operation names.
+#: What each checkbox selects, in the measurement contract's own operation names.
 SELECTABLE_OPERATIONS: dict[str, tuple[str, ...]] = {
-    "sandbox_startup": (OPERATION_STARTUP,),
     "terminal_open": (OPERATION_TERMINAL_OPEN,),
     "file_access": (OPERATION_FILES_LIST, OPERATION_FILES_OPEN),
 }
@@ -244,7 +242,7 @@ class ProfilingControlService:
         )
 
     async def sweep(self, *, now: datetime) -> list[str]:
-        """Land the terminal state of every experiment whose deadline has passed."""
+        """End an experiment whose deadline has passed, or that can record nothing."""
         control = await self._control.get_control_state(deployment=self._deployment)
         if control is None or not control.get("current_run_id"):
             return []
@@ -261,7 +259,7 @@ class ProfilingControlService:
             )
             return []
         if run["expires_at"] is None or run["expires_at"] > now:
-            return []
+            return await self._end_if_only_startups(run, now=now)
         result = await self._control.expire_run(deployment=self._deployment, run_id=run_id, now=now)
         if result.applied:
             logger.info(
@@ -275,6 +273,24 @@ class ProfilingControlService:
             )
             return [run_id]
         return []
+
+    # COMPAT(remove-after=2027-01-31): no run in force was started by a release that measured
+    # startups.
+    async def _end_if_only_startups(self, run: Mapping[str, Any], *, now: datetime) -> list[str]:
+        """End a run that names startups and nothing else, which can record nothing."""
+        if set(run["operations"]) != {"attempt.startup"}:
+            return []
+        run_id = str(run["run_id"])
+        result = await self.stop(
+            StopRequest(
+                request_id=f"only-startups-{run_id}"[:MAX_REQUEST_ID_CHARS],
+                run_id=run_id,
+                actor_id=None,
+                reason="every turn records its own startup",
+            ),
+            now=now,
+        )
+        return [run_id] if result.applied else []
 
     async def policy_snapshot(self, *, now: datetime) -> dict[str, Any]:
         """Return what a producer acts on: the revision and the run in force.

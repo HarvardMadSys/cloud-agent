@@ -16,6 +16,7 @@ from tests.support.model_urls import connection_url
 from tests.support.owners import residency_connection
 from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_boundary_case
 from tests.unit.test_inference_variable_handoff import _bound, _launch_context as _handoff_context
+from tests.unit.test_runner_startup_stages import _startup, _Told
 from tests.unit.test_secret_redaction import held_pieces
 
 import cloud_agent_host.launch
@@ -37,7 +38,6 @@ from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import CodexRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.turn import shared_live_attempt
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS
@@ -314,7 +314,7 @@ def test_a_turn_masks_what_the_live_process_it_borrows_was_started_with(monkeypa
     """The sandbox manager's answer names those values, and only the masking keeps them."""
     plane = _Plane()
     real = _control(plane)
-    measured: list[Any] = []
+    told = _Told()
 
     def member_prints(**_kwargs: Any) -> shared_live_attempt._TurnOutcome:
         printed = f"MCP={_MCP} GH_TOKEN={_GITHUB}"
@@ -329,16 +329,11 @@ def test_a_turn_masks_what_the_live_process_it_borrows_was_started_with(monkeypa
         }
         control.add_secrets.side_effect = real.add_secrets
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", member_prints)
-        monkeypatch.setattr(
-            operation_profiling,
-            "record_fragment",
-            lambda _measurement, **fragment: measured.append(fragment),
-        )
 
     caplog.set_level(logging.DEBUG)
     try:
         result, control, supervisor, _finish = _run_shared_boundary_case(
-            monkeypatch, 0, None, "claude-code", configure=configure
+            monkeypatch, 0, None, "claude-code", configure=configure, startup=_startup(told)
         )
         real.finish("succeeded")
     finally:
@@ -349,9 +344,9 @@ def test_a_turn_masks_what_the_live_process_it_borrows_was_started_with(monkeypa
     control.establish_shared_residency.assert_not_called()
     masked = "MCP=[secret:mcp_credential] GH_TOKEN=[secret:github_credential]"
     assert plane.events[0]["payload"] == {"content": masked}
-    assert "resident_start" in [fragment["stage"] for fragment in measured]
-    told = [call for call in control.mock_calls if call[0] != "add_secrets"]
-    kept = f"{measured} {told} {caplog.text}"
+    assert "resident_start" in told.states()
+    said = [call for call in control.mock_calls if call[0] != "add_secrets"]
+    kept = f"{told.events} {said} {caplog.text}"
     assert _MCP not in kept and _GITHUB not in kept
 
 

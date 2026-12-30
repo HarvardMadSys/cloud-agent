@@ -117,6 +117,16 @@ const AGENT_API_RULE = {
 };
 
 /**
+ * The Markdown library's table of what SVG's attributes are called, which it reads for an `<svg>`
+ * that a plugin put into the text. No plugin here does, and raw HTML shows as text.
+ * Unit tests run with the whole table, so none would show that a new plugin needs it.
+ */
+const SVG_NAMES_RULE = {
+  test: /[\\/]property-information[\\/]lib[\\/]svg\.js$/,
+  loader: require.resolve('./scripts/no-svg-names-loader.js'),
+};
+
+/**
  * Two of VS Code's libraries name modules of Node.js that a browser never asks them for: one to
  * read its WebAssembly from a disk, one to draw a terminal font's ligatures, which are off.
  */
@@ -225,6 +235,7 @@ const nextConfig = {
       sendExtensionHostWhole(config);
     }
     config.module.rules.push(AGENT_API_RULE);
+    config.module.rules.push(SVG_NAMES_RULE);
     config.module.rules.push(PDF_DATA_RULE);
     config.module.rules.push(VSCODE_LEFT_OUT_RULE);
     config.module.rules.push(VSCODE_NETWORK_RULE);

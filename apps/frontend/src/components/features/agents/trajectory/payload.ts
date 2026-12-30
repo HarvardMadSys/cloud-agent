@@ -1,4 +1,4 @@
-// Readers for a stored event's payload, whose fields the API leaves untyped.
+// Readers for recorded values, which the API leaves untyped.
 
 import { asRecord } from '@/lib/record';
 
@@ -38,8 +38,4 @@ export function asText(value: unknown): string {
   } catch {
     return '';
   }
-}
-
-export function isTruncatedPayload(payload: Record<string, unknown>): boolean {
-  return payload.truncated === true || typeof payload.truncation_notice === 'string';
 }

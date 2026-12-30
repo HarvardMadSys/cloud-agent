@@ -1,7 +1,8 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import { box, configure, event, noUnknownCalls, openTaskSheet, openView } from './fixture';
+import { box, configure, noUnknownCalls, openTaskSheet, openView } from './fixture';
 import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, text } from './turns';
 
 // On a phone the to-dos, the subagents and a step's details rise from the foot of the screen, over
 // the page they are about, and leave its bar to be seen.
@@ -14,24 +15,23 @@ test.beforeEach(({ page }) =>
 );
 test.afterEach(noUnknownCalls);
 
-const TODOS = ['Read the code', 'Fix it', 'Run the tests'].map((content, at) => ({
+const TODOS = ['Read the code', 'Fix it', 'Run the tests'].map((content, index) => ({
   content,
-  status: at ? 'pending' : 'in_progress',
+  status: index ? 'pending' : 'in_progress',
   activeForm: content,
 }));
 
 const running = (request: APIRequestContext) =>
   configure(request, {
     jobs: { source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 } },
-    threadEvents: {
-      source: [
-        event(1, 'message', { text: 'I will fix it.' }, 30),
-        event(2, 'tool_use', { id: 'plan', name: 'TodoWrite', input: { todos: TODOS } }, 20),
-        event(3, 'tool_use', { id: 'one', name: 'commandExecution', input: 'npm test' }, 10),
-        event(4, 'tool_result', { tool_use_id: 'one', content: '142 passed' }, 9),
-        event(5, 'tool_use', { id: 'two', name: 'commandExecution', input: 'npm run lint' }, 8),
-      ],
-    },
+    attempts: [
+      attempt([
+        text('I will fix it.', at(30)),
+        call('TodoWrite', { todos: TODOS }, null, { state: 'open', ...at(20) }),
+        call('commandExecution', 'npm test', '142 passed', at(10, 1)),
+        call('commandExecution', 'npm run lint', null, { state: 'open', ...at(8) }),
+      ]),
+    ],
   });
 
 const todos = (page: Page) => page.getByRole('dialog', { name: /to-dos/i });

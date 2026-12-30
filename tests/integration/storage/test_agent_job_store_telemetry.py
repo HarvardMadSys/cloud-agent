@@ -158,13 +158,12 @@ async def test_each_attempt_of_a_turn_keeps_its_own_report(job_pool, job_store: 
         },
     )
 
-    attempts = await job_store.execution_queries.job_attempts_telemetry(job_id=job["id"])
+    attempts = await job_store.trajectories.turn(job["id"])
 
-    assert [attempt["attempt_id"] for attempt in attempts] == [
-        first["attempt_id"],
-        second["attempt_id"],
+    assert [(attempt.id, attempt.no) for attempt in attempts] == [
+        (first["attempt_id"], 1),
+        (second["attempt_id"], 2),
     ]
-    assert [attempt["attempt_no"] for attempt in attempts] == [1, 2]
     reports = [await _stored(job_pool, claim) for claim in (first, second)]
     assert [report["cpu_usec"] for report in reports] == [1_000, 7_000]
     assert [report["tool_calls"][0]["tool_name"] for report in reports] == ["Read", "Bash"]

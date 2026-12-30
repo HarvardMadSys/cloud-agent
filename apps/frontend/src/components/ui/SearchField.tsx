@@ -9,7 +9,7 @@ import { SearchIcon } from './icons';
 import type { SuggestionInput } from './SuggestionInput';
 
 /** `sm` in a side panel's rows, `md` in a page's filters, `lg` beside 36px controls. */
-export type SearchFieldSize = 'sm' | 'md' | 'lg' | 'menu';
+export type SearchFieldSize = 'sm' | 'md' | 'lg' | 'menu' | 'round';
 
 const FRAME =
   'flex min-w-0 items-center rounded-md border border-border-control bg-surface shadow-xs transition-[border-color,box-shadow] duration-fast [&:hover:not(:focus-within,:has(:disabled))]:border-border-strong/75 focus-within:border-focus focus-within:ring-1 focus-within:ring-focus [@media(pointer:coarse)]:min-h-11';
@@ -21,6 +21,9 @@ const FRAMES: Record<SearchFieldSize, string> = {
   sm: `${FRAME} ${PHONE} min-h-7 text-[12px]`,
   md: `${FRAME} ${PHONE} min-h-8 text-sm`,
   lg: `${FRAME} ${PHONE} min-h-9 text-sm`,
+  // At the foot of a phone's list, beside a round button.
+  round:
+    'flex min-h-11 min-w-0 items-center rounded-full border border-transparent bg-border/70 px-1 text-base focus-within:border-border-strong',
   // In a floating menu, over the rows it narrows.
   menu: 'm-1.5 mb-1 flex shrink-0 items-center rounded-lg border border-border bg-surface-muted text-base focus-within:border-focus sm:text-[13px]',
 };
@@ -74,7 +77,7 @@ function SearchFieldImpl(
       <label
         className={`flex min-w-0 flex-1 cursor-text items-center gap-2 self-stretch [@media(pointer:coarse)]:-my-px [&:has(input:disabled)]:cursor-not-allowed ${size === 'sm' ? 'px-2' : 'px-2.5'} ${children ? '!pr-0' : ''}`}
       >
-        <SearchIcon size={14} className="text-muted" />
+        <SearchIcon size={size === 'round' ? 20 : 14} className="text-muted" />
         <Input
           {...input}
           ref={ref}

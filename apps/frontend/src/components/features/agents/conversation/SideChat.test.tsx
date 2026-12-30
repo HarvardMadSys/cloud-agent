@@ -26,9 +26,8 @@ import {
   forkAgentJob,
   getAgentJob,
   getAgentJobThread,
-  streamAgentJob,
+  streamTurn,
   type AgentJobApi,
-  type AgentThreadEventApi,
 } from '@/lib/api/agents';
 import { submitThreadMessage, type PendingMessageApi } from '@/lib/api/pendingMessages';
 import { toDisplayJob } from '../adapt/jobAdapter';
@@ -37,11 +36,11 @@ import { sideChatKeys } from './sideChatStorage';
 import { SideChat } from './SideChat';
 import { loadPopupParts } from '@/test/popupParts';
 import { conversationReadStorageKey } from '../sidebar/useConversationReadState';
-import { flushStream } from '@/test/agentStreamTestHelpers';
 import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
+import { attemptLog, happened, text } from '@/test/trajectories';
 import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 
 beforeAll(loadPopupParts);
@@ -50,6 +49,31 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+
+/** The first record of that attempt, as far as each test completes it. */
+const FIRST = { record: 'open', attempt_id: 12, seq: 1, no: 1, at: null } as const;
+/** The attempt of the running side turn, with what was done in it. */
+const running = (...spans: NonNullable<Parameters<typeof attemptLog>[0]>) =>
+  attemptLog(spans, { attempt_id: 12, job_id: next.id, turn_no: 3, status: 'running' });
+/** The stream that follows the turn. */
+async function streamOf(jobId = next.id) {
+  await waitFor(() => expect(streamTurn).toHaveBeenLastCalledWith(jobId, expect.anything()));
+  return vi.mocked(streamTurn).mock.lastCall![1];
+}
+/** The turn is over, and its stream says so. */
+async function finish(stream: Awaited<ReturnType<typeof streamOf>>, fields = {}) {
+  const over = { state: 'succeeded', conversation_state: 'idle' } as const;
+  page.jobs = page.jobs.map((job) => (job.id === next.id ? { ...job, ...over, ...fields } : job));
+  page.attempts = page.attempts.map((attempt) => ({ ...attempt, status: 'finished' }));
+  await act(async () =>
+    stream.onTurn({
+      state: over.state,
+      current_attempt_id: 12,
+      waiting_for_sign_in: false,
+      published_pr_url: null,
+    }),
+  );
+}
 
 describe('Side Chat', () => {
   it('is tested with a copied turn as the control plane reports it', () => {
@@ -188,19 +212,10 @@ describe('Side Chat', () => {
       waitingBody('Why keep the files?', { model: 'model-b' }),
     );
     expect(push).not.toHaveBeenCalled();
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith('side-3', expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    await act(async () => {
-      handler.onEvent({
-        id: 17,
-        seq: 17,
-        job_id: 'side-3',
-        turn_no: 3,
-        attempt_id: 12,
-        event_type: 'message',
-        payload: { text: 'Only this side reply.' },
-        created_at: null,
-      } as AgentThreadEventApi);
+    const stream = await streamOf('side-3');
+    act(() => {
+      stream.onAttempt(running());
+      stream.onRecord({ ...FIRST, kind: 'text', output: 'Only this side reply.' });
     });
     expect(await screen.findByText('Only this side reply.')).toBeVisible();
     expect(screen.queryByText('Inherited answer')).not.toBeInTheDocument();
@@ -208,102 +223,42 @@ describe('Side Chat', () => {
   });
 
   it('updates live agent activity as its child starts and completes a tool call', async () => {
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
-    const started: AgentThreadEventApi = {
-      id: 18,
-      seq: 18,
-      job_id: next.id,
-      turn_no: next.turn_no!,
-      attempt_id: 12,
-      event_type: 'lifecycle',
-      payload: { phase: 'init' },
-      created_at: null,
-    };
-    page.events = [started];
+    page.attempts = [running(happened('init'))];
     render(<SideChat {...props()} />);
     await send();
-    expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for the first response…',
-    );
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    const toolCall: AgentThreadEventApi = {
-      ...started,
-      id: 19,
-      seq: 19,
-      event_type: 'tool_use',
-      payload: { id: 'tool', name: 'Bash', input: { command: 'pwd' } },
-    };
-    await act(async () => {
-      page.events.push(toolCall);
-      handler.onEvent(toolCall);
-    });
-    await flushStream();
+    const status = await screen.findByRole('status', { name: 'Agent status' });
+    expect(status).toHaveTextContent('Waiting for the first response…');
+    const stream = await streamOf();
+    const call = { ...FIRST, seq: 2, no: 2 };
+    act(() => stream.onRecord({ ...call, kind: 'tool', name: 'Bash', input: { command: 'pwd' } }));
     // The status names the command the call runs.
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Running pwd');
+    await waitFor(() => expect(status).toHaveTextContent('Running pwd'));
 
-    const toolResult: AgentThreadEventApi = {
-      ...started,
-      id: 20,
-      seq: 20,
-      event_type: 'tool_result',
-      payload: { tool_use_id: 'tool', content: 'done' },
-    };
-    await act(async () => {
-      page.events.push(toolResult);
-      handler.onEvent(toolResult);
-    });
-    await flushStream();
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
+    act(() => stream.onRecord({ ...call, seq: 3, record: 'end', output: 'done' }));
+    await waitFor(() => expect(status).toHaveTextContent('Thinking…'));
 
-    await act(async () => {
-      page.jobs = page.jobs.map((job) =>
-        job.id === next.id ? { ...job, state: 'succeeded', conversation_state: 'idle' } : job,
-      );
-      handler.onFinished?.({ state: 'succeeded', published_pr_url: null });
-    });
-    await waitFor(() =>
-      expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument(),
-    );
+    await finish(stream);
+    await waitFor(() => expect(status).not.toBeInTheDocument());
   });
 
   it('says a request being retried in its one row, as Chat does, without a second status', async () => {
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
-    const retry: AgentThreadEventApi = {
-      id: 18,
-      seq: 18,
-      job_id: next.id,
-      turn_no: next.turn_no!,
-      attempt_id: 12,
-      event_type: 'lifecycle',
-      payload: { phase: 'api_retry', attempt: 1, max_retries: 15, retry_delay_ms: 18000 },
-      created_at: null,
-    };
-    page.events = [retry];
+    const wait = { attempt: 1, max_retries: 15, retry_delay_ms: 18000 };
+    page.attempts = [running(happened('api_retry', wait))];
     render(<SideChat {...props()} />);
     await send();
     expect(
       await screen.findByText(/^The model provider is busy\. Retrying \(1 of 15\)/),
     ).toBeVisible();
     // The one live region is there for the next words, and says none.
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(/^$/);
+    const status = screen.getByRole('status', { name: 'Agent status' });
+    expect(status).toHaveTextContent(/^$/);
 
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    const thinking: AgentThreadEventApi = {
-      ...retry,
-      id: 19,
-      seq: 19,
-      event_type: 'thinking',
-      payload: { text: 'Reading the files.' },
-    };
-    await act(async () => {
-      page.events.push(thinking);
-      handler.onEvent(thinking);
-    });
-    await flushStream();
-    expect(screen.getByText('The model provider was busy. Retried 1 time.')).toBeVisible();
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
+    const stream = await streamOf();
+    act(() =>
+      stream.onRecord({ ...FIRST, seq: 2, no: 2, kind: 'thinking', output: 'Reading the files.' }),
+    );
+    expect(await screen.findByText('The model provider was busy. Retried 1 time.')).toBeVisible();
+    expect(status).toHaveTextContent('Thinking…');
   });
 
   it('stops only the child and preserves an unsent draft when its native context is lost', async () => {
@@ -324,8 +279,7 @@ describe('Side Chat', () => {
     page.jobs = page.jobs.map((job) =>
       job.id === next.id ? { ...job, state: 'succeeded', conversation_state: 'idle' } : job,
     );
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    expect(handler.signal?.aborted).toBe(true);
+    expect((await streamOf()).signal?.aborted).toBe(true);
     const hiddenReceipt = JSON.parse(localStorage.getItem(conversationReadStorageKey(userId))!);
     expect(hiddenReceipt.receipts.side.jobId).not.toBe('side-3');
     view.rerender(<SideChat {...props()} />);
@@ -407,16 +361,10 @@ describe('Side Chat review regressions', () => {
       state: 'cancelled',
       conversation_state: 'idle',
     });
-    page.events = [11, 12].map((id) => ({
-      id,
-      seq: id,
-      attempt_id: id,
-      job_id: next.id,
-      turn_no: 3,
-      event_type: 'message',
-      payload: { text: id === 11 ? 'Abandoned attempt' : 'Latest attempt' },
-      created_at: null,
-    }));
+    page.attempts = [
+      { ...running(text('Latest attempt')), attempt_no: 2, status: 'cancelled' },
+      { ...running(text('Abandoned attempt')), attempt_id: 11, status: 'superseded' },
+    ];
     render(<SideChat {...props()} />);
     expect(await screen.findByText('Latest attempt')).toBeVisible();
     expect(screen.queryByText('Abandoned attempt')).not.toBeInTheDocument();
@@ -472,23 +420,11 @@ describe('fixing completed side chat reviews', () => {
   }
 
   it('offers fixes after the live review succeeds and starts one fix turn in the same child', async () => {
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
     render(<SideChat {...props()} tab={reviewTab} />);
     await screen.findByRole('button', { name: 'Stop side chat' });
     expect(screen.queryByRole('button', { name: 'Fix issues' })).not.toBeInTheDocument();
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
-    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
-    await act(async () => {
-      page.jobs = page.jobs.map((job) => {
-        if (job.id !== next.id) return job;
-        return {
-          ...job,
-          state: 'succeeded',
-          conversation_state: 'idle',
-          published_pr_url: 'https://github.com/owner/project/pull/1',
-        };
-      });
-      handler.onFinished?.({ state: 'succeeded', published_pr_url: null });
+    await finish(await streamOf(), {
+      published_pr_url: 'https://github.com/owner/project/pull/1',
     });
     const fixButton = await screen.findByRole('button', { name: 'Fix issues' });
     await waitFor(() => expectReady(fixButton));
@@ -518,7 +454,7 @@ describe('fixing completed side chat reviews', () => {
       page.jobs.push(fixJob);
       finishFix({ pending: null, job: fixJob });
     });
-    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(fixJob.id, expect.anything()));
+    await streamOf(fixJob.id);
     expect(screen.queryByRole('button', { name: 'Fix issues' })).not.toBeInTheDocument();
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
     expect(vi.mocked(submitThreadMessage).mock.calls.map(([threadId]) => threadId)).toEqual([

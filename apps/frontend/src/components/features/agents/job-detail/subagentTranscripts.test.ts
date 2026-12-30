@@ -2,67 +2,44 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
-import { displayEvents, ownedBySubagent, subagentDisplayEvents } from '../adapt/transcriptFold';
+import { attemptLog, call, text, told } from '@/test/trajectories';
+import { turnRows } from '../adapt/turnRows';
 import { turnActivityOverview, type OverviewSubagent } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
+import { createStepsReader } from '../trajectory/trajectorySteps';
 import type { AgentEvent } from '../types';
-import { useSubagentTranscripts } from './subagentTranscripts';
+import { subagentSteps, useSubagentTranscripts } from './subagentTranscripts';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import { useOpenSubagent } from './useOpenSubagent';
 
-vi.mock('../adapt/transcriptFold', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../adapt/transcriptFold')>();
-  return {
-    ...original,
-    ownedBySubagent: vi.fn(original.ownedBySubagent),
-    subagentDisplayEvents: vi.fn(original.subagentDisplayEvents),
-  };
-});
-const owned = vi.mocked(ownedBySubagent);
-const folded = vi.mocked(subagentDisplayEvents);
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-});
+type Told = ReturnType<typeof told>;
 
-function stored(
-  id: number,
-  eventType: string,
-  payload: Record<string, unknown>,
-  { jobId = 'job-a', attemptId = 1 } = {},
-): AgentThreadEventApi {
-  return {
-    id,
-    job_id: jobId,
-    turn_no: 1,
-    attempt_id: attemptId,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: null,
-  };
-}
+afterEach(cleanup);
 
-function read(id: number, parent: string, file: string, scope?: Parameters<typeof stored>[3]) {
-  return stored(
-    id,
-    'tool_use',
-    { id: `read-${id}`, name: 'Read', input: { file_path: file }, parent_tool_use_id: parent },
-    scope,
-  );
-}
-
+/** The calls that start two subagents: spans 1 and 2 of their attempt. */
 const LAUNCHES = [
-  stored(1, 'tool_use', { id: 'toolu_a', name: 'Agent', input: { description: 'First' } }),
-  stored(2, 'tool_use', { id: 'toolu_b', name: 'Agent', input: { description: 'Second' } }),
-  stored(3, 'tool_result', { tool_use_id: 'toolu_a', content: 'First done' }),
-  stored(4, 'tool_result', { tool_use_id: 'toolu_b', content: 'Second done' }),
+  call('Agent', { description: 'First' }, 'First done'),
+  call('Agent', { description: 'Second' }, 'Second done'),
 ];
-const [FIRST, SECOND] = turnActivityOverview(
-  displayEvents(LAUNCHES).map((event) => ({ ...event, attemptNo: 1 })),
-).subagents;
+
+/** A read by the subagent that span `agent` started, on the Codex thread `thread` if it has one. */
+const read = (agent: number, file: string, thread?: string) =>
+  call('Read', { file_path: file }, null, {
+    agent,
+    data: thread ? { agent_thread_id: thread } : {},
+  });
+
+const log = (spans: Told[], fields: Partial<AttemptLog> = {}) =>
+  attemptLog(spans, { job_id: 'job-a', ...fields });
+const held = (...logs: AttemptLog[]) => withRead(NO_TRAJECTORY, logs);
+/** The turn whose attempt did `spans` after it started the two subagents. */
+const ran = (...spans: Told[]) => held(log([...LAUNCHES, ...spans]));
+
+const [FIRST, SECOND] = turnActivityOverview(turnRows([log(LAUNCHES)])).subagents;
 
 function files(rows: AgentEvent[]): unknown[] {
   return rows.flatMap((row) =>
@@ -70,132 +47,117 @@ function files(rows: AgentEvent[]): unknown[] {
   );
 }
 
-function subagentTranscript(
-  events: readonly AgentThreadEventApi[],
-  jobId: string,
-  agent: OverviewSubagent,
-  threadJobs: readonly AgentJobApi[],
-): AgentEvent[] {
-  const subagents = [agent];
-  const { result } = renderHook(() =>
-    useSubagentTranscripts({ enabled: true, events, jobId, subagents, threadJobs }),
-  );
-  return result.current[0].events;
-}
-
-describe('a subagent’s transcript', () => {
-  it('reads the records it owns in the turn and attempt that started it', () => {
-    const events = [
-      ...LAUNCHES,
-      read(10, 'toolu_a', 'src/first.py'),
-      read(11, 'toolu_b', 'src/second.py'),
-      // Another attempt and another turn may reuse the call's id.
-      read(12, 'toolu_a', 'src/retried.py', { attemptId: 2 }),
-      read(13, 'toolu_a', 'src/elsewhere.py', { jobId: 'job-b' }),
-    ];
-
-    expect(files(subagentTranscript(events, 'job-a', FIRST, []))).toEqual(['src/first.py']);
-    expect(files(subagentTranscript(events, 'job-a', SECOND, []))).toEqual(['src/second.py']);
-  });
+const codex = (agent: OverviewSubagent, targets: string[]): OverviewSubagent => ({
+  ...agent,
+  activity: { ...agent.activity, targets },
 });
 
 describe('every box’s transcript', () => {
-  const props = (events: AgentThreadEventApi[], enabled = true) => ({
-    enabled,
-    events,
+  const props = (trajectory: Trajectory, subagents = [FIRST, SECOND]) => ({
+    enabled: true,
+    trajectory,
     jobId: 'job-a',
-    subagents: [FIRST, SECOND],
-    threadJobs: [],
+    subagents,
+    threadJobs: [] as AgentJobApi[],
+  });
+  const transcripts = (...given: Parameters<typeof props>) =>
+    renderHook(() => useSubagentTranscripts(props(...given))).result.current.map(({ events }) =>
+      files(events),
+    );
+
+  it('has what its subagent did in the turn and attempt that started it', () => {
+    const trajectory = held(
+      log([...LAUNCHES, read(1, 'src/first.py'), read(2, 'src/second.py')]),
+      // The spans of another attempt and another turn have the same numbers.
+      log([...LAUNCHES, read(1, 'src/retried.py')], { attempt_id: 2, attempt_no: 2 }),
+      log([...LAUNCHES, read(1, 'src/elsewhere.py')], { attempt_id: 3, job_id: 'job-b' }),
+    );
+    expect(transcripts(trajectory)).toEqual([['src/first.py'], ['src/second.py']]);
   });
 
-  it('keeps a box’s rows while only another subagent records', () => {
-    const before = [...LAUNCHES, read(10, 'toolu_a', 'src/first.py')];
+  it('keeps its rows while only another subagent or the main agent goes on', () => {
+    // The spans that nothing more was told of stay the objects they were, as in the page's store.
+    const known = log([...LAUNCHES, read(1, 'src/first.py')]);
+    const grown = (more: Told) => {
+      const { spans } = log([...LAUNCHES, read(1, 'src/first.py'), more]);
+      return held({ ...known, spans: [...known.spans, ...spans.slice(known.spans.length)] });
+    };
     const { result, rerender } = renderHook((input) => useSubagentTranscripts(input), {
-      initialProps: props(before),
+      initialProps: props(held(known)),
     });
-    const [first, second] = result.current;
-    expect(first.agent).toBe(FIRST);
-    expect(files(first.events)).toEqual(['src/first.py']);
+    const [before, second] = result.current;
+    expect(before.agent).toBe(FIRST);
+    expect(files(before.events)).toEqual(['src/first.py']);
     expect(second.events).toEqual([]);
 
-    // The stream appends, so the records already read keep their identity.
-    const arrived = [...before, read(11, 'toolu_b', 'src/second.py')];
-    rerender(props(arrived));
-    expect(result.current[0].events).toBe(first.events);
+    rerender(props(grown(read(2, 'src/second.py'))));
+    expect(result.current[0].events).toBe(before.events);
     expect(files(result.current[1].events)).toEqual(['src/second.py']);
 
-    const unchanged = result.current;
-    rerender(props([...arrived, stored(20, 'message', { text: 'The main agent’s own' })]));
-    expect(result.current[0].events).toBe(unchanged[0].events);
-    expect(result.current[1].events).toBe(unchanged[1].events);
+    rerender(props(grown(text('The main agent’s own'))));
+    expect(result.current[0].events).toBe(before.events);
   });
 
-  it('asks only of the records that name a subagent, however long the run is', () => {
-    const chatter = Array.from({ length: 1_000 }, (_, at) =>
-      stored(100 + at, 'message', { text: `Line ${at}` }),
+  it('gives what was done to the Codex thread it names over the call it names, in order', () => {
+    const trajectory = ran(
+      read(2, 'other-call.py', 'thread-a2'),
+      read(1, 'other-thread.py', 'thread-b'),
+      read(1, 'no-thread.py'),
+      read(1, 'both.py', 'thread-a1'),
     );
-    const events = [...LAUNCHES, ...chatter, read(2_000, 'toolu_a', 'src/first.py')];
-    const { result, rerender } = renderHook((input) => useSubagentTranscripts(input), {
-      initialProps: props(events),
-    });
-    expect(files(result.current[0].events)).toEqual(['src/first.py']);
-    expect(owned.mock.calls.length).toBeLessThanOrEqual(1);
-
-    owned.mockClear();
-    rerender(props([...events, read(2_001, 'toolu_b', 'src/second.py')]));
-    expect(files(result.current[1].events)).toEqual(['src/second.py']);
-    expect(owned.mock.calls.length).toBeLessThanOrEqual(2);
-  });
-
-  it('gives a record to the Codex thread it names over the call it names, in order', () => {
-    const codex = (agent: OverviewSubagent, targets: string[]): OverviewSubagent => ({
-      ...agent,
-      activity: { ...agent.activity, targets },
-    });
-    const on = (id: number, parent: string, thread: string | undefined, file: string) => {
-      const event = read(id, parent, file);
-      return { ...event, payload: { ...event.payload, agent_thread_id: thread } };
-    };
-    const events = [
-      ...LAUNCHES,
-      on(10, 'toolu_b', 'thread-a2', 'other-call.py'),
-      on(11, 'toolu_a', 'thread-b', 'other-thread.py'),
-      on(12, 'toolu_a', undefined, 'no-thread.py'),
-      on(13, 'toolu_a', 'thread-a1', 'both.py'),
-    ];
-    const first = subagentTranscript(events, 'job-a', codex(FIRST, ['thread-a1', 'thread-a2']), []);
-    expect(files(first)).toEqual(['other-call.py', 'no-thread.py', 'both.py']);
-    const second = subagentTranscript(events, 'job-a', codex(SECOND, ['thread-b']), []);
-    expect(files(second)).toEqual(['other-thread.py']);
+    const agents = [codex(FIRST, ['thread-a1', 'thread-a2']), codex(SECOND, ['thread-b'])];
+    expect(transcripts(trajectory, agents)).toEqual([
+      ['other-call.py', 'no-thread.py', 'both.py'],
+      ['other-thread.py'],
+    ]);
   });
 
   it('says a call was stopped by the owner once the turn’s Stop is known', () => {
-    const events = [
-      ...LAUNCHES,
-      read(10, 'toolu_a', 'src/first.py'),
-      stored(11, 'status', { phase: 'cancelled' }),
-    ];
+    const trajectory = ran({ ...read(1, 'src/first.py'), state: 'stopped' });
     const turn = (cancel_requested: boolean) =>
       jobRow({ id: 'job-a', state: 'cancelled', current_attempt_id: 1, cancel_requested });
     const { result, rerender } = renderHook(
-      (asked: boolean) => useSubagentTranscripts({ ...props(events), threadJobs: [turn(asked)] }),
+      (asked: boolean) =>
+        useSubagentTranscripts({ ...props(trajectory), threadJobs: [turn(asked)] }),
       { initialProps: false },
     );
-    const before = result.current[0].events;
+    expect(result.current[0].events).toMatchObject([{ stoppedByOwner: undefined }]);
     rerender(true);
-    expect(result.current[0].events).not.toBe(before);
-    expect(folded).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({ cancel_requested: true }),
-    );
+    expect(result.current[0].events).toMatchObject([{ stoppedByOwner: true }]);
   });
 
   it('reads nothing while the pane is closed', () => {
     const { result } = renderHook(() =>
-      useSubagentTranscripts(props([...LAUNCHES, read(10, 'toolu_a', 'src/first.py')], false)),
+      useSubagentTranscripts({ ...props(ran(read(1, 'src/first.py'))), enabled: false }),
     );
     expect(result.current).toEqual([]);
+  });
+});
+
+describe('the trajectory narrowed to one subagent', () => {
+  const stepsOf = (trajectory: Trajectory, agent: OverviewSubagent) =>
+    subagentSteps(createStepsReader()(trajectory, []), agent).map(({ key }) => key);
+
+  it('has the call that started it, then its steps in that attempt', () => {
+    const trajectory = held(
+      log([...LAUNCHES, read(1, 'a.py'), read(2, 'b.py'), text('Main'), read(1, 'c.py')]),
+      log([...LAUNCHES, read(1, 'retried.py')], { attempt_id: 2, attempt_no: 2 }),
+    );
+    expect(stepsOf(trajectory, FIRST)).toEqual(['1:1', '1:3', '1:6']);
+    expect(stepsOf(trajectory, SECOND)).toEqual(['1:2', '1:4']);
+  });
+
+  it('has the steps of its own Codex threads', () => {
+    const trajectory = ran(
+      read(2, 'other-call.py', 'thread-a2'),
+      read(1, 'other-thread.py', 'thread-b'),
+      read(1, 'both.py', 'thread-a1'),
+    );
+    expect(stepsOf(trajectory, codex(FIRST, ['thread-a1', 'thread-a2']))).toEqual([
+      '1:1',
+      '1:3',
+      '1:5',
+    ]);
   });
 });
 
@@ -205,7 +167,7 @@ describe('the subagent open in Chat', () => {
     jobId: 'job-a',
     displayNo: 1,
     messages: [],
-    events: displayEvents(LAUNCHES).map((event) => ({ ...event, attemptNo: 1 })),
+    events: turnRows([log(LAUNCHES)]),
     fallbackResponses: [],
     promptCard: null,
     forkable: false,
@@ -224,30 +186,18 @@ describe('the subagent open in Chat', () => {
   } as unknown as JobDetailPanels;
   const t = (() => '') as unknown as Parameters<typeof useOpenSubagent>[0]['t'];
 
-  it('is folded again only when it records something itself', () => {
-    const { result, rerender } = renderHook(
-      (events: AgentThreadEventApi[]) =>
-        useOpenSubagent({ panels, currentTurn: turn, historyTurns, events, threadJobs, t }),
-      { initialProps: [...LAUNCHES, read(10, 'toolu_a', 'src/first.py')] },
+  it('shows what the subagent did', () => {
+    const { result } = renderHook(() =>
+      useOpenSubagent({
+        panels,
+        currentTurn: turn,
+        historyTurns,
+        trajectory: ran(read(1, 'src/first.py'), read(2, 'src/second.py')),
+        threadJobs,
+        t,
+      }),
     );
-    const before = result.current.subagentEvents;
-    expect(files(before)).toEqual(['src/first.py']);
-
-    const others = [
-      ...LAUNCHES,
-      read(10, 'toolu_a', 'src/first.py'),
-      read(11, 'toolu_b', 'src/second.py'),
-    ];
-    // The records already read keep their identity, as in the page's store.
-    rerender(others);
-    const settled = result.current.subagentEvents;
-    folded.mockClear();
-    rerender([...others, stored(20, 'message', { text: 'The main agent’s own' })]);
-    expect(folded).not.toHaveBeenCalled();
-    expect(result.current.subagentEvents).toBe(settled);
-
-    rerender([...others, read(21, 'toolu_a', 'src/third.py')]);
-    expect(folded).toHaveBeenCalledOnce();
-    expect(files(result.current.subagentEvents)).toEqual(['src/first.py', 'src/third.py']);
+    expect(result.current.openSubagent?.key).toBe(FIRST.key);
+    expect(files(result.current.subagentEvents)).toEqual(['src/first.py']);
   });
 });

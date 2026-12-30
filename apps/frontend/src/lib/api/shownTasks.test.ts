@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { jobRow } from '@/test/agentJobs';
-import type { AgentThreadApi, AgentThreadEventApi } from './agents';
+import { attemptLog, text as said } from '@/test/trajectories';
+import type { AgentThreadApi } from './agents';
 import {
   createShownTasks,
   SHOWN_TASKS_MAX,
@@ -13,8 +14,7 @@ function task(name: string, { text = '', job = name }: { text?: string; job?: st
   return {
     job: row,
     thread: { thread_id: row.thread_id, jobs: [row], messages: [] } as unknown as AgentThreadApi,
-    events: [{ id: 1, job_id: job, payload: { text } }] as unknown as AgentThreadEventApi[],
-    after: 1,
+    trajectory: new Map([[job, [attemptLog([said(text)], { job_id: job })]]]),
     ended: true,
     prompts: new Map(),
   } satisfies ShownTask;

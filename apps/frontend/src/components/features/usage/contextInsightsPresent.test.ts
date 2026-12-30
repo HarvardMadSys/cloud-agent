@@ -124,7 +124,6 @@ describe('composition slices', () => {
       ],
       total_tokens: 400,
       turns: 2,
-      turns_profiled: 2,
       turns_truncated: 0,
     },
   };

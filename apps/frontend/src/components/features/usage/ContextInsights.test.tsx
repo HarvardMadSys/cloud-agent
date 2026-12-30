@@ -15,7 +15,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 
-import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
+import { ContextInsights } from './ContextInsights';
 import { usageInsights } from './usageReads';
 
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
@@ -64,7 +64,6 @@ function row(id: string, overrides: Partial<ConversationContext> = {}): Conversa
     runtimes: ['codex'],
     models: ['gpt-5'],
     attempts: 3,
-    attempts_profiled: 3,
     main_requests: 40,
     subagent_requests: 0,
     peak_prompt_tokens: 120_000,
@@ -91,7 +90,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
       deleted_conversation_runs: 4,
       turns: 9,
     },
-    profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [
       row('a'),
       row('b', {
@@ -223,80 +221,25 @@ describe('ContextInsights', () => {
     expect(largest).toHaveTextContent('Size not reported');
   });
 
-  it('says the ranking is incomplete and asks again until it is', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+  it('keeps the rows of Show more when a later page fails and is asked for again', async () => {
+    show();
+    await screen.findByRole('link', { name: 'Conversation a' });
     vi.mocked(getContextInsights)
-      .mockResolvedValueOnce(
-        page({
-          profiling: {
-            pending_attempts: 120,
-            pending_capped: false,
-            complete: false,
-          },
-        }),
-      )
-      .mockResolvedValue(page());
-    const arm = vi.spyOn(window, 'setTimeout');
-    show();
-    expect(
-      await screen.findByText(/Attempts still to read: 120\. Numbers and order can change/),
-    ).toBeInTheDocument();
-    // The retry is armed by an effect that runs after the page is shown, not
-    // with it; advancing the clock before then would skip the retry.
-    await waitFor(() => expect(arm).toHaveBeenCalledWith(expect.any(Function), PROFILING_RETRY_MS));
-    await act(async () => {
-      vi.advanceTimersByTime(PROFILING_RETRY_MS);
-    });
-    await waitFor(() => expect(getContextInsights).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(screen.queryByText(/Attempts still to read/)).not.toBeInTheDocument(),
-    );
-  });
-
-  it('asks again as soon as a tab hidden meanwhile is shown', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
-    vi.mocked(getContextInsights).mockImplementation(async () =>
-      page({ profiling: { pending_attempts: 9, pending_capped: false, complete: false } }),
-    );
-    show();
-    await pass(0);
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    fireEvent(document, new Event('visibilitychange'));
-    await pass(PROFILING_RETRY_MS * 4);
-    expect(getContextInsights).toHaveBeenCalledTimes(1);
-
-    hidden.mockReturnValue(false);
-    state.mockReturnValue('visible');
-    fireEvent(document, new Event('visibilitychange'));
-    await pass(0);
-    expect(getContextInsights).toHaveBeenCalledTimes(2);
-    await pass(PROFILING_RETRY_MS);
-    expect(getContextInsights).toHaveBeenCalledTimes(3);
-    hidden.mockRestore();
-    state.mockRestore();
-  });
-
-  it('keeps the rows of Show more, also one being read, when it asks again', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    const reading = (pending_attempts: number) =>
-      page({ profiling: { pending_attempts, pending_capped: false, complete: false } });
-    vi.mocked(getContextInsights).mockResolvedValue(reading(120));
-    show();
-    await screen.findByText(/Attempts still to read: 120\./);
-    const more = deferred<ContextInsightsPage>();
-    vi.mocked(getContextInsights).mockReturnValueOnce(more.promise);
-    vi.mocked(getContextInsights).mockResolvedValue(reading(60));
+      .mockResolvedValueOnce(page({ conversations: [row('c')], next_cursor: 'next-2' }))
+      .mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
-    await act(async () => more.resolve(page({ conversations: [row('c')], next_cursor: null })));
+    expect(await screen.findByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument(),
+    );
+    expect(getContextInsights).toHaveBeenCalledTimes(4);
     expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
-
-    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
-    expect(screen.getByText(/Attempts still to read: 60\./)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(getContextInsights).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: 'next-2' }),
+    );
 
     // Another order is another list.
     fireEvent.click(screen.getByRole('combobox', { name: 'Sort by' }));

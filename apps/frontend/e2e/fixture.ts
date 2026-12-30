@@ -1,6 +1,7 @@
 // What the specs share: the API fixture's controls (`service.mjs`) and a few readings of the page.
 import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
 import { expect } from './network-change';
+import type { Saying } from './turns';
 
 export const USE_CASE = 'How will you use Browser Regression Fixture?';
 
@@ -40,13 +41,15 @@ export async function emit(request: APIRequestContext, data: Record<string, unkn
   return response.json();
 }
 
-/** Sends `events` down the open task's stream, once the page has opened it. */
-export async function emitEvents(request: APIRequestContext, events: unknown[]) {
-  await expect(async () => {
-    const { streams } = await emit(request, { job: 'source' });
-    expect(streams).toBeGreaterThan(0);
-  }).toPass();
-  await emit(request, { job: 'source', events });
+/** The log of a task's running attempt gains `records`, once the page follows the turn. */
+export async function emitRecords(request: APIRequestContext, records: Saying[], job = 'source') {
+  await streaming(request, job);
+  await emit(request, { job, records });
+}
+
+/** Waits until the page follows the running turn of a task over its stream. */
+export async function streaming(request: APIRequestContext, job = 'source') {
+  await expect.poll(async () => (await emit(request, { job })).streams).toBeGreaterThan(0);
 }
 
 /** An unknown API call means that the page has a dependency the fixture does not serve. */
@@ -91,20 +94,6 @@ export function recordApi(page: Page) {
 }
 
 export const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
-
-/** One of the stored events of the turn of `source`, recorded `secondsAgo` before now. */
-export function event(id: number, event_type: string, payload: object, secondsAgo = 0) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: ago(secondsAgo),
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
 
 export async function box(locator: Locator) {
   const found = await locator.boundingBox();
@@ -159,6 +148,22 @@ export async function outlineGone(page: Page) {
 
 /** In an upright window, whether the page is drawn for a phone (`src/lib/phoneQuery.ts`). */
 const onPhone = (page: Page) => page.viewportSize()!.width < 640;
+
+/** The button in a phone's bar; its name says how many tasks wait for the reader. */
+export const listButton = (page: Page) => page.getByRole('button', { name: /^Expand task list/ });
+
+/**
+ * Holds a finger on `target` until a menu is open. Playwright's touchscreen only taps, so the press
+ * goes to Chromium directly.
+ */
+export async function holdDown(page: Page, target: Locator) {
+  const { x, y, width, height } = await box(target);
+  const point = { x: x + width / 3, y: y + height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await expect(page.getByRole('menu')).toBeVisible();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
 
 export const taskActions = (page: Page) =>
   page.getByRole('button', { name: 'Task actions', exact: true });

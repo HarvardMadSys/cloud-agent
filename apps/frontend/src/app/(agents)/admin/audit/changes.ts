@@ -102,16 +102,15 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-/** The fields that hold the ID of a cloud account or an SSH key, which have no other name. */
-export const HOLDS_CONNECTION: ReadonlyMap<string, string> = new Map([
-  ['connection_id', 'Cloud account'],
-  ['ssh_connection_id', 'SSH key'],
-]);
+/** Whether a field holds the ID of a cloud account (`connection_id`) or of an SSH key. */
+export const holdsConnection = (field: string) => field.endsWith('connection_id');
 
 /** The name the setting has now, with its key where another setting has the same name. */
 export function changeField(field: string, definitions: NamedSetting[]): string {
   const label = definitions.find((item) => item.key === field)?.label;
-  if (!label) return HOLDS_CONNECTION.get(field) ?? field;
+  if (!label && holdsConnection(field))
+    return field === 'connection_id' ? 'Cloud account' : 'SSH key';
+  if (!label) return field;
   const shared = definitions.some((item) => item.label === label && item.key !== field);
   return shared ? `${label} (${field})` : label;
 }
@@ -130,7 +129,7 @@ function settingValue(value: unknown, setting: NamedSetting): string | undefined
 function textValue(value: string, field: string, names?: RecordNames): string {
   const name = names?.known.get(value)?.name;
   if (name !== undefined) return name;
-  return HOLDS_CONNECTION.has(field) && names?.gone.has(value) ? `${value} (removed)` : value;
+  return holdsConnection(field) && names?.gone.has(value) ? `${value} (removed)` : value;
 }
 
 export function changeValue(

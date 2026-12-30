@@ -6,7 +6,6 @@ export const accountAdminEn = english({
   'adminAccounts.view.people': 'People',
   'adminAccounts.view.teams': 'Teams',
   'adminAccounts.filter.pending': 'Waiting for review',
-  'adminAccounts.filter.approved': 'Approved',
   'adminAccounts.filter.rejected': 'Declined',
   'adminAccounts.filter.revoked': 'Access withdrawn',
   'adminAccounts.filter.notApplied': 'Not applied',
@@ -19,7 +18,6 @@ export const accountAdminEn = english({
   'adminAccounts.sort.lastLogin': 'Recently signed in',
   'adminAccounts.search': 'Search accounts',
   'adminAccounts.searchPlaceholder': 'Name, email, phone or ID',
-  'adminAccounts.applicationStatus': 'Application status',
   'adminAccounts.accountState': 'Account state',
   'adminAccounts.sortLabel': 'Sort',
   'adminAccounts.refresh': 'Refresh',
@@ -349,6 +347,7 @@ export const accountAdminEn = english({
   'adminAccounts.mail.back': 'Back',
   'adminAccounts.mail.doubt': 'An earlier attempt may already have been sent.',
   'adminAccounts.mail.from': 'From',
+  'adminAccounts.mail.noSender': 'Not set up',
   'adminAccounts.mail.doubtRepeatable':
     'An earlier attempt may already have been sent. If it was, sending it again does not send it twice.',
   'adminAccounts.mail.gone':

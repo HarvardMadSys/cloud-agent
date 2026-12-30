@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { answerQueue } from '@/test/jobDetailPage';
+import { answerQueue, did } from '@/test/jobDetailPage';
+import { text } from '@/test/trajectories';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
@@ -7,7 +8,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { type AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -16,34 +16,7 @@ import { JobDetail } from './JobDetail';
 
 answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
 
-const JOB = displayJob({
-  id: 'job-a',
-  threadId: 'thread-a',
-  title: 'Task thread-a',
-});
-
-const EVENTS: AgentThreadEventApi[] = [
-  {
-    id: 1,
-    job_id: 'job-a',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: 1,
-    event_type: 'tool_use',
-    payload: { id: 't1', name: 'Bash', input: { command: 'pytest -q' } },
-    created_at: '2026-08-19T10:00:00.000Z',
-  },
-  {
-    id: 2,
-    job_id: 'job-a',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: 2,
-    event_type: 'tool_result',
-    payload: { tool_use_id: 't1', content: '2 passed' },
-    created_at: '2026-08-19T10:00:05.000Z',
-  },
-];
+const JOB = displayJob({ id: 'job-a', threadId: 'thread-a', title: 'Task thread-a' });
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');
@@ -62,7 +35,7 @@ describe('the chat in Chinese', () => {
   it('names the conversation and the agent’s activity in it', async () => {
     render(
       <LocaleProvider>
-        <JobDetail job={JOB} events={EVENTS} threadJobs={[]} />
+        <JobDetail {...did(JOB, [text('Two tests pass.')])} />
       </LocaleProvider>,
     );
 
@@ -81,7 +54,7 @@ describe('the chat in Chinese', () => {
     };
     render(
       <LocaleProvider>
-        <JobDetail job={{ ...JOB, turnNo: 2, historyTurns: [earlier] }} threadJobs={[]} />
+        <JobDetail job={{ ...JOB, turnNo: 2, historyTurns: [earlier] }} />
       </LocaleProvider>,
     );
 
@@ -99,7 +72,7 @@ describe('a failed request in Chinese', () => {
     );
     render(
       <LocaleProvider>
-        <JobDetail job={JOB} events={EVENTS} threadJobs={[]} />
+        <JobDetail {...did(JOB, [text('Two tests pass.')])} />
       </LocaleProvider>,
     );
     const box = await screen.findByLabelText('添加后续消息');
@@ -117,7 +90,6 @@ describe('an idle or lost task in Chinese', () => {
       <LocaleProvider>
         <JobDetail
           job={{ ...JOB, sandboxId: 'asbx_a', nativeState: 'ready', residentState: 'stopped' }}
-          threadJobs={[]}
         />
       </LocaleProvider>,
     );
@@ -131,7 +103,6 @@ describe('an idle or lost task in Chinese', () => {
       <LocaleProvider>
         <JobDetail
           job={{ ...JOB, sandboxId: 'asbx_a', contextStatus: 'live', nativeState: 'lost' }}
-          threadJobs={[]}
         />
       </LocaleProvider>,
     );

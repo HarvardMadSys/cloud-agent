@@ -4,9 +4,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
-import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
+import type { ThreadCommandsApi } from '@/lib/api/agents';
+import {
+  getThreadContextCommands,
+  readAttemptRecords,
+  type AttemptRecords,
+} from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
+import type { TrajectoryRecord } from '@/lib/api/agents/spans';
+import { command, commandsPage } from '@/test/contextCalls';
 import { deferred } from '@/test/deferred';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
@@ -15,110 +21,46 @@ import { CommandExecutions } from './CommandExecutions';
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getThreadContextCommands: vi.fn(),
-  getEventContent: vi.fn(),
+  readAttemptRecords: vi.fn(),
 }));
 
 const mocked = vi.mocked(getThreadContextCommands);
-const mockedContent = vi.mocked(getEventContent);
+const mockedRecords = vi.mocked(readAttemptRecords);
 
-function execution(overrides: Partial<CommandExecutionApi> = {}): CommandExecutionApi {
-  return {
-    id: '1:c1',
-    job_id: 'j1',
-    turn_no: 1,
-    attempt_id: 1,
-    attempt_no: 1,
-    command: 'pytest -q',
-    command_truncated: false,
-    cwd: '/work',
-    status: 'completed',
-    exit_code: 0,
-    tool_error: false,
-    background: false,
-    superseded: false,
-    duration_ms: 1_200,
-    duration_basis: 'recorded',
-    at: '2026-10-30T09:00:00Z',
-    event_id: 1,
-    result_event_id: 2,
-    output_preview: 'ok',
-    output_chars: 2,
-    output_truncated: false,
-    program: 'pytest',
-    runtime: 'claude-code',
-    tool: 'Bash',
-    ...overrides,
-  };
-}
-
-const ROWS: CommandExecutionApi[] = [
-  execution({ id: '1:c1', event_id: 1 }),
-  execution({
-    id: '1:c2',
-    event_id: 2,
+const ROWS = [
+  command({ span_id: '1:1' }),
+  command({
+    span_id: '1:2',
     command: 'make build',
     program: 'make',
     status: 'failed',
     exit_code: 2,
-    tool_error: true,
     duration_ms: null,
-    duration_basis: null,
   }),
-  execution({
-    id: '1:c3',
-    event_id: 3,
+  command({
+    span_id: '1:3',
     command: 'npm run dev',
     program: 'npm',
     status: 'running',
     exit_code: null,
     background: true,
     duration_ms: 12_500,
-    duration_basis: 'events',
+    duration_measured: false,
   }),
 ];
-
-function page(overrides: Partial<ThreadCommandsApi> = {}): ThreadCommandsApi {
-  return {
-    generated_at: '2026-10-30T09:00:00Z',
-    slow_cutoff_ms: 10_000,
-    summary: {
-      total: 3,
-      settled: 2,
-      failed: 1,
-      failure_rate: 0.5,
-      cumulative_ms: 13_700,
-      durations_known: 2,
-      durations_missing: 1,
-      running: 0,
-      unknown: 0,
-      duration_basis: 'recorded',
-      background: 1,
-    },
-    coverage: {
-      executions_total: 3,
-      executions_covered: 3,
-      truncated: false,
-      copied_jobs_excluded: 0,
-      unsupported_runtimes: [],
-      results_partial: false,
-    },
-    counts: { all: 3, failed: 1, slow: 1, background: 1 },
-    attention: {
-      slowest: ROWS[2],
-      failing: { name: 'make', count: 1, share: 1 },
-      repeats: { command: 'pytest -q', count: 2 },
-      background: 1,
-    },
-    programs: [
-      { name: 'pytest', count: 2, share: 2 / 3 },
-      { name: 'make', count: 1, share: 1 / 3 },
-    ],
-    executions: ROWS,
-    page: { total: 3, next_cursor: null },
-    program: null,
-    ...overrides,
-  };
-}
+const PAGE = commandsPage(ROWS, {
+  counts: { all: 3, failed: 1, slow: 1, background: 1 },
+  attention: {
+    slowest: { command: 'npm run dev', duration_ms: 12_500 },
+    failing: { name: 'make', count: 1 },
+    repeats: { command: 'pytest -q', count: 2 },
+    background: 1,
+  },
+  programs: [
+    { name: 'pytest', count: 2, share: 2 / 3 },
+    { name: 'make', count: 1, share: 1 / 3 },
+  ],
+});
 
 function renderSection(props: Partial<Parameters<typeof CommandExecutions>[0]> = {}) {
   return render(
@@ -146,14 +88,14 @@ async function loadedSection(): Promise<HTMLElement> {
 beforeEach(() => {
   localStorage.clear();
   mocked.mockReset();
-  mockedContent.mockReset();
+  mockedRecords.mockReset();
 });
 
 afterEach(cleanup);
 
 describe('CommandExecutions', () => {
   it('shows the cumulative summary, the programs and a row per execution', async () => {
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     renderSection();
 
     const section = await loadedSection();
@@ -188,7 +130,7 @@ describe('CommandExecutions', () => {
   });
 
   it('expands a row to its command, cwd, result and navigation', async () => {
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     const onOpenPoint = vi.fn();
     const onOpenTurn = vi.fn();
     renderSection({ onOpenPoint, onOpenTurn });
@@ -202,13 +144,13 @@ describe('CommandExecutions', () => {
     expect(within(details).getByText('ok')).toBeInTheDocument();
 
     fireEvent.click(within(details).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'j1', turnNo: 1, eventId: 1 });
+    expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'j1', turnNo: 1, spanId: '1:1' });
     fireEvent.click(within(details).getByRole('button', { name: 'Open run' }));
     expect(onOpenTurn).toHaveBeenCalledWith('j1', 1);
   });
 
   it('filters by state through the server and keeps the chip counts', async () => {
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     renderSection();
     const filters = await screen.findByRole('group', { name: 'Show one kind of execution' });
     // The chips render before the first page; only their counts wait for it.
@@ -216,13 +158,7 @@ describe('CommandExecutions', () => {
       'aria-pressed',
       'true',
     );
-    mocked.mockResolvedValue(
-      page({
-        executions: [ROWS[1]],
-        counts: { all: 3, failed: 1, slow: 1, background: 1 },
-        page: { total: 1, next_cursor: null },
-      }),
-    );
+    mocked.mockResolvedValue(commandsPage([ROWS[1]], { counts: PAGE.counts }));
     fireEvent.click(within(filters).getByRole('button', { name: /^Failed\s*1$/ }));
     await waitFor(() =>
       expect(mocked).toHaveBeenLastCalledWith(
@@ -234,7 +170,7 @@ describe('CommandExecutions', () => {
   });
 
   it('sorts by slowest and by latest through the server', async () => {
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     renderSection();
     const sorts = await screen.findByRole('group', { name: 'Sort the list' });
     fireEvent.click(within(sorts).getByRole('button', { name: 'Slowest' }));
@@ -248,7 +184,7 @@ describe('CommandExecutions', () => {
   });
 
   it('searches the command text through the server after typing', async () => {
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       renderSection();
@@ -270,7 +206,7 @@ describe('CommandExecutions', () => {
   });
 
   it('narrows by program when a histogram row is chosen', async () => {
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     renderSection();
     const program = await screen.findByTitle('Filter the list to pytest');
     fireEvent.click(program);
@@ -285,28 +221,20 @@ describe('CommandExecutions', () => {
 
   it('appends the next page and never repeats a row', async () => {
     mocked.mockResolvedValue(
-      page({
-        page: { total: 3, next_cursor: 'next' },
-        executions: ROWS.slice(0, 2),
-      }),
+      commandsPage(ROWS.slice(0, 2), { page: { total: 3, next_cursor: 'next' } }),
     );
     renderSection();
     const more = await screen.findByRole('button', { name: 'Show more' });
-    mocked.mockResolvedValue(
-      page({
-        page: { total: 3, next_cursor: null },
-        executions: [ROWS[1], ROWS[2]],
-      }),
-    );
+    mocked.mockResolvedValue(commandsPage([ROWS[1], ROWS[2]]));
     fireEvent.click(more);
     const list = await screen.findByRole('list', { name: 'Command executions' });
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3));
   });
 
   it('says that the next page could not be read, and reads it again on Retry', async () => {
-    mocked.mockResolvedValueOnce(page({ page: { total: 3, next_cursor: 'next' } }));
+    mocked.mockResolvedValueOnce(commandsPage(ROWS, { page: { total: 4, next_cursor: 'next' } }));
     mocked.mockRejectedValueOnce(new Error('offline'));
-    mocked.mockResolvedValue(page({ executions: [execution({ id: '1:c4' })] }));
+    mocked.mockResolvedValue(commandsPage([command({ span_id: '1:4' })]));
     renderSection();
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     const failed = 'The rest of the list could not be read.';
@@ -321,14 +249,12 @@ describe('CommandExecutions', () => {
 
   it('says how much of the conversation this read covered', async () => {
     mocked.mockResolvedValue(
-      page({
+      commandsPage(ROWS, {
         coverage: {
           executions_total: 900,
           executions_covered: 500,
           truncated: true,
           copied_jobs_excluded: 2,
-          unsupported_runtimes: ['goose'],
-          results_partial: false,
         },
       }),
     );
@@ -340,91 +266,122 @@ describe('CommandExecutions', () => {
     expect(
       within(section).getByText('Runs copied from the original task are not counted: 2.'),
     ).toBeInTheDocument();
-    expect(
-      within(section).getByText(/command format is not recognized: goose/),
-    ).toBeInTheDocument();
   });
 
   it('is empty, and says so, when the conversation has no commands', async () => {
-    mocked.mockResolvedValue(
-      page({
-        summary: {
-          ...page().summary,
-          total: 0,
-          settled: 0,
-          failed: 0,
-          failure_rate: null,
-          cumulative_ms: 0,
-          durations_known: 0,
-          durations_missing: 0,
-          running: 0,
-          unknown: 0,
-          duration_basis: 'recorded',
-          background: 0,
-        },
-        counts: { all: 0, failed: 0, slow: 0, background: 0 },
-        attention: { slowest: null, failing: null, repeats: null, background: 0 },
-        programs: [],
-        executions: [],
-        page: { total: 0, next_cursor: null },
-      }),
-    );
+    mocked.mockResolvedValue(commandsPage([]));
     renderSection();
     expect(
       await screen.findByText('No commands are recorded for this task yet.'),
     ).toBeInTheDocument();
   });
 
-  it('loads a longer result only when asked, and renders it as text', async () => {
-    const long = execution({
-      output_preview: 'x'.repeat(3_000),
-      output_chars: 9_000,
+  /** The details of a command whose output is longer than its preview. */
+  async function longResult(): Promise<HTMLElement> {
+    const long = command({
+      span_id: '7:3',
+      job_id: 'j2',
+      output_preview: 'beg',
+      output_chars: 25,
       output_truncated: true,
     });
-    mocked.mockResolvedValue(page({ executions: [long], page: { total: 1, next_cursor: null } }));
-    mockedContent.mockResolvedValue({
-      event_id: 70,
-      event_type: 'tool_result',
-      phase: null,
-      offset: 0,
-      text: '<script>alert(1)</script>',
-      total_chars: 25,
-      truncated: false,
-      next_offset: null,
-    });
+    mocked.mockResolvedValue(commandsPage([long]));
     renderSection();
     const list = await screen.findByRole('list', { name: 'Command executions' });
     const item = within(list).getAllByRole('listitem')[0];
     fireEvent.click(within(item).getByRole('button', { expanded: false }));
-    const details = within(item).getByLabelText('Execution details');
+    return within(item).getByLabelText('Execution details');
+  }
+  const loadFull = (details: HTMLElement) =>
     fireEvent.click(within(details).getByRole('button', { name: 'Load the full result' }));
-    await waitFor(() =>
-      expect(within(details).getByText('<script>alert(1)</script>')).toBeInTheDocument(),
-    );
+  const opened: TrajectoryRecord = {
+    record: 'open',
+    seq: 5,
+    attempt_id: 7,
+    no: 3,
+    kind: 'tool',
+    name: 'Bash',
+  };
+
+  it('loads a longer result only when asked, and renders it as text', async () => {
+    const details = await longResult();
+    expect(within(details).getByText('The stored text is clipped.')).toBeInTheDocument();
+    expect(mockedRecords).not.toHaveBeenCalled();
+    const output = '<script>alert(1)</script>';
+    mockedRecords.mockResolvedValue({
+      records: [
+        opened,
+        { record: 'grow', seq: 6, attempt_id: 7, no: 3, text: 'as it ran' },
+        { record: 'end', seq: 7, attempt_id: 7, no: 3, state: 'done', output },
+      ],
+      whole: true,
+    });
+    loadFull(details);
+    expect(await within(details).findByText(output)).toBeInTheDocument();
     expect(details.querySelector('script')).toBeNull();
+    expect(mockedRecords).toHaveBeenCalledWith('j2', 7, { spans: [3] });
+    expect(within(details).queryByText('The stored text is clipped.')).toBeNull();
+    expect(within(details).queryByRole('button', { name: /Load/ })).toBeNull();
   });
 
-  it('shows a failure to load the longer result without losing the row', async () => {
-    const long = execution({ output_preview: 'x', output_chars: 9_000, output_truncated: true });
-    mocked.mockResolvedValue(page({ executions: [long], page: { total: 1, next_cursor: null } }));
-    mockedContent.mockRejectedValue(new Error('offline'));
-    renderSection();
-    const list = await screen.findByRole('list', { name: 'Command executions' });
-    const item = within(list).getAllByRole('listitem')[0];
-    fireEvent.click(within(item).getByRole('button', { expanded: false }));
-    const details = within(item).getByLabelText('Execution details');
-    fireEvent.click(within(details).getByRole('button', { name: 'Load the full result' }));
+  it('says that a result was stored cut, also after all of it is loaded', async () => {
+    const details = await longResult();
+    const facts = { output_truncated: true };
+    mockedRecords.mockResolvedValue({
+      records: [
+        opened,
+        { record: 'end', seq: 7, attempt_id: 7, no: 3, state: 'done', output: 'all', facts },
+      ],
+      whole: true,
+    });
+    loadFull(details);
+    expect(await within(details).findByText('all')).toBeInTheDocument();
+    expect(within(details).getByText('The stored text is clipped.')).toBeInTheDocument();
+    expect(within(details).queryByRole('button', { name: /Load/ })).toBeNull();
+  });
+
+  it('adds up what a command has printed so far', async () => {
+    const details = await longResult();
+    mockedRecords.mockResolvedValue({
+      records: [
+        opened,
+        { record: 'grow', seq: 6, attempt_id: 7, no: 3, text: 'one ' },
+        { record: 'grow', seq: 8, attempt_id: 7, no: 3, text: 'two' },
+      ],
+      whole: true,
+    });
+    loadFull(details);
+    expect(await within(details).findByText('one two')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.reject(new Error('offline'))],
+    ['is gone', () => Promise.resolve({ records: [], whole: true })],
+  ])('keeps the row when the longer result %s', async (_why, answer) => {
+    const details = await longResult();
+    mockedRecords.mockImplementation(answer);
+    loadFull(details);
     expect(await within(details).findByRole('alert')).toHaveTextContent(
       'The full result could not be loaded.',
     );
+    expect(within(details).getByText('beg')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['stopped', 'Stopped'],
+    ['left_running', 'Left running'],
+    ['unknown', 'Unknown'],
+  ] as const)('says that a command is %s, and does not call it failed', async (status, words) => {
+    mocked.mockResolvedValue(commandsPage([command({ status, exit_code: null })]));
+    renderSection();
+    const list = await screen.findByRole('list', { name: 'Command executions' });
+    expect(within(list).getByText(words)).toBeInTheDocument();
+    expect(within(list).queryByText(/✕|!/)).toBeNull();
   });
 
   it('shows nothing that claims a missing exit code is zero', async () => {
     mocked.mockResolvedValue(
-      page({
-        executions: [execution({ exit_code: null, status: 'unknown', duration_ms: null })],
-        page: { total: 1, next_cursor: null },
-      }),
+      commandsPage([command({ exit_code: null, status: 'unknown', duration_ms: null })]),
     );
     renderSection();
     const list = await screen.findByRole('list', { name: 'Command executions' });
@@ -441,7 +398,7 @@ it('refreshes a running turn with a request whose signal stays live, and renders
   let resolveSecond: ((value: ThreadCommandsApi) => void) | undefined;
   mocked.mockImplementationOnce(async (_job, _query, given) => {
     signal = given;
-    return page();
+    return PAGE;
   });
   mocked.mockImplementationOnce(
     (_job, _query, given) =>
@@ -461,11 +418,7 @@ it('refreshes a running turn with a request whose signal stays live, and renders
     await vi.advanceTimersByTimeAsync(5_100);
     await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
     expect(signal?.aborted).toBe(false);
-    resolveSecond!(
-      page({
-        executions: [execution({ id: '1:c1', status: 'completed', output_preview: 'finished' })],
-      }),
-    );
+    resolveSecond!(commandsPage([command({ status: 'completed', output_preview: 'finished' })]));
     const list = await screen.findByRole('list', { name: 'Command executions' });
     await waitFor(() =>
       expect(
@@ -479,8 +432,7 @@ it('refreshes a running turn with a request whose signal stays live, and renders
 
 describe('a refresh after Show more', () => {
   const rows = (id: number, next: string | null) =>
-    page({
-      executions: [execution({ id: `1:c${id}`, command: `run ${id}` })],
+    commandsPage([command({ span_id: `1:${id}`, command: `run ${id}` })], {
       page: { total: 2, next_cursor: next },
     });
   const commands = () => screen.getAllByText(/^run \d$/).map((row) => row.textContent);
@@ -570,14 +522,14 @@ it('reads once more when a turn stops running, so a settled command is not left 
     onOpenPoint: vi.fn(),
     onOpenTurn: vi.fn(),
   };
-  mocked.mockResolvedValue(page());
+  mocked.mockResolvedValue(PAGE);
   const { rerender } = render(
     <LocaleProvider>
       <CommandExecutions {...props} active />
     </LocaleProvider>,
   );
   await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
-  mocked.mockResolvedValue(page({ executions: [execution({ status: 'completed' })] }));
+  mocked.mockResolvedValue(commandsPage([command({ status: 'completed' })]));
   rerender(
     <LocaleProvider>
       <CommandExecutions {...props} active={false} />
@@ -586,73 +538,32 @@ it('reads once more when a turn stops running, so a settled command is not left 
   await waitFor(() => expect(mocked.mock.calls.length).toBeGreaterThanOrEqual(2));
 });
 
-it('drops detail state when a refreshed result replaces the old one', async () => {
-  const first = execution({
-    result_event_id: 2,
-    output_preview: 'old',
-    output_chars: 3,
-    output_truncated: true,
-  });
-  mocked.mockResolvedValueOnce(
-    page({ executions: [first], page: { total: 1, next_cursor: null } }),
-  );
-  let resolveContent: ((value: Awaited<ReturnType<typeof getEventContent>>) => void) | undefined;
-  mockedContent.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        resolveContent = resolve;
-      }),
-  );
+it('drops the longer result of a command that went on', async () => {
+  const printing = { status: 'running', output_truncated: true } as const;
+  mocked.mockResolvedValueOnce(commandsPage([command({ ...printing, output_preview: 'old' })]));
+  const records = deferred<AttemptRecords>();
+  mockedRecords.mockReturnValue(records.promise);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    render(
-      <LocaleProvider>
-        <CommandExecutions jobId="j1" active onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
-      </LocaleProvider>,
-    );
+    renderSection({ active: true });
     const list = await screen.findByRole('list', { name: 'Command executions' });
-    const item = within(list).getAllByRole('listitem')[0];
-    fireEvent.click(within(item).getByRole('button', { expanded: false }));
-    const details = within(item).getByLabelText('Execution details');
-    fireEvent.click(within(details).getByRole('button', { name: 'Load the full result' }));
+    fireEvent.click(within(list).getAllByRole('button', { expanded: false })[0]);
+    fireEvent.click(within(list).getByRole('button', { name: 'Load the full result' }));
 
-    // A periodic refresh moves the same execution to a new result while the
-    // old content fetch is still in flight.
-    mocked.mockResolvedValue(
-      page({
-        executions: [execution({ result_event_id: 9, output_preview: 'new', output_chars: 3 })],
-        page: { total: 1, next_cursor: null },
-      }),
-    );
+    // A refresh finds that the command is over while the longer result is still being read.
+    mocked.mockResolvedValue(commandsPage([command({ output_preview: 'new' })]));
     await vi.advanceTimersByTimeAsync(5_100);
-    await waitFor(() => expect(screen.getByText('new')).toBeInTheDocument());
-    resolveContent?.({
-      event_id: 70,
-      event_type: 'tool_result',
-      phase: null,
-      offset: 0,
-      text: 'stale-old-text',
-      total_chars: 3,
-      truncated: false,
-      next_offset: null,
-    });
-    await waitFor(() => expect(screen.queryByText('stale-old-text')).toBeNull());
+    expect(await screen.findByText('new')).toBeInTheDocument();
+    const stale = { record: 'end', seq: 2, attempt_id: 1, no: 1, output: 'stale' } as const;
+    await act(async () => records.resolve({ records: [stale], whole: true }));
+    expect(screen.queryByText('stale')).toBeNull();
   } finally {
     vi.useRealTimers();
   }
 });
 
 it('shows an unknown cumulative duration when nothing was measured', async () => {
-  mocked.mockResolvedValue(
-    page({
-      summary: {
-        ...page().summary,
-        cumulative_ms: 0,
-        durations_known: 0,
-        durations_missing: 19,
-      },
-    }),
-  );
+  mocked.mockResolvedValue(commandsPage([command({ duration_ms: null })]));
   renderSection();
   const section = await loadedSection();
   const facts = within(section).getAllByText('no timing recorded');
@@ -660,62 +571,16 @@ it('shows an unknown cumulative duration when nothing was measured', async () =>
   expect(within(section).queryByText('0ms')).toBeNull();
 });
 
-it('continues a long result by offset instead of hiding the rest', async () => {
-  const long = execution({
-    output_preview: 'x'.repeat(3_000),
-    output_chars: 25_000,
-    output_truncated: true,
-  });
-  mocked.mockResolvedValue(page({ executions: [long], page: { total: 1, next_cursor: null } }));
-  mockedContent.mockImplementation(async (_job, _event, offset = 0) => {
-    if (offset === 0) {
-      return {
-        event_id: 70,
-        event_type: 'tool_result',
-        phase: null,
-        offset: 0,
-        text: 'first-page',
-        total_chars: 25_000,
-        truncated: false,
-        next_offset: 10,
-      };
-    }
-    return {
-      event_id: 70,
-      event_type: 'tool_result',
-      phase: null,
-      offset: 10,
-      text: '-second-page',
-      total_chars: 25_000,
-      truncated: false,
-      next_offset: null,
-    };
-  });
-  renderSection();
-  const list = await screen.findByRole('list', { name: 'Command executions' });
-  const item = within(list).getAllByRole('listitem')[0];
-  fireEvent.click(within(item).getByRole('button', { expanded: false }));
-  const details = within(item).getByLabelText('Execution details');
-  fireEvent.click(within(details).getByRole('button', { name: 'Load the full result' }));
-  expect(await within(details).findByText('first-page')).toBeInTheDocument();
-  expect(mockedContent).toHaveBeenLastCalledWith('j1', 2, 0);
-  fireEvent.click(within(details).getByRole('button', { name: 'Load more' }));
-  await waitFor(() =>
-    expect(within(details).getByText('first-page-second-page')).toBeInTheDocument(),
-  );
-  expect(mockedContent).toHaveBeenLastCalledWith('j1', 2, 10);
-});
-
 it('runs the queued final refresh after a settlement that lands mid-read', async () => {
   let resolveSecond: ((value: ThreadCommandsApi) => void) | undefined;
-  mocked.mockResolvedValueOnce(page({ executions: [execution({ status: 'running' })] }));
+  mocked.mockResolvedValueOnce(commandsPage([command({ status: 'running' })]));
   mocked.mockImplementationOnce(
     () =>
       new Promise<ThreadCommandsApi>((resolve) => {
         resolveSecond = resolve;
       }),
   );
-  mocked.mockResolvedValue(page({ executions: [execution({ status: 'completed' })] }));
+  mocked.mockResolvedValue(commandsPage([command({ status: 'completed' })]));
   const props = {
     jobId: 'j1',
     onOpenPoint: vi.fn(),
@@ -738,7 +603,7 @@ it('runs the queued final refresh after a settlement that lands mid-read', async
     );
     // The in-flight refresh resolves as still running; the queued final read
     // must follow and render the settled state.
-    resolveSecond!(page({ executions: [execution({ status: 'running' })] }));
+    resolveSecond!(commandsPage([command({ status: 'running' })]));
     await waitFor(() => expect(mocked.mock.calls.length).toBeGreaterThanOrEqual(3));
     const list = await screen.findByRole('list', { name: 'Command executions' });
     await waitFor(() =>
@@ -752,7 +617,7 @@ it('runs the queued final refresh after a settlement that lands mid-read', async
 });
 
 it('runs the queued final refresh when the tab becomes visible again', async () => {
-  mocked.mockResolvedValue(page({ executions: [execution({ status: 'running' })] }));
+  mocked.mockResolvedValue(commandsPage([command({ status: 'running' })]));
   const props = {
     jobId: 'j1',
     onOpenPoint: vi.fn(),
@@ -765,7 +630,7 @@ it('runs the queued final refresh when the tab becomes visible again', async () 
   );
   await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
   const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-  mocked.mockResolvedValue(page({ executions: [execution({ status: 'completed' })] }));
+  mocked.mockResolvedValue(commandsPage([command({ status: 'completed' })]));
   rerender(
     <LocaleProvider>
       <CommandExecutions {...props} active={false} />
@@ -786,7 +651,7 @@ it("does not let an aborted older read clear the newer request's state", async (
         resolveOld = resolve;
       }),
   );
-  mocked.mockResolvedValue(page());
+  mocked.mockResolvedValue(PAGE);
   const { rerender } = render(
     <LocaleProvider>
       <CommandExecutions jobId="j1" active={false} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />
@@ -801,7 +666,7 @@ it("does not let an aborted older read clear the newer request's state", async (
   );
   await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
   // The older read finishes late; it must not mark the new one idle.
-  resolveOld!(page());
+  resolveOld!(PAGE);
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(mocked.mock.calls.length).toBe(2);
 });
@@ -829,7 +694,7 @@ describe('CommandExecutions through a change of language', () => {
   }
 
   it('changes language in place, without reading the commands again', async () => {
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     renderSwitchable();
     await loadedSection();
 
@@ -846,7 +711,7 @@ describe('CommandExecutions through a change of language', () => {
   it('keeps a failed read on screen, and says its own words again in the new language', async () => {
     // Not an Error, so the section words the failure itself.
     mocked.mockRejectedValueOnce('offline');
-    mocked.mockResolvedValue(page());
+    mocked.mockResolvedValue(PAGE);
     renderSwitchable();
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Command executions could not be read.Retry',

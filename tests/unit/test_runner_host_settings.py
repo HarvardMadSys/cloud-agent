@@ -91,7 +91,6 @@ def test_a_turn_is_handed_the_settings_as_of_its_handover():
         base_url="http://control",
         worker_id="runner-a-1",
         host_settings={"agent_timeout_s": 900.0},
-        measurement=None,
         client=None,
     )
     host_service._hand_over_turn(
@@ -99,7 +98,6 @@ def test_a_turn_is_handed_the_settings_as_of_its_handover():
         turns=_Turns(),
         base_url="http://control",
         worker_id="runner-a-2",
-        measurement=None,
         host_settings={},
         client=None,
     )

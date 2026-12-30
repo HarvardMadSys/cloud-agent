@@ -3,12 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
-import {
-  listAllAgentThreadEvents,
-  pinAgentJob,
-  renameAgentJob,
-  unpinAgentJob,
-} from '@/lib/api/agents';
+import { pinAgentJob, renameAgentJob, unpinAgentJob } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { failure, say } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
@@ -80,10 +75,6 @@ export function useTaskActions({
     onDone();
   }
 
-  /**
-   * Read from the server, not this page, so the file holds the whole thread whatever the page has
-   * loaded.
-   */
   async function downloadLog() {
     if (download.current) return;
     const controller = new AbortController();
@@ -91,8 +82,7 @@ export function useTaskActions({
     setDownloading(true);
     clear();
     try {
-      const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
-      saveTaskLog(events, `task-log-${job.threadId}.ndjson`, t);
+      await saveTaskLog(job.id, `task-log-${job.threadId}.ndjson`, t, controller.signal);
       // Dismissed while the log was read: focus stays where the owner moved it.
       if (openRef.current) onDone();
     } catch (cause) {

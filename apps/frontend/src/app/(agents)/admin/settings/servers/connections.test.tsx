@@ -233,6 +233,31 @@ describe('Cloud accounts', () => {
     );
   });
 
+  it('says who added an account and when, as far as either was recorded', async () => {
+    const added_by = {
+      actor_id: 'admin:acc-ada',
+      actor_type: 'admin' as const,
+      actor_account_id: 'acc-ada',
+      actor_label: 'Ada Marsh',
+      actor_deleted: false,
+      actor_erased: false,
+    };
+    const created_at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    vi.mocked(api.getComputeConnections).mockResolvedValue({
+      connections: [
+        connection('lab-account', 'lab account', 'cloudlab', { created_at, added_by }),
+        connection('old-account', 'old account', 'cloudlab', { created_at: null }),
+      ],
+    });
+    await openAccounts();
+    fireEvent.click(screen.getByRole('button', { name: 'lab account' }));
+    const drawer = screen.getByRole('dialog', { name: 'lab account' });
+    expect(drawer).toHaveTextContent('Added 2h ago by Ada Marsh');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'old account' }));
+    expect(screen.getByRole('dialog', { name: 'old account' })).not.toHaveTextContent('Added');
+  });
+
   it('adds an account with its own fields, and says in its row why the check refused it', async () => {
     const added = connection('chi', 'Chameleon account', 'chameleon', { status: 'unverified' });
     vi.mocked(api.saveComputeConnection).mockImplementation(async () => {

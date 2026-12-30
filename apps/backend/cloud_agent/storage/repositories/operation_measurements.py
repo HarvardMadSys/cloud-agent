@@ -149,22 +149,18 @@ class PostgresOperationMeasurementRepository:
                 INSERT INTO agent_operation_measurements (
                     measurement_id, interaction_id, profiling_run_id, schema_version,
                     owner_id, job_id, thread_id, sandbox_id, host_id,
-                    attempt_id, lease_generation,
                     operation, request_kind, boundary_version, coverage_scope,
                     producer, producer_instance_id,
                     duration_us, outcome, collection_complete, end_to_end_complete,
-                    startup_path, runtime_id, runtime_version, execution_profile,
                     observed_at, record, payload_hash
                 )
                 VALUES (
                     $1, $2, $3, $4,
                     $5, $6, $7, $8, $9,
-                    $10, $11,
-                    $12, $13, $14, $15,
-                    $16, $17,
-                    $18, $19, $20, $21,
-                    $22, $23, $24, $25,
-                    $26, $27::jsonb, $28
+                    $10, $11, $12, $13,
+                    $14, $15,
+                    $16, $17, $18, $19,
+                    $20, $21::jsonb, $22
                 )
                 ON CONFLICT (measurement_id) DO NOTHING
                 RETURNING measurement_id
@@ -178,8 +174,6 @@ class PostgresOperationMeasurementRepository:
                 measurement.get("thread_id"),
                 measurement.get("sandbox_id"),
                 measurement.get("host_id"),
-                measurement.get("attempt_id"),
-                measurement.get("lease_generation"),
                 str(measurement["operation"]),
                 str(measurement.get("request_kind") or ""),
                 int(measurement["boundary_version"]),
@@ -190,10 +184,6 @@ class PostgresOperationMeasurementRepository:
                 str(measurement["outcome"]),
                 bool(measurement["collection_complete"]),
                 bool(measurement.get("end_to_end_complete", False)),
-                measurement.get("startup_path"),
-                measurement.get("runtime_id"),
-                measurement.get("runtime_version"),
-                measurement.get("execution_profile"),
                 measurement["observed_at"],
                 json.dumps(dict(measurement["record"])),
                 str(measurement["payload_hash"]),

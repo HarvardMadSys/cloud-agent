@@ -8,8 +8,7 @@ import type { Ref } from 'react';
 
 import { useT } from '@/components/providers';
 import { LANE_TONE } from '@/design/colors/trajectory';
-import type { AgentJobApi } from '@/lib/api/agents';
-import type { TrajectoryLane } from './trajectory';
+import type { TrajectoryLane } from './trajectorySteps';
 import type { TimelineModel } from './trajectoryTimeline';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
@@ -63,13 +62,11 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
 }
 
 export function OverviewStrip({
-  jobs,
   model,
   stepCount,
   headingRef,
   onOpen,
 }: {
-  jobs: AgentJobApi[];
   model: TimelineModel;
   stepCount: number;
   /** The heading's button, for the card to move focus to it when it folds. */
@@ -77,7 +74,7 @@ export function OverviewStrip({
   onOpen: () => void;
 }) {
   const t = useT();
-  const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown(jobs);
+  const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown();
   const note = elapsedNote(execution, leftOut.execution);
   const partMissing = execution !== '—' && (tools === '—' || other === '—');
   const label = t('trajectory.time.execution');

@@ -1,7 +1,9 @@
 import { type Page } from '@playwright/test';
 import { configure, emit, setServiceLoad, state } from './fixture';
+import { agentConfig } from './modelConnectionFixtures';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { nimboLooks } from './nimboSeen';
 
 // Nimbo stands for the service: it shows the load, and tells of a task that finished meanwhile.
 
@@ -66,4 +68,76 @@ test('Nimbo juggles while a task runs, and its word that the task is done opens 
   await expect(nimbo.locator('.ui-nimbo-ball')).toHaveCount(0);
   await told.click();
   await expect(page).toHaveURL(/\/source$/);
+});
+
+/** Codex on its owner's own plan, whose sign-in ends well as soon as it is asked for. */
+async function planOnOffer(page: Page) {
+  const path = '**/api/v1/agent/subscription-logins';
+  let kept: object[] = [];
+  await page.route('**/api/v1/agent/config*', (route) =>
+    route.fulfill({
+      json: agentConfig({
+        repos: ['fixture/repository'],
+        github_connected: true,
+        runtimes: ['codex'],
+        kept_sign_in_runtimes: ['codex'],
+        subscription_sources: [
+          {
+            id: 'sub_codex',
+            name: 'ChatGPT',
+            agent: 'Codex',
+            models: ['gpt-6'],
+            model_runtimes: { 'gpt-6': ['codex'] },
+            model_efforts: {},
+          },
+        ],
+      }),
+    }),
+  );
+  await page.route(path, (route) => route.fulfill({ json: { kept } }));
+  await page.route(`${path}/codex/sign-in`, (route) =>
+    route.fulfill({
+      json: { id: 'one', runtime: 'codex', state: 'running', rows: 24, cols: 80, last_seq: 0 },
+    }),
+  );
+  await page.route(`${path}/codex/sign-in/one/stream*`, (route) =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: exit\ndata: ${JSON.stringify({ seq: 1, exit_code: 0 })}\n\n`,
+    }),
+  );
+  await page.route(`${path}/codex/sign-in/one/complete`, (route) => {
+    kept = [{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }];
+    return route.fulfill({ json: { kept: true } });
+  });
+}
+
+test('Nimbo tucks a sign-in made in Settings under its scarf, and says once that it is kept', async ({
+  page,
+}) => {
+  await planOnOffer(page);
+  const looks = await nimboLooks(page);
+  const signIn = async () => {
+    await page.goto('/settings/models');
+    await page.getByRole('button', { name: /^Sign in/ }).click();
+    await expect(page.getByText('Signed in to ChatGPT')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // Within the app, as its owner goes on.
+    await page.getByRole('link', { name: 'Back to tasks' }).click();
+  };
+  await signIn();
+  const nimbo = page.getByRole('button', { name: 'Play with Nimbo' });
+  const line = page.locator('.ui-nimbo-line');
+  await expect(line).toHaveText('Tucked away! Your ChatGPT sign-in is kept, encrypted.');
+  await expect(nimbo.locator('.ui-nimbo-keepsake')).toHaveCount(1);
+  await expect(nimbo.locator('.ui-nimbo-keepsake')).toHaveCount(0);
+  await line.click();
+
+  await page.route('**/api/v1/agent/subscription-logins', (route) =>
+    route.fulfill({ json: { kept: [] } }),
+  );
+  await signIn();
+  await expect.poll(looks).toContain('happy');
+  await expect(nimbo).toHaveAttribute('data-mood', 'calm');
+  await expect(line).toHaveCount(0);
 });

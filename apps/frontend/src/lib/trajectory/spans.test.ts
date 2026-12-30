@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Span } from '@/lib/api/agents/spans';
 import { observed, span } from '@/test/trajectories';
 import {
+  callClock,
   callDuration,
   callPlaces,
   isMeasured,
@@ -43,14 +44,16 @@ describe('how long a call took', () => {
   });
 });
 
-describe('whether the time a call took was measured', () => {
-  it.each<[string, Partial<Span>, boolean]>([
-    ['by its clock', { clock: 'exact' }, true],
-    ['not when the host read it', { clock: 'read' }, false],
-    ['up to its return', { facts: { returned_ms: 9, returned_exact: true } }, true],
-    ['not up to its return', { clock: 'exact', facts: { returned_ms: 9 } }, false],
-  ])('%s', (_, fields, measured) => {
-    expect(isMeasured(span(1, 'tool', fields))).toBe(measured);
+describe('the clock of the time a call took', () => {
+  it.each<[string, Partial<Span>, Span['clock']]>([
+    ['its own', { clock: 'exact' }, 'exact'],
+    ['its own, where the host read it', { clock: 'read' }, 'read'],
+    ['the sandbox’s', { facts: { returned_ms: 9, returned_exact: true } }, 'exact'],
+    ['the host’s', { clock: 'exact', facts: { returned_ms: 9 } }, 'read'],
+    ['the database’s', { clock: 'stored', facts: { returned_ms: 9 } }, 'stored'],
+  ])('is %s', (_, fields, clock) => {
+    const call = span(1, 'tool', fields);
+    expect([callClock(call), isMeasured(call)]).toEqual([clock, clock === 'exact']);
   });
 });
 
