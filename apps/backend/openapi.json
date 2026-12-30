@@ -55213,7 +55213,7 @@
     },
     "/v1/agent/jobs/{job_id}/files/restores": {
       "get": {
-        "description": "The restores of the files in this chat's workspace.",
+        "description": "The restores of the files in this chat's workspace.\n\nThey name no file, only how many, while a repository of the chat is closed to the owner.",
         "operationId": "list_file_restores_v1_agent_jobs__job_id__files_restores_get",
         "parameters": [
           {
