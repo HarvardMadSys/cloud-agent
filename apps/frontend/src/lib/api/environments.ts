@@ -8,8 +8,10 @@ export type EnvironmentVariable = Pick<
   ApiSchemas['SavedVariableView'],
   'name' | 'secret' | 'phase' | 'value'
 > &
+  /** `is_set` is false for an empty value, which is all that tells of a Secret's. */
+  Partial<Pick<ApiSchemas['SavedVariableView'], 'is_set'>> &
   Partial<Pick<ApiSchemas['RuntimeVariableView'], 'source'>>;
-export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
+export interface VariableEdit extends Omit<EnvironmentVariable, 'value' | 'is_set'> {
   operation: 'keep' | 'replace' | 'remove';
   value?: string | null;
   original_name?: string;
@@ -17,6 +19,8 @@ export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
   original_secret?: boolean;
   /** A Secret's is never known here. */
   original_value?: string;
+  /** A Secret that was saved without a value. */
+  original_empty?: boolean;
 }
 /**
  * Leaves out what a save would be refused for: removing a row that was never saved, and removing a
@@ -181,9 +185,10 @@ export const copyEnvironment = (
     { revision, repo, name, ...(teamId ? { team_id: teamId } : {}) },
     key,
   );
-export const getEnvironmentHistory = (id: string, global = false) =>
+/** The newest 50 versions, or the newest 50 of those before the revision `before`. */
+export const getEnvironmentHistory = (id: string, global = false, before?: number) =>
   call<{ versions: EnvironmentVersion[] }>(
-    `${global ? 'environment-globals' : `environments/${id}`}/versions`,
+    `${global ? 'environment-globals' : `environments/${id}`}/versions${before ? `?before=${before}` : ''}`,
   );
 export const restoreEnvironment = (
   id: string,
