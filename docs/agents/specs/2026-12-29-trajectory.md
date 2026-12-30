@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-29.
 - **Status**: In progress. The owner chose a full redesign over a read model on top of the present storage.
-- **Builds on**: the timeline and the model request records ([timeline](2026-12-29-trajectory-timeline.md)).
+- **Builds on**: the timeline and the model request records (#2860 and #2862).
 
 ## Summary
 
