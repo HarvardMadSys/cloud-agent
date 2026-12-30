@@ -3,7 +3,7 @@
 Two tables sit between markers and are generated:
 
 - the saved settings an environment variable imports, from ``cloud_agent/settings_pages/``: the
-  variable, the admin group and label, the default and the values accepted;
+  variable, the admin page and label, the default and the values accepted;
 - the host settings, from ``cloud_agent_shared/host_settings.py``: the variable, label, default,
   range and description.
 
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cloud_agent.settings import GENERATED_ON_FIRST_START, SETTINGS
-from cloud_agent.settings_pages.tab_categories import TAB_CATEGORIES
+from cloud_agent.settings_pages import SETTINGS_PAGES
 from cloud_agent_shared.host_settings import HOST_SETTINGS, HostSetting
 
 if TYPE_CHECKING:
@@ -29,6 +29,14 @@ BEGIN = "<!-- host-settings:begin: generated, edit the registry instead -->"
 END = "<!-- host-settings:end -->"
 SAVED_BEGIN = "<!-- saved-settings:begin: generated, edit the registry instead -->"
 SAVED_END = "<!-- saved-settings:end -->"
+
+#: The number and the title of the page of each setting under Admin → Settings.
+PAGES = {
+    setting.key: (number, page.title)
+    for number, page in enumerate(SETTINGS_PAGES)
+    for group in page.groups
+    for setting in group.settings
+}
 
 
 def _table_row(cells: tuple[str, ...]) -> str:
@@ -84,7 +92,7 @@ def _saved_row(setting: Setting) -> str:
     return _table_row(
         (
             f"`{setting.env}`",
-            TAB_CATEGORIES[setting.key],
+            PAGES[setting.key][1],
             setting.label,
             _saved_default(setting),
             _saved_accepts(setting),
@@ -96,12 +104,12 @@ def saved_settings_table() -> str:
     """The generated saved settings block, markers included."""
     imported = sorted(
         (setting for setting in SETTINGS if setting.env),
-        key=lambda s: (TAB_CATEGORIES[s.key], s.env or ""),
+        key=lambda s: (PAGES[s.key], s.env or ""),
     )
     rows = [
         SAVED_BEGIN,
         "",
-        "| Variable | Admin group | Admin label | Default | Accepts |",
+        "| Variable | Admin page | Admin label | Default | Accepts |",
         "|---|---|---|---|---|",
         *(_saved_row(setting) for setting in imported),
         "",

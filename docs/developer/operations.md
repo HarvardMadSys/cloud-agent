@@ -120,8 +120,8 @@ the facts it is worded from. The checks and when each fails are listed once, in
 |---|---|---|
 | **Public sign-up** | Failed while sign-up is on and new accounts can use agents without an administrator: the `domains` approval policy with an empty domain list, or a sign-in provider set to approve the accounts it creates. A warning while sign-up is on and new accounts wait, or only listed domains are approved. | The sign-up, approval or provider setting; both of the last two when both apply |
 | **Captcha** | Failed while sign-up is on and no Turnstile secret key is saved. | The Turnstile secret key, or the site key when only that is empty |
-| **Alert webhook** | A warning while no alert webhook is set: queue and server alerts reach only the logs. | **Settings → Operations → Alerts** |
-| **Status page** | A warning while no status page URL is set. | **Settings → General → Navigation links** |
+| **Alert webhook** | A warning while no alert webhook is set: queue and server alerts reach only the logs. | **Settings → Alerts and logs** |
+| **Status page** | A warning while no status page URL is set. | **Settings → General → Links** |
 | **Shared admin token** | A warning when `ADMIN_TOKEN` wrote an audit entry in the last 7 days. Those entries name no person. | The Audit log filtered to `admin-token` |
 | **Credential length** | Failed when the control plane reports a credential shorter than 32 bytes at startup (`agent_weak_credential`); today that is `ADMIN_TOKEN` only. | The environment's [own secrets](../../ENVIRONMENT.md#own-secrets) |
 
@@ -142,8 +142,13 @@ address that GitHub credentials are sent to. Saved credentials stay write-only.
 
 ### Editing settings
 
+**All settings** says in a line what each page is set to and how many of its
+settings differ from their defaults. **Changed** lists those, and **To set up**
+the settings that a part of the service waits for. **Recently changed** names the
+newest changes with who made them; **Audit log** has all of them.
+
 Change an application setting where it stands. A bar at the foot of the page
-counts what is not saved, across all the tabs of Settings. **Discard** takes all
+counts what is not saved, across all the pages of Settings. **Discard** takes all
 of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
 change with the saved and the new value; the cross beside a change leaves it
 out. **Save** saves all of them or none, and the message after it offers
@@ -153,17 +158,22 @@ old value. Leaving Settings with unsaved changes asks first.
 A credential field shows only whether a value is set: **Replace** (or **Add**)
 enters a new one, and an empty replacement keeps the saved value. The (i) beside
 a setting's name has **Use default**, or **Remove** for a credential. Both wait
-for the review like any other change. The **Administrator setup required** prompt
-links to required or partly configured fields.
+for the review like any other change. The **Administrator setup required**
+notice opens the list of required or partly configured fields.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
 review shows their value and asks which one to keep. Changes to other settings
 do not hold up a save.
 
-Each section of **Sandbox defaults**, **Sandbox archives**, **CloudLab
-defaults**, **Chameleon defaults** and **Auto-scaling** is read-only until you
-choose **Edit**. Change its fields, select **Review changes**, check the current
+A saved value that cannot be used, such as a credential that no longer decrypts,
+says why beside the setting. Until you enter it again its default is used, or, for
+a credential, none. A missing key under **Security** can be made there with
+**Create**. **Send a test** beside **Email** and beside **Alerts** sends one with
+the saved values.
+
+Each section of **CloudLab defaults**, **Chameleon defaults** and
+**Auto-scaling** is read-only until you choose **Edit**. Change its fields, select **Review changes**, check the current
 and proposed values, then choose **Apply changes**. A row that holds one choice
 has no **Edit**: choose the **SSH key** every server signs in with, then
 **Review change**. When the server refuses a save, the review stays open and
@@ -185,9 +195,11 @@ explains the setting. The setting's definition names that section as its `guide`
 (`page.md#section` under `docs/developer`), and a test checks that the section
 exists, so renaming a heading means updating the settings that link to it.
 
-**Search settings** finds a setting by its name, its description or its key. A
-renamed setting is still found by the name it had before (`former_label` in its
-definition).
+**Find a setting**, which `/` also opens, finds a setting on any page by its name,
+its description, its key or its environment variable. A renamed setting is still
+found by the name it had before. Results can be edited where they are listed; the
+line under a name leads to the setting on its page. A setting's declaration holds
+these words (`former_label`, `search_words`).
 
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, the GitHub App's **Private key** and
@@ -345,7 +357,7 @@ credential encryption keys, and logs a one-time setup code
 1. Open `/setup/administrator`, enter the code and create the first
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
-3. In **Admin → Settings → Compute**, create the SSH key new servers sign in
+3. In **Admin → Settings → Servers**, create the SSH key new servers sign in
    with under **SSH keys**, prepare servers under **Server setup**, and add the
    cloud account the first cloud server uses under **Cloud accounts**. Then, on
    **Admin → Servers**, add the server with **Add server**, which writes the
@@ -630,8 +642,7 @@ writes and arbitrary SQL, use pgAdmin.
 
 **Admin → Database → Download backup** saves a full backup of the Agent
 database to the administrator's computer. It is off until an administrator turns
-on **Backup download** under **Settings → Operations → Database
-tools**. The
+on **Backup download** under **Admin → Settings → Security**. The
 control plane runs `pg_dump --format=custom` against `AGENT_DATABASE_URL` and
 streams the archive to the browser without writing it to its own disk; the
 password reaches `pg_dump` in its environment, never on its command line, and
@@ -690,8 +701,8 @@ docker compose --env-file .env -f <selected-compose-file> up -d pgadmin control-
 Then open **Admin → Database**, choose an administrator email and a password of
 at least 12 characters, and wait for **Open pgAdmin**. Only a current Agent
 administrator can complete setup, and no account or default password is shipped.
-Setup saves the connection under **Admin → Settings → Operations** (Database
-tools) if none is saved. The public URL defaults to the web base URL plus
+Setup saves the connection under **Admin → Settings → Security** if
+none is saved. The public URL defaults to the web base URL plus
 `/api/admin/agent/pgadmin/`; for another prefix, set
 `AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` before setup. Keep the
 `agent-pgadmin-bootstrap` and `agent-pgadmin` volumes across deployments.
@@ -1568,7 +1579,7 @@ Source: [`weather.py`](../../apps/backend/cloud_agent/application/weather.py).
 An owner can open a chat's workspace in VS Code, in a browser tab of its own:
 its files in the explorer, an editor that saves to them, and the chat's
 terminals. It is off by default. Turn on **VS Code in the browser** under
-**Admin → Settings → General → Workspace**, and the **Files** pane shows **Open
+**Admin → Settings → Tasks → VS Code**, and the **Files** pane shows **Open
 in VS Code**.
 
 **What runs where.** The editor is VS Code's open-source workbench, which the
@@ -2241,7 +2252,7 @@ docker exec <project>-control-plane-1 python -m cloud_agent.deployment.host_mana
 
 **Creating the GitHub App from the dashboard.** On github.com, an
 administrator can skip registering the App by hand: **Admin → Settings →
-Integrations → Create the GitHub App** opens a setup page that posts a
+Integrations → GitHub App → Create** opens a setup page that posts a
 manifest to GitHub (GitHub's
 [App-manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)).
 The control plane builds the manifest from **Web address**: the connect
@@ -2627,8 +2638,8 @@ sharding.
 | --- | --- | --- |
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
-| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Package registry** in Admin → Settings → Compute. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin → Agents. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
+| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Package registry** in Admin → Settings → Servers. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
@@ -2763,7 +2774,7 @@ the container gets `--dns` instead. Kata 3.32 does not apply live network
 changes to a running guest, so a running sandbox that is not on exactly its group
 bridge is refused until stopped.
 
-`AGENT_KATA_GUEST_NETWORK_RESYNC_S` (Admin → Settings → Sandbox, 0 by default)
+`AGENT_KATA_GUEST_NETWORK_RESYNC_S` (Admin → Settings → Sandboxes, 0 by default)
 lets the sandbox manager skip that rewrite when it reuses a running guest. It
 reads both files back through Docker's archive API, the read behind `docker cp`,
 and skips only while they are root-owned, writable by neither group nor others
@@ -2970,7 +2981,7 @@ kept_) and an ordinary removal finishes once that clears.
 
 #### Sandbox settings
 
-The **Sandbox** tab of **Admin → Settings** holds the sandbox and workspace limits
+**Admin → Settings → Sandboxes** holds the sandbox and workspace limits
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
 and terminal limits (the less common ones under Advanced). The **Sandbox** table
@@ -2982,8 +2993,8 @@ global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
 §_Sandbox settings from the admin pages_ lists the precedence and initial
 variables; once imported, `.env` edits have no effect.
 
-Settings travel in the heartbeat answer, so the page shows _applying_ until the
-host's report matches. Nothing running is cut short: a turn keeps its time limit,
+Settings travel in the heartbeat answer. Until every online server uses the saved
+values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
 an existing sandbox keeps its size and capacity, and a shortened terminal
 lifetime closes terminals already past it at the next sweep. The repository size
 limit holds for each new import: by a chat's first turn, an environment test or a
@@ -3031,14 +3042,14 @@ works on them. Every agent that shares the files is told in its next prompt.
 
 #### Sandbox archives
 
-The **Sandbox archives** card under **Admin → Settings → Sandbox** stores the
+**Archives** under **Admin → Settings → Sandboxes** stores the
 deployment-wide archive policy. When enabled, it captures an initial and a final
 lifecycle archive of each sandbox under `s3://<bucket>/cloud-agent/sandbox`, and
 **Archive and delete** uses the same bucket
 ([Sandbox archive storage](#sandbox-archive-storage)). The prefix is fixed; the
 bucket defaults to `freeinference`.
 
-The card saves, as one revision, the bucket, enabled state, AWS region, the
+These settings are saved as one revision: the bucket, enabled state, AWS region, the
 credentials, and (under Advanced) the maximum compressed archive size, multipart
 threshold and part size. Uploads send eight parts at a time, so one upload holds
 up to 64 MiB in memory at the default 8 MiB part size. Hosts hold no S3
@@ -3050,7 +3061,7 @@ optional, and uploads use SSE-S3 unless a KMS key is set. The secret is
 write-only and encrypted at rest; only the control plane uses it, and it never
 reaches a host, a container or the audit row. Updates carry the revision last
 read, so two administrators cannot overwrite each other. The API is admin-only
-`GET` and `PUT` `/admin/agent/sandbox-archive-settings`. Do not put the policy
+`GET` and `PUT` `/admin/agent/configuration`. Do not put the policy
 or an access key in `.env`. To inspect the policy and its rollout in Postgres:
 
 ```sql
@@ -3638,7 +3649,7 @@ answer is `wait` in `GET /v1/admin/agent/runs/<job>`, and in
 
 #### Running turns per user
 
-**Admin → Settings → Operations → Running turns**
+**Admin → Settings → Tasks → Running turns**
 (`turns.max_running_per_user`) is how many turns of one user may run at the same
 time. The default is `4`, and `0` sets no limit. It applies to every user
 without a limit of their own (below), administrators included, and to every
@@ -3677,7 +3688,7 @@ limit does not hold them back, although each uses a slot on its host.
 
 #### Queued turns per user
 
-**Admin → Settings → Operations → Queued turns**
+**Admin → Settings → Tasks → Queued turns**
 (`turns.max_queued_per_user`) is how many turns of one user, administrators
 included, may wait to start at the same time. The default is `20`, and `0` sets
 no limit. A change applies to the next turn created, within about five seconds.
@@ -4334,7 +4345,7 @@ ssh-keyscan -p 22 "<control-plane-host>" > /etc/agent-tunnel/known_hosts
 
 #### Authorizing the tunnels on the far machines
 
-Prefer **Admin → Settings → Compute → Server setup → Prepare** ([compute
+Prefer **Admin → Settings → Servers → Server setup → Prepare** ([compute
 runbook](operations-compute.md#automatic-setup)). It creates the accounts below,
 writes and reads back their sshd policy, refuses an existing policy that would
 widen it, and keeps the reverse sandbox manager ports on the Docker bridge with
@@ -5112,7 +5123,8 @@ address counts all of them against the control plane's one address, so
 without this cap one account sending back made-up codes could use up that
 allowance for every owner.
 
-Configure it under **Admin → Settings → Models → Provider sign-in**. Fill in
+Configure it under **Admin → Settings → Models → Sign in with a
+model provider**. Fill in
 the provider's name, its authorization page, its key exchange address, the
 Base URL the connection uses, and up to sixteen model ids.
 Then register `<web address>/settings/models/connected` as an allowed callback
@@ -5240,7 +5252,7 @@ web app host must be listed in `API_KEY_AUTHORIZATION_ACCOUNT_APPLICATIONS`
 beside its secret in `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`.
 
 The owner is not shown the provider's page, so say in the **Terms** (**Admin →
-Settings → Accounts**) that setting up models makes them an account at the
+Settings → Sign-in**) that setting up models makes them an account at the
 provider. Anyone holding the application secret can have the provider make
 accounts and issue keys, so keep it as close as the credential encryption key.
 Erasing a Cloud Agent account erases its handle. The provider's account stays,
@@ -5253,7 +5265,7 @@ that agent's vendor, instead of on a model connection: Claude Code on a Claude
 plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, Muse Code on a Meta
 account, and Antigravity on a Google account. Grok Build, Muse Code and
 Antigravity run on nothing else. Each agent is switched on by itself under
-**Admin → Settings → Models → Bring your own subscription**, off by
+**Admin → Settings → Models → Own subscriptions**, off by
 default. No setting lists the models. Once an owner has signed in, the agent's
 own CLI lists the models the owner's plan offers each time it starts (Claude
 Code in its `initialize` answer, Codex in `model/list`, the others in their ACP

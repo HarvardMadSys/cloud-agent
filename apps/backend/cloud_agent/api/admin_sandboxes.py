@@ -558,7 +558,7 @@ async def delete_admin_sandbox(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Enable Sandbox archives in Admin Settings → Sandbox before deleting "
+                "Enable Archive to S3 in Admin → Settings → Sandboxes before deleting "
                 "sandboxes with an archive."
             ),
         )

@@ -1415,7 +1415,7 @@ async def test_delete_without_archive_configuration_does_not_fence_sandbox(setup
             },
         )
     assert response.status_code == 503
-    assert "Enable Sandbox archives" in response.json()["detail"]
+    assert "Enable Archive to S3" in response.json()["detail"]
     commands.request_admin_delete.assert_not_awaited()
 
 

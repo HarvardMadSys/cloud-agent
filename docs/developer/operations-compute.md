@@ -56,7 +56,7 @@ still be observed. A failed installation leaves the resource visible and intact.
 One saved SSH key signs in to every machine: new CloudLab, Chameleon and
 autoscaled servers, existing SSH servers, and the control-plane machine in
 [Server setup](#automatic-setup). Choose it under **SSH key** at the top of
-**Admin → Settings → Compute**. A new CloudLab experiment or Chameleon lease
+**Admin → Settings → Servers**. A new CloudLab experiment or Chameleon lease
 gets its public half for the SSH user, so the cloud account need not hold it. A
 machine you already have must hold it in the SSH user's
 `~/.ssh/authorized_keys`; **Add server** shows the public key to install and
@@ -74,7 +74,7 @@ then Chameleon's sign-in key, the autoscaling policy's key and the newest
 server's key, preferring a verified one while autoscaling was on.
 
 Wherever the console names a saved SSH key (**Sign-in to this server** in a
-server's settings, **SSH key** and the **SSH keys** page in Settings → Compute,
+server's settings, **SSH key** and the **SSH keys** page in Settings → Servers,
 **Add server**, autoscaling and Server setup), it shows the key's name, the
 SHA-256 fingerprint of its public half as `ssh-keygen -l` prints it, and when
 the key was added and by whom. `GET /admin/agent/compute-connections` returns
@@ -198,7 +198,7 @@ catalogs give no introduction year for them.
 Smaller nodes hold fewer sandbox slots.
 The preferred-node availability panel lists only the first six.
 
-Change the list under **CloudLab defaults** in **Admin → Settings → Compute**,
+Change the list under **CloudLab defaults** in **Admin → Settings → Servers**,
 or override it for one autoscaling policy; each allocation saves the list it
 used. A list holds up to 40 types. Free counts are shown but do not
 reorder it. A confirmed capacity refusal moves to the next type, an uncertain
@@ -264,7 +264,7 @@ the disk and bind mounts are present. A request that omits
 
 ### Automatic setup
 
-Open **Admin → Settings → Compute** and, beside **Server setup**, choose **Manage**, then
+Open **Admin → Settings → Servers** and, beside **Server setup**, choose **Manage**, then
 **Prepare**. The page also says when servers were last prepared and by whom, and lists every setup
 with what uses it. The control-plane image carries the Host source bundle for its own release. The
 application supplies the revision and environment, generates three tunnel keys per setup slot
@@ -619,7 +619,7 @@ plane creates from the Cloud Agent profile:
    `small-lan`'s `phystype`, `osImage`, `dataMount` and `dataSize`.
 2. Provide a public HTTPS control-plane address as **API address**
    (**Admin → Settings → General**) or **Registration address**
-   (**Admin → Settings → Compute**, under Advanced in **Managed servers**),
+   (**Admin → Settings → Servers**, under Advanced in **Connection to servers**),
    initially
    `AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`.
 3. Each acquisition passes a one-time token in the experiment parameters; the
@@ -673,7 +673,7 @@ against a fake site, not a live one, so watch the first server at each site.
    a credential with **Unrestricted** checked and an expiry after the servers'
    last lease, and keep its ID and secret. A restricted credential cannot
    create leases, because the reservation service creates trusts for you.
-2. In **Admin → Settings → Compute → Cloud accounts**, choose **Add account**
+2. In **Admin → Settings → Servers → Cloud accounts**, choose **Add account**
    and the provider **Chameleon**. Enter its site, the credential ID and the
    secret, then choose **Add and check**. Validation lists the project's leases
    and accepts only the site's own HTTPS endpoints.
@@ -699,7 +699,7 @@ the site has none by that name. If more than one remains, the server is
 refused before a lease is created, and is never matched by date: rename one or
 choose another name. A flavor name must also match exactly one flavor.
 
-**Chameleon defaults**, in **Admin → Settings → Compute**, hold what new
+**Chameleon defaults**, in **Admin → Settings → Servers**, hold what new
 Chameleon servers and auto-scaling policies start from: the initial duration,
 the preferred node types, the image, flavor, network and floating-IP network,
 and the SSH user. Every new Chameleon server uses them:
@@ -745,7 +745,7 @@ auto-scaling pool takes no turns in that state, as in any state other than
 been `ready` in between. A lease in `ERROR` without a running instance has failed.
 
 To grow the autoscaling pool with Chameleon leases, choose **Chameleon** as the
-**Provider** under **Auto-scaling** in **Admin → Settings → Compute**, with a
+**Provider** under **Admin → Settings → Auto-scaling**, with a
 verified Chameleon account. The pool uses one provider at a time and changes it
 only while it has no member: release every autoscaled server first. A Chameleon
 pool tries its node types in order and has no profile parameter that pins one.
@@ -842,14 +842,14 @@ server held for another reason, such as a drain, a move or a release, stays held
 
 ## Day-to-day workflow
 
-Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,
+Under **CloudLab defaults** in **Admin → Settings → Servers**, set the project,
 initial duration, template project and name, and SSH user. Every new CloudLab
 server uses them: **Add server** shows them and does not ask for them, and only
 the initial duration can change per server. Every server signs in with [the SSH
 key every machine signs in with](#the-ssh-key-every-machine-signs-in-with),
 chosen under **SSH key**.
 
-1. In **Admin → Settings → Compute**, under **Cloud accounts** and **SSH keys**, add and check what
+1. In **Admin → Settings → Servers**, under **Cloud accounts** and **SSH keys**, add and check what
    the server uses. An existing SSH server needs the one SSH key to hold its verified host keys.
    CloudLab needs an account with an API token, and the one SSH key holds the management private
    key. A new experiment registers its host key at first boot, which needs the Cloud Agent profile
@@ -1174,7 +1174,7 @@ credential. It does not rebuild context from transcripts. Before enabling it:
    renewal reason and hardware types in order. The defaults are a **180-minute
    replacement lead time** and a **7-day maximum node age**. Saving the policy
    does not start a move.
-4. Set **Webhook** under **Admin → Settings → Operations** (initially
+4. Set **Webhook** under **Admin → Settings → Alerts and logs** (initially
    `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, events stay in
    the logs and operation status.
 

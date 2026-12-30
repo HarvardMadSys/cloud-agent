@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from cloud_agent.domain.errors import Refused
 
-#: Admin -> Settings -> Operations: Queued turns, 0 for no limit.
+#: Admin → Settings → Tasks: Queued turns, 0 for no limit.
 MAX_QUEUED_TURNS_SETTING = "turns.max_queued_per_user"
 
 

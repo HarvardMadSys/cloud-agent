@@ -6586,6 +6586,19 @@ msgstr ""
 "加上未保存修改的浮条、保存前的核对、保存后的撤销，以及离开页面前的询问。一项设置除了值以外需要的内容，例如单位、选项的名称或修改的后果，都是 "
 "`SettingField` 的字段。"
 
+#: ../developer/web-app.md:2953
+msgid ""
+"The pages of Admin → Settings are drawn from what `GET "
+"/admin/agent/configuration` publishes, so a new setting is declared on "
+"the server "
+"([`settings_pages`](../../apps/backend/cloud_agent/settings_pages)) and "
+"needs nothing here. One layout draws every subject, with one editor, so a"
+" change that is not saved stays while the administrator goes from one "
+"subject to another."
+msgstr ""
+"Admin → Settings 的页面根据 `GET /admin/agent/configuration` "
+"发布的内容绘制，所以新设置在服务器上声明（[`settings_pages`](../../apps/backend/cloud_agent/settings_pages)），这里不需要改动。所有主题由同一个布局绘制，共用一个编辑器，所以管理员在主题之间切换时，未保存的修改会保留。"
+
 #: ../developer/web-app.md:2783
 msgid "What parts and pages do is shared too:"
 msgstr "组件和页面的行为也是共用的："

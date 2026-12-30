@@ -41,7 +41,7 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.DEFAULTS_CONNECTION_IN_USE: (
         "Every server signs in with this SSH key; choose another under SSH key in "
-        "Settings → Compute first."
+        "Settings → Servers first."
     ),
     ConflictCode.RESOURCE_ALREADY_MANAGED: "This resource already belongs to a managed allocation.",
     ConflictCode.OPERATION_NOT_RESOLVABLE: "This operation can no longer adopt an external result.",

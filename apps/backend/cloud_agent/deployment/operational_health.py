@@ -30,7 +30,7 @@ EXECUTION_UNCONFIGURED = "execution_unconfigured"
 #: What an operator is told to do about it, in the log line.
 _UNCONFIGURED_FIX = (
     "no agent turn can start: the server signing key is empty; save it in "
-    "Admin > Settings (Server signing key)"
+    "Admin > Settings > Security (Server signing key)"
 )
 
 
