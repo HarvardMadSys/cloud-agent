@@ -11,11 +11,9 @@ from cloud_agent.domain.skills import (
     MAX_SKILL_BYTES,
     MAX_SKILL_DESCRIPTION_LENGTH,
     MAX_SKILL_NAME_LENGTH,
-    skill_max_bytes,
-    skill_max_selected,
-    skill_max_selection_bytes,
     skill_size_label,
 )
+from cloud_agent.settings import skill_max_bytes, skill_max_selected, skill_max_selection_bytes
 
 
 class SkillLimits(BaseModel):

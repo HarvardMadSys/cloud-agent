@@ -1,5 +1,6 @@
 import { accountAdminZhCN } from './accountAdmin.zh-CN';
 import { accountImpactZhCN } from './accountImpact.zh-CN';
+import { adminPagesZhCN } from './adminPages.zh-CN';
 import { accountValuesZhCN } from './accountValues.zh-CN';
 import { countsAdminZhCN } from './countsAdmin.zh-CN';
 import { providedModelsAdminZhCN } from './providedModelsAdmin.zh-CN';
@@ -11,6 +12,7 @@ import { providedModelsAdminZhCN } from './providedModelsAdmin.zh-CN';
 export const zhCNAdmin = {
   ...accountAdminZhCN,
   ...accountImpactZhCN,
+  ...adminPagesZhCN,
   ...accountValuesZhCN,
   ...countsAdminZhCN,
   ...providedModelsAdminZhCN,
