@@ -19,6 +19,7 @@ export const SETTINGS_PAGES = pages as unknown as SettingsPageView[];
 export const SERVER_SETTINGS = serverSettings as unknown as Pick<Configuration, 'server' | 'lease'>;
 
 type States = Record<string, Partial<SettingState>>;
+type Saving = ConfigurationChange['documents'][number];
 
 const DEFINITIONS = SETTINGS_PAGES.flatMap(({ groups }) =>
   groups.flatMap(({ settings }) => settings),
@@ -34,10 +35,13 @@ export function configurationOf(
 ): Configuration {
   const found: Record<string, { revision: number; settings: Record<string, SettingState> }> = {};
   for (const definition of DEFINITIONS) {
-    const { document, key, secret } = definition;
+    const { document, key, secret, default_from: from } = definition;
     found[document] ??= { revision: 1, settings: {}, ...documents[document] };
+    // One that has the default of another document says so while it has no value of its own.
+    const followed = from && states[`${from}/${key}`]?.value;
     found[document].settings[key] = {
-      ...(secret ? { configured: false } : { value: definition.default }),
+      ...(secret ? { configured: false } : { value: followed ?? definition.default }),
+      ...(from && !(`${document}/${key}` in states) ? { follows_default: true } : {}),
       ...states[`${document}/${key}`],
     };
   }
@@ -105,10 +109,27 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
     const changed = since.length && (secret || differs(document, key, since.at(-1)?.previous));
     return changed ? { by: since[0].by!.actor_label!, at: since[0].at! } : undefined;
   };
+  /** The changed defaults of new servers that auto-scaling would store, being turned on. */
+  const defaultsChanged = ({ document, changes, defaults_revision: after }: Saving) => {
+    if (document !== 'autoscaling' || changes.enabled !== true) return {};
+    const own = (key: string) => `${document}/${key}` in saved || key in changes;
+    const also = DEFINITIONS.filter((one) => one.default_from && !own(one.key)).flatMap(
+      ({ key, default_from: from }) => {
+        const changed = changeOf(from!, key, after ?? 0);
+        return changed
+          ? [{ document: from!, key, value: stateOf(from!, key)!.value!, ...changed }]
+          : [];
+      },
+    );
+    return also.length
+      ? { also_changed: also, defaults_revision: revisions.get('compute') ?? 1 }
+      : {};
+  };
   /** What of `change` somebody else saved since it was reviewed, for which it is refused. */
   const changedSince = (change: ConfigurationChange): ChangedSetting[] =>
-    change.documents.flatMap(({ document, reviewed_revision: oldest, reviewed: own, changes }) =>
-      Object.entries(changes).flatMap(([key, value]): ChangedSetting[] => {
+    change.documents.flatMap((sent) => {
+      const { document, reviewed_revision: oldest, reviewed: own, changes } = sent;
+      return Object.entries(changes).flatMap(([key, value]): ChangedSetting[] => {
         if (!differs(document, key, value)) return [];
         const reviewed = Number(own?.[key] ?? oldest);
         const { secret, sent_to: sentTo } = definitionOf(document, key);
@@ -118,7 +139,8 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
           const { value: now } = stateOf(document, place) ?? {};
           return moved ? [{ document, key: place, value: now!, ...moved }] : [];
         });
-        if (!itself && !destinations.length) return [];
+        const defaults = key === 'enabled' ? defaultsChanged(sent) : {};
+        if (!itself && !destinations.length && !defaults.also_changed) return [];
         const state = stateOf(document, key);
         return [
           {
@@ -128,10 +150,11 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
             revision: revisions.get(document) ?? 1,
             ...itself,
             ...(destinations.length ? { destinations } : {}),
+            ...defaults,
           },
         ];
-      }),
-    );
+      });
+    });
   /** Saves whatever the revision that was reviewed: also what another administrator does. */
   const save = (change: ConfigurationChange, by = ADA): SavedConfiguration => ({
     documents: change.documents.map(({ document, host, changes }) => {

@@ -11,6 +11,7 @@ import type { ValueReader } from '@/components/features/admin/values/useValueEdi
 import { idOf, sameValue } from '@/components/features/admin/values/words';
 import type { Configuration, SettingDefinition, SettingState } from '@/lib/api/adminConfiguration';
 
+import { choicesOf, nameOf, type ServerChoices } from './choices';
 import { SETTINGS, subjectHref } from './subjects';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
 
@@ -30,13 +31,7 @@ export interface Subject {
   advanced: SettingGroup[];
 }
 
-/** The servers a setting can name, as the pool answers them. */
-export interface ServerChoices {
-  /** By host id. */
-  names: ReadonlyMap<string, string>;
-  /** Those that can take a new sandbox now. Null until they are read. */
-  available: readonly string[] | null;
-}
+export type { ServerChoices };
 
 type When = Record<string, SettingValue>[];
 
@@ -55,10 +50,15 @@ export interface Catalogue {
   definitions: ReadonlyMap<string, SettingDefinition>;
   /** On what other values a setting depends. */
   when: ReadonlyMap<string, When>;
+  /** Of a document whose settings follow the defaults that another one has, that other one. */
+  defaultsIn: ReadonlyMap<string, string>;
 }
 
-const stateOf = ({ documents }: Configuration, document: string, key: string) =>
-  documents[document as keyof Configuration['documents']]?.settings[key];
+const documentOf = ({ documents }: Configuration, document: string) =>
+  documents[document as keyof Configuration['documents']];
+
+const stateOf = (configuration: Configuration, document: string, key: string) =>
+  documentOf(configuration, document)?.settings[key];
 
 /** `value` as the server sends it, as the control of `definition` takes it. */
 export function valueFrom(definition: SettingDefinition, value: unknown): SettingValue {
@@ -76,23 +76,11 @@ export const valueToSend = (value: SettingValue | null) =>
 
 function kindOf(definition: SettingDefinition): SettingField['kind'] {
   if (definition.secret) return 'secret';
-  if (definition.choices || definition.refers_to) return 'choice';
   if (definition.comma_separated) return 'list';
+  if (definition.choices || definition.refers_to) return 'choice';
   if (definition.kind === 'boolean') return 'boolean';
   if (definition.kind !== 'string') return 'number';
   return definition.multiline ? 'longText' : 'text';
-}
-
-const nameOf = ({ names }: ServerChoices, host: string) => names.get(host) ?? host;
-
-/** Any server, those that can take a sandbox now, and the saved one whatever its state. */
-function serverChoices(servers: ServerChoices, saved: string) {
-  const hosts = [...(servers.available ?? [])];
-  if (saved && !hosts.includes(saved)) hosts.push(saved);
-  return [
-    { value: '', label: 'Any server' },
-    ...hosts.map((host) => ({ value: host, label: nameOf(servers, host) })),
-  ];
 }
 
 function warningOf({ key, refers_to }: SettingDefinition, { available }: ServerChoices) {
@@ -110,8 +98,14 @@ function consequenceOf({ consequence }: SettingDefinition): SettingField['conseq
   return { text: text ?? undefined, count: count ?? undefined, when: when ?? { to: to ?? '' } };
 }
 
+/** The pool takes no more setups than it can have servers. */
+const MOST_SETUPS = 8;
+
 /** The keys of this service, which are only random. Another secret comes from somewhere else. */
 const KEYS_SUBJECT = 'security';
+
+/** Whose values the defaults are that a document has for another one. */
+const WHOSE_DEFAULTS: Record<string, string> = { compute: 'new servers' };
 
 const given = <Value>(value: Value | null | undefined) => value ?? undefined;
 
@@ -122,7 +116,7 @@ export function toField(
   state?: SettingState,
   servers: ServerChoices = { names: new Map(), available: null },
 ): SettingField {
-  const { document, key, choices, refers_to } = definition;
+  const { document, key, default_from: from } = definition;
   return {
     document,
     key,
@@ -132,17 +126,18 @@ export function toField(
     path,
     kind: kindOf(definition),
     default: definition.secret ? false : valueFrom(definition, definition.default),
+    defaultOf: from ? (WHOSE_DEFAULTS[from] ?? 'another setting') : undefined,
     unset: given(definition.unset),
     description: given(definition.description),
     guide: given(definition.guide),
     ordered: definition.ordered,
-    choices:
-      refers_to === 'server' ? serverChoices(servers, String(state?.value ?? '')) : given(choices),
+    choices: choicesOf(definition, valueFrom(definition, state?.value), servers),
     unit: given(definition.unit),
     integer: definition.kind === 'integer',
     zero: given(definition.zero),
     minimum: given(definition.minimum),
     maximum: given(definition.maximum),
+    most: definition.refers_to === 'server-setup' ? MOST_SETUPS : undefined,
     maximumLength: given(definition.maximum_length),
     minimumBytes: given(definition.minimum_bytes),
     sentTo: given(definition.sent_to),
@@ -157,6 +152,7 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
   const definitions = new Map<string, SettingDefinition>();
   const when = new Map<string, When>();
   const all: SettingField[] = [];
+  const defaultsIn = new Map<string, string>();
   const subjects = configuration.pages.map((page): Subject => {
     const subject: Subject = { ...page, groups: [], advanced: [] };
     for (const published of page.groups) {
@@ -164,6 +160,7 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
         const id = idOf(definition);
         definitions.set(id, definition);
         if (published.when.length) when.set(id, published.when as When);
+        if (definition.default_from) defaultsIn.set(definition.document, definition.default_from);
         const state = stateOf(configuration, definition.document, definition.key);
         return {
           ...toField(definition, [page.title, published.title], state, servers),
@@ -182,7 +179,7 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
     return subject;
   });
   const fields = subjects.flatMap(fieldsOf);
-  return { subjects, fields, published: all, definitions, when };
+  return { subjects, fields, published: all, definitions, when, defaultsIn };
 }
 
 /** The address of a setting. */
@@ -195,8 +192,8 @@ export const fieldsOf = ({ groups, advanced }: Subject) =>
   [...groups, ...advanced].flatMap((group) => group.fields);
 
 /** Whether the deployment keeps it at another value than the default. A secret has none. */
-export const isChanged = (field: SettingField, { value }: Saved) =>
-  field.kind !== 'secret' && !sameValue(value, field.default);
+export const isChanged = (field: SettingField, { value, followsDefault }: Saved) =>
+  field.kind !== 'secret' && !followsDefault && !sameValue(value, field.default);
 
 /** How far a value has reached the servers. Undefined while none is connected that follows it. */
 export function rolloutOf(
@@ -210,19 +207,21 @@ export function rolloutOf(
 
 export function savedIn(
   configuration: Configuration,
-  { definitions }: Catalogue,
+  { definitions, defaultsIn }: Catalogue,
   servers: ServerChoices,
   field: SettingField,
 ): SavedAt {
   const definition = definitions.get(idOf(field));
   const state = stateOf(configuration, field.document, field.key);
-  const { revision = 0 } =
-    configuration.documents[field.document as keyof Configuration['documents']] ?? {};
+  const { revision = 0 } = documentOf(configuration, field.document) ?? {};
   if (!definition) return { value: field.default, revision };
+  const defaults = defaultsIn.get(field.document);
   const own = Object.entries(state?.servers?.own ?? {});
   return {
     value: valueFrom(definition, definition.secret ? state?.configured : state?.value),
     revision,
+    defaults: defaults === undefined ? undefined : documentOf(configuration, defaults)?.revision,
+    followsDefault: state?.follows_default ?? undefined,
     problem: state?.problem ?? undefined,
     ownOn: own.length
       ? own.map(([host, value]) => ({ server: nameOf(servers, host), value }))
@@ -298,7 +297,7 @@ export function rollout(configuration: Configuration, subject: Subject, servers:
   const fields = fieldsOf(subject);
   for (const { document, key } of fields) count(stateOf(configuration, document, key)?.servers);
   for (const document of new Set(fields.map((field) => field.document))) {
-    count(configuration.documents[document as keyof Configuration['documents']]?.servers);
+    count(documentOf(configuration, document)?.servers);
   }
   return { online, notYet: [...behind].map((host) => nameOf(servers, host)) };
 }

@@ -34,6 +34,8 @@ export interface ConfigurationStore {
 }
 
 type Definitions = ReadonlyMap<string, SettingDefinition>;
+/** The revision now of the document that has the defaults of another one, by that other one. */
+type DefaultsNow = ReadonlyMap<string, number>;
 type Document = ConfigurationChange['documents'][number] & { reviewed: Record<string, number> };
 
 /** Of every setting, by the id it has without a server: a server's own value is of `servers`. */
@@ -45,6 +47,14 @@ function definitionsIn({ pages, server = [], lease = [] }: Configuration): Defin
     ...known.map((one) => [idOf(one), one] as const),
     ...own.map((one) => [idOf({ document: 'server', key: one.key }), one] as const),
   ]);
+}
+
+function defaultsNow({ documents }: Configuration, definitions: Definitions): DefaultsNow {
+  const found = new Map<string, number>();
+  for (const { document, default_from: from } of definitions.values()) {
+    if (from) found.set(document, documents[from]?.revision ?? 0);
+  }
+  return found;
 }
 
 /** A lease is named by its allocation alone, since its server may be changing. */
@@ -59,9 +69,10 @@ const placeOf = ({
 
 /**
  * Each change goes with the revision that it was made from, from which the server tells whether
- * somebody has changed the setting since, or where a secret is sent.
+ * somebody has changed the setting since, or where a secret is sent. The same is said of the
+ * defaults that a document may store: `defaults` has their revision for a change without one.
  */
-function requestFor(changes: Change[], note: string) {
+function requestFor(changes: Change[], note: string, defaults: DefaultsNow) {
   const documents = new Map<string, Document>();
   for (const change of changes) {
     const { document, host, allocation, key, to, revision } = change;
@@ -77,6 +88,10 @@ function requestFor(changes: Change[], note: string) {
     found.reviewed_revision = Math.min(found.reviewed_revision, revision);
     found.reviewed[key] = revision;
     found.changes[key] = valueToSend(to);
+    const reviewed = change.defaults ?? defaults.get(document);
+    if (reviewed !== undefined) {
+      found.defaults_revision = Math.min(found.defaults_revision ?? reviewed, reviewed);
+    }
     documents.set(place, found);
   }
   return { ...(note ? { note } : {}), documents: [...documents.values()] };
@@ -90,6 +105,7 @@ const valueIn = (definitions: Definitions, { document, key }: ValueRef, value: u
 
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
   const { document, key: named, value, revision, by, at, destinations } = changed;
+  const { also_changed: besides, defaults_revision: defaults } = changed;
   return {
     ...placeOf(changed),
     key: named,
@@ -107,6 +123,14 @@ function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict
       by: one.by,
       at: one.at,
     })),
+    beside: besides?.map(({ document: place, key, value: now, by: who, at: when }) => ({
+      document: place,
+      key,
+      value: valueIn(definitions, { document: place, key }, now),
+      by: who,
+      at: when,
+    })),
+    defaults: defaults ?? undefined,
   };
 }
 
@@ -160,8 +184,9 @@ export function configurationSave({ current, readAgain, send }: ConfigurationSto
     let definitions: Definitions = new Map();
     let documents: SavedConfiguration['documents'];
     try {
-      definitions = definitionsIn(await current());
-      ({ documents } = await send(requestFor(changes, note)));
+      const now = await current();
+      definitions = definitionsIn(now);
+      ({ documents } = await send(requestFor(changes, note, defaultsNow(now, definitions))));
     } catch (cause) {
       if (cause instanceof APIError && cause.code === SAVED_NOT_LOADED) {
         await readAgain().catch(() => undefined);

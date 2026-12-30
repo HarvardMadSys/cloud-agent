@@ -12,6 +12,9 @@ function objectIn(parameters: string): Record<string, unknown> | null {
   }
 }
 
+/** Whether `parameters` can be saved. */
+export const isObject = (parameters: string) => objectIn(parameters) !== null;
+
 /** The node type that `parameters` names in `parameter`, if they do. */
 export function namedNodeType(parameters: string, parameter: string): string | null {
   const named = objectIn(parameters)?.[parameter];

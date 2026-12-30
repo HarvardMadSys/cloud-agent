@@ -1,0 +1,53 @@
+// What a setting that names something saved elsewhere can be set to: a server, an account, a key.
+import type { SettingField, SettingValue } from '@/components/features/admin/values/types';
+import type { SettingDefinition } from '@/lib/api/adminConfiguration';
+import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
+
+import { setupChoices, sshKeyChoices } from './servers/references';
+
+/** The servers, accounts, keys and setups that a setting can name. */
+export interface ServerChoices {
+  /** By host id. */
+  names: ReadonlyMap<string, string>;
+  /** Those that can take a new sandbox now. Null until they are read. */
+  available: readonly string[] | null;
+  /** The saved accounts and SSH keys. Null until they are read. */
+  connections?: readonly ComputeConnection[] | null;
+  setups?: readonly ComputeSetup[] | null;
+  /** The folder for sandboxes that a provider prepares on each new server, by the provider's ID. */
+  folders?: Readonly<Record<string, string>>;
+}
+
+export const nameOf = ({ names }: ServerChoices, host: string) => names.get(host) ?? host;
+
+/** Any server, those that can take a sandbox now, and the saved one whatever its state. */
+function serverChoices(servers: ServerChoices, saved: string) {
+  const hosts = [...(servers.available ?? [])];
+  if (saved && !hosts.includes(saved)) hosts.push(saved);
+  return [
+    { value: '', label: 'Any server' },
+    ...hosts.map((host) => ({ value: host, label: nameOf(servers, host) })),
+  ];
+}
+
+/** The choices of `definition`, which has `saved` now. An account's depend on the provider. */
+export function choicesOf(
+  { choices, refers_to: reference }: SettingDefinition,
+  saved: SettingValue,
+  servers: ServerChoices,
+): SettingField['choices'] {
+  if (reference === 'server') return serverChoices(servers, String(saved));
+  if (reference === 'ssh-key') {
+    return withNone(sshKeyChoices(servers.connections ?? null, String(saved)));
+  }
+  if (reference === 'server-setup') {
+    return setupChoices(servers.setups ?? null, Array.isArray(saved) ? saved : []);
+  }
+  return choices ?? undefined;
+}
+
+/** The same with the choice of none. */
+export const withNone = (choices: NonNullable<SettingField['choices']>) => [
+  { value: '', label: 'Not set' },
+  ...choices,
+];

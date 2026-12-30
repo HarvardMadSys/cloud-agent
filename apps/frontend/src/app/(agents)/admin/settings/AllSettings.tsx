@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { idOf } from '@/components/features/admin/values/words';
 import { Bone } from '@/components/ui/Bone';
 import { ForwardIcon } from '@/components/ui/icons';
 import { StatusText } from '@/components/ui/StatusText';
@@ -79,15 +80,16 @@ export function AllSettings({
     servers: servers.available && servers.names.size,
     autoScaling: scaling?.policy ?? null,
   };
-  const applying = new Set(editor.fields);
+  const applying = new Set(editor.fields.map(idOf));
   const changedIn = (key: string) => {
     const subject = catalogue.subjects.find((one) => one.key === key);
     if (!subject) return { toSetUp: 0, changed: 0 };
     const fields = fieldsOf(subject);
     return {
       toSetUp: fields.filter((field) => left?.keys.has(field.key)).length,
-      changed: fields.filter((field) => applying.has(field) && isChanged(field, savedOf(field)))
-        .length,
+      changed: fields.filter(
+        (field) => applying.has(idOf(field)) && isChanged(field, savedOf(field)),
+      ).length,
     };
   };
   const counts = new Map(subjects.map(({ key }) => [key, changedIn(key)]));

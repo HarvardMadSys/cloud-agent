@@ -27,6 +27,7 @@ import {
   type Subject,
 } from './catalogue';
 import { configurationSave } from './configurationSave';
+import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
@@ -36,6 +37,7 @@ const NOTHING: Catalogue = {
   published: [],
   definitions: new Map(),
   when: new Map(),
+  defaultsIn: new Map(),
 };
 
 /** What a recovery token reads is kept nowhere: it goes with the page. */
@@ -176,9 +178,14 @@ export function useConfiguration({
     (field: SettingField) => saved.get(idOf(field)) ?? { value: field.default, revision: 0 },
     [saved],
   );
+  const resolve = useMemo(
+    () => poolField(catalogue, servers, (field) => savedOf(field).value),
+    [catalogue, servers, savedOf],
+  );
   const [wanted, setWanted] = useState<Wanted | null>(null);
   const show = (field: SettingField) => {
-    const subject = catalogue.subjects.find((one) => fieldsOf(one).includes(field));
+    const holds = (one: Subject) => fieldsOf(one).some((other) => idOf(other) === idOf(field));
+    const subject = catalogue.subjects.find(holds);
     if (!subject) return;
     onSubject(subject);
     setWanted(field);
@@ -191,11 +198,15 @@ export function useConfiguration({
     // One that cannot be used is shown wherever it is, since it has to be replaced.
     applies: (field, valueOf) =>
       savedOf(field).problem !== undefined || appliesIn(catalogue, field, valueOf),
+    resolve,
+    keeper: keepsDefaults,
+    along: (field, to) => accountWith(catalogue, (one) => savedOf(one).value, field, to),
     governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
-    check: (changes: Change[]) =>
-      configuration
-        ? secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)
-        : {},
+    check: (changes: Change[], valueOf) => ({
+      ...(configuration &&
+        secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)),
+      ...unfitPool(changes, valueOf),
+    }),
     onShow: show,
   });
 

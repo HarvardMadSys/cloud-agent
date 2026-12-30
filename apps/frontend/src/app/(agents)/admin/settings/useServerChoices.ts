@@ -6,7 +6,8 @@ import { usePoll } from '@/lib/usePoll';
 
 import { useAdminView } from '../adminKept';
 import { placementLabel, serverInventory } from '../hosts/format';
-import { computeServers, runnerPool } from '../reads/servers';
+import { computeSetups } from '../reads/connections';
+import { computeConnections, computeProviders, computeServers, runnerPool } from '../reads/servers';
 import { useAdminRead } from '../useAdminRead';
 import type { ServerChoices } from './catalogue';
 
@@ -14,12 +15,15 @@ const POLL_MS = 30_000;
 /** The settings' own read says so. */
 const ignoreDenied = () => {};
 
-/** The servers' names, and which of them can take a new sandbox now. */
+/** What the settings can name, as it is now: servers, accounts, SSH keys and server setups. */
 export function useServerChoices(): ServerChoices {
   const [round, setRound] = useState(0);
   usePoll(() => setRound((value) => value + 1), POLL_MS);
   const { data: read } = useAdminRead(useAdminView(runnerPool), round, ignoreDenied);
   const { data: inventory } = useAdminRead(useAdminView(computeServers), round, ignoreDenied);
+  const { data: accounts } = useAdminRead(useAdminView(computeConnections), round, ignoreDenied);
+  const { data: setups } = useAdminRead(useAdminView(computeSetups), round, ignoreDenied);
+  const { data: catalog } = useAdminRead(useAdminView(computeProviders), round, ignoreDenied);
   const pool = read?.pool ?? null;
   // The same until a name or a place changes, and not with every heartbeat.
   const said = JSON.stringify(
@@ -45,6 +49,16 @@ export function useServerChoices(): ServerChoices {
       names: [string, string][];
       available: string[] | null;
     };
-    return { names: new Map(names), available };
-  }, [said]);
+    return {
+      names: new Map(names),
+      available,
+      connections: accounts?.connections ?? null,
+      setups,
+      folders: Object.fromEntries(
+        (catalog?.providers ?? []).flatMap(({ id, provision_storage_path: path }) =>
+          path ? [[id, path]] : [],
+        ),
+      ),
+    };
+  }, [said, accounts, setups, catalog]);
 }

@@ -95,6 +95,51 @@ describe('saving settings', () => {
     expect(server.savesOf('application')).toBe(1);
   });
 
+  describe('auto-scaling, which stores the defaults of new servers', () => {
+    const LEASE = 'cloudlab.duration';
+    const on = { ...change('enabled', false, true), document: 'autoscaling' };
+    const saveDefault = (server: ReturnType<typeof settingsServer>, value: number) =>
+      server.save({
+        documents: [{ document: 'compute', reviewed_revision: 0, changes: { [LEASE]: value } }],
+      });
+
+    it('names the revision of those that were shown', async () => {
+      const { server, send, save } = store();
+      saveDefault(server, 168);
+      await save([on], '');
+      expect(send.mock.lastCall?.[0].documents).toMatchObject([
+        { document: 'autoscaling', defaults_revision: 2 },
+      ]);
+      await save([{ ...on, defaults: 1 }, change(HOST, '', 'mine.example.org')], '');
+      const [pool, application] = send.mock.lastCall![0].documents;
+      expect(pool.defaults_revision).toBe(1);
+      expect(application).not.toHaveProperty('defaults_revision');
+    });
+
+    it('asks again about one that was changed since, with what to send next', async () => {
+      const { server, save } = store();
+      saveDefault(server, 168);
+      expect(await save([{ ...on, defaults: 1 }], '')).toEqual({
+        conflicts: [
+          expect.objectContaining({
+            document: 'autoscaling',
+            key: 'enabled',
+            defaults: 2,
+            beside: [
+              {
+                document: 'compute',
+                key: LEASE,
+                value: 168,
+                by: 'Ada Marsh',
+                at: '2026-12-29T10:00:00Z',
+              },
+            ],
+          }),
+        ],
+      });
+    });
+  });
+
   it('asks about a secret that somebody replaced, which looks the same', async () => {
     const { save, elsewhere } = store(
       settingsServer({ [`application/${PASSWORD}`]: { configured: true } }),

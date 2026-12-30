@@ -35,18 +35,20 @@ export function found(
   { catalogue, editor, savedOf }: ConfigurationState,
   left: SetupLeft | null,
 ): Found[] {
-  const applying = new Set(editor.fields);
+  const applying = new Map(editor.fields.map((field) => [idOf(field), field]));
   const kept = (field: SettingField) => {
     if (only === 'setup') return left?.keys.has(field.key) ?? false;
     return only !== 'changed' || isChanged(field, savedOf(field));
   };
   if (!asked) {
     return catalogue.fields
-      .filter((field) => (only === 'setup' || applying.has(field)) && kept(field))
-      .map((field) => ({ field }));
+      .filter((field) => (only === 'setup' || applying.has(idOf(field))) && kept(field))
+      .map((field) => ({ field: applying.get(idOf(field)) ?? field }));
   }
-  const hits = findSettings(catalogue, asked, (field) =>
-    applying.has(field) ? field : governorOf(catalogue, field, editor.valueOf),
+  const hits = findSettings(
+    catalogue,
+    asked,
+    (field) => applying.get(idOf(field)) ?? governorOf(catalogue, field, editor.valueOf),
   );
   return only ? hits.filter((hit) => 'field' in hit && kept(hit.field)) : hits;
 }
