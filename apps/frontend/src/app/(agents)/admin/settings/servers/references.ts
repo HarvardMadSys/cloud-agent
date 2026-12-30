@@ -6,6 +6,7 @@ import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 import { unchecked } from './connectionStates';
 
 type Choices = NonNullable<SettingField['choices']>;
+type NamedSetup = Pick<ComputeSetup, 'id' | 'label'>;
 
 const SSH = 'existing_ssh';
 
@@ -44,7 +45,7 @@ export const sshKeyChoices = (connections: readonly ComputeConnection[] | null, 
   });
 
 /** A setup's name, with its ID where others have the name too: each prepare run numbers from 1. */
-export const setupName = ({ id, label }: ComputeSetup, setups: readonly ComputeSetup[]) =>
+export const setupName = ({ id, label }: NamedSetup, setups: readonly NamedSetup[]) =>
   setups.some((other) => other.label === label && other.id !== id) ? `${label} · ${id}` : label;
 
 /** Why auto-scaling cannot take a setup. */
