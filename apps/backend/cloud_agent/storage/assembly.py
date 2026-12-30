@@ -90,7 +90,6 @@ if TYPE_CHECKING:
         AttemptCommands,
         ComputeResourceRepository,
         ConversationQueries,
-        ExecutionQueries,
         GoalWakeupRepository,
         LocalAccountRepository,
         PendingMessageRepository,
@@ -119,7 +118,7 @@ class Storage:
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
         self.credential_queries = PostgresCredentialQueries(pool)
-        self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
+        self.execution_queries = PostgresExecutionQueries(pool)
         self.file_restores = PostgresFileRestoreRepository(pool)
         self.github_relay = PostgresGitHubRelayRepository(pool)
         self.goals = PostgresGoalRepository(pool)

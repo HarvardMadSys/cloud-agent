@@ -1,10 +1,9 @@
-"""Postgres implementation of the Execution reads port."""
+"""Reading attempts. Nothing here writes."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
-from cloud_agent.ports.execution_queries import ExecutionQueries
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.turn_tries import read_tries
 
@@ -16,15 +15,15 @@ if TYPE_CHECKING:
     from cloud_agent.domain.turn_endings import Tries
 
 
-class PostgresExecutionQueries(ExecutionQueries):
+class PostgresExecutionQueries:
     """Reading a job's attempts."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def newest_attempt(self, *, job_id: str) -> dict[str, Any] | None:
+        """The job's newest attempt: when it ran and the context it ran in. None before the first."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -38,8 +37,11 @@ class PostgresExecutionQueries(ExecutionQueries):
             )
         return None if row is None else dict(row)
 
-    @override
     async def tries_so_far(self, *, attempt_id: int, lease_generation: int) -> Tries | None:
+        """What came before a running attempt that could not start its turn.
+
+        ``None`` when the attempt's lease is over.
+        """
         async with self._pool.acquire() as conn:
             leased = leased_attempt_sql("$1", "$2")
             return await read_tries(conn, leased, attempt_id, lease_generation)
