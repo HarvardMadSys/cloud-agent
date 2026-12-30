@@ -69,6 +69,9 @@ export const test = base.extend<{
         await use();
       } finally {
         browser.off('context', watch);
+        // A test may end while a route of its own still reads the answer it passes on.
+        const ignoreErrors = { behavior: 'ignoreErrors' } as const;
+        await Promise.all([context, ...context.pages()].map((at) => at.unrouteAll(ignoreErrors)));
       }
       if (aborted && testInfo.status !== testInfo.expectedStatus) {
         await mkdir(path.dirname(evidence), { recursive: true });

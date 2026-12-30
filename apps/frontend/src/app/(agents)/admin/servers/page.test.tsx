@@ -12,7 +12,7 @@ vi.mock('@/lib/api/adminConfiguration', () => ({
   }),
 }));
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getComputeProviders } from '@/lib/api/compute';
@@ -21,6 +21,8 @@ import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__
 import { answerConfirmations } from '@/test/dialogs';
 import { APIError } from '@/lib/utils/errors';
 
+import { POOL_REFRESH_MS } from '../hosts/useRunnerPool';
+import { dateTime, timeTitle } from '../shared';
 import AdminServersPage from './page';
 import { answerPool, host, mocked, pool, resetCalls, setDocumentHidden } from './poolTestFixtures';
 
@@ -301,8 +303,29 @@ describe('AdminServersPage', () => {
     answerPool(pool([host({ active: true, seconds_since_seen: 3600 })], 'runner-a'));
     renderPage();
 
-    expect(await screen.findByText(/may be unavailable/)).toBeInTheDocument();
-    expect(screen.getByText(/^runner-a last reported 1h ago\./)).toBeInTheDocument();
+    expect(await screen.findByText(/may be unavailable/)).toHaveTextContent(
+      /^runner-a last reported 1h ago\. New chats may be unavailable\.$/,
+    );
+  });
+
+  it('keeps the servers when they cannot be read again, and says from when they are', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const observed = '2026-10-10T10:00:00Z';
+    mocked.list.mockResolvedValueOnce({ ...pool([host()]), observed_at: observed });
+    renderPage();
+    await screen.findByRole('row', { name: 'runner-a' });
+    expect(screen.queryByText(/Refresh failed/)).not.toBeInTheDocument();
+    mocked.list.mockRejectedValue(new Error('gateway down'));
+    await act(() => vi.advanceTimersByTimeAsync(POOL_REFRESH_MS));
+    const note = await screen.findByText(/Refresh failed/);
+    expect(note).toHaveTextContent(
+      `Refresh failed — showing the last successful read from ${dateTime(observed)}.`,
+    );
+    expect(within(note).getByText(dateTime(observed))).toHaveAttribute(
+      'title',
+      timeTitle(observed),
+    );
+    expect(screen.getByRole('row', { name: 'runner-a' })).toBeInTheDocument();
   });
 
   it('does not warn when an unpinned host is quiet — nothing depends on it', async () => {

@@ -6,15 +6,21 @@ domain list is empty, otherwise only a proven email on a listed domain.
 
 from __future__ import annotations
 
-import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from email_validator import EmailNotValidError, validate_email
-
-from cloud_agent.settings import boolean_setting, text_setting
+from cloud_agent.domain.sign_in_provider import KEY_APPROVE
+from cloud_agent.domain.signup_domains import (
+    SIGNUP_DOMAINS,
+    SignupPolicy,
+    domain_entries,
+    email_domain,
+)
+from cloud_agent.settings import boolean_setting, saved_values, text_setting
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import LocalAccountRepository
+    from collections.abc import Mapping
+
+_APPROVAL_POLICY = "accounts.approval_policy"
 
 #: Disposable and reserved mail domains refused at sign-up.
 BLOCKED_EMAIL_DOMAINS: frozenset[str] = frozenset(
@@ -43,25 +49,10 @@ BLOCKED_EMAIL_DOMAINS: frozenset[str] = frozenset(
 #: RFC 2606 reserved top-level domains, which never receive real mail.
 _RESERVED_TLDS: tuple[str, ...] = (".test", ".example", ".invalid", ".localhost")
 
-_DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
-
 #: The audit actor of an approval the policy made.
 POLICY_ACTOR = "signup-policy"
-
-
-def ascii_domain(domain: str) -> str:
-    """An international domain in its ``xn--`` form; any other text unchanged."""
-    if domain.isascii():
-        return domain
-    try:
-        return validate_email(f"a@{domain}", check_deliverability=False).ascii_domain or domain
-    except EmailNotValidError:
-        return domain
-
-
-def email_domain(email: str) -> str:
-    """The domain of a normalized address, lowercased and ASCII; empty when there is none."""
-    return ascii_domain(email.rsplit("@", 1)[1].strip().lower()) if "@" in email else ""
+#: The audit actor of an approval that ``sign_in_provider.approve_new_accounts`` gives.
+PROVIDER_ACTOR = "sign-in-provider"
 
 
 def is_email_domain_blocked(email: str) -> bool:
@@ -74,31 +65,40 @@ def is_email_domain_blocked(email: str) -> bool:
     return any(domain == tld[1:] or domain.endswith(tld) for tld in _RESERVED_TLDS)
 
 
-def parse_signup_domain(raw: str) -> tuple[str, bool]:
-    """``(domain, is_wildcard)`` for an administrator's entry, or :class:`ValueError`.
-
-    ``*.example.edu`` is a wildcard matching subdomains only. An international domain is
-    returned in its ``xn--`` form, as :func:`email_domain` returns an address's.
-    """
-    value = raw.strip().lower().rstrip(".")
-    wildcard = value.startswith("*.")
-    if wildcard:
-        value = value[2:]
-    value = ascii_domain(value)
-    if "*" in value or not _DOMAIN.fullmatch(value) or len(value) > 253:
-        raise ValueError("Enter a domain such as example.edu or *.example.edu.")
-    return value, wildcard
-
-
 def require_email_verification() -> bool:
     """Whether a new email account must prove its address before it is verified."""
     return boolean_setting("accounts.require_email_verification")
 
 
 def approval_policy() -> str:
-    """``manual`` or ``domains``."""
-    value = text_setting("accounts.approval_policy")
+    """``manual`` or ``domains``, as this process has read it: for display alone.
+
+    What decides on an account is :func:`signup_policy`.
+    """
+    value = text_setting(_APPROVAL_POLICY)
     return value if value in ("manual", "domains") else "manual"
+
+
+def signup_policy(saved: Mapping[str, Any]) -> SignupPolicy:
+    """The policy in ``saved``, the stored values of the settings as they were just read.
+
+    This process may have read them five seconds ago, or longer while the database failed, and a
+    domain that was removed since must let nobody in. Without values it approves nobody.
+    """
+    read = (_APPROVAL_POLICY, SIGNUP_DOMAINS)
+    values, _problems = saved_values({key: saved[key] for key in read if key in saved})
+    return SignupPolicy(
+        by_domain=values[_APPROVAL_POLICY] == "domains",
+        entries=tuple(domain_entries(str(values[SIGNUP_DOMAINS]))),
+    )
+
+
+def provider_approves(saved: Mapping[str, Any]) -> bool:
+    """Whether ``saved``, read as for :func:`signup_policy`, approves the provider's new accounts."""
+    values, _problems = saved_values(
+        {KEY_APPROVE: saved[KEY_APPROVE]} if KEY_APPROVE in saved else {}
+    )
+    return bool(values[KEY_APPROVE])
 
 
 def admin_notify_enabled() -> bool:
@@ -121,17 +121,3 @@ def admin_emails() -> set[str]:
 def terms_url() -> str:
     """Where the Terms of Service are published, or empty."""
     return text_setting("accounts.terms_url").strip()
-
-
-async def approves_automatically(
-    accounts: LocalAccountRepository, email: str | None, *, proven: bool
-) -> bool:
-    """Whether the policy approves an account with this email (or none) once verified.
-
-    An email accepted unproven because email verification is off says nothing about who holds the
-    mailbox, so a listed domain does not approve it.
-    """
-    if approval_policy() != "domains":
-        return False
-    empty, allowed = await accounts.signup_domain_policy(email_domain(email or ""))
-    return empty or (bool(email) and proven and allowed)

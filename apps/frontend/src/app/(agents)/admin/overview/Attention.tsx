@@ -7,6 +7,7 @@ import { buttonClass } from '@/components/ui/Button';
 import { CheckIcon } from '@/components/ui/icons';
 import { Section } from '@/components/ui/Section';
 import { StatusText } from '@/components/ui/StatusText';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 import type { AttentionItem } from './attentionItem';
 
@@ -65,7 +66,7 @@ function Item({ item }: { item: AttentionItem }) {
         tone={item.tone === 'info' ? 'warning' : item.tone}
         className="min-w-0 flex-1 [&>:first-child]:mt-[7px] [&>:first-child]:self-start"
       >
-        <span className="min-w-0 break-words text-foreground">
+        <span title={item.hint} className="min-w-0 break-words text-foreground">
           {item.text}
           {item.detail ? (
             <span className="ml-2 text-muted max-sm:ml-0 max-sm:block">{item.detail}</span>
@@ -79,7 +80,7 @@ function Item({ item }: { item: AttentionItem }) {
 
 function Lead({ item }: { item: Extract<AttentionItem, { href: string }> }) {
   const name = [item.action, item.text, item.opens].filter(Boolean).join(': ');
-  return item.external ? (
+  const link = item.external ? (
     <a
       href={item.href}
       target="_blank"
@@ -95,4 +96,6 @@ function Lead({ item }: { item: Extract<AttentionItem, { href: string }> }) {
       {item.action}
     </Link>
   );
+  // Neither the keyboard nor a screen reader comes to the words of the line.
+  return item.hint ? <Tooltip content={item.hint}>{link}</Tooltip> : link;
 }
