@@ -332,7 +332,9 @@ def test_the_reaper_selects_expired_attempts_by_the_database_clock() -> None:
     source = COMMANDS.read_text(encoding="utf-8")
     assert "async def reap_expired" in source
     reap_start = source.index("async def reap_expired")
-    sweep = source[reap_start : reap_start + 1200]
+    # What follows the docstring: its own words are no evidence, and may be long.
+    body_start = source.index('"""', source.index('"""', reap_start) + 3)
+    sweep = source[body_start : body_start + 1200]
     assert "lease_expires_at < clock_timestamp()" in sweep, (
         "the reaper's sweep no longer compares against the database clock"
     )

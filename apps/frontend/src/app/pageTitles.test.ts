@@ -18,6 +18,8 @@ const EXCEPTIONS: Record<string, string> = {
   '(agents)/admin/settings/(subjects)/page.tsx': 'drawn by its layout, which names itself',
   '(agents)/admin/settings/(subjects)/[subject]/page.tsx':
     'drawn by its layout, which names itself',
+  '(agents)/admin/users/policy/page.tsx':
+    'only redirects, to Settings or Security, which name themselves',
   '(agents)/settings/page.tsx': 'only redirects, to My settings, which names itself',
 };
 
