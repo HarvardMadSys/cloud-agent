@@ -43,14 +43,14 @@ async def _saves(host_pool_db, host_pool_store, hosts, monkeypatch):
     async def save(*edits: Edit, by=_ADA, note=None) -> dict[Any, int]:
         checked, refused = checked_edits(edits)
         saved = await host_pool_store.configuration.save(checked, refused=refused, note=note, **by)
-        return {one.host or one.document: one.revision for one in saved}
+        return {one.target or one.document: one.revision for one in saved}
 
     async def refused(*edits: Edit) -> dict[tuple[str, str], str]:
         before = await stored()
         with pytest.raises(SettingsRefused) as raised:
             await save(*edits)
         assert await stored() == before
-        return {(one.host or one.document, one.key): one.message for one in raised.value.refusals}
+        return {(one.target or one.document, one.key): one.message for one in raised.value.refusals}
 
     async def conflicts(*edits: Edit) -> dict[str, tuple[Any, str | None]]:
         before = await stored()

@@ -12,7 +12,7 @@ from cloud_agent.api.admin_compute import get_compute_commands
 from cloud_agent.api.admin_settings import refuse_unreachable_webhook, terms_from_site_files
 from cloud_agent.api.deps import get_client_ip, get_required_storage, verify_admin_access
 from cloud_agent.application.autoscaling_save import save_with_pool
-from cloud_agent.application.configuration import checked_edits, is_setting, use_saved_settings
+from cloud_agent.application.configuration import checked_edits, setting_of, use_saved_settings
 from cloud_agent.application.configuration_view import (
     document_states,
     recorded_changes,
@@ -22,7 +22,13 @@ from cloud_agent.application.configuration_view import (
     value_now,
 )
 from cloud_agent.domain.audit import PEOPLE
-from cloud_agent.domain.configuration import DocumentName, SettingRefusal
+from cloud_agent.domain.configuration import (
+    WHAT_NAMES_ONE,
+    DocumentName,
+    SettingRefusal,
+    names,
+    names_one,
+)
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.schemas.configuration import (
     ConfigurationChangedAnswer,
@@ -33,6 +39,8 @@ from cloud_agent.schemas.configuration import (
     SavedDocumentView,
     SettingsRefusedAnswer,
     SettingState,
+    lease_groups,
+    server_groups,
     settings_pages,
 )
 from cloud_agent.schemas.hosts import HOST_NAME_PATTERN
@@ -58,14 +66,18 @@ async def read_configuration(
     """Return the Settings pages, with what each setting is now and which servers use it.
 
     A secret says only whether it is set. A stored value that cannot be used says why. The values of
-    one server are in the answer of its pool.
+    one server are in the answer of its pool, and those of its lease in that of the compute servers.
     """
     documents, servers = await store.configuration.read()
     states = document_states(documents, servers)
     for key, value in terms_from_site_files().items():
         states["application"].settings[key] = SettingState(value=value, read_only=_SITE_FILES)
     return ConfigurationResponse(
-        pages=settings_pages(states), documents=states, setup=setup_state(documents)
+        pages=settings_pages(states),
+        server=server_groups(),
+        lease=lease_groups(),
+        documents=states,
+        setup=setup_state(documents),
     )
 
 
@@ -76,7 +88,18 @@ async def read_history(
     store: Storage = Depends(get_required_storage),
     document: DocumentName | None = Query(None, description="Of every document without it."),
     host: str | None = Query(
-        None, max_length=253, pattern=HOST_NAME_PATTERN, description="With the document server."
+        None,
+        max_length=253,
+        pattern=HOST_NAME_PATTERN,
+        description="The server, with the document server.",
+    ),
+    allocation_id: str | None = Query(
+        None,
+        min_length=1,
+        max_length=128,
+        pattern=NO_NUL_PATTERN,
+        description="The allocation, with the document lease. What was saved of its server on an "
+        "earlier node is in its history too.",
     ),
     key: str | None = Query(
         None,
@@ -101,12 +124,12 @@ async def read_history(
     explains has nobody who saved it. Empty means that nobody changed the default. To go back to a
     value, save it. A secret is not recorded and cannot come back.
     """
-    if (host is None) == (document == "server") or (key is not None and document is None):
-        raise HTTPException(
-            422, "Name the server of the document server, and the document of a key."
-        )
-    place = None if document is None else (document, host)
-    if place is not None and key is not None and not is_setting(place[0], key):
+    if not names_one(document, host=host, allocation_id=allocation_id):
+        raise HTTPException(422, WHAT_NAMES_ONE)
+    if key is not None and document is None:
+        raise HTTPException(422, "Name the document of a key.")
+    place = None if document is None else (document, host or allocation_id)
+    if place is not None and key is not None and setting_of(place[0], key) is None:
         raise Refused("not_found", "setting_not_found", f"There is no setting {key}.")
     current, found = await store.configuration.history(
         place=place,
@@ -116,6 +139,8 @@ async def read_history(
         limit=limit + 1,
     )
     if place is not None and current is None:
+        if document == "lease":
+            raise Refused("not_found", "allocation_not_found", "The allocation does not exist.")
         raise Refused("not_found", "server_not_found", f"There is no server {host}.")
     saves, more = found[:limit], len(found) > limit
     if place is None or key is None or current is None:
@@ -207,7 +232,7 @@ async def save_configuration(
         documents=[
             SavedDocumentView(
                 document=one.document,
-                host=one.host,
+                **names(one.document, one.target),
                 revision=one.revision,
                 changes=recorded_settings(one.document, one.changes),
             )

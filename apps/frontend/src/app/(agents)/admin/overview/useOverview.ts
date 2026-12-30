@@ -4,7 +4,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -15,6 +15,7 @@ import { useRecordNames } from '../audit/useRecordNames';
 import { auditLosses, overviewSummary, securityChecks } from '../reads/overview';
 import { sandboxInventory } from '../reads/sandboxes';
 import {
+  autoScaling,
   computeConnections,
   computeOperations,
   computeServers,
@@ -46,6 +47,7 @@ const NAMES: Record<keyof OverviewReads, string> = {
   overview: 'applications and turns',
   servers: 'servers',
   operations: 'server operations',
+  pool: 'auto-scaling',
   security: 'security checks',
   settings: 'settings',
   audit: 'the audit log',
@@ -54,7 +56,6 @@ const NAMES: Record<keyof OverviewReads, string> = {
   connections: 'the names of cloud accounts and SSH keys',
 };
 
-const NO_DEFINITIONS: HostSettingDefinition[] = [];
 const NO_SERVERS = new Map();
 const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
@@ -146,6 +147,7 @@ export function useOverview(onDenied: () => void) {
     onDenied,
   );
   const activity = usePartRead(useAdminView(computeOperations), refreshKey, onDenied);
+  const pool = usePartRead(useAdminView(autoScaling), refreshKey, onDenied);
   const security = usePartRead(useAdminView(securityChecks), refreshKey, onDenied);
   const audit = usePartRead(useAdminView(auditLosses), refreshKey, onDenied);
   const sandboxes = usePartRead(
@@ -161,7 +163,7 @@ export function useOverview(onDenied: () => void) {
     () => (inventory.data ? overviewServers(...inventory.data) : null),
     [inventory.data],
   );
-  const { names, ...connections } = useRecordNames(
+  const { names, definitions, ...connections } = useRecordNames(
     servers?.names ?? NO_SERVERS,
     overview.data?.sensitive_events ?? NO_ENTRIES,
     refreshKey,
@@ -176,6 +178,7 @@ export function useOverview(onDenied: () => void) {
       data: activity.data?.operations ?? null,
       age: () => computeOperations.age(account),
     },
+    pool: { ...pool, age: () => autoScaling.age(account) },
     security: { ...security, age: () => securityChecks.age(account) },
     audit: { ...audit, age: () => auditLosses.age(account) },
     sandboxes: { ...sandboxes, age: () => sandboxInventory.age(account, 'running', false) },
@@ -198,9 +201,7 @@ export function useOverview(onDenied: () => void) {
       readWeek();
       readShared();
     }, [readShared, readWeek]),
-    /** The names and units of the settings that servers take. */
-    hostSettings: inventory.data?.[1].pool.host_setting_definitions ?? NO_DEFINITIONS,
-    /** What the servers, cloud accounts and SSH keys in the recent changes are called. */
-    records: names,
+    /** What the settings, servers, cloud accounts and SSH keys in the recent changes are called. */
+    names: useMemo(() => ({ definitions, records: names }), [definitions, names]),
   };
 }

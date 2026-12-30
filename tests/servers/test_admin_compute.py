@@ -144,7 +144,7 @@ class MemoryResources:
     async def compute_defaults_revision(self):
         return len(self.recorded)
 
-    async def save_setup_request(self, saved, *, actor_id, admin_ip):
+    async def save_setup_request(self, saved, *, reviewed_revision=None, actor_id, admin_ip):
         self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
@@ -260,7 +260,7 @@ class MemoryResources:
         return await self.create_operation(allocation_id=allocation_id, **kwargs)
 
     async def update_policy(
-        self, *, allocation_id, expected_revision, policy, management_mode=None
+        self, *, allocation_id, expected_revision, policy, management_mode=None, **_who
     ):
         row = self.allocations[allocation_id]
         if expected_revision != row["revision"]:
