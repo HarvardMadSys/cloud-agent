@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,7 @@ from tests.support.terminal_host import Shell, TerminalHost, process_state, term
 from tests.support.turn_process import ENV_HOLD, HeldTurn
 
 from cloud_agent.app import create_app
+from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -177,6 +179,7 @@ async def chat(
     manager: TerminalHost,
 ) -> AsyncIterator[_Chat]:
     configure(monkeypatch)
+    _keep_connections_apart(monkeypatch, manager)
     # What its passes do, each test does itself.
     monkeypatch.setattr("cloud_agent.bootstrap.loops.reap_expired_attempts", _idle)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", manager.url)
@@ -203,6 +206,22 @@ async def chat(
             assert (await chat.job(turn.job_id))["state"] == "succeeded"
             chat.shell = await manager.open_shell(chat.thread_id)
             yield chat
+
+
+def _keep_connections_apart(monkeypatch: pytest.MonkeyPatch, manager: TerminalHost) -> None:
+    """Give the passes of this thread connections of their own to the Sandbox Manager.
+
+    The control plane keeps its connections for the whole process. They belong to the event loop of
+    the thread that serves it here, which is uvloop, and a use from another thread can end the
+    process with a segmentation fault.
+    """
+    kept = sandbox_manager_routing._client_for
+    this_thread = threading.get_ident()
+
+    def client_for(host: dict[str, Any]) -> SandboxManagerClient | None:
+        return manager.client() if threading.get_ident() == this_thread else kept(host)
+
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", client_for)
 
 
 async def _idle(_storage: object) -> None:
@@ -266,7 +285,9 @@ async def test_a_turn_that_loses_its_lease_thaws_the_terminals_as_it_ends(chat: 
 
 
 @pytest.mark.parametrize("killed", ["child", "runner"])
-async def test_a_killed_attempt_leaves_the_terminals_to_the_replay(chat: _Chat, killed: str):
+async def test_a_killed_attempt_leaves_the_terminals_to_the_replay(
+    chat: _Chat, killed: str, caplog: pytest.LogCaptureFixture
+):
     """The rest of the lease, then the reaper, then the replay: each is waited for.
 
     What the turn's process had started in the container may still write meanwhile.
@@ -292,6 +313,8 @@ async def test_a_killed_attempt_leaves_the_terminals_to_the_replay(chat: _Chat, 
     await chat.replay_passes()
     assert chat.shell.runs()
     assert (await chat.job(turn.job_id))["terminal_resume_pending"] is False
+    # The reaper told the Sandbox Manager too. It only logs a request that fails.
+    assert "cleanup_failed" not in caplog.text
 
 
 async def test_a_killed_manager_leaves_the_shells_stopped_until_the_next_one_ends_the_container(
