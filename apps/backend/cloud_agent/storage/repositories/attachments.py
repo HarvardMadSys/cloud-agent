@@ -7,13 +7,15 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.domain.attachments import (
     AttachmentError,
     AttachmentLeaseLost,
+    attachment_size_label,
+    current_uploads,
+)
+from cloud_agent.settings import (
     attachment_max_file_bytes,
     attachment_max_files,
     attachment_max_total_bytes,
     attachment_max_user_bytes,
-    attachment_size_label,
     attachment_staged_retention_hours,
-    current_uploads,
 )
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 
