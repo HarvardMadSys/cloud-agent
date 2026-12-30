@@ -28,6 +28,9 @@
 /* Text fields and pickers. */
 @import './styles/fields.css';
 
+/* An answer on a phone. */
+@import './styles/reading.css';
+
 /* The message box and the row of controls in it. */
 @import './styles/composer.css';
 

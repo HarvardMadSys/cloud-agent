@@ -110,7 +110,7 @@
     },
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
-      "rules": { "complexity": ["error", 38] }
+      "rules": { "complexity": ["error", 34] }
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],

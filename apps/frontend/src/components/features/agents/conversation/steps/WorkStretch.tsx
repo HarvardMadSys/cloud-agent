@@ -32,7 +32,7 @@ export interface WorkStretchProps {
 }
 
 const LINE =
-  'inline-flex min-h-11 min-w-0 items-center gap-2.5 text-left text-[14px] leading-5 text-muted';
+  'inline-flex min-h-11 min-w-0 items-center gap-2.5 text-left text-[14px] leading-5 text-muted phone:text-[15px]';
 
 function stepsSaid(steps: number, t: Translator): string {
   return t(steps === 1 ? 'stretch.steps.one' : 'stretch.steps.other', { count: steps });
@@ -163,7 +163,7 @@ function StretchLineView({
       <div
         // Open, its rows carry their own anchors, and the line is only followed as it moves.
         {...(open ? { 'data-glide-row': '' } : { 'data-block-key': anchors[0] })}
-        className="relative flex min-w-0 items-center gap-1.5 text-[14px] leading-5 text-muted"
+        className="relative flex min-w-0 items-center gap-1.5 text-[14px] leading-5 text-muted phone:text-[15px]"
       >
         {open ? null : <OverlaidAnchors anchors={anchors.slice(1)} />}
         {openable ? (

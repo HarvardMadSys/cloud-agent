@@ -4,7 +4,7 @@
 // "leave me where I am reading" are two states of one machine. The arithmetic lives in
 // `readingPosition.ts`.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   activeTurnKey,
@@ -20,6 +20,7 @@ import {
 import {
   composerClamp,
   composerOcclusion,
+  lastAnswerTop,
   measureTranscript,
   resizedSkippedTurn,
   rowSpanAround,
@@ -90,6 +91,7 @@ export function useConversationScroll({
   conversationKey,
   active = true,
   live = true,
+  startAtAnswer = false,
 }: ConversationScrollOptions): ConversationScroll {
   const containerElement = useRef<HTMLElement | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
@@ -129,6 +131,8 @@ export function useConversationScroll({
   const lastWidthRef = useRef(0);
   const lastComposerHeightRef = useRef(0);
   const landAtEndRef = useRef(false);
+  /** The conversation that has opened at its answer, or was found to show all of it. */
+  const answerLandedRef = useRef<string | null>(null);
   const heldRef = useRef<HeldDisclosure | null>(null);
   const viewportRef = useRef<ViewportMetrics>(EMPTY_VIEWPORT);
   const finePointer = useMediaQuery('(pointer: fine)');
@@ -461,6 +465,33 @@ export function useConversationScroll({
     resetForConversation();
   }, [conversationKey, resetForConversation]);
 
+  // Before the paint, so that the end is not seen first.
+  useLayoutEffect(() => {
+    if (!startAtAnswer || !active || container === null) return;
+    if (answerLandedRef.current === conversationKey) return;
+    answerLandedRef.current = conversationKey;
+    ensureConversation();
+    const answer = lastAnswerTop(container);
+    // The reader has already gone somewhere, or the end shows the whole answer.
+    if (modeRef.current !== 'following' || answer === null) return;
+    const { max } = scrollEndOf(container);
+    const top = turnScrollTop(answer, max);
+    if (top >= max - END_SLACK_PX) return;
+    landAtEndRef.current = false;
+    enterMode('reading');
+    writeScrollTop(container, top);
+    scheduleSync(true);
+  }, [
+    active,
+    container,
+    conversationKey,
+    ensureConversation,
+    enterMode,
+    scheduleSync,
+    startAtAnswer,
+    writeScrollTop,
+  ]);
+
   const positionOnTurn = useCallback(
     (key: string): boolean => {
       const target = containerElement.current;
@@ -541,6 +572,8 @@ export function useConversationScroll({
     setHasNewContent(false);
     enterMode('following');
     landAtEndRef.current = true;
+    // The reader has asked for the end, whatever is still being read.
+    answerLandedRef.current = conversationRef.current;
     scheduleSync(true);
   }, [enterMode, scheduleSync]);
 

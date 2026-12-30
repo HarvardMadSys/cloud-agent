@@ -78,7 +78,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 const FencedContext = createContext(false);
 
 const INLINE_CODE =
-  'rounded-[4px] bg-foreground/[0.08] px-[5px] py-px font-mono text-[0.85em] text-foreground';
+  'rounded-[4px] bg-foreground/[0.08] px-[5px] py-px font-mono text-[0.85em] phone:leading-none text-foreground';
 
 function FencedCode({ className, children }: { className?: string; children?: ReactNode }) {
   const language = /language-([\w+#.-]+)/.exec(className ?? '')?.[1];
@@ -136,20 +136,24 @@ const HEADING = {
   h6: 'mb-1 mt-3 text-[0.9em] font-semibold text-secondary',
 };
 
-const TABLE_CELL = 'border border-border px-2.5 py-1.5';
+// On a phone a table has lines between its rows only, and its first column starts where the text
+// does.
+const TABLE_CELL =
+  'border border-border px-2.5 py-1.5 phone:border-x-0 phone:border-t-0 phone:py-2.5 phone:pl-0 phone:pr-4';
 
 // Prose stops at `--prose-measure` where a column sets one; code and tables keep the full width.
 const PROSE = 'max-w-[var(--prose-measure,none)]';
+const LIST = 'space-y-1 phone:mb-3 phone:space-y-1.5 phone:pl-[22px]';
 
 // The typography plugin is not installed, so every element is styled here.
 const components: Components = {
-  p: ({ children }) => <p className={`mb-2 leading-relaxed ${PROSE}`}>{children}</p>,
+  p: ({ children }) => <p className={`mb-2 leading-relaxed phone:mb-3 ${PROSE}`}>{children}</p>,
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ src, alt }) => (
     <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />
   ),
-  ul: ({ children }) => <ul className={`mb-2 list-disc space-y-1 pl-5 ${PROSE}`}>{children}</ul>,
-  ol: ({ children }) => <ol className={`mb-2 list-decimal space-y-1 pl-5 ${PROSE}`}>{children}</ol>,
+  ul: ({ children }) => <ul className={`mb-2 list-disc pl-5 ${LIST} ${PROSE}`}>{children}</ul>,
+  ol: ({ children }) => <ol className={`mb-2 list-decimal pl-5 ${LIST} ${PROSE}`}>{children}</ol>,
   li: ({ children }) => <li className="leading-relaxed">{children}</li>,
   h1: ({ children }) => <h3 className={`${HEADING.h1} ${PROSE}`}>{children}</h3>,
   h2: ({ children }) => <h3 className={`${HEADING.h2} ${PROSE}`}>{children}</h3>,
@@ -167,20 +171,22 @@ const components: Components = {
   ),
   hr: () => <hr className="my-3 border-border" />,
   pre: ({ children }) => (
-    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-border bg-surface-muted px-3.5 dark:bg-surface-raised py-3 font-mono text-[12px] leading-[1.6] text-foreground">
+    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-border bg-surface-muted px-3.5 dark:bg-surface-raised py-3 font-mono text-[12px] leading-[1.6] phone:text-[13px] phone:leading-5 text-foreground">
       {children}
     </MarkdownPre>
   ),
   code: ({ className, children }) => <MarkdownCode className={className}>{children}</MarkdownCode>,
   table: ({ children }) => (
-    <div className="mb-3 max-w-full overflow-x-auto">
-      <table className="border-collapse text-[13px] leading-normal">{children}</table>
+    <div data-table="" className="mb-3 max-w-full overflow-x-auto">
+      <table className="border-collapse text-[13px] leading-normal phone:w-full phone:text-[15px] phone:leading-[22px] phone:tabular-nums">
+        {children}
+      </table>
     </div>
   ),
   th: ({ children, style }) => (
     <th
       style={style}
-      className={`${TABLE_CELL} bg-surface-hover/50 text-left align-bottom font-semibold`}
+      className={`${TABLE_CELL} bg-surface-hover/50 text-left align-bottom font-semibold phone:bg-transparent phone:text-[13px] phone:font-medium phone:text-muted`}
     >
       {children}
     </th>
@@ -262,7 +268,7 @@ export function Markdown(props: MarkdownProps) {
   return (
     <div
       data-markdown=""
-      className="break-words text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+      className="break-words text-sm leading-relaxed phone:text-[16px] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
       {/* A growing text is parsed here, before its blocks. */}
       <MarkdownBoundary text={props.text}>

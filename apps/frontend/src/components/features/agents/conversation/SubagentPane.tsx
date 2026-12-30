@@ -134,7 +134,7 @@ function SubagentBox({
         role="group"
         aria-label={t('subagent.activity')}
         tabIndex={0}
-        className={`max-h-80 min-h-0 overflow-y-auto px-3.5 py-2 ${SCROLL_FOCUS}`}
+        className={`max-h-80 min-h-0 overflow-y-auto px-3.5 py-2 phone:px-4 ${SCROLL_FOCUS}`}
       >
         {activity.prompt ? (
           <details className="text-xs">
