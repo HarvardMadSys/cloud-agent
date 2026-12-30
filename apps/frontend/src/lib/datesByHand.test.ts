@@ -15,13 +15,11 @@ const BY_HAND = new RegExp(
     /\.get(?:UTC)?(?:Month|Day)\(/,
     /\.to(?:Locale)?(?:Date|Time)String\(/,
     /\.to(?:UTC|GMT)String\(/,
-    // A number has it too, but not after `new Date(…)`, without a language or with parts of a date.
+    // A number has it too.
     /\bDate\([^;\n]*\)\s*\.toLocaleString\(/,
-    /\.toLocaleString\((?:\)|undefined|\[\])/,
-    /\.toLocaleString\([^)]*\b(?:dateStyle|timeStyle|weekday|year|month|day|hour|minute|timeZone)\b/,
-    // A part of what the server sends or `toISOString` gives.
-    /(?:\.toISOString\(\)|\b\w+(?:_at|At)\b!?|\b(?:since|until)\b!?)\s*\??\.\s*(?:slice|substr(?:ing)?|split|replace(?:All)?)\(/,
-    /\.(?:slice|substr(?:ing)?)\((?:0, (?:10|16|19)|5, (?:5|10|11|16)|11, (?:5|8|16|19))\)/,
+    /\.toLocaleString\([^)]*\b(?:dateStyle|timeStyle|weekday|year|month|day|hour|minute|timeZone)\s*:/,
+    // A part of a moment, by the names that moments have. Other text and lists are cut too.
+    /(?:\.toISOString\(\)|\b(?:date|day|time|\w+(?:_(?:at|date|day|time)|At|Date|Day|Time))\b)!?\s*\??\.\s*(?:slice|substr(?:ing)?|split|replace(?:All)?)\(/,
   ]
     .map(({ source }) => source)
     .join('|'),
@@ -70,8 +68,10 @@ describe('dates in the admin pages', () => {
       .map(({ name, source }) => [name, written(source).length] as const)
       .filter(([, times]) => times > 0);
     const allowed = Object.entries(ALLOWED).map(([name, [times]]) => [name, times]);
-    // An exception that is no longer one goes.
-    expect(Object.fromEntries(others), `use ${DATES}`).toEqual(Object.fromEntries(allowed));
+    expect(
+      Object.fromEntries(others),
+      `use ${DATES}. A file that writes fewer than ALLOWED says has its count lowered there, or is taken out`,
+    ).toEqual(Object.fromEntries(allowed));
   });
 
   it('have seconds by default only in Measurements', () => {
@@ -89,7 +89,6 @@ describe('dates in the admin pages', () => {
     "cachedDateTimeFormat(locale, 'day', { month: 'short' })",
     "at.toLocaleDateString('en-US')",
     "new Date(value).toLocaleString('en-US')",
-    'at.toLocaleString()',
     "at.toLocaleString('en-US', { dateStyle: 'medium' })",
     "at.toLocaleString(locale, {\n  day: 'numeric',\n})",
     'at.toDateString()',
@@ -103,7 +102,9 @@ describe('dates in the admin pages', () => {
     "at.toISOString().split('T')[0]",
     'run.created_at.slice(0, 10)',
     'run.stopped_at?.slice(0, 7)',
-    'value.slice(0, 10)',
+    'expiresAt.slice(0, 10)',
+    'row.day.slice(5)',
+    "startTime.split('T')",
   ])('finds %s', (line) => {
     expect(written(line)).toHaveLength(1);
   });
@@ -121,7 +122,12 @@ describe('dates in the admin pages', () => {
     "result.elapsed_ms.toLocaleString('en-US', { maximumFractionDigits: 1 })",
     'since: new Date(now).toISOString(),',
     'const short = (sha: string) => sha.slice(0, 7);',
-    'names.slice(0, NAMED)',
+    'names.slice(0, 10)',
+    'rows.slice(0, 16)',
+    "since.split(',')",
+    'count.toLocaleString()',
+    "update.replace('a', 'b')",
+    "runtime.split('/')",
   ])('leaves %s alone', (line) => {
     expect(written(line)).toEqual([]);
   });
