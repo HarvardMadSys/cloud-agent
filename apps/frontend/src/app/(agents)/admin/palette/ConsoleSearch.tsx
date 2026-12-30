@@ -20,33 +20,46 @@ import { USERS_FROM, useUsersFound } from './useUsersFound';
 /** The page under the search has reads of its own, which say so. */
 const ignoreDenied = () => {};
 
+type FoundIn = Omit<PaletteGroup, 'key' | 'name'>;
+
+/** How far a read of `what` has come. A failed one leaves the last answer to search. */
+const stateOf = (
+  what: string,
+  { data, error, loading }: { data: unknown; error: string | null; loading: boolean },
+) => ({
+  reading: loading,
+  failed: error && `Could not ${data ? 'refresh' : 'read'} the ${what}: ${error}`,
+});
+
 /** The settings, from the last answer at once and from a new one as the search opens. */
-function useSettingsFound(asked: string): Pick<PaletteGroup, 'items' | 'failed'> {
-  const { data, error } = useAdminRead(useAdminView(configuration), 0, ignoreDenied);
+function useSettingsFound(asked: string): FoundIn {
+  const read = useAdminRead(useAdminView(configuration), 0, ignoreDenied);
+  const { data } = read;
   const find = useMemo(() => data && settingsIn(data), [data]);
   return {
     items: useMemo(() => find && find(asked), [find, asked]),
-    failed: find ? null : error && `Could not read the settings: ${error}`,
+    ...stateOf('settings', read),
   };
 }
 
-/** The servers, by name, host ID or status, read as the settings are. */
-function useServersFound(asked: string): Pick<PaletteGroup, 'items' | 'failed'> {
+/** The servers, by status and by what the Servers page finds them by, read as the settings are. */
+function useServersFound(asked: string): FoundIn {
   const view = useBothViews(useAdminView(computeServers), useAdminView(runnerPool));
-  const { data, error } = useAdminRead(view, 0, ignoreDenied);
+  const read = useAdminRead(view, 0, ignoreDenied);
+  const { data } = read;
   const servers = useMemo(
     () =>
       data &&
-      overviewServers(...data).list.map(({ key, name, status, href }) => ({
+      overviewServers(...data).list.map(({ key, name, status, href, words: ids }) => ({
         item: { label: name, href, kind: words(status) },
         names: [name],
-        words: [key, status],
+        words: [key, status, ids],
       })),
     [data],
   );
   return {
     items: servers && bestFirst(servers, asked),
-    failed: servers ? null : error && `Could not read the servers: ${error}`,
+    ...stateOf('servers', read),
   };
 }
 

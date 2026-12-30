@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
+import { allocation } from '@/test/adminOverview';
 import { defaultRunningTurns } from '@/test/accounts';
 import { deferred } from '@/test/deferred';
 import { configurationOf } from '@/test/settings';
@@ -123,6 +124,53 @@ it('has the last answers at once when it opens again, and reads them again', asy
   expect(rows('Servers')).toEqual(['elmOnline']);
   expect(getConfiguration).toHaveBeenCalledTimes(2);
   expect(getComputeServers).toHaveBeenCalledTimes(2);
+});
+
+it('finds a cloud server by the ID of its host, as the Servers page does', async () => {
+  vi.mocked(getComputeServers).mockResolvedValue({
+    allocations: [allocation('cloudlab-node-0'), allocation('cloudlab-node-1')],
+    hosts: [],
+    active_host: null,
+    observed_at: '2026-12-29T00:00:00Z',
+  } as never);
+  await open();
+  type('node-0-host');
+  expect(rows('Servers')).toEqual(['cloudlab-node-0Awaiting agent']);
+});
+
+it('says that it reads a list again, or could not, before it says that nothing matches', async () => {
+  (await open()).unmount();
+  const again = deferred<never>();
+  vi.mocked(getComputeServers).mockReturnValue(again.promise);
+  await open();
+  type('q8');
+  await pause();
+  await answer('q8');
+  expect(screen.getByText('Searching…').parentElement).toHaveTextContent(/^Servers/);
+  expect(screen.queryByText('Nothing matches.')).not.toBeInTheDocument();
+  await act(async () => again.reject(new Error('Out of reach')));
+  const failure = 'Could not refresh the servers: Out of reach';
+  expect(screen.getByText(failure)).toBeVisible();
+  expect(screen.queryByText('Nothing matches.')).not.toBeInTheDocument();
+  // Also beside what the last answer has.
+  type('elm');
+  expect(rows('Servers')).toEqual(['elmOnline']);
+  expect(screen.getByText(failure)).toBeVisible();
+});
+
+it('says that the users found before could not be searched again', async () => {
+  await open();
+  type('ada');
+  await pause();
+  await answer('ada', account('ada', 'Ada Marsh'));
+  type('q8');
+  await pause();
+  type('ada');
+  await pause();
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test']);
+  await act(async () => searches.get('ada')!.reject(new Error('Out of reach')));
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test']);
+  expect(screen.getByText('Could not search the users: Out of reach')).toBeVisible();
 });
 
 it('asks for six users once typing pauses, from two letters on', async () => {

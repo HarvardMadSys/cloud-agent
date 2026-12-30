@@ -39,21 +39,27 @@ function itemOf(account: AccountEntry, t: Translator): PaletteItem {
  * The accounts that `asked` finds, once typing pauses. Until their answer is here, those of the one
  * before stay, as far as they have the words that are typed now.
  */
-export function useUsersFound(asked: string): Pick<PaletteGroup, 'items' | 'failed'> {
+export function useUsersFound(asked: string): Omit<PaletteGroup, 'key' | 'name'> {
   const t = useT();
   const settled = useSettledValue(asked, USERS_DELAY_MS);
   const view = useAdminView(accountsOffered, settled);
-  const { data, error } = useAdminRead(view, 0, ignoreDenied, settled.length >= USERS_FROM);
+  const { data, error, loading } = useAdminRead(
+    view,
+    0,
+    ignoreDenied,
+    settled.length >= USERS_FROM,
+  );
   const [last, setLast] = useState(data);
   if (data && data !== last) setLast(data);
-  if (settled === asked && data) return { items: data.accounts.map((one) => itemOf(one, t)) };
-  if (settled === asked && error) {
-    return { items: null, failed: `Could not search the users: ${error}` };
+  const reading = settled !== asked || loading;
+  const failed = settled === asked && error ? `Could not search the users: ${error}` : null;
+  if (settled === asked && data) {
+    return { items: data.accounts.map((one) => itemOf(one, t)), reading, failed };
   }
   const earlier = (last?.accounts ?? []).map((account) => {
     const item = itemOf(account, t);
     return { item, names: [item.label, item.kind ?? ''], words: [] };
   });
   const still = bestFirst(earlier, asked);
-  return { items: still.length ? still : null };
+  return { items: still.length ? still : null, reading, failed };
 }

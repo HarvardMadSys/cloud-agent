@@ -114,6 +114,67 @@ test('a change that is not saved stays on the way to another setting, and is ask
   await expect(dialog(page)).toBeHidden();
 });
 
+test('a section of the settings comes on screen from the page it is on, and takes the focus', async ({
+  page,
+}) => {
+  const answer = await administrator(page);
+  await answer('providers');
+  await answer('connections');
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto('/admin/settings/servers');
+  const heading = (name: string) => page.getByRole('heading', { name, exact: true });
+  const [ssh, chameleon] = [heading('SSH key'), heading('Chameleon defaults')];
+  await expect(ssh).toBeInViewport();
+  await expect(chameleon).not.toBeInViewport();
+
+  await search(page, 'chameleon defaults');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#compute-setting-chameleon$/);
+  await expect(chameleon).toBeInViewport();
+  await expect(chameleon).toBeFocused();
+
+  // Find a setting leads there in the same way.
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('ssh key');
+  await page.getByRole('link', { name: 'SSH key', exact: true }).click();
+  await expect(ssh).toBeInViewport();
+  await expect(ssh).toBeFocused();
+  await expect(chameleon).not.toBeInViewport();
+});
+
+test('a move in the settings puts the focus on the heading of the page it leads to', async ({
+  page,
+}) => {
+  await administrator(page);
+  await page.goto('/admin/settings/general');
+  const find = page.getByRole('searchbox', { name: 'Find a setting' });
+  const heading = (level: number, name: string) => page.getByRole('heading', { level, name });
+  await expect(setting(page, 'site.app_name')).toBeVisible();
+  await search(page, 'tasks settings');
+  await page.keyboard.press('Enter');
+  await expect(heading(2, 'Tasks')).toBeFocused();
+
+  // From the field too, which has the focus again after an Escape.
+  await find.focus();
+  await search(page, 'general settings');
+  await page.keyboard.press('Escape');
+  await expect(find).toBeFocused();
+  await search(page, 'general settings');
+  await page.keyboard.press('Enter');
+  await expect(heading(2, 'General')).toBeFocused();
+
+  // To the page that is on screen, and to the one of all settings.
+  await find.focus();
+  await search(page, 'general settings');
+  await page.keyboard.press('Enter');
+  await expect(heading(2, 'General')).toBeFocused();
+  await search(page, 'settings');
+  await page.keyboard.press('Home');
+  await expect(option(page, /^Settings/).first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/admin\/settings$/);
+  await expect(heading(1, 'Settings')).toBeFocused();
+});
+
 test('Ctrl Enter opens a result in another tab', async ({ page, context }) => {
   await administrator(page);
   await page.goto('/admin');

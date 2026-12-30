@@ -5,9 +5,14 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { onPlatform } from '@/lib/platformTestSupport';
+
 import { Palette, type PaletteGroup } from './Palette';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 const item = (label: string) => ({ label, href: `/admin/${label.toLowerCase()}` });
 const group = (name: string, ...labels: string[]): PaletteGroup => ({
@@ -83,23 +88,30 @@ it('marks the first result again for other words', () => {
   expect(marked()).toBe('Servers');
 });
 
-it('clicks the marked link on Enter, and one for a new tab leaves the search open', () => {
-  render(<Search groups={[group('Pages', 'Servers', 'Sandboxes')]} />);
-  fireEvent.keyDown(field(), { key: 'ArrowDown' });
-  const press = (keys: object) =>
-    clicksOn(() => fireEvent.keyDown(field(), { key: 'Enter', ...keys }));
-  expect(press({ ctrlKey: true })).toEqual([
-    { href: '/admin/sandboxes', ctrlKey: true, metaKey: false },
-  ]);
-  expect(press({ metaKey: true })).toEqual([
-    { href: '/admin/sandboxes', ctrlKey: false, metaKey: true },
-  ]);
-  expect(onClose).not.toHaveBeenCalled();
-  expect(follow).not.toHaveBeenCalled();
-  expect(press({})).toEqual([{ href: '/admin/sandboxes', ctrlKey: false, metaKey: false }]);
-  expect(follow).toHaveBeenCalledExactlyOnceWith('/admin/sandboxes');
-  expect(onClose).toHaveBeenCalledOnce();
-});
+it.each([
+  ['Linux x86_64', 'ctrlKey', 'metaKey'],
+  ['MacIntel', 'metaKey', 'ctrlKey'],
+])(
+  'clicks the marked link on Enter, for a new tab only with the key of %s',
+  (platform, own, other) => {
+    onPlatform(platform);
+    render(<Search groups={[group('Pages', 'Servers', 'Sandboxes')]} />);
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    const press = (keys: object) =>
+      clicksOn(() => fireEvent.keyDown(field(), { key: 'Enter', ...keys }));
+    const plain = { href: '/admin/sandboxes', ctrlKey: false, metaKey: false };
+    expect(press({ [own]: true })).toEqual([{ ...plain, [own]: true }]);
+    // The search stays, with the page under it.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(follow).not.toHaveBeenCalled();
+    expect(press({})).toEqual([plain]);
+    expect(follow).toHaveBeenCalledExactlyOnceWith('/admin/sandboxes');
+    expect(onClose).toHaveBeenCalledOnce();
+    // As a plain Enter, which the page's question about unsaved changes hears.
+    expect(press({ [other]: true })).toEqual([plain]);
+    expect(follow).toHaveBeenCalledTimes(2);
+  },
+);
 
 it('leaves Enter to an input method that has not finished a word', () => {
   render(<Search groups={[group('Pages', 'Servers')]} />);
@@ -130,6 +142,43 @@ it('draws a later answer under those that are there, and keeps the mark', () => 
   // All of them are there as the next words are typed, so they stand as they are meant to.
   fireEvent.change(field(), { target: { value: 'se' } });
   expect(headings()).toEqual(['Pages', 'Settings', 'Users']);
+});
+
+it('keeps the mark on its first result when a later answer puts others above it', () => {
+  const view = render(<Search groups={[group('Users', 'Brad')]} first="br" />);
+  expect(marked()).toBe('Brad');
+  view.rerender(<Search groups={[group('Users', 'Bryn', 'Brad', 'Abra')]} />);
+  expect(names()).toEqual(['Bryn', 'Brad', 'Abra']);
+  expect(marked()).toBe('Brad');
+  expect(clicksOn(() => fireEvent.keyDown(field(), { key: 'Enter' }))).toMatchObject([
+    { href: '/admin/brad' },
+  ]);
+  // Without it, the first one again.
+  view.rerender(<Search groups={[group('Users', 'Bryn', 'Abra')]} />);
+  expect(marked()).toBe('Bryn');
+});
+
+it('says that a group without results is still read, and draws what comes under the rest', () => {
+  const [pages, old] = [group('Pages', 'Servers'), { ...group('Settings'), reading: true }];
+  const servers = group('Servers', 'elm');
+  const view = render(<Search groups={[group('Pages'), old, group('Servers')]} first="e" />);
+  expect(screen.getByText('Searching…')).toBeVisible();
+  expect(screen.queryByText('Nothing matches.')).not.toBeInTheDocument();
+  view.rerender(<Search groups={[pages, old, servers]} />);
+  expect(headings()).toEqual(['Pages', 'Servers']);
+  view.rerender(<Search groups={[pages, group('Settings', 'Size'), servers]} />);
+  expect(headings()).toEqual(['Pages', 'Servers', 'Settings']);
+  expect(screen.queryByText('Searching…')).not.toBeInTheDocument();
+});
+
+it('keeps the results of the last answer with what could not be read', () => {
+  const failed = 'Could not refresh the servers: no connection';
+  render(<Search groups={[group('Pages'), { ...group('Servers', 'elm'), failed }]} />);
+  expect(names()).toEqual(['elm']);
+  expect(screen.getByText(failed)).toBeVisible();
+  // It is no result.
+  expect(screen.getByRole('listbox')).not.toHaveTextContent('Could not');
+  expect(screen.getByRole('status')).toHaveTextContent(`1 result. ${failed}`);
 });
 
 it('says why a group has no answer, and that nothing matches once all have one', () => {

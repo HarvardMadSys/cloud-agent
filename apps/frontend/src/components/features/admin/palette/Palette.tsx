@@ -8,7 +8,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { stepTarget } from '@/components/ui/listKeys';
 import { MENU_EMPTY } from '@/components/ui/menuStyles';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
-import { isComposingText } from '@/lib/keyboardShortcuts';
+import { hasPrimaryModifier, isComposingText } from '@/lib/keyboardShortcuts';
 
 import { countOf } from '../values/words';
 import { PaletteFrame, type PaletteFrameProps } from './PaletteFrame';
@@ -29,9 +29,15 @@ export interface PaletteGroup {
   name: string;
   /** Null until it has answered. */
   items: PaletteItem[] | null;
-  /** Why it has no answer. */
+  /** A newer answer is on its way, which may have more than `items`. */
+  reading?: boolean;
+  /** What could not be read. `items` are of the answer before, where there was one. */
   failed?: string | null;
 }
+
+const isFound = ({ items }: PaletteGroup) => Boolean(items?.length);
+/** Whether nothing can be said yet of a group that has found nothing. */
+const isAwaited = ({ items, reading, failed }: PaletteGroup) => !failed && (!items || reading);
 
 interface Row {
   /** The same while it is on screen, wherever it stands. */
@@ -43,16 +49,16 @@ const rowsOf = ({ key, items }: PaletteGroup): Row[] =>
   (items ?? []).map((item) => ({ key: `${key} ${item.href}`, item }));
 
 /**
- * The groups in the order to draw them. Those that have their answer as the words are typed stand
- * as given. Each later one goes under them, so that its rows move none that are there.
+ * The groups with results, in the order to draw them. Those that have some as the words are typed
+ * stand as given. Each later one goes under them, so that its rows move none that are there.
  */
 function useArrivalOrder(query: string, groups: PaletteGroup[]): PaletteGroup[] {
-  const answered = groups.filter(({ items }) => items !== null).map(({ key }) => key);
-  const [order, setOrder] = useState({ query, keys: answered });
-  const before = order.query === query ? order.keys : answered;
-  const keys = [...before, ...answered.filter((key) => !before.includes(key))];
+  const found = groups.filter(isFound);
+  const [order, setOrder] = useState({ query, keys: found.map(({ key }) => key) });
+  const before = order.query === query ? order.keys : [];
+  const keys = [...before, ...found.map(({ key }) => key).filter((key) => !before.includes(key))];
   if (order.query !== query || keys.length !== order.keys.length) setOrder({ query, keys });
-  return keys.flatMap((key) => groups.find((group) => group.key === key) ?? []);
+  return keys.flatMap((key) => found.find((group) => group.key === key) ?? []);
 }
 
 const ROW =
@@ -102,11 +108,12 @@ function Option({
 
 const HEADING = 'px-2.5 pb-1 pt-2 text-xs font-medium text-secondary';
 
-/** A group without rows: it is still being read, or could not be. */
-function Unanswered({ name, failed }: Pick<PaletteGroup, 'name' | 'failed'>) {
+/** Under the results: a group without any that is still being read, or what could not be read. */
+function Unanswered({ group }: { group: PaletteGroup }) {
+  const { name, failed } = group;
   return (
     <div>
-      <p className={HEADING}>{name}</p>
+      {isFound(group) ? null : <p className={HEADING}>{name}</p>}
       {failed ? (
         <ErrorText className="px-2.5 py-2 text-[13px] leading-5">{failed}</ErrorText>
       ) : (
@@ -118,7 +125,7 @@ function Unanswered({ name, failed }: Pick<PaletteGroup, 'name' | 'failed'>) {
 
 /** What a screen reader hears once every group has answered or failed. */
 function said(groups: PaletteGroup[], count: number): string {
-  if (groups.some(({ items, failed }) => !items && !failed)) return '';
+  if (groups.some(isAwaited)) return '';
   const failures = groups.flatMap(({ failed }) => failed ?? []);
   if (!count && !failures.length) return 'Nothing matches.';
   return [countOf(count, 'result'), ...failures].join('. ');
@@ -140,11 +147,13 @@ export function Palette({
 }) {
   const { query, onClose } = frame;
   const id = useId();
-  const answered = useArrivalOrder(query, groups).filter(({ items }) => items?.length);
+  const answered = useArrivalOrder(query, groups);
   const rows = answered.flatMap(rowsOf);
   const [marked, setMarked] = useState({ query, key: '' });
   const index = rows.findIndex(({ key }) => marked.query === query && key === marked.key);
   const at = Math.max(0, index);
+  // The first one keeps the mark, and with it the Enter, when a later answer puts another above it.
+  if (index < 0 && rows.length) setMarked({ query, key: rows[0].key });
   const optionId = (key: string) => `${id}-${rows.findIndex((row) => row.key === key)}`;
   const current = rows.length ? `${id}-${at}` : undefined;
 
@@ -160,11 +169,13 @@ export function Palette({
     const { ctrlKey, metaKey, shiftKey, altKey } = event;
     if (event.key === 'Enter') {
       event.preventDefault();
+      // With the other of the two keys the browser would open it here, without the page's question.
+      const newTab = hasPrimaryModifier(event);
       const click = new window.MouseEvent('click', {
         bubbles: true,
         cancelable: true,
-        ctrlKey,
-        metaKey,
+        ctrlKey: newTab && ctrlKey,
+        metaKey: newTab && metaKey,
       });
       document.getElementById(current ?? '')?.dispatchEvent(click);
       return;
@@ -184,7 +195,9 @@ export function Palette({
     onClose();
   };
 
-  const unanswered = groups.filter(({ items }) => items === null);
+  const unanswered = groups.filter(
+    (group) => group.failed || (!isFound(group) && isAwaited(group)),
+  );
   return (
     <PaletteFrame
       {...frame}
@@ -220,7 +233,7 @@ export function Palette({
           </div>
         ) : null}
         {unanswered.map((group) => (
-          <Unanswered key={group.key} name={group.name} failed={group.failed} />
+          <Unanswered key={group.key} group={group} />
         ))}
         {rows.length || unanswered.length ? null : <p className={MENU_EMPTY}>Nothing matches.</p>}
       </div>
