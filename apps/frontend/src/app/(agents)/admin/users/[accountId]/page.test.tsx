@@ -145,6 +145,8 @@ describe('the page of one user', () => {
     vi.mocked(usage.getAdminUsage).mockResolvedValue(used(1234, 5_600_000));
     open();
     await heading('Former Member');
+    // The browser's history keeps the title, so it does not say whose page it is.
+    expect(document.title).toMatch(/^User · Users · Admin/);
     expect(admin.getAccount).toHaveBeenCalledWith('01WITHDRAWN', expect.any(AbortSignal));
     expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users');
     // Under the name: whether it has access, and how it signs in. That it is active goes unsaid.

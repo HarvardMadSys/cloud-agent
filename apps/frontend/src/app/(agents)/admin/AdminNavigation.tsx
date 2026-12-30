@@ -15,8 +15,8 @@ const SAID_ON_PAGE: Partial<Record<AdminSectionKey, ('queue' | 'setup')[]>> = {
  * Next shows its own "page not found", outside the admin layout, for an unmatched admin address;
  * this shows `admin/not-found.tsx` inside it.
  */
-export function AdminNavigation({ current }: { current: AdminSectionKey }) {
-  useAdminTitle(current);
+export function AdminNavigation({ current, page }: { current: AdminSectionKey; page?: string }) {
+  useAdminTitle(current, page);
   const said = SAID_ON_PAGE[current] ?? [];
   return (
     <>

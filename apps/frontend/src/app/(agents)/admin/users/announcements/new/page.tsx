@@ -11,7 +11,7 @@ export default function NewAnnouncementPage() {
   const t = useT();
   const router = useRouter();
   return (
-    <AdminPage section="users" translated>
+    <AdminPage section="users" page={t('adminAccounts.mail.new')} translated>
       <PageHeader
         back={
           <BackLink href="/admin/users/announcements">{t('adminAccounts.mail.title')}</BackLink>
