@@ -16,17 +16,20 @@ import { IconButton } from '@/components/ui/IconButton';
 const CONTENT_LIMIT = 240;
 
 /**
- * The length of `text` as the service counts it: it collapses whitespace, drops control and format
- * characters, and counts an emoji as one. A field takes a text of any length: with a `maxLength`,
- * the browser would cut a pasted one without a word.
+ * `text` as the service stores it: without control and format characters, and each run of
+ * whitespace as one space. The service holds what it is sent to the limit before it does the same,
+ * so this is what is counted and what is sent. The field keeps what was typed, at any length: with
+ * a `maxLength`, the browser would cut a pasted text without a word.
  */
-function memoryLength(text: string): number {
-  const stored = text
-    .replace(/(?!\s)\p{C}/gu, '')
-    .replace(/\s+/g, ' ')
+function storedText(text: string): string {
+  return text
+    .replace(/(?![\s\x85])[\p{Cc}\p{Cf}]|\ufeff/gu, '')
+    .replace(/[\s\x85]+/g, ' ')
     .trim();
-  return [...stored].length;
 }
+
+/** The service counts an emoji as one character. */
+const lengthOf = (text: string) => [...text].length;
 
 function MemoryLength({ id, length }: { id?: string; length: number }) {
   const { t } = useLocale();
@@ -87,14 +90,14 @@ export function AddMemoryForm({
   const { t } = useLocale();
   const [draft, setDraft] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  const length = memoryLength(draft);
+  const content = storedText(draft);
+  const length = lengthOf(content);
   const tooLong = length > CONTENT_LIMIT;
   return (
     <form
       className="flex min-h-[3.25rem] flex-wrap items-center gap-x-3 gap-y-1.5 bg-surface px-4 py-2.5"
       onSubmit={async (event) => {
         event.preventDefault();
-        const content = draft.trim();
         if (!content || tooLong || pending) return;
         const form = event.currentTarget;
         if (await onAdd(content)) setDraft('');
@@ -122,7 +125,7 @@ export function AddMemoryForm({
         readOnly={pending}
         className="ui-focus-ring -mx-1.5 min-h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-sm leading-5 text-foreground placeholder:text-muted [@media(pointer:coarse)]:min-h-11 max-md:[@media(pointer:coarse)]:text-base/5"
       />
-      <Button type="submit" disabled={!draft.trim() || tooLong} held={pending}>
+      <Button type="submit" disabled={!content || tooLong} held={pending}>
         {t('settings.memory.add')}
       </Button>
       {tooLong ? (
@@ -183,12 +186,14 @@ export function MemoryRow({
   removing: boolean;
   formatDate: (value: string) => string;
   onEdit: (text: string | null) => void;
-  onSave: () => void;
+  /** Saves the text of the editor as the service stores it. */
+  onSave: (content: string) => void;
   onRemove: (confirming: boolean) => void;
   onConfirmRemove: () => void;
 }) {
   const { t } = useLocale();
-  const length = memoryLength(editing ?? '');
+  const content = storedText(editing ?? '');
+  const length = lengthOf(content);
   const tooLong = length > CONTENT_LIMIT;
 
   const details =
@@ -196,7 +201,7 @@ export function MemoryRow({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!tooLong) onSave();
+          if (content && !tooLong) onSave(content);
         }}
       >
         <FormField
@@ -216,7 +221,7 @@ export function MemoryRow({
           />
         </FormField>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button type="submit" disabled={!editing.trim() || tooLong} held={pending}>
+          <Button type="submit" disabled={!content || tooLong} held={pending}>
             {t('settings.memory.save')}
           </Button>
           <Button look="ghost" onClick={() => onEdit(null)} held={pending}>
