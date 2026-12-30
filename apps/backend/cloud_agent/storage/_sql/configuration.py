@@ -277,6 +277,17 @@ class Document:
         return SettingRefusal(self.edit.document, self.edit.host, key, message, reason)
 
 
+async def compare(conn: Any, document: Document) -> None:
+    """Refuse what somebody else changed as a save does, and save nothing.
+
+    Raises:
+        ConfigurationChanged: As :func:`save_documents` raises it.
+    """
+    await document.hold(conn)
+    if conflicts := await _conflicts(conn, document):
+        raise ConfigurationChanged(conflicts)
+
+
 async def save_documents(
     conn: Any,
     documents: Sequence[Document],

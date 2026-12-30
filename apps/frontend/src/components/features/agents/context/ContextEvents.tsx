@@ -8,6 +8,7 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { Button } from '@/components/ui/Button';
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
@@ -193,22 +194,21 @@ function EventRow({
       </div>
       <div className="flex shrink-0 flex-wrap gap-1">
         {point ? (
-          <button
-            type="button"
+          <Button
+            size="sm"
             onClick={() => onSelect(point.index)}
             title={t('context.events.showInTrendTip', { index: point.index + 1 })}
-            className="ui-button ui-button-secondary text-[13px]"
           >
             {t('context.events.showInTrend')}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
+        <Button
+          look="ghost"
+          size="sm"
           onClick={() => onOpenPoint({ jobId: event.job_id, turnNo: event.turn_no, spanId: step })}
-          className="ui-button ui-button-ghost text-[13px]"
         >
           {t(step === null ? 'context.openTurn' : 'context.openStep')}
-        </button>
+        </Button>
       </div>
     </li>
   );
