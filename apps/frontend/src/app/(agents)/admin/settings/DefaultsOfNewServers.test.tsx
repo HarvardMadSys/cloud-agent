@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import * as api from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { autoscalingPool } from '@/test/autoscaling';
