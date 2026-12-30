@@ -90,7 +90,7 @@ async def rig(store, hosts, monkeypatch):
         [ComputeProviderRegistration(id="fixture", label="Fixture", provider=provider, fields=())]
     )
     commands = ComputeCommands(
-        repository=store.compute_resources,
+        store=store,
         registry=registry,
         secrets=ComputeSecretStore(store.compute_resources, key="x" * 32),
     )
@@ -120,7 +120,9 @@ async def rig(store, hosts, monkeypatch):
             lambda host: sandbox_manager,
         )
     reconciler = ComputeReconciler(
-        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=bootstrap
+        commands=commands,
+        store=partial_storage(compute_resources=store.compute_resources, host_pool=hosts),
+        bootstrap=bootstrap,
     )
     request_id = str(uuid4())
     op = await store.compute_resources.create_allocation_operation(

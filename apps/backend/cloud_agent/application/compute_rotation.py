@@ -425,9 +425,7 @@ class ComputeRotation:
                 if await self.ended_source.host_removed(operation, allocation):
                     return
                 # The stop may take effect even when SSH reports a failure.
-                keep = await containers_to_keep(
-                    self.repository, self.bootstrap, operation, allocation
-                )
+                keep = await containers_to_keep(self.store, self.bootstrap, operation, allocation)
                 stopping = {"source_stopping": True, "keep_containers": keep}
                 await self.steps.checkpoint(operation, "stopping_source", stopping)
                 await self.bootstrap.stop(*self._source(operation, allocation, slot))
@@ -874,7 +872,7 @@ class ComputeRotation:
         expires = _moment(allocation.get("expires_at"))
         deadline = await self._drain_deadline(host, expires) if expires is not None else now
         switch_by = self.switch_deadline(expires) if expires is not None else None
-        running = await work_left(self.repository, host, switch_by=switch_by)
+        running = await work_left(self.store, host, switch_by=switch_by)
         if not result.get("hold_set"):
             if any(running) and now < deadline:
                 await self.steps.wait(
@@ -887,7 +885,7 @@ class ComputeRotation:
             if not await fits():
                 return False
             await self._pause_claims(operation, allocation, slot)
-            running = await work_left(self.repository, host, switch_by=switch_by)
+            running = await work_left(self.store, host, switch_by=switch_by)
         if any(running):
             if expires is not None and expires - now <= _LATE_DRAIN:
                 await self.steps.alert(
@@ -955,7 +953,7 @@ class ComputeRotation:
         if copied_at is not None and _now() - copied_at <= _PRECOPY_FRESHNESS:
             return
         # Any copy after the first replaces what Docker there knows of the containers.
-        keep = await containers_to_keep(self.repository, self.bootstrap, operation, allocation)
+        keep = await containers_to_keep(self.store, self.bootstrap, operation, allocation)
         await self.steps.checkpoint(operation, "refreshing_copy", {"keep_containers": keep})
         source, _, _ = self._source(operation, allocation, slot)
         target, profile, intent = self._target(operation, candidate)

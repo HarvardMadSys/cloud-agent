@@ -89,7 +89,6 @@ if TYPE_CHECKING:
 
     from cloud_agent.ports import (
         AttemptCommands,
-        ComputeResourceRepository,
         LocalAccountRepository,
         SubscriptionLoginRepository,
     )
@@ -113,7 +112,7 @@ class Storage:
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self._trajectories(pool)
         self._admin_access(pool)
-        self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
+        self.compute_resources = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
         self.credential_queries = PostgresCredentialQueries(pool)
         self.execution_queries = PostgresExecutionQueries(pool)

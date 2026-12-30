@@ -1,9 +1,9 @@
-"""Adapt existing in-memory compute fixtures to the bulk snapshot port."""
+"""Adapt existing in-memory compute fixtures to the bulk snapshot."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
+from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
 
 
 def snapshot_repository(**kwargs):
