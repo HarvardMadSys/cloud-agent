@@ -479,11 +479,11 @@ async def test_host_removal_retires_only_after_completion(monkeypatch, outcome, 
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from cloud_agent.application.host_commands import HostCommands
+    from cloud_agent.application.compute.host_commands import HostCommands
 
     retirement = Mock()
     monkeypatch.setattr(
-        "cloud_agent.application.host_commands.retire_sandbox_manager_hosts", retirement
+        "cloud_agent.application.compute.host_commands.retire_sandbox_manager_hosts", retirement
     )
     await HostCommands(
         partial_storage(host_pool=SimpleNamespace(remove_host=AsyncMock(return_value=outcome)))
@@ -503,11 +503,11 @@ async def test_host_forget_retires_only_after_deletion(monkeypatch, outcome, ret
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from cloud_agent.application.host_commands import HostCommandError, HostCommands
+    from cloud_agent.application.compute.host_commands import HostCommandError, HostCommands
 
     retirement = Mock()
     monkeypatch.setattr(
-        "cloud_agent.application.host_commands.retire_sandbox_manager_hosts", retirement
+        "cloud_agent.application.compute.host_commands.retire_sandbox_manager_hosts", retirement
     )
     command = HostCommands(
         partial_storage(

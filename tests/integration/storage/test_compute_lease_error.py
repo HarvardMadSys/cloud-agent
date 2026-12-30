@@ -9,8 +9,8 @@ from tests.support.compute_workflow import rig, run_next
 from tests.support.storage import partial_storage
 from tests.unit.test_compute_chameleon import provider, running, site  # noqa: F401
 
-from cloud_agent.application import compute_steps
-from cloud_agent.application.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute import compute_steps
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 

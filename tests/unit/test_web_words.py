@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 from tests.support.saved_settings import adopt_settings
 
-from cloud_agent.application import compute_autoscale, compute_pool_readiness
+from cloud_agent.application.compute import compute_autoscale, compute_pool_readiness
 from cloud_agent.domain import slot_limit
 from cloud_agent.domain.compute_forms import COMPUTE_FORMS
 from cloud_agent.ports.errors import ConflictCode

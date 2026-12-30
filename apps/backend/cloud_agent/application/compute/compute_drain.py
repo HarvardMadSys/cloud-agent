@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from cloud_agent.application.compute_clock import now
+from cloud_agent.application.compute.compute_clock import now
 
 if TYPE_CHECKING:
     from datetime import datetime

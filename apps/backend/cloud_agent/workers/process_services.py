@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from cloud_agent.accounts.mail import AccountMailer
     from cloud_agent.accounts.mail_retries import MailRetries
     from cloud_agent.accounts.sms import SmsSender
-    from cloud_agent.application.compute_resources import ComputeCommands
+    from cloud_agent.application.compute.compute_resources import ComputeCommands
     from cloud_agent.application.profiling_control import PolicySnapshots
     from cloud_agent.mcp.catalog import McpCatalog
     from cloud_agent.source_control.source_control_runtime import SourceControlRuntime

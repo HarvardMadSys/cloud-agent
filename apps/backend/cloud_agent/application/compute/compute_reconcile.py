@@ -10,46 +10,46 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from cloud_agent.application.compute_acquisition import (
+from cloud_agent.application.compute.compute_acquisition import (
     ComputeAcquisition,
     deletes_failed_server,
 )
-from cloud_agent.application.compute_clock import moment as _moment, now as _now
-from cloud_agent.application.compute_creation_progress import host_wait_begins, missed_read
-from cloud_agent.application.compute_diagnostic_values import (
+from cloud_agent.application.compute.compute_clock import moment as _moment, now as _now
+from cloud_agent.application.compute.compute_creation_progress import host_wait_begins, missed_read
+from cloud_agent.application.compute.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
-from cloud_agent.application.compute_extension import ComputeExtension
-from cloud_agent.application.compute_gone import LOOKS_FOR_GONE, ComputeGone
-from cloud_agent.application.compute_passing_errors import (
+from cloud_agent.application.compute.compute_extension import ComputeExtension
+from cloud_agent.application.compute.compute_gone import LOOKS_FOR_GONE, ComputeGone
+from cloud_agent.application.compute.compute_passing_errors import (
     PASSING_ERRORS,
     PASSING_TRIES,
     passes,
     request_outstanding,
 )
-from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
-from cloud_agent.application.compute_renewal import (
+from cloud_agent.application.compute.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
+from cloud_agent.application.compute.compute_renewal import (
     ComputeRenewal,
     renewal_window,
     retry_before_end,
 )
-from cloud_agent.application.compute_retirement import (
+from cloud_agent.application.compute.compute_retirement import (
     RESOURCE_SCOPE_INCOMPLETE,
     ComputeRetirement,
 )
-from cloud_agent.application.compute_rotation import (
+from cloud_agent.application.compute.compute_rotation import (
     ComputeRotation,
     load_host_release_for_allocations,
 )
-from cloud_agent.application.compute_setup import (
+from cloud_agent.application.compute.compute_setup import (
     HostRelease,
     host_release_blocks_rotation,
     load_control_plane_host_release,
     newest_upgrade,
 )
-from cloud_agent.application.compute_source_files import bootstrap_intent, node_observation
-from cloud_agent.application.compute_steps import OperationSteps
-from cloud_agent.application.compute_update_recovery import (
+from cloud_agent.application.compute.compute_source_files import bootstrap_intent, node_observation
+from cloud_agent.application.compute.compute_steps import OperationSteps
+from cloud_agent.application.compute.compute_update_recovery import (
     HOST_REMOVED,
     RESTORE_UNANSWERED,
     ROLLOUT_UNANSWERED,
@@ -91,11 +91,11 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 from cloud_agent_shared.shared_protocol import shared_deployment_capability
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_resources import ComputeCommands
+    from cloud_agent.application.compute.compute_resources import ComputeCommands
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.compute_reconcile")
 
 _RELEASE_MUTATIONS = {"acquire", "import", "upgrade", "retire", "rotate", "discard"}
 _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}

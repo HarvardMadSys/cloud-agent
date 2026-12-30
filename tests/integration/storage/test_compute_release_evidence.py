@@ -25,7 +25,7 @@ _KEPT = ("observed_state", "provider_state", "observed_at", "observation_error")
 async def ready(store, hosts, monkeypatch):
     """An acquired, ready server whose scheduler sees no control-plane release."""
     monkeypatch.setattr(
-        "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
+        "cloud_agent.application.compute.compute_reconcile.load_control_plane_host_release",
         lambda: None,
     )
     r = await rig(store, hosts, monkeypatch)

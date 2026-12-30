@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.application.cloudlab_inventory import CloudLabNodeInventory
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.application.compute_setup import AutomaticComputeSetup
+from cloud_agent.application.compute.cloudlab_inventory import CloudLabNodeInventory
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_setup import AutomaticComputeSetup
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretResolver, ComputeSecretStore
 from cloud_agent.providers.compute.host_bootstrap import SshHostBootstrap

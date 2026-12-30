@@ -14,8 +14,8 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import NODE, NOW, harness
 
-from cloud_agent.application.compute_acquisition import picks_node_type
-from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
+from cloud_agent.application.compute.compute_acquisition import picks_node_type
+from cloud_agent.application.compute.compute_creation_progress import BOOT_LIMIT
 from cloud_agent.ports.external.compute_provider import (
     NodeObservation,
     ProviderError,

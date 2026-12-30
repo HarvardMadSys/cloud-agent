@@ -10,8 +10,8 @@ import pytest
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
 from tests.support.storage import partial_storage
 
-from cloud_agent.application import compute_rotation, compute_steps
-from cloud_agent.application.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute import compute_rotation, compute_steps
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.schemas.compute import RotateComputeRequest

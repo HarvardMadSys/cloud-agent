@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from cloud_agent.application.compute_resources import pool_configuration
+from cloud_agent.application.compute.compute_resources import pool_configuration
 from cloud_agent.domain.compute import ComputeRefusal, pool_checks
 from cloud_agent.domain.compute_forms import (
     COMPUTE_FORMS,
@@ -26,7 +26,7 @@ from cloud_agent.settings_pages import settings_of
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
-    from cloud_agent.application.compute_resources import ComputeCommands
+    from cloud_agent.application.compute.compute_resources import ComputeCommands
     from cloud_agent.domain.configuration import Edit, SavedDocument
     from cloud_agent.storage.assembly import Storage
 

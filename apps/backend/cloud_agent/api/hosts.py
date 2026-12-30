@@ -22,8 +22,8 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application.compute.runtime_upgrades import configured_registry_url
 from cloud_agent.application.residency import residency_ttl_s
-from cloud_agent.application.runtime_upgrades import configured_registry_url
 from cloud_agent.application.sandbox_incidents import record_heartbeat_incidents
 from cloud_agent.domain.host_pool import (
     HEARTBEAT_INTERVAL_S,
