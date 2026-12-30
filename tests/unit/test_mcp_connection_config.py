@@ -149,7 +149,7 @@ class TestNetPolicy:
             allow_plain_http=True,
             allowed_hosts=frozenset({"bridge.internal"}),
         )
-        with pytest.raises(addresses.EndpointRejected, match="never dials"):
+        with pytest.raises(addresses.EndpointRejected, match="leads to a private, reserved"):
             addresses.check_addresses("bridge.internal", ["93.184.216.34", address], policy)
 
     @pytest.mark.parametrize(
@@ -170,7 +170,7 @@ class TestNetPolicy:
         self, address: str, policy: addresses.EgressPolicy
     ) -> None:
         """Azure's WireServer sits on a public address but is the VM's own platform service."""
-        with pytest.raises(addresses.EndpointRejected, match="never dials"):
+        with pytest.raises(addresses.EndpointRejected, match="leads to a private, reserved"):
             addresses.check_addresses("bridge.internal", [address], policy)
 
     def test_a_private_server_beside_googles_metadata_address_remains_allowed(self) -> None:
