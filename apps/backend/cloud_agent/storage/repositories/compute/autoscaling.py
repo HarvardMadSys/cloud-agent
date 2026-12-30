@@ -450,13 +450,9 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         return [row["deployment_profile"] for row in rows]
 
     @staticmethod
-    async def _require_verified_connections(
-        conn: Any, *pairs: tuple[str | None, str], allow_missing: bool = False
-    ) -> None:
+    async def _require_verified_connections(conn: Any, *pairs: tuple[str | None, str]) -> None:
         """Refuse unless each named connection is a verified one of its provider."""
         for connection_id, provider_id in pairs:
-            if connection_id is None and allow_missing:
-                continue
             if connection_id is None or not await conn.fetchval(
                 """SELECT 1 FROM agent_compute_connections
                    WHERE id=$1 AND provider_id=$2 AND status='verified'

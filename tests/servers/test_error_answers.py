@@ -627,7 +627,6 @@ SKILL_CASES = {
 }
 
 _UPLOADS = "/v1/agent/uploads"
-_NAME_TOO_LONG = "n" * 256
 
 UPLOAD_CASES = {
     "absolute": _Case(
