@@ -9,7 +9,7 @@ export function Bone({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
   return (
     <span
       {...props}
-      className={`block rounded bg-surface-hover motion-safe:animate-pulse ${className}`}
+      className={`ui-bone block rounded bg-surface-hover motion-safe:animate-pulse ${className}`}
     />
   );
 }

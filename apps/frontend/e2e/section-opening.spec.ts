@@ -485,7 +485,8 @@ test('a phone shows the section over the list it was chosen from', async ({ page
   await listButton(page).click();
   await sidebar(page).getByRole('button', { name: 'View options' }).click();
   await page.getByRole('menuitem', { name: 'Archived', exact: true }).click();
-  await expect(heading(page)).toHaveText('Archived tasks');
-  await expect(heading(page)).toBeInViewport();
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveText('Archived tasks');
+  await expect(title).toBeInViewport();
   await expect(sidebar(page)).toBeHidden();
 });

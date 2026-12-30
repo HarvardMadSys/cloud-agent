@@ -8,7 +8,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
-import type { ThreadHistoryControl } from './useThreadHistory';
+import type { ThreadHistoryControl } from '@/components/features/agents/reading/useThreadHistory';
 import { expectReady } from '@/test/heldRequest';
 
 function history(overrides: Partial<ThreadHistoryControl> = {}): ThreadHistoryControl {

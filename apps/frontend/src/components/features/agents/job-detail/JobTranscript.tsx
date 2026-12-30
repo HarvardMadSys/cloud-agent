@@ -37,7 +37,7 @@ import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { TurnPrompt } from '../conversation/TurnPrompt';
 import { TurnSection, type TurnParts } from '../conversation/TurnSection';
-import { EventsRead, useArrivals } from '../conversation/useArrivals';
+import { EventsRead, useArrivals } from '@/components/features/agents/useArrivals';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';

@@ -7,7 +7,7 @@ import type { ConversationTurnDescription } from './conversationTurnNavigation';
 import { LiveAgentStatus } from './LiveAgentStatus';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import type { ThreadHistoryControl } from './useThreadHistory';
+import type { ThreadHistoryControl } from '@/components/features/agents/reading/useThreadHistory';
 
 export function SideChatTranscript({
   history,

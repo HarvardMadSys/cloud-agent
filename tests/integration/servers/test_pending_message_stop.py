@@ -6,8 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
-
-from cloud_agent.application.goals.controller import run_goal_wakeups
+from tests.support.due_chats import advance_due
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -159,7 +158,7 @@ async def test_a_message_goes_before_the_next_round_after_the_one_a_stop_held_is
     assert (await api.delete(thread_id, held)).status_code == 200
     resumed = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/resume")
     assert resumed.status_code == 200, resumed.text
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
     turn = await api.start((await api.turns(thread_id))[-1])
     sent = (await api.send(thread_id, "do this first")).json()
     assert sent["queue_paused_reason"] is None

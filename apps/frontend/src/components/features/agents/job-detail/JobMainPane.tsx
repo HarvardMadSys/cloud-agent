@@ -11,7 +11,7 @@ import { useWatchThreadContext } from '../context/threadContextData';
 import { useStaleFade } from '../ReconnectingNotice';
 import { DeferredSubagentConversation } from '../conversation/DeferredSubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
-import { EventsRead } from '../conversation/useArrivals';
+import { EventsRead } from '@/components/features/agents/useArrivals';
 import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import type { RunState } from '../runState';

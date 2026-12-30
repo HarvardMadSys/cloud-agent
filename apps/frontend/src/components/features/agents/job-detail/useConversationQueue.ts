@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import type { ComposerDraftSnapshot, ComposerDraftStore } from '../composer/useComposerDraft';
 import { usePendingMessages, type PendingQueue } from '../composer/usePendingMessages';
-import { showTurn } from '../conversation/turnAddress';
+import { showTurn } from '@/components/features/agents/turnAddress';
 import { isActiveJobState } from '../conversationJob';
-import { hasLiveWork } from '../goal/liveWork';
+import { hasLiveWork } from '@/components/features/agents/liveWork';
 import type { AgentJob, AttachedFile } from '../types';
 import type { OutgoingMessageView } from './OutgoingMessage';
 

@@ -15,7 +15,7 @@ import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 import { getAgentJobGitMetadata } from '@/lib/api/agents';
-import { useAgentJob } from './useAgentJob';
+import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
 import { gitStatus } from '@/test/workspace';
 
 const task = endedTurn(1);

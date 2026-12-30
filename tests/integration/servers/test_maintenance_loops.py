@@ -10,7 +10,7 @@ from tests.integration.servers.test_pending_message_queue import _OWNER, api as 
 
 from cloud_agent.settings import integer_setting
 from cloud_agent.workers.attempts import reap_expired_attempts
-from cloud_agent.workers.recovery_maintenance import run_pending_message_maintenance
+from cloud_agent.workers.recovery_maintenance import run_conversation_advance
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -51,12 +51,14 @@ async def test_the_maintenance_loops_run_queue_and_staged_attachment_sweeps(api:
         lambda key: 1 if key == "attachments.staged_retention_hours" else integer_setting(key),
     )
 
+    monkeypatch.setattr("cloud_agent.workers.recovery_maintenance.REAP_INTERVAL_S", 0.05)
+
     loops = [
         asyncio.create_task(
             reap_expired_attempts(api.store, interval_seconds=0.05, max_attempts=1)
         ),
         asyncio.create_task(
-            run_pending_message_maintenance(api.store, owners=api.owners, interval_seconds=0.05)
+            run_conversation_advance(api.store, github_app=None, owners=api.owners)
         ),
     ]
     try:
@@ -64,7 +66,7 @@ async def test_the_maintenance_loops_run_queue_and_staged_attachment_sweeps(api:
         # a slow disk can make that pass take seconds.
         deadline = asyncio.get_running_loop().time() + 60
         while asyncio.get_running_loop().time() < deadline:
-            # Both effects, because two loops make them: the queue sweep can
+            # Both effects, because two loops make them: the sweep can
             # pause the queue before the reaper's pass reaches the purge.
             async with api.pool.acquire() as conn:
                 purged = not await conn.fetchval(

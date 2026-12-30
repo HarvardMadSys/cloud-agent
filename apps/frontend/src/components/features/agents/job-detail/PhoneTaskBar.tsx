@@ -14,7 +14,7 @@ import type { Translator } from '@/lib/i18n/translate';
 import { whenIdle } from '@/lib/whenIdle';
 import { RenameTaskDialog } from '../conversation/RenameTaskDialog';
 import { useTaskActions } from '../conversation/useTaskActions';
-import { BarContent, PhoneBar, type BarBack } from '../phoneBar';
+import { BarContent, PhoneBar, type BarBack } from '@/components/ui/phoneBar';
 import { useConnectionText } from '../ReconnectingNotice';
 import { partName } from '../workspace/partNames';
 import { VIEW_LABELS } from './HeaderControls';

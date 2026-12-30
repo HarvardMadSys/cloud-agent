@@ -21,7 +21,7 @@ import {
   receiveThreadChange,
   resetAgentPush,
   setAgentPushLive,
-} from './agentPush';
+} from '@/components/features/agents/agentPush';
 import { STEPS_WAIT_MS, useAgentJob } from './useAgentJob';
 
 // Rows of one turn that arrive in another order than they were read in.

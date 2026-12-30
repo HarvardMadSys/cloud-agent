@@ -10,6 +10,7 @@ from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.domain.thread_history import SIDE_CHAT_MESSAGE_CHARS, THREAD_PAGE_SIZE
 from cloud_agent.ports.conversation_queries import ConversationQueries
+from cloud_agent.storage._sql.chats_to_advance import chats_to_advance_sql
 from cloud_agent.storage._sql.jobs import (
     CONVERSATION_STATE_SQL,
     JOB_SELECT,
@@ -738,3 +739,15 @@ class PostgresConversationQueries(ConversationQueries):
                 thread_id,
             )
         return dict(row) if row is not None else None
+
+    @override
+    async def chats_to_advance(
+        self, *, limit: int, after: str | None = None, max_queued_turns_per_user: int = 0
+    ) -> list[str]:
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        limited = max_queued_turns_per_user > 0
+        limits = (max_queued_turns_per_user,) if limited else ()
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(chats_to_advance_sql(limited=limited), limit, after, *limits)
+        return [str(row["id"]) for row in rows]

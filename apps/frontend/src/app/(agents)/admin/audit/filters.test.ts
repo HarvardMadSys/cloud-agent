@@ -9,6 +9,8 @@ import {
   auditHref,
   auditFiltersFromQuery,
   auditQuery,
+  canClear,
+  clearedFilters,
   isFiltered,
   NO_FILTERS,
   queryFromAuditFilters,
@@ -53,6 +55,28 @@ describe('Audit log filters in the address bar', () => {
     expect(isFiltered({ ...NO_FILTERS, everyone: true })).toBe(false);
     expect(isFiltered({ ...NO_FILTERS, to: '2026-12-01' })).toBe(true);
     expect(isFiltered({ ...NO_FILTERS, user: 'acct-7' })).toBe(true);
+  });
+
+  it('clears back to the history that a link opened, and has nothing to clear in that one', () => {
+    const linked = {
+      ...NO_FILTERS,
+      object: { type: 'sandbox', id: 'sb-1' },
+      everyone: true,
+    };
+    const narrowed = { ...linked, q: 'stop', category: 'sandboxes' as const, entry: 7 };
+    expect(clearedFilters(narrowed)).toEqual(linked);
+    expect(canClear(narrowed)).toBe(true);
+    for (const held of [linked, { ...NO_FILTERS, user: 'acct-7' }, NO_FILTERS]) {
+      expect(clearedFilters(held)).toEqual(held);
+      expect(canClear(held)).toBe(false);
+    }
+    // The entry that is open hides no row.
+    expect(canClear({ ...linked, entry: 7 })).toBe(false);
+    expect(clearedFilters({ ...NO_FILTERS, user: 'acct-7', actor: 'juncheng' })).toEqual({
+      ...NO_FILTERS,
+      user: 'acct-7',
+    });
+    expect(clearedFilters({ ...NO_FILTERS, q: 'stop', everyone: true })).toEqual(NO_FILTERS);
   });
 
   it('keeps which entry is open apart from which rows there are', () => {

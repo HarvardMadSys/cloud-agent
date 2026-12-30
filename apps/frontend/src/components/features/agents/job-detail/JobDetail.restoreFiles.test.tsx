@@ -14,7 +14,7 @@ import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from '@/components/features/agents/types';
-import { onWorkspaceGitNews } from '@/components/features/agents/workspace/workspaceGitNews';
+import { onWorkspaceGitNews } from '@/components/features/agents/workspaceGitNews';
 // Loaded on first use: here before the first test, so that no wait includes it.
 import '../restore/RestoredLine';
 import '../restore/RestoreFilesDialog';

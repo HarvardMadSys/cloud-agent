@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentThreadMessageApi } from '@/lib/api/agents';
 import { attemptsOf } from '@/lib/trajectory/trajectory';
 import { attemptLog, text } from '@/test/trajectories';
-import { AgentReadProvider } from './AgentReadProvider';
+import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { STEPS_WAIT_MS, useAgentJob } from './useAgentJob';
 
 // A conversation that a page holds, read again, and gone on with in its next turn.

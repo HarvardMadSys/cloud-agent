@@ -24,7 +24,7 @@ import {
   watchReaderScroll,
   type ScrollEnd,
 } from '@/lib/scroll';
-import { fadeIn } from '../conversation/useArrivals';
+import { fadeIn } from '@/components/features/agents/useArrivals';
 import { dockOf, headerBottom, placeOf, viewOf } from './listGeometry';
 import type { TodoSection } from './planSections';
 import {

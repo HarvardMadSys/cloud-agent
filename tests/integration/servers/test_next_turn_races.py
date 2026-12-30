@@ -119,15 +119,37 @@ async def test_an_end_that_meets_the_goal_as_it_is_parked_frees_it(
 
     # The last read before the write, whose transaction the end has to wait for.
     _once_after(monkeypatch, scene.api.store.goals, "live_turn_id", ends)
-    await scene.wakeup_pass()
+    await scene.sweep()
     await ending[0]
 
     assert await _parked_behind(scene) == [None]
-    await scene.wakeup_pass()
+    await scene.sweep()
     assert await _turns(scene) == [("human", "succeeded"), ("goal", "queued")]
 
 
-async def test_the_loops_go_on_where_a_finish_could_not_look(
+@pytest.mark.parametrize("message", [False, True], ids=["goal alone", "message waits"])
+async def test_all_who_look_at_once_start_one_turn(scene: _Scene, message: bool) -> None:
+    """The finish, requests of the owner and the sweeps of two processes, round after round."""
+    await scene.round_runs()
+    turns = await _turns(scene)
+    for _ in range(4):
+        if message:
+            await scene.send()
+        await scene.settle()
+
+        await asyncio.gather(
+            scene.finish("succeeded"),
+            *(scene.advance() for _ in range(2)),
+            *(scene.sweep() for _ in range(3)),
+        )
+
+        turns[-1] = (turns[-1][0], "succeeded")
+        turns.append(("human" if message else "goal", "queued"))
+        assert await _turns(scene) == turns
+        await scene.newest_runs()
+
+
+async def test_the_sweep_goes_on_where_a_finish_could_not_look(
     scene: _Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every look at the messages fails as the turn ends. Its host still hears that it has ended."""
@@ -145,7 +167,7 @@ async def test_the_loops_go_on_where_a_finish_could_not_look(
 
     # The goal's wakeup waits out its backoff, and is still ahead of nothing that the owner sent.
     await scene.api.pool.execute("UPDATE agent_goal_wakeups SET not_before = NOW()")
-    await scene.wakeup_pass()
+    await scene.sweep()
     assert (await _turns(scene))[2:] == [("human", "queued")]
     await scene.newest_runs()
     await scene.settle()

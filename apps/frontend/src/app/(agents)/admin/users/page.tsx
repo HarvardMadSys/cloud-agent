@@ -159,6 +159,7 @@ function People() {
     onChange: setFilters,
     counts,
     accounts,
+    read: page !== null || error !== null,
     density,
     onDensity: setDensity,
   });
