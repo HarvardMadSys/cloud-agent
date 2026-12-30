@@ -26,7 +26,11 @@ import { useNewestVersion } from './useNewestVersion';
 import { actionProblem, EnvironmentActions } from './EnvironmentActions';
 import { useEnvironmentTestRun } from './useEnvironmentTestRun';
 import { EnvironmentDialogFooter } from './EnvironmentDialogFooter';
-import { EnvironmentFields, environmentHeading } from './EnvironmentDialogHeader';
+import {
+  EnvironmentFields,
+  environmentHeading,
+  withChoicesOffered,
+} from './EnvironmentDialogHeader';
 import { HistoryTab } from './HistoryTab';
 import { scriptProblem, ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
 import { TestTab } from './TestTab';
@@ -72,7 +76,8 @@ export function EnvironmentDialog({
   const titleId = useId();
   const global = initial.repo === null;
   const [globals, setGlobals] = useNewestGlobals(openedWith);
-  const [value, setValue] = useState(initial);
+  const [edited, setValue] = useState(initial);
+  const value = withChoicesOffered(edited, initial, repos, teams);
   const [opened] = useState(() => savedForm(initial));
   const [variables, setVariables] = useState<VariableEdit[]>(opened.variables);
   // The form now, and as the request that is out was sent: what differs was typed meanwhile.
