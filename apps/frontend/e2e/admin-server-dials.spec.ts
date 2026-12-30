@@ -120,7 +120,9 @@ for (const [name, viewport] of [
               // A server's tabs are pages of their own.
               await page.getByRole('link', { name: 'History', exact: true }).click();
               await expect(page).toHaveURL(/\/history$/);
-              await page.getByRole('link', { name: 'Servers', exact: true }).first().click();
+              // The link over the heading. The sidebar has one of that name, which opens the list anew.
+              const content = page.getByRole('main');
+              await content.getByRole('link', { name: 'Servers', exact: true }).click();
             },
           ]) {
             await opened.click();
