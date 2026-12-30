@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_connection_anthropic import anthropic_headers, models_url
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models.model_connection_anthropic import anthropic_headers, models_url
+from cloud_agent.application.models.model_connection_check import (
     CheckStop,
     guard_base_url,
     patient_get,

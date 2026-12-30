@@ -83,7 +83,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
         "cloud_agent/mcp/config_import.py": {CLAUDE, CODEX},
     },
     "an example in a text": {
-        "cloud_agent/application/model_connection_check.py": {CODEX},
+        "cloud_agent/application/models/model_connection_check.py": {CODEX},
         "cloud_agent/schemas/admin_hosts.py": {CLAUDE},
     },
     "the agent of a request, or of an environment's container, that names none": {

@@ -26,8 +26,8 @@ from tests.servers.test_model_connections_api import (  # noqa: F401 - shared py
 )
 
 from cloud_agent.api import _progress_answer as progress, model_connections as api
-from cloud_agent.application import (
-    detached_work,
+from cloud_agent.application import detached_work
+from cloud_agent.application.models import (
     model_connection_check as check,
     model_connection_save as save,
 )

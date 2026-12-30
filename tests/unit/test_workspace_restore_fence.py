@@ -15,15 +15,15 @@ from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.session_requests import REGISTERED, group_row
 
 from cloud_agent.api.errors import as_http_exception
-from cloud_agent.application import chat_workspace
-from cloud_agent.application.chat_terminals import attached_terminal_host
-from cloud_agent.application.chat_workspace import (
+from cloud_agent.application.workspace import chat_workspace
+from cloud_agent.application.workspace.chat_terminals import attached_terminal_host
+from cloud_agent.application.workspace.chat_workspace import (
     ChatWorkspace,
     NoWorkspaceHost,
     fence_workspace_start,
     registered_host,
 )
-from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.application.workspace.workspace_repositories import every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
