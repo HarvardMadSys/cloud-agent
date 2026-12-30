@@ -41,7 +41,6 @@ import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
-import { LastSaved } from './LastSaved';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
@@ -67,6 +66,12 @@ import { useServerChoices } from './useServerChoices';
 const ComputeSettings = onDemand<ComputeSettingsProps>(
   async () => (await import('./ComputeSettings')).default,
   ({ subject }, waiting) => (subject ? <PartWaiting {...waiting} /> : null),
+);
+
+/** It has the names of accounts with it, and stands in the info icon of one group. */
+const LastSaved = onDemand(
+  async () => (await import('./LastSaved')).LastSaved,
+  (_props, { failed }) => <p>{failed ? 'Could not read when it was saved last.' : 'Loading…'}</p>,
 );
 
 const COUNTS = { provider_links: IssuerConsequence };
@@ -411,6 +416,7 @@ function SubjectBody({
   const tests = useTests((group) =>
     editor.unsaved.some(({ field }) => field.path.join('/') === `${subject.title}/${group}`),
   );
+  useLoadWhen(subject.key === 'sandboxes', LastSaved);
   const archive = configuration?.documents['sandbox-archive'];
   const reached = rolloutOf(archive?.servers, servers);
   const archives = (

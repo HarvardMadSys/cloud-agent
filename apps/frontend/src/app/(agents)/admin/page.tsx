@@ -4,7 +4,6 @@
 
 import { useCallback, useState } from 'react';
 
-import { useAuth } from '@/components/providers';
 import { useDrawn } from '@/components/ui/BelowRead';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -39,7 +38,6 @@ function knownItems(reads: OverviewReads, known: boolean) {
 }
 
 export default function AdminOverviewPage() {
-  const userId = useAuth().state.user?.id ?? null;
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
   const { reads, known, sure, problem, refreshing, refresh, names } = useOverview(onDenied);
@@ -77,7 +75,7 @@ export default function AdminOverviewPage() {
         )}
         <Attention items={knownItems(reads, known)} unsure={!sure} />
         <Figures label="Headline figures" reads={reads} />
-        <LowerParts reads={reads} names={names} userId={userId} />
+        <LowerParts reads={reads} names={names} />
       </Outlined>
     </AdminPage>
   );

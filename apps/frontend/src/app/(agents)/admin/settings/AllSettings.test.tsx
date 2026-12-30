@@ -7,6 +7,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { lookupAccounts } from '@/lib/api/accountLookup';
+import type { AccountEntry } from '@/lib/api/accounts';
 import * as api from '@/lib/api/adminConfiguration';
 import {
   getCloudLabAutoscaling,
@@ -18,6 +20,7 @@ import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { allocation } from '@/test/adminOverview';
 import { serverHost } from '@/test/compute';
+import { accountIdentity } from '@/test/accounts';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 import { ADA, configurationOf, settingsServer } from '@/test/settings';
@@ -48,6 +51,12 @@ vi.mock('@/lib/api/admin', async (original) => ({
   getAgentRunnerHosts: vi.fn(),
 }));
 vi.mock('./ComputeSettings', () => ({ default: () => null }));
+
+const NAMED = {
+  id: 'acc-ada',
+  status: 'active',
+  identity: accountIdentity({ user_name: 'Ada Marsh', label: 'ada.marsh@example.edu' }),
+} as AccountEntry;
 
 const WEB_ADDRESS = { key: 'web_base_url', label: 'Web address' };
 const CREDENTIAL_KEY = { key: 'source_control_encryption_key', label: 'User credential key' };
@@ -272,6 +281,24 @@ describe('All settings', () => {
     expect(three).toHaveTextContent('Service name, Organization name and Tries per turn');
     expect(first).toHaveTextContent(/2 settings.*Ada Marsh.*Service name and Running turns/);
     expect(within(first).getByRole('link')).toHaveAttribute('href', '/admin/audit?entry=1');
+  });
+
+  it('calls who saved it as the Audit log does, with the whole email under the pointer', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [NAMED] });
+    const server = settingsServer();
+    const change = { document: 'application', reviewed_revision: 0 } as const;
+    const byLogin = { ...ADA, actor_label: 'ada.marsh' };
+    server.save({ documents: [{ ...change, changes: { 'site.app_name': 'Lab' } }] }, byLogin);
+    const mine = { ...ADA, actor_account_id: 'admin-a' };
+    server.save({ documents: [{ ...change, changes: { 'site.app_name': 'Ours' } }] }, mine);
+    await open('/admin/settings', server);
+    const [own, hers] = await recentSaves(2);
+    expect(within(own).getByText('You')).toBeVisible();
+    expect(await within(hers).findByText('Ada Marsh')).toHaveAttribute(
+      'title',
+      'Ada Marsh, ada.marsh@example.edu (acc-ada)',
+    );
+    expect(hers).not.toHaveTextContent('ada.marsh');
   });
 
   it('has one row for a save of settings that are stored apart', async () => {
@@ -630,14 +657,21 @@ describe('Find a setting', () => {
   });
 });
 
-it('says when the archive settings were saved last', async () => {
+it('says when the archive settings were saved last, and by whom', async () => {
+  vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [NAMED] });
   const server = settingsServer();
-  server.save({
-    documents: [
-      { document: 'sandbox-archive', reviewed_revision: 1, changes: { region: 'eu-west-1' } },
-    ],
-  });
+  server.save(
+    {
+      documents: [
+        { document: 'sandbox-archive', reviewed_revision: 1, changes: { region: 'eu-west-1' } },
+      ],
+    },
+    { ...ADA, actor_label: 'ada.marsh' },
+  );
   await open('/admin/settings/sandboxes', server);
+  await vi.dynamicImportSettled();
   const about = openAbout('Archives');
-  await waitFor(() => expect(about).toHaveTextContent(/Last saved Dec 29, 2026.* by Ada Marsh/));
+  // Its code came with the subject, so the read starts with the press.
+  expect(api.getRecentSaves).toHaveBeenCalledWith(1, 'sandbox-archive', expect.anything());
+  await waitFor(() => expect(about).toHaveTextContent(/Last saved Dec 29, 2026.* by Ada Marsh$/));
 });

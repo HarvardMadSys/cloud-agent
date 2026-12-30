@@ -1,5 +1,6 @@
 import { StatusText } from '@/components/ui/StatusText';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import { wholeDuration } from '@/lib/metricFormat';
 
 import { Time } from '../shared';
 import { auditOutcome, describeResult, describeStale, STALE_AFTER_HOURS } from './describe';
@@ -9,10 +10,16 @@ export function plainlyDone(entry: AdminAuditLogEntry): boolean {
   return auditOutcome(entry) === 'done' && describeResult(entry) === null;
 }
 
-/** What came of an entry. */
-export function AuditResult({ entry }: { entry: AdminAuditLogEntry }) {
+/** What came of an entry. `whole` says to the second how long it took. */
+export function AuditResult({
+  entry,
+  whole = false,
+}: {
+  entry: AdminAuditLogEntry;
+  whole?: boolean;
+}) {
   const outcome = auditOutcome(entry);
-  const result = describeResult(entry);
+  const result = describeResult(entry, whole ? wholeDuration : undefined);
   const stale = describeStale(entry);
   if (outcome === 'refused' || outcome === 'failed')
     return <StatusText tone="error">{outcome === 'refused' ? 'Refused' : 'Failed'}</StatusText>;
