@@ -40,7 +40,7 @@ describe('the pages that the console’s search finds', () => {
 
   it('begin with the one whose name begins with what is typed, and are six at most', () => {
     // Users has the letters too.
-    expect(names('se')[0]).toBe('Servers');
+    expect(names('se').slice(0, 2)).toEqual(['Settings', 'Servers']);
     expect(names('settings')[0]).toBe('Settings');
     expect(names('settings')).toHaveLength(FOUND);
     expect(names('  ')).toEqual([]);
