@@ -38,7 +38,6 @@ export function runnerHost(overrides: Partial<AgentRunnerHost> = {}): AgentRunne
     settings_revision: 0,
     settings_applied: null,
     settings_local: null,
-    sandbox_archive_settings_applied_revision: null,
     untrusted_without_disk_quota: false,
     ...overrides,
   };

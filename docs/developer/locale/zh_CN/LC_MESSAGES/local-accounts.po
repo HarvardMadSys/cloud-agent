@@ -2117,18 +2117,6 @@ msgstr ""
 
 #: ../developer/local-accounts.md
 #, python-brace-format
-msgid "`PATCH /v1/admin/accounts/{id}/running-turns`, `PATCH /{id}/notes`"
-msgstr "`PATCH /v1/admin/accounts/{id}/running-turns`、`PATCH /{id}/notes`"
-
-#: ../developer/local-accounts.md
-#, python-brace-format
-msgid ""
-"The same for the limit alone (`{mode, limit?}`) and for the two texts, "
-"without `note`"
-msgstr "同上，但分别只修改上限（`{mode, limit?}`）或两段文本，且没有 `note`"
-
-#: ../developer/local-accounts.md
-#, python-brace-format
 msgid ""
 "`GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET "
 "/{id}/teams`, `POST /{id}/teams/{team}/transfer`"

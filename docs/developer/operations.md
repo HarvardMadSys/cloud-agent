@@ -3065,9 +3065,9 @@ curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
 ```
 
 A key that somebody else changed since that revision is answered with 409, and
-nothing is saved. One server's own values are saved with
-`PUT /admin/agent/runner-hosts/<host>/settings` and `{"settings": {"<key>": N}}`,
-where `null` clears a key too.
+nothing is saved. One server's own values are saved in the same way, with the document
+`server` and the server's name as `host`. Its revision is `settings_revision` in
+`GET /admin/agent/runner-hosts`, and `null` returns a key to the value for every server.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,

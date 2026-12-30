@@ -2898,10 +2898,128 @@ msgid ""
 "cannot save these settings any more. Reload it."
 msgstr "在 Settings 页面被替换之前加载的管理页面不能再保存这些设置。请重新加载该页面。"
 
-#: ../developer/upgrade-notes.md:1418
+#: ../developer/upgrade-notes.md
+msgid "More admin routes are gone"
+msgstr "更多管理路由已移除"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"The admin pages stopped using these routes too. If a script of yours "
+"calls one, change it to what the table names. The documents are read and "
+"saved at `/admin/agent/configuration`, with `GET` and `PUT`:"
+msgstr ""
+"管理页面也不再使用以下路由。如果你自己的脚本调用其中之一，请改用表中写明的方式。文档都在 "
+"`/admin/agent/configuration`，用 `GET` 读取，用 `PUT` 保存："
+
+#: ../developer/upgrade-notes.md
+msgid "Gone"
+msgstr "已移除"
+
+#: ../developer/upgrade-notes.md
+msgid "Instead"
+msgstr "改用"
+
+#: ../developer/upgrade-notes.md
 #, python-brace-format
-msgid "`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays."
-msgstr "用于单台服务器的 `PUT /admin/agent/runner-hosts/{host}/settings` 仍然保留。"
+msgid "`PUT /admin/agent/runner-hosts/{host}/settings`"
+msgstr "`PUT /admin/agent/runner-hosts/{host}/settings`"
+
+#: ../developer/upgrade-notes.md
+msgid "The document `server`, with the server's name as `host`"
+msgstr "文档 `server`，`host` 填写服务器的名称"
+
+#: ../developer/upgrade-notes.md
+msgid "`PUT /admin/agent/compute-ssh-key`"
+msgstr "`PUT /admin/agent/compute-ssh-key`"
+
+#: ../developer/upgrade-notes.md
+msgid "The setting `ssh_connection_id` of the document `compute`"
+msgstr "文档 `compute` 的设置 `ssh_connection_id`"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET` and `PUT` `/admin/agent/compute-defaults/cloudlab` and `/chameleon`"
+msgstr "`/admin/agent/compute-defaults/cloudlab` 与 `/chameleon` 的 `GET` 和 `PUT`"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"The settings `cloudlab.<key>` and `chameleon.<key>` of the document "
+"`compute`"
+msgstr "文档 `compute` 的设置 `cloudlab.<key>` 和 `chameleon.<key>`"
+
+#: ../developer/upgrade-notes.md
+msgid "`PUT /admin/agent/compute-autoscaling/cloudlab`"
+msgstr "`PUT /admin/agent/compute-autoscaling/cloudlab`"
+
+#: ../developer/upgrade-notes.md
+msgid "The document `autoscaling`. The `GET`, with the state of the pool, stays"
+msgstr "文档 `autoscaling`。返回服务器池状态的 `GET` 仍然保留"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`PATCH /v1/admin/accounts/{id}/running-turns` and `/notes`"
+msgstr "`PATCH /v1/admin/accounts/{id}/running-turns` 和 `/notes`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`PATCH /v1/admin/accounts/{id}/values`"
+msgstr "`PATCH /v1/admin/accounts/{id}/values`"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Only what is named changes.** The old `PUT` of the defaults and of "
+"auto-scaling replaced every value. `null` returns a setting to its "
+"default, and one of a server to the value for every server."
+msgstr ""
+"**只更改写明的设置**。默认值和自动扩缩容的旧 `PUT` 会替换全部值。`null` "
+"让设置恢复默认值；对单台服务器的设置，则恢复为适用于所有服务器的值。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Names in auto-scaling:** `policy.configuration.<key>` is "
+"`cloudlab.<key>` or `chameleon.<key>`, by the provider of the pool, and "
+"`policy.renewal_policy.<key>` is `renewal_policy.<key>`. The other values"
+" of `policy` keep their names."
+msgstr ""
+"**自动扩缩容中的名称**：`policy.configuration.<key>` 对应 `cloudlab.<key>` 或 "
+"`chameleon.<key>`（取决于服务器池的提供商），`policy.renewal_policy.<key>` 对应 "
+"`renewal_policy.<key>`。`policy` 的其他值名称不变。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**A save that changes nothing does nothing.** With the old `PUT` of auto-"
+"scaling, the same values sent again let a pool add servers again that had"
+" stopped, or waited, because servers failed. Use `POST /admin/agent"
+"/compute-autoscaling/retry` for that."
+msgstr ""
+"**没有更改的保存不起任何作用**。使用旧的自动扩缩容 `PUT` "
+"时，因服务器失败而停止或等待的服务器池，在再次收到相同的值后会重新添加服务器。现在请使用 `POST /admin/agent/compute-"
+"autoscaling/retry`。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Lists and template parameters are texts:** node types and server setups"
+" are separated by commas, and `cloudlab.bindings` is JSON in a text."
+msgstr "**列表和模板参数都是文本**：节点类型和服务器配置用逗号分隔，`cloudlab.bindings` 是写成文本的 JSON。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Refusals:** a save that is refused lists every setting at fault, with "
+"422, also where the old routes answered 404 or 409. A setting that "
+"somebody else changed since the revision that you read is answered with "
+"409."
+msgstr ""
+"**拒绝**：保存被拒绝时返回 422，并列出每一个有问题的设置，旧路由返回 404 或 409 "
+"的情况也是如此。如果某个设置在你读取的修订版之后被别人更改过，返回 409。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**`sandbox_archive_settings_applied_revision`** is no longer in the "
+"answer of `GET /admin/agent/runner-hosts`. `documents[\"sandbox-"
+"archive\"].servers` says which servers use the saved values."
+msgstr ""
+"**`sandbox_archive_settings_applied_revision`** 不再出现在 `GET /admin/agent"
+"/runner-hosts` 的响应中。`documents[\"sandbox-archive\"].servers` "
+"说明哪些服务器已在使用保存的值。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

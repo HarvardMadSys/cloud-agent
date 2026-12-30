@@ -125,7 +125,7 @@ class ComputeDocument(Document):
                     "Auto-scaling is on and signs in with this SSH key. Choose another or turn "
                     "auto-scaling off first."
                 )
-                refusals.append(self.refusal(SSH_KEY, message, "key_in_use"))
+                refusals.append(self.refusal(SSH_KEY, message))
             return refusals
         status = await conn.fetchval(
             """SELECT status FROM agent_compute_connections
@@ -133,10 +133,10 @@ class ComputeDocument(Document):
             key,
         )
         if status is None:
-            refusals.append(self.refusal(SSH_KEY, "There is no such SSH key.", "unknown_key"))
+            refusals.append(self.refusal(SSH_KEY, "There is no such SSH key."))
         elif status != "verified" and await self._scales(conn):
             message = "Check this SSH key first: auto-scaling is on and signs in with it."
-            refusals.append(self.refusal(SSH_KEY, message, "unverified_key"))
+            refusals.append(self.refusal(SSH_KEY, message))
         return refusals
 
     async def _scales(self, conn: Any) -> bool:

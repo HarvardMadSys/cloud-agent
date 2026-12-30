@@ -62,8 +62,9 @@ machine you already have must hold it in the SSH user's
 `~/.ssh/authorized_keys`; **Add server** shows the public key to install and
 asks for no key. Servers already added keep the key they were added with.
 
-A script can save it with `PUT /admin/agent/compute-ssh-key` (`ssh_connection_id`, a
-saved SSH key). It is audited as `agent.compute.ssh_key.set`. The catalog, `GET
+A script can save it as `ssh_connection_id` of the document `compute`, with
+[`PUT /admin/agent/configuration`](operations.md#admin-settings). It is audited as
+`agent.compute.ssh_key.set`. The catalog, `GET
 /admin/agent/compute-providers`, reports it as `ssh_connection_id`. Until one is
 chosen, **Add server** creates and connects no server except one it only lists,
 and autoscaling cannot be enabled. On a fresh deployment, a key created or
@@ -738,7 +739,8 @@ and the SSH user. Every new Chameleon server uses them:
 server. Auto-scaling without a value of its own shows the default, and stores it
 when it is turned on. It then keeps its own values, and every lease
 it queues uses them; change them under **Auto-scaling**. A script can save the
-defaults with `PUT /admin/agent/compute-defaults/chameleon`. They are audited as
+defaults as `chameleon.<key>` of the document `compute`, with
+[`PUT /admin/agent/configuration`](operations.md#admin-settings). They are audited as
 `agent.compute.chameleon_defaults.set`.
 
 The server's operation moves through the lease (`pending`, then `active`),

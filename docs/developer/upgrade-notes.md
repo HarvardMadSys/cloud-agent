@@ -1541,7 +1541,69 @@ The admin pages stopped using them. A script of yours that calls one with
 An admin page that was loaded before the Settings pages were replaced cannot save these
 settings any more. Reload it.
 
-`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays.
+### More admin routes are gone
+
+The admin pages stopped using these routes too. If a script of yours calls one, change
+it to what the table names. The documents are read and saved at
+`/admin/agent/configuration`, with `GET` and `PUT`:
+
+| Gone | Instead |
+|---|---|
+| `PUT /admin/agent/runner-hosts/{host}/settings` | The document `server`, with the server's name as `host` |
+| `PUT /admin/agent/compute-ssh-key` | The setting `ssh_connection_id` of the document `compute` |
+| `GET` and `PUT` `/admin/agent/compute-defaults/cloudlab` and `/chameleon` | The settings `cloudlab.<key>` and `chameleon.<key>` of the document `compute` |
+| `PUT /admin/agent/compute-autoscaling/cloudlab` | The document `autoscaling`. The `GET`, with the state of the pool, stays |
+| `PATCH /v1/admin/accounts/{id}/running-turns` and `/notes` | `PATCH /v1/admin/accounts/{id}/values` |
+
+```sh
+api=https://agent.example.org/api
+auth="Authorization: Bearer $ADMIN_TOKEN"
+json="Content-Type: application/json"
+
+# A value of one server. The revision is in the list of servers.
+revision=$(curl -fsS -H "$auth" "$api/admin/agent/runner-hosts" |
+  jq '.hosts[] | select(.host == "runner-a").settings_revision')
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/admin/agent/configuration" -d '{
+  "documents": [{"document": "server", "host": "runner-a",
+    "reviewed_revision": '"$revision"', "changes": {"agent_timeout_s": 10800}}]}'
+
+# The SSH key, two defaults of new CloudLab servers and a value of auto-scaling.
+documents=$(curl -fsS -H "$auth" "$api/admin/agent/configuration" | jq .documents)
+compute=$(echo "$documents" | jq .compute.revision)
+pool=$(echo "$documents" | jq .autoscaling.revision)
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/admin/agent/configuration" -d '{
+  "documents": [
+    {"document": "compute", "reviewed_revision": '"$compute"', "changes": {
+      "ssh_connection_id": "<ID of the SSH key>",
+      "cloudlab.duration": 8, "cloudlab.node_types": "c6525-25g, r650"}},
+    {"document": "autoscaling", "reviewed_revision": '"$pool"',
+      "defaults_revision": '"$compute"', "changes": {"scale_down_idle_seconds": 7200}}]}'
+
+# An account's limit on running turns and its note. The version is in the account.
+account="$api/v1/admin/accounts/<account ID>"
+version=$(curl -fsS -H "$auth" "$account" | jq .waitlist.version)
+curl -fsS -X PATCH -H "$auth" -H "$json" "$account/values" -d '{
+  "expected_version": '"$version"', "admin_note": "Known collaborator",
+  "running_turns": {"mode": "limited", "limit": 3}}'
+```
+
+- **Only what is named changes.** The old `PUT` of the defaults and of auto-scaling
+  replaced every value. `null` returns a setting to its default, and one of a server to
+  the value for every server.
+- **Names in auto-scaling:** `policy.configuration.<key>` is `cloudlab.<key>` or
+  `chameleon.<key>`, by the provider of the pool, and `policy.renewal_policy.<key>` is
+  `renewal_policy.<key>`. The other values of `policy` keep their names.
+- **A save that changes nothing does nothing.** With the old `PUT` of auto-scaling, the
+  same values sent again let a pool add servers again that had stopped, or waited,
+  because servers failed. Use `POST /admin/agent/compute-autoscaling/retry` for that.
+- **Lists and template parameters are texts:** node types and server setups are
+  separated by commas, and `cloudlab.bindings` is JSON in a text.
+- **Refusals:** a save that is refused lists every setting at fault, with 422, also where
+  the old routes answered 404 or 409. A setting that somebody else changed since the
+  revision that you read is answered with 409.
+- **`sandbox_archive_settings_applied_revision`** is no longer in the answer of
+  `GET /admin/agent/runner-hosts`. `documents["sandbox-archive"].servers` says which
+  servers use the saved values.
 
 ### Records stored by earlier builds
 
