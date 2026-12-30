@@ -886,7 +886,7 @@ async def workspace_environment(
     from cloud_agent.api._owner_auth import _owned_job
 
     store = require_store(store)
-    job = await _owned_job(store.conversation_queries, job_id, user)
+    job = await _owned_job(store, job_id, user)
     view = await store.environments.workspace_environment_view(
         user["user_id"], str(job["thread_id"])
     )
@@ -944,7 +944,7 @@ async def _action_context(
     job_id = run.get("job_id")
     if not job_id:
         raise HTTPException(409, "Action workspace has no current job")
-    job = await _owned_job(store.conversation_queries, job_id, user)
+    job = await _owned_job(store, job_id, user)
     workspace = await open_terminals(
         job,
         user,
@@ -978,7 +978,7 @@ async def start_action(
     from cloud_agent.api._owner_auth import _owned_job
 
     store = require_store(store)
-    job = await _owned_job(store.conversation_queries, job_id, user)
+    job = await _owned_job(store, job_id, user)
     if not job.get("environment_binding_id"):
         raise HTTPException(409, "This workspace has no reusable environment actions")
     run = await store.environments.create_environment_action_run(
@@ -992,7 +992,7 @@ async def start_action(
     if run["state"] != "starting":
         return run
     try:
-        job = await _owned_job(store.conversation_queries, job_id, user)
+        job = await _owned_job(store, job_id, user)
         workspace = await open_terminals(
             job, user, store=store, app_credentials=credentials, require_ready=True
         )
@@ -1210,7 +1210,7 @@ async def retry_preparation(
     from cloud_agent.api._owner_auth import _owned_job
 
     store = require_store(store)
-    job = await _owned_job(store.conversation_queries, job_id, user)
+    job = await _owned_job(store, job_id, user)
     await _job_entitled(store, user["user_id"], job, credentials)
     if not job.get("environment_binding_id"):
         raise HTTPException(409, "Workspace has no environment binding")
@@ -1256,7 +1256,7 @@ async def refresh_runtime_environment(
     from cloud_agent.api._owner_auth import _owned_job
 
     store = require_store(store)
-    job = await _owned_job(store.conversation_queries, job_id, user)
+    job = await _owned_job(store, job_id, user)
     await _job_entitled(store, user["user_id"], job, credentials)
     if not job.get("environment_binding_id"):
         raise HTTPException(409, "Workspace has no environment binding")
@@ -1277,7 +1277,7 @@ async def skip_environment_start(
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
     store = require_store(store)
-    job = await _owned_job(store.conversation_queries, job_id, user)
+    job = await _owned_job(store, job_id, user)
     await _job_entitled(store, user["user_id"], job, credentials)
     binding_id = job.get("environment_binding_id")
     if not binding_id:

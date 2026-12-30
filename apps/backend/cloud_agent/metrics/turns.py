@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from prometheus_client.core import Metric
 
     from cloud_agent.domain.metrics import DeploymentReading, QueueFigures
-    from cloud_agent.ports.metrics import MetricsQueries
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -110,9 +110,9 @@ class _CachedRead:
 class DeploymentMetrics:
     """The last reads as gauges, and the counts kept from read to read."""
 
-    def __init__(self, source: MetricsQueries, registry: CollectorRegistry) -> None:
-        """Register this deployment's metrics, read from ``source``, in ``registry``."""
-        self._source = source
+    def __init__(self, store: Storage, registry: CollectorRegistry) -> None:
+        """Register this deployment's metrics, read from ``store``, in ``registry``."""
+        self._store = store
         self._reading: DeploymentReading | None = None
         self._queues: tuple[QueueFigures, ...] = ()
         self._deployment = _CachedRead(
@@ -158,7 +158,7 @@ class DeploymentMetrics:
         await asyncio.gather(self._deployment.close(), self._background.close())
 
     async def _read_deployment(self) -> None:
-        reading = await self._source.read_deployment(
+        reading = await self._store.metrics.read_deployment(
             since=self._since(),
             followed=self._unfinished,
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
@@ -168,7 +168,7 @@ class DeploymentMetrics:
         self._reading = reading
 
     async def _read_background_queues(self) -> None:
-        self._queues = await self._source.read_background_queues(
+        self._queues = await self._store.metrics.read_background_queues(
             max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING)
         )
 
@@ -217,7 +217,7 @@ class DeploymentMetrics:
 
     def collect(self) -> Iterator[Metric]:
         """The gauges: those of a read of the database only while its last one succeeded."""
-        yield from PoolGauges(self._source).collect()
+        yield from PoolGauges(self._store).collect()
         # One reference: a read may finish on the event loop meanwhile.
         reading = self._reading if self._deployment.available else None
         if reading is not None:

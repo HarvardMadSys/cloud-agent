@@ -251,9 +251,7 @@ a new one.
 |---|---|---|
 | `compute_resources`, `local_accounts` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
 | `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
-| `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
-| `metrics` | Every background queue reports how it stands | The queue figures are reported |
-| `attempt_commands`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | A run's events give way to its spans | Nothing writes or reads the events any more |
+| `attempt_commands` | A run's events give way to its spans | Nothing writes or reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.

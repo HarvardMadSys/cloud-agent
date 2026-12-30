@@ -28,6 +28,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import PlainTextResponse, StreamingResponse
 from tests.support.fake_postgres import FakePostgres
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent import app as app_module
 from cloud_agent.bootstrap.background_loops import LoopState
@@ -427,7 +428,7 @@ async def test_a_scrape_answers_with_the_database_down(no_ttl) -> None:
     registry = CollectorRegistry()
     source = _Source(ConnectionRefusedError("down"), _reading())
     source.queues = ConnectionRefusedError("down")
-    metrics = DeploymentMetrics(source, registry)
+    metrics = DeploymentMetrics(partial_storage(metrics=source), registry)
     await metrics.refresh()
     down = _samples(generate_latest(registry).decode())
     counted = _finished(registry)
@@ -471,7 +472,7 @@ async def test_only_its_own_gauges_are_missing_without_the_background_read(
                     raise
         return _QUEUES
 
-    metrics = DeploymentMetrics(source, registry)
+    metrics = DeploymentMetrics(partial_storage(metrics=source), registry)
     await metrics.refresh()
     assert _of_the_queues(registry) == (True, True)
     monkeypatch.setattr(source, "read_background_queues", faulty)
@@ -492,7 +493,7 @@ async def test_only_its_own_gauges_are_missing_without_the_background_read(
 
 async def test_the_background_gauges_stay_without_the_other_read(no_ttl) -> None:
     source, registry = _Source(_reading(), ConnectionResetError("gone")), CollectorRegistry()
-    metrics = DeploymentMetrics(source, registry)
+    metrics = DeploymentMetrics(partial_storage(metrics=source), registry)
     await metrics.refresh()
     await metrics.refresh()
     assert _of_the_queues(registry) == (False, True)
@@ -515,7 +516,7 @@ async def test_a_read_that_ignores_its_cancellation_holds_up_no_scrape(monkeypat
 
     monkeypatch.setattr(source, "read_deployment", stuck)
     registry = CollectorRegistry()
-    metrics = DeploymentMetrics(source, registry)
+    metrics = DeploymentMetrics(partial_storage(metrics=source), registry)
     monkeypatch.setattr(turns_module, "asyncio", _ImpatientAsyncio())
     async with asyncio.timeout(2):
         await metrics.refresh()
@@ -541,7 +542,7 @@ async def test_scrapes_within_the_ttl_share_one_read(monkeypatch) -> None:
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(turns_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
     source = _Source(OSError("down"), _reading())
-    metrics = DeploymentMetrics(source, CollectorRegistry())
+    metrics = DeploymentMetrics(partial_storage(metrics=source), CollectorRegistry())
     await asyncio.gather(*(metrics.refresh() for _ in range(5)))
     clock.now = READ_TTL_S - 1
     await metrics.refresh()
@@ -570,7 +571,7 @@ async def test_each_turn_is_counted_once_across_overlapping_reads(no_ttl) -> Non
         _reading(turn("next", "cancelled"), at=later[3]),
     )
     registry = CollectorRegistry()
-    metrics = DeploymentMetrics(source, registry)
+    metrics = DeploymentMetrics(partial_storage(metrics=source), registry)
     for _ in range(4):
         await metrics.refresh()
 
@@ -613,7 +614,7 @@ async def test_a_host_starts_at_zero_before_its_first_turn_is_counted(no_ttl) ->
         _reading(ended),
     )
     registry = CollectorRegistry()
-    metrics = DeploymentMetrics(source, registry)
+    metrics = DeploymentMetrics(partial_storage(metrics=source), registry)
     assert failed() == {"": 0}
     await metrics.refresh()
     assert failed() == {"": 0, "host-a": 0, "host-b": 0}
