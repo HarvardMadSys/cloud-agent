@@ -227,7 +227,7 @@ class OwnerModelConnections(ModelConnections):
         """Every model's facts at this endpoint, or the refusal that saves nothing."""
         try:
             return await verify_for_save(
-                self._store.model_connections,
+                self._store,
                 user_id=self._user_id,
                 base_url=base_url,
                 api_key=api_key,
@@ -258,7 +258,7 @@ class OwnerModelConnections(ModelConnections):
             )
         try:
             checks = await recheck_model(
-                self._store.model_connections,
+                self._store,
                 user_id=self._user_id,
                 row=row,
                 api_key=self.key_of(row),

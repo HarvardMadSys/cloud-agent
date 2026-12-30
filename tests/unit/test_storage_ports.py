@@ -43,8 +43,8 @@ PORTS_DIR = PRODUCTION / "ports"
 #: shorter. To fold one, move the port's docstrings onto the repository's methods
 #: and its value types to ``domain/``, take ``Storage`` in the routes and flows
 #: that named it, give each module below storage a small Protocol of its own, name
-#: the class in the assembly, then delete the port and its name here. ``teams``
-#: was the first.
+#: the class in the assembly, then delete the port and its name, here and in the
+#: table of docs/developer/code-structure.md. ``teams`` was the first.
 PORTS_TO_FOLD = {
     "admin_runs",
     "admin_usage",
@@ -53,24 +53,15 @@ PORTS_TO_FOLD = {
     "command_executions",
     "compute_resources",
     "context_queries",
-    "conversation_commands",
     "conversation_queries",
-    "environment_snapshots",
-    "environments",
     "execution_queries",
     "file_activity_queries",
-    "file_restores",
     "goal_wakeups",
     "host_pool",
     "local_accounts",
     "metrics",
-    "model_connections",
-    "operation_measurements",
     "pending_messages",
-    "sandbox",
-    "session_fork",
     "settings",
-    "source_control",
     "subscription_logins",
 }
 
@@ -78,10 +69,6 @@ PORTS_TO_FOLD = {
 #: other ``ChangeWakes`` is ``workers/change_wakes.py``. The adapters in
 #: ``ports/external/`` implement no storage and are not read here.
 SEVERAL_IMPLEMENTATIONS = {"ChangeWakes"}
-
-#: Protocols that go with a listed port: the two parts of ``environments`` that a
-#: claim uses.
-PARTS_OF_LISTED_PORTS = {"EnvironmentExecutionRepository"}
 
 #: Packages above storage that the imports do not show to be: ``metrics`` does not
 #: import it yet, and storage still imports ``goals.models``.
@@ -144,7 +131,7 @@ def test_every_storage_protocol_belongs_to_a_listed_port() -> None:
     named = {port for _, port in ASSEMBLED.values() if port is not None}
     assert not named & SEVERAL_IMPLEMENTATIONS
     in_use = {base.__name__ for port in named for base in protocols[port].__mro__}
-    assert set(protocols) - in_use == SEVERAL_IMPLEMENTATIONS | PARTS_OF_LISTED_PORTS, (
+    assert set(protocols) - in_use == SEVERAL_IMPLEMENTATIONS, (
         "a Protocol in ports/ needs several implementations; a caller below storage declares "
         "the few methods it needs in its own module"
     )

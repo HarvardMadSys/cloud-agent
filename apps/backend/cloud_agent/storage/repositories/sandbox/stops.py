@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.sandbox_deletion import (
     FULL_DISK_RETRY_SECONDS,
@@ -14,7 +14,6 @@ from cloud_agent.domain.sandbox_group import (
     GroupState,
     sql_list,
 )
-from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import (
@@ -237,7 +236,7 @@ async def _lock_group_to_stop(
     return group
 
 
-class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
+class GroupStopMixin(SandboxRepositoryBase):
     """Request and fence the stop of a sandbox group."""
 
     async def _mark_stop_requested(
@@ -288,7 +287,6 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return "accepted"
 
-    @override
     async def request_admin_stop(
         self,
         *,
@@ -299,6 +297,12 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
         actor_id: str,
         admin_ip: str,
     ) -> str:
+        """Queue a reviewed, quiescent container stop under its admission fence.
+
+        The host still checks its local terminals and operations before acting.
+        The database marker survives observations and excludes new admission
+        until Docker confirms the stop. No container or workspace is deleted.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             group = await _lock_group_to_stop(
                 conn,
@@ -343,10 +347,20 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return "accepted"
 
-    @override
     async def sandboxes_of_deleted_sessions(
         self, *, archives_enabled: bool, limit: int = 20
     ) -> list[dict[str, Any]]:
+        """List live sandboxes on online hosts whose every chat was deleted.
+
+        Also those that never recorded a container, once unchanged for a while: their
+        ``container_id`` is ``None``.
+
+        One whose archive its host refused for a full disk is listed again later, but only with
+        ``archives_enabled``: it must be archived, never deleted without that.
+
+        Read without locks. The stop and deletion requests that act on a row
+        lock the group and check its own fence again.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -364,10 +378,17 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def request_deleted_sessions_stop(
         self, *, sandbox_id: str, generation: int, container_id: str, actor_id: str
     ) -> str:
+        """Ask the host to stop a running sandbox whose every chat was deleted.
+
+        The same durable marker an administrator's stop writes, so admission
+        stays closed and the host's next heartbeat receives the stop. The host
+        still refuses while a terminal or operation is open there, and the
+        heartbeat retries. Nothing is deleted here: once the stop is observed,
+        the sandbox deletion request takes over.
+        """
         return await self._request_sweep_stop(
             sandbox_id=sandbox_id,
             generation=generation,
@@ -377,8 +398,12 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             event_type="deleted_sessions_stop_requested",
         )
 
-    @override
     async def sandboxes_moving_out(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        """List running groups on Hosts moving out, oldest activity first.
+
+        Read without locks: :meth:`request_move_out_stop` locks the group and
+        checks every fence again.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -394,10 +419,16 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def request_move_out_stop(
         self, *, sandbox_id: str, generation: int, container_id: str, actor_id: str
     ) -> str:
+        """Ask a Host moving out to stop one idle group so its checkpoint can move it.
+
+        The durable marker the other stops write, so the Host's next heartbeat
+        receives it. A turn, operation or snapshot still running leaves the
+        group to a later pass; nothing running is ever interrupted, and the
+        Host refuses while a terminal is open there.
+        """
         return await self._request_sweep_stop(
             sandbox_id=sandbox_id,
             generation=generation,
@@ -407,8 +438,8 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             event_type="move_out_stop_requested",
         )
 
-    @override
     async def release_moving_out_groups(self) -> list[str]:
+        """Hand every covered stopped group on a Host moving out to another Host."""
         async with self._pool.acquire() as conn, conn.transaction():
             # Held to the end, so an extension cannot clear a hold before the hand-over below.
             await lock_compute_entry(conn)
@@ -423,10 +454,18 @@ class GroupStopMixin(SandboxRepositoryBase, SandboxRepository):
             )
             return await release_covered_sandboxes(conn, hosts, live_host=True)
 
-    @override
     async def due_thread_sandbox_stops(
         self, *, host: str, observations: Sequence[Mapping[str, Any]]
     ) -> list[dict[str, Any] | None]:
+        """Return the exact shared-group fence of each listed group whose stop is due.
+
+        Each observation names a group as ``host`` lists it (``thread_id``,
+        ``sandbox_id``, ``container_id`` and ``sandbox_generation``) and gets
+        its answer, in order: the fence for its due retained stop, or ``None``.
+        One statement checks them all, each against exactly the conditions it
+        would meet alone, so a host beat listing thousands of groups costs one
+        round trip rather than one per group.
+        """
         if not observations:
             return []
         async with self._pool.acquire() as conn:

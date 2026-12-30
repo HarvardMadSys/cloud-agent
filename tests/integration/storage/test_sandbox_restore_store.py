@@ -41,7 +41,7 @@ from cloud_agent.domain.sandbox_group import (
     SandboxRestoreRow,
     ThreadSandboxRow,
 )
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.goals import GoalInput

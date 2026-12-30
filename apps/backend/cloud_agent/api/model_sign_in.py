@@ -30,7 +30,6 @@ from cloud_agent.application.model_connection_save import (
     VerificationTimedOut,
 )
 from cloud_agent.application.model_sign_in import (
-    SignInStorage,
     create_account,
     finish_sign_in,
     sign_in_provider,
@@ -39,6 +38,7 @@ from cloud_agent.application.model_sign_in import (
 
 if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(
     prefix="/v1/agent/model-sign-in", tags=["model-connections"], route_class=_ConnectionRoute
@@ -92,7 +92,7 @@ _SET_UP_RESPONSES: dict[int | str, dict[str, Any]] = {
 )
 async def start_model_sign_in(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: SignInStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelSignInStart:
     """Start signing in at the provider; nothing is saved until it sends the owner back."""
     url = await start_sign_in(require_store(store), user_id=user["user_id"])
@@ -111,7 +111,7 @@ async def finish_model_sign_in(
     body: ModelSignInFinish,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: SignInStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelSignInSaved | Response:
     """Exchange the provider's code for the owner's key and save the verified connection."""
     live = require_store(store)
@@ -121,7 +121,7 @@ async def finish_model_sign_in(
 
 
 async def _finished(
-    store: SignInStorage, user_id: str, body: ModelSignInFinish, report: ReportProgress | None
+    store: Storage, user_id: str, body: ModelSignInFinish, report: ReportProgress | None
 ) -> ModelSignInSaved:
     try:
         saved = await finish_sign_in(
@@ -162,7 +162,7 @@ async def _finished(
 async def create_model_account(
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: SignInStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelSignInSaved | Response:
     """Have the provider make the owner's account there, and save the verified connection."""
     live = require_store(store)
@@ -192,7 +192,7 @@ def _owner_link(request: Request, account_id: str) -> OwnerLink | None:
 
 
 async def _account_made(
-    store: SignInStorage,
+    store: Storage,
     user_id: str,
     report: ReportProgress | None,
     link: OwnerLink | None,

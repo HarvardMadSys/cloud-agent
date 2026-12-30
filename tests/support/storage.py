@@ -17,8 +17,8 @@ from unittest.mock import create_autospec
 from tests.support.fake_projects import FakeProjectsMixin
 from tests.support.owners import CONNECTION_ID, connection_row
 
+from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
-from cloud_agent.ports.sandbox import TerminalControlRoute
 from cloud_agent.storage import assembly
 from cloud_agent.storage.assembly import Storage
 

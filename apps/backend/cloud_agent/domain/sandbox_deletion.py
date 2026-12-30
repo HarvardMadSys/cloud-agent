@@ -133,3 +133,17 @@ def decide_deletion_failure(failure: DeletionFailure) -> DeletionDecision:
         error=final_error,
         terminal_reason=terminal_reason,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class DeletionFailureDecision:
+    """Database-authoritative result of a fenced deletion failure transition."""
+
+    recorded: bool
+    retry_scheduled: bool
+    retry_at: datetime | None
+    terminal_reason: str | None
+
+    def __bool__(self) -> bool:
+        """Keep existing truth tests aligned with whether the fence was recorded."""
+        return self.recorded

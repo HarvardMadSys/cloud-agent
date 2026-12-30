@@ -64,7 +64,7 @@ async def _prepare_model(
     if not connection_id:
         raise model_connection_required()
     await require_connection_source(
-        store.model_connections,
+        store,
         user_id=user["user_id"],
         connection_id=str(connection_id),
         runtime=parent["runtime"],
@@ -119,7 +119,7 @@ async def prepare_follow_up(
         await chat_repository_access(
             parent,
             user["user_id"],
-            source_control=store.source_control,
+            store=store,
             app_credentials=app_credentials,
         )
     )

@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.source_control.github_app import UserAuthorizationRevoked
@@ -25,9 +25,9 @@ from cloud_agent.source_control.token_renewal import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from contextlib import AbstractAsyncContextManager
 
-    from cloud_agent.ports import SourceControlRepository
-    from cloud_agent.ports.source_control import GitHubAccountSession
+    from cloud_agent.source_control.account_sessions import GitHubAccountSession
 
 logger = get_logger(__name__)
 
@@ -37,6 +37,24 @@ _RENEW_BEFORE = timedelta(minutes=5)
 #: How long a caller that lost the race waits for the winner's token.
 _WAIT_ATTEMPTS = 10
 _WAIT_INTERVAL_S = 0.3
+
+
+class UserTokenStore(Protocol):
+    """What reading and renewing a user's token asks of ``Storage.source_control``."""
+
+    async def get_github_account(self, *, user_id: str) -> dict[str, Any] | None:
+        """Return the GitHub account this user connected, if any."""
+        ...
+
+    async def clear_github_tokens(self, *, user_id: str, access_token_ciphertext: str) -> bool:
+        """Forget a token GitHub no longer honours, unless it was replaced meanwhile."""
+        ...
+
+    def try_serialize_github_account(
+        self, *, user_id: str
+    ) -> AbstractAsyncContextManager[GitHubAccountSession | None]:
+        """Take the lock on one user's GitHub authorization if it is free now, else ``None``."""
+        ...
 
 
 class UserTokenUnavailable(Exception):
@@ -81,7 +99,7 @@ def _stored(account: Mapping[str, Any], cipher: Any) -> LiveUserToken:
 
 
 async def user_access_token(
-    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+    user_id: str, *, store: UserTokenStore, app_credentials: Any
 ) -> LiveUserToken | None:
     """A token that speaks as this user now, or ``None`` if they must reconnect.
 
@@ -105,7 +123,7 @@ async def user_access_token(
 
 
 async def _renew(
-    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+    user_id: str, *, store: UserTokenStore, app_credentials: Any
 ) -> LiveUserToken | None:
     outcome = await when_unlocked(
         lambda: store.try_serialize_github_account(user_id=user_id),
@@ -168,7 +186,7 @@ async def _refresh(
 
 
 async def _await_renewal(
-    user_id: str, *, store: SourceControlRepository, cipher: Any
+    user_id: str, *, store: UserTokenStore, cipher: Any
 ) -> LiveUserToken | None:
     """Read the row until another caller's renewal lands, or the old token will do."""
     for attempt in range(_WAIT_ATTEMPTS):
@@ -184,7 +202,7 @@ async def _await_renewal(
 
 
 async def forget_revoked_token(
-    user_id: str, token: LiveUserToken, *, store: SourceControlRepository
+    user_id: str, token: LiveUserToken, *, store: UserTokenStore
 ) -> None:
     """Forget a token GitHub refused outright, so the user reconnects."""
     await store.clear_github_tokens(user_id=user_id, access_token_ciphertext=token.ciphertext)
