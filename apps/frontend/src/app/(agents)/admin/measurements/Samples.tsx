@@ -206,7 +206,7 @@ export function Samples({
             onRetry={list.retry}
             filtered={linked.length > 0 || selection.operation.length > 0}
             onClearFilters={clear}
-            empty="No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files."
+            empty="No samples yet. Turn measurement on, then open a terminal or browse files."
             more={<LoadMore list={list} what="samples" className="pt-3" />}
           />
         </div>

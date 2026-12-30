@@ -7,14 +7,13 @@ from typing import Any
 import pytest
 from tests.unit.test_runner_host_service import service as service
 
-from cloud_agent_host import environment_tests
 from cloud_agent_host.container import sandbox
-from cloud_agent_host.environment_tests import (
+from cloud_agent_host.service import environment_tests, host_service, runner_stop
+from cloud_agent_host.service.environment_tests import (
     BACKSTOP_INTERVAL_S,
     POLL_INTERVAL_S,
     EnvironmentClaimClock,
 )
-from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_host.service.host_control import WorkWait
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 

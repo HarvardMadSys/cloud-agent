@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
-from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.service.local_settings import (
+from cloud_agent_host.local_settings import (
     container_limits,
     host_setting,
 )
+from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.turn.run_failure import (
     control_plane_failure,
     log_hidden_cause,

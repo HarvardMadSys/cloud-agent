@@ -52,8 +52,8 @@ from cloud_agent.domain.command_executions import (  # noqa: TC001 — FastAPI r
     CommandSort,
 )
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import DbBigint

@@ -33,7 +33,7 @@ Start with the task you need:
 | Answer a waiting agent question | [Native agent questions](#native-agent-questions) |
 | Investigate a task | [Recorded events and audit](#reading-a-tasks-recorded-events) |
 | See or turn off what the mascot's weather sends | [Local weather](#local-weather) |
-| Measure startup, terminal and file latency | [Operation measurements](#operation-measurements) |
+| See how long turns take to start, and measure terminals and files | [Operation measurements](#operation-measurements) |
 | Choose the tests for a runtime or MCP change | [Runtime verification](#runtime-verification) |
 | Let owners reach their own servers | [SSH servers](#ssh-servers) |
 | Let owners run tasks on their own inference endpoint | [Owner model connections](#owner-model-connections) |
@@ -1296,23 +1296,28 @@ shows:
 
 ## Operation measurements
 
-**Admin → Measurements** times sandbox startups, terminal opens, and file
-listings and reads while an administrator has turned collection on, and shows
-the timings and samples below its switch. It needs no configuration; the
+**Admin → Measurements** has two views. **Startup** shows how long every turn
+took to start, from [the stages it recorded](#the-stages-of-every-startup), and
+nothing has to be turned on for it. The rest of this section is about the other
+view, **Terminals and files**.
+
+It times terminal opens, and file listings and reads, while an administrator has
+turned collection on, and shows the timings and samples below its switch. It
+needs no configuration; the
 [profiling variables](../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting)
-can override who controls it. The page uses
+can override who controls it. The view uses
 `GET /admin/agent/profiling-control`, `POST /admin/agent/profiling-runs` and
 `POST /admin/agent/profiling-runs/<run>/stop`, and the audit log records every
 **Turn on** and **Turn off** under `measurements`.
 
-- **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
-  **File access**) and where (one online or draining server, or **All
-  servers**), then collects until **Turn off**, whether or not the page stays
-  open.
-- **Samples come only from real use.** Sandbox startup times each claimed turn
-  from its claim to the prompt reaching the agent; the other two time opening a
-  terminal and listing or opening files in a workspace. The switch starts no
-  work of its own. One terminal interaction can store several samples.
+- **Turn on** asks what to measure (**Terminal opening**, **File access**) and
+  where (one online or draining server, or **All servers**), then collects until
+  **Turn off**, whether or not the page stays open.
+- **Samples come only from real use:** opening a terminal, and listing or
+  opening files in a workspace. The switch starts no work of its own. One
+  terminal interaction can store several samples.
+- **Startup samples** are from when the page still measured startups. They stay
+  in the list.
 - **Turn off** stops selecting new operations. Measurements already under way
   finish, and stored samples stay.
 - **On and Off are the stored configuration,** not what every process has
@@ -1351,7 +1356,20 @@ These events bring no upload before the prompt, and nothing waits for them: they
 go with the turn's next event, or by themselves after five seconds. The names
 are in `cloud_agent_shared/trajectory/stages.py`.
 
-The page above does not show them yet. Three admin routes read them:
+**Admin → Measurements → Startup** shows the startups of a period, on one server
+or on all:
+
+- **Medians, percentiles, the shortest and the longest** are of the startups
+  that ended well. **Not finished** counts the others: failed, stopped, cut off
+  or still under way.
+- **A row of By path and agent** holds the stages and the list below it to that
+  path, agent, version and execution profile.
+- **Stages overlap,** so their times do not add up to the startup. Those that
+  the sandbox manager timed stand below the runner's stage that called it.
+- **A startup** opens with its stages on a timeline. A turn's page in
+  **Activity** links to the startup of each of its runs.
+
+Three admin routes read them:
 
 | Route | Answer |
 |---|---|

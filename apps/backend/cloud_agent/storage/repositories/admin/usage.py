@@ -1,4 +1,4 @@
-"""Postgres implementation of the usage port: sums over the turns of a range.
+"""Sums over the turns of a range, from what the agents reported and the model relay recorded.
 
 What an attempt reported is in its totals, so one statement adds up any range. The statements are
 module constants, or made from a closed set of keys, so that a plan review exercises what the
@@ -8,12 +8,11 @@ routes run.
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import TYPE_CHECKING, Any, Final
 
 from cloud_agent.domain.execution import TERMINAL_STATES
-from cloud_agent.domain.usage_sums import AdminUsageAggregate
-from cloud_agent.ports.admin_queries import (
-    AdminUsageQueries,
+from cloud_agent.domain.usage_sums import (
+    AdminUsageAggregate,
     SummedUsage,
     UsageKey,
     UsageQueryUnavailable,
@@ -148,14 +147,17 @@ _PROVIDED_COST_SQL = """
 """
 
 
-class PostgresAdminUsageQueries(AdminUsageQueries):
-    """Read-only sums over the Agent database's existing pool."""
+class PostgresAdminUsageQueries:
+    """Read-only sums over what the agents reported and what the model relay recorded.
+
+    Nothing here is fenced by ownership: its routes require an Agent administrator, except that
+    an owner's route sums the turns of that owner.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Reuse the pool the rest of the control plane already holds."""
         self._pool = pool
 
-    @override
     async def sums(
         self,
         selection: UsageSelection,
@@ -163,6 +165,15 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         by: Sequence[UsageKey],
         bucket: BucketSize = "day",
     ) -> SummedUsage:
+        """Sum what the agents of the selected turns reported, in all and by one key or more.
+
+        A Fork's copied turns are left out: they ran, and count, where they were copied from.
+
+        One statement reads it all, so no turn counts as running with usage from after its end.
+
+        Raises:
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
+        """
         try:
             async with read_view(self._pool) as conn:
                 await conn.execute(f"SET LOCAL statement_timeout = '{_SUMS_TIMEOUT}'")
@@ -192,8 +203,15 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
                 sums[key][row[key]] = _aggregate(row)
         return SummedUsage(total=total, by=sums)
 
-    @override
     async def account_states(self, account_ids: list[str]) -> dict[str, tuple[str, str]]:
+        """Each listed account's state and application state, as People shows them.
+
+        An id with no account is absent: an owner may be gone, or not a local
+        account at all.
+
+        Raises:
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
+        """
         if not account_ids:
             return {}
         try:
@@ -203,7 +221,6 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
             raise UsageQueryUnavailable from error
         return {str(row["id"]): (str(row["status"]), str(row["admission"])) for row in rows}
 
-    @override
     async def provided_cost(
         self,
         *,
@@ -215,6 +232,20 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         models: list[str],
         by_day: bool,
     ) -> list[dict[str, Any]]:
+        """What the model relay recorded for provided models over ``[first_day, last_day]``.
+
+        One row adds up every request the relay recorded on those UTC days
+        that matches ``user_id`` and ``model`` (``level`` ``"total"``). Then
+        one row per account of ``user_ids`` (``"user"``) and one per model of
+        ``models`` (``"model"``) among them, and with ``by_day`` one per day
+        that has a request (``"day"``). Each row has ``level``, ``user_id``,
+        ``model``, ``day``, ``cost_microusd``, ``requests``,
+        ``estimated_requests`` and ``unpriced_requests``: the requests recorded
+        at no cost, of a model its connection still lists without a price.
+
+        Raises:
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
+        """
         try:
             async with read_view(self._pool) as conn:
                 rows = await conn.fetch(

@@ -82,6 +82,6 @@ async def get_admin_conversation(
         raise HTTPException(status_code=404, detail="Conversation not found.")
     if parsed is None and detail.turns:
         newest = detail.turns[0]
-        wait = await turn_wait(store.host_pool, owners, job_id=newest.id, state=newest.state)
+        wait = await turn_wait(store, owners, job_id=newest.id, state=newest.state)
         detail.wait = None if wait is None else AdminTurnWait.model_validate(wait)
     return detail

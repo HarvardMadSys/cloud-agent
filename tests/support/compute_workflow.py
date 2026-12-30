@@ -12,6 +12,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from tests.support.storage import partial_storage
+
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.host_pool import hash_secret
@@ -118,7 +120,9 @@ async def rig(store, hosts, monkeypatch):
             f"cloud_agent.application.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
-    reconciler = ComputeReconciler(commands=commands, host_pool=hosts, bootstrap=bootstrap)
+    reconciler = ComputeReconciler(
+        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=bootstrap
+    )
     request_id = str(uuid4())
     op = await store.compute_resources.create_allocation_operation(
         request_id=request_id,

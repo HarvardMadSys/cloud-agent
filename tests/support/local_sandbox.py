@@ -15,13 +15,13 @@ import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from cloud_agent_host import source_preparation
 from cloud_agent_host.claimed_job import ClaimedRepository
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import ACTIVATION_TMPFS, CHAT_WORKDIR
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ContainerBackend
-from cloud_agent_host.turn import source_preparation
-from cloud_agent_host.turn.source_preparation import SourceRequest
+from cloud_agent_host.source_preparation import SourceRequest
 
 if TYPE_CHECKING:
     from pathlib import Path

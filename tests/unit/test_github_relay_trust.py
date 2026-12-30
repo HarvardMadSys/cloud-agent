@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from tests.unit.test_chat_sandbox import _inspect_payload
 
+from cloud_agent_host import source_preparation
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.exact_container import ExactContainer
@@ -23,7 +24,6 @@ from cloud_agent_host.container.github_relay_trust import (
 )
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxSpec
-from cloud_agent_host.turn import source_preparation
 
 _CA = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
 

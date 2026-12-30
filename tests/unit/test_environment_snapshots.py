@@ -38,10 +38,11 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
-from cloud_agent_host.environment_tests import _remove_orphans, environment_run_spec
+from cloud_agent_host.environment_run import environment_run_spec
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
+from cloud_agent_host.service.environment_tests import _remove_orphans
+from cloud_agent_host.source_preparation import SANDBOX_GIT_ENV
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
 from cloud_agent_shared.contract.manager_snapshots import EnvironmentSnapshotCaptureRequest
 from cloud_agent_shared.environment import (
     BoundEnvironment,
@@ -346,7 +347,7 @@ def _job(snapshot=None):
 def test_a_new_workspace_starts_from_a_snapshot_only_when_everything_matches(
     snapshot, image, lockfiles, new_group, expected
 ):
-    from cloud_agent_host.turn.source_preparation import _choose_environment_snapshot
+    from cloud_agent_host.source_preparation import _choose_environment_snapshot
 
     chosen, outcome = _choose_environment_snapshot(
         _job(snapshot),
@@ -359,7 +360,7 @@ def test_a_new_workspace_starts_from_a_snapshot_only_when_everything_matches(
 
 
 def test_lockfiles_are_fingerprinted_by_git_object(tmp_path):
-    from cloud_agent_host.turn.source_preparation import tracked_lockfiles
+    from cloud_agent_host.source_preparation import tracked_lockfiles
 
     git = ["git", "-C", str(tmp_path), "-c", "user.email=a@b", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q"], check=True)
@@ -382,7 +383,7 @@ def test_lockfiles_are_fingerprinted_by_git_object(tmp_path):
 
 @pytest.mark.skipif(sys.platform != "linux", reason="other filesystems refuse non-UTF-8 names")
 def test_lockfiles_are_found_beside_names_that_are_not_utf8(tmp_path):
-    from cloud_agent_host.turn.source_preparation import tracked_lockfiles
+    from cloud_agent_host.source_preparation import tracked_lockfiles
 
     git = ["git", "-C", str(tmp_path), "-c", "user.email=a@b", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q"], check=True)
@@ -411,7 +412,7 @@ def test_lockfiles_are_found_beside_names_that_are_not_utf8(tmp_path):
 
 
 def test_a_snapshot_is_marked_emptied_of_the_repository_stopped_then_uploaded(monkeypatch):
-    from cloud_agent_host import environment_tests
+    from cloud_agent_host.service import environment_tests
 
     events: list[Any] = []
     manager = SimpleNamespace(
@@ -436,7 +437,7 @@ def test_a_snapshot_is_marked_emptied_of_the_repository_stopped_then_uploaded(mo
             return {"snapshot_id": SNAPSHOT, "object_key": "key", "base_image": IMAGE}
 
     monkeypatch.setattr(
-        "cloud_agent_host.environment_tests.sandbox_manager_from_env",
+        "cloud_agent_host.service.environment_tests.sandbox_manager_from_env",
         lambda **_: _Supervisor(),
     )
     receipt = environment_tests._save_snapshot(
@@ -540,10 +541,10 @@ class _SnapshotContainer:
 
 
 def _save_snapshot_of(container: _SnapshotContainer, monkeypatch) -> dict[str, Any]:
-    from cloud_agent_host import environment_tests
+    from cloud_agent_host.service import environment_tests
 
     monkeypatch.setattr(
-        "cloud_agent_host.environment_tests.sandbox_manager_from_env",
+        "cloud_agent_host.service.environment_tests.sandbox_manager_from_env",
         lambda **_: SimpleNamespace(
             capture_environment_snapshot=lambda **kw: {"snapshot_id": kw["snapshot_id"]}
         ),
@@ -662,7 +663,7 @@ def _execute(
     The first report that carries a truthy ``lost`` gets a 503. ``created`` takes the container,
     and ``limits`` the size its repository may have.
     """
-    from cloud_agent_host import environment_tests
+    from cloud_agent_host.service import environment_tests
 
     events: list[str] = []
 
@@ -766,7 +767,7 @@ def test_only_a_prebuild_saves_its_container(monkeypatch, tmp_path, purpose, ste
 
 @pytest.mark.parametrize("lost", ["snapshot", "cleanup_complete"])
 def test_a_receipt_and_an_outcome_that_got_no_answer_are_sent_again(monkeypatch, tmp_path, lost):
-    monkeypatch.setattr("cloud_agent_host.environment_tests._RETRY_S", 0.01)
+    monkeypatch.setattr("cloud_agent_host.service.environment_tests._RETRY_S", 0.01)
     events, final = _execute(
         monkeypatch,
         tmp_path,
@@ -937,10 +938,10 @@ class _RetiringSupervisor:
 
 
 def _retire(monkeypatch, supervisor, confirmed: int = 204) -> list[list[str]]:
-    from cloud_agent_host import environment_tests
+    from cloud_agent_host.service import environment_tests
 
     monkeypatch.setattr(
-        "cloud_agent_host.environment_tests.sandbox_manager_from_env",
+        "cloud_agent_host.service.environment_tests.sandbox_manager_from_env",
         lambda **_: supervisor,
     )
     asked: list[list[str]] = []
@@ -981,7 +982,7 @@ def test_a_host_drops_every_retired_image_it_holds(monkeypatch):
 def test_a_deletion_handed_on_is_logged_and_the_pass_goes_on(monkeypatch, caplog):
     """A 409 means the lease ended and another host holds it; nothing to retry here."""
     supervisor = _RetiringSupervisor([SNAPSHOT])
-    with caplog.at_level("INFO", logger="cloud_agent_host.environment_tests"):
+    with caplog.at_level("INFO", logger="cloud_agent_host.service.environment_tests"):
         asked = _retire(monkeypatch, supervisor, confirmed=409)
     assert asked == [[SNAPSHOT]]
     (record,) = [r for r in caplog.records if r.msg == "environment_snapshot_deletion_not_held"]
@@ -995,12 +996,14 @@ def test_a_sandbox_manager_that_cannot_list_images_still_deletes_stored_objects(
 
 
 def test_a_host_without_a_sandbox_manager_has_no_snapshots_to_drop(monkeypatch):
-    from cloud_agent_host import environment_tests
+    from cloud_agent_host.service import environment_tests
 
     def missing(**_):
         raise SandboxError("restartable chat execution needs AGENT_SANDBOX_MANAGER_URL")
 
-    monkeypatch.setattr("cloud_agent_host.environment_tests.sandbox_manager_from_env", missing)
+    monkeypatch.setattr(
+        "cloud_agent_host.service.environment_tests.sandbox_manager_from_env", missing
+    )
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

@@ -11,8 +11,12 @@ import pytest
 from tests.support.agent_jobs import create_job
 from tests.support.attempt_ledger import seed_attempt
 
-from cloud_agent.domain.usage_sums import USAGE_METRICS, AdminUsageAggregate
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.domain.usage_sums import (
+    USAGE_METRICS,
+    AdminUsageAggregate,
+    UsageQueryUnavailable,
+    UsageSelection,
+)
 from cloud_agent.storage._sql.trajectory import append_records
 from cloud_agent.storage.repositories.admin import usage as usage_sql
 from cloud_agent_shared.trajectory.records import Open

@@ -10,6 +10,7 @@ import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_member
 from tests.support.compute_workflow import rig, run_next
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
@@ -49,7 +50,9 @@ async def _save_policy(repo, *, enabled: bool) -> None:
 
 
 def _autoscaler(repo, hosts) -> CloudLabAutoscaler:
-    return CloudLabAutoscaler(repository=repo, host_pool=hosts, expected_deployment_sha="")
+    return CloudLabAutoscaler(
+        repository=repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+    )
 
 
 @pytest.mark.parametrize("enabled", [True, False])

@@ -28,7 +28,7 @@ from cloud_agent.tokens import signing_key_configured
 
 if TYPE_CHECKING:
     from cloud_agent.domain.turn_wait import WaitingTurn, WaitServer
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +67,7 @@ async def _decide(turn: WaitingTurn, owners: Any) -> TurnWait | None:
     return why_turn_waits(turn)
 
 
-async def turn_wait(
-    host_pool: HostPoolRepository, owners: Any, *, job_id: str, state: str
-) -> TurnWait | None:
+async def turn_wait(store: Storage, owners: Any, *, job_id: str, state: str) -> TurnWait | None:
     """What this turn, last seen in ``state``, waits for; ``None`` when it does not wait.
 
     Nothing is read of a turn that has ended. A read that fails or takes too long leaves the cause
@@ -79,7 +77,7 @@ async def turn_wait(
         return None
     try:
         async with asyncio.timeout(READ_TIMEOUT_S):
-            turn = await host_pool.waiting_turn(
+            turn = await store.host_pool.waiting_turn(
                 job_id=job_id,
                 expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
                 max_running_turns_per_user=integer_setting("turns.max_running_per_user"),

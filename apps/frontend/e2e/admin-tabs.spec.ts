@@ -13,16 +13,18 @@ const AHEAD = ['/v1/admin/accounts/signup-domains', '/v1/admin/account-mail'];
 
 /**
  * Not read ahead: they add up many records, or ask another service. So Usage is outlined on a first
- * visit, Measurements opens with its samples, Models with its prices and without what a week cost,
+ * visit, Measurements opens with its startups, Models with its prices and without what a week cost,
  * and Overview without the week's usage.
  */
 const HEAVY = [
   '/admin/agent/usage',
+  '/admin/agent/startups/summary',
+  '/admin/agent/profiling-runs',
   '/admin/agent/profiling-runs/prun-1/summary',
   '/admin/agent/operator-model-connections/oconn_0/usage',
   '/admin/agent/database-tools',
 ];
-const FIRST: Record<string, string> = { Measurements: '2.5 ms', Models: '$3.00 / $15.00' };
+const FIRST: Record<string, string> = { Measurements: '31.20 s', Models: '$3.00 / $15.00' };
 const AHEAD_OF = ADMIN_TABS.filter(({ name }) => name !== 'Usage').map((tab) => ({
   ...tab,
   answered: FIRST[tab.name] ?? tab.answered,
@@ -45,6 +47,9 @@ async function openAdmin(page: Page) {
     },
   };
 }
+
+/** What a page says while it reads. Measurements has a stage named "Checking out the code". */
+const UNREAD = /Loading|Checking(?! out the code)/;
 
 const workspace = (page: Page) => page.locator('#agents-workspace');
 const open = (page: Page, name: string) =>
@@ -76,14 +81,14 @@ test('an admin page visited before shows all of its content while it is read aga
   for (const { name, answered } of ADMIN_TABS) {
     await open(page, name);
     await expect.poll(() => content(page)).toContain(answered);
-    await expect.poll(() => content(page)).not.toMatch(/Loading|Checking/);
+    await expect.poll(() => content(page)).not.toMatch(UNREAD);
   }
   reads.hold();
   const before = reads.asked.length;
   for (const { name, answered } of [...ADMIN_TABS].reverse()) {
     await open(page, name);
     await expect.poll(() => content(page)).toContain(answered);
-    expect(await content(page)).not.toMatch(/Loading|Checking/);
+    expect(await content(page)).not.toMatch(UNREAD);
   }
   expect(reads.asked.length).toBeGreaterThan(before);
 });

@@ -27,6 +27,7 @@ from tests.support.audit import BY_ADMIN
 from tests.support.db import db_config
 from tests.support.saved_settings import adopt_settings
 from tests.support.ssh_keys import host_key, private_key
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_reconcile import ComputeReconciler
@@ -577,10 +578,12 @@ class World:
         for task in self.runs.values():
             task.cancel()
         self.runs.clear()
-        reconciler = ComputeReconciler(commands=self.commands, host_pool=self.hosts, bootstrap=self)
+        reconciler = ComputeReconciler(
+            commands=self.commands, store=partial_storage(host_pool=self.hosts), bootstrap=self
+        )
         self.autoscaler = CloudLabAutoscaler(
             repository=self.repo,
-            host_pool=self.hosts,
+            store=partial_storage(host_pool=self.hosts),
             expected_deployment_sha="",
             alert=self.alert,
         )

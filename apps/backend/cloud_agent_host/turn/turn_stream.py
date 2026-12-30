@@ -15,7 +15,7 @@ from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.error_pages import without_page, without_page_in
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
+from cloud_agent_host.normalized_event import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,

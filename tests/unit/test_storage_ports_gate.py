@@ -42,7 +42,7 @@ EXPECTED_CASES = (
     ),
     (
         "row offered where a capability was required",
-        r'incompatible type "dict\[str, Any\]"; expected "HostPoolRepository"',
+        r'incompatible type "dict\[str, Any\]"; expected "ComputeResourceRepository"',
     ),
 )
 

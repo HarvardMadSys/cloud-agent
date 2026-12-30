@@ -22,8 +22,8 @@ import type { MeasurementChoice } from './useMeasurementControl';
 /** The server field's value for "All servers"; the API takes a null target for it. */
 const ALL_SERVERS = '\u0000all-servers';
 
+/** Startups are not among them, whatever is offered: every turn records its own. */
 const GROUPS: { group: MeasurementOperationGroup; label: string }[] = [
-  { group: 'sandbox_startup', label: 'Sandbox startup' },
   { group: 'terminal_open', label: 'Terminal opening' },
   { group: 'file_access', label: 'File access' },
 ];

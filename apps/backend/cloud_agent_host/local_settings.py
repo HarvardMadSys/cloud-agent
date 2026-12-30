@@ -16,7 +16,6 @@ from cloud_agent_shared.host_settings import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from cloud_agent_host.claimed_job import ClaimedJob
     from cloud_agent_shared.host_settings import HostSetting
 
 _MIB = 1024 * 1024
@@ -121,10 +120,6 @@ def low_storage_error(settings: Mapping[str, float] | None) -> str | None:
     return new_sandbox_storage_error(
         minimum_mib=host_setting("storage_min_available_mib", settings)
     )
-
-
-def _new_sandbox_storage_error(job: ClaimedJob, settings: Mapping[str, float] | None) -> str | None:
-    return None if job.thread_sandbox else low_storage_error(settings)
 
 
 def _runner_local_settings() -> dict[str, float]:

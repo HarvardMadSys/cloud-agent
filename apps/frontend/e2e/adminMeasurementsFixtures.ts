@@ -164,7 +164,7 @@ export const RUNS = { runs: [run(2, null), run(1, 'runner-a')], count: 2, limit:
 
 const collection = {
   run_id: 'prun-2',
-  operations: ['attempt.startup', 'terminal.open', 'files.list', 'files.open'],
+  operations: ['terminal.open', 'files.list', 'files.open'],
   target: null,
   started_at: before(90),
   expires_at: null,
@@ -183,7 +183,6 @@ export const OFF = {
   sync_note: '',
   operations: {
     selectable: {
-      sandbox_startup: ['attempt.startup'],
       terminal_open: ['terminal.open'],
       file_access: ['files.list', 'files.open'],
     },
