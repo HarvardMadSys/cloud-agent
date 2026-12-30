@@ -90,7 +90,7 @@ async def test_turns_are_counted_from_real_transitions(job_pool, job_store, monk
     """One waiting at the first read, one that began and ended between reads, and one cancelled."""
     monkeypatch.setattr(turns_module, "READ_TTL_S", 0.0)
     registry = CollectorRegistry()
-    metrics = DeploymentMetrics(job_store.metrics, registry)
+    metrics = DeploymentMetrics(job_store, registry)
 
     def finished(result: str, host: str = "runner-a") -> float | None:
         return registry.get_sample_value(
