@@ -652,6 +652,32 @@ def test_a_stop_during_the_resident_start_is_honoured_right_before_admission(mon
     assert finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
 
 
+def test_the_receipt_of_a_prepared_environment_goes_beside_the_log(monkeypatch):
+    """The control plane acts on what the host says of it, and on no record."""
+    receipt = {"binding_id": "b", "status": "ready"}
+
+    def configure(_control, supervisor, _finish):
+        supervisor.prepare_environment.side_effect = lambda *_args, **_kwargs: receipt
+
+    result, control, _supervisor, _finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        None,
+        "claude-code",
+        configure=configure,
+        job_changes={"environment": BoundEnvironment(binding_id="b", setup_script="npm ci")},
+    )
+
+    assert result == 0
+    (told,) = [
+        call
+        for call in control.append_event.call_args_list
+        if call.args[0].payload.get("phase") == "environment_prepared"
+    ]
+    assert told.args[0].payload == {"phase": "environment_prepared", **receipt}
+    assert told.kwargs["news"] == {"environment": receipt}
+
+
 def test_a_stop_during_environment_preparation_cancels_the_turn(monkeypatch):
     """Stop kills the running setup script, and the preparation it ends is no failure."""
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)

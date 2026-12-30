@@ -155,6 +155,11 @@ class _Host:
         )
         return result, control, finish
 
+    def told_the_control_plane(self) -> list[dict[str, Any]]:
+        """What the host said of its turn beside the log."""
+        calls = self.control.append_event.call_args_list
+        return [call.kwargs["news"] for call in calls if call.kwargs.get("news")]
+
     def phases(self) -> list[dict[str, Any]]:
         events = [call.args[0] for call in self.control.append_event.call_args_list]
         return [
@@ -182,6 +187,10 @@ def test_the_turn_goes_on_by_itself_once_its_owner_signed_in(monkeypatch) -> Non
     assert expires_at.utcoffset() == timedelta(0)
     assert waiting == {"runtime": "codex"}
     assert signed_in == {"phase": "subscription_signed_in", "runtime": "codex"}
+    assert host.told_the_control_plane() == [
+        {"waiting_for_sign_in": True},
+        {"waiting_for_sign_in": False},
+    ]
     # The same attempt and the same prompt: nothing is given back or admitted twice.
     control.admit_chat_turn.assert_called_once()
     assert control.admit_chat_turn.call_args.kwargs["residency_generation"] == 12

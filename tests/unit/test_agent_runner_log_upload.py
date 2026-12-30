@@ -25,11 +25,14 @@ from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
 from cloud_agent_host import control_plane_client, question_change_signals, runtimes
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_shared.errors import SourceRefused
+from cloud_agent_shared.event_payloads import SESSION_TITLE
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
+from cloud_agent_shared.subscription_models import MODELS_LISTED
 from cloud_agent_shared.trajectory.records import Open
 
 
@@ -699,3 +702,22 @@ def test_a_call_stopped_on_purpose_is_not_counted_as_a_failed_one():
 
     assert tool_errors == ["exit 1"]
     assert ("error", {"detail": "1 tool call failed", "first": "exit 1"}) in control.events
+
+
+@pytest.mark.parametrize(
+    ("event", "news"),
+    [
+        (("lifecycle", {"phase": SESSION_TITLE, "title": "Rattles"}), {"session_title": "Rattles"}),
+        (
+            ("lifecycle", {"phase": MODELS_LISTED, "runtime": "codex", "models": ["m"], "more": 1}),
+            {"listed_models": {"runtime": "codex", "models": ["m"]}},
+        ),
+        (("lifecycle", {"phase": SESSION_TITLE, "title": 7}), None),
+        (("lifecycle", {"phase": MODELS_LISTED, "runtime": "codex", "models": "m"}), None),
+        # What the agent says in any other event is for the log alone.
+        (("message", {"phase": SESSION_TITLE, "title": "Rattles"}), None),
+        (("lifecycle", {"phase": "turn_started", "prompt_delivered": True}), None),
+    ],
+)
+def test_an_agent_is_acted_on_only_for_its_sessions_name_and_its_models(event, news):
+    assert turn_stream._agents_news(NormalizedEvent(*event)) == news

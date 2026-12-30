@@ -220,8 +220,8 @@ class Api:
 
     # -- the host's side -----------------------------------------------------
 
-    async def claim(self, expected_job_id: str) -> dict[str, Any]:
-        response = await self.client.post("/v1/agent/worker/claim", json=_claim_body("w"))
+    async def claim(self, expected_job_id: str, **said: Any) -> dict[str, Any]:
+        response = await self.client.post("/v1/agent/worker/claim", json=_claim_body("w") | said)
         assert response.status_code == 200, response.text
         claim = response.json()
         assert claim is not None and claim["job_id"] == expected_job_id, claim
@@ -230,9 +230,12 @@ class Api:
         )
         return claim
 
-    async def start(self, job: dict[str, Any]) -> dict[str, Any]:
-        """Claim a turn and deliver its prompt, as the runner does before the CLI runs."""
-        claim = await self.claim(job["id"])
+    async def start(self, job: dict[str, Any], **said: Any) -> dict[str, Any]:
+        """Claim a turn and deliver its prompt, as the runner does before the CLI runs.
+
+        ``said`` is what the host says of itself beside the claim.
+        """
+        claim = await self.claim(job["id"], **said)
         thread_id = claim["thread_id"]
         known = self._sandboxes.get(thread_id)
         reserved = await self.store.sandbox.reserve_thread_sandbox(

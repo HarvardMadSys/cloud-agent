@@ -16,7 +16,8 @@ from cloud_agent.domain.notices import sandbox_incident
 from cloud_agent.domain.record_uploads import RecordUpload, read_records as read_uploaded
 from cloud_agent.storage._sql import turn_log
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
-from cloud_agent_shared.trajectory.events.reader import EventReader
+from cloud_agent_host.stream_redaction import Row
+from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open, write_record
 from cloud_agent_shared.trajectory.spans import fold
 
@@ -61,7 +62,7 @@ def _text(no: int, said: str, **fields) -> Open:
 async def test_records_leave_what_the_events_they_say_the_same_as_left(
     job_store, job_pool, path
 ) -> None:
-    """The log, its spans and the transcript, for a host of either release."""
+    """The log, its spans and the transcript, for a turn told by a host of either release."""
     turn = json.loads(path.read_text())
     events = [
         ReportedEvent(
@@ -76,12 +77,11 @@ async def test_records_leave_what_the_events_they_say_the_same_as_left(
     for writes_records in (False, True):
         claim = await _claimed(job_store, writes_records=writes_records)
         await job_pool.execute("UPDATE agent_jobs SET runtime = $1", turn["runtime"])
-        reader = EventReader(turn["runtime"])
+        host = TurnLog(turn["runtime"])
         for number, event in enumerate(events, start=1):
             if writes_records:
-                reader.read(event)
-                sent = [json.loads(json.dumps(write_record(each))) for each in reader.take()]
-                records, unread = read_uploaded(sent)
+                told = host.event(Row(event.event_type, event.payload, event.occurred_at))
+                records, unread = read_uploaded(map(json.loads, told))
                 assert not unread
                 assert await _send(job_store, claim, number, *records) is False
             else:

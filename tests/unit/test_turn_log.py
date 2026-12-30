@@ -1,4 +1,8 @@
-"""The log that a host writes of its turn, and what it makes of things that cannot be logged."""
+"""The log that a host writes of its turn, and what it makes of what cannot be kept as it came.
+
+That it reads whole turns as the control plane does is shown in
+``tests/integration/storage/test_turn_log.py``.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.unit.test_trajectory_events import NOON, TURNS
 
 from cloud_agent_host.stream_redaction import Row
 from cloud_agent_host.turn_log import TurnLog
@@ -24,9 +27,11 @@ from cloud_agent_shared.trajectory.spans import fold
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from pathlib import Path
 
     from cloud_agent_shared.trajectory.records import Record
+
+
+NOON = datetime(2026, 12, 29, 12, tzinfo=UTC)
 
 
 def _read(records: Iterable[bytes]) -> list[Record]:
@@ -37,24 +42,6 @@ def _one(event_type: str, payload: dict[str, Any], at: datetime | None = NOON) -
     """The only record of a turn's only event."""
     (record,) = _read(TurnLog("claude-code").event(Row(event_type, payload, at)))
     return record
-
-
-@pytest.mark.parametrize("path", TURNS, ids=lambda path: path.stem)
-def test_a_host_logs_a_turn_as_the_control_plane_reads_its_events(path: Path) -> None:
-    turn = json.loads(path.read_text())
-    rows = [
-        Row(
-            event["event_type"],
-            event["payload"],
-            datetime.fromisoformat(event["at"]) if event["at"] else NOON,
-        )
-        for event in turn["events"]
-    ]
-    reader, log = EventReader(turn["runtime"]), TurnLog(turn["runtime"])
-    for row in rows:
-        reader.read(row)
-
-    assert _read(record for row in rows for record in log.event(row)) == reader.records
 
 
 # ── what is measured of a turn ────────────────────────────────────────

@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
-from tests.support.agent_jobs import job_events
-from tests.support.event_uploads import event_json
 
 from cloud_agent.api import trajectories
+from cloud_agent_host.stream_redaction import Row
+from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.event_payloads import FLATTENING_NOTICE, MAX_EVENT_PAYLOAD_DEPTH
 
 if TYPE_CHECKING:
@@ -42,21 +42,29 @@ def _depth(value: Any) -> int:
     return deepest
 
 
-def _encoded(sender: str, payload: dict[str, Any]) -> bytes:
-    """One event of an upload, as the runner encodes it or as it was reported."""
-    if sender == "runner":
-        return event_json("tool_use", payload, 1)
-    return json.dumps({"event_type": "tool_use", "payload": payload, "event_seq": 1}).encode()
+async def _report(api: Api, turn: dict[str, Any], payload: dict[str, Any]) -> None:
+    """Report a call as a host of an earlier release does, which may leave it as deep as it is."""
+    await _upload(
+        api,
+        turn,
+        "events:batch",
+        {"events": [{"event_type": "tool_use", "payload": payload, "event_seq": 1}]},
+    )
 
 
-async def _report(api: Api, turn: dict[str, Any], sender: str, payload: dict[str, Any]) -> None:
+async def _log(api: Api, turn: dict[str, Any], payload: dict[str, Any]) -> None:
+    """Report a call in the log that the host writes."""
+    records = TurnLog("claude-code").event(Row("tool_use", payload, None))
+    await _upload(
+        api, turn, "records", {"number": 1, "records": [json.loads(each) for each in records]}
+    )
+
+
+async def _upload(api: Api, turn: dict[str, Any], path: str, body: dict[str, Any]) -> None:
     upload = await api.client.post(
-        f"/v1/agent/worker/jobs/{turn['job_id']}/events:batch",
-        content=b'{"events":[' + _encoded(sender, payload) + b"]}",
-        headers={
-            "Authorization": f"Bearer {turn['worker_token']}",
-            "Content-Type": "application/json",
-        },
+        f"/v1/agent/worker/jobs/{turn['job_id']}/{path}",
+        json=body,
+        headers={"Authorization": f"Bearer {turn['worker_token']}"},
     )
     assert upload.status_code == 201, upload.text
 
@@ -83,30 +91,25 @@ def _assert_flattened(stored: Any, levels: int) -> None:
     assert node == [json.dumps(rest) + FLATTENING_NOTICE]
 
 
-@pytest.mark.parametrize(
-    ("sender", "levels"),
-    [("runner", 300), ("unflattened", 5000)],
-    ids=["past-the-serializer-runner", "past-the-recursion-limit-unflattened"],
-)
-async def test_a_deep_tool_input_is_stored_and_the_thread_still_reads(
-    api: Api, sender: str, levels: int
-):
-    job = await api.create()
-    turn = await api.start(job)
-    payload = {"tool_use_id": "toolu_1", "name": "X", "input": {"q": _nested(levels)}}
+async def test_a_deep_tool_input_is_stored_and_the_thread_still_reads(api: Api):
+    """Whether the host cut it as it wrote the log, or the control plane as it stored an event."""
+    for levels, tell in ((5000, _log), (5000, _report)):
+        job = await api.create()
+        turn = await api.start(job, writes_records=tell is _log)
+        payload = {"tool_use_id": "toolu_1", "name": "X", "input": {"q": _nested(levels)}}
 
-    await _report(api, turn, sender, payload)
+        await tell(api, turn, payload)
 
-    [stored] = await job_events(api.pool, job["id"])
-    _assert_flattened(stored["payload"], levels)
-    assert await _tool_inputs(api, job) == [stored["payload"]["input"]]
+        [told] = await _tool_inputs(api, job)
+        _assert_flattened({"input": told}, levels)
+        await api.finish(turn)
 
 
 async def test_a_row_stored_deeper_than_the_bound_is_flattened_as_its_log_is_made(api: Api):
     job = await api.create()
     turn = await api.start(job)
     shallow = {"tool_use_id": "toolu_1", "name": "X", "input": {"q": "shallow"}}
-    await _report(api, turn, "runner", shallow)
+    await _report(api, turn, shallow)
     await api.finish(turn)
     deep = {"tool_use_id": "toolu_2", "name": "X", "input": {"q": _nested(300)}}
     # Stored as events were before what is stored was bounded, and before there were records.
