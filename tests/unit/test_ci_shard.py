@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from scripts import ci_shard
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 COUNTS = {
     "tests/a.py": 172,
@@ -69,3 +74,14 @@ def test_real_collection_is_read_by_file() -> None:
     """
     counts = ci_shard.collect(["tests/unit/test_ci_shard.py", "-k", "out_of_range"])
     assert counts == {"tests/unit/test_ci_shard.py": 2}
+
+
+def test_a_warning_that_names_a_test_is_no_file(tmp_path: Path) -> None:
+    file = tmp_path / "test_warned.py"
+    file.write_text(
+        "import warnings\n"
+        "warnings.warn('Test: tests/unit/test_other.py::test_any', UserWarning)\n"
+        "def test_one(): pass\n"
+    )
+    counts = ci_shard.collect([str(file), "--rootdir", str(tmp_path)])
+    assert counts == {"test_warned.py": 1}

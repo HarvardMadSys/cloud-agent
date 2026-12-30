@@ -22,8 +22,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import pytest
-
 import cloud_agent.storage
 
 if TYPE_CHECKING:
@@ -146,9 +144,12 @@ def _statements(source: str, names: dict[str, Any]) -> set[str]:
     return found
 
 
-@pytest.mark.parametrize(
-    ("source", "locked"),
-    [
+def test_the_scan_reads_the_tables_a_lock_is_on() -> None:
+    names = {
+        "TURNS": "SELECT j.id FROM agent_jobs j",
+        "Mode": StrEnum("Mode", {"UPDATE": "FOR UPDATE"}),
+    }
+    cases = [
         ('"SELECT 1 FROM agent_jobs j JOIN agent_threads t ON TRUE FOR UPDATE OF t"', "threads"),
         ('"SELECT 1 FROM agent_jobs j JOIN agent_threads t ON TRUE FOR UPDATE"', "jobs threads"),
         ('"SELECT 1 FROM agent_jobs, agent_threads t WHERE TRUE FOR UPDATE"', "jobs threads"),
@@ -182,19 +183,16 @@ def _statements(source: str, names: dict[str, Any]) -> set[str]:
         ),
         ('"WITH a AS (SELECT 1 FROM agent_jobs) SELECT 1 FROM agent_hosts FOR UPDATE"', "hosts"),
         ('"SELECT 1 FROM agent_jobs FOR NO KEY UPDATE"', ""),
-    ],
-)
-def test_the_scan_reads_the_tables_a_lock_is_on(source: str, locked: str) -> None:
-    names = {
-        "TURNS": "SELECT j.id FROM agent_jobs j",
-        "Mode": StrEnum("Mode", {"UPDATE": "FOR UPDATE"}),
-    }
-    found = {
-        table.removeprefix("agent_")
-        for statement in _statements(f"query = {source}", names)
-        for table in _locked_for_update(statement)
-    }
-    assert found == set(locked.split())
+    ]
+    found = [
+        {
+            table.removeprefix("agent_")
+            for statement in _statements(f"query = {source}", names)
+            for table in _locked_for_update(statement)
+        }
+        for source, _ in cases
+    ]
+    assert found == [set(locked.split()) for _, locked in cases]
 
 
 def _storage_statements() -> Iterator[tuple[str, str]]:
@@ -245,9 +243,8 @@ def _limited_locks_in_a_subquery(statement: str) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize(
-    ("statement", "count"),
-    [
+def test_the_scan_finds_a_limited_lock_in_a_subquery() -> None:
+    cases = [
         ("DELETE FROM a WHERE id IN (SELECT id FROM a LIMIT 2 FOR UPDATE SKIP LOCKED)", 1),
         ("DELETE FROM a WHERE id in (\n select f(id) FROM a LIMIT 2\n FOR NO KEY UPDATE)", 1),
         (
@@ -256,10 +253,8 @@ def _limited_locks_in_a_subquery(statement: str) -> list[str]:
         ),
         ("SELECT 1 FROM a WHERE id IN (SELECT id FROM b) LIMIT 2 FOR UPDATE", 0),
         ("DELETE FROM a WHERE id IN (SELECT id FROM a FOR UPDATE SKIP LOCKED)", 0),
-    ],
-)
-def test_the_scan_finds_a_limited_lock_in_a_subquery(statement: str, count: int) -> None:
-    assert len(_limited_locks_in_a_subquery(statement)) == count
+    ]
+    assert [(sql, len(_limited_locks_in_a_subquery(sql))) for sql, _ in cases] == cases
 
 
 def test_no_subquery_locks_a_limited_number_of_rows() -> None:

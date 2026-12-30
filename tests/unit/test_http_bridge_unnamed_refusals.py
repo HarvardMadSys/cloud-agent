@@ -48,24 +48,25 @@ def _unnamed(monkeypatch) -> None:
     monkeypatch.setattr(OpenCode, "refusal", REFUSAL)
 
 
-@pytest.mark.parametrize("name", _FULL)
-def test_a_full_context_is_recognized(name: str) -> None:
-    assert BRIDGE["is_full_context"](_refused(_FULL[name]))
+def test_a_full_context_is_recognized() -> None:
+    is_full = BRIDGE["is_full_context"]
+    assert not [name for name, body in _FULL.items() if not is_full(_refused(body))]
     # In a stream the servers leave out the code, and what a gateway's upstream said.
-    if name not in {"code-alone", "openrouter-nested", "openrouter-nested-text"}:
-        assert BRIDGE["is_full_context"](_refused_in_stream(_FULL[name]))
+    unsaid = {"code-alone", "openrouter-nested", "openrouter-nested-text"}
+    streamed = {name for name, body in _FULL.items() if is_full(_refused_in_stream(body))}
+    assert streamed >= _FULL.keys() - unsaid
 
 
-@pytest.mark.parametrize("name", _OTHER)
-def test_another_refusal_is_not_taken_for_a_full_context(name: str) -> None:
-    assert not BRIDGE["is_full_context"](_refused(_OTHER[name]))
-    if name != "not-an-object":
-        assert not BRIDGE["is_full_context"](_refused_in_stream(_OTHER[name]))
+def test_another_refusal_is_not_taken_for_a_full_context() -> None:
+    is_full = BRIDGE["is_full_context"]
+    assert not [name for name, body in _OTHER.items() if is_full(_refused(body))]
+    streamed = {name for name, body in _OTHER.items() if is_full(_refused_in_stream(body))}
+    assert streamed <= {"not-an-object"}
 
 
-@pytest.mark.parametrize("error", [None, {}, {"name": "APIError"}, {"data": {"message": 5}}])
-def test_an_error_without_words_is_no_full_context(error: Any) -> None:
-    assert not BRIDGE["is_full_context"](error)
+def test_an_error_without_words_is_no_full_context() -> None:
+    errors = [None, {}, {"name": "APIError"}, {"data": {"message": 5}}]
+    assert not [error for error in errors if BRIDGE["is_full_context"](error)]
 
 
 def test_the_bridge_knows_the_words_that_the_translator_knows() -> None:
@@ -128,9 +129,8 @@ def test_the_owner_reads_why_a_chat_cannot_go_on(monkeypatch, refusal, plugin) -
     assert diagnostic["detail"].endswith(f"The model provider said: {_WORDS}")
 
 
-@pytest.mark.parametrize(
-    ("error", "words"),
-    [
+def test_the_providers_words_are_found() -> None:
+    cases = [
         (_refused({"error": {"message": "too long", "code": 400}}), "too long"),
         (_refused("too long"), "too long"),
         (_refused({"detail": "too long"}), "too long"),
@@ -140,10 +140,8 @@ def test_the_owner_reads_why_a_chat_cannot_go_on(monkeypatch, refusal, plugin) -
         ({"name": "ContextOverflowError", "data": {"message": "too long"}}, "too long"),
         ({"name": "UnknownError", "data": {"message": 5}}, None),
         ({"name": "UnknownError"}, None),
-    ],
-)
-def test_the_providers_words_are_found(error: dict[str, Any], words: str | None) -> None:
-    assert BRIDGE["_provider_words"](error) == words
+    ]
+    assert [(error, BRIDGE["_provider_words"](error)) for error, _ in cases] == cases
 
 
 @pytest.mark.parametrize("block", range(4))

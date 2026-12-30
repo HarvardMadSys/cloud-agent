@@ -72,9 +72,8 @@ def _known(step: str, **result) -> dict:
     return {"kind": "acquire", "step": step, "result": {"resource_ref": {"x": 1}, **result}}
 
 
-@pytest.mark.parametrize(
-    ("operation", "code", "expected"),
-    [
+def test_the_steps_that_are_run_again():
+    cases = [
         (_known("deploying"), "ssh_connection_failed", True),
         (_known("deploying"), "result_unknown", True),
         (_known("resource_ready"), "ssh_connection_failed", True),
@@ -108,10 +107,9 @@ def _known(step: str, **result) -> dict:
         ({"kind": "inspect", "step": "pending"}, "invalid_response", False),
         # The remote step ran and failed.
         (_known("deploying"), "remote_step_failed", False),
-    ],
-)
-def test_the_steps_that_are_run_again(operation, code, expected):
-    assert passes(operation, code, retryable=code == "invalid_response") is expected
+    ]
+    read = [passes(step, code, retryable=code == "invalid_response") for step, code, _ in cases]
+    assert read == [expected for _, _, expected in cases]
 
 
 def test_only_an_unreadable_answer_to_a_read_passes():

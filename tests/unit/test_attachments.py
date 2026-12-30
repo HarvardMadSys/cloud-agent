@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import tarfile
 from typing import Any
@@ -65,9 +66,9 @@ def _row(identifier: int, path: str, size: int = 10) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_ordinary_relative_paths_are_kept_verbatim() -> None:
+    """A safe path is never rewritten, only accepted."""
+    paths = [
         "specs/api.md",
         "空格 和中文.md",
         # Surrounding whitespace is part of the name: ``isSafeUploadPath`` accepts
@@ -75,16 +76,13 @@ def _row(identifier: int, path: str, size: int = 10) -> dict[str, Any]:
         # Trimming here would store a path the user never attached.
         " report.csv ",
         "  two  spaces.md  ",
-    ],
-)
-def test_ordinary_relative_paths_are_kept_verbatim(path: str) -> None:
-    """A safe path is never rewritten, only accepted."""
-    assert safe_attachment_path(path) == path
+    ]
+    assert [safe_attachment_path(path) for path in paths] == paths
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_an_unsafe_path_is_refused_rather_than_repaired() -> None:
+    """Rewriting an unsafe path into a safe one would hide the problem."""
+    paths = [
         "../escape.txt",
         "/absolute.txt",
         "C:/windows.txt",
@@ -103,12 +101,12 @@ def test_ordinary_relative_paths_are_kept_verbatim(path: str) -> None:
         "a\nb.txt",
         "nul\x00name.txt",
         "delete\x7fname.txt",
-    ],
-)
-def test_an_unsafe_path_is_refused_rather_than_repaired(path: str) -> None:
-    """Rewriting an unsafe path into a safe one would hide the problem."""
-    with pytest.raises(AttachmentError):
-        safe_attachment_path(path)
+    ]
+    accepted = []
+    for path in paths:
+        with contextlib.suppress(AttachmentError):
+            accepted.append((path, safe_attachment_path(path)))
+    assert accepted == []
 
 
 def test_a_backslash_is_normalized_to_a_separator_then_checked() -> None:
@@ -194,9 +192,9 @@ def test_a_later_turn_replaces_a_held_path_but_cannot_change_its_kind() -> None:
         check_paths(["docs"], held=["docs/a.md"])
 
 
-@pytest.mark.parametrize(
-    ("paths", "kept"),
-    [
+def test_the_sandbox_holds_the_newest_upload_at_each_path() -> None:
+    """What the host imports: one member per path, the one attached last."""
+    chats = [
         (["report.csv", "notes.md", "report.csv"], [2, 3]),
         # Conversations from before a file/folder clash was refused still
         # rebuild cleanly: whatever came later wins.
@@ -204,17 +202,14 @@ def test_a_later_turn_replaces_a_held_path_but_cannot_change_its_kind() -> None:
         (["docs/a.md", "docs/b.md", "docs"], [3]),
         # The file ``docs`` removed ``docs/a.md`` before ``docs/b.md`` replaced it.
         (["docs/a.md", "docs", "docs/b.md"], [3]),
-    ],
-)
-def test_the_sandbox_holds_the_newest_upload_at_each_path(
-    paths: list[str], kept: list[int]
-) -> None:
-    """What the host imports: one member per path, the one attached last."""
-    rows = [_row(index, path) for index, path in enumerate(paths, start=1)]
-    current = current_uploads(rows)
-    assert [row["id"] for row in current] == kept
-    # The archive the host builds refuses a repeated path; this list never has one.
-    _upload_archive([(row["path"], b"x") for row in current])
+    ]
+    held = []
+    for paths, _kept in chats:
+        current = current_uploads([_row(index, path) for index, path in enumerate(paths, start=1)])
+        held.append((paths, [row["id"] for row in current]))
+        # The archive the host builds refuses a repeated path; this list never has one.
+        _upload_archive([(row["path"], b"x") for row in current])
+    assert held == chats
 
 
 def test_a_conversation_is_bounded_by_what_the_host_will_import() -> None:
@@ -278,20 +273,19 @@ def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
     _upload_archive(files[:low])
 
 
-@pytest.mark.parametrize(
-    "files",
-    [
+def test_the_claim_measures_the_upload_archive_exactly() -> None:
+    """The control plane holds paths and sizes; its count is the archive's own length."""
+    chats = [
         [("a.txt", b"x"), ("block.bin", b"y" * 512), ("over.bin", b"z" * 513)],
         [("docs/a.md", b"a"), ("docs/b.md", b"b"), ("docs/sub/c.md", b"c" * 1000)],
         [("空格 和中文.md", b"cv"), ("\U00020000/\U00020001/f", b"x"), ("é" * 101, b"e")],
         [("d" * 99 + "/f", b"x"), ("e" * 100 + "/f", b"x"), ("g" * 300 + "/" + "h" * 211, b"x")],
         [(_deepest_upload(f"{index:03d}"), b"x" * index) for index in range(3)],
-    ],
-)
-def test_the_claim_measures_the_upload_archive_exactly(files: list[tuple[str, bytes]]) -> None:
-    """The control plane holds paths and sizes; its count is the archive's own length."""
-    sized = [(path, len(content)) for path, content in files]
-    assert upload_archive_size(sized) == len(_upload_archive(files))
+    ]
+    counted = [
+        upload_archive_size([(path, len(content)) for path, content in files]) for files in chats
+    ]
+    assert counted == [len(_upload_archive(files)) for files in chats]
 
 
 def test_the_server_bounds_the_selection_as_well_as_the_browser() -> None:
@@ -329,11 +323,11 @@ def test_intermediate_directories_are_emitted_rather_than_implied() -> None:
     assert [name for name in members if members[name].isdir()] == ["a", "a/b", "a/b/c"]
 
 
-@pytest.mark.parametrize("path", ["../escape.txt", "/abs.txt"])
-def test_the_archive_refuses_a_path_that_escapes_the_upload_directory(path: str) -> None:
+def test_the_archive_refuses_a_path_that_escapes_the_upload_directory() -> None:
     """A second refusal, on the host, after the control plane's own."""
-    with pytest.raises(SandboxError):
-        _upload_archive([(path, b"x")])
+    for path in ("../escape.txt", "/abs.txt"):
+        with pytest.raises(SandboxError):
+            _upload_archive([(path, b"x")])
 
 
 def test_the_archive_refuses_two_members_with_the_same_path() -> None:

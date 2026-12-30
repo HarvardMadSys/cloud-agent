@@ -172,42 +172,35 @@ async def client(served: tuple[Any, list[str]]):
         yield http, asked
 
 
-def _spoiled_fields() -> list[Any]:
+async def test_a_spoiled_field_is_refused_before_anything_is_asked(
+    client: tuple[AsyncClient, list[str]],
+):
     """One text field of every body gets a NUL: one check walks the whole body for each route.
 
     Half a surrogate pair fails the one decoder all share.
     """
+    http, asked = client
     login = next(body for _, path, body in _BODIES if path == "/v1/auth/login")
-    return [
-        pytest.param(method, path, body, field, "nul", id=f"{method} {path} {field} nul")
+    spoiled = [
+        (method, path, body, field, "nul")
         for method, path, body in _BODIES
         for field in [name for name, value in body.items() if isinstance(value, str)][-1:]
-    ] + [pytest.param("POST", "/v1/auth/login", login, "password", "surrogate", id="surrogate")]
-
-
-@pytest.mark.parametrize(("method", "path", "body", "field", "spoiler"), _spoiled_fields())
-async def test_a_spoiled_field_is_refused_before_anything_is_asked(
-    client: tuple[AsyncClient, list[str]],
-    method: str,
-    path: str,
-    body: dict[str, Any],
-    field: str,
-    spoiler: str,
-):
-    http, asked = client
-    character, error = _SPOILERS[spoiler]
-    spoiled = {**body, field: body[field][:2] + character + body[field][2:]}
-
-    response = await http.request(
-        method,
-        path,
-        content=json.dumps(spoiled).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json() == {"detail": [{"loc": ["body", field], **error}]}
-    assert asked == []
+    ] + [("POST", "/v1/auth/login", login, "password", "surrogate")]
+    wrong = []
+    for method, path, body, field, spoiler in spoiled:
+        character, error = _SPOILERS[spoiler]
+        text = body[field][:2] + character + body[field][2:]
+        asked.clear()
+        response = await http.request(
+            method,
+            path,
+            content=json.dumps({**body, field: text}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        refusal = {"detail": [{"loc": ["body", field], **error}]}
+        if (response.status_code, asked) != (422, []) or response.json() != refusal:
+            wrong.append((method, path, field, spoiler, response.text, list(asked)))
+    assert not wrong
 
 
 def _gated(route: APIRoute) -> bool:

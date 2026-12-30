@@ -64,9 +64,9 @@ def changed(*changes: tuple[Any, Any, str | None], **more: Any) -> FileCall:
 ONE_LINE = {"edits": [TextEdit(old=[1], new=[2], everywhere=False)]}
 
 
-@pytest.mark.parametrize(
-    ("call", "found"),
-    [
+def test_what_a_call_is_for():
+    wrong = []
+    for call, expected in [
         (told("Read"), [("read", "read")]),
         (told("Read", image=True), [("image", "image")]),
         (told("MultiEdit"), [("edit", "edit")]),
@@ -77,15 +77,16 @@ ONE_LINE = {"edits": [TextEdit(old=[1], new=[2], everywhere=False)]}
         (told("read_file", kind="other"), [("read", "read")]),
         (told("ls", kind="execute"), []),
         (told("think", kind="other"), []),
-    ],
-)
-def test_what_a_call_is_for(call, found):
-    assert [(one.kind, one.action) for one in operations_of(call)] == found
+    ]:
+        found = [(one.kind, one.action) for one in operations_of(call)]
+        if found != expected:
+            wrong.append((call.tool, found, expected))
+    assert not wrong
 
 
-@pytest.mark.parametrize(
-    ("call", "status"),
-    [
+def test_only_an_edit_that_succeeded_changed_lines():
+    wrong = []
+    for call, status in [
         (told("Edit", **ONE_LINE), "succeeded"),
         (told("Edit", facts={"status": "skipped"}, **ONE_LINE), "skipped"),
         (told("Edit", state="failed", **ONE_LINE), "failed"),
@@ -93,13 +94,13 @@ def test_what_a_call_is_for(call, found):
         (told("Edit", state="open", attempt="running", **ONE_LINE), "pending"),
         (told("Edit", state="open", **ONE_LINE), "not_recorded"),
         (told("Edit", state="open", attempt="superseded", **ONE_LINE), "not_recorded"),
-    ],
-)
-def test_only_an_edit_that_succeeded_changed_lines(call, status):
-    [operation] = operations_of(call)
-    lines = (1, 1) if status == "succeeded" else (None, None)
-    assert (operation.status, operation.added, operation.removed) == (status, *lines)
-    assert operation.superseded == (call.call.attempt_status == "superseded")
+    ]:
+        [operation] = operations_of(call)
+        lines = (1, 1) if status == "succeeded" else (None, None)
+        found = (operation.status, operation.added, operation.removed, operation.superseded)
+        if found != (status, *lines, call.call.attempt_status == "superseded"):
+            wrong.append((status, found))
+    assert not wrong
 
 
 def test_what_a_write_replaced_is_not_known():
@@ -117,22 +118,18 @@ def test_a_call_whose_arguments_were_cut_can_have_changed_more():
     assert (operation.clipped, operation.added, operation.removed) == (True, None, None)
 
 
-@pytest.mark.parametrize(
-    ("path", "read"),
-    [
-        (" /w/./src/../a.py ", "/w/a.py"),
-        ("docs/README.md", "docs/README.md"),
-        ("/W/A.py", "/W/A.py"),
-        ("", None),
-        ("   ", None),
-        (None, None),
-        ("a" * 5000, None),
-    ],
-)
-def test_a_path_is_kept_as_it_was_told(path, read):
+def test_a_path_is_kept_as_it_was_told():
     """A relative path stays so, since the folder it starts from is not recorded."""
-    [operation] = operations_of(told(path=path))
-    assert operation.path == read
+    paths = {
+        " /w/./src/../a.py ": "/w/a.py",
+        "docs/README.md": "docs/README.md",
+        "/W/A.py": "/W/A.py",
+        "": None,
+        "   ": None,
+        None: None,
+        "a" * 5000: None,
+    }
+    assert {path: operations_of(told(path=path))[0].path for path in paths} == paths
 
 
 def test_a_patch_is_an_operation_for_each_of_its_files():
@@ -245,19 +242,19 @@ def test_a_row_counts_what_succeeded_by_its_kind_and_the_rest_by_how_it_ended():
     }
 
 
-@pytest.mark.parametrize(
-    ("path", "label", "kind"),
-    [
+def test_the_label_comes_from_the_extension():
+    wrong = []
+    for path, *expected in [
         ("/w/photo.jpeg", "JPG", "image"),
         ("/w/a.test.mjs", "JS", "code"),
         ("/w/Makefile", "FILE", "other"),
         ("/w/a.unusual", "UNUSUA", "other"),
         ("/", "FILE", "other"),
-    ],
-)
-def test_the_label_comes_from_the_extension(path, label, kind):
-    [row] = files_of(operations_of(told(path=path)))
-    assert (row.type_label, row.file_kind) == (label, kind)
+    ]:
+        [row] = files_of(operations_of(told(path=path)))
+        if [row.type_label, row.file_kind] != expected:
+            wrong.append((path, row.type_label, row.file_kind))
+    assert not wrong
 
 
 class _Calls:

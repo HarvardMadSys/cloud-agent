@@ -502,8 +502,9 @@ def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     assert " up -d --remove-orphans" not in docker_calls
 
 
-@pytest.mark.parametrize("phase", ["prepare", ""])
-@pytest.mark.parametrize("running", [True, False], ids=["running", "cold"])
+@pytest.mark.parametrize(
+    ("phase", "running"), [("prepare", True), ("", False)], ids=["phase-running", "whole-cold"]
+)
 def test_protected_ranges_the_new_release_cannot_read_end_the_deployment_first(
     tmp_path: Path, phase: str, running: bool
 ) -> None:

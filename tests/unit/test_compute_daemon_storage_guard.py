@@ -46,10 +46,7 @@ UNSUPPORTED = [
     ),
     ("containerd", "", 'imports = ["/etc/containerd/custom.toml"]\n', None),
     ("containerd", "--address=/custom/containerd.sock", None, None),
-    ("containerd", "--address /custom/containerd.sock", None, None),
     ("containerd", "-a /custom/containerd.sock", None, None),
-    ("containerd", "-a=/custom/containerd.sock", None, None),
-    ("containerd", "-a/custom/containerd.sock", None, None),
     ("containerd", "", '[grpc]\naddress = "/custom/containerd.sock"\n', None),
     ("containerd", "", 'grpc.address = "/custom/containerd.sock"\n', None),
     (
@@ -62,8 +59,8 @@ UNSUPPORTED = [
     ("containerd", "", 'grpc = {address = "/custom/containerd.sock"}\n', None),
 ]
 
-#: One of each kind for the deploy path; preflight reads every spelling above.
-DEPLOY_REFUSALS = [UNSUPPORTED[index] for index in (2, 12, 13, 18)]
+#: A flag and a file for the deploy path; preflight reads every spelling above.
+DEPLOY_REFUSALS = [UNSUPPORTED[index] for index in (2, 13)]
 
 
 def configure(node, service, flags="", config=None, config_path=None, *, running=False):

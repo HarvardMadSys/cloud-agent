@@ -131,9 +131,9 @@ _IMPORTS = (
 )
 
 
-@pytest.mark.parametrize(
-    ("source", "said"),
-    [
+def test_the_source_check_finds_a_misuse() -> None:
+    wrong = []
+    for source, said in [
         ("def f():\n with bind(job_id='a'):\n  work()", []),
         ("def f():\n with lock, log_context.bind(job_id='a'):\n  work()", []),
         ("def f():\n bind(job_id='a')", ["a bind that no with"]),
@@ -150,17 +150,17 @@ _IMPORTS = (
             "@contextmanager\ndef f():\n def g():\n  with bind(job_id='a'):\n   yield 1\n yield g",
             ["a yield inside"],
         ),
-    ],
-)
-def test_the_source_check_finds_a_misuse(source: str, said: list[str]) -> None:
-    found = _misuses(_IMPORTS + source)
-    assert len(found) == len(said)
-    assert all(part in each for part, each in zip(said, found, strict=True))
+    ]:
+        found = _misuses(_IMPORTS + source)
+        if len(found) != len(said) or not all(map(str.__contains__, found, said)):
+            wrong.append((source, found))
+    assert not wrong
 
 
-@pytest.mark.parametrize(
-    ("imported", "named"),
-    [
+def test_the_source_check_finds_a_function_under_any_name() -> None:
+    others = "seen.add(1)\nids.bind()\nlog_context.bind()"
+    wrong = []
+    for imported, named in [
         ("from cloud_agent_shared import log_context", "log_context.add"),
         ("from cloud_agent_shared import log_context as ids", "ids.add"),
         ("from cloud_agent_shared.log_context import add", "add"),
@@ -168,12 +168,11 @@ def test_the_source_check_finds_a_misuse(source: str, said: list[str]) -> None:
         ("import cloud_agent_shared.log_context", "cloud_agent_shared.log_context.add"),
         ("import cloud_agent_shared.log_context as ids", "ids.add"),
         ("import cloud_agent_shared as shared", "shared.log_context.add"),
-    ],
-)
-def test_the_source_check_finds_a_function_under_any_name(imported: str, named: str) -> None:
-    others = "seen.add(1)\nids.bind()\nlog_context.bind()"
-    found = _mentions(ast.parse(f"{imported}\n{others}\n{named}(job_id='a')"), "add")
-    assert [ast.unparse(each) for each in found] == [named]
+    ]:
+        found = _mentions(ast.parse(f"{imported}\n{others}\n{named}(job_id='a')"), "add")
+        if [ast.unparse(each) for each in found] != [named]:
+            wrong.append((imported, named))
+    assert not wrong
 
 
 #: What FastAPI calls for one route: its path, the route itself, and each of its dependencies.

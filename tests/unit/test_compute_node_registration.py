@@ -47,21 +47,22 @@ def test_host_keys_are_parsed_deduplicated_and_stripped_of_comments():
     assert keys == sorted({ED25519, ECDSA, RSA})
 
 
-@pytest.mark.parametrize(
-    "lines",
-    [
+def test_unparseable_mislabelled_or_weak_host_keys_are_refused():
+    offers = [
         [],
         ["not a key"],
         ["ssh-ed25519 !!!"],
         # The algorithm label must match the key inside the blob.
         ["ssh-rsa " + ED25519.split()[1]],
         [openssh(rsa.generate_private_key(public_exponent=65537, key_size=1024))],
-    ],
-)
-def test_unparseable_mislabelled_or_weak_host_keys_are_refused(lines):
-    with pytest.raises(ComputeRefusal) as refused:
-        normalize_host_keys(lines)
-    assert refused.value.status == 422
+    ]
+    answers = []
+    for lines in offers:
+        try:
+            answers.append(normalize_host_keys(lines))
+        except ComputeRefusal as refused:
+            answers.append(refused.status)
+    assert answers == [422] * len(offers)
 
 
 def commands(outcome: str) -> tuple[ComputeCommands, AsyncMock]:
@@ -223,18 +224,17 @@ def test_profile_pipes_the_boot_script_to_root_with_quoted_plain_arguments():
 
 
 @pytest.mark.parametrize(
-    "bindings,field",
+    "bindings",
     [
-        (
-            {"registrationUrl": "http://example.org/x", "registrationToken": TOKEN},
-            "registrationUrl",
-        ),
-        ({"registrationUrl": URL + "';reboot;'", "registrationToken": TOKEN}, "registrationUrl"),
-        ({"registrationUrl": URL, "registrationToken": "short"}, "registrationToken"),
-        ({"registrationUrl": URL, "registrationToken": TOKEN + "' x"}, "registrationToken"),
+        {"registrationUrl": "http://example.org/x", "registrationToken": TOKEN},
+        {"registrationUrl": URL + "';reboot;'", "registrationToken": TOKEN},
+        {"registrationUrl": URL, "registrationToken": "short"},
+        {"registrationUrl": URL, "registrationToken": TOKEN + "' x"},
+        {"registrationUrl": URL},
+        {"registrationToken": TOKEN},
     ],
 )
-def test_profile_refuses_values_that_could_escape_the_command_line(bindings, field):
+def test_profile_refuses_half_a_registration_and_values_that_could_escape(bindings):
     with pytest.raises(SystemExit):
         run_profile(bindings)
 
@@ -364,12 +364,3 @@ def test_profile_saved_or_used_by_hand_builds_a_node_that_does_not_register():
     # The Portal runs the script with the empty defaults when the profile is saved.
     profile = run_profile({})
     assert profile.node is not None and profile.services == []
-
-
-@pytest.mark.parametrize(
-    "bindings",
-    [{"registrationUrl": URL}, {"registrationToken": TOKEN}],
-)
-def test_profile_refuses_half_a_registration(bindings):
-    with pytest.raises(SystemExit):
-        run_profile(bindings)

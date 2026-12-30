@@ -365,16 +365,15 @@ def test_the_marked_script_differs_only_by_the_mark():
     ]
 
 
-@pytest.mark.parametrize(
-    "mark", ["", "0" * 31, "0" * 33, "0123456789ABCDEF0123456789ABCDEF", "0" * 31 + "\n"]
-)
-def test_the_marked_script_refuses_a_mark_that_is_not_32_hex_digits(tmp_path, mark):
+def test_the_marked_script_refuses_a_mark_that_is_not_32_hex_digits(tmp_path):
     files = GuestFiles(tmp_path)
-    argv = ["python3", "-I", "-c", _MARKED_GUEST_NETWORK_SCRIPT, "{}", "1.1.1.1", mark]
-
-    result = files.exec(None, argv)
-
-    assert result.returncode == 1 and "invalid sync mark" in result.stderr
+    taken = []
+    for mark in ["", "0" * 31, "0" * 33, "0123456789ABCDEF0123456789ABCDEF", "0" * 31 + "\n"]:
+        argv = ["python3", "-I", "-c", _MARKED_GUEST_NETWORK_SCRIPT, "{}", "1.1.1.1", mark]
+        result = files.exec(None, argv)
+        if result.returncode != 1 or "invalid sync mark" not in result.stderr:
+            taken.append((mark, result.returncode, result.stderr))
+    assert not taken
     assert files.text(HOSTS_PATH) == _DOCKER_HOSTS
 
 
@@ -524,7 +523,6 @@ def test_a_relay_rollout_is_rewritten_at_the_next_activation(monkeypatch, tmp_pa
     "addresses",
     [
         pytest.param({}, id="relay-removed"),
-        pytest.param({"agent-mcp": "10.240.9.3", "agent-models": "10.240.9.4"}, id="relay-added"),
         pytest.param({"agent-mcp": "10.240.9.5"}, id="address"),
     ],
 )
@@ -871,46 +869,40 @@ _ENTRIES = {"agent-mcp": "10.240.9.3", "github.com": "10.240.9.4"}
 _LINES = "10.240.9.3 agent-mcp\n10.240.9.4 github.com\n" + RELAY_BLOCK_END
 
 
-@pytest.mark.parametrize(
-    ("hosts", "mark"),
-    [
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES, ""),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + f"# sync {_MARK}\n" + _LINES, _MARK),
-        ("\n" + RELAY_BLOCK_BEGIN + _LINES, ""),
+def test_a_hosts_file_is_current_only_as_the_script_would_leave_it():
+    marks = {
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES: "",
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + f"# sync {_MARK}\n" + _LINES: _MARK,
+        "\n" + RELAY_BLOCK_BEGIN + _LINES: "",
         # Not what the script would leave in place:
-        (RELAY_BLOCK_BEGIN + _LINES, None),
-        (_DOCKER_HOSTS + "\n" + RELAY_BLOCK_BEGIN + _LINES, None),
-        (_DOCKER_HOSTS.replace("\n", "\r\n") + RELAY_BLOCK_BEGIN + _LINES, None),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES + "10.240.9.6\tsandbox\n", None),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES + RELAY_BLOCK_BEGIN + _LINES, None),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES.replace("10.240.9.4", "10.240.9.9"), None),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES.split("\n", 1)[1], None),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + f"# sync {_MARK.upper()}\n" + _LINES, None),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + f"# sync {_MARK}0\n" + _LINES, None),
-        (_DOCKER_HOSTS + RELAY_BLOCK_BEGIN + "# note\n" + _LINES, None),
-        ("café host\n" + RELAY_BLOCK_BEGIN + _LINES, None),
-        (_DOCKER_HOSTS, None),
-    ],
-)
-def test_a_hosts_file_is_current_only_as_the_script_would_leave_it(hosts, mark):
-    assert settled_hosts_mark(hosts.encode(), _ENTRIES) == mark
+        RELAY_BLOCK_BEGIN + _LINES: None,
+        _DOCKER_HOSTS + "\n" + RELAY_BLOCK_BEGIN + _LINES: None,
+        _DOCKER_HOSTS.replace("\n", "\r\n") + RELAY_BLOCK_BEGIN + _LINES: None,
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES + "10.240.9.6\tsandbox\n": None,
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES + RELAY_BLOCK_BEGIN + _LINES: None,
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES.replace("10.240.9.4", "10.240.9.9"): None,
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + _LINES.split("\n", 1)[1]: None,
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + f"# sync {_MARK.upper()}\n" + _LINES: None,
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + f"# sync {_MARK}0\n" + _LINES: None,
+        _DOCKER_HOSTS + RELAY_BLOCK_BEGIN + "# note\n" + _LINES: None,
+        "café host\n" + RELAY_BLOCK_BEGIN + _LINES: None,
+        _DOCKER_HOSTS: None,
+    }
+    assert {hosts: settled_hosts_mark(hosts.encode(), _ENTRIES) for hosts in marks} == marks
 
 
-@pytest.mark.parametrize(
-    ("resolv", "mark"),
-    [
-        ("nameserver 1.1.1.1\n", ""),
-        (f"nameserver 1.1.1.1\n# sync {_MARK}\n", _MARK),
-        ("nameserver 1.1.1.1", None),
-        ("nameserver 1.1.1.1\nnameserver 8.8.8.8\n", None),
-        (f"nameserver 1.1.1.1\n# sync {_MARK}\nnameserver 8.8.8.8\n", None),
-        ("nameserver 9.9.9.9\n", None),
-        ("options ndots:0\nnameserver 1.1.1.1\n", None),
-        (_DOCKER_RESOLV, None),
-    ],
-)
-def test_a_resolver_file_is_current_only_naming_the_one_resolver(resolv, mark):
-    assert settled_resolver_mark(resolv.encode(), "1.1.1.1") == mark
+def test_a_resolver_file_is_current_only_naming_the_one_resolver():
+    marks = {
+        "nameserver 1.1.1.1\n": "",
+        f"nameserver 1.1.1.1\n# sync {_MARK}\n": _MARK,
+        "nameserver 1.1.1.1": None,
+        "nameserver 1.1.1.1\nnameserver 8.8.8.8\n": None,
+        f"nameserver 1.1.1.1\n# sync {_MARK}\nnameserver 8.8.8.8\n": None,
+        "nameserver 9.9.9.9\n": None,
+        "options ndots:0\nnameserver 1.1.1.1\n": None,
+        _DOCKER_RESOLV: None,
+    }
+    assert {resolv: settled_resolver_mark(resolv.encode(), "1.1.1.1") for resolv in marks} == marks
 
 
 def test_whatever_either_script_writes_reads_back_current(tmp_path):

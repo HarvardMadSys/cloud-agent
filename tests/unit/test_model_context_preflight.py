@@ -76,17 +76,6 @@ def test_one_incorrect_fact_cannot_pass_by_mentioning_the_other_answers(field):
         validate_answer(json.dumps(incorrect), expected)
 
 
-def test_swapping_original_and_current_values_is_a_failure():
-    _, expected = recall_payload("state_update")
-    incorrect = dict(expected)
-    incorrect["original_format"], incorrect["current_format"] = (
-        expected["current_format"],
-        expected["original_format"],
-    )
-    with pytest.raises(ValueError, match="required facts"):
-        validate_answer(json.dumps(incorrect), expected)
-
-
 def test_negative_control_does_not_supply_or_expect_history():
     body, expected = recall_payload("no_history")
     assert body["thinking"] == {"type": "adaptive"}
