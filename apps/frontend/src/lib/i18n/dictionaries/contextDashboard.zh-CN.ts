@@ -62,7 +62,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.unsplit': '模型与运行框架',
   'dashboard.timing.overhead': '启动和收尾',
   'dashboard.timing.overheadTip':
-    '每次运行在第一条记录之前和最后一条之后的时间。耗时包括这段时间，其他各项不包括。',
+    '每次运行在 agent 收到提示词之前和结束工作之后的时间。耗时包括这段时间，其他各项不包括。',
   'dashboard.timing.unsplitTip':
     '模型与运行框架：工具运行以外的时间，即模型处理请求，或包在模型外面的 agent 程序（运行框架）自己工作的时间。没有记录能把两者分开。',
   'dashboard.timing.noBlocks': '这些运行的记录里没有模型书写所用的时间。',

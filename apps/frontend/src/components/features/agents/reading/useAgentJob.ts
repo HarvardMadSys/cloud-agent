@@ -45,7 +45,7 @@ import {
   overlayPushed,
   PUSH_FALLBACK_POLL_MS,
   useAgentPushLive,
-} from '@/components/features/agents/agentPush';
+} from '@/components/features/agents/pushedRecords';
 import { usePushedJobReads } from '@/components/features/agents/usePushedJobReads';
 import { useTurnGitMetadata } from './useTurnGitMetadata';
 

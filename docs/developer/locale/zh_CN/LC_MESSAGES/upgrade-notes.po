@@ -3097,6 +3097,22 @@ msgstr ""
 "/runner-hosts` 的响应中。`documents[\"sandbox-archive\"].servers` "
 "说明哪些服务器已在使用保存的值。"
 
+#: ../developer/upgrade-notes.md
+msgid "Model time and output speed leave out the sandbox's start"
+msgstr "模型时间和输出速度不再包含沙箱的启动"
+
+#: ../developer/upgrade-notes.md
+msgid "**Model time** and **Output speed** of a turn in Admin, and the output speed and Timing stats in Context, count from the agent getting the prompt to the last thing recorded of it. Before, they counted the start of the sandbox and the platform's wrap-up too, so a chat's first turn looked slower than it was. No migration is needed."
+msgstr "Admin 中一轮的 **Model time** 和 **Output speed**，以及 Context 中的输出速度和 Timing stats，现在都从 agent 收到提示词算起，算到它的最后一条记录。以前连沙箱的启动和平台的收尾也算在内，所以一个聊天的第一轮看起来比实际慢。这次改动不需要迁移。"
+
+#: ../developer/upgrade-notes.md
+msgid "Timing stats are right at once. The other figures of earlier turns are stored, so a worker makes them again, newest first, at the pace in the entry on [their tables](#tables-for-the-trajectories-of-turns). A turn shows its old figures until the worker has come to it. For a turn that was stored as events, the worker makes the log again too, and `check_trajectories` counts that log as still to be made. A log that a host wrote stays as it is."
+msgstr "Timing stats 更新后立即正确。更早的轮次，其余数字是存下来的，所以 worker 会从最新的开始重新计算，速度见[这些表](#tables-for-the-trajectories-of-turns)一节。worker 处理到某一轮之前，这一轮仍显示旧的数字。以事件形式存储的轮次，worker 还会重新生成它的日志，`check_trajectories` 在那之前把这份日志算作尚待生成。主机写的日志保持原样。"
+
+#: ../developer/upgrade-notes.md
+msgid "A run from before hosts recorded when they handed the prompt over counts from the agent's first sign of work. The wait for that is not in its model time, so its speed can read too high."
+msgstr "有些运行早于主机开始记录何时交出提示词，它们从 agent 最早有动静的时刻算起。在那之前的等待不在模型时间里，所以这些运行的速度可能偏高。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

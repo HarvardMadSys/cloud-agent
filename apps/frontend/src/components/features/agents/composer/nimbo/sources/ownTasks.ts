@@ -4,7 +4,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { cutText } from '@/lib/cutText';
 import { useAgentReads } from '../../../AgentReadProvider';
-import { onAgentRecordsChanged } from '../../../agentPush';
+import { onAgentRecordsChanged } from '../../../pushedRecords';
 import {
   noteKeptTasks,
   onOwnTaskEnded,

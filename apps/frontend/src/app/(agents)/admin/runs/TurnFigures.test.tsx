@@ -37,7 +37,7 @@ describe('the figures of a turn', () => {
     expect(section.getAllByText('Estimated')).toHaveLength(2);
     expect(section.getByText('Model time')).toHaveAttribute(
       'title',
-      expect.stringContaining('overhead'),
+      expect.stringMatching(/overhead.*leaves out startup/),
     );
     expect(section.getByText('Tool time')).toHaveAttribute(
       'title',

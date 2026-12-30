@@ -18,6 +18,8 @@ import type {
 import { useAdminView } from '../adminKept';
 import { ReadNotice } from '../ReadNotice';
 import { sampleDetail } from '../reads/measurements';
+import { ServerName } from '../serverName';
+import { useHostNames } from '../serverNames';
 import { Time, TimeWithUtc } from '../Time';
 import { useAdminRead } from '../useAdminRead';
 import { DrawerOutline, RawRecord, To } from './drawerParts';
@@ -104,6 +106,7 @@ function SampleFacts({
   onOpening: (interactionId: string) => void;
 }) {
   const { thread_id: task, job_id: turn, interaction_id: interaction } = sample;
+  const servers = useHostNames();
   return (
     <Facts look="drawer">
       <Fact label="Duration">
@@ -122,7 +125,11 @@ function SampleFacts({
           <To href={`/admin/runs/${encodeURIComponent(turn)}`}>{turn}</To>
         </Fact>
       ) : null}
-      {sample.host_id ? <Fact label="Server">{sample.host_id}</Fact> : null}
+      {sample.host_id ? (
+        <Fact label="Server">
+          <ServerName host={sample.host_id} given={servers.get(sample.host_id)} />
+        </Fact>
+      ) : null}
       {sample.runtime_id ? (
         <Fact label="Agent">
           {[sample.runtime_id, sample.runtime_version].filter(Boolean).join(' ')}

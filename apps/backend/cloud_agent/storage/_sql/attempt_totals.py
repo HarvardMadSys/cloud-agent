@@ -9,10 +9,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from cloud_agent.domain.attempt_totals import TOKEN_COUNTS, TOTALS, AttemptTotals
+from cloud_agent.domain.attempt_totals import (
+    PLATFORM_EVENTS,
+    TOKEN_COUNTS,
+    TOTALS,
+    AttemptTotals,
+)
 from cloud_agent.domain.carried_context import CONTEXT_TOTALS, AttemptContext, Share
 from cloud_agent.storage._sql.context_steps import CONTEXT_TOTALS_SQL
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent_shared.trajectory.events.resources import TURN_STARTED
 from cloud_agent_shared.trajectory.facts import MAX_COUNT
 
 if TYPE_CHECKING:
@@ -34,7 +40,7 @@ _SUMS: Final = {
                     FROM UNNEST(RANGE_AGG(s.ran) FILTER (WHERE s.is_tool)) AS busy)""",
     "tools_exact": """COALESCE(
         BOOL_AND(s.is_exact) FILTER (WHERE s.is_tool AND s.ran IS NOT NULL), FALSE)""",
-    # Without processes, which can outlive everything else, and the attempt's own start-up.
+    # Of the spans that count for the agent's time (_TIMED_SPANS_SQL).
     "recorded_ms": """COALESCE(MAX(s.started + COALESCE(s.duration_ms, 0)) - MIN(s.started), 0)""",
     "first_output_at": f"""MIN(CASE
         WHEN s.is_tool THEN s.started_at
@@ -60,8 +66,22 @@ _SUMS["output_tokens"] = f"""CASE
 #: which can take a timestamp out of range.
 STARTED_SQL: Final = "FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint"
 
+#: The spans that are the agent's own work.
+_WORK_SQL: Final = "kind IN ('answer', 'thinking', 'text', 'tool')"
+#: The spans that never say when the agent ran. A process can outlive everything else.
+_BESIDE_THE_AGENT_SQL: Final = f"""(
+    kind IN ('process', 'stage')
+    OR kind = 'event' AND COALESCE(name, '') IN ({", ".join(f"'{name}'" for name in sorted(PLATFORM_EVENTS))})
+)"""
+
 #: The spans that ``{{spans}}`` selects with their times in milliseconds, as :data:`_SUMS` reads them:
 #: ``started``, and for a tool call the range in which it ``ran``.
+#:
+#: Only what counts for the agent's time has ``started``: its work, and whatever else was recorded of
+#: it since the prompt's handover. So neither the sandbox's start nor the platform's wrap-up counts.
+#: No event ends that time: some agents tell of no result, and one can go on after a result. A run
+#: from before hosts recorded ``turn_started`` begins with the CLI's ``init``, which answers the
+#: prompt, or else with the first work.
 _TIMED_SPANS_SQL: Final = f"""
     SELECT span.*, span.kind = 'tool' AS is_tool,
            CASE WHEN span.started + span.returned_ms IS NOT NULL
@@ -71,9 +91,20 @@ _TIMED_SPANS_SQL: Final = f"""
                ended, COALESCE((facts->'returned_ms')::bigint, duration_ms) AS returned_ms,
                CASE WHEN facts ? 'returned_ms' THEN facts ? 'returned_exact'
                     ELSE clock = 'exact' END AS is_exact,
-               CASE WHEN kind NOT IN ('process', 'stage') THEN {STARTED_SQL} END AS started,
-               MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER () AS covered
-        FROM agent_spans WHERE {{spans}}
+               CASE WHEN {_WORK_SQL}
+                         OR started_at >= handed_over AND NOT {_BESIDE_THE_AGENT_SQL}
+                    THEN {STARTED_SQL} END AS started,
+               covered
+        FROM (
+            SELECT *,
+                   MIN(started_at) FILTER (
+                       WHERE {_WORK_SQL} OR kind = 'event' AND name IN ('{TURN_STARTED}', 'init')
+                   ) OVER attempt AS handed_over,
+                   MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER attempt
+                       AS covered
+            FROM agent_spans WHERE {{spans}}
+            WINDOW attempt AS (PARTITION BY attempt_id)
+        ) AS placed
     ) AS span
 """
 

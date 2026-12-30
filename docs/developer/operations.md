@@ -59,7 +59,7 @@ what has failed, then warnings.
 |---|---|---|
 | The queue alarm | Turns are not starting, or servers keep failing to restore sandboxes that a message waits for | Servers, Settings or Sandboxes, by the cause |
 | People waiting | At least one sign-up application waits; up to three are named, with how long the first has waited | Users, filtered to them |
-| A server | It is offline, needs attention, has no compatible agent or did not start | The server |
+| A server | It is offline, takes no new sandboxes, needs attention, has no compatible agent or did not start | The server |
 | Failed turns | Turns created in the last 24 hours ended failed; the server that had the most is named | Activity, filtered to them |
 | A lease | Its renewal was refused, or it ends within three days and is not renewed on its own. Red under 24 hours | The server |
 | A server operation | It stopped, may not have finished, or has not moved for six hours | The server |
@@ -2735,7 +2735,7 @@ sharding.
 | `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
 | `AGENT_RELAY_NETWORK` | derived | Where lifecycle finds the MCP relay: `<COMPOSE_PROJECT>-agent-relays`. It must exist and be `internal`, and no sandbox group joins it. Set it only to name an existing network |
 | `AGENT_RUNNER_HOST` | host name | The enrolled execution environment that the admin placement switch picks between; `sandbox_host.sh` fills it from the host's name. After enrollment the persisted credential decides identity, so editing it renames nothing. Unset keeps the host out of the pool |
-| `AGENT_PHYSICAL_HOST` | `hostname -s` | Display-only name of the physical server. The admin inventory groups hosts by it, and Activity and a turn's page show it where they name a host, with the host ID on hover. Set it explicitly when invoking Compose directly |
+| `AGENT_PHYSICAL_HOST` | `hostname -s` | Display-only name of the physical server. The admin inventory groups hosts by it, and Activity, a turn's page, Measurements and Sandboxes show it for a host that belongs to no named server, with the host ID on hover. Set it explicitly when invoking Compose directly |
 | `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number in the server's settings; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the **Storage** figure on a server's page; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
@@ -4376,7 +4376,8 @@ machines adds up their turns and shows the highest CPU and memory among them, wi
 machine and its own figures beside the dial. **Table** shows
 the same servers in rows, and the choice is kept in the browser. A server that has not
 reported for 90 seconds is **Offline**; one that is paused, updated or being removed stays so
-and says how long it has been silent. The menu of a server
+and says how long it has been silent. One that is up and refuses new sandboxes, as while it is
+short of storage or memory, is **Not accepting new sandboxes**, and its own page says why. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
 **New sandbox location** selector over the list, which is **Start on** in **Admin →

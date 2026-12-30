@@ -1,8 +1,7 @@
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 
-import { LiveState } from '../../hosts/serverCells';
-import { hostStatusLabel } from '../../hosts/format';
+import { State } from '../../hosts/serverCells';
 import type { HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import { NodeReason, PauseButton } from './nodeState';
@@ -12,6 +11,7 @@ import type { ServerNode } from './oneServer';
 export function NodeBar({
   nodes,
   node,
+  status,
   onPick,
   onRemove,
   pool: { busy, readAtMs },
@@ -19,6 +19,8 @@ export function NodeBar({
 }: {
   nodes: ServerNode[];
   node: ServerNode;
+  /** Its status, as the list of servers has it. */
+  status: string;
   onPick: (name: string) => void;
   onRemove: (name: string) => void;
   pool: RunnerPool;
@@ -35,7 +37,7 @@ export function NodeBar({
           options={nodes.map((item) => ({ value: item.name, label: item.name }))}
         />
       </FormField>
-      <LiveState read={() => hostStatusLabel(host)} />
+      <State label={status} />
       <NodeReason host={host} readAtMs={readAtMs} />
       <div className="ml-auto flex flex-wrap gap-2">
         <PauseButton node={node} busy={busy !== false} actions={actions} />
