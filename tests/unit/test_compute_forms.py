@@ -116,6 +116,17 @@ def test_each_value_of_the_pool_has_a_setting(monkeypatch) -> None:
     assert of_providers <= offered
 
 
+def test_the_pool_can_use_every_provider_that_rents_servers(monkeypatch) -> None:
+    """Under the name the provider has everywhere."""
+    adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://portal.example.org"})
+    registry = build_registry(resolver=SimpleNamespace(), transport=SimpleNamespace())
+    assert settings_of("autoscaling")["provider_id"].choices == {
+        entry.id: entry.label
+        for entry in registry.entries.values()
+        if "provision" in entry.provider.capabilities().acquisition_modes
+    }
+
+
 def test_the_pool_starts_from_the_same_settings_as_a_new_server() -> None:
     compute, pool = settings_of("compute"), settings_of("autoscaling")
     shared = {key for key, setting in pool.items() if setting.default_from == "compute"}
