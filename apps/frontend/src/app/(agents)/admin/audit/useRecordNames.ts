@@ -10,7 +10,7 @@ import { serverNames } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../adminKept';
 import { computeConnections, computeServers } from '../reads/servers';
-import { configuration } from '../reads/settings';
+import { configuration, settingsOfOneServer } from '../reads/settings';
 import { useAdminRead, usePartRead } from '../useAdminRead';
 import type { NamedSetting } from './changes';
 import { recordNames, unnamedIn, type RecordNames } from './recordNames';
@@ -22,9 +22,11 @@ const NO_DEFINITIONS: NamedSetting[] = [];
 /** A read that is refused has neither an answer nor an error. */
 const REFUSED = 'The server refused.';
 
-const definitionsIn = (answer: Configuration | null): NamedSetting[] =>
-  answer?.pages.flatMap(({ groups }) => groups.flatMap(({ settings }) => settings)) ??
-  NO_DEFINITIONS;
+function definitionsIn(answer: Configuration | null): NamedSetting[] {
+  if (!answer) return NO_DEFINITIONS;
+  const groups = answer.pages.flatMap((page) => page.groups);
+  return [...groups.flatMap(({ settings }) => settings), ...settingsOfOneServer(answer)];
+}
 
 /**
  * The names for the entries of a page: of its servers, and of the settings, cloud accounts and SSH

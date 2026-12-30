@@ -32,6 +32,9 @@ function Actor({ by }: { by: NonNullable<SettingChange['by']> }) {
   return <span title={title}>{label}</span>;
 }
 
+/** What a server is found by. The record of a lease has no host while its server had none. */
+const serverOf = ({ host, allocation_id }: SettingChange) => host ?? allocation_id;
+
 /** One save: the setting that it changed, or how many. */
 function Save({
   catalogue,
@@ -45,11 +48,11 @@ function Save({
 }) {
   const [change] = changes;
   const { by, at, id } = change;
-  const host = changes.every((one) => one.host === change.host) ? change.host : null;
+  const server = changes.every((one) => serverOf(one) === serverOf(change)) && serverOf(change);
   const field = recordedField(catalogue, change);
   const several = changes.length > 1;
   const names = changes.map((one) => recordedField(catalogue, one)?.label ?? one.key);
-  const place = [!several && field?.path[0], host && (servers.names.get(host) ?? host)];
+  const place = [!several && field?.path[0], server && (servers.names.get(server) ?? server)];
   const name = (
     <>
       <span className="font-medium">{several ? `${names.length} settings` : names[0]}</span>{' '}
@@ -58,8 +61,8 @@ function Save({
   );
   const href = several
     ? `/admin/audit?entry=${id}`
-    : host
-      ? serverHref(host)
+    : server
+      ? `${serverHref(server, change.document === 'lease' ? 'lease' : 'settings')}#${change.key}`
       : field && hrefIn(catalogue, field);
   return (
     <li className={ROW}>

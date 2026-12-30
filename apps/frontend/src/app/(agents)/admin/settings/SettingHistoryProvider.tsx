@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { focusSetting } from '@/components/features/admin/values/focusSetting';
-import type { SettingField } from '@/components/features/admin/values/types';
+import type { SavedAt, SettingField } from '@/components/features/admin/values/types';
+import type { ValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { idOf } from '@/components/features/admin/values/words';
 import { Bone } from '@/components/ui/Bone';
 import { Drawer } from '@/components/ui/Drawer';
@@ -12,7 +13,14 @@ import { onDemand } from '@/lib/onDemand';
 
 import { placeOf } from './recorded';
 import { RowHistoryContext, type RowHistory } from './rowHistory';
-import type { ConfigurationState } from './useConfiguration';
+import type { PageRead } from './SettingHistory';
+
+/** The values that the rows in it show, and their editor. */
+interface Shown extends PageRead {
+  catalogue: { fields: SettingField[] };
+  savedOf: (field: SettingField) => SavedAt;
+  editor: Pick<ValueEditor, 'edit'>;
+}
 
 const SettingHistory = onDemand(
   () => import('./SettingHistory').then((module) => module.SettingHistory),
@@ -53,7 +61,7 @@ export function SettingHistoryProvider({
   onDenied,
   children,
 }: {
-  settings: Pick<ConfigurationState, 'catalogue' | 'editor' | 'savedOf' | 'failed' | 'readAgain'>;
+  settings: Shown;
   onDenied: (cause: unknown) => void;
   children: ReactNode;
 }) {

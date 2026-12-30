@@ -139,12 +139,14 @@ export type AdminAuditLogResponse = Omit<
   write_failures: Required<ApiSchemas['AuditWriteFailures']>;
 };
 
-/** One setting, and the server whose own value it is, if any. */
+/** One setting, and the server or the lease it is of, if any. */
 export interface SettingPlace {
   document: string;
   key: string;
   /** With the document `server`. */
   host?: string;
+  /** With the document `lease`. */
+  allocation_id?: string;
 }
 
 export interface AdminAuditLogQuery {
@@ -180,6 +182,7 @@ export async function listAdminAuditLog(
     document: setting?.document,
     setting: setting?.key,
     host: setting?.host,
+    allocation_id: setting?.allocation_id,
     action: filters.action,
     actor: filters.actor,
     target: targetText,

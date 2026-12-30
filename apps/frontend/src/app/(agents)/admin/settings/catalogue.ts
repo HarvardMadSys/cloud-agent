@@ -12,6 +12,7 @@ import type { ValueReader } from '@/components/features/admin/values/useValueEdi
 import { idOf, refOf, sameValue } from '@/components/features/admin/values/words';
 import type { Configuration, SettingDefinition, SettingState } from '@/lib/api/adminConfiguration';
 
+import { settingsOfOneServer } from '../reads/settings';
 import { hrefInForms, IN_FORMS } from './settingsInForms';
 import { SETTINGS, subjectHref } from './subjects';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
@@ -48,6 +49,8 @@ export interface Catalogue {
   fields: SettingField[];
   /** Every setting that is published. A record of a change may be about any of them. */
   published: SettingField[];
+  /** What is set on a server's own page alone: how many turns it runs, and its lease. */
+  ofOneServer: SettingField[];
   definitions: ReadonlyMap<string, SettingDefinition>;
   /** On what other values a setting depends. */
   when: ReadonlyMap<string, When>;
@@ -183,7 +186,10 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
     return subject;
   });
   const fields = subjects.flatMap(fieldsOf);
-  return { subjects, fields, published: all, definitions, when };
+  const ofOneServer = settingsOfOneServer(configuration).map((definition) =>
+    toField(definition, definition.document === 'lease' ? ['Lease'] : []),
+  );
+  return { subjects, fields, published: all, ofOneServer, definitions, when };
 }
 
 /** The address of a setting. */

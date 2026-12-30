@@ -21,6 +21,7 @@ import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { idOf } from '@/components/features/admin/values/words';
 import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAdminView } from '../../adminKept';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
@@ -30,6 +31,7 @@ import { configuration as configurationRead } from '../../reads/settings';
 import { hasSettings, SERVER_TABS, serverHref, type ServerTab } from '../../serverName';
 import { appliesIn, governorOf } from '../../settings/catalogue';
 import { configurationSave } from '../../settings/configurationSave';
+import { SettingHistoryProvider } from '../../settings/SettingHistoryProvider';
 import { useUnfolded } from '../../settings/SubjectGroups';
 import type { Wanted } from '../../settings/useConfiguration';
 import { accessDenied } from '../../shared';
@@ -155,7 +157,20 @@ function useServerValuesState(props: ServerValuesProps) {
     setWanted(field);
   };
 
-  const { save: send, readAgain } = useServerSave(props, configuration);
+  const { save: send, readAgain: readValues } = useServerSave(props, configuration);
+  const [unread, setUnread] = useState<string | null>(null);
+  const { deny } = pool;
+  const readAgain = useCallback(async () => {
+    try {
+      const now = await readValues();
+      setUnread(null);
+      return now;
+    } catch (cause) {
+      if (accessDenied(cause)) deny();
+      setUnread(getErrorMessage(cause));
+      throw cause;
+    }
+  }, [readValues, deny]);
   const latest = useRef(settings);
   latest.current = settings;
   /** A setting that follows every server again, or did until now, stands in another group then. */
@@ -211,6 +226,8 @@ function useServerValuesState(props: ServerValuesProps) {
     loading: configuration === null && definitions.error === null,
     retry: definitions.retry,
     readAgain,
+    /** Why the values could not be read again. */
+    unread,
     savedOf,
     editor: { ...editor, ...linked },
     wanted,
@@ -259,14 +276,16 @@ const focusTab = () =>
  */
 export function ServerValues({ children, ...props }: ServerValuesProps & { children: ReactNode }) {
   const values = useServerValuesState(props);
-  const { address, unsaved } = props;
-  const { editor } = values;
+  const { address, unsaved, pool } = props;
+  const { editor, unread } = values;
   useEffect(() => {
     unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   });
   return (
     <Values.Provider value={values}>
-      {children}
+      <SettingHistoryProvider settings={{ ...values, failed: unread }} onDenied={pool.deny}>
+        {children}
+      </SettingHistoryProvider>
       <div className="max-w-[46rem]">
         <ValueEditing
           editor={editor}

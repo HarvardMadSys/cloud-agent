@@ -6,6 +6,7 @@ import { vi } from 'vitest';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import {
   getConfiguration,
+  getSettingHistory,
   saveConfiguration,
   type ConfigurationChange,
   type SavedConfiguration,
@@ -91,6 +92,7 @@ export function answerSettings({
   vi.mocked(getConfiguration)
     .mockReset()
     .mockImplementation(async () => configurationOf());
+  vi.mocked(getSettingHistory).mockReset().mockResolvedValue({ changes: [], next_before: null });
   vi.mocked(saveConfiguration)
     .mockReset()
     .mockImplementation(async ({ documents }: ConfigurationChange) => {

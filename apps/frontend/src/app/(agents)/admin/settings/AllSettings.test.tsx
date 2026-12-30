@@ -234,7 +234,45 @@ describe('All settings', () => {
     expect(unknown).toHaveTextContent('Not set→ to 3');
     expect(cpu).toHaveTextContent('CPU Sandboxes, runner-a');
     expect(cpu).toHaveTextContent('4 cores→ to As every server');
-    expect(within(cpu).getByRole('link')).toHaveAttribute('href', '/admin/servers/runner-a');
+    const page = '/admin/servers/runner-a/settings';
+    expect(within(cpu).getByRole('link')).toHaveAttribute('href', `${page}#sandbox_cpu_millicores`);
+  });
+
+  it('names what only one server has, and its lease, and leads to each', async () => {
+    const server = settingsServer();
+    server.save({
+      documents: [
+        { document: 'servers', reviewed_revision: 0, changes: { sandbox_cpu_millicores: 4000 } },
+      ],
+    });
+    const [saved] = server.history('servers').changes;
+    const at = (minute: number) => `2026-12-29T11:0${minute}:00Z`;
+    const turns = { document: 'server', host: 'runner-a', key: 'slots', previous: null, value: 6 };
+    const renewed = { document: 'lease', key: 'enabled', previous: false, value: true };
+    const lease = { ...renewed, allocation_id: 'allocation-1' };
+    const changes = [
+      { ...saved, ...turns, id: 9, at: at(3) },
+      { ...saved, ...lease, host: 'runner-a', id: 8, at: at(2) },
+      { ...saved, ...lease, host: null, id: 7, at: at(1) },
+    ] as api.SettingChange[];
+    await open('/admin/settings', server);
+    cleanup();
+    appQueryClient.clear();
+    vi.mocked(api.getRecentSaves).mockResolvedValue({ changes, next_before: null });
+    render(<SettingsPages />);
+    const rows = await recentSaves(3);
+    expect(rows.map((row) => row.querySelector('a')?.textContent)).toEqual([
+      'Turns at once runner-a',
+      'Renew automatically Lease, runner-a',
+      'Renew automatically Lease, allocation-1',
+    ]);
+    expect(rows.map((row) => row.querySelector('a')?.getAttribute('href'))).toEqual([
+      '/admin/servers/runner-a/settings#slots',
+      '/admin/servers/runner-a/lease#enabled',
+      '/admin/servers/allocation-1/lease#enabled',
+    ]);
+    expect(rows[0]).toHaveTextContent('The number from its installation→ to 6');
+    expect(rows[1]).toHaveTextContent('Off→ to On');
   });
 
   it.each([

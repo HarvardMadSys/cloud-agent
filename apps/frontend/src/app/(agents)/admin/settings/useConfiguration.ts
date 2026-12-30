@@ -36,6 +36,7 @@ const NOTHING: Catalogue = {
   subjects: [],
   fields: [],
   published: [],
+  ofOneServer: [],
   definitions: new Map(),
   when: new Map(),
 };
