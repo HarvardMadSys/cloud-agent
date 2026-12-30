@@ -38,4 +38,6 @@ class HostPoolBase:
         host["config_reports"] = load_json(host.get("config_reports")) or {}
         if "capacity_snapshot" in host:
             host["capacity_snapshot"] = load_json(host["capacity_snapshot"])
+        if "cpu_logical_count" in host:
+            host["cpu_logical_count"] = load_json(host["cpu_logical_count"])
         return host

@@ -1326,6 +1326,7 @@ export interface ApiSchemas {
     host: string;
     /** When the control plane read this window, by its own clock. */
     observed_at: string;
+    /** One point per minute of the window; from `points_since` on, where it was asked for. */
     points?: ApiSchemas['AgentHostCapacityPoint'][];
     resolution_seconds?: number;
     /** Each point is one observation per minute, not a continuous average and not a peak. */

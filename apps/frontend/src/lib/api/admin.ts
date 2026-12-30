@@ -54,12 +54,15 @@ export async function getAgentRunnerHosts(signal?: AbortSignal): Promise<AgentRu
   return requestJson(HOSTS, { signal });
 }
 
+/** The whole range, or of its points only those from the minute `pointsSince` on. */
 export async function getAgentRunnerHostCapacityHistory(
   host: string,
   range: CapacityRange,
   signal?: AbortSignal,
+  pointsSince?: string,
 ): Promise<AgentHostCapacityHistory> {
-  return requestJson(hostPath(host, `/capacity-history?range=${range}`), { signal });
+  const path = withQuery('/capacity-history', { range, points_since: pointsSince });
+  return requestJson(hostPath(host, path), { signal });
 }
 
 export async function setActiveAgentRunnerHost(host: string | null): Promise<AgentRunnerHostPool> {

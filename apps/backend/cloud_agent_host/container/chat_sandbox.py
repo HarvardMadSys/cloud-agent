@@ -50,7 +50,11 @@ from cloud_agent_host.container.chat_sandbox_models import (
     checkpoint_image_reference,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
-from cloud_agent_host.container.exact_container import ExactContainer, exact_stop_unidentified
+from cloud_agent_host.container.exact_container import (
+    INSPECT_TIMEOUT_S,
+    ExactContainer,
+    exact_stop_unidentified,
+)
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
@@ -578,10 +582,10 @@ class ChatSandboxManager(
             )
 
     def inspect(
-        self, container: str, *, verify_mounts: bool = True
+        self, container: str, *, verify_mounts: bool = True, timeout: float = INSPECT_TIMEOUT_S
     ) -> ChatSandboxInspection | None:
         """Inspect a container; missing is ``None``, daemon/protocol failures raise."""
-        return self.exact.inspect(container, verify_mounts=verify_mounts)
+        return self.exact.inspect(container, verify_mounts=verify_mounts, timeout=timeout)
 
     def _belongs_to_namespace(self, inspection: ChatSandboxInspection) -> bool:
         """Fence daemon-wide discovery to this independently deployed stack by its immutable label."""

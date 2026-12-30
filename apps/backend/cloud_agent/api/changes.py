@@ -3,7 +3,9 @@
 Each changed job or thread is sent the moment Postgres says it changed. The stream replays
 nothing: ``hello`` comes once it collects the owner's changes, so a tab that reads its lists
 after that misses none, and ``resync`` when changes may have been missed. ``live`` in both says
-whether pushes are flowing; while it is false a tab reads on its own clock.
+whether pushes are flowing; while it is false a tab reads on its own clock. ``quiet_ms`` in
+``hello`` says for how long before it nothing of the owner's changed, so a page opened within
+that time need not read again what it read before the stream was up.
 """
 
 from __future__ import annotations
@@ -145,7 +147,9 @@ async def stream_owner_changes(
         closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, user_id)
         with signal.subscribe(user_id) as subscription:
-            yield _frame("hello", {"live": signal.listening})
+            # Subscribed first, so no change falls between the quiet time and the pushes.
+            quiet_ms = int(signal.quiet_s(user_id) * 1000)
+            yield _frame("hello", {"live": signal.listening, "quiet_ms": quiet_ms})
             while True:
                 remaining = closes_at - clock()
                 if remaining <= 0 or await request.is_disconnected() or not await still_admitted():
