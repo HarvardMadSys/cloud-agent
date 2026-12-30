@@ -21,6 +21,7 @@ import { openAbout } from '../aboutTestFixtures';
 import { ConfigurationSetup } from './ConfigurationSetup';
 import { moveInSettings } from './moveInSettings';
 import { SettingsPages } from './SettingsPages';
+import { valueOnScreen } from './valuesOnScreen';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
@@ -182,6 +183,16 @@ describe('the settings pages', () => {
     lead('/admin/settings/general#site.app_name');
     await waitFor(() => expect(control('site.app_name')).toHaveFocus());
     expect(moveInSettings('/admin/servers')).toBe(false);
+  });
+
+  it('tells the search of the console what is not saved, while they are on screen', async () => {
+    const provider = { document: 'application', key: 'accounts.email_provider' };
+    await open('/admin/settings/messages');
+    expect(valueOnScreen(provider)).toBe('smtp');
+    chooseOption(control(provider.key), 'Tencent SES');
+    expect(valueOnScreen(provider)).toBe('tencent_ses');
+    cleanup();
+    expect(valueOnScreen(provider)).toBeUndefined();
   });
 
   it('opens a link to a setting of another subject, in a folded group too', async () => {
