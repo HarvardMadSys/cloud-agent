@@ -94,6 +94,18 @@ def test_no_mail_puts_an_article_before_the_name(name: str) -> None:
         assert f" a {name}" not in text and f" an {name}" not in text
 
 
+def test_a_name_with_a_full_stop_ends_its_sentence_with_one() -> None:
+    _named("Example Inc.")
+    announcement = render_broadcast(
+        template_key=None, template_vars={}, subject="Update", body_markdown="Hello."
+    )
+    texts = [announcement.html]
+    for kind in KINDS:
+        texts.extend(render(_mail(kind)))
+    assert "an account at Example Inc.</p>" in announcement.html
+    assert not [text for text in texts if "Inc.." in text]
+
+
 def test_administrator_mail_names_the_configured_application() -> None:
     _named("Free Agent")
     custom = render_broadcast(

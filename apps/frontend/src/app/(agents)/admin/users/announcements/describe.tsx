@@ -84,7 +84,11 @@ export const STATUSES: {
   { value: 'suspended', label: 'adminAccounts.state.suspended' },
 ];
 
-/** `Approved users`, `Approved and waiting users (active and suspended)`, `Everyone`. */
+/**
+ * `Approved users`, `Approved and waiting users (active and suspended)`, `Everyone`. Suspending an
+ * account takes its access, so the suspended ones among those without it are said to be suspended,
+ * as Users says it, and only the active ones to be withdrawn.
+ */
 export function audience(
   { target_admissions, target_statuses }: MailEntry,
   t: Translator,
@@ -95,13 +99,21 @@ export function audience(
     options.filter(({ value }) => chosen.includes(value)).map(({ label }) => t(label));
   const inSentence = ([first, ...rest]: string[]) =>
     list.format([first ?? '', ...rest.map((word) => word.toLocaleLowerCase(locale))]);
-  const access = inSentence(named(ADMISSIONS, target_admissions));
-  const who =
-    target_admissions.length === ADMISSIONS.length
-      ? t('adminAccounts.mail.everyone')
-      : t('adminAccounts.mail.audience', { access });
+  const everyone = target_admissions.length === ADMISSIONS.length;
+  const active = target_statuses.includes('active');
+  const suspended = target_admissions.includes('revoked') && target_statuses.includes('suspended');
+  const words = named(
+    ADMISSIONS,
+    target_admissions.filter((access) => access !== 'revoked' || active),
+  );
+  if (suspended) words.push(t('adminAccounts.state.suspended'));
+  const who = everyone
+    ? t('adminAccounts.mail.everyone')
+    : t('adminAccounts.mail.audience', { access: inSentence(words) });
   // Active accounts alone is what an announcement goes to unless somebody chose otherwise.
-  if (target_statuses.length === 1 && target_statuses[0] === 'active') return who;
+  if (active && target_statuses.length === 1) return who;
+  // The words name the suspended ones already.
+  if (suspended && !everyone && (active || words.length === 1)) return who;
   const accounts = list.format(
     named(STATUSES, target_statuses).map((word) => word.toLocaleLowerCase(locale)),
   );

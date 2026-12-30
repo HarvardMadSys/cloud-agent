@@ -125,6 +125,20 @@ describe('the list of announcements', () => {
     expect(await said('About cancelled')).toEqual(['Approved users, 1', 'Cancelled']);
   });
 
+  it.each<[string, MailEntry['target_admissions'], MailEntry['target_statuses']]>([
+    ['Approved and withdrawn users', ['approved', 'revoked'], ['active']],
+    // Whose access went as they were suspended.
+    ['Suspended users', ['revoked'], ['suspended']],
+    ['Withdrawn and suspended users', ['revoked'], ['active', 'suspended']],
+    ['Approved, withdrawn, and suspended users', ['revoked', 'approved'], ['active', 'suspended']],
+    ['Waiting and suspended users (suspended)', ['pending', 'revoked'], ['suspended']],
+    ['Waiting users (suspended)', ['pending'], ['suspended']],
+  ])('uses the words of the list of people for its audience: %s', async (words, access, states) => {
+    answer([entry({ subject: 'About it', target_admissions: access, target_statuses: states })]);
+    render(<AnnouncementsPage />);
+    expect(cell(await rowOf('About it'), 1)).toHaveTextContent(`${words}, 1`);
+  });
+
   it('says when each went, goes or was written, with its zone and UTC on hover', async () => {
     answer([
       entry(),

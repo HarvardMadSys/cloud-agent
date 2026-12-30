@@ -209,7 +209,8 @@ for (const width of [390, 1440]) {
     expect(await places()).toEqual(before);
   });
 
-  test(`at ${width} px the mail stays in its place where none can be sent`, async ({ page }) => {
+  /** The mail of a new announcement before its first preview, and then with that answer. */
+  const previewed = async (page: Page, change: object) => {
     await page.setViewportSize({ width, height: 900 });
     await announcements(page);
     let answer = () => {};
@@ -222,20 +223,40 @@ for (const width of [390, 1440]) {
           subject: 'Planned maintenance',
           html: '<p>The service is down from … for ….</p>',
           text: '',
-          delivery_problem: 'Account mail is not configured, so this message cannot be sent.',
-          sender: null,
+          delivery_problem: null,
+          sender: 'Example Lab <agent@example.test>',
           takes_request_key: true,
+          ...change,
         },
       });
     });
     await page.goto('/admin/users/announcements/new');
     const mail = page.getByRole('region', { name: 'Preview' }).locator('dl').locator('..');
     await expect(mail).toBeVisible();
-    const before = await mail.boundingBox();
+    const top = async (label: string) =>
+      (await mail.getByText(label, { exact: true }).boundingBox())?.y;
+    const places = async () => [await mail.boundingBox(), await top('Subject'), await top('From')];
+    const before = await places();
     answer();
+    await expect(mail).toContainText('Planned maintenance');
+    return { mail, places, before };
+  };
+
+  test(`at ${width} px the mail stays in its place where none can be sent`, async ({ page }) => {
+    const { mail, places, before } = await previewed(page, {
+      delivery_problem: 'Account mail is not configured, so this message cannot be sent.',
+      sender: null,
+    });
     await expect(page.getByText(/^Account mail is not configured/)).toBeVisible();
-    expect(await mail.boundingBox()).toEqual(before);
+    expect(await places()).toEqual(before);
     await expect(mail).toContainText('FromNot set up');
+  });
+
+  test(`at ${width} px a long sender does not move the mail`, async ({ page }) => {
+    const sender = 'The Example Laboratory Agent <announcements@agent.lab.example.test>';
+    const { mail, places, before } = await previewed(page, { sender });
+    await expect(mail.getByText(sender)).toBeVisible();
+    expect(await places()).toEqual(before);
   });
 }
 

@@ -325,7 +325,7 @@ export const accountAdminEn = english({
   'adminAccounts.mail.field.description': 'What it does',
   'adminAccounts.mail.to': 'To',
   'adminAccounts.mail.toAbout':
-    'Only verified email addresses receive it. Who gets it is fixed at the moment you send or schedule it. Closed accounts never get mail.',
+    'Only verified email addresses receive it. Who gets it is fixed at the moment you send or schedule it. Closed accounts never get mail. An approved account that is suspended counts as Withdrawn.',
   'adminAccounts.mail.access': 'Access',
   'adminAccounts.mail.account': 'Account',
   'adminAccounts.mail.when': 'When',

@@ -397,6 +397,30 @@ describe('the views and filters', () => {
     expect(status).toHaveTextContent('All accounts');
   });
 
+  it.each([
+    ['', '?'],
+    ['Suspended', '?state=suspended'],
+    ['Active', '?state=active'],
+  ])('take back with Withdrawn the state that it had set, from "%s"', async (chosen, before) => {
+    render(<PeoplePage />);
+    const panel = await openFilters();
+    const status = panel.getByRole('combobox', { name: 'Access' });
+    const state = panel.getByRole('combobox', { name: 'Account state' });
+    const address = (query: string) =>
+      waitFor(() => expect(`?${window.location.search.slice(1)}`).toBe(query));
+    if (chosen) chooseOption(state, chosen);
+    await address(before);
+    chooseOption(status, 'Withdrawn');
+    await address('?status=revoked&state=active');
+    chooseOption(status, 'All accounts');
+    await address(before);
+    // The view of that name is a choice of its own, which leaves nothing behind either.
+    fireEvent.click(within(views()).getByRole('button', { name: /Withdrawn/ }));
+    await address('?status=revoked&state=active');
+    chooseOption(status, 'Declined');
+    await address('?status=rejected');
+  });
+
   it('reach every status with every state, each leaving the other', async () => {
     render(<PeoplePage />);
     const panel = await openFilters();

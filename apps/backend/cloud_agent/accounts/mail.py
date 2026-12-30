@@ -164,7 +164,7 @@ def _lines(mail: AccountMail) -> tuple[str, list[str]]:
         ]
     if mail.kind == "bind_email":
         return f"Confirm your new {site} email address", [
-            f"Someone asked to use this address to sign in to an account at {site}.",
+            f"Someone asked to use this address to sign in to an account at {site.rstrip('.')}.",
             "To confirm it, visit:",
             link,
             "This link will expire in 24 hours. Until it is followed, the account keeps "

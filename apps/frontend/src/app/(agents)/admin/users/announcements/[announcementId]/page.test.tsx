@@ -127,7 +127,7 @@ describe('one announcement', () => {
     const names = held<Awaited<ReturnType<typeof lookupAccounts>>>();
     vi.mocked(lookupAccounts).mockReturnValue(names.promise);
     vi.mocked(admin.mailDetail).mockResolvedValue(
-      detail({}, [{ ...person(5, 'sent') }, { ...person(6, 'sent') }]),
+      detail({}, [person(5, 'sent'), person(6, 'sent'), person(7, 'sent')]),
     );
     render(<AnnouncementPage />);
     await screen.findAllByText('person5@example.test');
@@ -147,6 +147,7 @@ describe('one announcement', () => {
     await names.answer({ accounts: [named, unnamed] });
     expect(line('person5@example.test')).toBe('person5@example.test');
     expect(line('person6@example.test')).toBe('Unnamed user');
+    expect(line('person7@example.test')).toBe('No such user');
   });
 
   it('says of a cancelled one that nobody waits for it', async () => {
