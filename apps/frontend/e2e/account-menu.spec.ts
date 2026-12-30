@@ -55,8 +55,15 @@ for (const place of ['the sidebar', 'the task list of a phone'] as const) {
       await open(page);
       // The page's own download: one that came later would open the menu without a second press.
       await parts.refusal;
+      const failure = page.getByText('This part could not be loaded.');
       await press(page);
-      await expect(page.getByText('This part could not be loaded.')).toBeVisible();
+      await expect(failure).toBeVisible();
+      // Said once, however often it fails.
+      const refused = page.waitForEvent('requestfailed');
+      await press(page);
+      await refused;
+      await page.waitForTimeout(300);
+      expect(await failure.count()).toBe(1);
       await expect(page.getByRole('menu')).toHaveCount(0);
       parts.refuse(false);
       parts.release();

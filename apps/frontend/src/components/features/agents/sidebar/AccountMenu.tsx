@@ -112,7 +112,7 @@ function useOpenedPart(
     };
     part.load().then(
       () => settle() && setOpened(asked),
-      () => settle() && toast.error(t('common.partFailed')),
+      () => settle() && toast.error(t('common.partFailed'), { id: 'account-menu' }),
     );
     return () => {
       current = false;
