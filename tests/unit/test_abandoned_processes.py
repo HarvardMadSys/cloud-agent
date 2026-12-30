@@ -19,8 +19,8 @@ from fastapi import HTTPException
 from tests.support.model_urls import connection_url
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host import runtime_downloads, runtime_probe
 from cloud_agent_host.bounded_output import ReadyThread
+from cloud_agent_host.cli_versions import runtime_downloads, runtime_probe
 from cloud_agent_host.container import census_channel, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import (

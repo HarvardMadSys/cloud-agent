@@ -79,12 +79,11 @@ CONTROL PLANE  cloud_agent/
                 tokens
 
 HOST  cloud_agent_host/
-  programs      archive_relay  candidate_check  claimed_job  control_plane_answers
-                control_plane_client  ephemeral_sign_in  event_sender  manager_api
-                question_change_signals  runner  runtime_downloads  runtime_probe
-                runtime_probe_model  sandbox_incident_routes  sandbox_manager
-                sandbox_manager_client  sandbox_manager_profiling_policy  service
-                source_prefetch  source_preparation  terminal_session  turn  turn_log
+  programs      archive_relay  candidate_check  claimed_job  cli_versions
+                control_plane_answers  control_plane_client  ephemeral_sign_in  event_sender
+                manager_api  question_change_signals  runner  sandbox_incident_routes
+                sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
+                service  source_prefetch  source_preparation  terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment  kept_logins  launch  launch_record
                 loopback  member_setup  native_memories  native_process_input
@@ -321,6 +320,7 @@ The host package groups its modules by concern. Paths below are relative to
 | `workspace/` | Workspace files, Git views, downloads, and the commands behind them |
 | `resident/` | Live CLI processes in retained containers, and how each is launched and reused |
 | `environment/` | Repository environments: preparation, the group of a test or prebuild, and the setup script |
+| `cli_versions/` | Agent CLI versions downloaded on demand and their checks |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
 
 The top level keeps the process entry points (`runner.py`,
@@ -336,7 +336,6 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and what it measures of a call |
-| `runtime_downloads`, `runtime_probe`, `runtime_probe_model` | Agent CLI versions downloaded on demand and their checks |
 | `request_meter` | A member's model requests, as its loopback service reports them |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |

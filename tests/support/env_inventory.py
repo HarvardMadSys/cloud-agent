@@ -821,7 +821,7 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
     ("apps/backend/cloud_agent_host/container/docker_engine.py", "run_docker"): (
         "a Docker CLI call, configured by the host's Docker client variables"
     ),
-    ("apps/backend/cloud_agent_host/runtime_probe.py", "_context.spawn"): (
+    ("apps/backend/cloud_agent_host/cli_versions/runtime_probe.py", "_context.spawn"): (
         "docker exec for a runtime probe; its values pass by name, never in argv"
     ),
     ("apps/backend/cloud_agent_host/loopback/protocol_translator.py", "_exec_cli"): (

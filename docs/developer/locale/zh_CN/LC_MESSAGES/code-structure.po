@@ -1210,6 +1210,14 @@ msgid ""
 msgstr "仓库环境：准备、测试或预构建所用的沙箱组，以及安装脚本"
 
 #: ../developer/code-structure.md
+msgid "`cli_versions/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Agent CLI versions downloaded on demand and their checks"
+msgstr "按需下载的 Agent CLI 版本及其检查"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
@@ -1294,14 +1302,6 @@ msgid ""
 msgstr ""
 "runner 访问 Sandbox Manager 的客户端、Sandbox Manager "
 "拒绝调用时的应答、它持有的性能剖析策略副本，以及它对一次调用的测量"
-
-#: ../developer/code-structure.md
-msgid "`runtime_downloads`, `runtime_probe`, `runtime_probe_model`"
-msgstr ""
-
-#: ../developer/code-structure.md
-msgid "Agent CLI versions downloaded on demand and their checks"
-msgstr "按需下载的 Agent CLI 版本及其检查"
 
 #: ../developer/code-structure.md
 msgid "`request_meter`"

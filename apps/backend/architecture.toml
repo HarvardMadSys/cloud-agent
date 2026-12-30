@@ -75,11 +75,11 @@ package = "cloud_agent_host"
 max_exceptions = 0
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
-        "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
-        "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
-        "runtime_downloads", "runtime_probe", "runtime_probe_model", "sandbox_incident_routes",
-        "sandbox_manager", "sandbox_manager_client", "sandbox_manager_profiling_policy", "service",
-        "source_prefetch", "source_preparation", "terminal_session", "turn", "turn_log",
+        "archive_relay", "candidate_check", "claimed_job", "cli_versions", "control_plane_answers",
+        "control_plane_client", "ephemeral_sign_in", "event_sender", "manager_api",
+        "question_change_signals", "runner", "sandbox_incident_routes", "sandbox_manager",
+        "sandbox_manager_client", "sandbox_manager_profiling_policy", "service", "source_prefetch",
+        "source_preparation", "terminal_session", "turn", "turn_log",
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = [
         "archive", "member_manifest", "supervisor",
