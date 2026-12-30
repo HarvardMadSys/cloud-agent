@@ -8,8 +8,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from cloud_agent.domain.goals import GoalAction, GoalPauseReason, GoalReport, GoalReportParse
-from cloud_agent.goals.models import MAX_REASON_CHARS, GoalState
+from cloud_agent.domain.goals import (
+    MAX_REASON_CHARS,
+    GoalAction,
+    GoalPauseReason,
+    GoalReport,
+    GoalReportParse,
+    GoalState,
+)
 
 
 @dataclass(frozen=True)

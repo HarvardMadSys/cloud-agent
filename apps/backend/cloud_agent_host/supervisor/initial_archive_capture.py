@@ -35,14 +35,10 @@ from cloud_agent_host.supervisor.unresumed_writers import freeze_writers, thaw_w
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_lifecycle_state import Hold
-    from cloud_agent_host.supervisor.shared_session_state import (
-        SharedMemberManifest,
-        SharedSessionState,
-        _Group,
-        _Member,
-    )
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group, _Member
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 

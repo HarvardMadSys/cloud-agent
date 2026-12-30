@@ -1,0 +1,37 @@
+A round succeeds with a message behind it, and its owner may have no more turns queued.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_pending_messages #1: update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_pending_messages #1: update
+
+locks, in order
+  - agent_goal_wakeups new: update
+
+rows
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "finish"
+  trigger_ref: "job:turn-2"
+  state: "pending"
+  attempts: 0
+  detail: "the owner has as many turns waiting to start as allowed; retrying"
+  not_before: in 30 s
+  now: created_at, updated_at
+agent_jobs turn-2: updated
+  state: "running" -> "succeeded"
+  detail: null -> "ended succeeded"
+  goal_report_parse: null -> "absent"
+  renewed updated_at, revision
+agent_threads chat-1: updated
+  queue_settled_job_id: "turn-1" -> "turn-2"
+  renewed revision, last_activity_at

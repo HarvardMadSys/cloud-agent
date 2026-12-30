@@ -1,1 +1,1 @@
-"""Sandbox archives, restorable checkpoints, and verified deletion of stopped sandboxes."""
+"""Sandbox archives, restorable checkpoints, and the upload a deletion makes."""

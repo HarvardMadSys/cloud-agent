@@ -17,8 +17,8 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.manager_api.models import SharedForkRequest
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager_client import _group_identity
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.contract.manager_start import SharedSandboxIdentityRequest
 from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
 from cloud_agent_shared.sandbox_manager_wire import MEMBER_FIELDS, member_manifest

@@ -5,8 +5,8 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import QueueSweep, settle_waiting_queues
-from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 from cloud_agent.workers.attempts import REAP_INTERVAL_S

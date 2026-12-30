@@ -29,6 +29,7 @@ from cloud_agent_host.turn.source_preparation import (
     RepositoryNotFetched,
     WorktreeError,
 )
+from cloud_agent_shared.contract.manager_members import SETTLE
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -58,7 +59,10 @@ def _failed_run(
     def configure(control: Any, supervisor: Any, _finish: Any) -> None:
         control.redactor = SecretRedactor({"TOKEN": _TOKEN})
 
-        def fail(*_args: Any, **_kwargs: Any) -> None:
+        def fail(*args: Any, **_kwargs: Any) -> dict[str, Any]:
+            # Of the member's steps the settlement fails, the one after the prompt.
+            if call == "send_step" and args[0] is not SETTLE:
+                return {}
             raise error
 
         getattr(supervisor, call).side_effect = fail

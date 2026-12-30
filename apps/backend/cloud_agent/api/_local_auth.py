@@ -86,11 +86,11 @@ if TYPE_CHECKING:
 
     from fastapi import BackgroundTasks, Response
 
-    from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.accounts.mail import AccountMailer
     from cloud_agent.accounts.mail_retries import MailRetries
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.domain.accounts import AccountRecord
+    from cloud_agent.domain.agent_access import AgentAccess
     from cloud_agent.ports.accounts import LocalAccountRepository
 
 logger = get_logger(__name__)

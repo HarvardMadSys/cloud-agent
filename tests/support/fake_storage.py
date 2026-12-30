@@ -26,11 +26,11 @@ from cloud_agent.domain.conversation_refusals import (
     TurnAlreadyWaiting,
 )
 from cloud_agent.domain.execution import JobStreamState, ReportedEvent
+from cloud_agent.domain.goals import GoalConflict
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent.domain.trajectory import OwnTurn
 from cloud_agent.domain.turn_endings import Tries, wait_before_retry
-from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.storage.repositories.goals import _pause_detail

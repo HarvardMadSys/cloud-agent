@@ -31,8 +31,11 @@ from cloud_agent.domain.chameleon import (
     MAX_CHAMELEON_NODE_TYPES,
 )
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
-from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS, LastCopyReason
-from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_path
+from cloud_agent.domain.compute import (
+    DEFAULT_MOVE_OUT_BEFORE_SECONDS,
+    LastCopyReason,
+    validate_sandbox_storage_path,
+)
 from cloud_agent.schemas._datetimes import (
     AwareUtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )

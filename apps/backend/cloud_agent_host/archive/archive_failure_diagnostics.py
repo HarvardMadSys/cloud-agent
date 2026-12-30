@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
-from cloud_agent_host.archive.sandbox_deletion_diagnostics import _container, _render, _safe_id
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.logging_utils import get_logger
 
@@ -28,6 +27,29 @@ logger = get_logger("cloud_agent_host.archive_failure_diagnostics")
 _ARCHIVE_FAILURE_DIAGNOSTICS_ATTR = "_cloud_agent_archive_failure_diagnostics"
 _ARCHIVE_ERROR_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _ArchiveFailurePhase = Literal["initial", "fail_stop_final"]
+_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+_HEX = re.compile(r"[0-9a-f]{12,128}")
+
+
+def _safe_id(value: object) -> str:
+    return value if isinstance(value, str) and _ID.fullmatch(value) else "invalid"
+
+
+def _container(value: object) -> str:
+    """A Docker id's short form, as ``docker ps`` prints it."""
+    return value[:12] if isinstance(value, str) and _HEX.fullmatch(value) else "invalid"
+
+
+def _render(value: object) -> str:
+    """One value for the text format; a sentence is quoted."""
+    if isinstance(value, list):
+        return ",".join(map(str, value)) or "none"
+    if value is None:
+        return "unknown"
+    if isinstance(value, bool):
+        return str(value).lower()
+    text = str(value)
+    return f'"{text}"' if " " in text else text
 
 
 @dataclass(frozen=True)

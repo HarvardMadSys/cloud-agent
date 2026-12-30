@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -298,25 +299,19 @@ function QuestionDialog({
     </>
   );
   const skip = (
-    <button
-      type="button"
-      aria-disabled={submitting}
+    <Button
+      look={phone ? 'secondary' : 'ghost'}
+      held={submitting}
       onClick={() => onAnswer({}, true)}
-      className={`ui-button ui-button-held ${phone ? 'ui-button-secondary' : 'ui-button-ghost -ml-3 mr-auto'}`}
+      className={phone ? undefined : '-ml-3 mr-auto'}
     >
       {t('nativeQuestion.skip')}
-    </button>
+    </Button>
   );
   const send = (
-    <button
-      type="submit"
-      disabled={!complete}
-      aria-disabled={submitting}
-      aria-busy={submitting}
-      className="ui-button ui-button-primary ui-button-held"
-    >
+    <Button type="submit" look="primary" disabled={!complete} busy={submitting}>
       {t(submitting ? 'nativeQuestion.sending' : 'nativeQuestion.send')}
-    </button>
+    </Button>
   );
   if (phone)
     return (
@@ -352,14 +347,9 @@ function QuestionDialog({
         <>
           {skip}
           <div className="flex gap-3">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onDismiss}
-              className="ui-button ui-button-ghost"
-            >
+            <Button look="ghost" disabled={submitting} onClick={onDismiss}>
               {t('nativeQuestion.later')}
-            </button>
+            </Button>
             {send}
           </div>
         </>

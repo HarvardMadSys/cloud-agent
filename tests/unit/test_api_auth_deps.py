@@ -15,7 +15,6 @@ from starlette.datastructures import Headers
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET, LOCAL_SESSION_COOKIE
 from cloud_agent.api import deps
 from cloud_agent.api._local_auth import client_bucket
@@ -29,6 +28,7 @@ from cloud_agent.api.deps import (
     require_agent_access,
     verify_admin_access,
 )
+from cloud_agent.domain.agent_access import AgentAccess
 
 pytestmark = pytest.mark.asyncio
 

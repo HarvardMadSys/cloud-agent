@@ -22,7 +22,6 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection, says_missing
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_CHECKPOINT_LABEL,
@@ -31,6 +30,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
     RetainedChatLost,
     SandboxNotRunning,
+    checkpoint_image_reference,
 )
 from cloud_agent_host.container.docker_engine import run_docker
 from cloud_agent_host.container.sandbox import SandboxError

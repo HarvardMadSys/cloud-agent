@@ -11,8 +11,7 @@ import json
 import re
 from typing import Any
 
-from cloud_agent.domain.goals import GoalReport, ParsedGoalReport
-from cloud_agent.goals.models import MAX_REASON_CHARS
+from cloud_agent.domain.goals import MAX_REASON_CHARS, GoalReport, ParsedGoalReport
 
 GOAL_REPORT_FENCE = "cloud-agent-goal-report"
 _FENCE = f"```{GOAL_REPORT_FENCE}"

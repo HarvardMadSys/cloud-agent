@@ -18,7 +18,7 @@ from cloud_agent.api import uploads
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.attachments.models import MAX_ATTACHMENT_FILE_BYTES, AttachmentError
+from cloud_agent.domain.attachments import MAX_ATTACHMENT_FILE_BYTES, AttachmentError
 
 ROW = {
     "id": 7,

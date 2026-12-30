@@ -223,7 +223,7 @@ def test_every_port_import_exception_is_still_needed() -> None:
 def test_port_import_scanner_refuses_feature_modules() -> None:
     """Negative controls: type-only, relative and deferred imports are all seen."""
     sources = [
-        "from cloud_agent.goals.models import GoalInput",
+        "from cloud_agent.skills.models import SkillLimits",
         "if TYPE_CHECKING:\n    from cloud_agent.memory.agent_memory import MemoryTask",
         "from ..usage import owner_usage",
         "import cloud_agent_host.runner",

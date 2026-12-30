@@ -14,7 +14,6 @@ from tests.support.owners import CONNECTION_ID, connection_row
 from tests.support.services import use_services
 from tests.support.storage import AllCapabilities, EmptyAttachments
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import routes as agent_jobs_router, worker as agent_worker
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
@@ -25,6 +24,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.application import conversation_access, turn_claim
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 
 pytestmark = pytest.mark.asyncio
