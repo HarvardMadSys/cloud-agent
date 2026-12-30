@@ -161,7 +161,8 @@ test('a control that waits does not answer the pointer', async ({ page, request 
 test('a held button does not give way under a press', async ({ page, request }) => {
   const { retry, watch, icon } = await stoppedRun(page, request);
   const pressed = async (button: Locator, ...properties: string[]) => {
-    await button.hover({ force: true });
+    // Not by force: the outline of a task just opened may still lie over it, and take the press.
+    await button.hover();
     await page.mouse.down();
     await expect(button.and(page.locator(':active'))).toHaveCount(1);
     const style = await settled(button, ...properties);

@@ -34,7 +34,6 @@ vi.mock('@/lib/api/compute', () => ({
   createAutomaticComputeSetup: vi.fn(),
   saveComputeConnection: vi.fn(),
   validateComputeConnection: vi.fn(),
-  setComputePolicy: vi.fn(),
   getRetirementImpact: vi.fn(),
   extendComputeAllocation: vi.fn(),
   retireComputeAllocation: vi.fn(),
@@ -50,9 +49,6 @@ vi.mock('@/components/providers', () => ({
 vi.mock('@/lib/api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: async () => ({ entries: [], next_before: null }),
-}));
-vi.mock('./CloudLabAutoscaling', () => ({
-  default: () => <p>CloudLab auto-scaling controls</p>,
 }));
 
 function allocation(over: Partial<ComputeAllocation> = {}): ComputeAllocation {

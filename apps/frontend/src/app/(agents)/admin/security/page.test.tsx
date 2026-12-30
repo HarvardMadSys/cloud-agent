@@ -20,13 +20,8 @@ vi.mock('next/navigation', async (importOriginal) => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
-  })),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: vi.fn(async () => ({ pages: [], documents: {} })),
 }));
 vi.mock('@/lib/api/adminOverview', () => ({
   getSecurityChecks: vi.fn(),

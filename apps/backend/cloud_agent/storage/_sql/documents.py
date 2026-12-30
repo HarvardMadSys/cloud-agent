@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from cloud_agent import settings
+from cloud_agent.domain.signup_domains import SIGNUP_DOMAINS, domain_entries
 from cloud_agent.storage._sql.archive_document import ArchiveDocument
 from cloud_agent.storage._sql.autoscaling_document import AutoscalingDocument
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
@@ -49,6 +50,20 @@ def settings_snapshot(row: Any) -> tuple[int, dict[str, Any]]:
     return int(row["revision"]), dict(values)
 
 
+async def saved_settings(conn: Any) -> dict[str, Any]:
+    """The application settings as they are saved now, for a decision in this transaction.
+
+    Encoded, and without those that nobody has saved. A process adopts what another one saves a
+    few seconds later.
+    """
+    return settings_snapshot(await conn.fetchrow(_APPLICATION_SQL))[1]
+
+
+async def saved_setting(conn: Any, key: str) -> str:
+    """One of them that is no secret, with its default where nobody has saved it."""
+    return str((await saved_settings(conn)).get(key, settings.SETTINGS_BY_KEY[key].default))
+
+
 class ApplicationDocument(Document):
     """The application settings: one row, whose secrets are encrypted."""
 
@@ -90,6 +105,22 @@ class ApplicationDocument(Document):
     @override
     async def refusals(self, conn: Any) -> list[SettingRefusal]:
         return [self.refusal(key, str(refused)) for key, refused in self._found.items()]
+
+    @property
+    @override
+    def changes(self) -> dict[str, dict[str, Any]]:
+        changes = super().changes
+        if SIGNUP_DOMAINS in changes:
+            before, after = (
+                dict.fromkeys(domain_entries(values.get(SIGNUP_DOMAINS) or ""))
+                for values in (self.before, self.after)
+            )
+            # A longer list is cut in the record, where a domain at its end would be missing.
+            changes[SIGNUP_DOMAINS] |= {
+                "added": [entry for entry in after if entry not in before],
+                "removed": [entry for entry in before if entry not in after],
+            }
+        return changes
 
     @override
     async def write(self, conn: Any, *, raised: int = 1) -> int:

@@ -10,8 +10,7 @@ let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
   const { answer } = await heldAdministrator(page, 'few');
-  for (const read of ['queue', 'settings', 'hosts', 'servers', 'audit'] as const)
-    await answer(read);
+  for (const read of ['queue', 'hosts', 'servers', 'audit'] as const) await answer(read);
   server = new SettingsServer();
   server.changeElsewhere(
     { 'site.app_name': 'Course Agent' },
@@ -89,7 +88,26 @@ test('its rows in the Audit log ask about unsaved changes first', async ({ page 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('the notice of a save stands beside the drawer, not over its Close', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/settings/general');
+  await organization(page).fill('Another Lab');
+  await bar(page).getByRole('button', { name: 'Review' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  const toast = page.locator('[data-toasts] .ui-toast');
+  await expect(toast).toContainText('1 setting saved');
+  await openHistory(page);
+  await settled(page.locator('[data-toasts]'));
+  const [over, beside] = [await drawer(page).boundingBox(), await toast.boundingBox()];
+  expect(beside!.x + beside!.width).toBeLessThanOrEqual(over!.x);
+  await drawer(page).getByRole('button', { name: 'Close' }).click();
+  await expect(drawer(page)).toBeHidden();
+  await expect(toast).toBeVisible();
+});
+
 test('nothing in the drawer moves when the values arrive', async ({ page }) => {
+  // A date of another year is longer.
+  await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/admin/settings/general');
   await expect(nameField(page)).toHaveValue('Lab Agent');

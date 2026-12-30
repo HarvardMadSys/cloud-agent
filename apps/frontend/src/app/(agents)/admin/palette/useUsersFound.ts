@@ -10,8 +10,9 @@ import { adminUserHref } from '../adminLinks';
 import { useAdminView } from '../adminKept';
 import { accountsOffered } from '../reads/users';
 import { useAdminRead } from '../useAdminRead';
+import { peopleHref } from '../users/filters';
 import { accountLabel, accountName, signInLabel } from '../users/naming';
-import { bestFirst } from './bestFirst';
+import { bestFirst, FOUND, isNamed, type Findable } from './bestFirst';
 
 /** The pause in typing that the server is asked after. */
 export const USERS_DELAY_MS = 200;
@@ -20,24 +21,30 @@ export const USERS_FROM = 2;
 
 const ignoreDenied = () => {};
 
-function itemOf(account: AccountEntry, t: Translator): PaletteItem {
+/**
+ * What a person is called by. Everyone at one place has the same domain, so it is a part of that
+ * only where `asked` has an `@` too, as a whole email has.
+ */
+function namesOf({ label, kind = '' }: PaletteItem, asked: string): string[] {
+  return asked.includes('@') ? [label, kind] : [label, kind].map((name) => name.split('@')[0]);
+}
+
+function personOf(account: AccountEntry, asked: string, t: Translator): Findable<PaletteItem> {
   const signsIn = signInLabel(account);
   const label = accountName(account) ?? accountLabel(account, t);
-  const facts = [
-    signsIn === label || signsIn === account.id ? null : signsIn,
-    account.status === 'suspended' ? t('adminAccounts.state.suspended') : null,
-    account.status === 'deleted' ? t('adminAccounts.state.deleted') : null,
-  ];
-  return {
-    label,
-    href: adminUserHref(account.id),
-    kind: facts.filter(Boolean).join(' · ') || undefined,
-  };
+  const kind = signsIn === label || signsIn === account.id ? undefined : signsIn;
+  const state =
+    account.status === 'suspended' || account.status === 'deleted'
+      ? t(`adminAccounts.state.${account.status}`)
+      : undefined;
+  const item = { label, href: adminUserHref(account.id), kind, state };
+  return { item, names: namesOf(item, asked), words: [label, kind ?? ''] };
 }
 
 /**
- * The accounts that `asked` finds, once typing pauses. Until their answer is here, those of the one
- * before stay, as far as they have the words that are typed now.
+ * The accounts that `asked` finds, once typing pauses, those first whose name or email begins with
+ * it. Until their answer is here, those of the one before stay, as far as they have the words that
+ * are typed now.
  */
 export function useUsersFound(asked: string): Omit<PaletteGroup, 'key' | 'name'> {
   const t = useT();
@@ -51,15 +58,21 @@ export function useUsersFound(asked: string): Omit<PaletteGroup, 'key' | 'name'>
   );
   const [last, setLast] = useState(data);
   if (data && data !== last) setLast(data);
-  const reading = settled !== asked || loading;
-  const failed = settled === asked && error ? `Could not search the users: ${error}` : null;
-  if (settled === asked && data) {
-    return { items: data.accounts.map((one) => itemOf(one, t)), reading, failed };
-  }
-  const earlier = (last?.accounts ?? []).map((account) => {
-    const item = itemOf(account, t);
-    return { item, names: [item.label, item.kind ?? ''], words: [] };
-  });
-  const still = bestFirst(earlier, asked);
-  return { items: still.length ? still : null, reading, failed };
+  const answer = settled === asked ? data : null;
+  const people = ((answer ?? last)?.accounts ?? []).map((account) => personOf(account, asked, t));
+  const best = bestFirst(people, asked);
+  // Also those that the server found by what is not shown, such as a phone number.
+  const rest = answer ? people.map(({ item }) => item).filter((item) => !best.includes(item)) : [];
+  const items = [...best, ...rest].slice(0, FOUND);
+  return {
+    items: answer || items.length ? items : null,
+    more:
+      answer && people.length > FOUND
+        ? { label: 'More in Users', href: peopleHref(new URLSearchParams({ q: asked }).toString()) }
+        : undefined,
+    people: true,
+    named: items.length > 0 && isNamed(namesOf(items[0], asked), asked),
+    reading: settled !== asked || loading,
+    failed: settled === asked && error ? `Could not search the users: ${error}` : null,
+  };
 }

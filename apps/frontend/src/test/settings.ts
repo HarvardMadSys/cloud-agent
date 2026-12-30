@@ -8,14 +8,22 @@ import type {
   SettingChange,
   SettingsPageView,
   SettingState,
+  SetupState,
 } from '@/lib/api/adminConfiguration';
 
+import serverSettings from './serverSettings.json';
 import pages from './settingsPages.json';
 
 /** What the control plane publishes. A test of the control plane keeps the file as it is. */
 export const SETTINGS_PAGES = pages as unknown as SettingsPageView[];
 
+/** What it publishes for the page of one server: its own settings, and those of its lease. */
+export const SERVER_SETTINGS = serverSettings as unknown as Pick<Configuration, 'server' | 'lease'>;
+
 type States = Record<string, Partial<SettingState>>;
+type Saving = ConfigurationChange['documents'][number];
+type Document = Saving['document'];
+type Definition = SettingsPageView['groups'][number]['settings'][number];
 
 const DEFINITIONS = SETTINGS_PAGES.flatMap(({ groups }) =>
   groups.flatMap(({ settings }) => settings),
@@ -24,21 +32,48 @@ const DEFINITIONS = SETTINGS_PAGES.flatMap(({ groups }) =>
 /** `document/key` of every setting. */
 export const SETTING_IDS = DEFINITIONS.map(({ document, key }) => `${document}/${key}`);
 
+/** Of a deployment that needs nothing more. */
+export const SET_UP: SetupState = { required: false, groups: [], bootstrap_missing: [] };
+
+/** The default of a setting: the value of another document, where it has the one of that. */
+const defaultIn = (states: States, { key, default: usual, default_from: from }: Definition) =>
+  (from && states[`${from}/${key}`]?.value) ?? usual;
+
+/** The pages as they are published while `states` is saved. */
+const pagesOf = (states: States): SettingsPageView[] =>
+  SETTINGS_PAGES.map((page) => ({
+    ...page,
+    groups: page.groups.map((group) => ({
+      ...group,
+      settings: group.settings.map((one) =>
+        one.default_from ? { ...one, default: defaultIn(states, one) } : one,
+      ),
+    })),
+  }));
+
 /** Everything at its default but `states`, which are named `document/key`. */
 export function configurationOf(
   states: States = {},
   documents: Record<string, object> = {},
+  setup: SetupState = SET_UP,
 ): Configuration {
   const found: Record<string, { revision: number; settings: Record<string, SettingState> }> = {};
   for (const definition of DEFINITIONS) {
-    const { document, key, secret } = definition;
+    const { document, key, secret, default_from: from } = definition;
     found[document] ??= { revision: 1, settings: {}, ...documents[document] };
     found[document].settings[key] = {
-      ...(secret ? { configured: false } : { value: definition.default }),
+      ...(secret ? { configured: false } : { value: defaultIn(states, definition) }),
+      // One that has the default of another document says so while it has no value of its own.
+      ...(from && !(`${document}/${key}` in states) ? { follows_default: true } : {}),
       ...states[`${document}/${key}`],
     };
   }
-  return { pages: SETTINGS_PAGES, documents: found } as Configuration;
+  return {
+    pages: pagesOf(states),
+    ...SERVER_SETTINGS,
+    documents: found,
+    setup,
+  } as Configuration;
 }
 
 /** Who saves elsewhere, as the audit trail tells it. */
@@ -69,12 +104,17 @@ function recorded(value: unknown) {
 }
 
 /** Reads and saves as the control plane does, one revision for every document. */
-export function settingsServer(states: States = {}, documents: Record<string, object> = {}) {
+export function settingsServer(
+  states: States = {},
+  documents: Record<string, object> = {},
+  setup: SetupState = SET_UP,
+) {
   const saved = structuredClone(states);
   /** Of each document, newest first. */
   const records = new Map<string, SettingChange[]>();
   const revisions = new Map<string, number>();
   let saves = 0;
+  const left = { setup };
   const read = () =>
     configurationOf(
       saved,
@@ -84,9 +124,12 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
           { ...documents[document], revision: revisions.get(document) ?? 1 },
         ]),
       ),
+      left.setup,
     );
-  const definitionOf = (document: string, key: string) =>
-    DEFINITIONS.find((one) => one.document === document && one.key === key)!;
+  const definitionOf = (document: string, key: string) => {
+    const found = DEFINITIONS.find((one) => one.document === document && one.key === key)!;
+    return { ...found, default: defaultIn(saved, found) };
+  };
   const stateOf = (document: string, key: string) =>
     read().documents[document as 'application']?.settings[key];
   /** Nobody can tell of a secret. */
@@ -105,20 +148,42 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
     const changed = since.length && (secret || differs(document, key, since.at(-1)?.previous));
     return changed ? { by: since[0].by!.actor_label!, at: since[0].at! } : undefined;
   };
+  /** The same of one that another setting depends on, with its value then and now. */
+  const related = (document: Document, key: string, reviewed: number) => {
+    const by = changeOf(document, key, reviewed);
+    if (!by) return [];
+    const first = (records.get(document) ?? []).findLast(
+      (one) => Number(one.revision) > reviewed && one.key === key,
+    );
+    const { default: usual } = definitionOf(document, key);
+    const value = stateOf(document, key)!.value!;
+    return [{ document, key, value, previous: first?.previous ?? usual ?? null, ...by }];
+  };
+  /** The changed defaults of new servers that auto-scaling would store, being turned on. */
+  const defaultsChanged = ({ document, changes, defaults_revision: after }: Saving) => {
+    if (document !== 'autoscaling' || changes.enabled !== true) return {};
+    const own = (key: string) => `${document}/${key}` in saved || key in changes;
+    const also = DEFINITIONS.filter((one) => one.default_from && !own(one.key)).flatMap(
+      ({ key, default_from: from }) => related(from as Document, key, after ?? 0),
+    );
+    return also.length
+      ? { also_changed: also, defaults_revision: revisions.get('compute') ?? 1 }
+      : {};
+  };
   /** What of `change` somebody else saved since it was reviewed, for which it is refused. */
   const changedSince = (change: ConfigurationChange): ChangedSetting[] =>
-    change.documents.flatMap(({ document, reviewed_revision: oldest, reviewed: own, changes }) =>
-      Object.entries(changes).flatMap(([key, value]): ChangedSetting[] => {
+    change.documents.flatMap((sent) => {
+      const { document, reviewed_revision: oldest, reviewed: own, changes } = sent;
+      return Object.entries(changes).flatMap(([key, value]): ChangedSetting[] => {
         if (!differs(document, key, value)) return [];
         const reviewed = Number(own?.[key] ?? oldest);
         const { secret, sent_to: sentTo } = definitionOf(document, key);
         const itself = changeOf(document, key, reviewed);
-        const destinations = (value === null ? [] : (sentTo ?? [])).flatMap((place) => {
-          const moved = place in changes ? undefined : changeOf(document, place, reviewed);
-          const { value: now } = stateOf(document, place) ?? {};
-          return moved ? [{ document, key: place, value: now!, ...moved }] : [];
-        });
-        if (!itself && !destinations.length) return [];
+        const destinations = (value === null ? [] : (sentTo ?? [])).flatMap((place) =>
+          place in changes ? [] : related(document, place, reviewed),
+        );
+        const defaults = key === 'enabled' ? defaultsChanged(sent) : {};
+        if (!itself && !destinations.length && !defaults.also_changed) return [];
         const state = stateOf(document, key);
         return [
           {
@@ -128,10 +193,11 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
             revision: revisions.get(document) ?? 1,
             ...itself,
             ...(destinations.length ? { destinations } : {}),
+            ...defaults,
           },
         ];
-      }),
-    );
+      });
+    });
   /** Saves whatever the revision that was reviewed: also what another administrator does. */
   const save = (
     change: ConfigurationChange,
@@ -152,7 +218,9 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
         const state = definition.secret
           ? { configured: value !== null }
           : { value: (value ?? definition.default) as SettingState['value'] };
-        saved[`${document}/${key}`] = { ...state, ...(read_only && { read_only }) };
+        // Without a value of its own it has the default of the other document again.
+        if (value === null && definition.default_from) delete saved[`${document}/${key}`];
+        else saved[`${document}/${key}`] = { ...state, ...(read_only && { read_only }) };
         const usual = DEFAULTS_RECORDED.includes(document) ? definition.default : null;
         const values = definition.secret
           ? [configured ?? false, value !== null]
@@ -219,5 +287,7 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
       });
     return { changes, next_before: left.length > limit ? left[limit - 1].id : null };
   };
-  return { read, save, savesOf, changedSince, history, historyOf };
+  /** Something has been set up, or is needed now. */
+  const needs = (now: SetupState) => void (left.setup = now);
+  return { read, save, savesOf, changedSince, history, historyOf, needs };
 }

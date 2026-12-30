@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { Change, SettingField } from '@/components/features/admin/values/types';
-import {
-  useValueEditor,
-  type ValueReader,
-} from '@/components/features/admin/values/useValueEditor';
+import { useReadSiteAgain } from '@/components/providers/SiteConfigProvider';
+import type { Change, Save, SettingField } from '@/components/features/admin/values/types';
+import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { idOf } from '@/components/features/admin/values/words';
 import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
+import { useLoadWhen } from '@/lib/onDemand';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { usePoll } from '@/lib/usePoll';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -29,7 +28,9 @@ import {
   type ServerChoices,
   type Subject,
 } from './catalogue';
-import { configurationSave } from './configurationSave';
+import type { ConfigurationStore } from './configurationSave';
+import { domainsRefused } from './domainEntries';
+import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
@@ -38,15 +39,59 @@ const LOOKED_THROUGH = 10;
 const NOTHING: Catalogue = {
   subjects: [],
   fields: [],
-  published: [],
+  ofOneServer: [],
   definitions: new Map(),
   when: new Map(),
+  defaultsIn: new Map(),
 };
+
+/** What sends a save and reads its answer. It comes with the first change, as the review does. */
+const saving = () => import('./configurationSave');
+const SAVING = { load: () => saving().then(noop) };
+const NOT_SENT =
+  'Nothing was saved, because a part of this page could not be loaded. ' +
+  'Check your connection, or reload the page.';
+
+function saveIn(store: ConfigurationStore): Save {
+  return async (changes, note) => {
+    const code = await saving().catch(() => null);
+    return code ? code.configurationSave(store)(changes, note) : { failed: NOT_SENT };
+  };
+}
 
 /** What a recovery token reads is kept nowhere: it goes with the page. */
 function setupView(token: string): AdminView<Configuration> {
   const read = () => setupConfiguration(token);
   return { last: () => null, read, reread: read, keep: () => undefined };
+}
+
+/** The names and links of the site that `configuration` has, to tell them from others. */
+const siteIn = ({ documents }: Configuration) =>
+  JSON.stringify(
+    Object.entries(documents.application?.settings ?? {})
+      .filter(([key]) => key.startsWith('site.'))
+      .map(([key, { value }]) => [key, value]),
+  );
+
+/**
+ * Tells the app of new names and links of the site, whichever read of the settings brings them: the
+ * one after a save, or a later one where the answer to that save was lost.
+ */
+function useSiteFollowed(first: Configuration | null) {
+  const readSiteAgain = useReadSiteAgain();
+  const known = useRef(first && siteIn(first));
+  return useCallback(
+    (read: Configuration) => {
+      const [before, now] = [known.current, siteIn(read)];
+      known.current = now;
+      if (before === null || before === now) return;
+      readSiteAgain().catch(() => {
+        // The next read of the settings tries again.
+        if (known.current === now) known.current = before;
+      });
+    },
+    [readSiteAgain],
+  );
 }
 
 /** The configuration, read at once and every half minute, and the way to save it. */
@@ -71,6 +116,7 @@ function useConfigurationRead(
   latest.current = shown?.data ?? null;
   /** The reads in the order they were sent: a late answer never replaces a newer one. */
   const order = useRef({ sent: 0, answered: 0 });
+  const followSite = useSiteFollowed(latest.current);
 
   const take = useCallback(
     async (read: () => Promise<Configuration>) => {
@@ -78,6 +124,8 @@ function useConfigurationRead(
       const isNews = () => mounted.current && mine > order.current.answered;
       try {
         const data = await read();
+        // Undo saves, and reads again, on any page.
+        if (mine > order.current.answered) followSite(data);
         if (isNews()) {
           order.current.answered = mine;
           // The kept one is the same object where nothing has changed.
@@ -94,7 +142,7 @@ function useConfigurationRead(
         throw cause;
       }
     },
-    [view, mounted, onDenied],
+    [view, mounted, onDenied, followSite],
   );
   const load = useCallback(() => take(view.read).then(noop, noop), [take, view]);
   const retry = useCallback(async () => {
@@ -117,7 +165,7 @@ function useConfigurationRead(
   );
   const save = useMemo(
     () =>
-      configurationSave({
+      saveIn({
         current: async () => latest.current ?? (await view.read()),
         readAgain,
         recorded: recoveryToken ? undefined : recorded,
@@ -179,7 +227,7 @@ export function useConfiguration({
   const saved = useMemo(
     () =>
       new Map(
-        catalogue.published.map((field) => [
+        catalogue.fields.map((field) => [
           idOf(field),
           savedIn(configuration!, catalogue, servers, field),
         ]),
@@ -190,33 +238,43 @@ export function useConfiguration({
     (field: SettingField) => saved.get(idOf(field)) ?? { value: field.default, revision: 0 },
     [saved],
   );
+  const resolve = useMemo(
+    () => poolField(catalogue, servers, (field) => savedOf(field).value),
+    [catalogue, servers, savedOf],
+  );
   const [wanted, setWanted] = useState<Wanted | null>(null);
   const show = (field: SettingField) => {
-    const subject = catalogue.subjects.find((one) => fieldsOf(one).includes(field));
+    const holds = (one: Subject) => fieldsOf(one).some((other) => idOf(other) === idOf(field));
+    const subject = catalogue.subjects.find(holds);
     if (!subject) return;
     onSubject(subject);
     setWanted(field);
   };
-  // One that cannot be used is shown wherever it is, since it has to be replaced.
-  const applies = (field: SettingField, valueOf: ValueReader) =>
-    savedOf(field).problem !== undefined || appliesIn(catalogue, field, valueOf);
   const editor = useValueEditor({
     fields: catalogue.fields,
     savedOf,
     save,
     readAgain: async (field) => savedIn(await read.readAgain(), catalogue, servers, field),
-    applies,
+    // One that cannot be used is shown wherever it is, since it has to be replaced.
+    applies: (field, valueOf) =>
+      savedOf(field).problem !== undefined || appliesIn(catalogue, field, valueOf),
+    resolve,
+    keeper: keepsDefaults,
+    along: (field, to) => accountWith(catalogue, (one) => savedOf(one).value, field, to),
     governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
-    check: (changes: Change[]) =>
-      configuration
-        ? secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)
-        : {},
+    check: (changes: Change[], valueOf) => ({
+      ...domainsRefused(changes, catalogue),
+      ...(configuration &&
+        secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)),
+      ...unfitPool(changes, valueOf),
+    }),
     onShow: show,
   });
+  useLoadWhen(editor.unsaved.length > 0, SAVING);
 
   /**
-   * Shows the setting `key`, or what it depends on where it does not apply. Two subjects may each
-   * have one of that name: the one of `subject` comes first.
+   * Shows the setting `key`, or what it depends on where it does not apply. Auto-scaling has some
+   * of the settings of new servers again: the one of `subject` comes before the others.
    */
   const reveal = (key: string, subject?: string | null) => {
     const named = catalogue.fields.filter((one) => one.key === key);
@@ -226,12 +284,10 @@ export function useConfiguration({
   };
   const found = useCallback(() => setWanted(null), []);
 
-  // The editor has the settings with a row. The others are changed in forms, and count as saved.
-  const valueOf: ValueReader = (setting) =>
-    editor.valueOf(setting) ?? saved.get(idOf(setting))?.value;
+  const applying = new Map(editor.fields.map((field) => [idOf(field), field]));
   /** The setting to show for `field`: itself while it applies, else what to change first. */
   const insteadOf = (field: SettingField) =>
-    applies(field, valueOf) ? field : governorOf(catalogue, field, valueOf);
+    applying.get(idOf(field)) ?? governorOf(catalogue, field, editor.valueOf);
 
   return { ...read, catalogue, savedOf, editor, insteadOf, reveal, wanted, found };
 }

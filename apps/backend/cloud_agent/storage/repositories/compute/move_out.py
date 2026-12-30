@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.sandbox_archive.sandbox_archive import (
     DELETION_ARCHIVE_PREFIX,
     deletion_archive_key,
@@ -175,11 +174,11 @@ def _finished_deletion(row: Any) -> dict[str, Any]:
     }
 
 
-class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class MoveOutMixin(ComputeRepositoryBase):
     """Groups still to move off a Host, what they left behind, and reclaimed groups."""
 
-    @override
     async def unmoved_groups(self, *, allocation_id: str) -> int:
+        """Count the groups still held only by this allocation's Hosts."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(
@@ -191,17 +190,24 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 )
             )
 
-    @override
     async def authorize_superseded_removals(
         self, *, host: str, containers: list[dict[str, Any]], operation_id: str
     ) -> list[dict[str, Any]]:
+        """Record which containers ``host`` reports its moved groups left behind.
+
+        See :func:`~cloud_agent.storage._sql.hosts.authorize_superseded_removals`.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             return await authorize_superseded_removals(conn, host, containers, operation_id)
 
-    @override
     async def authorize_erased_removals(
         self, *, host: str, containers: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
+        """Record that ``host`` is to remove these containers of closed accounts' sandboxes.
+
+        Of ``containers``, those :data:`~cloud_agent.storage._sql.hosts.ERASED_COPY_SQL` allows,
+        with the ``request_id`` to send. A repeat answers the same ones.
+        """
         asked = {str(item["container_id"]) for item in containers}
         async with self._pool.acquire() as conn, conn.transaction():
             authorized = await authorize_superseded_removals(
@@ -209,8 +215,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
         return [item for item in authorized if item["container_id"] in asked]
 
-    @override
     async def record_superseded_removal(self, *, request_id: str) -> None:
+        """Record that the Host confirmed an authorized removal."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_superseded_container_removals SET removed_at = NOW() "
@@ -218,8 +224,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 request_id,
             )
 
-    @override
     async def superseded_removals(self, *, hosts: list[str]) -> int:
+        """Count the confirmed removals of containers left behind on ``hosts``."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(
@@ -229,8 +235,15 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 )
             )
 
-    @override
     async def recorded_host_state(self, *, host: str) -> dict[str, Any]:
+        """The receipts ``host`` keeps on disk that the control plane recorded.
+
+        Each sandbox's latest checkpoint captured there, each confirmed
+        removal of a container left behind there, each finished deletion of a
+        sandbox there, and each request for one that ended without success. Also
+        each deleted sandbox that was once there, and each erased one, wherever
+        it was. See ``RecordedHostState``.
+        """
         async with self._pool.acquire() as conn:
             checkpoints = await conn.fetch(
                 """SELECT DISTINCT ON (sandbox_id)
@@ -275,8 +288,15 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             "deleted": {str(row["sandbox_id"]): int(row["generation"]) for row in deleted},
         }
 
-    @override
     async def move_out_report(self, *, allocation_id: str) -> dict[str, Any]:
+        """Whether this allocation's groups are moving out, why not, and what stays.
+
+        ``moving`` is whether its ``move_out`` hold is in place, ``blocker`` the
+        reason code a move could not start or continue with now (``None`` when
+        it can), ``unmoved`` the groups still held only by its Hosts, and
+        ``unmovable`` those that will stay whatever happens: no checkpoint
+        covers them, or their image cannot be pulled elsewhere.
+        """
         async with self._pool.acquire() as conn:
             hosts = await _allocation_hosts(conn, allocation_id)
             moving = bool(
@@ -303,8 +323,24 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             "unmovable": int(counts["unmovable"]),
         }
 
-    @override
     async def lose_reclaimed_groups(self, *, allocation_id: str, quiet_seconds: int) -> list[str]:
+        """Mark LOST each group that went with a machine its provider reclaimed.
+
+        Once the provider confirms the allocation ``terminated``, its disk is
+        gone, and with it the only Docker copy of every group its Hosts still
+        hold. A stopped group its checkpoint covers goes ``cold`` instead, so
+        that another Host can restore it: most did when the end was observed
+        (``observe_allocation``), and one whose checkpoint was recorded after
+        that does here. The rest can never continue. Leaving them bound to the
+        Host would queue their chats' messages forever and keep the Host from
+        being removed, so each becomes ``lost`` as a confirmed Docker data loss
+        does, and its queued turns fail with a reason.
+
+        No group is marked lost while its Host beat within ``quiet_seconds`` or
+        it has a turn, claim or Fork in flight; the attempt reaper settles
+        those first, and a later pass takes the group. Returns the groups
+        marked lost.
+        """
         async with self._pool.acquire() as conn:
             candidates = await conn.fetch(
                 f"SELECT g.id {_ENDED_MACHINE_GROUPS_SQL} "
@@ -386,8 +422,11 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 await end_turns(conn, ContextLost(member["thread_id"], _RECLAIMED_CAUSE))
         return True
 
-    @override
     async def recorded_containers(self, *, host: str) -> set[str]:
+        """The ids of the containers of undeleted sandboxes that only this Host holds.
+
+        Those of sandboxes recorded as lost are among them.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""SELECT g.container_id FROM agent_sandboxes g
@@ -397,8 +436,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
         return {row["container_id"] for row in rows}
 
-    @override
     async def undeleted_sandboxes(self, sandbox_ids: Collection[str]) -> set[str]:
+        """Those of ``sandbox_ids`` that are not deleted, also while a deletion is under way."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT g.id FROM agent_sandboxes g WHERE g.id=ANY($1::text[]) "
@@ -407,8 +446,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
         return {row["id"] for row in rows}
 
-    @override
     async def running_attempts(self, *, host: str) -> int:
+        """Count the turns a Host is executing now."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(
@@ -417,8 +456,12 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 )
             )
 
-    @override
     async def work_beside_turns(self, *, host: str) -> int:
+        """Count what else a stop of ``host`` would cut off now.
+
+        Environment runs, sign-ins before a task, and Forks being made in its sandboxes. One
+        whose lease has lapsed does not count.
+        """
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(

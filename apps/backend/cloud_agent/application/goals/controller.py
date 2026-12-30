@@ -21,7 +21,7 @@ from cloud_agent.application.conversation_access import (
 from cloud_agent.application.goals.decision import GoalContext, decide
 from cloud_agent.application.goals.prompts import render_round_prompt
 from cloud_agent.application.goals.retry_policy import capped_backoff, is_exhausted, wakeup_backoff
-from cloud_agent.application.pending_messages import settle_queue
+from cloud_agent.application.messages.pending_messages import settle_queue
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.goals import (
     GOAL_REPORT_RUNTIMES,
@@ -34,6 +34,7 @@ from cloud_agent.domain.goals import (
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING, QueuedTurnLimitReached
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.entitlement import (
+    GitHubReconnectRequired,
     RepoAccessUnavailable,
     RepoRenamed,
     RepoWithheld,
@@ -375,7 +376,9 @@ async def _check_access(
             reason="access_denied",
             message=(
                 str(repositories.reason)
-                if isinstance(repositories.reason, RepoRenamed | RepoWithheld)
+                if isinstance(
+                    repositories.reason, GitHubReconnectRequired | RepoRenamed | RepoWithheld
+                )
                 else "this conversation no longer has access to its repository"
             ),
         )

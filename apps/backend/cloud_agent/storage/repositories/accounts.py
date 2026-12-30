@@ -1,7 +1,15 @@
-"""Postgres implementation of the local-account port: accounts, admission and termination.
+"""Local accounts in Postgres: accounts, admission and termination.
 
 Sessions, credentials, policy tables, broadcasts and teams are mixins in their own modules.
 The lock order is in :mod:`cloud_agent.storage._sql.local_accounts`.
+
+Every method that changes an account or its admission bumps the account's one version in the same
+transaction, and every administrator change writes its audit row there too.
+
+Every method that verifies an account's identity, as a sign-up, a link or a code does, approves the
+account there too where the settings as they are saved then do, unless an administrator has decided
+on it. When they cannot be read the method raises and has changed nothing, so an emailed link or
+code still works.
 """
 
 from __future__ import annotations
@@ -14,7 +22,20 @@ from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
-from cloud_agent.accounts.policy import admin_emails
+from cloud_agent.accounts.policy import (
+    POLICY_ACTOR,
+    PROVIDER_ACTOR,
+    admin_emails,
+    provider_approves,
+    signup_policy,
+)
+from cloud_agent.domain.account_records import (
+    AdminActionResult,
+    EmailVerifiedBy,
+    ErasureResult,
+    PasswordLogin,
+    TerminationAttempt,
+)
 from cloud_agent.domain.accounts import (
     ACCESS_GRANTING_ACTIONS,
     AccountNotFound,
@@ -30,15 +51,8 @@ from cloud_agent.domain.accounts import (
     refuse_undone_by_admin_list,
     require_actor_admin,
 )
-from cloud_agent.ports.accounts import (
-    AdminActionResult,
-    EmailVerifiedBy,
-    ErasureResult,
-    LocalAccountRepository,
-    PasswordLogin,
-    TerminationAttempt,
-)
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
+from cloud_agent.storage._sql.documents import saved_settings
 from cloud_agent.storage._sql.erasure_leftovers import account_holders, record_no_copies
 from cloud_agent.storage._sql.local_accounts import (
     ACCESS_ENDED_SQL,
@@ -75,8 +89,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Collection
     from datetime import datetime
 
+    from cloud_agent.domain.account_records import IdentifierKind, ImportedIdentity
     from cloud_agent.domain.accounts import AccountValues, AdmissionEdit
-    from cloud_agent.ports.accounts import IdentifierKind, ImportedIdentity
 
 #: Termination passes one process runs at once. Each holds one connection for
 #: its lock and borrows others only briefly, so three leave most of the pool free.
@@ -287,16 +301,14 @@ class PostgresLocalAccountRepository(
     PolicyMixin,
     BroadcastsMixin,
     TeamsMixin,
-    LocalAccountRepository,
 ):
-    """Local accounts over the control plane's pool."""
+    """Accounts, sign-in credentials, sessions, browsers and the waiting list, over the pool."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
         self._termination_slots = asyncio.Semaphore(TERMINATION_CONCURRENCY)
 
-    @override
     async def create_account(
         self,
         *,
@@ -309,6 +321,14 @@ class PostgresLocalAccountRepository(
         tos_accepted: bool = False,
         purpose: str | None = None,
     ) -> bool:
+        """Create an email-and-password account; ``False`` if the email is taken.
+
+        The email starts unverified, or verified by ``policy`` (verification
+        is off: accepted, not proven) or ``operator`` (made on the command
+        line). ``purpose`` submits the Agent application at once, as a
+        signup that waits for approval does; otherwise the account has not
+        applied yet. The approval policy does not decide on an ``operator``'s.
+        """
         return await self._create(
             account_id,
             [("email", email, email_normalized, email_verified_by)],
@@ -316,9 +336,9 @@ class PostgresLocalAccountRepository(
             user_name=user_name,
             tos_accepted=tos_accepted,
             purpose=purpose,
+            signs_up=email_verified_by != "operator",
         )
 
-    @override
     async def create_login_name_account(
         self,
         *,
@@ -327,6 +347,7 @@ class PostgresLocalAccountRepository(
         password_hash: str,
         user_name: str | None = None,
     ) -> bool:
+        """Create an account that signs in by login name; ``False`` if the name is taken."""
         return await self._create(
             account_id,
             [("login_name", login_name, login_name, "operator")],
@@ -336,7 +357,6 @@ class PostgresLocalAccountRepository(
             purpose=None,
         )
 
-    @override
     async def create_phone_account(
         self,
         *,
@@ -346,6 +366,7 @@ class PostgresLocalAccountRepository(
         tos_accepted: bool,
         purpose: str | None,
     ) -> bool:
+        """Create an account proven by a phone code, without a password; ``False`` if taken."""
         return await self._create(
             account_id,
             [("phone", phone, phone, "code")],
@@ -353,12 +374,20 @@ class PostgresLocalAccountRepository(
             user_name=user_name,
             tos_accepted=tos_accepted,
             purpose=purpose,
+            signs_up=True,
         )
 
-    @override
     async def create_provider_account(
         self, *, account_id: str, subject: str, identity_key: str
     ) -> bool:
+        """Create an account proven by the identity provider, without a password.
+
+        The identity is verified by ``provider``, so the account may sign in at
+        once. The Terms are recorded as accepted: the button that starts the
+        sign-in says that continuing accepts them. It has not applied for Agent
+        use; the provider's own setting may approve it, as the approval policy
+        may. ``False`` if the provider account is linked to an account already.
+        """
         return await self._create(
             account_id,
             [("provider", subject, identity_key, "provider")],
@@ -366,10 +395,11 @@ class PostgresLocalAccountRepository(
             user_name=None,
             tos_accepted=True,
             purpose=None,
+            signs_up=True,
         )
 
-    @override
     async def find_provider_account(self, identity_key: str) -> AccountRecord | None:
+        """The account linked to an identity provider account, deleted or not, or ``None``."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE v.value_normalized = $1",
@@ -377,7 +407,6 @@ class PostgresLocalAccountRepository(
             )
         return record(row) if row is not None else None
 
-    @override
     async def import_account(
         self,
         *,
@@ -387,6 +416,11 @@ class PostgresLocalAccountRepository(
         user_name: str | None,
         actor_id: str,
     ) -> bool:
+        """Create an approved, imported account; ``False`` if any of its identifiers is taken.
+
+        Created and approved in one audited transaction, so a run that stops
+        part way leaves each account either absent or approved, never waiting.
+        """
         return await self._create(
             account_id,
             [(i.kind, i.value, i.value, "operator" if i.verified else None) for i in identities],
@@ -406,6 +440,7 @@ class PostgresLocalAccountRepository(
         user_name: str | None,
         tos_accepted: bool,
         purpose: str | None,
+        signs_up: bool = False,
         approved_by: str | None = None,
     ) -> bool:
         try:
@@ -459,12 +494,16 @@ class PostgresLocalAccountRepository(
                         account_id,
                         purpose,
                     )
+                if signs_up:
+                    await self._approve_by_policy(
+                        conn, account_id, from_provider=identities[0][0] == "provider"
+                    )
                 return True
         except IdentifierTaken:
             return False
 
-    @override
     async def find_login(self, kind: IdentifierKind, normalized: str) -> PasswordLogin | None:
+        """The account an identifier signs in to, with its password hash if it has one."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {ACCOUNT_COLUMNS}, c.password_hash {ACCOUNT_FROM} "
@@ -477,16 +516,16 @@ class PostgresLocalAccountRepository(
             return None
         return PasswordLogin(account=record(row), password_hash=row["password_hash"])
 
-    @override
     async def get_account(self, account_id: str) -> AccountRecord | None:
+        """Return one account, or ``None``."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE a.id = $1", account_id
             )
         return record(row) if row is not None else None
 
-    @override
     async def get_accounts(self, account_ids: list[str]) -> list[AccountRecord]:
+        """Return the listed accounts that exist, in one read, in no set order."""
         if not account_ids:
             return []
         async with self._pool.acquire() as conn:
@@ -496,8 +535,8 @@ class PostgresLocalAccountRepository(
             )
         return [record(row) for row in rows]
 
-    @override
     async def accounts_by_email(self, emails: set[str]) -> list[AccountRecord]:
+        """Return the accounts, closed ones too, that hold one of these lowercased addresses."""
         if not emails:
             return []
         async with self._pool.acquire() as conn:
@@ -510,8 +549,8 @@ class PostgresLocalAccountRepository(
             )
         return [record(row) for row in rows]
 
-    @override
     async def account_emails(self, account_ids: list[str]) -> dict[str, str]:
+        """Return the email of each listed account that has one."""
         if not account_ids:
             return {}
         async with self._pool.acquire() as conn:
@@ -522,7 +561,6 @@ class PostgresLocalAccountRepository(
             )
         return {row["account_id"]: row["value"] for row in rows}
 
-    @override
     async def list_accounts(
         self,
         *,
@@ -535,6 +573,13 @@ class PostgresLocalAccountRepository(
         team_id: str | None = None,
         is_admin: bool | None = None,
     ) -> tuple[list[AccountRecord], int]:
+        """Return one page of accounts and the filtered total.
+
+        ``sort`` is ``created`` (newest first, the default) or ``last_login``
+        (most recently signed in first, never-signed-in last), as
+        HybridInference's account list sorts. ``team_id`` keeps the team's
+        active members only, ``is_admin`` the administrators or the others.
+        """
         term = _like_term(query)
         order = (
             "a.last_login_at DESC NULLS LAST, a.created_at DESC, a.id DESC"
@@ -558,8 +603,8 @@ class PostgresLocalAccountRepository(
             total = await conn.fetchval(f"SELECT count(*) {ACCOUNT_FROM} {where}", *filters)
         return [record(row) for row in rows], int(total)
 
-    @override
     async def find_accounts(self, *, query: str, limit: int) -> list[AccountRecord]:
+        """Return the newest accounts ``list_accounts`` finds for ``query``, without the total."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE {_search_sql('$1')} "
@@ -569,8 +614,12 @@ class PostgresLocalAccountRepository(
             )
         return [record(row) for row in rows]
 
-    @override
     async def account_counts(self) -> dict[str, int]:
+        """Accounts per ``status:<s>``, ``admission:<a>`` and their pairs, and ``all``.
+
+        A pair is keyed ``admission:<a>,status:<s>``: access withdrawn from an
+        account that is still active is one, which no single state counts.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT 'status:' || a.status AS k, count(*) AS n FROM agent_local_accounts a "
@@ -586,16 +635,26 @@ class PostgresLocalAccountRepository(
         counts["all"] = int(total)
         return counts
 
-    @override
     async def last_activity(self, account_ids: list[str]) -> dict[str, datetime]:
+        """When each listed account last signed in, started a turn or made an audited change.
+
+        An account with none of the three is left out.
+        """
         if not account_ids:
             return {}
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(_LAST_ACTIVE_SQL, list(account_ids))
         return {row["id"]: row["at"] for row in rows if row["at"] is not None}
 
-    @override
     async def same_name_accounts(self, account_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """The other accounts that have each listed account's name, for its review.
+
+        Names are compared without case and with white space collapsed. Each
+        listed account that shares its name maps to ``total``, how many others
+        have it, and ``accounts``, the first :data:`SAME_NAME_LISTED` of them
+        (administrators first) with the identifier each signs in with. An
+        account without a name, or whose name no other account has, is left out.
+        """
         if not account_ids:
             return {}
         async with self._pool.acquire() as conn:
@@ -608,10 +667,14 @@ class PostgresLocalAccountRepository(
             )
         return found
 
-    @override
     async def submit_application(
         self, *, account_id: str, purpose: str
     ) -> tuple[AccountRecord, bool]:
+        """Apply, or resubmit after a rejection or revocation; repeating pending is a no-op.
+
+        Resubmitting keeps who decided before (``reviewed_by``). The flag says whether
+        this call made the application pending.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
             if not plan_waitlist_submission(current):
@@ -629,7 +692,6 @@ class PostgresLocalAccountRepository(
             await conn.execute(BUMP_VERSION_SQL, account_id)
             return await read_account(conn, account_id), True
 
-    @override
     async def apply_admin_action(
         self,
         *,
@@ -641,6 +703,12 @@ class PostgresLocalAccountRepository(
         actor_account_id: str | None,
         admin_ip: str,
     ) -> AdminActionResult:
+        """Apply one administrator action and audit it, at the version the admin read.
+
+        Refused (``listed_admin_address``) for what the configured
+        administrator address list would grant back, checked on the locked
+        account, so every caller is held to it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await _lock_target_and_actor(conn, account_id, actor_account_id)
             if current.version != expected_version:
@@ -670,38 +738,41 @@ class PostgresLocalAccountRepository(
             return AdminActionResult(account=await read_account(conn, account_id), edit=edit)
 
     @override
-    async def approve_by_policy(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
-        async with self._pool.acquire() as conn, conn.transaction():
-            try:
-                current = await locked_account(conn, account_id)
-            except AccountNotFound:
-                return None
-            if (
-                current.status != "active"
-                or not current.identity_verified
-                or current.admission_status in ("approved", "rejected", "revoked")
-                # An earlier decision is an administrator's to change: applying again
-                # keeps who made it.
-                or current.reviewed_by is not None
-            ):
-                return None
-            try:
-                await _refuse_grant_while_cleanup_open(conn, account_id)
-                edit = plan_admin_action(current, "approve", reason=None, actor_account_id=None)
-            except AccountTransitionRefused:
-                return None
-            await self._write_edit(conn, current, edit, actor_id=actor_id)
-            await write_audit(
-                conn,
-                action="agent.local_account.approve",
-                actor_id=actor_id,
-                admin_ip="local",
-                account_id=account_id,
-                details=_audit_details(current, edit, current.version + 1),
-            )
-            return await read_account(conn, account_id)
+    async def _approve_by_policy(
+        self, conn: Any, account_id: str, *, from_provider: bool = False
+    ) -> None:
+        current = await locked_account(conn, account_id)
+        if (
+            current.status != "active"
+            or not current.identity_verified
+            or current.admission_status in ("approved", "rejected", "revoked")
+            # An earlier decision is an administrator's to change: applying again
+            # keeps who made it.
+            or current.reviewed_by is not None
+        ):
+            return
+        saved = await saved_settings(conn)
+        if from_provider and provider_approves(saved):
+            actor_id = PROVIDER_ACTOR
+        elif signup_policy(saved).approves(current.email, proven=current.email_proven):
+            actor_id = POLICY_ACTOR
+        else:
+            return
+        try:
+            await _refuse_grant_while_cleanup_open(conn, account_id)
+            edit = plan_admin_action(current, "approve", reason=None, actor_account_id=None)
+        except AccountTransitionRefused:
+            return
+        await self._write_edit(conn, current, edit, actor_id=actor_id)
+        await write_audit(
+            conn,
+            action="agent.local_account.approve",
+            actor_id=actor_id,
+            admin_ip="local",
+            account_id=account_id,
+            details=_audit_details(current, edit, current.version + 1),
+        )
 
-    @override
     async def set_account_values(
         self,
         *,
@@ -713,6 +784,12 @@ class PostgresLocalAccountRepository(
         admin_ip: str,
         note: str | None = None,
     ) -> AccountRecord:
+        """Set the values that are in ``values``, together; ``note`` says why in the audit record.
+
+        Only those that differ are changed and recorded; where none does, the account and its
+        version stay as they are. A deleted account keeps its values in case it is resumed; an
+        erased one keeps nothing, so every value is refused.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await _lock_target_and_actor(conn, account_id, actor_account_id)
             if current.version != expected_version:
@@ -760,8 +837,8 @@ class PostgresLocalAccountRepository(
                 )
             return await read_account(conn, account_id)
 
-    @override
     async def running_turn_exceptions_exist(self) -> bool:
+        """Whether any account has a cap on running turns of its own."""
         async with self._pool.acquire() as conn:
             return bool(
                 await conn.fetchval(
@@ -770,10 +847,15 @@ class PostgresLocalAccountRepository(
                 )
             )
 
-    @override
     async def delete_own_account(
         self, *, account_id: str, expected_version: int, admin_ip: str
     ) -> AccountRecord:
+        """Delete the caller's account at the version its owner confirmed.
+
+        Raises:
+            AccountVersionConflict: It changed after the owner confirmed.
+            SelfDeleteRefused: An administrator, or not active.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
             if current.version != expected_version:
@@ -791,7 +873,6 @@ class PostgresLocalAccountRepository(
             )
             return await read_account(conn, account_id)
 
-    @override
     async def erase_account(
         self,
         *,
@@ -800,6 +881,31 @@ class PostgresLocalAccountRepository(
         actor_account_id: str | None,
         admin_ip: str,
     ) -> ErasureResult:
+        """Erase a deleted account and all its Agent data; its id stays as a tombstone.
+
+        Refused (``erase_blocked``) until the account is deleted, its
+        termination is acknowledged, none of its turns is queued, running or
+        resident and every sandbox it owns is deleted, or left on a host that
+        was removed from the pool, or when erasing would
+        touch another owner's row; (``host_cleanup_pending``) while a host
+        still has to clean up one of its environment runs, or may hold a
+        container one of its sandboxes left there when it moved
+        (:func:`cloud_agent.application.accounts.account_erasure.erase_account` asks it); and
+        (``team_transfer_required``) while it owns a team other members use.
+        Then, in one transaction, its teams are settled and every row of its
+        Agent data goes (:mod:`cloud_agent.storage._sql.local_erasure`), with
+        its identifiers (freed for new accounts), password, sessions,
+        browsers, links, codes, sign-in events and mail recipients. The
+        account row stays, erased: it signs in nowhere and cannot be resumed,
+        and its id never names anything again. The admin audit trail keeps
+        every row about it, with the names they were written with, and a
+        fresh row records the erasure.
+
+        Raises:
+            SandboxCopiesHeld: Only containers that moved sandboxes left are in the way: every
+                row could be erased, and none was.
+            AccountTransitionRefused: The codes above.
+        """
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 current = await _lock_target_and_actor(conn, account_id, actor_account_id)
@@ -855,10 +961,14 @@ class PostgresLocalAccountRepository(
                 code="erase_blocked",
             ) from None
 
-    @override
     async def record_no_copies(
         self, *, account_id: str, closed_at: datetime, host: str, sandboxes: Collection[str]
     ) -> None:
+        """Note that ``host`` confirmed holding no container of the account's ``sandboxes``.
+
+        Erasure does not ask it about them again until they were on it again. Does nothing once the
+        account was reopened after ``closed_at``: a sandbox may have moved there after the answer.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await record_no_copies(
                 conn, account_id, closed_at=closed_at, host=host, sandboxes=sandboxes
@@ -957,8 +1067,16 @@ class PostgresLocalAccountRepository(
                 "DELETE FROM agent_local_phone_codes WHERE account_key = $1", current.id
             )
 
-    @override
     async def promote_listed_admin(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
+        """Make an account whose verified email is a configured admin address an administrator.
+
+        HybridInference's ``ADMIN_EMAILS`` seed: the account is approved (when
+        it is not yet) and granted administration, each audited as
+        ``actor_id``, in one transaction. ``None`` when nothing changed: not
+        active, no proven email (one accepted because verification is off
+        does not count), already an administrator, or an earlier
+        revocation's cleanup is still open.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 current = await locked_account(conn, account_id)
@@ -992,10 +1110,15 @@ class PostgresLocalAccountRepository(
                 current = await read_account(conn, account_id)
             return current
 
-    @override
     async def set_locale(
         self, *, account_id: str, locale: str, chosen_at: datetime
     ) -> tuple[str | None, datetime | None]:
+        """Store the interface language if it is the most recent choice; the one kept.
+
+        A choice made earlier than the stored one (on another browser
+        meanwhile) is not written, in the same statement as the comparison,
+        so overlapping requests cannot leave the older choice.
+        """
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_local_accounts SET locale = $2, locale_chosen_at = $3 "
@@ -1012,10 +1135,10 @@ class PostgresLocalAccountRepository(
             raise AccountNotFound(account_id)
         return row["locale"], row["locale_chosen_at"]
 
-    @override
     async def hit_rate_limit(
         self, *, bucket: str, key_hash: bytes, window_s: int, limit: int
     ) -> float:
+        """Count one attempt; seconds until the window reopens if over ``limit``, else 0."""
         async with self._pool.acquire() as conn:
             hits, remaining = await count_hit(
                 conn, bucket=bucket, key_hash=key_hash, window_s=window_s
@@ -1028,9 +1151,18 @@ class PostgresLocalAccountRepository(
                 )
         return 0.0 if hits <= limit else remaining
 
-    @override
     @contextlib.asynccontextmanager
     async def termination_lock(self, account_id: str) -> AsyncIterator[bool]:
+        """Hold the account's termination lock for a whole pass; ``False`` if another holds it.
+
+        Session-level, on a connection kept for the pass, so it spans the host
+        calls between the pass's transactions. At most
+        :data:`TERMINATION_CONCURRENCY` passes hold one at a time, so the
+        queries a pass makes on other connections always find one free. The
+        lock is released however the pass ends, cancellation included, and a
+        connection whose release is uncertain is reset or closed rather than
+        returned to the pool holding it.
+        """
         key = termination_lock_key(account_id)
         async with self._termination_slots, self._pool.acquire() as conn:
             known_free = False
@@ -1044,8 +1176,15 @@ class PostgresLocalAccountRepository(
                 if not known_free:
                     await finish_lock_cleanup(conn, key)
 
-    @override
     async def reopen_termination(self, account_id: str) -> bool:
+        """Open (or reopen) a termination at the account's version, if it has no access.
+
+        For work that outlived a pass: a terminal opened by a request admitted
+        before the revocation. The open record is what the enforcement pass
+        retries, and what keeps re-approval waiting until it is cleaned up.
+        Each reopen bumps the record's revision, so a pass already under way,
+        which read the earlier revision, cannot close it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 current = await locked_account(conn, account_id)
@@ -1072,8 +1211,13 @@ class PostgresLocalAccountRepository(
             )
             return True
 
-    @override
     async def open_terminations(self, *, limit: int) -> list[tuple[str, int]]:
+        """Cleanups not yet acknowledged that are due again, as ``(account, generation)``.
+
+        One open for more than ten minutes is due less and less often, down to every ten
+        minutes; reopening it makes it due at once. Never attempted first, then the longest
+        since their last attempt, so one that keeps failing takes its turn behind the others.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT account_id, generation FROM agent_local_access_terminations "
@@ -1083,10 +1227,13 @@ class PostgresLocalAccountRepository(
             )
         return [(row["account_id"], int(row["generation"])) for row in rows]
 
-    @override
     async def begin_termination_attempt(
         self, *, account_id: str, generation: int
     ) -> TerminationAttempt | None:
+        """Count one cleanup attempt before it starts; ``None`` without such a record.
+
+        Counted at the start, so an attempt that hangs, fails or is cut off counts too.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "UPDATE agent_local_access_terminations "
@@ -1106,8 +1253,8 @@ class PostgresLocalAccountRepository(
             reported_for=row["reported_for"],
         )
 
-    @override
     async def note_termination_reported(self, *, account_id: str, generation: int) -> None:
+        """Note that the operator was told now that this record stays open."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_local_access_terminations SET reported_at = NOW() "
@@ -1116,10 +1263,15 @@ class PostgresLocalAccountRepository(
                 generation,
             )
 
-    @override
     async def record_termination_attempt(
         self, *, account_id: str, generation: int, revision: int, complete: bool, outcome: str
     ) -> bool:
+        """Record how an attempt ended; close the record only at the revision the pass read.
+
+        The comparison is made under the row's lock in the UPDATE itself, so a
+        reopen that commits first is seen here and a later one reopens a
+        closed record. Returns whether the record is now closed.
+        """
         async with self._pool.acquire() as conn:
             closed = await conn.fetchval(
                 """
@@ -1145,8 +1297,8 @@ class PostgresLocalAccountRepository(
                 )
         return bool(closed)
 
-    @override
     async def accounts_with_ended_access(self, *, limit: int) -> list[str]:
+        """Accounts without Agent use that still have queued, running or resident work."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""

@@ -8,7 +8,15 @@ import { EMPTY_VALUE } from '../console';
 import { SILENT_AFTER_MS } from '../hosts/hostState';
 import { formatAge } from '../shared';
 import { Share } from './Share';
-import { formatBytes, formatCpu, sampleFreshness, type SandboxObservation } from './present';
+import {
+  cpuLimit,
+  formatBytes,
+  formatCpu,
+  formatCpuLimit,
+  formatMemoryLimit,
+  sampleFreshness,
+  type SandboxObservation,
+} from './present';
 
 /** The server's clock now, from when it answered and the time on this page since. */
 export function serverNow(observation: SandboxObservation, nowMs: number): number {
@@ -55,11 +63,6 @@ function StaleSample({ observation }: { observation: SandboxObservation }) {
   return line ? <RowLine className="!text-status-warning">{line}</RowLine> : null;
 }
 
-/** The CPU cores a sandbox may use; null where its limit is no number. */
-export function cpuLimit(limit: string): number | null {
-  return limit.trim() ? finiteMetric(Number(limit)) : null;
-}
-
 /** What a sandbox uses of its CPU or its memory, with the amounts on hover. */
 export function UsageCell({
   observation,
@@ -76,9 +79,9 @@ export function UsageCell({
   const limit = cpu ? cpuLimit(sandbox.cpu_limit) : finiteMetric(usage?.memory_limit_bytes);
   const amount = cpu ? formatCpu(value) : formatBytes(value);
   const allowed = cpu
-    ? `${sandbox.cpu_limit} cores`
+    ? formatCpuLimit(sandbox.cpu_limit)
     : limit === null
-      ? `${sandbox.memory_limit} configured`
+      ? `${formatMemoryLimit(sandbox.memory_limit)} configured`
       : formatBytes(limit);
   return (
     <>

@@ -7,8 +7,10 @@ import {
   fromEnd,
   newSteps,
   noUnknownCalls,
+  openView,
   view,
 } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { answer, at, attempt, call, ends, opens, setUp, tells, text } from './turns';
 
@@ -36,6 +38,25 @@ const running = {
   current_attempt_id: 1,
   started_at: new Date(Date.now() - 300_000).toISOString(),
 };
+
+/** A conversation with a subagent, whose `reads` calls stand before the commands. */
+function withSubagent(reads: number) {
+  const agent = PREPARED.length + 1;
+  const spawn = { description: 'Read the parser', prompt: 'Read it' };
+  const subagent = Array.from({ length: reads }, (_, index) =>
+    call('Read', { file_path: index === 0 ? 'parser.py' : `file${index}.py` }, 'ok', {
+      parent: agent,
+      agent,
+      ...at(288, 1),
+    }),
+  );
+  return attempt([...PREPARED, call('Agent', spawn, 'ok', at(290, 4)), ...subagent, ...COMMANDS]);
+}
+
+async function choose(page: Page, option: string | RegExp) {
+  await page.getByRole('combobox', { name: 'Show steps from' }).click();
+  await page.getByRole('option', { name: option }).click();
+}
 
 const row = (page: Page, index: number) =>
   page.locator('[data-step-key]').filter({ hasText: new RegExp(`part ${index}(?!\\d)`) });
@@ -81,6 +102,18 @@ test.describe('while a run is live', () => {
     await expect(row(page, CALLS + 4)).toBeInViewport();
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
     await expect(newSteps(page)).toHaveCount(0);
+  });
+
+  // Those rules look along siblings: around the rows, they have the browser work out the style of
+  // every row again with each new step.
+  test('no `space-*` or `divide-*` stands around the rows', async ({ page }) => {
+    await openTrajectory(page);
+    await expect(row(page, CALLS - 1)).toBeAttached();
+    await expect(
+      page.locator(
+        ':is([class*="space-y-"], [class*="space-x-"], [class*="divide-"]) [data-step-key]',
+      ),
+    ).toHaveCount(0);
   });
 
   test('a reader who scrolled up keeps their place, and a button counts the new steps', async ({
@@ -174,21 +207,10 @@ test.describe('while a run is live', () => {
 
   test.describe('with a subagent', () => {
     test.beforeEach(async ({ request }) => {
-      const spawn = { description: 'Read the parser', prompt: 'Read it' };
-      const agent = PREPARED.length + 1;
-      const subagent = [
-        call('Agent', spawn, 'ok', at(290, 4)),
-        call('Read', { file_path: 'parser.py' }, 'ok', { parent: agent, agent, ...at(288, 1) }),
-      ];
-      await configure(request, { attempts: [attempt([...PREPARED, ...subagent, ...COMMANDS])] });
+      await configure(request, { attempts: [withSubagent(1)] });
     });
     /** Two later than without the subagent. */
     const tellsCommand = (index: number) => tells(no(index) + 2, command(index));
-
-    async function choose(page: Page, option: string | RegExp) {
-      await page.getByRole('combobox', { name: 'Show steps from' }).click();
-      await page.getByRole('option', { name: option }).click();
-    }
 
     test('choosing it and then all agents makes no step new', async ({ page, request }) => {
       await openTrajectory(page);
@@ -234,6 +256,38 @@ test.describe('while a run is live', () => {
       await expect(page.locator('[data-composer-dock]').locator(status)).toHaveText('Thinking…');
       await expect(status).toHaveCount(1);
     });
+  });
+
+  test('the list stays at its end as an agent, a search or a filter is chosen', async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { attempts: [withSubagent(30)] });
+    // Safari lays the page out while React takes rows out, and moves the list to what is left.
+    await page.addInitScript(() => {
+      const { removeChild } = Node.prototype;
+      Node.prototype.removeChild = function remove<T extends Node>(child: T) {
+        const removed = removeChild.call(this, child) as T;
+        void document.querySelector('[aria-label="Task progress"]')?.scrollHeight;
+        return removed;
+      };
+    });
+    await openTrajectory(page);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+
+    await choose(page, /Read the parser/);
+    await expect(row(page, CALLS - 1)).toHaveCount(0);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await choose(page, 'All agents');
+    await expect(row(page, CALLS - 1)).toBeAttached();
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await page.getByRole('searchbox', { name: 'Search steps' }).fill('part');
+    await expect(page.getByText('parser.py')).toHaveCount(0);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await chip(page, /^Tools /).click();
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await emitRecords(request, [tells(no(CALLS) + 31, command(CALLS))]);
+    await expect(row(page, CALLS)).toBeInViewport();
   });
 
   test('a search without a match keeps the place, and following', async ({ page, request }) => {
@@ -317,6 +371,63 @@ test.describe('while a run is live', () => {
     await expect(status).toHaveText(`Running ${COMMAND}`);
     expect((await box(page.locator('[data-live-row="step"]'))).height).toBeLessThanOrEqual(1);
     await expect(page.getByText(COMMAND)).toHaveCount(2);
+  });
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
+
+  test('a row stays where it is as its agent is chosen, and then all agents', async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { attempts: [withSubagent(30)] });
+    await page.goto('/source');
+    await openView(page, 'trajectory');
+    const list = page.getByRole('region', { name: 'trajectory', exact: true });
+    const read = page.locator('[data-step-key]').filter({ hasText: 'file12.py' });
+    const agents = page.getByRole('combobox', { name: 'Show steps from' });
+    // The test's click on the picker may scroll the list too, so the reader's scroll comes after.
+    await agents.click();
+    await list.evaluate((node) => node.scrollTo(0, 272));
+    const before = await box(read);
+    await page.getByRole('option', { name: /Read the parser/ }).click();
+    await expect(row(page, 0)).toHaveCount(0);
+    await expect(read).toBeInViewport();
+    expect((await box(read)).y).toBeCloseTo(before.y, 0);
+
+    await agents.click();
+    const then = await box(read);
+    await page.getByRole('option', { name: 'All agents' }).click();
+    await expect(row(page, 0)).toBeAttached();
+    expect((await box(read)).y).toBeCloseTo(then.y, 0);
+  });
+
+  test('the row that is read stays under the header as the overview opens and closes', async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { attempts: [withSubagent(30)] });
+    await page.goto('/source');
+    await openView(page, 'trajectory');
+    const list = page.getByRole('region', { name: 'trajectory', exact: true });
+    // The header grows once as the tab opens.
+    await expect(page.getByRole('combobox', { name: 'Show steps from' })).toBeVisible();
+    await settled(page.locator('body'));
+    await list.evaluate((node) => node.scrollTo(0, 272));
+    const header = page.locator('[data-trajectory-header]');
+    const read = page.locator('[data-step-key]').filter({ hasText: 'file12.py' });
+    const below = async () =>
+      (await box(read)).y - (await box(header)).y - (await box(header)).height;
+    const [before, closed] = [await below(), (await box(header)).height];
+    const overview = header.getByRole('button', { name: /overview/i }).first();
+
+    await overview.click();
+    await expect.poll(async () => (await box(header)).height).toBeGreaterThan(closed + 100);
+    await expect.poll(below).toBeCloseTo(before, 0);
+    await overview.click();
+    await expect.poll(async () => (await box(header)).height).toBeCloseTo(closed, 0);
+    await expect.poll(below).toBeCloseTo(before, 0);
   });
 });
 

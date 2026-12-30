@@ -5,7 +5,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
@@ -21,8 +21,8 @@ vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => auth,
   useSignedInAccount: () => auth.state.user.id,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn(), listAccounts: vi.fn() }));
 vi.mock('@/lib/api/adminUsage', () => ({

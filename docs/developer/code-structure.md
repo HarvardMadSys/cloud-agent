@@ -47,8 +47,9 @@ Never name a new field a bare `generation`: say what it counts, as in
 ## The layers
 
 A module imports only from its own layer and the layers below it, and the
-packages of one layer do not import each other in a circle. Imports inside
-functions and for types count too.
+packages of one layer do not import each other in a circle, nor do the packages
+and modules directly in `application/`. Imports inside functions and for types
+count too.
 [`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) names
 the layers. No import breaks these rules, and `tests/unit/test_layers.py`
 refuses one that does. After a change to a layer, run
@@ -171,14 +172,21 @@ a field of their listener's class in `workers/process_services.py`,
 | `schemas/` | Pydantic request, response, and host/worker wire models | A transport field or validation rule changes |
 | `application/` | Admission, follow-ups, Fork, delivery, reconciliation, and other flows | A use case coordinates several capabilities |
 | `domain/` | Execution state, request identity, and business vocabulary | A rule is independent of persistence and HTTP |
-| `ports/` | Contracts with several implementations, and the storage ports still to be removed | Such a contract changes |
+| `ports/` | Contracts with several implementations, and the storage port still to be removed | Such a contract changes |
 | `storage/assembly.py` | Construction of Postgres repository capabilities | A storage capability is wired into the service |
 | `storage/repositories/` | SQL, transactions and fencing, and the contract of each method in its docstring | A caller needs a new query or mutation, or one changes |
 | `workers/` | Scheduled work and recovery loops | Work continues independently of a request; queue and goal recovery cannot hold up attempt lease recovery |
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
+| `application/compute/` | A server's setup, lease, move and release, the pool's scaling, and the administrators' commands over hosts | A step in a server's life changes |
 | `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
+| `application/models/` | Connecting models: checking, saving and ending a connection, signing in at a provider, and kept vendor sign-ins | What a model connection or a sign-in for models does changes |
+| `application/integrations/` | Connecting MCP servers and SSH servers, and creating the deployment's GitHub App | What may be connected, or how a connection is checked, changes |
+| `application/workspace/` | Opening a chat's files and terminals for one request of its owner, which repositories the owner may still see, and the incidents of a chat's sandbox | Who may open a workspace or a terminal, or what a chat is told about its sandbox, changes |
+| `application/messages/` | Rewriting a draft, admitting a new task or message, sending waiting messages in order, and delivering one into a running turn | What a sent message must pass, or when it is delivered, changes |
+| `application/turns/` | Starting a chat's next turn, handing a claimed one to its host, stopping it, and native Forks | What starts, or what a turn is given at its claim, changes |
+| `application/accounts/` | Accounts and teams: sign-in, mail to owners, termination and erasure | What an account or a team may do, or what ends with it, changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes
@@ -227,8 +235,8 @@ Storage and errors follow four rules:
   `providers/` and `sandbox_manager/` follow the same rule, although storage
   does not import them all.
 - A port stays in `ports/` only if it has several implementations, as
-  `ChangeWakes` and the adapters in `ports/external/` do. The storage ports in
-  the table below each repeat one repository and are to be removed. A port
+  `ChangeWakes` and the adapters in `ports/external/` do. The storage port in
+  the table below repeats one repository and is to be removed. A port
   imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and
   libraries, because its callers and its implementations depend on what it
   names.
@@ -237,15 +245,12 @@ Storage and errors follow four rules:
   status, headers and body. A test refuses FastAPI and Starlette imports in
   `application/` and `domain/`.
 
-These storage ports are left only because other work is changing them or their
-repositories. `tests/unit/test_storage_ports.py` lists them as well and refuses
-a new one.
+This storage port is left only because other work is changing it.
+`tests/unit/test_storage_ports.py` lists it as well and refuses a new one.
 
 | Port of | The work that changes it | It can be removed when |
 |---|---|---|
-| `compute_resources`, `local_accounts` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
 | `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
-| `attempt_commands` | A run's events give way to its spans | Nothing writes or reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.
@@ -254,15 +259,15 @@ repository's method would not take.
 
 `mcp/runtime.py` owns MCP sessions: lazy host construction, fenced reaping,
 maintenance and closing. The relay's handlers and bootstrap both call it
-directly. `application/send_now.py` owns the eager send-now handoff tasks;
+directly. `application/messages/send_now.py` owns the eager send-now handoff tasks;
 crash recovery stays with the durable delivery rows and their recovery worker.
 
-`application/chat_workspace.py` opens a chat's workspace for one request of its
+`application/workspace/chat_workspace.py` opens a chat's workspace for one request of its
 owner. `ChatWorkspace.open` checks the owner's access to the repositories, finds
 the host, registers the chat's group there and hands out a client that takes the
 start fence as it sends the first request that may start the container. The
 routes for files, Git, downloads and restores use it;
-`application/chat_terminals.py` adds what a terminal needs. A new route about a
+`application/workspace/chat_terminals.py` adds what a terminal needs. A new route about a
 chat's workspace starts from one of the two.
 
 `application/conversation_access.py` answers whether a chat may go on for its
@@ -349,7 +354,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 
 `sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the
 app's dependencies in order, and binds the route classes in `manager_api/` to
-one shared `ManagerContext`. The app checks the shared token before any route's
+one shared `ManagerContext`. The app checks the host's token before any route's
 own dependencies, so a route added later is refused without it. Routes run
 blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and
 drains before it stops anything else. A call to the shared supervisor goes
@@ -570,13 +575,25 @@ parts      composer, conversation, trajectory, workspace and the like
 task       task records and reads that several parts share
 ui         controls, without feature code
 platform   API client, session, text, theme, browser storage
+design     colours, fonts and the styles of controls
 ```
 
 `src/config/layers.json` in the web app lists the folders of each layer and the
-imports that were against the order when it was introduced. The test beside it
-fails on a new one and on a line that is no longer needed. Do not add to the
-list: move what both sides need to a lower layer, or pass it in. A feature has
-no index file, so that a page loads only the modules it names.
+imports that stay against the order, each with why it stays and what would have
+to change for it to go. The test beside it fails on an import that is not
+listed, on a line without such a reason, and on a line whose import is gone. A
+feature has no index file, so that a page loads only the modules it names.
+
+Instead of adding a line, move what both sides need to a lower layer, or pass it
+in. A new line has to show three things:
+
+1. Moving the file, or the piece that is read, does not help. Look at what it
+   imports and at what imports it: from its new folder, at least as many of
+   those imports would be against the order.
+2. The import is only of a type, or loads its part on demand, or stands in the
+   one place where two features meet. It adds nothing to what a page downloads
+   first.
+3. The reason names what would have to change for the line to go.
 
 `JobDetail.tsx` in `job-detail/` composes the job page from the modules beside
 it:

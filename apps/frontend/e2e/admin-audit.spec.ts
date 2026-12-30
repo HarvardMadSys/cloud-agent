@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { configurationOf } from '../src/test/settings';
-import { account } from './adminPages';
+import { account, step, watchShifts } from './adminPages';
 import { hintRoom } from './hintRoom';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -68,17 +68,6 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
   await page.route('**/api/admin/agent/configuration', (route) =>
     route.fulfill({ json: configurationOf() }),
   );
@@ -94,6 +83,17 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       json: { entries, next_before: null, write_failures: { count: 0, latest_at: null } },
     });
   });
+}
+
+/** Holds the answers of `pattern` back until what it gives is called. */
+async function hold(page: Page, pattern: string): Promise<() => void> {
+  let answer = () => {};
+  const until = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(pattern, async (route) => {
+    await until;
+    return route.fallback();
+  });
+  return answer;
 }
 
 const row = (page: Page, name: RegExp | string) =>
@@ -122,7 +122,7 @@ test.describe('at the width an administrator reads it', () => {
     await asAdministrator(page, asked);
     await page.goto('/admin/audit');
     await expect(page.getByText('Paused new work on runner-a')).toBeVisible();
-    await expect(page.getByText(/Stale: still in progress, no update for \d+ d/)).toBeVisible();
+    await expect(page.getByText(/Stale: still in progress, no update for \d+d/)).toBeVisible();
 
     await page.keyboard.press('/');
     await expect(page.getByRole('searchbox', { name: 'Search' })).toBeFocused();
@@ -148,7 +148,7 @@ test.describe('at the width an administrator reads it', () => {
 
     // A press anywhere on a row opens it.
     const change = row(page, 'Changed Longest turn');
-    await expect(change).toContainText('1 h → 2 h');
+    await expect(change).toContainText('1 hour → 2 hours');
     await change.getByRole('cell').last().click();
     const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
     await expect(drawer).toBeVisible();
@@ -425,6 +425,84 @@ test.describe('at the width an administrator reads it', () => {
     ).toBeVisible();
   });
 
+  test('no row grows as the names of settings arrive', async ({ page }) => {
+    const save = (id: number, target_id: string, changes: Record<string, unknown>) =>
+      entry(id, {
+        action: target_id === 'application' ? 'agent.settings.update' : 'agent.host_settings.set',
+        category: 'settings',
+        target_type: 'setting',
+        target_id,
+        details: { changes },
+      });
+    const from = (previous: unknown, value: unknown) => ({ previous, value });
+    await asAdministrator(
+      page,
+      [],
+      [
+        save(4, 'application', { 'turns.max_queued_per_user': from(5, 50) }),
+        save(3, 'host_defaults', { agent_timeout_s: from(3600, 7200) }),
+        save(2, 'host_defaults', { agent_timeout_s: from(3600, 7200), terminal_limit: from(3, 4) }),
+        entry(1),
+      ],
+    );
+    const answer = await hold(page, '**/api/admin/agent/configuration');
+    // Where the longest of these names takes two lines.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/audit');
+    const rows = page.locator('[data-row]');
+    await expect(rows).toHaveCount(4);
+    await expect(rows.first().locator('.ui-bone').first()).toBeVisible();
+    const places = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => {
+          const { top, height } = row.getBoundingClientRect();
+          return [top, height].map(Math.round);
+        }),
+      );
+    const before = await places();
+    answer();
+    await expect(rows.nth(1)).toContainText('Changed Longest turn');
+    await expect(page.locator('[data-row] .ui-bone')).toHaveCount(0);
+    expect(await places()).toEqual(before);
+  });
+
+  for (const late of ['audit-log', 'compute-connections'] as const) {
+    test(`nothing in the drawer of a link moves as its ${late} arrives`, async ({ page }) => {
+      const made = (key: string) => ({
+        action: 'agent.compute.connection.create',
+        target_type: 'compute_connection',
+        target_id: key,
+        details: { connection_id: key },
+      });
+      // With names that take a second line of the head.
+      const linked = {
+        'audit-log': entry(3, made('conn-of-the-imaging-laboratory-on-the-second-floor')),
+        'compute-connections': entry(3, made('conn-lab')),
+      }[late];
+      await asAdministrator(page, [], [linked]);
+      const name = 'The key of the imaging laboratory on the second floor';
+      await page.route('**/api/admin/agent/compute-connections', (route) =>
+        route.fulfill({
+          json: { connections: [{ id: 'conn-lab', name, provider_id: 'existing_ssh' }] },
+        }),
+      );
+      await watchShifts(page);
+      const answer = await hold(page, `**/api/admin/agent/${late}*`);
+      await page.goto('/admin/audit?entry=3');
+      const drawer = page.getByRole('dialog');
+      await expect(drawer).toBeVisible();
+      await step(page, 'answer');
+      answer();
+      await expect(drawer.getByText('As recorded')).toBeVisible();
+      await expect(drawer.locator('.ui-bone')).toHaveCount(0);
+      await step(page, 'end');
+      const moved = await page.evaluate(() =>
+        window.layoutShifts.filter(({ after }) => after === 'answer').flatMap((one) => one.moved),
+      );
+      expect(moved).toEqual([]);
+    });
+  }
+
   test('nothing in an entry moves as the email of a person arrives', async ({ page }) => {
     await asAdministrator(page, [], [entry(1, { actor_label: null })]);
     let answer = () => {};
@@ -562,6 +640,30 @@ test.describe('on a phone', () => {
     expect(Math.min(...(await reaches(links)))).toBeGreaterThanOrEqual(44);
   });
 
+  test('nothing in an entry moves as its server turns out to have a page', async ({ page }) => {
+    await asAdministrator(page, []);
+    await page.route('**/api/admin/agent/servers', (route) =>
+      route.fulfill({
+        json: { allocations: [], hosts: [{ host: 'runner-a', allocation_id: null }] },
+      }),
+    );
+    const answer = await hold(page, '**/api/admin/agent/servers');
+    await page.goto('/admin/audit?entry=1');
+    const drawer = page.getByRole('dialog', { name: 'Paused new work on runner-a' });
+    await expect(drawer).toBeVisible();
+    const places = () =>
+      drawer.locator('dt, dd > *').evaluateAll((all) =>
+        all.map((element) => {
+          const { y, height } = element.getBoundingClientRect();
+          return [y, height].map(Math.round);
+        }),
+      );
+    const before = await places();
+    answer();
+    await expect(drawer.getByRole('link', { name: 'Server runner-a' })).toBeVisible();
+    expect(await places()).toEqual(before);
+  });
+
   test('no field zooms the page as it takes the focus', async ({ page }) => {
     await asAdministrator(page, []);
     await page.goto('/admin/audit?from=2026-11-01');
@@ -607,7 +709,7 @@ test.describe('on a phone', () => {
 
     await row(page, 'Changed Longest turn').tap();
     const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
-    await expect(drawer.getByText('2 h', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('2 hours', { exact: true })).toBeVisible();
     await expect.poll(async () => (await drawer.boundingBox())!.x).toBe(0);
     expect((await drawer.boundingBox())!.width).toBe(404);
     expect(await drawer.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);

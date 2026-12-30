@@ -20,17 +20,17 @@ from cloud_agent.accounts.session_cookie import (
     presented_local_token,
     set_local_session_cookie,
 )
-from cloud_agent.api._local_auth import local_accounts
+from cloud_agent.api._local_auth import required_storage
 from cloud_agent.api.deps import bearer_token
-from cloud_agent.application.accounts import identifier_key
-from cloud_agent.ports.accounts import BrowserFull
+from cloud_agent.application.accounts.accounts import identifier_key
+from cloud_agent.domain.account_records import BrowserFull
 
 if TYPE_CHECKING:
     from fastapi import Request, Response
 
-    from cloud_agent.application.accounts import SignedIn
+    from cloud_agent.application.accounts.accounts import SignedIn
+    from cloud_agent.domain.account_records import BrowserState
     from cloud_agent.domain.accounts import AccountRecord
-    from cloud_agent.ports.accounts import BrowserState
 
 MAX_ACCOUNTS_PER_BROWSER = 5
 
@@ -46,7 +46,9 @@ async def current_browser(request: Request) -> BrowserState | None:
     if not tokens.looks_like_session_token(value):
         return None
     assert value is not None
-    browser = await local_accounts(request).browser_state(tokens.browser_hash(value))
+    browser = await required_storage(request).local_accounts.browser_state(
+        tokens.browser_hash(value)
+    )
     request.state.local_browser = browser
     return browser
 
@@ -68,7 +70,7 @@ async def joinable_browser(request: Request, signed_in: SignedIn) -> BrowserStat
     try:
         return await prepare_sign_in(request, signed_in.account.id)
     except BrowserFull:
-        await local_accounts(request).revoke_session(
+        await required_storage(request).local_accounts.revoke_session(
             tokens.session_hash(signed_in.token), reason="browser_full"
         )
         raise
@@ -87,7 +89,7 @@ async def complete_sign_in(
     A browser that ended meanwhile is replaced. One that filled meanwhile refuses,
     and the session just opened is revoked.
     """
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     new_token = tokens.new_browser_token()
     attached = False
     if browser is not None:
@@ -134,7 +136,7 @@ async def sign_out_of_browser(
     request: Request, response: Response, browser: BrowserState, account_id: str
 ) -> int:
     """Sign one account out of the browser; how many remain. The cookie goes with the last."""
-    remaining = await local_accounts(request).detach_browser_account(
+    remaining = await required_storage(request).local_accounts.detach_browser_account(
         browser_id=browser.id, account_id=account_id
     )
     if not remaining:

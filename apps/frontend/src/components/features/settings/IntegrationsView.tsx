@@ -80,6 +80,7 @@ function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProv
     repositories: [],
     error: null,
     error_code: null,
+    reconnect_reason: null,
     repositories_reading: false,
     withheld: [],
     load_status: 'unconfigured',
@@ -124,7 +125,10 @@ function connectedDescription(
   const repositoryCount = provider.repositories.length;
 
   if (provider.error_code === 'reconnect') {
-    return t('integrations.accessEnded', { name: PROVIDER_COPY[provider.provider].name });
+    const { name } = PROVIDER_COPY[provider.provider];
+    return provider.reconnect_reason === 'address_changed'
+      ? t('integrations.addressChanged', { name })
+      : t('integrations.accessEnded', { name });
   }
 
   // The connection is intact but unusable right now, so do not say "Connected" with no
@@ -424,10 +428,13 @@ export function IntegrationsView({
   // Not over a disconnect, whose answer a look sent after it would turn away.
   usePoll(() => load({ quiet: true }), disconnecting === null ? recheckMs : null);
 
+  const providersByName = new Map(providers.map((provider) => [provider.provider, provider]));
+
   async function disconnectGitHub() {
     setDisconnecting(GITHUB_ACCOUNT);
     setError(null);
     setNotice(null);
+    const elsewhere = providersByName.get('github')?.reconnect_reason === 'address_changed';
     // The answer is the page's whole state; a check already on its way must not land on top of it.
     const request = ++latestLoad.current;
     try {
@@ -441,7 +448,8 @@ export function IntegrationsView({
       }
       setConfirming((current) => (current?.id === GITHUB_ACCOUNT ? null : current));
       setNotice({
-        key: 'integrations.disconnectedNotice',
+        // GitHub is not asked to withdraw what was authorized at another address.
+        key: elsewhere ? 'integrations.disconnectedHereNotice' : 'integrations.disconnectedNotice',
         vars: { name: PROVIDER_COPY.github.name },
       });
     } catch (cause: unknown) {
@@ -481,8 +489,6 @@ export function IntegrationsView({
       setDisconnecting(null);
     }
   }
-
-  const providersByName = new Map(providers.map((provider) => [provider.provider, provider]));
 
   return (
     <SettingsPage title={t('settings.integrations')}>

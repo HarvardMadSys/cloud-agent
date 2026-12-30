@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
@@ -14,6 +14,7 @@ import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
+import { configurationOf } from '@/test/settings';
 
 import { attentionItems, type AttentionReads } from './attention';
 import { overviewServers } from './servers';
@@ -62,14 +63,8 @@ function neverCame(id: string): ComputeAllocation {
   return allocation(id, { state: 'pending', nodes: [], creation });
 }
 
-function settings(setup: Partial<NonNullable<AgentAdminSettings['setup']>>): AgentAdminSettings {
-  return {
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
-    setup: { required: true, groups: [], bootstrap_missing: [], ...setup },
-  };
+function settings(setup: Partial<NonNullable<Configuration['setup']>>): Configuration {
+  return configurationOf({}, {}, { required: true, groups: [], bootstrap_missing: [], ...setup });
 }
 
 const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueStatus => ({
@@ -233,6 +228,34 @@ describe('servers that need attention', () => {
     ]);
   });
 
+  it('says the state of each server that it names, and as its hint of all of them', () => {
+    const line = (...of: [ComputeAllocation, Host][]) =>
+      attentionItems({ ...UNREAD, servers: servers(...of) }, NOW)[0];
+    const some = line(
+      [allocation('ash'), null],
+      [allocation('elm', { state: 'failed' }), null],
+      [allocation('fir'), { allows_new_groups: false }],
+      [allocation('oak'), { allows_new_groups: false }],
+    );
+    expect(some.text).toBe('4 servers are not fully online');
+    expect(some.detail).toBe(
+      'ash (awaiting agent), elm (failed), fir (no new sandboxes) and 1 more',
+    );
+    expect(some.hint?.split('\n')).toEqual([
+      'ash: awaiting agent',
+      'elm: failed',
+      'fir: not accepting new sandboxes',
+      'oak: not accepting new sandboxes',
+    ]);
+
+    const silent = { status: 'offline', last_heartbeat_at: iso(NOW - 42 * MINUTE) };
+    const many = Array.from({ length: 12 }, (_, n) => allocation(`box-${n + 10}`));
+    const lines = line(...many.map((one): [ComputeAllocation, Host] => [one, silent])).hint;
+    expect(lines?.split('\n')).toHaveLength(11);
+    expect(lines).toMatch(/^box-10: offline, no answer for 42 minutes\n/);
+    expect(lines).toMatch(/\nand 2 more$/);
+  });
+
   it('opens the page of a server that was added by hand', () => {
     const inventory: ComputeServerSnapshot = {
       allocations: [],
@@ -326,6 +349,9 @@ describe('auto-scaling that waits for an administrator', () => {
     ]);
     expect(said({ pool: stopped('acquire_blocked') })).toEqual([
       'warning: Auto-scaling is stopped: needs a decision',
+    ]);
+    expect(said({ pool: stopped('account_needs_token', { account: 'Main' }) })).toEqual([
+      'warning: Auto-scaling is stopped: account needs token | Main',
     ]);
     expect(said({ pool: stopped('placement_pinned') })).toEqual([
       'warning: Auto-scaling is stopped: one server is chosen',
@@ -463,6 +489,37 @@ describe('leases that need attention', () => {
     ]);
   });
 
+  it('says once for each account that leases are not renewed until it has its token', () => {
+    const reason = { code: 'credential_address_changed', message: 'Enter it again.' };
+    const held = { ...automatic, blocked_reasons: [reason], connection_id: 'main' };
+    const far = (days: number) => ({ ...held, expires_at: iso(NOW + days * DAY) });
+    const items = (...list: Parameters<typeof servers>) =>
+      attentionItems({ ...UNREAD, servers: servers(...list), operations: [] }, NOW);
+
+    const [one, ...more] = items([allocation('elm', far(12))]);
+    expect(more).toEqual([]);
+    expect(one).toMatchObject({
+      tone: 'warning',
+      text: 'The lease of elm is not renewed',
+      detail: 'Its CloudLab account needs its token again · ends in 12 days',
+      action: 'Open',
+      href: '/admin/settings/servers/cloud-accounts?edit=main',
+    });
+    const lines = items(
+      [allocation('oak', far(20))],
+      [allocation('elm', { ...held, expires_at: iso(NOW + 5 * HOUR) })],
+      [allocation('ash', { ...far(1), connection_id: 'spare' })],
+      // It would end anyway, and says so in time.
+      [allocation('fir', { ...far(9), policy: renewalPolicy() })],
+      // Its end is not known.
+      [allocation('yew', { ...held, expires_at: null })],
+    );
+    expect(lines.map(({ tone, text, detail }) => `${tone}: ${text} | ${detail}`)).toEqual([
+      'error: The leases of 3 servers are not renewed | Their CloudLab account needs its token again · elm, oak, yew · the first ends in 5 hours',
+      'warning: The lease of ash is not renewed | Its CloudLab account needs its token again · ends in 24 hours',
+    ]);
+  });
+
   it('says that a renewal may not have finished', () => {
     const asked = refusal(ends, { state: 'unknown', message: 'The provider did not answer.' });
     expect(said({ servers: elm(automatic), operations: [asked] })).toEqual([
@@ -551,6 +608,7 @@ describe('settings, checks and the audit log', () => {
         key: 'execution',
         label: 'Agent execution',
         required: true,
+        configured: false,
         needs_setup: true,
         missing: [{ key: 'control_signing_secret', label: 'Signing key' }],
       },
@@ -558,13 +616,21 @@ describe('settings, checks and the audit log', () => {
         key: 'github',
         label: 'GitHub account connections',
         required: false,
+        configured: false,
         needs_setup: true,
         missing: [
           { key: 'github_app_id', label: 'App ID' },
           { key: 'github_app_private_key', label: 'Private key' },
         ],
       },
-      { key: 'gitlab', label: 'GitLab', required: false, needs_setup: false, missing: [] },
+      {
+        key: 'gitlab',
+        label: 'GitLab',
+        required: false,
+        configured: false,
+        needs_setup: false,
+        missing: [],
+      },
     ];
     const github =
       'warning: Not set up: GitHub account connections | Missing: App ID and Private key';

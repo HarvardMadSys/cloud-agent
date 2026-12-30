@@ -1,8 +1,15 @@
 // What somebody else saved while a value was entered, and what the editor knows of it.
-import type { ChangedDestination, Conflict, SavedAt, SettingField, SettingValue } from './types';
+import type {
+  ChangedDestination,
+  Conflict,
+  SavedAt,
+  SettingField,
+  SettingValue,
+  ValueRef,
+} from './types';
 import { sameValue, valueWithout } from './words';
 
-export type Question = Omit<Conflict, 'document' | 'host' | 'key'>;
+export type Question = Omit<Conflict, keyof ValueRef>;
 
 /**
  * What is to be asked about a value that was entered over `from`: what the server `reported`, or
@@ -15,7 +22,7 @@ export function questionAt(
   reported: Question | undefined,
   savedOf: (field: Pick<SettingField, 'document' | 'key'>) => SavedAt | undefined,
 ): Question | null {
-  const { value, revision } = saved;
+  const { value, revision, followsDefault } = saved;
   if (field.kind === 'secret') {
     if (!reported?.destinations) return reported ?? null;
     // Those that were changed again have another value now. Who did it is not known yet.
@@ -27,8 +34,12 @@ export function questionAt(
     return { ...reported, destinations };
   }
   if (reported) {
-    const shown = reported.value ?? valueWithout(field, saved);
-    if (revision <= reported.revision || sameValue(value, shown)) return reported;
+    // Of a text that can hold a credential the server says only whether there is one.
+    const untold = typeof reported.value === 'boolean' && field.kind !== 'boolean';
+    const told = untold ? { ...reported, value } : reported;
+    const shown = told.value ?? valueWithout(field, saved);
+    if (revision <= told.revision || sameValue(value, shown)) return told;
   }
-  return sameValue(value, from) ? null : { value, revision };
+  // A new default is no value of this setting. The server says which of them a save would store.
+  return followsDefault || sameValue(value, from) ? null : { value, revision };
 }

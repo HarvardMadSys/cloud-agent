@@ -2,12 +2,10 @@
 import '@testing-library/jest-dom/vitest';
 
 // Setup notices have their own tests; this page uses a configured deployment.
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -82,6 +80,9 @@ import ActivityPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { deferred } from '@/test/deferred';
+import { inYear } from '@/test/inYear';
+
+inYear(2026);
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
   return {

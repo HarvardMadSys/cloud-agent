@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import type { AdminSandboxesPage } from '@/lib/api/adminSandboxes';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageDay } from '@/lib/api/adminUsage';
@@ -18,6 +18,7 @@ import {
   quietOverview,
   securityChecks,
 } from '@/test/adminOverview';
+import { accountIdentity } from '@/test/accounts';
 import { autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
@@ -36,10 +37,7 @@ vi.mock('@/lib/api/adminOverview', () => ({
   getAdminOverview: vi.fn(),
   getSecurityChecks: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
-vi.mock('@/lib/api/adminConfiguration', () => ({
-  getConfiguration: async () => configurationOf(),
-}));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
@@ -56,7 +54,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { getAdminOverview, getSecurityChecks } from '@/lib/api/adminOverview';
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { getAdminUsage } from '@/lib/api/adminUsage';
 import {
   getCloudLabAutoscaling,
@@ -66,22 +64,17 @@ import {
 } from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { configurationOf } from '@/test/settings';
+import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
+import { dateTime } from './shared';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
 
-const SETTINGS: AgentAdminSettings = {
-  revision: 1,
-  definitions: [],
-  values: {},
-  secret_configured: {},
-  setup: { required: false, groups: [], bootstrap_missing: [] },
-};
+const SETTINGS: Configuration = { ...configurationOf(), pages: [] };
 
 const QUEUE: AdminQueueStatus = {
   alarm: '',
@@ -225,7 +218,7 @@ beforeEach(() => {
     quietOverview({ turns: { running: 2, waiting: 1 }, sensitive_events: [auditEntry(9)] }),
   );
   vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
-  vi.mocked(getAgentAdminSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(getConfiguration).mockResolvedValue(SETTINGS);
   vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
   answerServers(inventory());
   vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
@@ -299,6 +292,22 @@ describe('the admin Overview', () => {
     expect(guide).toHaveAttribute('target', '_blank');
     expect(texts(attention)).toHaveLength(2);
     expect(within(attention).queryByText('Nothing needs attention')).toBeNull();
+  });
+
+  it('says when the first applied over the line, and with the focus on its button', async () => {
+    const applied = iso(NOW - 3 * DAY);
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ pending_applications: { count: 2, oldest_submitted_at: applied } }),
+    );
+    render(<AdminOverviewPage />);
+    const attention = await part('Needs attention');
+    const hint = `The first applied ${dateTime(applied)}`;
+    expect(within(attention).getByText(/^2 people are waiting/)).toHaveAttribute(
+      'title',
+      expect.stringMatching(new RegExp(`^${hint}`)),
+    );
+    const review = within(attention).getByRole('link', { name: /^Review: 2 people/ });
+    expect(review).toHaveAccessibleDescription(new RegExp(`^${hint}`));
   });
 
   it('gives each button a name of its own, by the server or the sandbox it opens', async () => {
@@ -457,6 +466,10 @@ describe('the admin Overview', () => {
       ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
     ];
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: sent }));
+    vi.mocked(getConfiguration).mockResolvedValue({
+      ...SETTINGS,
+      pages: SETTINGS_PAGES,
+    });
     render(<AdminOverviewPage />);
     const changes = await part('Recent changes');
     const rows = texts(changes);
@@ -468,10 +481,31 @@ describe('the admin Overview', () => {
     // Access that belongs to no account is the shared ADMIN_TOKEN.
     expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery tokenDec 19, \d\d:00$/);
     expect(rows[1]).toMatch(/^RefusedSuspended probe@example\.com \(…robe-1\)Ada/);
-    expect(within(changes).getAllByText('Ada')[0]).toHaveAttribute('title', 'u-ada');
+    expect(within(changes).getAllByText('Ada')[0]).toHaveAttribute('title', 'Ada (u-ada)');
     expect(within(changes).getByRole('link', { name: 'Changed Public sign-up' })).toHaveAttribute(
       'href',
       '/admin/audit?target_type=setting&target_id=application',
+    );
+  });
+
+  it('calls who made a change as the Audit log does', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [
+        {
+          id: 'u-ada',
+          status: 'active',
+          identity: accountIdentity({ user_name: 'Ada Marsh', label: 'ada@example.edu' }),
+        } as AccountEntry,
+      ],
+    });
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ sensitive_events: [auditEntry(1)] }),
+    );
+    render(<AdminOverviewPage />);
+    const changes = await part('Recent changes');
+    expect(await within(changes).findByText('Ada Marsh')).toHaveAttribute(
+      'title',
+      'Ada Marsh, ada@example.edu (u-ada)',
     );
   });
 
@@ -503,6 +537,24 @@ describe('the admin Overview', () => {
     expect(
       await within(changes).findByRole('link', { name: 'Added the SSH key Lab key' }),
     ).toBeInTheDocument();
+    expect(changes.querySelector('[class*="animate-pulse"]')).toBeNull();
+  });
+
+  it('has an outline for the name of a server while it is read', async () => {
+    let answer = () => {};
+    vi.mocked(getComputeServers).mockReturnValue(
+      new Promise((_, reject) => (answer = () => reject(new Error('Connection lost')))),
+    );
+    const host = 'elm-host';
+    const paused = { action: 'agent.runner_host.drain', target_type: 'host', target_id: host };
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ sensitive_events: [auditEntry(12, { ...paused, details: { host } })] }),
+    );
+    render(<AdminOverviewPage />);
+    const changes = await part('Recent changes');
+    const change = await within(changes).findByRole('link', { name: `Paused new work on ${host}` });
+    expect(change.querySelector('[class*="animate-pulse"]')).not.toBeNull();
+    await act(async () => answer());
     expect(changes.querySelector('[class*="animate-pulse"]')).toBeNull();
   });
 
@@ -593,6 +645,21 @@ describe('the Overview while the service is updated', () => {
       '2 people are waiting for approvalThe first has waited 3 daysReview',
       '1 turn failed in the last 24 hoursOpen',
     ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says that the settings came without what is left to set up', async () => {
+    const { setup: _setup, ...before } = SETTINGS;
+    vi.mocked(getConfiguration).mockResolvedValueOnce(before);
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load the settings left to set up. The server did not send them.',
+    );
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
@@ -724,7 +791,7 @@ describe('the Overview while something is slow or fails', () => {
     for (const read of [
       getAdminOverview,
       getSecurityChecks,
-      getAgentAdminSettings,
+      getConfiguration,
       getAdminQueueStatus,
       getComputeOperations,
       getAdminSandboxes,

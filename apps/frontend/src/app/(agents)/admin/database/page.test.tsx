@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -41,11 +39,13 @@ import {
   queryDatabase,
   type DatabaseQueryResult,
 } from '@/lib/api/adminDatabase';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { openAbout } from '../aboutTestFixtures';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
-import { ADMIN_UNANSWERED_CHANGE_MS, adminSettingsQuery, forgetAdminReads } from '../adminReads';
+import { configurationOf } from '@/test/settings';
+import { ADMIN_UNANSWERED_CHANGE_MS } from '../adminKept';
+import { adminSettingsQuery, forgetAdminReads } from '../adminReads';
 import AdminDatabasePage from './page';
 
 const load = vi.mocked(getDatabaseTools);
@@ -532,7 +532,7 @@ describe('Admin Database', () => {
     render(<AdminDatabasePage />);
     const status = await screen.findByText(/pgAdmin was set up for this deployment/);
     expect(status).toHaveTextContent(
-      'Set it to http://pgadmin:5050 under Database tools in Settings',
+      'Set it to http://pgadmin:5050 under Database access in Settings',
     );
     expect(screen.queryByText(/pgAdmin has not been enabled/)).not.toBeInTheDocument();
   });
@@ -652,7 +652,7 @@ describe('Admin Database', () => {
     await act(async () => vi.advanceTimersByTimeAsync(1));
     // Read while the server was still at work, so perhaps from before it saved the address.
     const { queryKey } = adminSettingsQuery(undefined);
-    appQueryClient.setQueryData(queryKey, { revision: 1 } as AgentAdminSettings);
+    appQueryClient.setQueryData<Configuration>(queryKey, configurationOf());
     expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
     expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);

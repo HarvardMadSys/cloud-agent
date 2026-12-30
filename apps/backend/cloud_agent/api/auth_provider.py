@@ -18,9 +18,9 @@ from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     address_windows,
     enforce_rate_limits,
-    local_accounts,
     local_flows,
     require_json,
+    required_storage,
 )
 from cloud_agent.api._local_browser import complete_sign_in, joinable_browser, prepare_sign_in
 from cloud_agent.api.auth import (
@@ -41,8 +41,8 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application import account_security, sign_in_provider as provider_flow
-from cloud_agent.application.model_account_link import (
+from cloud_agent.application.accounts import account_security, sign_in_provider as provider_flow
+from cloud_agent.application.accounts.model_account_link import (
     KEY_SCOPE,
     models_of,
     open_account,
@@ -60,11 +60,11 @@ from cloud_agent.schemas.accounts import (
 from cloud_agent.schemas.session import ProviderFinishResponse
 
 if TYPE_CHECKING:
-    from cloud_agent.application.accounts import LocalAccountFlows, SignedIn
-    from cloud_agent.application.model_account_link import Models
+    from cloud_agent.application.accounts.accounts import LocalAccountFlows, SignedIn
+    from cloud_agent.application.accounts.model_account_link import Models
+    from cloud_agent.domain.account_records import SessionOwner
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.domain.sign_in_provider import IdentityProvider
-    from cloud_agent.ports.accounts import SessionOwner
     from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(prefix="/v1/auth/provider", tags=["auth"], route_class=LocalAuthRoute)
@@ -247,7 +247,7 @@ async def finish_provider_sign_in(
     if flow == "link":
         assert owner is not None  # a link's state is bound to the signed-in account
         await provider_flow.link(flows, provider, account_id=owner.account.id, subject=subject)
-        await local_accounts(request).record_account_audit(
+        await required_storage(request).local_accounts.record_account_audit(
             action="agent.local_account.link_provider",
             actor_id=f"self:{owner.account.id}",
             admin_ip=get_client_ip(request),
@@ -342,7 +342,7 @@ async def _create(
                 "The account changed while you were signing in. Start again.",
             )
         return existing, "signed_in"
-    await local_accounts(request).record_account_audit(
+    await required_storage(request).local_accounts.record_account_audit(
         action="agent.local_account.signup",
         actor_id="anonymous",
         admin_ip=get_client_ip(request),

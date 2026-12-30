@@ -14,11 +14,12 @@ from tests.support.local_accounts import (
     finish_termination,
     make_account,
 )
+from tests.support.saved_settings import save_settings
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
-from cloud_agent.accounts.policy import POLICY_ACTOR
-from cloud_agent.application.accounts import InvalidToken, LocalAccountFlows
+from cloud_agent.application.accounts.accounts import InvalidToken, LocalAccountFlows
 from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ class _Flows:
             self.notices.append(record.id)
 
         self.flows = LocalAccountFlows(
-            storage.local_accounts,
+            storage,
             web_base_url=lambda: "https://agent.example.edu",
             send=self.mail.append,
             notify_admins=notify,
@@ -112,10 +113,14 @@ async def test_with_verification_off_a_listed_address_waits_for_proof_of_its_mai
 async def test_with_verification_off_a_listed_domain_waits_for_proof_of_its_mailbox(
     storage, monkeypatch
 ):
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    await storage.local_accounts.add_signup_domain(
-        domain="lab.edu", is_wildcard=False, actor_id="admin-token", admin_ip="t"
+    await save_settings(
+        storage,
+        monkeypatch,
+        {
+            "accounts.require_email_verification": False,
+            "accounts.approval_policy": "domains",
+            "accounts.signup_domains": "lab.edu",
+        },
     )
     recorder = _Flows(storage)
     outcome = await recorder.flows.sign_up("anyone@lab.edu", PASSWORD, use_case="research")
@@ -137,7 +142,7 @@ async def test_with_verification_off_a_listed_domain_waits_for_proof_of_its_mail
     ids=["rejected", "withdrawn", "suspended", "closed"],
 )
 async def test_the_policy_leaves_a_renewed_application_to_an_administrator(
-    storage, admission, decided
+    storage, monkeypatch, admission, decided
 ):
     accounts = storage.local_accounts
     account_id = await make_account(storage, "member@lab.edu", admission=admission)
@@ -145,9 +150,49 @@ async def test_the_policy_leaves_a_renewed_application_to_an_administrator(
         await act(storage, account_id, action)
         await finish_termination(storage, account_id)
     await accounts.submit_application(account_id=account_id, purpose="again")
-    assert await accounts.approve_by_policy(account_id=account_id, actor_id=POLICY_ACTOR) is None
+    # With an empty list the policy approves every account that proves its address.
+    await save_settings(storage, monkeypatch, {"accounts.approval_policy": "domains"})
+    await _reset(storage, _Flows(storage).flows, account_id, "Another1Horse")
+    renewed = await accounts.get_account(account_id)
+    assert renewed is not None and renewed.admission_status == "pending"
     approved = await act(storage, account_id, "approve")
     assert approved.account.admission_status == "approved"
+
+
+@pytest.mark.parametrize("purpose", ["verify_email", "bind_email", "reset_password"])
+async def test_no_link_is_used_up_while_the_policy_cannot_be_read(storage, pool, purpose):
+    """Whatever the link does is undone with it, so that it does all of it the next time."""
+    accounts = storage.local_accounts
+    account_id = await make_account(storage, "ada@lab.edu", verified=False)
+    token = tokens.new_email_token()
+    await accounts.issue_email_token(
+        account_id=account_id,
+        purpose=purpose,
+        token_hash=tokens.email_token_hash(token),
+        ttl_s=3600,
+        pending_email="new@lab.edu" if purpose == "bind_email" else None,
+        pending_email_normalized="new@lab.edu" if purpose == "bind_email" else None,
+    )
+    flows = _Flows(storage).flows
+
+    async def follow() -> None:
+        if purpose == "reset_password":
+            await flows.reset_password(token, "Another1Horse")
+        else:
+            await flows.redeem_email_link(token)
+
+    before = await accounts.get_account(account_id)
+    await pool.execute("ALTER TABLE agent_settings RENAME TO agent_settings_away")
+    try:
+        with pytest.raises(asyncpg.UndefinedTableError):
+            await follow()
+    finally:
+        await pool.execute("ALTER TABLE agent_settings_away RENAME TO agent_settings")
+    assert await accounts.get_account(account_id) == before
+    await follow()
+    after = await accounts.get_account(account_id)
+    assert after is not None and after.email_proven
+    assert after.email == ("new@lab.edu" if purpose == "bind_email" else "ada@lab.edu")
 
 
 async def test_every_identity_records_what_verified_it(storage, pool):
@@ -155,14 +200,14 @@ async def test_every_identity_records_what_verified_it(storage, pool):
 
     linked = await make_account(storage, "linked@example.edu")
     operator = await create_account(
-        storage.local_accounts,
+        storage,
         email="ops@example.edu",
         login_name=None,
         password=PASSWORD,
         admin=False,
     )
     named = await create_account(
-        storage.local_accounts, email=None, login_name="named", password=PASSWORD, admin=False
+        storage, email=None, login_name="named", password=PASSWORD, admin=False
     )
     phone = tokens.new_account_id()
     assert await storage.local_accounts.create_phone_account(
@@ -742,7 +787,7 @@ async def _broadcast(storage: Storage, *, body: str = "Hi") -> str:
 
 
 async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(storage, pool):
-    from cloud_agent.application.account_broadcasts import send_broadcast
+    from cloud_agent.application.accounts.account_broadcasts import send_broadcast
 
     for index in range(4):
         await make_account(storage, f"reader{index}@example.edu", admission="approved")
@@ -752,7 +797,7 @@ async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(stora
     assert claimed is not None
     dying = _CrashingMailer(crash_after=2)
     with pytest.raises(RuntimeError):
-        await send_broadcast(accounts, dying, claimed)
+        await send_broadcast(partial_storage(local_accounts=accounts), dying, claimed)
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_local_broadcasts SET claimed_at = NOW() - INTERVAL '1 hour' "
@@ -762,7 +807,9 @@ async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(stora
     resumed = await accounts.claim_due_broadcast()
     assert resumed is not None
     takeover = _CrashingMailer()
-    assert await send_broadcast(accounts, takeover, resumed) == "sent"
+    assert (
+        await send_broadcast(partial_storage(local_accounts=accounts), takeover, resumed) == "sent"
+    )
     # Every reader exactly once: what the first sender handed over was recorded.
     assert len(dying.sent) == 2 and len(takeover.sent) == 2
     assert sorted(dying.sent + takeover.sent) == [f"reader{i}@example.edu" for i in range(4)]
@@ -770,7 +817,7 @@ async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(stora
 
 async def test_a_stalled_sender_stops_once_another_took_its_claim(storage, pool):
     """Review R1: the first sender resumes after a takeover and sends nothing more."""
-    from cloud_agent.application.account_broadcasts import send_broadcast
+    from cloud_agent.application.accounts.account_broadcasts import send_broadcast
 
     for index in range(3):
         await make_account(storage, f"stalled{index}@example.edu", admission="approved")
@@ -788,7 +835,10 @@ async def test_a_stalled_sender_stops_once_another_took_its_claim(storage, pool)
     current = await accounts.claim_due_broadcast()
     assert current is not None and current["claim_token"] != stalled["claim_token"]
     late = _CrashingMailer()
-    assert await send_broadcast(accounts, late, stalled) == "claim_lost"
+    assert (
+        await send_broadcast(partial_storage(local_accounts=accounts), late, stalled)
+        == "claim_lost"
+    )
     assert late.sent == []
     pending = await accounts.pending_broadcast_recipients(broadcast_id=broadcast_id, limit=5)
     assert not await accounts.record_broadcast_results(
@@ -803,12 +853,12 @@ async def test_a_stalled_sender_stops_once_another_took_its_claim(storage, pool)
         is None
     )
     holder = _CrashingMailer()
-    assert await send_broadcast(accounts, holder, current) == "sent"
+    assert await send_broadcast(partial_storage(local_accounts=accounts), holder, current) == "sent"
     assert sorted(holder.sent) == [f"stalled{i}@example.edu" for i in range(3)]
 
 
 async def test_a_message_tencent_ses_cannot_take_is_recorded_with_why(storage, monkeypatch):
-    from cloud_agent.application.account_broadcasts import send_broadcast
+    from cloud_agent.application.accounts.account_broadcasts import send_broadcast
 
     await make_account(storage, "long@example.edu", admission="approved")
     accounts = storage.local_accounts
@@ -819,7 +869,9 @@ async def test_a_message_tencent_ses_cannot_take_is_recorded_with_why(storage, m
     claimed = await accounts.claim_due_broadcast()
     assert claimed is not None
     mailer = _CrashingMailer()
-    assert await send_broadcast(accounts, mailer, claimed) == "failed"
+    assert (
+        await send_broadcast(partial_storage(local_accounts=accounts), mailer, claimed) == "failed"
+    )
     assert mailer.sent == []
     found = await accounts.broadcast_detail(broadcast_id=claimed["id"], limit=5, offset=0)
     assert found is not None

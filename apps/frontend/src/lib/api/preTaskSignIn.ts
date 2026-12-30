@@ -38,14 +38,14 @@ function encodeUtf8Base64(text: string): string {
   return btoa(binary);
 }
 
-/** Decode base64 PTY stdout chunk into UTF-8 text. */
-function decodeUtf8Base64(encoded: string): string {
+/** The bytes of one base64 PTY stdout chunk. */
+function decodeBase64(encoded: string): Uint8Array {
   const binary = atob(encoded);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) {
     bytes[index] = binary.charCodeAt(index);
   }
-  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  return bytes;
 }
 
 /** A page whose sign-in gave way to another, or is about to, reads why, in its own language. */
@@ -133,6 +133,8 @@ export async function streamPreTaskSignIn(
 ): Promise<void> {
   const { signal, onOutput, onExit } = handlers;
   const path = `${PATH}/${encodeURIComponent(runtime)}/sign-in/${encodeURIComponent(sessionId)}/stream`;
+  // One for the whole session: a character can be split over two chunks, also over a reconnect.
+  const outputDecoder = new TextDecoder();
   let cursor = 0;
   let exited = false;
   let failures = 0;
@@ -149,7 +151,7 @@ export async function streamPreTaskSignIn(
     cursor = payload.seq;
     failures = 0;
     if (event === 'output' && typeof payload.data === 'string') {
-      onOutput(decodeUtf8Base64(payload.data));
+      onOutput(outputDecoder.decode(decodeBase64(payload.data), { stream: true }));
     } else if (event === 'exit') {
       exited = true;
       onExit(typeof payload.exit_code === 'number' ? payload.exit_code : 1);

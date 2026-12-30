@@ -88,9 +88,6 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
-        AttemptCommands,
-        ComputeResourceRepository,
-        LocalAccountRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -110,10 +107,10 @@ class Storage:
         self._admin_read_models(pool)
         self.environments = PostgresEnvironmentRepository(pool, wakes)
         self.environment_snapshots = PostgresEnvironmentSnapshotRepository(pool, wakes)
-        self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
+        self.attempt_commands = PostgresAttemptCommands(pool, wakes)
         self._trajectories(pool)
         self._admin_access(pool)
-        self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
+        self.compute_resources = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
         self.credential_queries = PostgresCredentialQueries(pool)
         self.execution_queries = PostgresExecutionQueries(pool)
@@ -150,7 +147,7 @@ class Storage:
         self.teams = PostgresTeamRepository(pool)
         self.team_admin = PostgresTeamAdminQueries(pool)
         self.web_search = PostgresWebSearchRepository(pool)
-        self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
+        self.local_accounts = PostgresLocalAccountRepository(pool)
         self.owner_work = PostgresOwnerWorkRepository(pool)
 
     def _trajectories(self, pool: asyncpg.Pool) -> None:

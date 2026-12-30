@@ -237,17 +237,6 @@ async function asAdministrator(page: Page) {
     }),
   );
   await new SettingsServer().route(page);
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
   await page.route('**/api/v1/admin/accounts?*', (route) =>
     route.fulfill({
       json: {
@@ -319,6 +308,8 @@ const SCREENS = [
 ];
 
 async function open(page: Page, screen: (typeof SCREENS)[number], theme: 'light' | 'dark') {
+  // In another year the task list writes the year too, in the muted ink.
+  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'));
   await page.addInitScript((value) => localStorage.setItem('agents.theme', value), theme);
   await page.addInitScript(([key, level]) => localStorage.setItem(key, level), [
     STANDARD_ACTIVITY[0],

@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { hintRoom } from './hintRoom';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const now = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -114,17 +115,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/admin/agent/conversations?*', (route) =>
     route.fulfill({ json: sessions(new URL(route.request().url()).searchParams.get('user_id')) }),
   );
@@ -667,6 +658,8 @@ for (const [width, wide] of [
   });
 
 test('hours pressed in the chart hold the turns, and an address keeps them', async ({ page }) => {
+  // In another year the chart names the year too.
+  await page.clock.setFixedTime(now);
   const asked = await serveTurns(page);
   await page.goto(`/admin/activity?level=turns&${WEEK}`);
   const column = page.getByRole('option', {

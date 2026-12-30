@@ -27,7 +27,6 @@ import {
 import { openAbout } from '../aboutTestFixtures';
 import { serverDrafts } from '@/lib/serverDrafts';
 import AddComputeServer from './AddComputeServer';
-import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
 
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -46,7 +45,6 @@ vi.mock('@/lib/api/compute', () => ({
   createAutomaticComputeSetup: vi.fn(),
   saveComputeConnection: vi.fn(),
   validateComputeConnection: vi.fn(),
-  setComputePolicy: vi.fn(),
   getRetirementImpact: vi.fn(),
   extendComputeAllocation: vi.fn(),
   retireComputeAllocation: vi.fn(),
@@ -57,10 +55,6 @@ vi.mock('@/lib/api/compute', () => ({
 }));
 
 vi.mock('@/lib/api/admin', () => ({ forgetAgentRunnerHost: vi.fn() }));
-
-vi.mock('./CloudLabAutoscaling', () => ({
-  default: () => <p>CloudLab auto-scaling controls</p>,
-}));
 
 const catalog: ComputeCatalog = {
   revision: 0,
@@ -604,214 +598,16 @@ describe('server acquisition UI', () => {
   });
 });
 
-describe('connection credentials', () => {
-  it('writes a credential only in the connection request and clears it after saving', async () => {
-    const saved = vi.fn();
-    vi.mocked(api.saveComputeConnection).mockResolvedValue({ connection: connections[0] });
-    const local = vi.spyOn(Storage.prototype, 'setItem');
-    render(<ComputeConnectionForm catalog={catalog} connection={connections[0]} onSaved={saved} />);
-    fireEvent.change(screen.getByLabelText('Key name'), { target: { value: 'Lab key' } });
-    expect(screen.getByLabelText('Verified host keys')).toHaveValue('verified-public-key');
-    fireEvent.change(screen.getByLabelText('SSH private key'), {
-      target: { value: 'sensitive-private-key' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(saved).toHaveBeenCalledWith(connections[0]));
-    expect(api.saveComputeConnection).toHaveBeenCalledWith(
-      expect.objectContaining({ secret: 'sensitive-private-key' }),
-      'ssh-account',
-    );
-    expect(screen.getByLabelText('SSH private key')).toHaveValue('');
-    expect(local).not.toHaveBeenCalled();
-    local.mockRestore();
-  });
-
-  it('does not populate a previous secret when rotating, and sends the observed revision', async () => {
-    vi.mocked(api.saveComputeConnection).mockResolvedValue({ connection: connections[0] });
-    const { rerender } = render(
-      <ComputeConnectionForm catalog={catalog} connection={connections[0]} onSaved={vi.fn()} />,
-    );
-    expect(screen.getByLabelText('SSH private key')).toHaveValue('');
-    rerender(
-      <ComputeConnectionForm
-        catalog={catalog}
-        connection={{ ...connections[0], revision: 2, name: 'Changed elsewhere' }}
-        onSaved={vi.fn()}
-      />,
-    );
-    expect(screen.getByLabelText('Key name')).toHaveValue('Lab key');
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() =>
-      expect(api.saveComputeConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ expected_revision: 1 }),
-        'ssh-account',
-      ),
-    );
-    expect(vi.mocked(api.saveComputeConnection).mock.calls[0][0]).not.toHaveProperty('secret');
-  });
-});
-
 describe('resource management', () => {
-  it('keeps renewal policy save separate from confirmed extension and preserves conflict edits', async () => {
-    vi.mocked(api.setComputePolicy).mockRejectedValue(
-      new Error('The policy was updated by another administrator.'),
+  it("names the provider's check interval in whole units, hourly while the account is rejected", () => {
+    const renderDetails = (seconds: number) =>
+      render(<ComputeResourcePanel allocation={allocation({ check_interval_seconds: seconds })} />);
+    renderDetails(3600);
+    expect(openAbout('Resource')).toHaveTextContent('Read from the provider about every hour.');
+    cleanup();
+    renderDetails(120);
+    expect(openAbout('Resource')).toHaveTextContent(
+      'Read from the provider about every 2 minutes.',
     );
-    render(
-      <ComputeResourcePanel
-        section="lease"
-        allocation={allocation()}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText('Renewal reason'), {
-      target: { value: 'Preserve evaluation' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
-    await screen.findByRole('alert');
-    expect(screen.getByLabelText('Renewal reason')).toHaveValue('Preserve evaluation');
-    expect(api.extendComputeAllocation).not.toHaveBeenCalled();
-    expect(api.setComputePolicy).toHaveBeenCalledWith(
-      'resource-a',
-      expect.objectContaining({ reason: 'Preserve evaluation' }),
-      2,
-      undefined,
-    );
-  });
-
-  it('requires explicit complete-scope adoption before asking to manage an observed resource', async () => {
-    const observed = allocation({ management_mode: 'observe' });
-    vi.mocked(api.setComputePolicy).mockResolvedValue({
-      allocation: { ...observed, management_mode: 'manage', revision: 3 },
-    });
-    render(
-      <ComputeResourcePanel
-        section="lease"
-        allocation={observed}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole('checkbox', { name: /I authorize lifecycle management/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
-    await waitFor(() =>
-      expect(api.setComputePolicy).toHaveBeenCalledWith('resource-a', observed.policy, 2, 'manage'),
-    );
-    expect(api.retireComputeAllocation).not.toHaveBeenCalled();
-  });
-
-  it('saves replacement timing and ordered node types without moving a node', async () => {
-    const resource = allocation();
-    vi.mocked(api.setComputePolicy).mockImplementation(async (_id, policy) => ({
-      allocation: { ...resource, policy, revision: 3 },
-    }));
-    render(
-      <ComputeResourcePanel
-        section="lease"
-        allocation={resource}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Replace the server when renewal/ }));
-    fireEvent.change(screen.getByLabelText('Node types to use, newest first'), {
-      target: { value: 'r6615, c6620  d6515' },
-    });
-    fireEvent.change(screen.getByLabelText('Renewal reason'), {
-      target: { value: 'Keep evaluation sessions' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
-    await waitFor(() =>
-      expect(api.setComputePolicy).toHaveBeenCalledWith(
-        resource.id,
-        expect.objectContaining({
-          enabled: true,
-          rotation_enabled: true,
-          renew_before_seconds: 10800,
-          max_node_age_seconds: 604800,
-          node_types: ['r6615', 'c6620', 'd6515'],
-        }),
-        2,
-        undefined,
-      ),
-    );
-    expect(api.rotateComputeAllocation).not.toHaveBeenCalled();
-  });
-
-  it('disables replacement together with automatic renewal', async () => {
-    const resource = allocation();
-    resource.policy = {
-      ...resource.policy,
-      enabled: true,
-      rotation_enabled: true,
-      node_types: ['r6615'],
-      reason: 'Keep evaluation sessions',
-    };
-    vi.mocked(api.setComputePolicy).mockImplementation(async (_id, policy) => ({
-      allocation: { ...resource, policy, revision: 3 },
-    }));
-    render(
-      <ComputeResourcePanel
-        section="lease"
-        allocation={resource}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    expect(
-      screen.getByRole('checkbox', { name: /Replace the server when renewal/ }),
-    ).not.toBeChecked();
-    expect(
-      screen.getByRole('checkbox', { name: /Replace the server when renewal/ }),
-    ).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
-    await waitFor(() =>
-      expect(api.setComputePolicy).toHaveBeenCalledWith(
-        resource.id,
-        expect.objectContaining({ enabled: false, rotation_enabled: false }),
-        2,
-        undefined,
-      ),
-    );
-  });
-
-  it('recovers a submitted replacement after the response is lost', async () => {
-    vi.mocked(api.rotateComputeAllocation).mockRejectedValue(new Error('Connection lost'));
-    const moved = operation({ kind: 'rotate', state: 'waiting' });
-    vi.mocked(api.getComputeOperations).mockImplementation(async (requestId) => ({
-      operations: [{ ...moved, request_id: requestId! }],
-    }));
-    const onOperation = vi.fn();
-    render(
-      <ComputeResourcePanel
-        section="lease"
-        allocation={allocation({ allowed_actions: ['rotate'] })}
-        onSaved={vi.fn()}
-        onOperation={onOperation}
-      />,
-    );
-    fireEvent.click(screen.getByText('Replace server'));
-    fireEvent.click(screen.getByRole('button', { name: 'Start replacement' }));
-    await waitFor(() => expect(onOperation).toHaveBeenCalled());
-    const request = vi.mocked(api.rotateComputeAllocation).mock.calls[0][1];
-    expect(request.expected_revision).toBe(2);
-    expect(api.getComputeOperations).toHaveBeenCalledWith(request.request_id);
-    expect(onOperation).toHaveBeenCalledWith({ ...moved, request_id: request.request_id });
-    expect(api.rotateComputeAllocation).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('suppresses unsupported actions', () => {
-    render(
-      <ComputeResourcePanel
-        section="lease"
-        allocation={allocation({ allowed_actions: [] })}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole('button', { name: 'Start replacement' })).not.toBeInTheDocument();
   });
 });

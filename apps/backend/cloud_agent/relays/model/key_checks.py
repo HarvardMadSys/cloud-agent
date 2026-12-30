@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from cloud_agent.application.model_connection_check import listing_requests
-from cloud_agent.application.model_connection_stream import CheckStop
-from cloud_agent.application.model_sign_in_secret import secret_headers
+from cloud_agent.application.models.model_connection_check import listing_requests
+from cloud_agent.application.models.model_connection_stream import CheckStop
+from cloud_agent.application.models.model_sign_in_secret import secret_headers
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

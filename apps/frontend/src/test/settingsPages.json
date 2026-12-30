@@ -194,7 +194,7 @@
             "label": "Approval",
             "former_label": "Agent approval",
             "search_words": "AGENT_LOCAL_SIGNUP_APPROVAL",
-            "description": "manual: an administrator approves each account. domains: verified accounts on the signup domain list are approved at once.",
+            "description": "manual: an administrator approves each account. domains: verified accounts at a listed domain are approved at once.",
             "guide": "local-accounts.md#identity-and-admission",
             "kind": "string",
             "default": "manual",
@@ -212,7 +212,39 @@
               "text": "People at the listed domains get access at once.",
               "to": "domains"
             }
-          },
+          }
+        ]
+      },
+      {
+        "title": "Sign-up",
+        "advanced": false,
+        "when": [{ "accounts.approval_policy": "domains" }],
+        "settings": [
+          {
+            "document": "application",
+            "key": "accounts.signup_domains",
+            "label": "Domains that need no approval",
+            "former_label": "Signup domain allowlist",
+            "description": "An address at one of these domains needs no approval once the link sent to it is followed. *.example.edu lists only the subdomains.",
+            "guide": "local-accounts.md#identity-and-admission",
+            "kind": "string",
+            "default": "",
+            "maximum_length": 50000,
+            "comma_separated": true,
+            "ordered": false,
+            "entries": "domain",
+            "when_empty": "The list is empty, so everyone who signs up gets access at once.",
+            "multiline": false,
+            "secret": false,
+            "applies_to": "New sign-ups"
+          }
+        ]
+      },
+      {
+        "title": "Sign-up",
+        "advanced": false,
+        "when": [],
+        "settings": [
           {
             "document": "application",
             "key": "accounts.require_email_verification",
@@ -2245,7 +2277,7 @@
             "label": "GitHub API address",
             "former_label": "GitHub API URL",
             "search_words": "AGENT_GITHUB_API",
-            "description": "Where GitHub requests go, with the App's credentials and owners' tokens. https:// only.",
+            "description": "Another way to github.com's API, such as a proxy. Another GitHub server does not work. After a change, users connect GitHub again.",
             "guide": "configuration.md#source-control",
             "kind": "string",
             "default": "https://api.github.com",
@@ -3387,7 +3419,7 @@
             "label": "API address",
             "former_label": "CloudLab API URL",
             "search_words": "AGENT_CLOUDLAB_API_URL",
-            "description": "CloudLab's Portal API, https://boss.emulab.net:43794, not the portal's web address. Empty turns CloudLab off.",
+            "description": "CloudLab's Portal API, https://boss.emulab.net:43794, not its web address. Empty turns CloudLab off. After a change, enter the tokens again.",
             "guide": "operations-compute.md#the-cloudlab-api-endpoint",
             "kind": "string",
             "default": "",
@@ -3415,6 +3447,7 @@
             "document": "compute",
             "key": "cloudlab.duration",
             "label": "Lease length",
+            "former_label": "Initial duration (hours)",
             "kind": "integer",
             "default": 4,
             "minimum": 1,
@@ -3424,26 +3457,35 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
+            "costs": true
           },
           {
             "document": "compute",
             "key": "cloudlab.node_types",
             "label": "Node types, in order",
+            "former_label": "Preferred node types (top to bottom)",
             "description": "A new server takes the first type with a free node. Empty leaves the type to the template.",
             "kind": "string",
             "default": "r6615, c6620, r650, r6525, c6525-100g, c6525-25g, c6420, c220g5, d6515, c6320, c220g2, rs630, sm220u, c8220, rs620, c240g5, sm110p, d820, c220g1, xl170, d430, c6220, m510",
+            "empty": "The type of the template",
             "maximum_length": 4096,
             "comma_separated": true,
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
             "key": "cloudlab.profile_project",
             "label": "Template project",
+            "description": "The project that publishes the CloudLab profile.",
             "kind": "string",
             "default": "",
             "maximum_length": 128,
@@ -3457,6 +3499,7 @@
             "document": "compute",
             "key": "cloudlab.profile_name",
             "label": "Template name",
+            "description": "The name of the CloudLab profile that a new server starts from.",
             "kind": "string",
             "default": "",
             "maximum_length": 128,
@@ -3470,6 +3513,8 @@
             "document": "compute",
             "key": "cloudlab.node_type_binding",
             "label": "Node type parameter",
+            "former_label": "Node type profile parameter",
+            "description": "The template's parameter that selects the hardware, usually phystype.",
             "kind": "string",
             "default": "phystype",
             "maximum_length": 4096,
@@ -3503,6 +3548,7 @@
             "document": "compute",
             "key": "chameleon.duration",
             "label": "Lease length",
+            "former_label": "Initial duration (hours)",
             "description": "Chameleon extends a lease only within 48 hours of its end.",
             "kind": "integer",
             "default": 24,
@@ -3513,21 +3559,29 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
+            "costs": true
           },
           {
             "document": "compute",
             "key": "chameleon.node_types",
             "label": "Node types, in order",
+            "former_label": "Preferred node types (top to bottom)",
             "description": "A lease takes the first type with a node free for its whole length. Empty takes any type.",
             "kind": "string",
             "default": "compute_zen3, compute_icelake_r650, compute_icelake_r750, compute_cascadelake_r, compute_cascadelake, compute_skylake, compute_haswell",
+            "empty": "Any type",
             "maximum_length": 4096,
             "comma_separated": true,
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
@@ -3553,7 +3607,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "compute",
@@ -3703,6 +3758,8 @@
             "document": "autoscaling",
             "key": "enabled",
             "label": "Auto-scaling",
+            "former_label": "Enable CloudLab auto-scaling",
+            "search_words": "Chameleon",
             "description": "Adds and removes cloud servers with demand. It never touches servers you add yourself.",
             "kind": "boolean",
             "default": false,
@@ -3710,7 +3767,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "consequence": { "text": "Servers already added keep running.", "to": false }
+            "consequence": { "text": "Servers already added keep running.", "to": false },
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3726,12 +3784,15 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "connection_id",
             "label": "Account",
+            "former_label": "Verified CloudLab account",
+            "search_words": "Chameleon",
             "kind": "string",
             "default": "",
             "maximum_length": 128,
@@ -3739,12 +3800,14 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "min_hosts",
             "label": "Fewest servers",
+            "former_label": "Minimum hosts",
             "kind": "integer",
             "default": 0,
             "minimum": 0,
@@ -3752,12 +3815,14 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "max_hosts",
             "label": "Most servers",
+            "former_label": "Maximum hosts",
             "kind": "integer",
             "default": 0,
             "minimum": 0,
@@ -3765,19 +3830,22 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "scale_down_enabled",
             "label": "Remove idle servers",
+            "former_label": "Allow guarded scale-down",
             "description": "Only idle servers the pool added are removed.",
             "kind": "boolean",
             "default": false,
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           }
         ]
       },
@@ -3790,6 +3858,7 @@
             "document": "autoscaling",
             "key": "scale_up_sustain_seconds",
             "label": "Add a server after waiting",
+            "former_label": "Scale-up sustain (seconds)",
             "description": "Turns must have waited this long before a server is added.",
             "kind": "integer",
             "default": 120,
@@ -3799,12 +3868,14 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "scale_down_idle_seconds",
             "label": "Remove a server after idle",
+            "former_label": "Scale-down idle (seconds)",
             "kind": "integer",
             "default": 3600,
             "minimum": 60,
@@ -3813,12 +3884,14 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "cooldown_seconds",
             "label": "Wait between decisions",
+            "former_label": "Decision cooldown (seconds)",
             "kind": "integer",
             "default": 600,
             "minimum": 0,
@@ -3827,7 +3900,8 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           }
         ]
       },
@@ -3840,18 +3914,21 @@
             "document": "autoscaling",
             "key": "renewal_policy.enabled",
             "label": "Renew automatically",
+            "former_label": "Request renewal automatically",
             "description": "A server the pool added is not moved to a new node when its renewal is refused.",
             "kind": "boolean",
             "default": false,
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "renewal_policy.reason",
             "label": "Reason given",
+            "former_label": "Renewal reason",
             "kind": "string",
             "default": "",
             "maximum_length": 2000,
@@ -3864,6 +3941,8 @@
             "document": "autoscaling",
             "key": "renewal_policy.renew_before_seconds",
             "label": "Ask before the end",
+            "former_label": "Request before expiry (minutes)",
+            "description": "Longer than Refuse sandboxes before the end.",
             "kind": "integer",
             "default": 3600,
             "minimum": 60,
@@ -3878,7 +3957,8 @@
             "document": "autoscaling",
             "key": "renewal_policy.extend_to_horizon_seconds",
             "label": "Extend by",
-            "description": "Counted from the request, so the new end is this far ahead of it.",
+            "former_label": "Extend ahead of now (minutes)",
+            "description": "Counted from the request, so the new end is this far ahead of it. Longer than Ask before the end.",
             "kind": "integer",
             "default": 14400,
             "minimum": 120,
@@ -3887,12 +3967,14 @@
             "comma_separated": false,
             "ordered": false,
             "multiline": false,
-            "secret": false
+            "secret": false,
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "renewal_policy.move_out_before_seconds",
             "label": "Move sandboxes before the end",
+            "former_label": "Move sandboxes to other servers before expiry (minutes)",
             "kind": "integer",
             "default": 7200,
             "minimum": 0,
@@ -3908,6 +3990,8 @@
             "document": "autoscaling",
             "key": "renewal_policy.stop_new_groups_before_seconds",
             "label": "Refuse sandboxes before the end",
+            "former_label": "Stop new sandboxes before expiry (minutes)",
+            "description": "Shorter than Ask before the end.",
             "kind": "integer",
             "default": 1800,
             "minimum": 0,
@@ -3922,6 +4006,8 @@
             "document": "autoscaling",
             "key": "renewal_policy.stop_claims_before_seconds",
             "label": "Refuse turns before the end",
+            "former_label": "Stop all new turns before expiry (minutes)",
+            "description": "Not longer than Refuse sandboxes before the end.",
             "kind": "integer",
             "default": 300,
             "minimum": 0,
@@ -3943,16 +4029,19 @@
             "document": "autoscaling",
             "key": "cloudlab.node_types",
             "label": "Node types, in order",
+            "former_label": "Preferred node types (top to bottom)",
             "description": "A new server takes the first type with a free node. Empty leaves the type to the template.",
             "kind": "string",
             "default": "r6615, c6620, r650, r6525, c6525-100g, c6525-25g, c6420, c220g5, d6515, c6320, c220g2, rs630, sm220u, c8220, rs620, c240g5, sm110p, d820, c220g1, xl170, d430, c6220, m510",
             "default_from": "compute",
+            "empty": "The type of the template",
             "maximum_length": 4096,
             "comma_separated": true,
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -3985,6 +4074,7 @@
             "document": "autoscaling",
             "key": "cloudlab.duration",
             "label": "Lease length",
+            "former_label": "Initial duration (hours)",
             "kind": "integer",
             "default": 4,
             "default_from": "compute",
@@ -3995,7 +4085,12 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -4022,21 +4117,25 @@
             "document": "autoscaling",
             "key": "chameleon.node_types",
             "label": "Node types, in order",
+            "former_label": "Preferred node types (top to bottom)",
             "description": "A lease takes the first type with a node free for its whole length. Empty takes any type.",
             "kind": "string",
             "default": "compute_zen3, compute_icelake_r650, compute_icelake_r750, compute_cascadelake_r, compute_cascadelake, compute_skylake, compute_haswell",
             "default_from": "compute",
+            "empty": "Any type",
             "maximum_length": 4096,
             "comma_separated": true,
             "ordered": true,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
             "key": "chameleon.duration",
             "label": "Lease length",
+            "former_label": "Initial duration (hours)",
             "description": "Chameleon extends a lease only within 48 hours of its end.",
             "kind": "integer",
             "default": 24,
@@ -4048,7 +4147,12 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -4091,7 +4195,8 @@
             "ordered": false,
             "multiline": false,
             "secret": false,
-            "applies_to": "New servers"
+            "applies_to": "New servers",
+            "costs": true
           },
           {
             "document": "autoscaling",
@@ -4132,6 +4237,7 @@
             "document": "autoscaling",
             "key": "cloudlab.profile_project",
             "label": "Template project",
+            "description": "The project that publishes the CloudLab profile.",
             "kind": "string",
             "default": "",
             "default_from": "compute",
@@ -4146,6 +4252,7 @@
             "document": "autoscaling",
             "key": "cloudlab.profile_name",
             "label": "Template name",
+            "description": "The name of the CloudLab profile that a new server starts from.",
             "kind": "string",
             "default": "",
             "default_from": "compute",
@@ -4160,6 +4267,8 @@
             "document": "autoscaling",
             "key": "cloudlab.node_type_binding",
             "label": "Node type parameter",
+            "former_label": "Node type profile parameter",
+            "description": "The template's parameter that selects the hardware, usually phystype.",
             "kind": "string",
             "default": "phystype",
             "default_from": "compute",
@@ -4174,6 +4283,7 @@
             "document": "autoscaling",
             "key": "cloudlab.bindings",
             "label": "Parameters",
+            "former_label": "Profile parameters (JSON object)",
             "description": "A JSON object with a value for each parameter of the template.",
             "kind": "string",
             "default": "{}",
@@ -4195,6 +4305,7 @@
             "document": "autoscaling",
             "key": "deployment_profiles",
             "label": "Server setups",
+            "former_label": "Deployment profiles",
             "description": "Each server running at once needs its own.",
             "kind": "string",
             "default": "",

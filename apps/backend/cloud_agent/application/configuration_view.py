@@ -102,8 +102,10 @@ def _state(
             continue
         value = as_text(values.get(key, default_now(setting, before)))
         using = _using(key, value, servers) if isinstance(setting, HostSetting) else None
+        inherits = isinstance(setting, Setting) and setting.default_from is not None
         states[key] = SettingState(
             value=value,
+            follows_default=True if inherits and key not in values else None,
             deployment=_of_the_deployment(setting) if isinstance(setting, Setting) else None,
             read_only=reason,
             problem=problems.get(key),
@@ -182,6 +184,7 @@ def setting_history(
             document=place[0],
             **names(*place),
             origin=origin,
+            elsewhere=setting.recorded_elsewhere or None if isinstance(setting, Setting) else None,
             in_use=False,
             **_told(place[0], change),
         )

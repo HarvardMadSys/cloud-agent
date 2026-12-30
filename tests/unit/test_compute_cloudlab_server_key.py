@@ -107,7 +107,7 @@ async def test_an_experiment_without_an_ssh_key_gets_no_key():
 @pytest.mark.asyncio
 async def test_a_server_key_that_cannot_be_read_creates_no_experiment():
     adapter, sent = _cloudlab()
-    adapter._resolver.resolve.side_effect = lambda ref: TOKEN
+    adapter._resolver.resolve.side_effect = lambda ref, **_: TOKEN
 
     with pytest.raises(ProviderError) as refused:
         await adapter.acquire(AcquireRequest(mode="provision", config=CONFIG), intent())

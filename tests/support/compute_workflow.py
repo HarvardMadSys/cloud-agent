@@ -15,8 +15,8 @@ from uuid import uuid4
 from tests.support.deletions import OwningHost
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
     ComputeProvider,
@@ -90,7 +90,7 @@ async def rig(store, hosts, monkeypatch):
         [ComputeProviderRegistration(id="fixture", label="Fixture", provider=provider, fields=())]
     )
     commands = ComputeCommands(
-        repository=store.compute_resources,
+        store=store,
         registry=registry,
         secrets=ComputeSecretStore(store.compute_resources, key="x" * 32),
     )
@@ -116,11 +116,13 @@ async def rig(store, hosts, monkeypatch):
     sandbox_manager = OwningHost()
     for module in ("compute_reconcile", "compute_retirement"):
         monkeypatch.setattr(
-            f"cloud_agent.application.{module}.sandbox_manager_for_host",
+            f"cloud_agent.application.compute.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
     reconciler = ComputeReconciler(
-        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=bootstrap
+        commands=commands,
+        store=partial_storage(compute_resources=store.compute_resources, host_pool=hosts),
+        bootstrap=bootstrap,
     )
     request_id = str(uuid4())
     op = await store.compute_resources.create_allocation_operation(

@@ -265,12 +265,12 @@ describe('the line under a name', () => {
     expect(said.onChange).toHaveBeenCalledWith(turns, null);
   });
 
-  it('says what an own 0 means, which the control does not', () => {
+  it('says what a 0 means in the control, and what every server has under the name', () => {
     const limit = { ...turns, zero: 'No limit' };
     row(limit, { value: 0, everyServer: 5, own: true });
-    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveAccessibleDescription(
-      /^No limit · Every server: 5/,
-    );
+    const control = screen.getByRole('textbox', { name: 'Running turns' });
+    expect(control).toHaveAttribute('placeholder', 'No limit');
+    expect(control).toHaveAccessibleDescription(/^Every server: 5/);
     cleanup();
     row(limit, { value: 6, everyServer: 0, own: true });
     expect(screen.getByText('Every server: no limit')).toBeVisible();
@@ -323,6 +323,16 @@ describe('the notes of a setting', () => {
     ]) {
       expect(within(notes).getByText(said)).toBeVisible();
     }
+  });
+
+  it('say what a server still uses until it has taken up the value', async () => {
+    const memory = field('memory', 'number', { label: 'Memory', unit: 'MiB', default: 4096 });
+    row(memory, { value: 8192, inUse: 4096 });
+    const notes = await about('Memory');
+    expect(within(notes).getByText('In use now').nextSibling).toHaveTextContent('4 GiB');
+    cleanup();
+    row(memory, { value: 8192 });
+    expect(within(await about('Memory')).queryByText('In use now')).not.toBeInTheDocument();
   });
 
   it('offer the default, a link and nothing that does not work', async () => {

@@ -18,8 +18,8 @@ from tests.support.sandbox_restores import (
     state,
 )
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 
 if TYPE_CHECKING:
     from typing import Any
@@ -164,9 +164,7 @@ async def _pool_member(db, store, hosts) -> CloudLabAutoscaler:
         "DELETE FROM agent_host_admission_holds",
     ):
         await db.execute(statement)
-    return CloudLabAutoscaler(
-        repository=store.compute_resources, store=store, expected_deployment_sha=""
-    )
+    return CloudLabAutoscaler(store=store, expected_deployment_sha="")
 
 
 async def _reconcile(db, controller: CloudLabAutoscaler) -> None:

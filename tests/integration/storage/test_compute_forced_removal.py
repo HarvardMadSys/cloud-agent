@@ -24,8 +24,9 @@ from tests.support.sandbox_restores import (
     settled_stopped_group,
     state,
 )
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, RECLAIMED_QUIET_SECONDS
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
@@ -38,7 +39,7 @@ def _commands(store) -> ComputeCommands:
     """The command service over the real store, with no provider to ask."""
     repo = store.compute_resources
     return ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         registry=ComputeProviderRegistry([]),
         secrets=ComputeSecretStore(repo, key="x" * 32),
     )

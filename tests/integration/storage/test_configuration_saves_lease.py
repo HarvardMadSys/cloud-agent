@@ -20,7 +20,7 @@ from tests.support.services import use_services
 from cloud_agent.api import admin_compute, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import LEASE_IS_ON_THE_OTHER_NODE
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -39,7 +39,7 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://portal.example.org"})
     secrets = ComputeSecretStore(store.compute_resources, key="compute-key-for-lease-tests" * 2)
     commands = ComputeCommands(
-        repository=store.compute_resources,
+        store=store,
         registry=build_registry(resolver=secrets, transport=SimpleNamespace()),
         secrets=secrets,
     )

@@ -442,7 +442,7 @@ A relay needs the same, with another port of the machine for each, such as
 
 | Metric | Meaning |
 | --- | --- |
-| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
+| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted, nor is one that only a removed host could run (`queued_for_removed_host`). Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
 | `cloud_agent_oldest_queued_turn_age_seconds` | How long the turn that has waited longest for a Host has waited; 0 when none waits. A wait begins no earlier than when the turn's user was last at their limit on running turns. |
 | `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, the turn before it ended, or its user was last at their limit on running turns, whichever is latest) to when a Host first took it. |
 | `cloud_agent_turns_finished_total{result,host}` | Turns that ended as `succeeded`, `failed` or `cancelled`, by the Host of their last attempt. `host` is empty for a turn that ended without an attempt, or after its Host was deleted. Sum over `host` for the whole deployment. |

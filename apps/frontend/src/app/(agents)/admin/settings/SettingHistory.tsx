@@ -30,15 +30,15 @@ import type { SettingPlace } from '@/lib/api/admin';
 import type { SettingChange } from '@/lib/api/adminConfiguration';
 
 import { useAdminView } from '../adminKept';
+import { ActorInWords } from '../audit/ActorInWords';
 import { AuditActor } from '../audit/AuditActor';
-import { describeActorByName } from '../audit/actors';
 import { ComingName } from '../audit/ComingName';
 import { auditHref } from '../audit/filters';
 import { DETAIL_LINK } from '../console';
 import { LoadMore } from '../CursorList';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
-import { settingHistory } from '../reads/settings';
+import { settingHistory } from '../reads/settingHistory';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { useCursorPages } from '../useCursorPages';
@@ -58,14 +58,13 @@ function Told({ change }: { change: SettingChange | undefined }) {
   if (!change) return 'Never';
   const { by, at, origin } = change;
   if (!by || !at) return UNTOLD[origin];
-  const { label, title } = describeActorByName(by, null);
   return (
     <span className="flex min-w-0 gap-x-1">
       <Time value={at} className="shrink-0">
         {listTime(at)}
       </Time>
-      <span title={title ?? label} className="truncate">
-        by {label}
+      <span className="flex min-w-0 gap-x-1">
+        by <ActorInWords by={by} inLine className="truncate" />
       </span>
     </span>
   );
@@ -240,7 +239,9 @@ function useBothUpToDate(
   }: { place: SettingPlace } & Pick<SavedAt, 'revision'> & Pick<PageRead, 'readAgain'>,
 ) {
   const account = useSignedInAccount();
-  const recorded = changes.find((change) => change.revision !== null)?.revision ?? 0;
+  // What a lease had on an earlier node of its server counts the revisions of another document.
+  const ofThis = changes.filter((one) => (one.allocation_id ?? undefined) === place.allocation_id);
+  const recorded = ofThis.find((change) => change.revision !== null)?.revision ?? 0;
   /** The record since which the page has been read, whichever revision it then had. */
   const [readSince, setReadSince] = useState(0);
   const behind = recorded > Math.max(revision, readSince);

@@ -1,4 +1,4 @@
-"""Admin endpoints for updating an agent CLI (:mod:`cloud_agent.application.runtime_upgrades`)."""
+"""Admin endpoints for updating an agent CLI (``application/compute/runtime_upgrades.py``)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.application.runtime_upgrades import (
+from cloud_agent.application.compute.runtime_upgrades import (
     RegistryClient,
     default_version,
     is_newer,

@@ -32,13 +32,13 @@ from fastapi.responses import Response
 
 from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import bearer_token, get_storage
-from cloud_agent.application.model_connection_check import guard_base_url
-from cloud_agent.application.model_connection_stream import CheckStop
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connection_check import guard_base_url
+from cloud_agent.application.models.model_connection_stream import CheckStop
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     operator_connection_cipher,
 )
-from cloud_agent.application.model_sign_in_secret import secret_headers
+from cloud_agent.application.models.model_sign_in_secret import secret_headers
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import model_paths
 from cloud_agent.domain.model_usage import UsageReader
@@ -591,7 +591,7 @@ async def _forward(
 def _usage_reader(admitted: Admitted, answer: httpx.Response) -> UsageReader | None:
     """What reads the usage out of ``answer``; ``None`` for an answer that is not recorded."""
     route = admitted.route
-    if route is None or not route.inference or not 200 <= answer.status_code < 300:
+    if route is None or not admitted.recorded or not 200 <= answer.status_code < 300:
         return None
     return UsageReader(
         route.api,

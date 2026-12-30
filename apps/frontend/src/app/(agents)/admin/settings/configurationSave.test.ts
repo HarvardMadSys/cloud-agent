@@ -95,6 +95,52 @@ describe('saving settings', () => {
     expect(server.savesOf('application')).toBe(1);
   });
 
+  describe('auto-scaling, which stores the defaults of new servers', () => {
+    const LEASE = 'cloudlab.duration';
+    const on = { ...change('enabled', false, true), document: 'autoscaling' };
+    const saveDefault = (server: ReturnType<typeof settingsServer>, value: number) =>
+      server.save({
+        documents: [{ document: 'compute', reviewed_revision: 0, changes: { [LEASE]: value } }],
+      });
+
+    it('names the revision of those that were shown', async () => {
+      const { server, send, save } = store();
+      saveDefault(server, 168);
+      await save([on], '');
+      expect(send.mock.lastCall?.[0].documents).toMatchObject([
+        { document: 'autoscaling', defaults_revision: 2 },
+      ]);
+      await save([{ ...on, defaults: 1 }, change(HOST, '', 'mine.example.org')], '');
+      const [pool, application] = send.mock.lastCall![0].documents;
+      expect(pool.defaults_revision).toBe(1);
+      expect(application).not.toHaveProperty('defaults_revision');
+    });
+
+    it('asks again about one that was changed since, with what to send next', async () => {
+      const { server, save } = store();
+      saveDefault(server, 168);
+      expect(await save([{ ...on, defaults: 1 }], '')).toEqual({
+        conflicts: [
+          expect.objectContaining({
+            document: 'autoscaling',
+            key: 'enabled',
+            defaults: 2,
+            beside: [
+              {
+                document: 'compute',
+                key: LEASE,
+                value: 168,
+                previous: 4,
+                by: 'Ada Marsh',
+                at: '2026-12-29T10:00:00.000Z',
+              },
+            ],
+          }),
+        ],
+      });
+    });
+  });
+
   it('asks about a secret that somebody replaced, which looks the same', async () => {
     const { save, elsewhere } = store(
       settingsServer({ [`application/${PASSWORD}`]: { configured: true } }),
@@ -195,6 +241,7 @@ describe('saving settings', () => {
             {
               key: HOST,
               value: 'theirs.example.org',
+              previous: '',
               by: 'Ada Marsh',
               at: '2026-12-29T10:00:00.000Z',
             },
@@ -210,6 +257,25 @@ describe('saving settings', () => {
     readAgain.mockRejectedValueOnce(new Error('The connection was lost.'));
     expect(await save([MINE], '')).toEqual({ failed: 'The connection was lost.' });
     expect(await save([MINE], '')).toHaveProperty('conflicts');
+  });
+
+  it('reads what else was changed, with what it was where that is told', async () => {
+    const { send, save } = store();
+    const who = { by: 'Ada Marsh', at: '2026-12-29T10:00:00Z' };
+    const types = { document: 'compute', key: 'cloudlab.node_types' };
+    const also_changed = [
+      { ...types, value: 'd430, d710', previous: 'd430', ...who },
+      { document: 'autoscaling', key: 'enabled', value: true, previous: null, ...who },
+    ];
+    const settings = [
+      { document: 'autoscaling', key: 'max_hosts', value: 2, revision: 4, also_changed },
+    ];
+    send.mockRejectedValueOnce(new APIError(CONFIGURATION_CHANGED, 'Changed.', 409, { settings }));
+    const mine = { ...MINE, document: 'autoscaling', key: 'max_hosts', to: 3 };
+    expect(await save([mine], '')).toHaveProperty('conflicts.0.beside', [
+      { ...types, value: ['d430', 'd710'], previous: ['d430'], ...who },
+      { document: 'autoscaling', key: 'enabled', value: true, previous: undefined, ...who },
+    ]);
   });
 
   it('says to save again after the update where a conflict has no revision', async () => {
@@ -244,6 +310,145 @@ describe('saving settings', () => {
       failed: 'The answer was lost. The settings do not have all of these changes now.',
       lost: true,
       look: expect.any(Function),
+    });
+  });
+});
+
+describe('saving what one server and its lease have', () => {
+  const MEMORY = 'sandbox_memory_mib';
+  const own = (host: string, key: string, from: Change['from'], to: Change['to']): Change => ({
+    document: 'server',
+    host,
+    key,
+    from,
+    to,
+    revision: 4,
+  });
+  const lease = (key: string, from: Change['from'], to: Change['to']): Change => ({
+    document: 'lease',
+    allocation: 'lease-elm',
+    key,
+    from,
+    to,
+    revision: 9,
+  });
+
+  it('sends one document for each server, and a lease by its allocation', async () => {
+    const { send, save } = store();
+    send.mockResolvedValueOnce({ documents: [] });
+    await save(
+      [
+        own('elm', MEMORY, 4096, 8192),
+        own('oak', 'slots', '', 12),
+        own('elm', 'slots', 8, null),
+        lease('node_types', ['a'], ['b', 'a']),
+      ],
+      '',
+    );
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      documents: [
+        {
+          document: 'server',
+          host: 'elm',
+          reviewed_revision: 4,
+          reviewed: { [MEMORY]: 4, slots: 4 },
+          changes: { [MEMORY]: 8192, slots: null },
+        },
+        {
+          document: 'server',
+          host: 'oak',
+          reviewed_revision: 4,
+          reviewed: { slots: 4 },
+          changes: { slots: 12 },
+        },
+        {
+          document: 'lease',
+          allocation_id: 'lease-elm',
+          reviewed_revision: 9,
+          reviewed: { node_types: 9 },
+          changes: { node_types: 'b,a' },
+        },
+      ],
+    });
+  });
+
+  it('says what was replaced, a lease without the server it has meanwhile', async () => {
+    const { send, save } = store();
+    const one = { secret: false, final: null, previous_cut: null };
+    send.mockResolvedValueOnce({
+      documents: [
+        {
+          document: 'server',
+          host: 'elm',
+          revision: 5,
+          changes: [{ ...one, key: MEMORY, previous: 2048, value: 4096 }],
+        },
+        {
+          document: 'lease',
+          host: 'elm',
+          allocation_id: 'lease-elm',
+          revision: 10,
+          changes: [{ ...one, key: 'node_types', previous: 'a, b', value: 'b' }],
+        },
+      ],
+    });
+    expect(
+      await save([own('elm', MEMORY, 2048, 4096), lease('node_types', [], ['b'])], ''),
+    ).toEqual({
+      saved: [
+        {
+          document: 'server',
+          host: 'elm',
+          revision: 5,
+          replaced: [{ key: MEMORY, previous: 2048 }],
+        },
+        {
+          document: 'lease',
+          allocation: 'lease-elm',
+          revision: 10,
+          replaced: [{ key: 'node_types', previous: ['a', 'b'] }],
+        },
+      ],
+    });
+  });
+
+  it('keeps apart no value of its own and a value that is the default', async () => {
+    const { send, save } = store();
+    const settings = [
+      { document: 'server', host: 'elm', key: MEMORY, value: null, revision: 5 },
+      { document: 'server', host: 'oak', key: MEMORY, value: 4096, revision: 6 },
+      {
+        document: 'lease',
+        host: 'elm',
+        allocation_id: 'lease-elm',
+        key: 'node_types',
+        value: 'c, a',
+        revision: 10,
+      },
+    ];
+    send.mockRejectedValueOnce(new APIError(CONFIGURATION_CHANGED, 'Changed.', 409, { settings }));
+    expect(await save([own('elm', MEMORY, 2048, 8192)], '')).toEqual({
+      conflicts: [
+        { document: 'server', host: 'elm', key: MEMORY, value: null, revision: 5 },
+        { document: 'server', host: 'oak', key: MEMORY, value: 4096, revision: 6 },
+        {
+          document: 'lease',
+          allocation: 'lease-elm',
+          key: 'node_types',
+          value: ['c', 'a'],
+          revision: 10,
+        },
+      ],
+    });
+  });
+
+  it('names a refused lease by its allocation', async () => {
+    const { send, save } = store();
+    const refused = { document: 'lease', key: 'reason', message: 'Enter the reason.' };
+    const settings = [{ ...refused, host: 'elm', allocation_id: 'lease-elm' }];
+    send.mockRejectedValueOnce(new APIError(SETTINGS_REFUSED, 'Refused.', 422, { settings }));
+    expect(await save([lease('reason', 'Why', null)], '')).toEqual({
+      refused: [{ ...refused, allocation: 'lease-elm' }],
     });
   });
 });

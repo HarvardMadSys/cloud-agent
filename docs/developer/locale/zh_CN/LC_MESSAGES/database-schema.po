@@ -549,6 +549,31 @@ msgid "Refuses: a saved version never changes."
 msgstr "拒绝：已保存的版本永不改变。"
 
 #: ../developer/database-schema.md
+msgid "`agent_signup_domains_to_setting`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"Locks the row of `agent_settings` before the change, and after it writes "
+"the domains of the table into the setting `accounts.signup_domains`, with"
+" a new `revision`."
+msgstr ""
+"在变更之前锁定 `agent_settings` 的行，变更之后把表中的域名写入设置 `accounts.signup_domains`，并增加 "
+"`revision`。"
+
+#: ../developer/database-schema.md
+msgid "`agent_signup_domains_from_setting`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "`agent_settings`: a change of `accounts.signup_domains`"
+msgstr "`agent_settings`：`accounts.signup_domains` 发生变化"
+
+#: ../developer/database-schema.md
+msgid "Makes the rows of `agent_local_signup_domains` those of the setting."
+msgstr "使 `agent_local_signup_domains` 的行与该设置一致。"
+
+#: ../developer/database-schema.md
 msgid "`agent_count_measurement`"
 msgstr ""
 
@@ -761,9 +786,14 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One email domain on the approval policy's allowlist, exact or with its "
-"subdomains."
-msgstr "审批策略允许列表上的一个邮箱域名，可以只匹配域名本身，也可以连同其子域名。"
+"One email domain whose people need no approval, exact or with its "
+"subdomains, as the release before `0213_sign_up_domains_setting.py` "
+"stores it. The setting `accounts.signup_domains` holds the list now, and "
+"triggers keep the two the same until a later release drops the table."
+msgstr ""
+"一个邮箱域名，可以只匹配域名本身，也可以连同其子域名；该域名下的人无需审批。这是 "
+"`0213_sign_up_domains_setting.py` 之前的版本保存列表的方式。列表现在保存在设置 "
+"`accounts.signup_domains` 中，触发器使两者保持一致，直到后续版本删除这张表。"
 
 #: ../developer/database-schema.md
 msgid "`agent_local_broadcasts`"

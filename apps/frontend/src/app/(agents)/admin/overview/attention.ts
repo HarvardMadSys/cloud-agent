@@ -3,16 +3,17 @@
 
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
 import type { AdminOverview, AdminSecurityChecks, SecurityCheck } from '@/lib/api/adminOverview';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { CloudLabAutoscalingSnapshot, ComputeOperation } from '@/lib/api/compute';
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
 import { queueNoticeText } from '../AdminQueueNotice';
 import { listed } from '../settings/catalogue';
+import { settingHref } from '../settings/subjects';
 import { number } from '../shared';
-import { namesOf, type AttentionItem } from './attentionItem';
+import { countedOver, namesOf, whenExactly, type AttentionItem } from './attentionItem';
 import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
-import { checkRow, settingHref } from './security';
+import { checkRow } from './security';
 import { poolItems, serverItems } from './serverAttention';
 import type { OverviewServers } from './servers';
 
@@ -24,7 +25,7 @@ export interface AttentionReads {
   operations: ComputeOperation[] | null;
   pool: CloudLabAutoscalingSnapshot | null;
   security: AdminSecurityChecks | null;
-  settings: AgentAdminSettings | null;
+  settings: Configuration | null;
   audit: Pick<AdminAuditLogResponse, 'write_failures'> | null;
 }
 
@@ -65,12 +66,14 @@ function waitingItems(
   const waited = spanSince(pending.oldest_submitted_at, now);
   const one = pending.count === 1;
   const names = pending.names?.length ? namesOf(pending.names, pending.count) : null;
+  const applied = whenExactly(pending.oldest_submitted_at);
   return [
     {
       key: 'people',
       tone: 'info',
       text: `${number(pending.count)} ${one ? 'person is' : 'people are'} waiting for approval`,
       detail: joined(names, waited && `${one ? 'has' : 'the first has'} waited ${waited}`),
+      hint: applied ? `${one ? 'Applied' : 'The first applied'} ${applied}` : undefined,
       action: 'Review',
       href: PENDING_HREF,
     },
@@ -99,6 +102,7 @@ function failedItems(
       tone: 'error',
       text: `${number(failed.count)} ${failed.count === 1 ? 'turn' : 'turns'} failed in the last 24 hours`,
       detail: whereMost(failed, servers),
+      hint: `Turns created ${countedOver(failed)}`,
       action: 'Open',
       href: failedTurnsHref(failed),
     },
@@ -137,8 +141,7 @@ function securityItems(security: AdminSecurityChecks, now: number): AttentionIte
 }
 
 /** `queue` already says that no turn starts without the key of `execution`. */
-function setupItems(settings: AgentAdminSettings, queue: AdminQueueStatus | null): AttentionItem[] {
-  const { setup } = settings;
+function setupItems({ setup }: Configuration, queue: AdminQueueStatus | null): AttentionItem[] {
   if (!setup?.required) return [];
   const said = queue?.alarm === 'execution_unconfigured' ? 'execution' : null;
   const items = setup.groups

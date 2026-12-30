@@ -1,7 +1,7 @@
 'use client';
 // The four ways an administrator takes an account's access away, side by side.
 // Each cell says what the code does (`domain/accounts.py` and
-// `application/owner_termination.py`): withdrawing access keeps sign-in;
+// `application/accounts/owner_termination.py`): withdrawing access keeps sign-in;
 // suspending and closing revoke every session, and closing also takes the
 // account off every browser; all three clear administration, turn an approval
 // into a revocation, stop the account's work and keep its data. Erasing (only

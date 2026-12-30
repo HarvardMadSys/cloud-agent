@@ -21856,7 +21856,7 @@
         "type": "object"
       },
       "GitHubTokensResponse": {
-        "description": "The users whose saved GitHub token goes to the GitHub API address of the settings.",
+        "description": "The users with a saved GitHub token, who connect again after a new GitHub API address.",
         "properties": {
           "users": {
             "title": "Users",
@@ -32867,6 +32867,18 @@
             "title": "Document",
             "type": "string"
           },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a value without a record: where changes of this setting are recorded that its history does not have.",
+            "title": "Elsewhere"
+          },
           "final": {
             "anyOf": [
               {
@@ -33092,7 +33104,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address.",
+            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the CloudLab accounts that need their token again and the users who connect GitHub again, unless they did so for the new address before.",
             "title": "Count"
           },
           "text": {
@@ -33205,6 +33217,19 @@
               }
             ]
           },
+          "costs": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away.",
+            "title": "Costs"
+          },
           "default": {
             "anyOf": [
               {
@@ -33263,6 +33288,31 @@
             ],
             "title": "Document",
             "type": "string"
+          },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means where the default is another one, such as \"Any type\".",
+            "title": "Empty"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "const": "domain",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What each of the entries is; `*.` before a domain means its subdomains.",
+            "title": "Entries"
           },
           "former_label": {
             "anyOf": [
@@ -33459,6 +33509,18 @@
             "description": "What no value means where the service does not know the value, such as the number from the installation of a server.",
             "title": "Unset"
           },
+          "when_empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means, where that needs a warning.",
+            "title": "When Empty"
+          },
           "zero": {
             "anyOf": [
               {
@@ -33598,6 +33660,18 @@
               }
             ],
             "description": "What is used while nothing is saved, where that is not value."
+          },
+          "follows_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it.",
+            "title": "Follows Default"
           },
           "problem": {
             "anyOf": [
@@ -34730,6 +34804,18 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "reconnect_reason": {
+            "anyOf": [
+              {
+                "const": "address_changed",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconnect Reason"
           },
           "repositories": {
             "items": {
@@ -48522,6 +48608,7 @@
     },
     "/admin/agent/settings": {
       "get": {
+        "deprecated": true,
         "description": "Return editable setting definitions and values without exposing secrets.",
         "operationId": "read_settings_admin_agent_settings_get",
         "parameters": [
@@ -48569,6 +48656,7 @@
         "summary": "Read Settings"
       },
       "put": {
+        "deprecated": true,
         "description": "Validate the submitted settings, then persist and record them in one transaction.",
         "operationId": "update_settings_admin_agent_settings_put",
         "parameters": [
@@ -50332,7 +50420,7 @@
     },
     "/v1/admin/accounts/github-tokens": {
       "get": {
-        "description": "How many users have a GitHub token saved, which follows a new API address. Read-only.",
+        "description": "How many users have a GitHub token saved, and connect again after a new API address.",
         "operationId": "github_tokens_v1_admin_accounts_github_tokens_get",
         "parameters": [
           {

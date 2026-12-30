@@ -187,7 +187,7 @@ async def _shutdown_lifespan(
     reset_settings: Any,
 ) -> list[BaseException]:
     """Release everything opened after the pool, and return every step that failed."""
-    from cloud_agent.application.send_now import (
+    from cloud_agent.application.messages.send_now import (
         close_send_now_handovers,
         stop_waiting_handovers,
     )
@@ -271,9 +271,7 @@ def _main_process(
     from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 
     storage = listener.storage
-    compute_commands, compute_worker = build_compute_runtime(
-        repository=storage.compute_resources, store=storage, http=listener.http
-    )
+    compute_commands, compute_worker = build_compute_runtime(store=storage, http=listener.http)
     services = MainServices(
         **vars(listener),
         mcp_catalog=McpCatalog(storage.mcp_catalog, listener.http),

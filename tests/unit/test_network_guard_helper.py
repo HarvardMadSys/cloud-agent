@@ -17,12 +17,14 @@ import logging
 import os
 import resource
 import select
+import selectors
 import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -53,6 +55,9 @@ from cloud_agent_shared.egress import render_ruleset
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator
+
+#: How long a test waits for something that is about to happen before it fails instead of hanging.
+_HANG_S = 60.0
 
 # ── the program, under a real interpreter ───────────────────────────────
 
@@ -88,6 +93,15 @@ else:
 #: Stands in for the helper's ``docker run`` command line, which the stand-in
 #: client below runs as the program alone.
 _ARGV = ["docker", "run", "the-helper"]
+#: Put before the program: records each alarm it sets, and when.
+_RECORDED_ALARMS = """\
+import os, signal, time
+def alarm(seconds, set_alarm=signal.alarm):
+    with open(os.environ["STAND_IN_NFT"] + ".alarms", "a") as alarms:
+        alarms.write(f"{seconds} {time.monotonic()}\\n")
+    return set_alarm(seconds)
+signal.alarm = alarm
+"""
 _READ = json.dumps({"reads": [["list", "tables"]]})
 
 
@@ -110,7 +124,9 @@ def _soon(seconds: float = 30) -> float:
 class _ProgramHelper:
     """A long-lived helper whose client is the real program, run here instead of in Docker."""
 
-    def __init__(self, tmp_path: Path, *, idle_s: int = 60, request_s: int = 60) -> None:
+    def __init__(
+        self, tmp_path: Path, *, idle_s: int = 60, request_s: int = 60, program: str = ""
+    ) -> None:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         (tmp_path / "nft.py").write_text(_STAND_IN_NFT)
@@ -124,7 +140,8 @@ class _ProgramHelper:
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "STAND_IN_NFT": str(self.record),
         }
-        self._program = serve_program(_NFT_BATCH, idle_s=idle_s, request_s=request_s)
+        program = program or serve_program(_NFT_BATCH, idle_s=idle_s, request_s=request_s)
+        self._program = _RECORDED_ALARMS + program
         self.started: list[subprocess.Popen[bytes]] = []
         self.removed: list[str] = []
         #: For each removal, whether the helper's client was still running.
@@ -134,6 +151,11 @@ class _ProgramHelper:
 
     def run(self, request: str = _READ, *, within: float = 30, accept: Any = _listings) -> Any:
         return self.helper.run(_ARGV, request, deadline=_soon(within), accept=accept)
+
+    def alarms(self) -> list[tuple[int, float]]:
+        """The seconds of each alarm the program set, and when it set it."""
+        lines = Path(f"{self.record}.alarms").read_text().splitlines()
+        return [(int(seconds), float(at)) for seconds, at in map(str.split, lines)]
 
     def _spawn(self, argv: list[str], errors: Any) -> subprocess.Popen[bytes]:
         assert argv[:3] == ["docker", "run", "--name"] and argv[4:] == _ARGV[2:], argv
@@ -212,10 +234,8 @@ def test_the_next_step_reaps_a_helper_that_idled_out_and_closes_its_pipes(tmp_pa
     try:
         assert lab.run()
         client = lab.started[0]
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and _state(client.pid) != "Z":
-            time.sleep(0.05)
-        assert _state(client.pid) == "Z", "it never idled out"
+        assert _until(lambda: _state(client.pid) == "Z"), "it never idled out"
+        assert [seconds for seconds, _at in lab.alarms()] == [1, 60, 1]
         assert lab.run(), "an idle exit is no failure"
         assert client.returncode == network_guard_helper.IDLE_EXIT, "left a zombie"
         assert client.stdin is not None and client.stdin.closed
@@ -236,18 +256,44 @@ def test_a_request_past_its_deadline_ends_the_helper_before_the_guard_gives_up(t
     """Its own alarm ends it; in its container the nft call it waited on dies with it."""
     lab = _ProgramHelper(tmp_path, request_s=1)
     hang = json.dumps({"reads": [["list", "hang"]]})
-    began = time.monotonic()
     try:
         served = lab.run(hang)
-        took = time.monotonic() - began
+        ended = time.monotonic()
     finally:
         # Outside a container nothing ends the orphaned stand-in for it.
         with contextlib.suppress(OSError, ValueError):
             os.kill(int(Path(f"{lab.record}.pid").read_text()), signal.SIGKILL)
     assert served is None
-    assert took < 10, "the guard waited out its own timeout"
+    (idle_s, _), (request_s, began) = lab.alarms()
+    assert (idle_s, request_s) == (60, 1)
+    assert ended - began < 10, "the helper outlasted its request time"
     assert lab.started[0].returncode == network_guard_helper.OVERDUE_EXIT
     assert len(lab.removed) == 1, "a helper that failed a step is removed all the same"
+
+
+def test_the_deployed_helper_ends_a_request_before_the_guard_stops_waiting_for_it(
+    monkeypatch, tmp_path
+) -> None:
+    """With the product's own times, on a helper that is starting and on one that has answered."""
+    lab = _ProgramHelper(tmp_path, program=_NFT_SERVE)
+    now = time.monotonic()
+    monkeypatch.setattr(network_guard_helper, "time", SimpleNamespace(monotonic=lambda: now))
+    exchange = network_guard_helper._exchange
+    waits: list[float] = []
+
+    def recording(process: Any, argv: list[str], stdin: str, deadline: float) -> Any:
+        waits.append(deadline - now)
+        return exchange(process, argv, stdin, deadline)
+
+    monkeypatch.setattr(network_guard_helper, "_exchange", recording)
+    try:
+        assert lab.run(within=60) and lab.run(within=60)
+    finally:
+        lab.helper.close()
+
+    (_idle_s, _), (request_s, _) = lab.alarms()[:2]
+    assert request_s == network_guard_helper.SERVE_REQUEST_S
+    assert len(waits) == 2 and request_s + 1 <= min(waits), waits
 
 
 def test_an_interrupted_step_removes_its_helper(tmp_path) -> None:
@@ -391,9 +437,9 @@ def test_the_helper_ends_when_the_process_that_started_it_is_killed() -> None:
     ended = False
     try:
         starter.kill()
-        starter.wait(5)
+        starter.wait(_HANG_S)
         # The helper holds this pipe too, so it ends only once the helper has.
-        ended = _ends_within(starter.stdout, 10)
+        ended = _ends_within(starter.stdout, _HANG_S)
     finally:
         if not ended:
             with contextlib.suppress(OSError):
@@ -437,7 +483,7 @@ elif step == "down":
     sys.stderr.write("Cannot connect to the Docker daemon at unix:///var/run/docker.sock\\n")
     sys.exit(1)
 elif step == "hang":
-    time.sleep(60)
+    time.sleep(120)
 """
 _NAME = "t-helper-0123456789ab"
 
@@ -467,7 +513,7 @@ def docker(tmp_path: Path) -> Callable[..., tuple[str, Path]]:
 def test_one_removal_by_name_shows_a_helper_gone(docker, plan) -> None:
     binary, calls = docker(plan)
 
-    assert _REMOVE_HELPER(binary, _NAME, 10.0) is True
+    assert _REMOVE_HELPER(binary, _NAME, _HANG_S) is True
 
     assert calls.read_text().splitlines() == [f"rm -f {_NAME}"]
 
@@ -483,7 +529,7 @@ def test_one_removal_that_is_not_confirmed_says_so_and_tries_no_more(docker, pla
     """Whether and when to try again is the guard's to decide."""
     binary, calls = docker(plan, "removed")
 
-    assert _REMOVE_HELPER(binary, _NAME, 10.0) is False
+    assert _REMOVE_HELPER(binary, _NAME, _HANG_S) is False
 
     assert calls.read_text().splitlines() == [f"rm -f {_NAME}"]
 
@@ -496,12 +542,26 @@ def test_a_removal_with_no_time_left_runs_nothing(docker) -> None:
     assert not calls.exists()
 
 
-def test_a_removal_whose_client_hangs_is_not_confirmed_once_its_time_is_up(docker) -> None:
+def test_a_removal_whose_client_hangs_is_not_confirmed_once_its_time_is_up(
+    docker, monkeypatch
+) -> None:
     binary, calls = docker("hang")
+    communicate = subprocess.Popen.communicate
+    waits: list[tuple[float | None, float]] = []
 
-    began = time.monotonic()
+    def once_it_hangs(client: Any, *args: Any, timeout: float | None = None) -> Any:
+        assert _until(lambda: calls.exists() and calls.read_text().endswith("\n"))
+        waits.append((timeout, time.monotonic()))
+        return communicate(client, *args, timeout=timeout)
+
+    # Its time begins once the client runs, which a busy machine can put off.
+    monkeypatch.setattr(subprocess.Popen, "communicate", once_it_hangs)
+
     assert _REMOVE_HELPER(binary, _NAME, 1.0) is False
-    assert time.monotonic() - began < 2.5
+    ended = time.monotonic()
+    ((limit, began),) = waits
+    assert limit == 1.0, "it did not wait for the time it was given"
+    assert ended - began < 30, "it waited for the client, which hangs for 120 s"
     assert calls.read_text().splitlines() == [f"rm -f {_NAME}"]
 
 
@@ -516,11 +576,66 @@ def test_a_removal_with_no_docker_client_to_run_is_not_confirmed(tmp_path) -> No
 _SERVED = "run-by-the-long-lived-helper"
 
 
+class _Clock:
+    """The guard's time. It moves only where the guard waits for what does not come.
+
+    So no limit runs out because the machine is slow, and a test need not wait one out.
+    """
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        #: The long-lived helper started last, which is the one that a step waits for.
+        self.helper: _StandIn | None = None
+        self._reads = 0
+
+    def monotonic(self) -> float:
+        # A step reads it a few dozen times; a loop that takes no time would never end.
+        self._reads += 1
+        if self._reads > 10_000:
+            self._reads = 0
+            raise AssertionError("the guard goes round without waiting")
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += max(0.0, seconds)
+
+    def selector(self) -> selectors.DefaultSelector:
+        return _ClockSelector(self)
+
+
+class _ClockSelector(selectors.DefaultSelector):
+    """Waits on real pipes until the helper answers, or for its whole limit once it stalls."""
+
+    def __init__(self, clock: _Clock) -> None:
+        super().__init__()
+        self._clock = clock
+
+    def select(self, timeout: float | None = None) -> list[Any]:
+        assert timeout is not None, "a wait without a limit"
+        if timeout <= 0:
+            return super().select(0)
+        until = self._clock.now + timeout
+        give_up = time.monotonic() + _HANG_S
+        while True:
+            helper = self._clock.helper
+            stalled = helper is not None and helper.stalled
+            ready = super().select(0 if stalled else 0.01)
+            if self._clock.now >= until:
+                return []
+            if ready:
+                return ready
+            if stalled:
+                self._clock.now = until
+                return []
+            assert time.monotonic() < give_up, "the stand-in neither answered nor stalled"
+
+
 class _Steps:
     """The guard's runner over the model of nft, recording which kind of helper ran each step."""
 
-    def __init__(self, nft: FakeNft) -> None:
+    def __init__(self, nft: FakeNft, clock: _Clock) -> None:
         self.nft = nft
+        self._clock = clock
         #: ("long-lived" or "disposable", the step's request), in order.
         self.ran: list[tuple[str, dict[str, Any]]] = []
         #: Removals and disposable steps, in order, as (what, which).
@@ -539,9 +654,9 @@ class _Steps:
         if python and argv[-1] != _SERVED:
             self.events.append(("disposable", ""))
             self.timeouts.append(timeout)
-            self.started_at.append(time.monotonic())
+            self.started_at.append(self._clock.now)
             if self.hang:
-                time.sleep(timeout or 0)
+                self._clock.sleep(timeout or 0)
                 raise NetworkGuardError("network guard helper could not run: timed out")
         with self._model:
             if python:
@@ -587,6 +702,7 @@ class _StandIn:
         answer: Any,
         errors: Any,
         events: list[tuple[str, str]],
+        clock: _Clock,
         *,
         late: bool = False,
     ) -> None:
@@ -605,8 +721,11 @@ class _StandIn:
         #: Whether the guard's own process is interrupted, once, as it kills
         #: the client.
         self.interrupt_kill = False
-        #: How long it takes to exit once its stdin closes.
-        self.linger_s = 0.0
+        #: Whether it goes on once its stdin closes, until ``gone`` is set.
+        self.lingers = False
+        #: Whether it has taken a request that it will not answer.
+        self.silent = False
+        self._clock = clock
         self.gone = threading.Event()
         self.errors_fd = errors
         self._events = events
@@ -622,6 +741,11 @@ class _StandIn:
     def removed(self) -> bool:
         return self.container == "removed"
 
+    @property
+    def stalled(self) -> bool:
+        """Whether nothing will come from it, however long the guard waits."""
+        return self.silent or self.container == "creating"
+
     def step(self, frame: dict[str, Any]) -> subprocess.CompletedProcess[str]:
         """Run a request as a disposable helper runs it; a removed container runs nothing."""
         if self.container != "running":
@@ -631,9 +755,11 @@ class _StandIn:
 
     def hold(self, until: threading.Event) -> None:
         """Stall, as a stuck container does, until ``until`` or until it is removed."""
+        self.silent = True
         while not until.wait(0.01):
             if self.gone.is_set():
                 return
+        self.silent = False
 
     def blurt(self, data: bytes) -> None:
         """Write to the guard, asked or not."""
@@ -669,8 +795,8 @@ class _StandIn:
         except BrokenPipeError:
             pass  # the guard stopped reading, as a client's write would find
         finally:
-            if not self.removed:
-                self.gone.wait(self.linger_s)
+            if self.lingers:
+                self.gone.wait()
             self.returncode = -9 if self.removed else self.exit_status
 
     def poll(self) -> int | None:
@@ -682,7 +808,10 @@ class _StandIn:
 
     def wait(self, timeout: float | None = None) -> int | None:
         if not (self.killed or self.removed):
-            self._thread.join(timeout)
+            goes_on = (self.lingers or self.stalled) and not self.gone.is_set()
+            self._thread.join(0 if goes_on else _HANG_S)
+            if self._thread.is_alive():
+                self._clock.sleep(timeout or 0)
         status = self.poll()
         if status is None:
             raise subprocess.TimeoutExpired(self.argv, timeout or 0)
@@ -709,8 +838,9 @@ def _answers(stand_in: _StandIn, frame: dict[str, Any]) -> bytes:
     return _line(frame["id"], result.returncode, result.stdout, result.stderr)
 
 
-def _silent(_stand_in: _StandIn, _frame: dict[str, Any]) -> bytes:
+def _silent(stand_in: _StandIn, _frame: dict[str, Any]) -> bytes:
     """Never answers, and ends when its stdin closes."""
+    stand_in.silent = True
     return b""
 
 
@@ -737,7 +867,19 @@ def _for_relays(behaviour: Callable[[_StandIn, dict[str, Any]], Any]) -> Any:
 
 
 @pytest.fixture
-def long_lived() -> Iterator[Callable[..., tuple[FakeNft, _Steps, HostNetworkGuard, list[Any]]]]:
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    made = _Clock()
+    monkeypatch.setattr(network_guard, "time", made)
+    monkeypatch.setattr(network_guard_helper, "time", made)
+    waiting = SimpleNamespace(**{**vars(selectors), "DefaultSelector": made.selector})
+    monkeypatch.setattr(network_guard_helper, "selectors", waiting)
+    return made
+
+
+@pytest.fixture
+def long_lived(
+    clock: _Clock,
+) -> Iterator[Callable[..., tuple[FakeNft, _Steps, HostNetworkGuard, list[Any]]]]:
     """Guards whose helpers both run on the model; their first helpers answer as told.
 
     ``removable=False`` stands for a daemon that cannot show a helper removed;
@@ -754,7 +896,7 @@ def long_lived() -> Iterator[Callable[..., tuple[FakeNft, _Steps, HostNetworkGua
         late: Collection[int] = (),
     ) -> tuple[FakeNft, _Steps, HostNetworkGuard, list[_StandIn]]:
         nft = FakeNft()
-        steps = _Steps(nft)
+        steps = _Steps(nft, clock)
         started: list[_StandIn] = []
 
         def spawn(argv: list[str], errors: Any) -> _StandIn:
@@ -767,9 +909,11 @@ def long_lived() -> Iterator[Callable[..., tuple[FakeNft, _Steps, HostNetworkGua
                     answer,
                     errors,
                     steps.events,
+                    clock,
                     late=index in late,
                 )
             )
+            clock.helper = started[-1]
             return started[-1]
 
         def remove(name: str, timeout: float) -> bool:
@@ -790,15 +934,6 @@ def long_lived() -> Iterator[Callable[..., tuple[FakeNft, _Steps, HostNetworkGua
     yield make
     for guard in guards:
         guard.close()
-
-
-@pytest.fixture
-def quick(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A long-lived step, and a removal not confirmed, give up in half a second, not in tens."""
-    monkeypatch.setattr(network_guard_helper, "SERVE_REQUEST_S", 0.3)
-    monkeypatch.setattr(network_guard_helper, "ANSWER_MARGIN_S", 0.1)
-    monkeypatch.setattr(network_guard_helper, "START_ALLOWANCE_S", 0.1)
-    monkeypatch.setattr(network_guard_helper, "REMOVE_TIMEOUT_S", 0.5)
 
 
 def test_every_step_runs_on_one_long_lived_helper_and_routes_stay_unprivileged(long_lived) -> None:
@@ -856,7 +991,7 @@ def test_the_long_lived_helper_is_a_disposable_helper_with_a_name_of_its_own(lon
     assert route == ["docker", "run", *unprivileged, "--entrypoint", "ip", _IMAGE, *routes]
 
 
-def test_a_steps_minute_starts_once_its_image_is_known(monkeypatch, long_lived) -> None:
+def test_a_steps_minute_starts_once_its_image_is_known(monkeypatch, clock, long_lived) -> None:
     """Looking the image up is not the helper's time, as it never was a disposable helper's.
 
     The long-lived attempt and any disposable re-run come out of one minute together.
@@ -868,12 +1003,12 @@ def test_a_steps_minute_starts_once_its_image_is_known(monkeypatch, long_lived) 
     lefts: list[float] = []
 
     def run(*args: Any, deadline: float, **kwargs: Any) -> Any:
-        lefts.append(deadline - time.monotonic())
+        lefts.append(deadline - clock.now)
         return serve(*args, deadline=deadline, **kwargs)
 
     def slow_lookup(argv: list[str], stdin: str | None, timeout: float | None = None) -> Any:
         if argv[1:3] == ["container", "inspect"]:
-            time.sleep(0.5)
+            clock.sleep(20)
         return steps(argv, stdin, timeout)
 
     monkeypatch.setattr(guard._long_lived, "run", run)
@@ -882,14 +1017,13 @@ def test_a_steps_minute_starts_once_its_image_is_known(monkeypatch, long_lived) 
     guard.ensure()
 
     assert guard._helper_image == _IMAGE
-    (left,) = lefts
-    assert left > network_guard._HELPER_TIMEOUT_S - 0.25, "the lookup came out of the minute"
-    assert left <= network_guard._HELPER_TIMEOUT_S == 60
+    assert lefts == [network_guard._HELPER_TIMEOUT_S], "the lookup came out of the minute"
+    assert network_guard._HELPER_TIMEOUT_S == 60
 
 
 @pytest.mark.parametrize("answer", [_silent, _exits], ids=["silent", "exits"])
 def test_a_helper_that_does_not_answer_is_removed_before_a_disposable_one_reruns_its_step(
-    quick, long_lived, answer
+    long_lived, answer
 ) -> None:
     nft, steps, guard, started = long_lived(answer)
 
@@ -900,7 +1034,7 @@ def test_a_helper_that_does_not_answer_is_removed_before_a_disposable_one_reruns
     assert started[0].requests == [steps.ran[0][1]], "not the same step run again"
     name = started[0].name
     assert steps.events == [("killed", name), ("removed", name), ("disposable", "")]
-    assert started[0].removed and started[0].wait(5) is not None
+    assert started[0].removed and started[0].wait(_HANG_S) is not None
     assert guard._long_lived is not None
     assert guard._long_lived._running.retiring == [], "a reaped client was kept to reap again"
 
@@ -974,14 +1108,12 @@ def test_an_answer_line_past_its_limit_is_refused(monkeypatch, long_lived, caplo
     assert record.detail == "answered more than 100 bytes"
 
 
-def test_a_step_that_starts_the_helper_allows_for_the_container_to_start(
-    monkeypatch, quick, long_lived
-) -> None:
+def test_a_step_that_starts_the_helper_allows_for_the_container_to_start(clock, long_lived) -> None:
     """A first answer may come later than a running helper's, by the start allowance."""
-    monkeypatch.setattr(network_guard_helper, "START_ALLOWANCE_S", 1.6)
+    h = network_guard_helper
 
     def slow_start(stand_in: _StandIn, frame: dict[str, Any]) -> bytes:
-        time.sleep(0.8)  # twice the request time and margin, half what the allowance adds
+        clock.sleep(h.SERVE_REQUEST_S + h.ANSWER_MARGIN_S + h.START_ALLOWANCE_S / 2)
         return _answers(stand_in, frame)
 
     _nft, steps, guard, _started = long_lived(slow_start)
@@ -992,7 +1124,7 @@ def test_a_step_that_starts_the_helper_allows_for_the_container_to_start(
 
 
 def test_a_failed_helper_is_reported_with_its_clients_exit_status_and_stderr(
-    quick, long_lived, caplog
+    long_lived, caplog
 ) -> None:
     _nft, _steps, guard, started = long_lived(_exits)
 
@@ -1036,9 +1168,7 @@ def test_a_read_back_on_the_helper_that_installed_sees_the_kernel_change_since(l
 # ── no late write, and one minute for a step ─────────────────────────────
 
 
-def test_a_rerun_step_is_never_overtaken_by_the_helper_that_stalled_on_it(
-    quick, long_lived
-) -> None:
+def test_a_rerun_step_is_never_overtaken_by_the_helper_that_stalled_on_it(long_lived) -> None:
     """The stalled helper is removed before the re-run, so its write can never land after a later step.
 
     Without the removal, the container goes on: once it resumes it writes the
@@ -1057,7 +1187,7 @@ def test_a_rerun_step_is_never_overtaken_by_the_helper_that_stalled_on_it(
     guard.sync_relays(_X, {("10.240.0.3", 8080)})
     guard.sync_relays(_X, set())
     resumed.set()
-    started[0].wait(5)
+    started[0].wait(_HANG_S)
 
     assert relay_endpoints(guard, _X) == set()
     name = started[0].name
@@ -1065,7 +1195,7 @@ def test_a_rerun_step_is_never_overtaken_by_the_helper_that_stalled_on_it(
 
 
 def test_a_helper_that_cannot_be_shown_removed_fails_the_step_and_nothing_reruns_it(
-    quick, long_lived
+    long_lived,
 ) -> None:
     _nft, steps, guard, started = long_lived(_for_relays(_silent), removable=False)
     guard.ensure()
@@ -1077,11 +1207,12 @@ def test_a_helper_that_cannot_be_shown_removed_fails_the_step_and_nothing_reruns
     assert steps.events[0] == ("killed", name)
     assert set(steps.events[1:]) == {("removed", name)}, "a step ran beside a live helper"
     assert len(steps.events) > 2, "the removal was not tried again while there was time"
-    # Half a second of removal, tried again every RETRY_S: a few tries, not a flood.
-    assert len(steps.events) - 1 <= 2 + 0.5 / network_guard_helper.RETRY_S, steps.events
+    # Tried again every RETRY_S, not in a flood.
+    tries = network_guard_helper.REMOVE_TIMEOUT_S / network_guard_helper.RETRY_S
+    assert len(steps.events) - 1 <= 2 + tries, steps.events
 
 
-def test_a_take_down_tries_a_removal_again_while_another_is_under_way(quick, long_lived) -> None:
+def test_a_take_down_tries_a_removal_again_while_another_is_under_way(long_lived) -> None:
     """The daemon's own removal, for ``--rm``, may be under way: it ends in a moment."""
     answers = iter([False, False])
     _nft, steps, guard, started = long_lived(
@@ -1096,29 +1227,24 @@ def test_a_take_down_tries_a_removal_again_while_another_is_under_way(quick, lon
     assert relay_endpoints(guard, _X) == {("10.240.0.3", 8080)}
 
 
-def test_a_hung_step_takes_no_longer_than_a_disposable_helpers_minute(
-    monkeypatch, quick, long_lived
-) -> None:
+def test_a_hung_step_takes_no_longer_than_a_disposable_helpers_minute(clock, long_lived) -> None:
     """The long-lived helper gives up after its own request time; the re-run gets what is left."""
-    monkeypatch.setattr(network_guard, "_HELPER_TIMEOUT_S", 2.0)
     _nft, steps, guard, _started = long_lived(_for_relays(_silent))
     guard.ensure()
     steps.hang = True
 
-    began = time.monotonic()
+    began = clock.now
     with pytest.raises(NetworkGuardError, match="timed out"):
         guard.sync_relays(_X, {("10.240.0.3", 8080)})
-    took = time.monotonic() - began
 
-    (given,) = steps.timeouts
-    rerun_after = steps.started_at[0] - began
-    assert 0.35 < rerun_after < 1.0, "the running helper did not give up after its request time"
-    assert given is not None and given < 2.0 - 0.35
-    assert took < 2.3, "the step outlasted a disposable helper's minute"
+    request_time = network_guard_helper.SERVE_REQUEST_S + network_guard_helper.ANSWER_MARGIN_S
+    assert steps.started_at[0] - began == request_time, "the running helper gave up at another time"
+    assert steps.timeouts == [network_guard._HELPER_TIMEOUT_S - request_time]
+    assert clock.now - began == 60, "the step outlasted a disposable helper's minute"
 
 
 def test_a_container_created_only_after_the_removal_check_never_takes_the_step(
-    monkeypatch, quick, long_lived
+    monkeypatch, long_lived
 ) -> None:
     """``docker rm -f`` finds no container yet and succeeds; the create completes just after.
 
@@ -1152,10 +1278,9 @@ def test_a_container_created_only_after_the_removal_check_never_takes_the_step(
 
 
 def test_a_container_left_created_is_removed_by_later_steps_until_it_has_settled(
-    monkeypatch, quick, long_lived
+    monkeypatch, clock, long_lived
 ) -> None:
     """A create the daemon had under way when the client died completes after the removal check."""
-    monkeypatch.setattr(network_guard_helper, "LEFTOVER_S", 0.5)
     _nft, steps, guard, started = long_lived(late={1})
     guard.ensure()
     monkeypatch.setattr(network_guard_helper, "RETIRE_AGE_S", 0.0)
@@ -1165,7 +1290,7 @@ def test_a_container_left_created_is_removed_by_later_steps_until_it_has_settled
     assert late.container == "created", "left behind, never to start"
     relay_endpoints(guard, _X)
     assert late.container == "removed", "the next step did not remove it"
-    time.sleep(0.6)
+    clock.sleep(network_guard_helper.LEFTOVER_S)
     relay_endpoints(guard, _X)  # shown gone once more, now that it has settled
     relay_endpoints(guard, _X)
 
@@ -1178,7 +1303,7 @@ def _make_due(guard: HostNetworkGuard, name: str) -> None:
 
 
 def test_a_helper_not_shown_removed_is_removed_again_by_later_steps_which_go_ahead(
-    quick, long_lived
+    long_lived,
 ) -> None:
     """Only the step it failed fails; a later step tries the removal again once it is due."""
     works = False
@@ -1199,12 +1324,12 @@ def test_a_helper_not_shown_removed_is_removed_again_by_later_steps_which_go_ahe
 
 
 def test_a_name_not_shown_removed_costs_later_steps_nothing_until_it_is_due(
-    quick, long_lived
+    clock, long_lived
 ) -> None:
     """A removal that never comes off, for an ``nft`` in uninterruptible sleep, say."""
 
     def stuck(timeout: float) -> bool:
-        time.sleep(min(timeout, 0.5))  # each try costs its step half a second
+        clock.sleep(min(timeout, 0.5))  # each try costs its step half a second
         return False
 
     _nft, steps, guard, started = long_lived(_for_relays(_silent), removable=stuck)
@@ -1214,13 +1339,11 @@ def test_a_name_not_shown_removed_costs_later_steps_nothing_until_it_is_due(
     removal = ("removed", started[0].name)
     tried = steps.events.count(removal)
 
-    took = []
+    began = clock.now
     for _ in range(4):
-        began = time.monotonic()
         relay_endpoints(guard, _X)
-        took.append(time.monotonic() - began)
     assert steps.events.count(removal) == tried, "tried again before it was due"
-    assert max(took) < 0.3, took
+    assert clock.now == began, "a later step waited"
     _make_due(guard, started[0].name)
     relay_endpoints(guard, _X)
     relay_endpoints(guard, _X)
@@ -1239,7 +1362,7 @@ def test_a_name_not_shown_removed_is_put_off_twice_as_long_each_time_up_to_the_c
         def remove(_name: str, _timeout: float, works: bool = works) -> bool:
             return works
 
-        network_guard_helper._sweep(running, remove, time.monotonic() + 1)
+        network_guard_helper._sweep(running, remove, time.monotonic() + _HANG_S)
         put_off.append(leftover.backoff)
 
     assert put_off[:6] == [30.0, 60.0, 120.0, 240.0, 300.0, 300.0]
@@ -1258,21 +1381,18 @@ def test_a_name_shown_gone_before_it_has_settled_is_due_again_at_the_next_step()
         def remove(_name: str, _timeout: float, works: bool = works) -> bool:
             return works
 
-        network_guard_helper._sweep(running, remove, time.monotonic() + 1)
+        network_guard_helper._sweep(running, remove, time.monotonic() + _HANG_S)
 
     assert list(running.leftovers) == ["t-helper-0123456789ab"]
     assert (leftover.due, leftover.backoff) == (0.0, 0.0)
 
 
-def test_a_later_step_spends_no_more_than_its_share_removing_names_again(
-    monkeypatch, quick, long_lived
-) -> None:
-    monkeypatch.setattr(network_guard_helper, "SWEEP_S", 0.3)
+def test_a_later_step_spends_no_more_than_its_share_removing_names_again(clock, long_lived) -> None:
     hanging = False
 
     def hangs_later(timeout: float) -> bool:
         if hanging:
-            time.sleep(timeout)
+            clock.sleep(timeout)
         return not hanging
 
     _nft, steps, guard, started = long_lived(_for_relays(_silent), removable=hangs_later)
@@ -1280,16 +1400,16 @@ def test_a_later_step_spends_no_more_than_its_share_removing_names_again(
     guard.sync_relays(_X, {("10.240.0.3", 8080)})  # its helper fails, and leaves its name
     hanging = True
 
-    began = time.monotonic()
+    began = clock.now
     guard.sync_relays(_X, set())
-    took = time.monotonic() - began
+    took = clock.now - began
     hanging = False
 
     assert steps.events[-2:] == [("removed", started[0].name), ("disposable", "")]
-    assert took < 0.8, "removing a name again held up the step"
+    assert took == network_guard_helper.SWEEP_S, "removing a name again held up the step"
 
 
-def test_a_step_interrupted_while_it_removes_a_name_again_keeps_the_name(quick, long_lived) -> None:
+def test_a_step_interrupted_while_it_removes_a_name_again_keeps_the_name(long_lived) -> None:
     interrupting = False
 
     def interrupted(_timeout: float) -> bool:
@@ -1309,9 +1429,7 @@ def test_a_step_interrupted_while_it_removes_a_name_again_keeps_the_name(quick, 
     assert list(guard._long_lived._running.leftovers) == [started[0].name]
 
 
-def test_an_interrupted_take_down_leaves_its_name_and_its_client_to_later_steps(
-    quick, long_lived
-) -> None:
+def test_an_interrupted_take_down_leaves_its_name_and_its_client_to_later_steps(long_lived) -> None:
     """A second SIGINT as the guard kills a failed helper's client, say: later steps finish it."""
 
     def interrupted_as_it_is_killed(stand_in: _StandIn, frame: dict[str, Any]) -> bytes:
@@ -1340,13 +1458,11 @@ def test_stopping_a_helper_whose_client_cannot_be_reaped_closes_its_stderr_file_
     monkeypatch, long_lived
 ) -> None:
     """Its client stays among the retiring, whose files shutdown closes as well."""
-    monkeypatch.setattr(network_guard_helper, "CLOSE_GRACE_S", 0.1)
-    monkeypatch.setattr(network_guard_helper, "KILL_REAP_S", 0.1)
     _nft, _steps, guard, started = long_lived()
     guard.ensure()
     helper = started[0]
     helper.reapable = False  # stuck in the kernel,
-    helper.linger_s = 5.0  # so it does not end at EOF on its stdin either
+    helper.lingers = True  # so it does not end at EOF on its stdin either
     closed: list[int] = []
     close = os.close
 
@@ -1363,10 +1479,9 @@ def test_stopping_a_helper_whose_client_cannot_be_reaped_closes_its_stderr_file_
 
 
 def test_a_client_that_does_not_exit_when_killed_fails_the_step_and_is_reaped_later(
-    monkeypatch, quick, long_lived
+    long_lived,
 ) -> None:
     """Until its client is gone it could still start a container, so nothing reruns the step."""
-    monkeypatch.setattr(network_guard_helper, "KILL_REAP_S", 0.2)
 
     def stuck_in_the_kernel(stand_in: _StandIn, _frame: dict[str, Any]) -> bytes:
         stand_in.reapable = False
@@ -1380,14 +1495,14 @@ def test_a_client_that_does_not_exit_when_killed_fails_the_step_and_is_reaped_la
     assert steps.kinds()[-1] == "long-lived", "a disposable helper reran the step"
     assert guard._long_lived is not None
     assert [helper.process for helper in guard._long_lived._running.retiring] == [started[0]]
-    started[0].wait(5)  # the removal ended its container, and with it the client
+    started[0].wait(_HANG_S)  # the removal ended its container, and with it the client
 
     relay_endpoints(guard, _X)
 
     assert guard._long_lived._running.retiring == [], "its client was never reaped"
 
 
-def test_a_removal_that_raises_counts_as_not_shown_removed(quick, long_lived, caplog) -> None:
+def test_a_removal_that_raises_counts_as_not_shown_removed(long_lived, caplog) -> None:
     def broken(_timeout: float) -> bool:
         raise RuntimeError("an answer the client could not read")
 
@@ -1419,9 +1534,14 @@ def test_a_failed_long_lived_attempt_leaves_a_disposable_helper_time_in_the_minu
     assert worst + 5 <= network_guard._HELPER_TIMEOUT_S, worst
 
 
-def test_every_part_of_a_failed_step_ends_with_its_minute(monkeypatch, long_lived) -> None:
-    """A helper that never answers, a client SIGKILL cannot end and a removal that hangs."""
-    monkeypatch.setattr(network_guard, "_HELPER_TIMEOUT_S", 1.0)
+@pytest.mark.parametrize("minute", [5.0, 13.0, 20.0], ids=["answer", "client", "removal"])
+def test_every_part_of_a_failed_step_ends_with_its_minute(
+    monkeypatch, clock, long_lived, minute
+) -> None:
+    """A helper that never answers, a client SIGKILL cannot end and a removal that hangs.
+
+    They have 12, 2 and 10 seconds, so each minute here ends within another of them.
+    """
     hanging = True
 
     def stuck_in_the_kernel(stand_in: _StandIn, _frame: dict[str, Any]) -> bytes:
@@ -1431,20 +1551,21 @@ def test_every_part_of_a_failed_step_ends_with_its_minute(monkeypatch, long_live
 
     def hangs(timeout: float) -> bool:
         if hanging:
-            time.sleep(timeout)
+            clock.sleep(timeout)
         return not hanging
 
     _nft, _steps, guard, started = long_lived(_for_relays(stuck_in_the_kernel), removable=hangs)
     guard.ensure()
+    monkeypatch.setattr(network_guard, "_HELPER_TIMEOUT_S", minute)
 
-    began = time.monotonic()
+    began = clock.now
     with pytest.raises(NetworkGuardError, match="could not be shown removed"):
         guard.sync_relays(_X, {("10.240.0.3", 8080)})
-    took = time.monotonic() - began
+    took = clock.now - began
     hanging = False
     started[0].rm_f()
 
-    assert 0.9 < took < 1.4, "a part of the step outlasted its minute"
+    assert took == pytest.approx(minute), "a part of the step outlasted its minute"
 
 
 # ── when a helper is replaced ───────────────────────────────────────────
@@ -1476,16 +1597,15 @@ def test_the_guard_retires_an_idle_helper_well_before_it_would_leave() -> None:
 
 
 def test_after_a_failure_every_step_runs_on_disposable_helpers_for_a_while(
-    monkeypatch, quick, long_lived
+    clock, long_lived
 ) -> None:
     """A helper that fails every time costs one failure per period, not one per step."""
-    monkeypatch.setattr(network_guard_helper, "COOLDOWN_S", 1.0)
     _nft, steps, guard, started = long_lived(_exits)
     guard.ensure()
     guard.recheck()
     assert steps.kinds() == ["disposable", "disposable"]
     assert len(started) == 1
-    time.sleep(1.1)
+    clock.sleep(network_guard_helper.COOLDOWN_S)
 
     relay_endpoints(guard, _X)
 
@@ -1504,22 +1624,22 @@ def test_a_helper_past_its_time_is_retired_and_a_new_one_takes_the_step(
     relay_endpoints(guard, _X)
 
     assert len(started) == 2
-    assert started[0].wait(5) == 0 and not started[0].removed
+    assert started[0].wait(_HANG_S) == 0 and not started[0].removed
     assert steps.kinds() == ["long-lived", "long-lived"], "a retirement is no failure"
 
 
 def test_retiring_a_helper_does_not_hold_up_the_step_that_retires_it(
-    monkeypatch, long_lived
+    monkeypatch, clock, long_lived
 ) -> None:
     _nft, _steps, guard, started = long_lived()
     guard.ensure()
-    started[0].linger_s = 1.5  # its client takes its time once its stdin closes
+    started[0].lingers = True  # its client takes its time once its stdin closes
     monkeypatch.setattr(network_guard_helper, "RETIRE_AGE_S", 0.0)
 
-    began = time.monotonic()
+    began = clock.now
     guard.recheck()
 
-    assert time.monotonic() - began < 1.0
+    assert clock.now == began
     assert len(started) == 2 and started[0].poll() is None, "it waited for the old client"
     assert len({stand_in.name for stand_in in started}) == 2, "a helper reused another's name"
 
@@ -1527,12 +1647,13 @@ def test_retiring_a_helper_does_not_hold_up_the_step_that_retires_it(
 def test_a_later_step_reaps_the_clients_of_retired_helpers(monkeypatch, long_lived) -> None:
     _nft, _steps, guard, started = long_lived()
     guard.ensure()
-    started[0].linger_s = 0.3
+    started[0].lingers = True
     monkeypatch.setattr(network_guard_helper, "RETIRE_AGE_S", 0.0)
     guard.recheck()
     assert guard._long_lived is not None
     assert [helper.process for helper in guard._long_lived._running.retiring] == [started[0]]
-    started[0].wait(5)
+    started[0].gone.set()
+    started[0].wait(_HANG_S)
     monkeypatch.setattr(network_guard_helper, "RETIRE_AGE_S", 300.0)
 
     guard.recheck()
@@ -1548,7 +1669,7 @@ def test_output_a_helper_wrote_unasked_is_never_read_as_an_answer(long_lived) ->
     relay_endpoints(guard, _X)
 
     assert len(started) == 2, "the helper that spoke unasked was used again"
-    assert started[0].wait(5) == 0
+    assert started[0].wait(_HANG_S) == 0
     assert steps.kinds() == ["long-lived", "long-lived"]
 
 
@@ -1561,7 +1682,7 @@ def test_a_step_for_another_command_line_gets_a_helper_of_its_own(long_lived) ->
     relay_endpoints(guard, _X)
 
     assert [image in stand_in.argv for stand_in in started] == [False, True]
-    assert started[0].wait(5) == 0
+    assert started[0].wait(_HANG_S) == 0
 
 
 def test_closing_the_guard_ends_its_long_lived_helper_and_starts_no_other(long_lived) -> None:
@@ -1576,7 +1697,7 @@ def test_closing_the_guard_ends_its_long_lived_helper_and_starts_no_other(long_l
     assert steps.kinds() == ["long-lived", "disposable"]
 
 
-def _until(condition: Callable[[], bool], seconds: float = 5) -> bool:
+def _until(condition: Callable[[], bool], seconds: float = _HANG_S) -> bool:
     deadline = time.monotonic() + seconds
     while not condition():
         if time.monotonic() > deadline:
@@ -1592,7 +1713,7 @@ def _held_update(
     release = threading.Event()
 
     def held(stand_in: _StandIn, frame: dict[str, Any]) -> bytes:
-        stand_in.hold(release)
+        release.wait(_HANG_S)  # it answers in the end, so it is not stalled
         return _answers(stand_in, frame)
 
     _nft, steps, guard, started = long_lived(_for_relays(held))
@@ -1604,17 +1725,19 @@ def _held_update(
 
 
 def test_stopping_at_exit_waits_for_a_step_under_way_and_leaves_it_its_helper(
-    long_lived,
+    monkeypatch, long_lived
 ) -> None:
     """The finalizer, as interpreter exit runs it, takes the step's slot before it stops anything."""
+    assert network_guard_helper.SHUTDOWN_WAIT_S >= 1, "too short for a step to end"
+    monkeypatch.setattr(network_guard_helper, "SHUTDOWN_WAIT_S", _HANG_S)
     steps, guard, helper, release, update = _held_update(long_lived)
     assert guard._long_lived is not None
 
     stopping = _in_thread(guard._long_lived._stop)
     time.sleep(0.2)
     release.set()
-    update.result(5)
-    stopping.result(5)
+    update.result(_HANG_S)
+    stopping.result(_HANG_S)
 
     assert steps.kinds()[-1] == "long-lived", "the step lost its helper to the finalizer"
     assert ("removed", helper.name) not in steps.events
@@ -1630,13 +1753,23 @@ def test_stopping_at_exit_leaves_a_helper_to_a_step_that_outlasts_its_wait(
     lived = guard._long_lived
     assert lived is not None
 
-    began = time.monotonic()
-    network_guard_helper._shutdown(lived._running, lived._remove, lived._slot)
-    gave_up_after = time.monotonic() - began
-    release.set()
-    update.result(5)
+    waits: list[float] = []
 
-    assert 0.15 < gave_up_after < 1.0
+    def acquire(timeout: float = -1) -> bool:
+        waits.append(timeout)
+        return lived._slot.acquire(timeout=timeout)
+
+    slot: Any = SimpleNamespace(acquire=acquire, release=lived._slot.release)
+    stopping = _in_thread(
+        lambda: network_guard_helper._shutdown(lived._running, lived._remove, slot)
+    )
+    try:
+        stopping.result(_HANG_S)  # though the step has not let go
+        assert waits == [0.2], "it waited for another time"
+    finally:
+        release.set()
+    update.result(_HANG_S)
+
     assert steps.kinds()[-1] == "long-lived", "the step lost its helper"
     assert helper.poll() is None and lived._running.helper is not None
 
@@ -1712,8 +1845,8 @@ def test_a_step_that_finds_the_helper_busy_runs_beside_it_on_a_disposable_one(lo
         assert helpers.running[_X] == helpers.running[_Y] == 1
     finally:
         helpers.release()
-    first.result(5)
-    second.result(5)
+    first.result(_HANG_S)
+    second.result(_HANG_S)
 
     assert helpers.overlaps == []
     assert {(kind, request["relays"]["bridge"]) for kind, request in steps.ran[-2:]} == {
@@ -1734,8 +1867,8 @@ def test_an_install_still_waits_for_an_update_on_the_long_lived_helper(long_live
         assert helpers.wait_for(lambda: helpers.parked(install) or helpers.running["install"])
     finally:
         helpers.release()
-    update.result(5)
-    install.result(5)
+    update.result(_HANG_S)
+    install.result(_HANG_S)
 
     assert helpers.overlaps == [], "an install ran beside an update"
     assert helpers.started == [_X, "install", "routes"]
@@ -1757,8 +1890,8 @@ def test_an_update_waits_for_an_install_on_the_long_lived_helper_not_for_a_dispo
         assert helpers.wait_for(lambda: helpers.parked(update) or helpers.running[_X])
     finally:
         helpers.release()
-    install.result(5)
-    update.result(5)
+    install.result(_HANG_S)
+    update.result(_HANG_S)
 
     assert helpers.overlaps == [], "an update ran beside an install"
     assert helpers.started == ["install", "routes", _X]
@@ -1801,7 +1934,7 @@ def test_only_a_rules_check_that_asks_warms_the_helper(monkeypatch, long_lived) 
     assert steps.kinds() == ["long-lived"], "a check that stood ran a step"
 
 
-def test_a_guard_cooling_down_or_closed_warms_nothing(monkeypatch, quick, long_lived) -> None:
+def test_a_guard_cooling_down_or_closed_warms_nothing(monkeypatch, long_lived) -> None:
     monkeypatch.setattr(network_guard_helper, "COOLDOWN_S", 60.0)
     _nft, steps, guard, started = long_lived(_exits)
     guard.ensure()
@@ -1816,9 +1949,7 @@ def test_a_guard_cooling_down_or_closed_warms_nothing(monkeypatch, quick, long_l
     assert closed_started == []
 
 
-def test_a_helper_that_cannot_be_warmed_is_handled_as_a_failed_step(
-    quick, long_lived, caplog
-) -> None:
+def test_a_helper_that_cannot_be_warmed_is_handled_as_a_failed_step(long_lived, caplog) -> None:
     """Nothing raises into the activation; the step that follows runs on a disposable helper."""
     _nft, steps, guard, started = long_lived()
     assert guard._long_lived is not None

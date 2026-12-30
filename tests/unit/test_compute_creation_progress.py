@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from cloud_agent.application.compute_creation_progress import (
+from cloud_agent.application.compute.compute_creation_progress import (
     CREATION_PATIENCE_SECONDS,
     booting_message,
     missed_read,

@@ -118,8 +118,11 @@ class ComputeValue(BaseModel):
 class SecretResolver(Protocol):
     """Resolve trusted secret references on the control plane only."""
 
-    async def resolve(self, ref: str) -> str:
-        """Return the secret for an authorized reference without logging it."""
+    async def resolve(self, ref: str, *, address: str | None = None) -> str:
+        """Return the secret for an authorized reference without logging it.
+
+        ``address`` is where it will be sent, for a provider whose address is a setting.
+        """
         ...
 
     async def bundle(self, ref: str) -> bytes:

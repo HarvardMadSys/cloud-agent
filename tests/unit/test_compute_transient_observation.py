@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_SECONDS
-from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.application.compute.compute_creation_progress import CREATION_PATIENCE_SECONDS
+from cloud_agent.application.compute.server_queries import ServerQueries
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.ports.external.compute_provider import ProviderCapabilities
 from cloud_agent.storage._sql.compute_admission import compute_admission
@@ -94,7 +95,7 @@ def _card(provider_id: str = "cloudlab", **row: object) -> list[dict[str, str]]:
         label="CloudLab", provider=SimpleNamespace(capabilities=lambda: capabilities)
     )
     queries = ServerQueries(
-        repository=SimpleNamespace(),
+        store=partial_storage(compute_resources=SimpleNamespace()),
         registry=SimpleNamespace(entries={"cloudlab": entry, "existing_ssh": entry}),
         secrets=SimpleNamespace(configured=True),
         observation_seconds=lambda: 120,

@@ -73,6 +73,16 @@ describe('streamPreTaskSignIn', () => {
     expect(paths.map((path) => path.split('after=')[1])).toEqual(['0', '2', '2', '2']);
   });
 
+  it('reads a character split over two chunks, also when the stream drops between them', async () => {
+    // Two box-drawing characters of three bytes each, as `btoa` takes them.
+    const [first, second, third] = ['\xe2\x95', '\xad\xe2', '\x94\x80'];
+    answers = [output(1, first) + output(2, second), output(3, third) + exit(4, 0)];
+    const { seen, done } = stream();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(seen.join('')).toBe('╭─');
+  });
+
   it('fails when the session is gone', async () => {
     answers = [output(1, 'code'), 404];
     const { onExit, done } = stream();

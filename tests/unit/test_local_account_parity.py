@@ -14,13 +14,15 @@ import pytest
 from argon2 import PasswordHasher
 from starlette.background import BackgroundTasks
 from starlette.responses import Response
+from tests.support.saved_settings import adopt_settings
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import captcha, config, device_cookie, passwords, policy, tokens
 from cloud_agent.accounts.mail import AccountMail, render
 from cloud_agent.accounts.sms_tencent import TencentSms
 from cloud_agent.accounts.tencent_cloud import signed_headers
-from cloud_agent.application import accounts as flows_module
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts import accounts as flows_module
+from cloud_agent.application.accounts.accounts import (
     AccountDeleted,
     AccountSuspended,
     EmailNotVerified,
@@ -31,7 +33,7 @@ from cloud_agent.application.accounts import (
     parse_identifier,
     refuse_unusable_account,
 )
-from cloud_agent.application.phone_accounts import (
+from cloud_agent.application.accounts.phone_accounts import (
     InvalidPhone,
     InvalidPhoneCode,
     PhoneCooldown,
@@ -39,6 +41,8 @@ from cloud_agent.application.phone_accounts import (
     PhoneSendFailed,
     normalize_phone,
 )
+from cloud_agent.domain import signup_domains
+from cloud_agent.domain.account_records import PasswordLogin
 from cloud_agent.domain.accounts import (
     AccountRecord,
     AccountTransitionRefused,
@@ -48,7 +52,6 @@ from cloud_agent.domain.accounts import (
     plan_admin_action,
     plan_self_deletion,
 )
-from cloud_agent.ports.accounts import PasswordLogin
 
 pytestmark = pytest.mark.asyncio
 
@@ -255,7 +258,9 @@ async def test_the_sign_in_that_loses_the_rehash_race_uses_the_winners_hash(monk
     monkeypatch.setattr(passwords, "_HASHER", _CHEAP_HASHER)
     winner = await passwords.hash_password("Correct1Horse")
     accounts = _RehashAccounts(winner)
-    flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
+    flows = LocalAccountFlows(
+        partial_storage(local_accounts=accounts), web_base_url=lambda: "", send=lambda mail: None
+    )  # type: ignore[arg-type]
     monkeypatch.setattr(flows_module, "needs_rehash", lambda stored: True)
     login = PasswordLogin(account=_account(), password_hash="$argon2id$outdated")
     assert await flows._current_hash(login, "Correct1Horse", "$argon2id$outdated") == winner
@@ -264,7 +269,9 @@ async def test_the_sign_in_that_loses_the_rehash_race_uses_the_winners_hash(monk
 async def test_a_password_changed_during_the_race_is_refused(monkeypatch):
     monkeypatch.setattr(passwords, "_HASHER", _CHEAP_HASHER)
     accounts = _RehashAccounts(await passwords.hash_password("Another1Horse"))
-    flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
+    flows = LocalAccountFlows(
+        partial_storage(local_accounts=accounts), web_base_url=lambda: "", send=lambda mail: None
+    )  # type: ignore[arg-type]
     monkeypatch.setattr(flows_module, "needs_rehash", lambda stored: True)
     login = PasswordLogin(account=_account(), password_hash="$argon2id$outdated")
     with pytest.raises(InvalidCredentials):
@@ -287,69 +294,87 @@ async def test_disposable_and_reserved_domains_are_refused(email, blocked):
 
 
 @pytest.mark.parametrize(
-    ("raw", "parsed"),
+    ("raw", "kept"),
     [
-        ("Example.EDU", ("example.edu", False)),
-        ("*.seas.harvard.edu", ("seas.harvard.edu", True)),
-        ("Bücher.de", ("xn--bcher-kva.de", False)),
-        ("*.straße.de", ("xn--strae-oqa.de", True)),
-        ("xn--bcher-kva.de", ("xn--bcher-kva.de", False)),
+        ("Example.EDU", "example.edu"),
+        (" example.edu. ", "example.edu"),
+        ("*.seas.harvard.edu", "*.seas.harvard.edu"),
+        ("Bücher.de", "xn--bcher-kva.de"),
+        ("*.straße.de", "*.xn--strae-oqa.de"),
+        ("xn--bcher-kva.de", "xn--bcher-kva.de"),
     ],
 )
-async def test_an_allowlist_entry_is_a_domain_or_a_subdomain_wildcard(raw, parsed):
-    assert policy.parse_signup_domain(raw) == parsed
+async def test_an_allowlist_entry_is_a_domain_or_a_subdomain_wildcard(raw, kept):
+    assert signup_domains.domain_entry(raw) == kept
 
 
 @pytest.mark.parametrize("typed", ["user@bücher.de", "user@Bücher.de", "user@xn--bcher-kva.de"])
 async def test_an_international_address_has_the_domain_its_allowlist_entry_has(typed):
     normalized = normalize_email(typed)[1]
-    assert policy.email_domain(normalized) == policy.parse_signup_domain("bücher.de")[0]
+    assert signup_domains.email_domain(normalized) == signup_domains.domain_entry("bücher.de")
 
 
-@pytest.mark.parametrize("raw", ["", "*", "*.edu*", "bü cher.de", "ü"])
+@pytest.mark.parametrize("raw", ["", "*", "*.edu*", "edu", "bü cher.de", "ü", f"{'a' * 250}.edu"])
 async def test_a_malformed_allowlist_entry_is_refused(raw):
-    with pytest.raises(ValueError):
-        policy.parse_signup_domain(raw)
+    with pytest.raises(ValueError, match="Enter a domain such as"):
+        signup_domains.domain_entry(raw)
 
 
-class _Domains:
-    def __init__(self, empty: bool, allowed: set[str]) -> None:
-        self.empty, self.allowed = empty, allowed
-
-    async def signup_domain_policy(self, domain: str) -> tuple[bool, bool]:
-        return self.empty, domain in self.allowed
+async def test_the_list_is_saved_without_repeats_and_by_domain():
+    typed = "Lab.edu, *.example.edu,,example.edu ,lab.edu., *.Lab.edu"
+    saved = signup_domains.checked_domains(typed)
+    assert saved == "example.edu, *.example.edu, lab.edu, *.lab.edu"
+    assert signup_domains.checked_domains(saved) == saved
+    assert signup_domains.checked_domains(" , ") == ""
+    with pytest.raises(ValueError, match=r"^“@lab\.edu” is not a domain\. Enter a domain such as"):
+        signup_domains.checked_domains("example.edu, @lab.edu, b@d")
 
 
 @pytest.mark.parametrize(
-    ("approval", "empty", "email", "approves"),
+    ("approval", "listed", "email", "approves"),
     [
-        ("manual", True, "a@x.edu", False),
-        ("domains", True, "a@x.edu", True),
-        ("domains", False, "a@x.edu", True),
-        ("domains", False, "a@y.edu", False),
-        ("domains", False, None, False),
+        ("manual", "", "a@x.edu", False),
+        ("domains", "", "a@x.edu", True),
+        ("domains", "", None, True),
+        ("domains", "x.edu", "a@x.edu", True),
+        ("domains", "x.edu", "a@y.edu", False),
+        ("domains", "x.edu", "a@cs.x.edu", False),
+        ("domains", "*.x.edu", "a@cs.x.edu", True),
+        ("domains", "*.x.edu", "a@x.edu", False),
+        ("domains", "*.x.edu", "a@badx.edu", False),
+        ("domains", "x.edu", None, False),
     ],
 )
 async def test_approval_follows_hybridinference_under_the_domain_policy(
-    monkeypatch, approval, empty, email, approves
+    approval, listed, email, approves
 ):
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", approval)
-    domains = _Domains(empty, {"x.edu"})
-    assert (
-        await policy.approves_automatically(domains, email, proven=True)  # type: ignore[arg-type]
-        is approves
-    )
+    saved = {"accounts.approval_policy": approval, "accounts.signup_domains": listed}
+    assert policy.signup_policy(saved).approves(email, proven=True) is approves
 
 
-@pytest.mark.parametrize(("empty", "approves"), [(False, False), (True, True)])
-async def test_a_listed_domain_approves_only_a_proven_address(monkeypatch, empty, approves):
+@pytest.mark.parametrize(("listed", "approves"), [("x.edu", False), ("", True)])
+async def test_a_listed_domain_approves_only_a_proven_address(listed, approves):
     """With verification off an address is accepted unproven; a domain match then counts not."""
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    domains = _Domains(empty, {"x.edu"})
-    assert (
-        await policy.approves_automatically(domains, "a@x.edu", proven=False)  # type: ignore[arg-type]
-        is approves
-    )
+    saved = {"accounts.approval_policy": "domains", "accounts.signup_domains": listed}
+    assert policy.signup_policy(saved).approves("a@x.edu", proven=False) is approves
+
+
+async def test_a_saved_list_that_cannot_be_read_does_not_open_sign_up():
+    """An empty list approves everyone, so a refused one must never become the empty default."""
+    saved = {
+        "accounts.approval_policy": "domains",
+        "accounts.signup_domains": "x.edu, not a domain",
+    }
+    kept = policy.signup_policy(saved)
+    assert kept.entries == ("x.edu", "not a domain")
+    assert not kept.approves("a@y.edu", proven=True)
+
+
+@pytest.mark.parametrize("saved", [{}, {"accounts.approval_policy": "anyone"}])
+async def test_without_a_usable_saved_policy_nobody_is_approved(monkeypatch, saved):
+    """Whatever this process has read before."""
+    adopt_settings(monkeypatch, {"accounts.approval_policy": "domains"})
+    assert not policy.signup_policy(saved).approves("a@x.edu", proven=True)
 
 
 # ── Device cookies ───────────────────────────────────────────────────────
@@ -478,7 +503,9 @@ class _Sender:
 
 
 def _phone_flows(accounts: _PhoneAccounts, sender: _Sender) -> PhoneFlows:
-    flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
+    flows = LocalAccountFlows(
+        partial_storage(local_accounts=accounts), web_base_url=lambda: "", send=lambda mail: None
+    )  # type: ignore[arg-type]
     return PhoneFlows(flows, sender)  # type: ignore[arg-type]
 
 

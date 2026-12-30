@@ -1,7 +1,7 @@
 """What an administrator's action on an account would reach, counted before it is taken.
 
 Ending an account's work is
-:func:`cloud_agent.application.owner_termination.terminate_owner_access`; each count is a
+:func:`cloud_agent.application.accounts.owner_termination.terminate_owner_access`; each count is a
 row that pass changes. Erasure's counts are read with the statements erasure itself runs
 (:mod:`cloud_agent.storage._sql.local_erasure`).
 """
@@ -98,10 +98,15 @@ WHERE v.kind = 'provider' AND starts_with(v.value_normalized, $1 || ' ')
   AND a.erased_at IS NULL
 """
 
-#: A row whose tokens GitHub refused (``clear_github_tokens``) stays, empty.
-_GITHUB_TOKENS_SQL = (
-    "SELECT count(*) FROM agent_github_accounts WHERE access_token_ciphertext IS NOT NULL"
-)
+#: A row whose tokens GitHub refused (``clear_github_tokens``) stays, empty. A deleted account's
+#: stays until it is erased.
+_GITHUB_TOKENS_SQL = """
+SELECT count(*) FROM agent_github_accounts g
+WHERE g.access_token_ciphertext IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_local_accounts a WHERE a.id = g.user_id AND a.status = 'deleted'
+  )
+"""
 
 
 class PostgresAdminAccountImpactQueries:
@@ -162,6 +167,6 @@ class PostgresAdminAccountImpactQueries:
         }
 
     async def github_tokens(self) -> int:
-        """The users whose saved GitHub token goes to whatever address the settings name."""
+        """The users with a saved GitHub token, whatever address it is for."""
         async with self._pool.acquire() as conn:
             return int(await conn.fetchval(_GITHUB_TOKENS_SQL))

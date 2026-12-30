@@ -19,7 +19,7 @@ from tests.support.storage import partial_storage
 from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.domain.configuration import CurrentDocument
-from cloud_agent.schemas.configuration import settings_pages
+from cloud_agent.schemas.configuration import lease_groups, server_groups, settings_pages
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
@@ -77,14 +77,15 @@ FREE_TEXTS = {
 
 #: Web modules that name a setting by its key, other than for a link to it (``settingHref('key')``).
 #: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
-#: that All settings says of each page.
+#: that All settings says of each page and a form that saves one setting by itself.
 WEB_MODULES_NAMING_SETTINGS = {
-    "app/(agents)/admin/hosts/HostSettings.tsx",
-    "app/(agents)/admin/hosts/settings.ts",
     "app/(agents)/admin/overview/security.ts",
+    "app/(agents)/admin/servers/add/createEncryptionKey.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
-    "app/(agents)/admin/settings/settingsInForms.ts",
+    "app/(agents)/admin/settings/servers/FirstKey.tsx",
+    "app/(agents)/admin/settings/servers/parts.tsx",
+    "app/(agents)/admin/settings/subjects.ts",
     "app/(agents)/admin/settings/summaries.ts",
     "app/(agents)/admin/settings/webAppUrl.ts",
     "components/AboutDialog.tsx",
@@ -96,6 +97,8 @@ WEB_MODULES_NAMING_SETTINGS = {
 
 #: The published pages, which the web app's tests draw every setting from.
 WEB_PAGES = WEB / "test/settingsPages.json"
+#: The same for what the page of one server shows.
+WEB_SERVER_SETTINGS = WEB / "test/serverSettings.json"
 
 
 @cache
@@ -111,6 +114,16 @@ def test_the_web_app_tests_the_published_pages() -> None:
     published = [page.model_dump(mode="json", exclude_none=True) for page in settings_pages()]
     assert json.loads(WEB_PAGES.read_text(encoding="utf-8")) == published, (
         f"Write settings_pages() to {WEB_PAGES.relative_to(REPO)} again"
+    )
+
+
+def test_the_web_app_tests_the_published_settings_of_a_server() -> None:
+    published = {
+        document: [group.model_dump(mode="json", exclude_none=True) for group in groups]
+        for document, groups in (("server", server_groups()), ("lease", lease_groups()))
+    }
+    assert json.loads(WEB_SERVER_SETTINGS.read_text(encoding="utf-8")) == published, (
+        f"Write server_groups() and lease_groups() to {WEB_SERVER_SETTINGS.relative_to(REPO)} again"
     )
 
 
@@ -212,6 +225,10 @@ def test_the_words_of_a_setting_fit_its_kind() -> None:
             assert setting.kind == "string" and not setting.choices and not setting.secret
         if isinstance(setting, Setting) and setting.ordered:
             assert setting.comma_separated, setting.key
+        if isinstance(setting, Setting) and setting.entries:
+            assert setting.comma_separated, setting.key
+        if isinstance(setting, Setting) and setting.when_empty:
+            assert setting.default == "" and not setting.secret, setting.key
 
 
 def test_an_address_that_saved_credentials_go_to_says_how_many() -> None:
@@ -298,7 +315,9 @@ def test_a_text_takes_anything_only_after_a_review() -> None:
         setting.key
         for setting in settings.SETTINGS
         if setting.kind == "string"
-        and not (setting.choices or setting.url or setting.check or setting.secret)
+        and not (
+            setting.choices or setting.url or setting.check or setting.saved_as or setting.secret
+        )
     }
     assert free == FREE_TEXTS
 
@@ -324,9 +343,9 @@ def test_every_setting_is_read_outside_its_declaration() -> None:
         and not setting.key.startswith(COMPLETED_KEYS)
     ]
     for name in GROUPS_BY_CONSTANTS:
-        paths = [
-            BACKEND / "cloud_agent" / layer / f"{name}.py" for layer in ("domain", "application")
-        ]
+        control = BACKEND / "cloud_agent"
+        flow = next((control / "application").rglob(f"{name}.py"))
+        paths = [control / "domain" / f"{name}.py", flow]
         used = Counter(re.findall(r"\bKEY_\w+", "".join(path.read_text("utf-8") for path in paths)))
         # Its value and its declaration are two uses.
         unread += [f"{name}.{key}" for key, times in used.items() if times <= 2]
@@ -354,7 +373,9 @@ def test_only_the_settings_store_knows_the_saved_row() -> None:
 
 
 def _settings_named_in(source: str) -> set[str]:
-    others = re.sub(r"\bsettingHref\(\s*'[a-z0-9_.]+'\s*\)", "", source)
+    # An address of a setting is no use of it.
+    link = r"\b(?:settingHref\(|subjectHref\(\s*'[a-z-]+',)\s*'[a-z0-9_.]+'\s*,?\s*\)"
+    others = re.sub(link, "", source)
     # The keys of the archive and of auto-scaling are ordinary words, such as "enabled".
     keys = {
         setting.key
@@ -456,6 +477,40 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
         },
     }
     assert "unit" not in published["shared_resident_capacity"]
+
+
+def test_the_settings_that_cost_money_are_marked() -> None:
+    of_new_servers = {
+        "cloudlab.duration",
+        "cloudlab.node_types",
+        "chameleon.duration",
+        "chameleon.node_types",
+        "chameleon.flavor",
+    }
+    of_the_pool = {
+        "enabled",
+        "provider_id",
+        "connection_id",
+        "min_hosts",
+        "max_hosts",
+        "scale_down_enabled",
+        "scale_up_sustain_seconds",
+        "scale_down_idle_seconds",
+        "cooldown_seconds",
+        "renewal_policy.enabled",
+        "renewal_policy.extend_to_horizon_seconds",
+    }
+    marked = {
+        (setting.document, setting.key)
+        for page in settings_pages()
+        for group in page.groups
+        for setting in group.settings
+        if setting.costs
+    }
+    assert marked == {
+        *(("compute", key) for key in of_new_servers),
+        *(("autoscaling", key) for key in of_new_servers | of_the_pool),
+    }
 
 
 def test_only_an_administrator_reads_the_pages(client: TestClient) -> None:

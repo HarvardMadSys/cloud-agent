@@ -364,7 +364,8 @@ you keep yourself, put its credential there before you activate the host. After
 machine, in the deployment's directory:
 
 ```bash
-AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -m cloud_agent.deployment.host_manager_token <host>
 ```
@@ -905,7 +906,8 @@ deployment's directory. The command works on an earlier release too, and changes
 nothing:
 
 ```bash
-AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -c 'import ipaddress, os, re
 for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
@@ -1176,6 +1178,35 @@ downgrade drops the column. While the release before runs beside this one, or
 after a rollback, a lease saved there does not raise `policy_revision`, so a
 save reviewed before it can replace that change without a conflict.
 
+`0212_account_address` adds `entered_for` to `agent_compute_connections`: the
+CloudLab API address that an account's token was entered for, and the only one it
+is [sent to](operations-compute.md#the-cloudlab-api-endpoint). Existing accounts
+get the address in effect, saved by hand or imported from
+`AGENT_CLOUDLAB_API_URL`, so they need nothing. If CloudLab is off during the
+migration, its accounts need their tokens again once it has an address. So does
+an account that the release before adds while it runs beside this one, or after a
+rollback. A token that the release before replaces keeps the address of the
+earlier one: change the **API address** only once no control plane of that
+release runs. `reported_address` is the address for which administrators were
+told that an account needs its token. The migration writes each account once and
+waits at most five seconds for the table's lock. On each database connection of
+the control plane being replaced, one read of the accounts after it can fail with
+`InvalidCachedStatementError`. The downgrade drops both columns, and a later
+upgrade takes the address in effect at that time for every account. After it,
+enter the token again of each account whose token is for another address: its
+page no longer says so.
+
+`0214_github_token_address` adds `connected_to` to `agent_github_accounts`: the
+GitHub API address that was set when the user connected. After a change of the
+address their token [is not used](operations.md#who-may-run-a-job-against-which-repository)
+until they connect again. Existing connections get the address in effect, whether
+it was saved by hand, imported from `AGENT_GITHUB_API` or is the default, so
+nobody has to connect again. So does a first connection that the release before
+makes while it runs beside this one, or after a rollback. When a user connects
+again there, that release leaves `connected_to` as it is, so change the address
+only once no control plane of that release runs. The migration writes no row and
+waits at most five seconds for the table's lock. The downgrade drops the column.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP
@@ -1188,6 +1219,33 @@ settings was changed since the review. Before, any save in between refused it.
 the configuration reads. It changes no row, and the control plane being replaced
 serves on it and goes on writing while the index is built. After an interrupted
 build, run the migration again. The downgrade drops the index.
+
+### The sign-up domains are a setting
+
+The domains whose people need no approval have moved from **Users → Sign-up
+rules** to **Settings → Sign-in**, where they show while the approval policy is
+`domains`. Whom they let in has not changed. `0213_sign_up_domains_setting` copies
+them from their table into the setting `accounts.signup_domains`. It waits at most
+five seconds each for the locks of `agent_settings` and
+`agent_local_signup_domains`, and holds both until it ends.
+
+The control plane being replaced serves on it. It goes on reading and writing the
+table, and triggers write each change of the table into the setting and each
+change of the setting into the table, in the same transaction. A domain that is
+added on the old page during the update therefore counts in both releases, and the
+Audit log records it as before. A save of the settings that was reviewed before
+such a change is refused once, and has to be reviewed again. After a rollback, the
+earlier release finds in the table every domain that was saved in the setting. The
+downgrade removes the triggers and changes no domain. The earlier release ignores
+the setting, and the next upgrade writes it from the table. Stop the control plane
+of this release before the downgrade: afterwards it no longer sees what the earlier
+one changes.
+
+From this release on, the Audit log has a change of the domains as a change of
+settings, with the domains that were added and removed. Earlier records stay. The
+routes under `/v1/admin/accounts/signup-domains` still answer, and give `settings`
+as `created_by` of a domain that was added in the settings. Every named
+administrator token can read the domains now, since it can read the settings.
 
 ### Servers keep 5 GiB free for new sandboxes
 
@@ -1522,6 +1580,24 @@ records still open, with less detail:
   command that runs the plugin's own code. If a server goes back to the previous
   release and is upgraded again, a Fork of a pi chat with plugins that ran on it
   in between can end at the wrong turn.
+
+### The last two unused MCP columns are dropped
+
+`0215_drop_unused_mcp_columns` drops `request_timeout_s` of
+`agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which nothing
+reads or writes. Their values are deleted for good. Every connection already uses
+the setting **MCP request timeout (seconds)**. The downgrade puts the columns back,
+without the values.
+
+A control plane built before commit `4c7e60ea9` still uses them, so it cannot serve
+on this revision. When replacing one, stop its writers before applying the revision,
+as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision changes only the catalog, locks one table at a time and waits at most
+five seconds for each lock. When it cannot get one it fails, and the running control
+plane serves in that state too. Apply it again to drop the rest.
 
 ## When a change needs a note here
 

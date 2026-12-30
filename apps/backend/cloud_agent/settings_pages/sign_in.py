@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_GROUP
+from cloud_agent.domain.signup_domains import SIGNUP_DOMAINS, checked_domains
 from cloud_agent.setting_definition import Setting, SettingGroup, SettingsPage
 from cloud_agent_shared.host_settings import Consequence
 
@@ -13,6 +14,7 @@ _PROVIDER_SIGNUPS = (
     "Lower it if anyone can get an account at the provider: the default assumes not."
 )
 _TERMS_TEXT_LENGTH = 50_000
+_DOMAINS_LENGTH = 50_000
 _ONE_LIMIT = "One limit for all sign-ups whose client address is not known."
 _DIGITS = re.compile(r"(?:[1-9][0-9]{0,2})?")
 _PREFIXES = re.compile(r"(?:\s*\+[1-9][0-9]{0,6}\s*)(?:,\s*\+[1-9][0-9]{0,6}\s*)*|")
@@ -58,10 +60,44 @@ PAGE = SettingsPage(
                     env="AGENT_LOCAL_SIGNUP_APPROVAL",
                     description=(
                         "manual: an administrator approves each account. domains: verified "
-                        "accounts on the signup domain list are approved at once."
+                        "accounts at a listed domain are approved at once."
                     ),
                     guide="local-accounts.md#identity-and-admission",
                 ),
+            ),
+        ),
+        SettingGroup(
+            "Sign-up",
+            (
+                Setting(
+                    SIGNUP_DOMAINS,
+                    "Domains that need no approval",
+                    former_label="Signup domain allowlist",
+                    default="",
+                    comma_separated=True,
+                    entries="domain",
+                    when_empty="The list is empty, so everyone who signs up gets access at once.",
+                    recorded_elsewhere=(
+                        "A domain added or removed on the former page Sign-up rules has a record of "
+                        "its own in the audit log."
+                    ),
+                    saved_as=checked_domains,
+                    maximum_length=_DOMAINS_LENGTH,
+                    # Without its entries the list would be empty, which approves every account.
+                    keep_refused_saved_value=True,
+                    applies_to="New sign-ups",
+                    description=(
+                        "An address at one of these domains needs no approval once the link sent to "
+                        "it is followed. *.example.edu lists only the subdomains."
+                    ),
+                    guide="local-accounts.md#identity-and-admission",
+                ),
+            ),
+            when=({"accounts.approval_policy": "domains"},),
+        ),
+        SettingGroup(
+            "Sign-up",
+            (
                 Setting(
                     "accounts.require_email_verification",
                     "Verify email addresses",

@@ -3,9 +3,20 @@ import { describe, expect, it } from 'vitest';
 import { ADMIN_SECTION_GROUPS } from '@/components/features/admin/adminSections';
 import { configurationOf } from '@/test/settings';
 
-import { FOUND } from './bestFirst';
+import { FOUND, isNamed } from './bestFirst';
 import { pagesFound, wordsOfPage } from './pagesFound';
 import { settingsIn } from './settingsFound';
+
+describe('what is typed', () => {
+  it('names a thing by the beginnings of the words in its name, also after a `_`', () => {
+    expect(isNamed(['jules_marsh'], 'mar')).toBe(true);
+    expect(isNamed(['Jules Marsh'], 'mar ju')).toBe(true);
+    expect(isNamed([undefined, 'jules.marsh'], 'jules.marsh')).toBe(true);
+    expect(isNamed(['Tamar'], 'mar')).toBe(false);
+    expect(isNamed(['Jules Marsh'], 'mar tamar')).toBe(false);
+    expect(isNamed(['Jules Marsh'], ' . ')).toBe(false);
+  });
+});
 
 describe('the pages that the console’s search finds', () => {
   const names = (asked: string) => pagesFound(asked).map(({ label }) => label);
@@ -32,9 +43,16 @@ describe('the pages that the console’s search finds', () => {
     expect(names('models settings')).toEqual(['Models settings']);
   });
 
-  it('include a page of the settings by the words of its form', () => {
+  it('have `_` and `%` only where they are typed', () => {
+    expect(names('se_')).toEqual([]);
+    expect(names('s_m')).toEqual([]);
+    expect(names('m%r')).toEqual([]);
+    expect(names('s m')).not.toEqual([]);
+  });
+
+  it('include a page of the settings by other words for it', () => {
     const page = { label: 'Auto-scaling settings', href: '/admin/settings/auto-scaling' };
-    expect(pagesFound('grow shrink')).toEqual([{ ...page, kind: 'Settings' }]);
+    expect(pagesFound('自动扩缩容')).toEqual([{ ...page, kind: 'Settings' }]);
     expect(names('auto-scaling')).toEqual([page.label]);
   });
 
@@ -65,6 +83,30 @@ describe('the settings that the console’s search finds', () => {
       label: 'Service name',
       former: 'Application name',
     });
+  });
+
+  it('are found by the names that the form of auto-scaling had', () => {
+    for (const asked of ['Minimum hosts', 'minimum'])
+      expect(rows(asked)[0], asked).toMatchObject({
+        label: 'Fewest servers',
+        former: 'Minimum hosts',
+        href: '/admin/settings/auto-scaling#min_hosts',
+      });
+    expect(rows('Maximum hosts')[0]).toMatchObject({ label: 'Most servers' });
+  });
+
+  it('are first those with a name that begins with what is typed', () => {
+    const labels = rows('log').map(({ label, former }) => `${label} ${former ?? ''}`);
+    expect(labels[0]).toMatch(/\blog/i);
+    expect(labels.at(-1)).toMatch(/\Blog/i);
+  });
+
+  it('have an id with its `_`, and not the parts of one apart', () => {
+    expect(rows('smtp_password')[0].href).toMatch(/#accounts\.(smtp_password|email_provider)$/);
+    expect(rows('max_running')[0].label).toBe('Running turns');
+    expect(rows('smtp password')).not.toEqual([]);
+    expect(rows('password_smtp')).toEqual([]);
+    expect(rows('s_m%')).toEqual([]);
   });
 
   it('are what has to be changed first, by the saved values', () => {
@@ -103,10 +145,10 @@ describe('the settings that the console’s search finds', () => {
       href: '/admin/settings/auto-scaling#enabled',
     });
     expect(found.filter(({ label }) => label.startsWith('Auto-scaling'))).toHaveLength(1);
-    expect(rows('grow shrink')).toEqual([]);
+    expect(rows('grow shrink')[0]).toMatchObject({ label: 'Auto-scaling' });
   });
 
-  it('lead to the form of a setting that has no row', () => {
+  it('lead to the settings of new servers', () => {
     const [found] = rows('Floating IP network');
     expect(found).toEqual({
       label: 'Floating IP network',
@@ -114,11 +156,11 @@ describe('the settings that the console’s search finds', () => {
       href: '/admin/settings/servers#chameleon.public_network',
     });
     expect(rows('blocked networks')[0].href).toBe(
-      '/admin/settings/servers/setup#server_setup.protected_cidrs',
+      '/admin/settings/servers#server_setup.protected_cidrs',
     );
   });
 
-  it('lead to a form for what it shows with the saved values, else to what to change first', () => {
+  it('lead to a setting that applies with the saved values, else to what to change first', () => {
     const at = '/admin/settings/auto-scaling';
     const hrefs = (asked: string, provider: string) =>
       rows(asked, { 'autoscaling/provider_id': { value: provider } })

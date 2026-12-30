@@ -16,9 +16,9 @@ from cloud_agent.accounts.session_cookie import expire_local_session_cookies
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_identity,
-    local_accounts,
     mail_available,
     require_json,
+    required_storage,
 )
 from cloud_agent.api._local_browser import current_browser
 from cloud_agent.api.auth import enforce_login_limits
@@ -30,9 +30,9 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application import account_security
-from cloud_agent.application.owner_termination import terminate_owner_access
-from cloud_agent.application.phone_accounts import normalize_phone
+from cloud_agent.application.accounts import account_security
+from cloud_agent.application.accounts.owner_termination import terminate_owner_access
+from cloud_agent.application.accounts.phone_accounts import normalize_phone
 from cloud_agent.domain.accounts import keeps_a_way_in
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
@@ -50,8 +50,8 @@ from cloud_agent.schemas.accounts import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.application.phone_accounts import PhoneFlows
-    from cloud_agent.ports.accounts import SessionOwner
+    from cloud_agent.application.accounts.phone_accounts import PhoneFlows
+    from cloud_agent.domain.account_records import SessionOwner
 
 logger = get_logger(__name__)
 
@@ -133,7 +133,7 @@ async def _removed(
         raise _last_method(_ADD_FIRST[way])
     if result not in ("removed", "unlinked"):
         raise typed_error(403, "account_inactive", "This account is not active.")
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     await accounts.record_account_audit(
         action="agent.local_account.remove_phone"
         if way == "phone"
@@ -160,7 +160,7 @@ async def save_locale(body: LocaleRequest, request: Request) -> LocaleResponse:
     owner = await require_owner(request)
     now = datetime.now(UTC)
     chosen = now if body.chosen_at is None else min(body.chosen_at, now)
-    locale, chosen_at = await local_accounts(request).set_locale(
+    locale, chosen_at = await required_storage(request).local_accounts.set_locale(
         account_id=owner.account.id, locale=body.locale, chosen_at=chosen
     )
     return LocaleResponse(locale=locale, chosen_at=chosen_at)
@@ -184,7 +184,7 @@ async def change_password(
         new_password=body.new_password,
         session_started_at=owner.session_started_at,
     )
-    await local_accounts(request).record_account_audit(
+    await required_storage(request).local_accounts.record_account_audit(
         action="agent.local_account.password_set"
         if first
         else "agent.local_account.password_change",
@@ -218,7 +218,7 @@ async def bind_email(
         session_started_at=owner.session_started_at,
     )
     if not result.already_bound:
-        await local_accounts(request).record_account_audit(
+        await required_storage(request).local_accounts.record_account_audit(
             action="agent.local_account.request_bind_email",
             actor_id=f"self:{owner.account.id}",
             admin_ip=get_client_ip(request),
@@ -251,14 +251,14 @@ async def bind_phone(
     )
     await enforce_code_checks(request, phone)
     await flows.bind(owner.account.id, phone, body.code)
-    await local_accounts(request).record_account_audit(
+    await required_storage(request).local_accounts.record_account_audit(
         action="agent.local_account.bind_phone",
         actor_id=f"self:{owner.account.id}",
         admin_ip=get_client_ip(request),
         account_id=owner.account.id,
         details={},
     )
-    updated = await local_accounts(request).get_account(owner.account.id)
+    updated = await required_storage(request).local_accounts.get_account(owner.account.id)
     assert updated is not None
     return account_identity(updated)
 
@@ -284,7 +284,7 @@ async def remove_phone(
         phone_code=body.phone_code,
         purpose="remove_phone",
     )
-    result = await local_accounts(request).remove_phone(
+    result = await required_storage(request).local_accounts.remove_phone(
         account_id=owner.account.id, keep_session_id=owner.session_id
     )
     return await _removed(request, owner, result, "phone")
@@ -311,7 +311,7 @@ async def unlink_provider(
         phone_code=body.phone_code,
         purpose="unlink_provider",
     )
-    result = await local_accounts(request).unlink_provider(
+    result = await required_storage(request).local_accounts.unlink_provider(
         account_id=owner.account.id, keep_session_id=owner.session_id
     )
     return await _removed(request, owner, result, "provider")

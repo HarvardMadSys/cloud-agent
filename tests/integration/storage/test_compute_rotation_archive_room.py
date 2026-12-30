@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all
 
-from cloud_agent.application import compute_archive_room, compute_steps
+from cloud_agent.application.compute import compute_archive_room, compute_steps
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import ArchiveRoom, LeftArchives
 from cloud_agent.schemas.compute import RotateComputeRequest

@@ -36,7 +36,8 @@ from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
-from cloud_agent.application import model_sign_in, sign_in_provider as flow
+from cloud_agent.application.accounts import sign_in_provider as flow
+from cloud_agent.application.models import model_sign_in
 from cloud_agent.storage._sql.local_erasure import has_work
 from cloud_agent.storage.assembly import Storage
 
@@ -264,8 +265,16 @@ async def test_a_first_sign_in_creates_a_linked_account_that_waits_for_approval(
     }
 
 
+async def _save(pool, **changed: Any) -> None:
+    """Save settings as another process does; :func:`_configure` sets what this one has read."""
+    await Storage(pool).settings.seed_settings({})
+    await Storage(pool).settings.update_settings(
+        settings.encode_changes(changed), actor_id="admin:bo", admin_ip="203.0.113.7"
+    )
+
+
 async def test_approve_new_accounts_lets_the_provider_admit_people_at_once(env, pool, provider):
-    _configure(**{"sign_in_provider.approve_new_accounts": True})
+    await _save(pool, **{"sign_in_provider.approve_new_accounts": True})
     async with _browser(env) as http:
         created = await _continue_with(http, provider, "gateway-user-3")
     assert created.json()["outcome"] == "created"
@@ -277,6 +286,16 @@ async def test_approve_new_accounts_lets_the_provider_admit_people_at_once(env, 
         created.json()["session"]["id"],
     )
     assert approvals == [{"actor_id": "sign-in-provider"}]
+
+
+async def test_approve_new_accounts_counts_as_it_is_saved_then(env, pool, provider):
+    """Not as this process read it, which may be five seconds ago, or longer in an outage."""
+    _configure(**{"sign_in_provider.approve_new_accounts": True})
+    await _save(pool, **{"sign_in_provider.approve_new_accounts": False})
+    async with _browser(env) as http:
+        created = await _continue_with(http, provider, "gateway-user-30")
+    assert created.json()["outcome"] == "created"
+    assert created.json()["session"]["agent_access"]["allowed"] is False
 
 
 async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env, pool, provider):
@@ -639,7 +658,7 @@ _READ_BY_THE_PAGES = (
 
 async def test_looking_around_leaves_a_new_account_without_work(env, pool, provider):
     """Or the extra account of someone who only looked could not give its link up."""
-    _configure(**{"sign_in_provider.approve_new_accounts": True})
+    await _save(pool, **{"sign_in_provider.approve_new_accounts": True})
     async with _browser(env) as http:
         created = (await _continue_with(http, provider, "gateway-eve")).json()["session"]
         assert created["agent_access"]["allowed"] is True

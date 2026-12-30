@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
 import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
@@ -82,4 +82,62 @@ it('saves an edit over the revision that the form was opened with', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Save and check' }));
   await waitFor(() => expect(api.saveComputeConnection).toHaveBeenCalledOnce());
   expect(saved()[0]).toMatchObject({ name: 'mine', expected_revision: 4 });
+});
+
+describe('an SSH key', () => {
+  const ssh: ComputeProvider = {
+    ...cloud('existing_ssh', 'Existing SSH server'),
+    connection_fields: [{ key: 'known_hosts', label: 'Verified host keys', type: 'textarea' }],
+    secret_label: 'SSH private key',
+  };
+  const key: ComputeConnection = {
+    ...account(1),
+    id: 'lab-key',
+    name: 'Lab key',
+    provider_id: 'existing_ssh',
+    configuration: { known_hosts: 'verified-public-key' },
+  };
+  const edit = (keepsConfiguration = false) =>
+    render(
+      <ConnectionDialog
+        providers={[ssh]}
+        connection={key}
+        keepsConfiguration={keepsConfiguration}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+  it('is sent in the request alone, and never filled in from what is saved', async () => {
+    const local = vi.spyOn(Storage.prototype, 'setItem');
+    edit();
+    expect(screen.getByLabelText('SSH private key')).toHaveValue('');
+    expect(screen.getByLabelText('Verified host keys')).toHaveValue('verified-public-key');
+    fireEvent.change(screen.getByLabelText('SSH private key'), {
+      target: { value: 'sensitive-private-key' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and check' }));
+    await waitFor(() => expect(api.saveComputeConnection).toHaveBeenCalledOnce());
+    expect(saved()).toEqual([
+      expect.objectContaining({ secret: 'sensitive-private-key' }),
+      'lab-key',
+    ]);
+    expect(local).not.toHaveBeenCalled();
+    local.mockRestore();
+  });
+
+  it('keeps the secret it has when none is typed', async () => {
+    edit();
+    fireEvent.click(screen.getByRole('button', { name: 'Save and check' }));
+    await waitFor(() => expect(api.saveComputeConnection).toHaveBeenCalledOnce());
+    expect(saved()[0]).not.toHaveProperty('secret');
+  });
+
+  it('asks for no host keys where the servers register their own', async () => {
+    edit(true);
+    expect(screen.queryByLabelText('Verified host keys')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.saveComputeConnection).toHaveBeenCalledOnce());
+    expect(saved()[0]).not.toHaveProperty('configuration');
+  });
 });

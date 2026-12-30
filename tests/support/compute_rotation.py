@@ -20,8 +20,8 @@ from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
@@ -338,7 +338,7 @@ async def rig(store, hosts, monkeypatch):
         [ComputeProviderRegistration(id="cloudlab", label="Fixture", provider=cloud, fields=())]
     )
     commands = ComputeCommands(
-        repository=repository,
+        store=partial_storage(compute_resources=repository),
         registry=registry,
         secrets=ComputeSecretStore(repository, key="x" * 32),
     )
@@ -357,11 +357,13 @@ async def rig(store, hosts, monkeypatch):
         "compute_rotation",
     ):
         monkeypatch.setattr(
-            f"cloud_agent.application.{module}.sandbox_manager_for_host",
+            f"cloud_agent.application.compute.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
     reconciler = ComputeReconciler(
-        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=nodes
+        commands=commands,
+        store=partial_storage(compute_resources=repository, host_pool=hosts),
+        bootstrap=nodes,
     )
     request_id = str(uuid4())
     first = await repository.create_allocation_operation(

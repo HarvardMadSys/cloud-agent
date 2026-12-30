@@ -51,7 +51,8 @@ class SettingConsequence(BaseModel):
     count: Literal["provider_links", "cloudlab_accounts", "github_tokens"] | None = Field(
         None,
         description="What the page counts to say how much a change affects: the accounts it "
-        "unlinks, or the saved credentials that go to the new address.",
+        "unlinks, or the CloudLab accounts that need their token again and the users who connect "
+        "GitHub again, unless they did so for the new address before.",
     )
 
 
@@ -89,6 +90,10 @@ class SettingDefinition(BaseModel):
         description="What no value means where the service does not know the value, such as the "
         "number from the installation of a server.",
     )
+    empty: str | None = Field(
+        None,
+        description='What an empty text means where the default is another one, such as "Any type".',
+    )
     minimum: int | float | None = None
     maximum: int | float | None = None
     maximum_length: int | None = Field(None, description="Of a text, in characters.")
@@ -105,6 +110,13 @@ class SettingDefinition(BaseModel):
     )
     comma_separated: bool = Field(False, description="A text of entries separated by commas.")
     ordered: bool = Field(False, description="Of such a text: the first entry is tried first.")
+    entries: Literal["domain"] | None = Field(
+        None,
+        description="What each of the entries is; `*.` before a domain means its subdomains.",
+    )
+    when_empty: str | None = Field(
+        None, description="What an empty text means, where that needs a warning."
+    )
     multiline: bool = Field(False, description="A text of several lines.")
     secret: bool = Field(False, description="Write-only: its value is never read back.")
     sent_to: list[str] | None = Field(
@@ -116,6 +128,11 @@ class SettingDefinition(BaseModel):
         None, description="What a change applies to, where it does not apply at once."
     )
     consequence: SettingConsequence | None = None
+    costs: Literal[True] | None = Field(
+        None,
+        description="What cloud servers cost, or how many there are, follows from it: a list of "
+        "what somebody else changed never folds it away.",
+    )
 
 
 class DocumentPlace(BaseModel):
@@ -180,6 +197,11 @@ class SettingState(BaseModel):
         default=None, description="The saved value or the default. Absent for a secret."
     )
     configured: bool | None = Field(default=None, description="Of a secret, whether it is set.")
+    follows_default: bool | None = Field(
+        default=None,
+        description="Of a setting with default_from: it has no value of its own, so value is the "
+        "default of now and changes with it.",
+    )
     deployment: DeploymentValue | None = Field(
         default=None, description="What is used while nothing is saved, where that is not value."
     )
@@ -298,6 +320,11 @@ class SettingChange(DocumentPlace, RecordedSetting):
         "changes were recorded, or came from the environment. unrecorded is in use although the "
         "last record says another value: its record was lost, or it came with an update or from "
         "the site files.",
+    )
+    elsewhere: str | None = Field(
+        None,
+        description="Of a value without a record: where changes of this setting are recorded that "
+        "its history does not have.",
     )
     in_use: bool | None = Field(
         None,
@@ -560,8 +587,11 @@ def _application_rules(setting: Setting) -> dict[str, Any]:
         "refers_to": setting.refers_to,
         "comma_separated": setting.comma_separated,
         "ordered": setting.ordered,
+        "entries": setting.entries,
+        "when_empty": setting.when_empty or None,
         "multiline": setting.multiline,
         "secret": setting.secret,
+        "costs": setting.costs or None,
         "sent_to": list(setting.sent_to) or None,
     }
 
@@ -597,6 +627,7 @@ def _definition(
         kind="integer" if isinstance(setting, HostSetting) else setting.kind,
         default=None if unset else default_now(setting, documents),
         unset=unset,
+        empty=setting.empty or None if isinstance(setting, Setting) else None,
         minimum=setting.minimum,
         maximum=setting.maximum,
         unit=None if setting.unit == "count" else setting.unit,

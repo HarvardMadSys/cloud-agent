@@ -1,12 +1,18 @@
 // The lines of "Needs attention" about servers: one that does not answer, a server operation that
 // stopped or stands still, and a lease that ends without being renewed. A server has one line for
-// each of these at most. Auto-scaling has one while its controller does not look at the servers,
-// and one while it is stopped until an administrator acts.
+// each of these at most. The leases that wait for the token of one account have one line together.
+// Auto-scaling has one while its controller does not look at the servers, and one while it is
+// stopped until an administrator acts.
 
 import type { CloudLabAutoscalingSnapshot, ComputeOperation } from '@/lib/api/compute';
 
-import { failedServers, looks, waitsFor } from '../hosts/autoscalingWords';
-import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from '../hosts/lease';
+import { failedServers, looks, needsTokenOf, waitsFor } from '../hosts/autoscalingWords';
+import {
+  leaseNeedsAttention,
+  leaseOutlook,
+  tokenNeededAt,
+  type LeaseOutlook,
+} from '../hosts/lease';
 import { hasStopped, isStuck } from '../hosts/operationWords';
 import { AUTO_SCALING_HREF, SERVERS_HREF, serverHref } from '../serverName';
 import { namesOf, oneOrAll, type AttentionItem } from './attentionItem';
@@ -108,6 +114,8 @@ function poolStop(
   servers: OverviewServers | null,
   { operations, now }: { operations: ComputeOperation[]; now: number },
 ): string | undefined {
+  const account = needsTokenOf(pool);
+  if (account) return account;
   const stops = (servers?.list ?? []).flatMap((server) =>
     standing(server, operations)
       .filter((operation) => stopsPool(pool, operation, server))
@@ -175,21 +183,54 @@ function stateItem(server: OverviewServer, observedAt: number): AttentionItem {
   };
 }
 
+/** A name with its state in few words: "elm (setup stopped)". */
+function withState({ name, status }: OverviewServer): string {
+  const state = status.replace(/ · .*/, '').toLowerCase();
+  return `${name} (${state === 'not accepting new sandboxes' ? 'no new sandboxes' : state})`;
+}
+
+/** How many servers a hint has a line for. */
+const HINTED = 10;
+
+/** Each with its whole state, also those that their line only counts. */
+function statesOf(servers: OverviewServer[], observedAt: number): string {
+  const lines = servers.slice(0, HINTED).map((server) => {
+    const { detail } = stateItem(server, observedAt);
+    return `${server.name}: ${server.status.toLowerCase()}${detail ? `, ${detail.toLowerCase()}` : ''}`;
+  });
+  const rest = servers.length - lines.length;
+  return [...lines, ...(rest > 0 ? [`and ${rest} more`] : [])].join('\n');
+}
+
 function stateItems(servers: OverviewServer[], observedAt: number): AttentionItem[] {
   const offline = servers.filter(({ status }) => status === 'offline');
   const others = servers.filter(({ status }) => status !== 'offline' && !EXPECTED.test(status));
-  const all = (tone: 'error' | 'warning', what: string) => (down: OverviewServer[]) => ({
-    key: `servers:${tone}`,
-    tone,
-    text: `${down.length} servers ${what}`,
-    detail: namesOf(down.map(nameOf)),
-    action: 'Open' as const,
+  const each = (server: OverviewServer) => stateItem(server, observedAt);
+  const all = (
+    down: OverviewServer[],
+    line: Pick<AttentionItem, 'tone' | 'text' | 'detail'>,
+  ): AttentionItem => ({
+    ...line,
+    key: `servers:${line.tone}`,
+    hint: statesOf(down, observedAt),
+    action: 'Open',
     href: SERVERS_HREF,
   });
-  const each = (server: OverviewServer) => stateItem(server, observedAt);
   return [
-    ...oneOrAll(offline, each, all('error', 'are offline')),
-    ...oneOrAll(others, each, all('warning', 'are not fully online')),
+    ...oneOrAll(offline, each, (down) =>
+      all(down, {
+        tone: 'error',
+        text: `${down.length} servers are offline`,
+        detail: namesOf(down.map(nameOf)),
+      }),
+    ),
+    ...oneOrAll(others, each, (down) =>
+      all(down, {
+        tone: 'warning',
+        text: `${down.length} servers are not fully online`,
+        detail: namesOf(down.map(withState)),
+      }),
+    ),
   ];
 }
 
@@ -207,6 +248,7 @@ function leaseItem(
   if (!server.allocation) return null;
   const left = Date.parse(server.expiresAt ?? '') - now;
   const outlook = leaseOutlook(server.allocation, operations, now);
+  if (outlook === 'accountNeedsToken') return null;
   if (!Number.isFinite(left) || !leaseNeedsAttention(outlook, left)) return null;
   return {
     key: `lease:${server.key}`,
@@ -243,6 +285,44 @@ function leaseItems(
   );
 }
 
+const endOf = ({ expiresAt }: OverviewServer) => Date.parse(expiresAt ?? '') || Infinity;
+
+/** The leases that are not renewed until their account has its token again, by account. */
+function tokenItems(
+  servers: OverviewServer[],
+  operations: ComputeOperation[],
+  now: number,
+): AttentionItem[] {
+  const waiting = new Map<string, OverviewServer[]>();
+  for (const server of [...servers].sort((a, b) => endOf(a) - endOf(b))) {
+    const { allocation } = server;
+    if (!allocation || leaseOutlook(allocation, operations, now) !== 'accountNeedsToken') continue;
+    const account = tokenNeededAt(allocation)!;
+    waiting.set(account, [...(waiting.get(account) ?? []), server]);
+  }
+  return [...waiting].map(([href, leases]) => {
+    const [first] = leases;
+    const left = endOf(first) - now;
+    const ends = left > 0 ? `ends in ${spanOf(left)}` : 'has ended';
+    const one = leases.length === 1;
+    const detail = [
+      `${one ? 'Its' : 'Their'} CloudLab account needs its token again`,
+      ...(one ? [] : [namesOf(leases.map(nameOf))]),
+      ...(Number.isFinite(left) ? [one ? ends : `the first ${ends}`] : []),
+    ];
+    return {
+      key: `token:${href}`,
+      tone: left < DAY_MS ? 'error' : 'warning',
+      text: one
+        ? `The lease of ${first.name} is not renewed`
+        : `The leases of ${leases.length} servers are not renewed`,
+      detail: detail.join(' · '),
+      action: 'Open',
+      href,
+    };
+  });
+}
+
 export function serverItems(
   { list, observedAt }: OverviewServers,
   {
@@ -268,6 +348,7 @@ export function serverItems(
   return [
     ...stateItems(unexplained, Date.parse(observedAt)),
     ...stopped,
+    ...tokenItems(list, operations, now),
     ...leaseItems(list, operations, now),
   ];
 }

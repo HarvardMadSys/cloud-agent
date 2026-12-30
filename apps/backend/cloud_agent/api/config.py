@@ -14,17 +14,17 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.projects import _project_response
-from cloud_agent.application.kept_logins import kept_sign_in_runtimes
-from cloud_agent.application.kept_models import readable_connections
-from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
-from cloud_agent.application.model_connections import model_connections_enabled
-from cloud_agent.application.model_sign_in import sign_in_offer
-from cloud_agent.application.operator_models import (
+from cloud_agent.application.models.kept_logins import kept_sign_in_runtimes
+from cloud_agent.application.models.kept_models import readable_connections
+from cloud_agent.application.models.model_connection_status import model_efforts, usable_runtimes
+from cloud_agent.application.models.model_connections import model_connections_enabled
+from cloud_agent.application.models.model_sign_in import sign_in_offer
+from cloud_agent.application.models.operator_models import (
     provided_default,
     provided_sources,
     without_own_models,
 )
-from cloud_agent.application.subscriptions import subscription_sources
+from cloud_agent.application.models.subscriptions import subscription_sources
 from cloud_agent.application.weather import weather_enabled
 from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES
 from cloud_agent.logging_utils import get_logger
@@ -40,6 +40,7 @@ from cloud_agent.schemas.config import (
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.settings import boolean_setting, text_setting
 from cloud_agent.source_control.entitlement import ListedRepositories, list_repositories
+from cloud_agent.source_control.github_user_token import connected_elsewhere
 from cloud_agent.source_control.source_control import github_connect_configured
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,  # noqa: TC001 — FastAPI resolves it.
@@ -132,10 +133,13 @@ async def get_agent_config(
         # The create endpoint answers 503 until the App is back.
         github_connected = False
     elif github_connect_configured(github.credentials):
-        # Where users can connect their own GitHub, connecting comes first. A connection whose
-        # token GitHub has refused, or this deployment cannot read, has to be made again.
+        # Where users can connect their own GitHub, connecting comes first. A connection has to be
+        # made again if GitHub has refused its token, this deployment cannot read it, or it is
+        # for another address.
         github_connected = not listed_repos.reconnect and bool(
-            github_account and github_account.get("access_token_ciphertext")
+            github_account
+            and github_account.get("access_token_ciphertext")
+            and not connected_elsewhere(github_account, github.credentials)
         )
     else:
         # Nothing to connect to: the allowlist is the whole entitlement.

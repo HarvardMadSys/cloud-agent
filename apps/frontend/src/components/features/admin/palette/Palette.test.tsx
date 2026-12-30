@@ -201,3 +201,173 @@ it('names what a row is, and the former name that found it', () => {
   render(<Search groups={[{ key: 'settings', name: 'Settings', items: [found] }]} />);
   expect(names()).toEqual(['Memory was RAMSandboxes settings › Size']);
 });
+
+const people = (state: Partial<PaletteGroup>, ...labels: string[]): PaletteGroup => ({
+  ...group('Users', ...labels),
+  people: true,
+  ...state,
+});
+const asked = people({ items: null });
+const enter = (keys = {}) => fireEvent.keyDown(field(), { key: 'Enter', ...keys });
+
+it('puts people whose name begins with the words over what only has them, and marks the first', () => {
+  const [settings, servers] = [group('Settings', 'Metadata'), group('Servers', 'nadar')];
+  const view = render(<Search groups={[settings, servers, asked]} first="ada" />);
+  expect(marked()).toBe('Metadata');
+  view.rerender(<Search groups={[settings, servers, people({ named: true }, 'Ada', 'Nada')]} />);
+  expect(headings()).toEqual(['Users', 'Settings', 'Servers']);
+  expect(marked()).toBe('Ada');
+  // They stay there while they are read again.
+  view.rerender(<Search groups={[settings, servers, people({}, 'Ada')]} />);
+  expect(headings()).toEqual(['Users', 'Settings', 'Servers']);
+});
+
+it('leaves people under a group that is named so itself, and under a row that the reader chose', () => {
+  const ada = people({ named: true }, 'Ada');
+  const adapter = { ...group('Settings', 'Adapter'), named: true };
+  const servers = group('Servers', 'nadar');
+  const view = render(<Search groups={[adapter, servers, asked]} first="ada" />);
+  view.rerender(<Search groups={[adapter, servers, ada]} />);
+  expect(headings()).toEqual(['Settings', 'Users', 'Servers']);
+  expect(marked()).toBe('Adapter');
+
+  for (const choose of [
+    () => fireEvent.keyDown(field(), { key: 'ArrowUp' }),
+    () => fireEvent.pointerMove(screen.getByRole('option', { name: 'nadar' })),
+  ]) {
+    cleanup();
+    const other = render(<Search groups={[servers, asked]} first="ada" />);
+    choose();
+    other.rerender(<Search groups={[servers, ada]} />);
+    expect(headings()).toEqual(['Servers', 'Users']);
+    expect(marked()).toBe('nadar');
+  }
+});
+
+it('opens the first row after an Enter once the people are there', () => {
+  const settings = group('Settings', 'Metadata');
+  const view = render(<Search groups={[settings, asked]} first="ada" />);
+  expect(clicksOn(enter)).toEqual([]);
+  const answered = <Search groups={[settings, people({ named: true }, 'Ada')]} />;
+  expect(clicksOn(() => view.rerender(answered))).toMatchObject([{ href: '/admin/ada' }]);
+  // Once.
+  expect(clicksOn(() => view.rerender(<Search groups={[settings]} />))).toEqual([]);
+  cleanup();
+
+  // Where nobody is found it is the first of the rest, in a new tab if that was asked for.
+  const other = render(<Search groups={[settings, asked]} first="ada" />);
+  onPlatform('Linux x86_64');
+  expect(clicksOn(() => enter({ ctrlKey: true }))).toEqual([]);
+  expect(clicksOn(() => other.rerender(<Search groups={[settings, people({})]} />))).toMatchObject([
+    { href: '/admin/metadata', ctrlKey: true },
+  ]);
+});
+
+it('opens the first row of the answer after an Enter, and not the one that is shown before it', () => {
+  const before = people({ reading: true }, 'Xqqzed', 'Yqqz');
+  const view = render(<Search groups={[before]} first="qqz" />);
+  expect(clicksOn(enter)).toEqual([]);
+  const answered = <Search groups={[people({ named: true }, 'Qqz', 'Xqqzed')]} />;
+  expect(clicksOn(() => view.rerender(answered))).toMatchObject([{ href: '/admin/qqz' }]);
+  cleanup();
+
+  // One whose name begins with the words too: another may come first.
+  const named = render(<Search groups={[{ ...before, named: true }]} first="xq" />);
+  expect(clicksOn(enter)).toEqual([]);
+  // The one that the reader marks then is not the one that the Enter was for.
+  fireEvent.keyDown(field(), { key: 'ArrowDown' });
+  expect(clicksOn(() => named.rerender(answered))).toEqual([]);
+});
+
+it('says once that it searches, under the group or beside the field while an Enter waits', () => {
+  const seen = () =>
+    screen.queryAllByText('Searching…').filter((one) => one.getAttribute('role') !== 'status');
+  render(<Search groups={[{ ...people({}), items: null }]} first="ada" />);
+  expect(seen()).toHaveLength(1);
+  expect(screen.getByText('Users')).toBeInTheDocument();
+  enter();
+  expect(seen()).toHaveLength(1);
+  expect(screen.queryByText('Users')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nothing matches.')).not.toBeInTheDocument();
+});
+
+it('says that it searches for as long as an Enter waits', () => {
+  const before = people({ reading: true }, 'Xqqzed');
+  render(<Search groups={[before]} first="qqz" />);
+  expect(screen.queryByText('Searching…')).not.toBeInTheDocument();
+  enter();
+  expect(screen.getAllByText('Searching…')).toHaveLength(2);
+  expect(screen.getByRole('status')).toHaveTextContent('Searching…');
+  fireEvent.change(field(), { target: { value: 'qq' } });
+  expect(screen.queryByText('Searching…')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['other words', () => fireEvent.change(field(), { target: { value: 'adam' } }), {}],
+  ['another row', () => fireEvent.keyDown(field(), { key: 'ArrowDown' }), {}],
+  ['a failed search', () => {}, { items: null, failed: 'Could not search the users: no answer' }],
+])('does not open a row for an Enter before %s', (_, change, answer) => {
+  const settings = group('Settings', 'Metadata', 'Shadar');
+  const view = render(<Search groups={[settings, asked]} first="ada" />);
+  enter();
+  const found = people({ named: true, ...answer }, 'Ada');
+  expect(
+    clicksOn(() => {
+      change();
+      view.rerender(
+        <Search groups={[settings, 'failed' in answer ? { ...found, ...answer } : found]} />,
+      );
+    }),
+  ).toEqual([]);
+});
+
+it('opens a row at once that no answer to come can take the place of', () => {
+  const pages = { ...group('Pages', 'Servers', 'Observers'), named: true };
+  const [settings, servers] = [group('Settings', 'Metadata', 'Shadar'), group('Servers', 'elm')];
+  render(<Search groups={[pages, asked]} first="serv" />);
+  expect(clicksOn(enter)).toMatchObject([{ href: '/admin/servers' }]);
+  cleanup();
+  // The one that the reader chose.
+  render(<Search groups={[settings, asked]} first="ada" />);
+  fireEvent.keyDown(field(), { key: 'ArrowDown' });
+  expect(clicksOn(enter)).toMatchObject([{ href: '/admin/shadar' }]);
+  cleanup();
+  // A list that has answered and is read again keeps nobody.
+  render(<Search groups={[settings, { ...servers, reading: true }]} first="ada" />);
+  expect(clicksOn(enter)).toMatchObject([{ href: '/admin/metadata' }]);
+});
+
+it('has the way to the rest as the last row of a group, which is no result', () => {
+  const more = { label: 'More in Users', href: '/admin/users?q=ada' };
+  render(<Search groups={[people({ more }, 'Ada'), group('Servers', 'elm')]} first="ada" />);
+  expect(names()).toEqual(['Ada', 'More in Users', 'elm']);
+  fireEvent.keyDown(field(), { key: 'ArrowDown' });
+  expect(marked()).toBe('More in Users');
+  expect(clicksOn(enter)).toMatchObject([{ href: '/admin/users?q=ada' }]);
+  expect(screen.getByRole('status')).toHaveTextContent(/^2 results\. More in Users$/);
+});
+
+it('ends each reason with one full stop for a screen reader', () => {
+  const failed = (name: string) => ({
+    ...waiting(name),
+    failed: `Could not read the ${name.toLowerCase()}: The service is not ready.`,
+  });
+  render(<Search groups={[failed('Settings'), failed('Servers')]} first="e" />);
+  expect(screen.getByRole('status')).toHaveTextContent(
+    '0 results. Could not read the settings: The service is not ready. Could not read the servers',
+  );
+});
+
+it('takes no more than the server searches for', () => {
+  render(<Search groups={[]} />);
+  expect(field()).toHaveAttribute('maxlength', '320');
+});
+
+it('cuts off what a row is, and never its state', () => {
+  const found = { ...item('Kaya'), kind: 'kaya@example.test', state: 'Suspended' };
+  render(<Search groups={[{ ...group('Users'), items: [found] }]} />);
+  expect(names()).toEqual(['Kayakaya@example.test · Suspended']);
+  expect(screen.getByText('kaya@example.test')).toHaveClass('truncate');
+  expect(screen.getByText(/Suspended/)).not.toHaveClass('truncate');
+  expect(screen.getByText(/Suspended/)).toHaveClass('shrink-0');
+});

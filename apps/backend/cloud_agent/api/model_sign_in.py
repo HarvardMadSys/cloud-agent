@@ -1,6 +1,6 @@
 """Owner routes for signing in at the deployment's model provider for a key.
 
-The flow, and what is checked before a key is requested, is ``application.model_sign_in``.
+The flow, and what is checked before a key is requested, is ``application.models.model_sign_in``.
 The code, the state, the handle and the key are never answered or logged.
 """
 
@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.api._local_auth import local_accounts
+from cloud_agent.api._local_auth import required_storage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api.deps import get_client_ip, get_storage, require_store
@@ -23,13 +23,13 @@ from cloud_agent.api.model_connections import (
     _view,
     verification_failed,
 )
-from cloud_agent.application.model_account_link import OwnerLink, shared_provider
-from cloud_agent.application.model_connection_save import (
+from cloud_agent.application.accounts.model_account_link import OwnerLink, shared_provider
+from cloud_agent.application.models.model_connection_save import (
     CheckLimitReached,
     VerificationRefused,
     VerificationTimedOut,
 )
-from cloud_agent.application.model_sign_in import (
+from cloud_agent.application.models.model_sign_in import (
     create_account,
     finish_sign_in,
     sign_in_provider,
@@ -37,7 +37,7 @@ from cloud_agent.application.model_sign_in import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(
@@ -177,10 +177,10 @@ def _owner_link(request: Request, account_id: str) -> OwnerLink | None:
     provider = shared_provider()
     if provider is None:
         return None
-    accounts = local_accounts(request)
+    store = required_storage(request)
 
     async def linked() -> None:
-        await accounts.record_account_audit(
+        await store.local_accounts.record_account_audit(
             action="agent.local_account.link_provider",
             actor_id=f"self:{account_id}",
             admin_ip=get_client_ip(request),
@@ -188,7 +188,7 @@ def _owner_link(request: Request, account_id: str) -> OwnerLink | None:
             details={"provider": provider.identity.name, "by": "model_setup"},
         )
 
-    return OwnerLink(accounts, provider.identity, account_id, linked)
+    return OwnerLink(store, provider.identity, account_id, linked)
 
 
 async def _account_made(
