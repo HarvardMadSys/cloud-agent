@@ -1158,7 +1158,6 @@ function sshServer(name: string) {
     install_command: 'echo fixture',
     pending_public_key: null,
     pending_install_command: null,
-    last_check_at: null,
     last_check_error: null,
     last_check_message: null,
     revision: 1,

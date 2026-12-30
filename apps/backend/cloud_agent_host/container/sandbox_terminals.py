@@ -75,8 +75,8 @@ OWN_TERMINAL = os.makedev(5, 0)
 stopped = set()
 
 def status(path):
-    # The state and the session of a process.
-    with open(path + "/stat") as handle:
+    # The state and the session of a process, whose name may be any bytes.
+    with open(path + "/stat", errors="replace") as handle:
         fields = handle.read().rsplit(")", 1)[1].split()
     return fields[0], fields[3]
 

@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { configure, hold, noUnknownCalls, readNothingAhead, recordApi } from './fixture';
+import { configure, emit, hold, noUnknownCalls, readNothingAhead, recordApi } from './fixture';
 import { expect, test } from './network-change';
 
 test.afterEach(noUnknownCalls);
@@ -95,6 +95,25 @@ test('a mouse resting on a row reads its task ahead, once, and the open reads it
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await expect.poll(() => api.some((line) => line.includes('/jobs/other/git/metadata'))).toBe(true);
   expect(reads()).toHaveLength(2);
+});
+
+test('a stream that finds nothing changed has the page read nothing again', async ({
+  page,
+  request,
+}) => {
+  // Far longer than the page has been open.
+  await configure(request, { changesLive: true, changesQuietMs: 3_600_000 });
+  const changes = hold(page, (url) => url.pathname === '/api/v1/agent/changes');
+  const { api, row } = await pointAtOther(page);
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(500);
+  api.length = 0;
+
+  changes.release();
+  await expect.poll(async () => (await emit(request, { job: 'source' })).changeStreams).toBe(1);
+  await page.waitForTimeout(1_000);
+  const again = /\/(projects|conversations|jobs\/source|jobs\/source\/usage)(\?|$)/;
+  expect(api.filter((line) => again.test(line))).toEqual([]);
 });
 
 test('without pushed changes, an open reads its task again once the read ahead has answered', async ({

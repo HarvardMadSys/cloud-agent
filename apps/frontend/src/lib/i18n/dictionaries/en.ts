@@ -17,6 +17,7 @@ import { providedModelsEn } from './providedModels';
 import { providerSignInEn } from './providerSignIn';
 import { termsReaderEn } from './termsReader';
 import { accountParityEn } from './accountParity';
+import { setupRecoveryEn } from './setupRecovery';
 import { landingEn } from './landing';
 import { contextDashboardEn } from './contextDashboard';
 import { contextRequestEn } from './contextRequest';
@@ -89,6 +90,7 @@ export const en = {
   ...providerSignInEn,
   ...termsReaderEn,
   ...accountParityEn,
+  ...setupRecoveryEn,
   ...landingEn,
   ...contextDashboardEn,
   ...contextRequestEn,

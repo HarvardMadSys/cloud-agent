@@ -18,6 +18,7 @@ const NOTHING_KNOWN: OwnerQueueStatus = {
   waits_for_removed_server: false,
   waits_for_disk_space: false,
   waits_for_sandbox_storage: false,
+  waits_for_server_slot: false,
   sandbox_restore_failed: false,
 };
 
@@ -45,7 +46,8 @@ function stallOf(status: OwnerQueueStatus): QueueStall | null {
   if (status.stalled) return status.stalled;
   if (status.waits_for_sandbox_storage) return 'storage_low';
   if (status.sandbox_restore_failed) return 'restore_failed';
-  return status.waits_for_disk_space ? 'disk_full' : null;
+  if (status.waits_for_disk_space) return 'disk_full';
+  return status.waits_for_server_slot ? 'server_full' : null;
 }
 
 /**

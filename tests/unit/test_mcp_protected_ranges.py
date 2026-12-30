@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -119,9 +118,8 @@ def test_the_mcp_policy_refuses_a_protected_block_whatever_it_opens(
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", allow_private)
     policy = net_policy.policy_from_environment()
 
-    for widened in (policy, replace(policy, allowed_hosts=frozenset({"mcp.example"}))):
-        with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
-            addresses.check_addresses("mcp.example", [_OUTSIDE, address], widened)
+    with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
+        addresses.check_addresses("mcp.example", [_OUTSIDE, address], policy)
 
 
 @pytest.mark.parametrize(

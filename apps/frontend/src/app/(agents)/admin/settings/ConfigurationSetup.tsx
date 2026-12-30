@@ -75,7 +75,6 @@ export function ConfigurationSetup({
         <div className="mt-6 grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
           <nav aria-label="Subjects of the settings" className="lg:self-start">
             <SectionList
-              kind="pressed"
               items={catalogue.subjects.map(({ key, title }) => ({
                 value: key,
                 label: title,

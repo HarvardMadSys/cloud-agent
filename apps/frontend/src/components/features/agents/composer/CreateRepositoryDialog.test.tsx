@@ -36,7 +36,6 @@ const repository = (accessible = false): CreatedGitHubRepository => ({
   repo: 'alice/new-project',
   web_url: 'https://github.com/alice/new-project',
   accessible,
-  default_branch: 'main',
 });
 function submit(name = 'new-project') {
   const input = screen.getByRole('textbox', { name: 'Repository name' });

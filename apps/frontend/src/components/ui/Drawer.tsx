@@ -12,7 +12,6 @@ import { SCROLL_AREA } from './ScrollArea';
 export function Drawer({
   title,
   description,
-  closeLabel = 'Close',
   children,
   footer,
   ...modal
@@ -23,7 +22,6 @@ export function Drawer({
   title: ReactNode;
   /** Under the title: where it belongs, or when it was. */
   description?: ReactNode;
-  closeLabel?: string;
   /** Under what scrolls, and always in view. */
   footer?: ReactNode;
 }) {
@@ -51,7 +49,7 @@ export function Drawer({
             </div>
           ) : null}
         </div>
-        <DialogCloseButton label={closeLabel} data-close="" onClick={modal.onClose} />
+        <DialogCloseButton label="Close" data-close="" onClick={modal.onClose} />
       </div>
       {/* From a little higher, so that it does not cut the focus ring of what is first in it. */}
       <div className={`-mt-1 min-h-0 flex-auto px-6 pb-6 pt-1 ${SCROLL_AREA}`}>{children}</div>

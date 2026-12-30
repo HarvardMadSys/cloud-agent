@@ -8,12 +8,13 @@ import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { CloudLabAutoscalingSnapshot, ComputeOperation } from '@/lib/api/compute';
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
+import { adminSandboxHref } from '../adminLinks';
 import { queueNoticeText } from '../AdminQueueNotice';
 import { listed } from '../settings/catalogue';
 import { settingHref } from '../settings/subjects';
 import { number } from '../shared';
 import { namesOf, saidOnce, type AttentionItem } from './attentionItem';
-import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
+import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, spanSince } from './present';
 import { checkRow } from './security';
 import { poolItems, serverItems } from './serverAttention';
 import type { OverviewServers } from './servers';
@@ -181,7 +182,7 @@ function deletionItems(
     text: 'A sandbox deletion has not finished',
     detail: `${id} · requested ${spanSince(requested, now)} ago`,
     action: 'Open',
-    href: sandboxHref(id),
+    href: adminSandboxHref(id),
     opens: id,
   }));
   const more = count - oldest.length;

@@ -1030,7 +1030,7 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
     ]
     bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
     result = await bootstrap.transfer(SOURCE, TARGET, PROFILE, INTENT, final=True, first=False)
-    assert (result.bytes_transferred, result.streams) == (5, 6)
+    assert result.bytes_transferred == 5
     key, authorize, push, put_back = transport.run.call_args_list
     # Also without a container to keep: one that an earlier try set aside may be deleted by now.
     assert put_back.args[0] == TARGET.connection

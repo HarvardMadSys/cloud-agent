@@ -13,6 +13,7 @@ import {
   type CompanionName,
 } from '@/lib/api/companions';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
+import { COMPANION_LINE } from './AvatarTile';
 import { UserAvatar } from './UserAvatar';
 import { useUserHomeProfile } from './useUserHomeProfile';
 
@@ -100,6 +101,25 @@ describe('choosing a companion', () => {
     const button = await home(false);
     expect(button).toHaveTextContent('');
     expect(button).toHaveAccessibleName('Choose your Pokémon');
+  });
+
+  it('has room under the picture before the words come, so that the task box stays', async () => {
+    let read!: (profile: UserProfile) => void;
+    vi.mocked(getUserProfile).mockReturnValueOnce(new Promise((done) => (read = done)));
+    const { container } = render(
+      <LocaleProvider>
+        <Home firstVisit />
+      </LocaleProvider>,
+    );
+    const lines = () =>
+      Array.from(container.querySelectorAll('span'), (span) => span.className).filter((name) =>
+        name.includes(COMPANION_LINE),
+      );
+    expect(lines()).toHaveLength(1);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    await act(async () => read(profile));
+    expect(await screen.findByRole('button')).toHaveTextContent('Choose your Pokémon');
+    expect(lines()).toHaveLength(1);
   });
 
   it('shows the pick at once, closes, and names it where the offer was', async () => {

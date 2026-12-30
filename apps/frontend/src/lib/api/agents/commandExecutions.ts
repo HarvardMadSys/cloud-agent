@@ -10,16 +10,6 @@ export type CommandSort = 'latest' | 'slowest';
 
 export type CommandExecutionApi = Sent<ApiSchemas['CommandExecution']>;
 
-export type CommandProgramApi = Sent<ApiSchemas['CommandProgram']>;
-
-export type CommandSummaryApi = Sent<ApiSchemas['CommandSummary']>;
-
-export type CommandCoverageApi = Sent<ApiSchemas['CommandCoverage']>;
-
-export type CommandAttentionApi = Sent<ApiSchemas['CommandAttention']>;
-
-export type CommandPageApi = Sent<ApiSchemas['CommandPage']>;
-
 export type ThreadCommandsApi = Sent<ApiSchemas['CommandExecutions']>;
 
 export interface CommandQuery {

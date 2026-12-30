@@ -1,7 +1,7 @@
 # One owner for each thing: a plan for the web app
 
 - **Date**: 2026-12-29. **Status**: accepted by the panel of six on 2026-12-29. Step 0 is in progress.
-- **Follows**: [the plan of 20 December](2026-12-20-frontend-refactor.md), whose Wave D this replaces ([what became of it](#wave-d-of-the-earlier-plan)).
+- **Follows**: the plan of 20 December to refactor the frontend, whose Waves A to C are done and whose Wave D this replaces ([what became of it](#wave-d-of-the-earlier-plan)).
 - **Evidence**: measured on `dev` at da634cb4a7 by a panel of six. Where a number is a guess, the text says so.
 
 ## Decision

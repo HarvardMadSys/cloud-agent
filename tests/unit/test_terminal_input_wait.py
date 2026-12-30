@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from tests.support.named_processes import NAMES, NamedProcesses, named_processes as named_processes
 
 from cloud_agent_host import terminal_session
 from cloud_agent_host.container import sandbox_terminals
@@ -323,6 +324,16 @@ def test_a_program_that_was_sent_little_still_ends_itself(tmp_path, signal_name)
             session._process._process.send_signal(signal.SIGHUP)
         assert session._process.wait() == 0
     assert said.read_text() == "ended\n"
+
+
+def test_a_process_with_any_name_does_not_stop_the_close(tmp_path, named_processes: NamedProcesses):
+    """The close looks through every process, and one can give itself a name that is no text."""
+    for name in NAMES.values():
+        named_processes.start(name)
+    with _closable(tmp_path, "sleep", "60", canonical=True) as session:
+        session.write(b"\n", now=time.monotonic())
+        assert session._process._end_with_input("HUP")
+        assert session._process.wait() == -signal.SIGHUP
 
 
 #: Jobs of a terminal that has bash's own descriptors of it, as every job there does. The last one

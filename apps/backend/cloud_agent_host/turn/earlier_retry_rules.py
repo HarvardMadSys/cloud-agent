@@ -1,10 +1,12 @@
 """When a turn that could not start is tried again, for a control plane of the release before.
 
 That one leaves the decision to the host, and sends what it needs with the claim. The rules are
-those of ``cloud_agent.domain.turn_endings``, which a test compares. This module goes a release after
-the one that brought ``ControlPlane.start_failed``, with ``unserved_attempts`` and ``unserved_s`` of
-the claimed job and the wait that a release asks for.
+those of ``cloud_agent.domain.turn_endings``, which a test compares.
 """
+
+# COMPAT(remove-after=2027-01-13): every control plane answers ``ControlPlane.start_failed``.
+# ``unserved_attempts`` and ``unserved_s`` of the claimed job and the wait that a release asks for
+# go with this module.
 
 from __future__ import annotations
 
