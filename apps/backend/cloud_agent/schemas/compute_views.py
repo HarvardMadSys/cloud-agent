@@ -203,6 +203,9 @@ class ComputeAutomaticSetupStatus(BaseModel):
     """
 
     revision: ComputeDefaultsRevision
+    #: A run may name this revision as ``reviewed_revision``. An earlier release refuses the field, and
+    #: does not say this.
+    compares_revision: Literal[True] = True
     available: bool
     deployment_sha: str | None
     blocked_reasons: list[ComputeBlockedReason]
@@ -342,6 +345,9 @@ class ComputeAllocation(BaseModel):
     rotation: ComputeRotation
     creation: ComputeCreation | None
     revision: int
+    policy_revision: int = Field(
+        ..., description="Of the document lease: it counts the changes of policy and mode alone."
+    )
     management_mode: Literal["observe", "manage"]
     desired_state: Literal["present", "absent"]
     allowed_actions: list[Literal["remove", "policy", "extend", "retire", "rotate"]]

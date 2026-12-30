@@ -1,6 +1,6 @@
 import { agentApiBase } from '@/config/env';
 
-import type { AdminAuditActor } from './admin';
+import type { AdminAuditActor, SettingPlace } from './admin';
 import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
 import type { ApiSchemas } from './generated';
 import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, withQuery } from './request';
@@ -23,6 +23,8 @@ export type SavedConfiguration = ApiSchemas['SaveConfigurationResponse'];
 /** A value that a setting got. Every field is sent, null where there is nothing to say. */
 export type SettingChange = Omit<Required<ApiSchemas['SettingChange']>, 'by'> & {
   by: AdminAuditActor | null;
+  /** Where else changes are recorded, for a value without a record. Only some settings say so. */
+  elsewhere?: string | null;
 };
 export interface ConfigurationHistory {
   changes: SettingChange[];
@@ -77,9 +79,29 @@ export async function saveConfiguration(
   );
 }
 
+async function readHistory(
+  query: Partial<SettingPlace> & { before?: number; limit: number },
+  signal?: AbortSignal,
+): Promise<ConfigurationHistory> {
+  const answer = await getJson<Partial<ConfigurationHistory>>(
+    withQuery(`${CONFIGURATION}/history`, { ...query }),
+    signal,
+  );
+  // As for the settings: the control plane before this one answers something else.
+  if (!Array.isArray(answer.changes)) throw new Error('The server is being updated.');
+  return answer as ConfigurationHistory;
+}
+
 /** What the newest `limit` saves of `document`, or of every document, have changed. */
 export const getRecentSaves = (limit: number, document?: string, signal?: AbortSignal) =>
-  getJson<ConfigurationHistory>(withQuery(`${CONFIGURATION}/history`, { document, limit }), signal);
+  readHistory({ document, limit }, signal);
+
+/** The values that one setting has had, newest first, from `before` on. */
+export const getSettingHistory = (
+  { document, key, host }: SettingPlace,
+  page: { before?: number; limit: number },
+  signal?: AbortSignal,
+) => readHistory({ document, key, host, ...page }, signal);
 
 export const sendTestAlert = () =>
   requestJson<ApiSchemas['AlertTestResult']>('/admin/agent/settings/test-alert', {

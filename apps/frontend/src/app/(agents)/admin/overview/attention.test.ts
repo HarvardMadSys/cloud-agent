@@ -14,6 +14,7 @@ import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
+import { configurationOf } from '@/test/settings';
 
 import { attentionItems, type AttentionReads } from './attention';
 import { overviewServers } from './servers';
@@ -63,11 +64,7 @@ function neverCame(id: string): ComputeAllocation {
 }
 
 function settings(setup: Partial<NonNullable<Configuration['setup']>>): Configuration {
-  return {
-    pages: [],
-    documents: {},
-    setup: { required: true, groups: [], bootstrap_missing: [], ...setup },
-  };
+  return configurationOf({}, {}, { required: true, groups: [], bootstrap_missing: [], ...setup });
 }
 
 const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueStatus => ({

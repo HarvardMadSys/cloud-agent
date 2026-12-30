@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { auditEntry } from '@/test/adminOverview';
 
 import { recordNames } from '../audit/recordNames';
 import { recentChange } from './recentChange';
 
 const NAMES = {
-  hostSettings: [
-    { key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' } as HostSettingDefinition,
-  ],
-  settings: [
+  definitions: [
+    { key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' },
     { key: 'accounts.signup_enabled', label: 'Public sign-up' },
     { key: 'compute.max_servers', label: 'Most servers' },
   ],
@@ -49,7 +47,7 @@ describe('a recent change', () => {
   });
 
   it('says the unit of an amount, and which setting where two have one name', () => {
-    const settings = [
+    const definitions = [
       { key: 'email.region', label: 'Region' },
       { key: 'sms.region', label: 'Region' },
       { key: 'accounts.session_ttl_days', label: 'Sign in again after', unit: 'days' },
@@ -60,7 +58,7 @@ describe('a recent change', () => {
           action: 'agent.settings.update',
           details: { changes: { [key]: { previous, value } } },
         }),
-        { ...NAMES, settings },
+        { ...NAMES, definitions },
       );
     expect(changed('sms.region', 'us-east-1', 'us-west-2').text).toBe(
       'Changed Region (sms.region)',

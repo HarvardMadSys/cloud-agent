@@ -14,6 +14,7 @@ import { APIError } from '@/lib/utils/errors';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { connectionFields, operationFields, passingCheck, providerFields } from '@/test/compute';
 import { held } from '@/test/heldRequest';
+import { configurationOf } from '@/test/settings';
 import { serverDrafts } from '@/lib/serverDrafts';
 
 import { emptyAdminAnswers } from '../../adminKept';
@@ -141,7 +142,7 @@ const keep = (kept: ComputeConnection) => {
 const named = (id: string) => has.saved.find((item) => item.id === id)!;
 
 const REVISION_7: settings.Configuration = {
-  pages: [],
+  ...configurationOf(),
   documents: { application: { revision: 7, settings: {} } },
 };
 

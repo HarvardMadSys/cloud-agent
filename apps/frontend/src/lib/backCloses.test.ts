@@ -22,9 +22,9 @@ afterEach(() => {
 });
 
 /** Something over the page, closed by Back as the app would close it. */
-function show() {
+function show(onAnyScreen = false) {
   const close = vi.fn();
-  const view = renderHook(({ open }) => useBackCloses(open, close), {
+  const view = renderHook(({ open }) => useBackCloses(open, close, onAnyScreen), {
     initialProps: { open: true },
   });
   const shut = () => view.rerender({ open: false });
@@ -145,9 +145,14 @@ it('leaves a return from another page to the router, also to a page with an entr
   await waitFor(() => expect(window.location.pathname).toMatch(/^\/before/));
 });
 
-it('leaves a wider screen’s history alone', () => {
+it('leaves a wider screen’s history alone, except for what asks to be closed there too', async () => {
   stubMedia(() => false);
   const entries = window.history.length;
-  show();
+  const dialog = show();
   expect(window.history.length).toBe(entries);
+  const drawer = show(true);
+  await back();
+  expect(drawer.close).toHaveBeenCalledTimes(1);
+  expect(dialog.close).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe('/task');
 });

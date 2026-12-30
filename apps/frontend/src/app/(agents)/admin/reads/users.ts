@@ -7,6 +7,7 @@ import {
   mailAudience,
   mailDetail,
 } from '@/lib/api/accountAdmin';
+import { findAccounts } from '@/lib/api/accountLookup';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 
 import { namesRead, rememberAccounts } from '../accountNames';
@@ -30,6 +31,14 @@ export const people = adminKept('people', async (signal, view: string, offset: n
   };
 });
 export type PeoplePage = Awaited<ReturnType<typeof people.read>>;
+
+/** How many accounts the console's search offers. */
+export const ACCOUNTS_OFFERED = 6;
+export const accountsOffered = adminKept('accounts-offered', async (signal, q: string) => {
+  const found = await findAccounts(q, ACCOUNTS_OFFERED, signal);
+  rememberAccounts(found.accounts);
+  return found;
+});
 
 /** Null inside where there is no such account. */
 export const account = adminKept(

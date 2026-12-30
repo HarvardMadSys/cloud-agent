@@ -12,7 +12,6 @@ import { APIError } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
-import type { NamedSetting } from './audit/changes';
 import { configuration } from './reads/settings';
 import { accessDenied } from './shared';
 
@@ -106,17 +105,11 @@ export function useAdminSetup(): SetupState | undefined {
   return useQuery({ ...query, select: setupOf }, appQueryClient).data;
 }
 
-/** What the audit log's changes of the deployment's own settings are called and counted in. */
-export const applicationSettings = ({ pages }: Configuration): NamedSetting[] =>
-  pages
-    .flatMap(({ groups }) => groups.flatMap(({ settings }) => settings))
-    .filter(({ document }) => document === 'application')
-    .map(({ key, label, unit }) => ({ key, label, unit: unit ?? undefined }));
-
-/** Undefined until the settings are read, or when they cannot be. */
-export function useApplicationSettings(): NamedSetting[] | undefined {
+/** The settings as the notices have them, for what a page shows beside its own reads. */
+export function useAdminSettings(): { data: Configuration | null; loading: boolean } {
   const query = adminSettingsQuery(useSignedInAccount());
-  return useQuery({ ...query, select: applicationSettings }, appQueryClient).data;
+  const { data, isFetching } = useQuery(query, appQueryClient);
+  return { data: data ?? null, loading: isFetching };
 }
 
 /** Undefined until the queue is read, or when it cannot be. */
@@ -189,7 +182,9 @@ export function settingsChanged(account: Account, client: QueryClient = appQuery
   void client.invalidateQueries(reads);
 }
 
-/** Reads the shared settings again where a page has read a later revision of them. */
+const revisionOf = ({ documents }: Configuration) => documents.application?.revision ?? 0;
+
+/** Shows a later revision of the settings that a page has read to all that share them. */
 export function useSettingsRevision(revision: number | undefined) {
   const account = useSignedInAccount();
   useEffect(() => {
@@ -197,8 +192,10 @@ export function useSettingsRevision(revision: number | undefined) {
     const { queryKey } = adminSettingsQuery(account);
     const shared = appQueryClient.getQueryState(queryKey);
     if (!shared?.data || shared.fetchStatus === 'fetching') return;
-    const read = shared.data.documents.application?.revision ?? 0;
-    if (read < revision) settingsChanged(account);
+    if (revisionOf(shared.data) >= revision) return;
+    const kept = configuration.last(account);
+    if (kept && revisionOf(kept) >= revision) appQueryClient.setQueryData(queryKey, kept);
+    else settingsChanged(account);
   }, [account, revision]);
 }
 

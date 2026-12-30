@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { ToastProvider } from '@/components/providers/ToastProvider';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
 import { getCloudLabAutoscaling, type CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { appQueryClient } from '@/lib/query/appQueryClient';
@@ -177,21 +178,73 @@ describe('All settings', () => {
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
   });
 
-  it('tells a person from access that belongs to nobody, and one save of two settings as two', async () => {
+  /** The newest saves, once they are read. */
+  const recentSaves = async (count: number) => {
+    const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
+    await waitFor(() => expect(recent.getAllByRole('listitem')).toHaveLength(count));
+    return recent.getAllByRole('listitem');
+  };
+
+  it('has one row for a save, and tells a person from access that belongs to nobody', async () => {
     const server = settingsServer();
     const saveAs = (changes: Record<string, unknown>, by?: typeof ADA) =>
       server.save({ documents: [{ document: 'application', reviewed_revision: 0, changes }] }, by);
-    saveAs({ 'site.app_name': 'Lab', 'turns.max_running_per_user': 9 });
+    const two = { 'site.app_name': 'Lab', 'turns.max_running_per_user': 9 };
+    saveAs(two);
+    saveAs({ ...two, 'site.app_name': 'Ours', 'site.org_name': 'Us', max_attempts: 5 });
+    saveAs({ 'site.app_name': 'A', 'site.org_name': 'B', max_attempts: 6, github_app_id: '7' });
     const nobody = { actor_type: 'break_glass', actor_id: 'admin-token', actor_label: null };
     saveAs({ 'site.app_name': 'Our agent' }, { ...ADA, ...nobody } as typeof ADA);
     await open('/admin/settings', server);
-    const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
-    await waitFor(() => expect(recent.getAllByRole('listitem')).toHaveLength(3));
-    const [newest, ...before] = recent.getAllByRole('listitem');
-    expect(newest).toHaveTextContent('Lab→ to Our agent');
-    expect(newest).toHaveTextContent('Shared recovery token');
-    for (const one of before) expect(one).toHaveTextContent('Ada Marsh');
-    expect(before.at(-1)).toHaveTextContent('Running turns Tasks');
+    const [newest, four, three, first] = await recentSaves(4);
+    expect(newest).toHaveTextContent('Service name GeneralShared recovery tokenA→ to Our agent');
+    expect(four).toHaveTextContent('4 settings');
+    expect(four).toHaveTextContent('Service name, Organization name and 2 more');
+    expect(three).toHaveTextContent('Service name, Organization name and Tries per turn');
+    expect(first).toHaveTextContent(/2 settings.*Ada Marsh.*Service name and Running turns/);
+    expect(within(first).getByRole('link')).toHaveAttribute('href', '/admin/audit?entry=1');
+  });
+
+  it('has one row for a save of settings that are stored apart', async () => {
+    const server = settingsServer();
+    const part = (document: 'application' | 'servers', changes: Record<string, unknown>) => ({
+      document,
+      reviewed_revision: 0,
+      changes,
+    });
+    const cpu = part('servers', { sandbox_cpu_millicores: 4000 });
+    server.save({ documents: [part('application', { max_attempts: 5 }), cpu] });
+    server.save({ documents: [part('servers', { sandbox_cpu_millicores: null })] });
+    await open('/admin/settings', server);
+    const [reset, both] = await recentSaves(2);
+    expect(reset).toHaveTextContent('CPU Sandboxes');
+    expect(reset).toHaveTextContent('4 cores→ to Default');
+    expect(both).toHaveTextContent('2 settings');
+    expect(both).toHaveTextContent('CPU and Tries per turn');
+    expect(within(both).getByRole('link')).toHaveAttribute('href', '/admin/audit?entry=2');
+  });
+
+  it("names the server of a server's own value, and leads to it", async () => {
+    const server = settingsServer();
+    const change = { document: 'servers', reviewed_revision: 0 } as const;
+    server.save({ documents: [{ ...change, changes: { sandbox_cpu_millicores: 4000 } }] });
+    const [saved] = server.history('servers').changes;
+    const given = { previous: 4000, value: null };
+    const own = { ...saved, document: 'server', host: 'runner-a', ...given } as const;
+    // Not one that this release knows.
+    const unknownKey = { id: 9, at: '2026-12-29T11:00:00Z', key: 'no_such_setting' };
+    const gone = { ...own, ...unknownKey, previous: null, value: 3 };
+    await open('/admin/settings', server);
+    cleanup();
+    appQueryClient.clear();
+    vi.mocked(api.getRecentSaves).mockResolvedValue({ changes: [gone, own], next_before: null });
+    render(<SettingsPages />);
+    const [unknown, cpu] = await recentSaves(2);
+    expect(unknown).toHaveTextContent('no_such_setting runner-a');
+    expect(unknown).toHaveTextContent('Not set→ to 3');
+    expect(cpu).toHaveTextContent('CPU Sandboxes, runner-a');
+    expect(cpu).toHaveTextContent('4 cores→ to As every server');
+    expect(within(cpu).getByRole('link')).toHaveAttribute('href', '/admin/servers/runner-a');
   });
 
   it.each([
@@ -351,10 +404,20 @@ describe('Find a setting', () => {
       'href',
       '/admin/security#admin-tokens',
     );
-    type('autoscaling pool');
-    const found = screen.getAllByRole('link', { name: 'Auto-scaling' });
-    fireEvent.click(found.find((link) => !rail().contains(link))!);
-    expect(at()).toBe('/admin/settings/auto-scaling#compute-setting-autoscaling');
+    type('grow shrink');
+    fireEvent.click(screen.getByRole('link', { name: 'Auto-scaling settings' }));
+    expect(at()).toBe('/admin/settings/auto-scaling');
+    expect(heading(/^Auto-scaling/)).toHaveFocus();
+  });
+
+  it('tells the setting that turns auto-scaling on from the page of its settings', async () => {
+    await open();
+    type('auto-scaling');
+    const [setting, page] = screen
+      .getAllByRole('link', { name: /^Auto-scaling/ })
+      .filter((link) => !rail().contains(link));
+    expect(setting.parentElement).toHaveTextContent(/^Auto-scalingAuto-scaling › Pool$/);
+    expect(page.parentElement).toHaveTextContent(/^Auto-scaling settingsAuto-scaling$/);
   });
 
   it('leads from a setting that does not apply to the one that keeps it from it', async () => {
@@ -362,6 +425,10 @@ describe('Find a setting', () => {
     type('Tencent SES region');
     expect(row('accounts.email_provider')).toBeVisible();
     expect(control('accounts.tencent_ses_region')).toBeNull();
+    // A change that is not saved counts, as it does on the page of the setting.
+    chooseOption(control('accounts.email_provider'), 'Tencent SES');
+    expect(row('accounts.tencent_ses_region')).toBeVisible();
+    expect(control('accounts.email_provider')).toBeNull();
   });
 
   it('shows the first results and the rest on request', async () => {

@@ -5,6 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getConfiguration } from '@/lib/api/adminConfiguration';
+import { configurationOf } from '@/test/settings';
 
 import { AdminSetupNotice } from './AdminSetupNotice';
 
@@ -17,8 +18,7 @@ afterEach(() => {
 describe('administrator setup notification', () => {
   it('links administrators to incomplete configuration', async () => {
     vi.mocked(getConfiguration).mockResolvedValue({
-      pages: [],
-      documents: {},
+      ...configurationOf(),
       setup: {
         required: true,
         bootstrap_missing: [],

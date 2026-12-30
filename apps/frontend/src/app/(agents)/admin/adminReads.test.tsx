@@ -10,6 +10,7 @@ import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { configurationOf } from '@/test/settings';
 
 import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
 import { AdminNavigation } from './AdminNavigation';
@@ -58,7 +59,7 @@ function settings(
   { revision = 1, ...over }: Partial<Configuration> & { revision?: number } = {},
 ): Configuration {
   return {
-    pages: [],
+    ...configurationOf(),
     documents: { application: { revision, settings: {} } },
     setup: {
       required: missing !== null,

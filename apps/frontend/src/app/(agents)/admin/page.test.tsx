@@ -63,7 +63,7 @@ import {
 } from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { SETTINGS_PAGES } from '@/test/settings';
+import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
@@ -72,11 +72,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
 
-const SETTINGS: Configuration = {
-  pages: [],
-  documents: {},
-  setup: { required: false, groups: [], bootstrap_missing: [] },
-};
+const SETTINGS: Configuration = { ...configurationOf(), pages: [] };
 
 const QUEUE: AdminQueueStatus = {
   alarm: '',

@@ -16,6 +16,7 @@ import { listAdminTeams } from '@/lib/api/adminTeams';
 import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
+import { configurationOf } from '@/test/settings';
 
 import ActivityPage from './activity/page';
 import AuditPage from './audit/page';
@@ -62,11 +63,9 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/admin/users');
   vi.mocked(listAccounts).mockResolvedValue({ accounts: [], total: 0 });
   vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
-  vi.mocked(getConfiguration).mockResolvedValue({
-    pages: [],
-    documents: {},
-    setup: { required: true, groups: [], bootstrap_missing: [] },
-  });
+  vi.mocked(getConfiguration).mockResolvedValue(
+    configurationOf({}, {}, { required: true, groups: [], bootstrap_missing: [] }),
+  );
 });
 afterEach(() => {
   cleanup();

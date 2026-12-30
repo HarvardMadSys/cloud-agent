@@ -17,7 +17,7 @@ import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { openAbout } from '../aboutTestFixtures';
 import { AccessActions } from './AccessActions';
 import { ask, heard, offered } from './accessTestFixtures';
-import { AccountNotes, SignInHistory } from './AccountDetails';
+import { SignInHistory } from './AccountDetails';
 import { actionsFor, whyFewer } from './decisions';
 import { ErasureSummary } from './Erasure';
 import { OwnedTeams } from './OwnedTeams';
@@ -35,7 +35,6 @@ vi.mock('@/lib/api/adminConfiguration', () => ({
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn(), listAccounts: vi.fn() }));
 vi.mock('@/lib/api/accountAdmin', () => ({
   eraseAccount: vi.fn(),
-  saveAccountNotes: vi.fn(),
   listLoginEvents: vi.fn(),
   purgeLoginEvents: vi.fn(),
   listSignupDomains: vi.fn(),
@@ -519,95 +518,6 @@ describe('the teams a closed account owns', () => {
     expect(optionNames(screen.getByRole('combobox', { name: 'New owner' }))).toEqual([
       'member@example.edu',
     ]);
-  });
-});
-
-describe('the notes on an account', () => {
-  it('saves the private note and the suspension message', async () => {
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const saved = vi.fn();
-    render(<AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={saved} />);
-    fireEvent.change(screen.getByLabelText(/Administrator note/), { target: { value: 'VIP' } });
-    fireEvent.change(screen.getByLabelText(/suspended account signs in/), {
-      target: { value: 'Contact the lab' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
-    await waitFor(() =>
-      expect(admin.saveAccountNotes).toHaveBeenCalledWith(base, {
-        admin_note: 'VIP',
-        suspension_message: 'Contact the lab',
-      }),
-    );
-    expect(saved).toHaveBeenCalled();
-  });
-
-  const at = (version: number, over: Partial<AccountEntry> = {}): AccountEntry => ({
-    ...base,
-    ...over,
-    waitlist: { ...base.waitlist, version },
-  });
-  const note = () => screen.getByLabelText(/Administrator note/);
-  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
-
-  it('takes in notes written elsewhere while none is being edited', async () => {
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const { rerender } = render(
-      <AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={vi.fn()} />,
-    );
-    const newer = at(8, { admin_note: 'From a colleague' });
-    rerender(<AccountNotes tellUnsaved={vi.fn()} account={newer} onSaved={vi.fn()} />);
-    expect(note()).toHaveValue('From a colleague');
-    save();
-    await waitFor(() =>
-      expect(admin.saveAccountNotes).toHaveBeenCalledWith(newer, {
-        admin_note: 'From a colleague',
-        suspension_message: '',
-      }),
-    );
-  });
-
-  it('keeps an edit, and saves it against the notes it was made from', async () => {
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const { rerender } = render(
-      <AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={vi.fn()} />,
-    );
-    fireEvent.change(note(), { target: { value: 'Mine' } });
-    // Another change of the account leaves the notes as they were edited from.
-    const approved = at(8);
-    rerender(<AccountNotes tellUnsaved={vi.fn()} account={approved} onSaved={vi.fn()} />);
-    rerender(
-      <AccountNotes
-        tellUnsaved={vi.fn()}
-        account={at(9, { admin_note: 'Theirs' })}
-        onSaved={vi.fn()}
-      />,
-    );
-    expect(note()).toHaveValue('Mine');
-    save();
-    // The server refuses it: the account is at version 9.
-    await waitFor(() =>
-      expect(admin.saveAccountNotes).toHaveBeenCalledWith(approved, {
-        admin_note: 'Mine',
-        suspension_message: '',
-      }),
-    );
-  });
-
-  it('saves a second time against what the first save answered', async () => {
-    const first = at(8, { admin_note: 'One' });
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(first);
-    const saved = vi.fn();
-    render(<AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={saved} />);
-    fireEvent.change(note(), { target: { value: 'One' } });
-    save();
-    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
-    fireEvent.change(note(), { target: { value: 'Two' } });
-    save();
-    await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
-    expect(admin.saveAccountNotes).toHaveBeenLastCalledWith(first, {
-      admin_note: 'Two',
-      suspension_message: '',
-    });
   });
 });
 

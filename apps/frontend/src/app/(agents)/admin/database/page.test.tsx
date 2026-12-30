@@ -43,6 +43,7 @@ import type { Configuration } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { openAbout } from '../aboutTestFixtures';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
+import { configurationOf } from '@/test/settings';
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../adminKept';
 import { adminSettingsQuery, forgetAdminReads } from '../adminReads';
 import AdminDatabasePage from './page';
@@ -651,7 +652,7 @@ describe('Admin Database', () => {
     await act(async () => vi.advanceTimersByTimeAsync(1));
     // Read while the server was still at work, so perhaps from before it saved the address.
     const { queryKey } = adminSettingsQuery(undefined);
-    appQueryClient.setQueryData<Configuration>(queryKey, { pages: [], documents: {} });
+    appQueryClient.setQueryData<Configuration>(queryKey, configurationOf());
     expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
     expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);

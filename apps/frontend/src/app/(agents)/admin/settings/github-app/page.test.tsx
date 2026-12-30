@@ -10,6 +10,8 @@ import {
   startGitHubAppManifest,
 } from '@/lib/api/adminGitHubApp';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { configurationOf } from '@/test/settings';
+
 import { adminSettingsQuery } from '../../adminReads';
 import GitHubAppSetupPage from './page';
 
@@ -34,10 +36,8 @@ vi.mock('@/lib/api/adminGitHubApp', async (original) => ({
 }));
 
 function snapshot(values: Record<string, string>): Configuration {
-  const settings = Object.fromEntries(
-    Object.entries(values).map(([key, value]) => [key, { value }]),
-  );
-  return { pages: [], documents: { application: { revision: 3, settings } } };
+  const states = Object.entries(values).map(([key, value]) => [`application/${key}`, { value }]);
+  return configurationOf(Object.fromEntries(states));
 }
 
 const STARTED = {

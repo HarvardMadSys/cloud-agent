@@ -145,8 +145,8 @@ address that GitHub credentials are sent to. Saved credentials stay write-only.
 
 **All settings** says in a line what each page is set to and how many of its
 settings differ from their defaults. **Changed** lists those, and **To set up**
-the settings that a part of the service waits for. **Recently changed** names the
-newest changes with who made them; **Audit log** has all of them.
+the settings that a part of the service waits for. **Recently changed** has the
+newest saves with who made them; **Audit log** has all of them.
 
 Change an application setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
@@ -161,6 +161,12 @@ enters a new one, and an empty replacement keeps the saved value. The (i) beside
 a setting's name has **Use default**, or **Remove** for a credential. Both wait
 for the review like any other change. The **Administrator setup required**
 notice opens the list of required or partly configured fields.
+
+The (i) also says when the setting was changed last and by whom. **History** there
+lists every value it has had, with who saved it, when and with which note. **Use
+again** puts an earlier value into the setting, where it waits for the review.
+Of a credential the history says only when it was set, replaced or removed, and of
+a text over 4,096 characters it has the start; neither can be used again.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
@@ -202,6 +208,14 @@ found by the name it had before. Results can be edited where they are listed; th
 line under a name leads to the setting on its page. A setting's declaration holds
 these words (`former_label`, `search_words`).
 
+**Search** in the sidebar of Admin finds pages, settings, servers and users from
+any page of the console. The keys that the account has set for Search open it as
+well: Ctrl+K, or Command+K on a Mac, unless they were changed under **My settings
+→ Keyboard shortcuts**. It finds a setting by the same words as **Find a setting**
+and opens its page at that setting. In place of a setting that does not apply with
+the saved values, it names the one to change first. Users are found by name,
+email, login name, phone or ID.
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, the GitHub App's **Private key** and
 **OAuth client secret** with the **GitHub API address**, and the provider
@@ -228,12 +242,12 @@ to its default and removes the saved value. Writes appear in the Audit log.
 none of them: `application`, `servers` (the settings of every server and the
 server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
 defaults of new CloudLab and Chameleon servers and the values of Server setup),
-`autoscaling` and `server` (one server's own settings and its turns at once,
-with `host`). Saving the values of Server setup starts nothing: they are what
-its next run starts from. Each names in `reviewed_revision` the revision its
-changes were reviewed against, and in `reviewed` that of each setting that was
-reviewed at another one, such as `{"slots": 9}`. `note` is recorded as the
-reason:
+`autoscaling`, `server` (one server's own settings and its turns at once, with
+its `host`) and `lease` (how one lease is renewed, with its `allocation_id`).
+Saving the values of Server setup starts nothing: they are what its next run
+starts from. Each names in `reviewed_revision` the revision its changes were
+reviewed against, and in `reviewed` that of each setting that was reviewed at
+another one, such as `{"slots": 9}`. `note` is recorded as the reason:
 
 ```json
 {"note": "Builds ran out of memory",
@@ -275,15 +289,16 @@ its `document`. To take the new ones, send the `defaults_revision` of the
 conflict. Without a `defaults_revision` such a save is a conflict.
 
 `GET /admin/agent/configuration` returns the Settings pages and, for every
-document but `server`, its revision and the value of each setting, saved or
-default. Of a secret it says only whether it is set, and `read_only` says why a
-setting cannot be changed. `problem` says why a saved value cannot be used, such
-as a secret that no longer decrypts; the other settings can still be read. An
-application setting is then saved only together with that secret, entered again
-or cleared. `servers` counts the connected servers that use a
+document but `server` and `lease`, its revision and the value of each setting,
+saved or default. Of a secret it says only whether it is set, and `read_only`
+says why a setting cannot be changed. `problem` says why a saved value cannot be
+used, such as a secret that no longer decrypts; the other settings can still be
+read. An application setting is then saved only together with that secret,
+entered again or cleared. `servers` counts the connected servers that use a
 value and names those that do not yet, and those with a value of their own,
-which it answers too. The
-values of one server are in `GET /admin/agent/runner-hosts`.
+which it answers too. The values of one server are in
+`GET /admin/agent/runner-hosts`, and those of its lease in
+`GET /admin/agent/servers`, with `policy_revision`.
 
 `setup` in the same answer names the features that still need settings, and the
 settings they need, never a value. A stored secret that cannot be decrypted
@@ -292,14 +307,14 @@ control plane, which no page can set.
 
 `GET /admin/agent/configuration/history` lists the changes with who made them,
 when and why, newest first, from the audit log: of all documents, of one
-(`document`, and `host` for a server), or of one setting (`key`). Without `key`
-it leaves out what the control plane did by itself, such as auto-scaling;
-`actors=all` adds it. `limit` counts saves, 50 by default, and `next_before`
-leads to older ones. To undo a change, save its `previous` value; to use an
-earlier value again, save its `value`. For a default, save `null`: the setting
-then follows the default of a later release. `final` and `value_final` say where
-that is not possible: a secret is not recorded, and of a text over 4,096
-characters only the start is.
+(`document`, with `host` for a server and `allocation_id` for a lease), or of
+one setting (`key`). Without `key` it leaves out what the control plane did by
+itself, such as auto-scaling; `actors=all` adds it. `limit` counts saves, 50 by
+default, and `next_before` leads to older ones. To undo a change, save its
+`previous` value; to use an earlier value again, save its `value`. For a
+default, save `null`: the setting then follows the default of a later release.
+`final` and `value_final` say where that is not possible: a secret is not
+recorded, and of a text over 4,096 characters only the start is.
 
 In the history of one setting, `in_use` marks the present value. A value without
 a record has no `by` and no `at`: `origin` is `earlier` for one from before the
@@ -1477,15 +1492,15 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Changes.** An opened entry shows a change field by field, before and after,
   with the raw `details` one click away. A change to the configuration
   (application, server and archive settings, the server for new sandboxes, a
-  server's turns at once, compute defaults, the SSH key, the Server setup values
-  and autoscaling) is saved in one transaction with its row, which holds the
+  server's turns at once and lease, compute defaults, the SSH key, the Server
+  setup values and autoscaling) is saved in one transaction with its row, which holds the
   fields that changed as `changes: {field: {previous, value}}` and the new
   `revision` of what was changed. When the row cannot be written, the change
   stands and its revision is missing among the rows. Of a secret it says only
   whether it was set, replaced or cleared, and a text over 4,096 characters is
   cut there, with its length and a hash. A save that changes no value adds no
-  row and raises no revision, except for autoscaling, whose every save starts a
-  new revision.
+  row and raises no revision, except in the forms of autoscaling and of a server's
+  lease, whose every save starts a new revision.
   Values imported from a server's environment at its first contact are recorded
   as a service's change, by `service:host-settings-import`, and the turns at once
   that auto-scaling sets by `service:cloudlab-autoscaling`.
@@ -3690,13 +3705,16 @@ Turns waiting for the limit raise no queue alert, and the time they wait for it
 is in no [queue metric](deployment-reliability.md#metrics).
 
 An administrator can give one account a limit of its own, on the account's page
-in **Admin → Users** under **Running turns limit**. It replaces the setting for
-that account, whether it is higher or lower:
+in **Admin → Users** under **Limits**. It replaces the setting for that account,
+whether it is higher or lower:
 
-- **Use the default** follows the setting, whatever it is changed to.
-- **No limit for this account** lifts the setting's limit.
-- **A limit for this account** is a number from 1 to 10,000. It holds even
-  while the setting is `0`.
+- **Same as every user** follows the setting, whatever it is changed to. A
+  number typed over it is the account's own.
+- An own limit is a number from 1 to 10,000. It holds even while the setting is
+  `0`. **Use here too** goes back to the setting.
+- An own `0` lifts the setting's limit. Where the setting is no limit already,
+  **Keep for this user** makes that the account's own, whatever the setting
+  becomes.
 
 The change is in the audit log and applies to the next claim, as a change of the
 setting does. A deleted account keeps its limit in case it is resumed; erasing
@@ -5481,7 +5499,9 @@ control plane never sees it unless the deployment keeps it (below): the
 terminal relays keystrokes and output, which
 it keeps in memory for replay and does not log. Claude Code is pointed there
 with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
-link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
+link there, and `codex login`, which first deletes the login it finds and
+revokes it, runs in an empty home there, so its new login replaces the old one
+only once it succeeds; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
 keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
 Muse Code keeps all of its configuration, its login included, under
 `XDG_CONFIG_HOME`, which names that directory itself, and keeps its sessions
@@ -5596,8 +5616,9 @@ during a turn can also reach a sign-in in progress.
 
 **Upgrading an agent on a subscription.** Check that the new version still
 keeps its login where it is pointed: Claude Code in the directory
-`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
-rather than renaming a new file over the link, Grok Build in the file
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` where
+the link leads when it refreshes its login, and in `CODEX_HOME` when
+`codex login` succeeds, Grok Build in the file
 `GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`,
 Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`, and
 Antigravity in the directory `--gemini-dir` names, with its conversations

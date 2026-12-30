@@ -486,7 +486,7 @@
         "type": "object"
       },
       "AccountLookupResponse": {
-        "description": "The accounts that exist among the ids asked for, so a page can name them.",
+        "description": "The accounts that exist among the ids asked for, or that a search found.",
         "properties": {
           "accounts": {
             "items": {
@@ -12882,6 +12882,19 @@
             "title": "Request Id",
             "type": "string"
           },
+          "reviewed_revision": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed Revision"
+          },
           "slots": {
             "default": 2,
             "maximum": 8.0,
@@ -13946,6 +13959,18 @@
       "ChangedSetting": {
         "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling\non has one when somebody changed any other setting of auto-scaling.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "also_changed": {
             "anyOf": [
               {
@@ -14019,7 +14044,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -14033,7 +14059,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "key": {
@@ -15299,6 +15325,11 @@
           "policy": {
             "$ref": "#/components/schemas/RenewalPolicy"
           },
+          "policy_revision": {
+            "description": "Of the document lease: it counts the changes of policy and mode alone.",
+            "title": "Policy Revision",
+            "type": "integer"
+          },
           "predecessor_id": {
             "anyOf": [
               {
@@ -15383,6 +15414,7 @@
           "rotation",
           "creation",
           "revision",
+          "policy_revision",
           "management_mode",
           "desired_state",
           "allowed_actions",
@@ -15467,6 +15499,12 @@
             },
             "title": "Blocked Reasons",
             "type": "array"
+          },
+          "compares_revision": {
+            "const": true,
+            "default": true,
+            "title": "Compares Revision",
+            "type": "boolean"
           },
           "defaults": {
             "additionalProperties": true,
@@ -17059,7 +17097,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/DocumentState"
             },
-            "description": "All but server: one server's values are in the answer of the pool.",
+            "description": "All but server and lease: one server's values are in the answer of its pool, and those of its lease in the answer of the compute servers.",
             "propertyNames": {
               "enum": [
                 "application",
@@ -17067,11 +17105,20 @@
                 "server",
                 "sandbox-archive",
                 "compute",
-                "autoscaling"
+                "autoscaling",
+                "lease"
               ]
             },
             "title": "Documents",
             "type": "object"
+          },
+          "lease": {
+            "description": "What the document lease has, for the page of its server.",
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Lease",
+            "type": "array"
           },
           "pages": {
             "items": {
@@ -17080,12 +17127,22 @@
             "title": "Pages",
             "type": "array"
           },
+          "server": {
+            "description": "What the document server has besides a value of its own for each setting of every server, for the page of the server.",
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Server",
+            "type": "array"
+          },
           "setup": {
             "$ref": "#/components/schemas/SetupState"
           }
         },
         "required": [
           "pages",
+          "server",
+          "lease",
           "documents",
           "setup"
         ],
@@ -19386,8 +19443,23 @@
         "additionalProperties": false,
         "description": "What a save changes in one document.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease and no other. It may have no server.",
+            "title": "Allocation Id"
+          },
           "changes": {
-            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server.",
+            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server, and its turns at once to what unset says.",
             "maxProperties": 1000,
             "minProperties": 1,
             "patternProperties": {
@@ -19439,7 +19511,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -29933,7 +30006,7 @@
                 "type": "null"
               }
             ],
-            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "description": "null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says.",
             "title": "Previous"
           },
           "previous_cut": {
@@ -30063,6 +30136,18 @@
       "RefusedSetting": {
         "description": "A setting whose value cannot be saved, or the other half of a pair that does not fit.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "document": {
             "enum": [
               "application",
@@ -30070,7 +30155,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -30084,7 +30170,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "key": {
@@ -30124,7 +30210,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -32237,6 +32324,18 @@
       "SavedDocumentView": {
         "description": "A document after a save.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "changes": {
             "description": "What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back.",
             "items": {
@@ -32252,7 +32351,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -32266,7 +32366,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "revision": {
@@ -32874,6 +32974,18 @@
       "SettingChange": {
         "description": "A value that one setting got, and who gave it, from the audit trail.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "at": {
             "anyOf": [
               {
@@ -32903,7 +33015,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -32929,7 +33042,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "id": {
@@ -33000,7 +33113,7 @@
                 "type": "null"
               }
             ],
-            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "description": "null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says.",
             "title": "Previous"
           },
           "previous_cut": {
@@ -33088,6 +33201,18 @@
       "SettingChoice": {
         "description": "One text a setting takes, and its name on the admin pages.",
         "properties": {
+          "consequence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What follows from choosing it, said before it is saved.",
+            "title": "Consequence"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -33247,9 +33372,12 @@
               },
               {
                 "type": "boolean"
+              },
+              {
+                "type": "null"
               }
             ],
-            "description": "What it is now, where default_from has a value.",
+            "description": "What it is now, where default_from has a value. Absent where unset says what no value means.",
             "title": "Default"
           },
           "default_from": {
@@ -33281,9 +33409,11 @@
             "enum": [
               "application",
               "servers",
+              "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -33471,6 +33601,18 @@
             "description": "The unit an amount is stored in; a plain count has none.",
             "title": "Unit"
           },
+          "unset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What no value means where the service does not know the value, such as the number from the installation of a server.",
+            "title": "Unset"
+          },
           "zero": {
             "anyOf": [
               {
@@ -33488,8 +33630,7 @@
           "document",
           "key",
           "label",
-          "kind",
-          "default"
+          "kind"
         ],
         "title": "SettingDefinition",
         "type": "object"
@@ -38678,6 +38819,12 @@
             "pattern": "^[^\\x00]*$",
             "title": "Worker Id",
             "type": "string"
+          },
+          "writes_records": {
+            "default": false,
+            "description": "The host tells of the turn in records. One that does not sends events.",
+            "title": "Writes Records",
+            "type": "boolean"
           }
         },
         "required": [
@@ -39147,6 +39294,20 @@
             "description": "succeeded|failed|cancelled",
             "title": "State",
             "type": "string"
+          },
+          "uploads": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of the host's last upload of records, whether or not it arrived.",
+            "title": "Uploads"
           }
         },
         "required": [
@@ -39253,6 +39414,27 @@
           "kept"
         ],
         "title": "WorkerKeepLoginResponse",
+        "type": "object"
+      },
+      "WorkerListedModels": {
+        "description": "The models a subscription offers, as its agent listed them.",
+        "properties": {
+          "models": {
+            "items": {},
+            "title": "Models",
+            "type": "array"
+          },
+          "runtime": {
+            "maxLength": 64,
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "models"
+        ],
+        "title": "WorkerListedModels",
         "type": "object"
       },
       "WorkerNativeMemoriesRequest": {
@@ -39546,6 +39728,51 @@
           "started_offset_ms"
         ],
         "title": "WorkerProcessObservation",
+        "type": "object"
+      },
+      "WorkerRecordsRequest": {
+        "description": "The next records of a turn's log, in the order they were made.",
+        "properties": {
+          "number": {
+            "description": "Counts the uploads of an attempt. One sent again is stored once.",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "records": {
+            "description": "One that cannot be read is noted in the log, and the others are stored.",
+            "items": {},
+            "maxItems": 1000,
+            "title": "Records",
+            "type": "array"
+          },
+          "turn": {
+            "$ref": "#/components/schemas/WorkerTurnNews",
+            "default": {
+              "prompt_delivered": false
+            }
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "title": "WorkerRecordsRequest",
+        "type": "object"
+      },
+      "WorkerRecordsResponse": {
+        "description": "The upload is stored.",
+        "properties": {
+          "cancel_requested": {
+            "description": "Whether the turn's owner asked it to stop, so the host learns before its heartbeat.",
+            "title": "Cancel Requested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancel_requested"
+        ],
+        "title": "WorkerRecordsResponse",
         "type": "object"
       },
       "WorkerReleaseRequest": {
@@ -40823,6 +41050,66 @@
         "title": "WorkerToolCallResources",
         "type": "object"
       },
+      "WorkerTurnNews": {
+        "description": "What the host knows of its turn and the control plane acts on.\n\nNo record says it: records tell what an agent did, which it can make up.",
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The receipt of the environment's preparation.",
+            "title": "Environment"
+          },
+          "listed_models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerListedModels"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt_delivered": {
+            "default": false,
+            "description": "The prompt was handed to the agent.",
+            "title": "Prompt Delivered",
+            "type": "boolean"
+          },
+          "session_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the agent gave its session.",
+            "title": "Session Title"
+          },
+          "waiting_for_sign_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the turn waits for its owner to sign in. Null: as before.",
+            "title": "Waiting For Sign In"
+          }
+        },
+        "title": "WorkerTurnNews",
+        "type": "object"
+      },
       "WorkerTurnResourcesRequest": {
         "description": "One cumulative ``member_execution_window`` snapshot for one attempt.\n\n``report_seq`` is monotonic per ``measurement_id``, so a retry cannot accumulate.",
         "properties": {
@@ -41541,7 +41828,8 @@
                     "server",
                     "sandbox-archive",
                     "compute",
-                    "autoscaling"
+                    "autoscaling",
+                    "lease"
                   ],
                   "type": "string"
                 },
@@ -41592,6 +41880,27 @@
               ],
               "description": "The server whose own ``setting`` it is, with the document ``server``.",
               "title": "Host"
+            }
+          },
+          {
+            "description": "The allocation whose ``setting`` it is, with the document ``lease``.",
+            "in": "query",
+            "name": "allocation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The allocation whose ``setting`` it is, with the document ``lease``.",
+              "title": "Allocation Id"
             }
           },
           {
@@ -43063,7 +43372,7 @@
     },
     "/admin/agent/compute-deployment-profiles/automatic": {
       "post": {
-        "description": "Generate recoverable encrypted setups through explicitly selected SSH access.",
+        "description": "Generate recoverable encrypted setups through explicitly selected SSH access.\n\nAnswers 409 ``configuration_changed``, as a save of the configuration does, where somebody else\nchanged one of the saved values since ``reviewed_revision``.",
         "operationId": "create_automatic_setup_admin_agent_compute_deployment_profiles_automatic_post",
         "parameters": [
           {
@@ -43676,7 +43985,7 @@
     },
     "/admin/agent/configuration": {
       "get": {
-        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool.",
+        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool, and those of its lease in that of the compute servers.",
         "operationId": "read_configuration_admin_agent_configuration_get",
         "parameters": [
           {
@@ -43808,7 +44117,8 @@
                     "server",
                     "sandbox-archive",
                     "compute",
-                    "autoscaling"
+                    "autoscaling",
+                    "lease"
                   ],
                   "type": "string"
                 },
@@ -43821,7 +44131,7 @@
             }
           },
           {
-            "description": "With the document server.",
+            "description": "The server, with the document server.",
             "in": "query",
             "name": "host",
             "required": false,
@@ -43836,8 +44146,29 @@
                   "type": "null"
                 }
               ],
-              "description": "With the document server.",
+              "description": "The server, with the document server.",
               "title": "Host"
+            }
+          },
+          {
+            "description": "The allocation, with the document lease. What was saved of its server on an earlier node is in its history too.",
+            "in": "query",
+            "name": "allocation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The allocation, with the document lease. What was saved of its server on an earlier node is in its history too.",
+              "title": "Allocation Id"
             }
           },
           {
@@ -50566,21 +50897,57 @@
     },
     "/v1/admin/accounts/lookup": {
       "get": {
-        "description": "The accounts behind ids that other admin pages show, in the order asked.",
+        "description": "The accounts behind ids, in the order asked, or the newest ``limit`` that ``q`` finds.\n\n``q`` finds what it finds in the list of accounts. What the list adds to each account is\nleft out: teams, last activity, accounts of the same name and the counts.",
         "operationId": "lookup_accounts_v1_admin_accounts_lookup_get",
         "parameters": [
           {
             "in": "query",
             "name": "id",
-            "required": true,
+            "required": false,
             "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 200,
-              "minItems": 1,
-              "title": "Id",
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           },
           {
@@ -66899,6 +67266,72 @@
           }
         },
         "summary": "Worker Notify Question Change"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/records": {
+      "post": {
+        "description": "Store the next records of a turn, and act on what its host says beside them.\n\nAn upload sent again succeeds. The answer says whether the owner asked to stop.",
+        "operationId": "worker_store_records_v1_agent_worker_jobs__job_id__records_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerRecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerRecordsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Store Records"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/release": {

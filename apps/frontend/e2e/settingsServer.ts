@@ -35,10 +35,11 @@ export class SettingsServer {
 
   /** Another administrator saves `changes`. */
   changeElsewhere(
-    changes: Record<string, string>,
+    changes: Record<string, string | null>,
     document: 'application' | 'compute' = 'application',
+    note?: string,
   ) {
-    this.server.save({ documents: [{ document, reviewed_revision: 0, changes }] });
+    this.server.save({ note, documents: [{ document, reviewed_revision: 0, changes }] });
   }
 
   async route(page: Page) {
@@ -63,8 +64,14 @@ export class SettingsServer {
     });
     await page.route('**/api/admin/agent/configuration/history?*', (route) => {
       const { searchParams } = new URL(route.request().url());
+      const [document, key] = [searchParams.get('document'), searchParams.get('key')];
       const limit = Number(searchParams.get('limit') ?? 20);
-      return route.fulfill({ json: this.server.history(searchParams.get('document'), limit) });
+      const before = Number(searchParams.get('before') ?? Infinity);
+      const json =
+        document && key
+          ? this.server.historyOf({ document, key }, { before, limit })
+          : this.server.history(document, limit);
+      return route.fulfill({ json });
     });
   }
 }
