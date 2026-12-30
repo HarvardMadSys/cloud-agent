@@ -123,12 +123,12 @@ function Setup({
         </Link>
       </Line>
     );
-  const unfinished = unfinishedRun(data, account);
+  const left = unfinishedRun(data, account);
   return (
     <>
-      <Line label={unfinished ? `${label}, not finished` : label}>
-        <Button size="sm" disabled={!unfinished && !signInKey(data)} onClick={() => setOpen(true)}>
-          {unfinished ? 'Try again' : 'Prepare'}
+      <Line label={left ? `${label}, not finished` : label}>
+        <Button size="sm" disabled={!left && !signInKey(data)} onClick={() => setOpen(true)}>
+          {left === 'resumed' ? 'Try again' : 'Prepare'}
         </Button>
       </Line>
       {open && (

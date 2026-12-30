@@ -670,6 +670,33 @@ def test_a_setup_for_a_new_terminal_waits_a_little_for_a_resume(host, monkeypatc
     assert not host.shell.frozen
 
 
+def test_a_new_terminal_waits_for_no_resume_when_its_setup_is_ready(host, monkeypatch):
+    monkeypatch.setattr(turn_leases, "RESUME_WAIT_S", 60.0)
+    token = host.acquire(1)
+    host.suspend(token)
+    group, _ = host.supervisor._state.member(_CHAT)
+    ready = {
+        "ready": True,
+        "container_id": group.inspection.container_id,
+        "boot_id": group.inspection.started_at,
+    }
+    # Another setup finishes between the two times that the supervisor looks.
+    looks = iter([{}, ready])
+    host._context.environment_preparation = SimpleNamespace(status=lambda *_args: next(looks))
+    environment = BoundEnvironment(binding_id="bind", setup_script="make")
+    answers: list[Any] = []
+    with ThreadPoolExecutor(1) as beside:
+
+        def opens_a_terminal() -> None:
+            setup = beside.submit(host.client.prepare_environment, _CHAT, environment)
+            answers.append(setup.result(timeout=10))
+
+        host.shell.meanwhile = opens_a_terminal
+        host.abandon(token)
+    assert answers == [ready]
+    assert not host.shell.frozen
+
+
 def test_a_later_resume_that_fails_in_an_unforeseen_way_is_logged(host, monkeypatch, caplog):
     token = host.acquire(1)
     host.suspend(token)

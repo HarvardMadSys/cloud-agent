@@ -62,6 +62,9 @@ API_ONLY_METRICS = {
     "cloud_agent_turns_finished",
     "cloud_agent_host_slots_total",
     "cloud_agent_host_slots_used",
+    "cloud_agent_background_queue_waiting",
+    "cloud_agent_background_queue_oldest_due_age_seconds",
+    "cloud_agent_background_queue_given_up",
     "cloud_agent_host_loop_last_success_timestamp_seconds",
     "cloud_agent_background_loop_up",
     "cloud_agent_background_loop_restarts",
@@ -95,6 +98,8 @@ class _Source:
     async def read_deployment(self, **_kwargs: Any) -> None:
         self.deployment_reads += 1
         raise AssertionError("a relay read the queue")
+
+    read_background_queues = read_deployment
 
 
 class _Relay:

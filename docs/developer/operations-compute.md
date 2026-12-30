@@ -318,7 +318,9 @@ packets it dropped.
 Keys and configuration are encrypted in Postgres before remote authorization starts. A setup becomes
 selectable once all its slots finish. If a request fails or the browser closes, reopen Server setup
 and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
-infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. A setup's
+infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. When the
+settings changed since a request that never reached the control plane, the form starts from the saved
+settings, and **Use that run's values** takes the values of that request instead. A setup's
 tunnel credentials, install directory and enrollment stay fixed.
 
 A control-plane release rolls forward every host it installed once it runs:

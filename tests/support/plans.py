@@ -1,4 +1,4 @@
-"""Reads made as the service's pool makes them: many runs on one connection.
+"""How reads are planned: many runs on one connection, and the rows a plan went over.
 
 asyncpg prepares each statement once per pooled connection, and after five runs
 Postgres may switch a prepared statement to a generic plan, made without the
@@ -54,3 +54,11 @@ async def read_on_one_connection(
     finally:
         await pool.close()
     return answers, [dict(row) for row in plans], setting
+
+
+def rows_handled(plan: dict[str, Any]) -> int:
+    """The most rows that one step of ``plan`` went over in all its runs, by ``EXPLAIN ANALYZE``."""
+    each_run = plan["Actual Rows"] + sum(
+        plan.get(f"Rows Removed by {what}", 0) for what in ("Filter", "Join Filter")
+    )
+    return max(each_run * plan["Actual Loops"], *map(rows_handled, plan.get("Plans", [])), 0)

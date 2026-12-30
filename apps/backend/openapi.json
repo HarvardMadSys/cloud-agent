@@ -15272,7 +15272,7 @@
         "type": "object"
       },
       "ComputeAutomaticSetupStatus": {
-        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults`` and\n``pending_request_id`` after.",
+        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults``,\n``pending_request_id`` and ``finished_request_ids`` after.",
         "properties": {
           "available": {
             "title": "Available",
@@ -15300,6 +15300,13 @@
               }
             ],
             "title": "Deployment Sha"
+          },
+          "finished_request_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Finished Request Ids",
+            "type": "array"
           },
           "machine_defaults": {
             "$ref": "#/components/schemas/ComputeAutomaticSetupMachineDefaults",

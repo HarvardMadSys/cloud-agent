@@ -6,7 +6,7 @@ import contextlib
 import json
 import os
 import threading
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
@@ -537,11 +537,19 @@ class SandboxManagerClient:
         request: Request,
         *,
         timeout: float | httpx.Timeout | None = None,
+        reading: type[BaseModel] | None = None,
     ) -> dict[str, Any]:
-        """Send one step of a member; the fields that the manager answered with."""
+        """Send one step of a member; the fields that the manager answered with.
+
+        ``reading`` has the fields that the caller needs, if it does not need all. The others are
+        not looked at, so a wrong value in one does not make a step that was done a failure.
+        """
         step = call.path.rpartition("/")[2]
+        asked: Call[Request, Any] = call
+        if reading:
+            asked = replace(asked, answer=reading)
         answer = self._send(
-            call,
+            asked,
             request,
             timeout=timeout,
             service=_SUPERVISOR,

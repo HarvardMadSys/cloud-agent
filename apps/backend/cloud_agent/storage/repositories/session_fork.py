@@ -17,6 +17,7 @@ from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.domain.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_entry
 from cloud_agent.storage._sql.fork_notes import TELL_FORK_OF_RESTORES_SQL, next_turn_sql
+from cloud_agent.storage._sql.fork_queue import STALL_S, STALLED_PREPARING_SQL, UNCOORDINATED_SQL
 from cloud_agent.storage._sql.hosts import TAKES_NEW_SANDBOXES_SQL, refuse_start_on_revoked_host
 from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json, sandbox_row_to_dict
@@ -130,21 +131,12 @@ _DELETE_CHILD_SQL = """
 """
 
 
-#: How long a Fork may go without a request, or stay given up, before it is failed.
-_STALL_S = 900.0
 #: Stalled Forks one pass of the reaper takes, all in one transaction.
 _STALLED_BATCH = 50
 
 #: The files as turn ``$2`` of chat ``$1`` left them: the point of the turn after it, among those
 #: there were at ``$3``.
 _FILES_AFTER_SQL = next_turn_sql("j.files_point", thread="$1", turn_no="$2", before="$3")
-
-#: Of a preparing Fork: the reaper fails it. A given-up one is due at a time that nothing moves.
-#: Its lease then covers only a request to end it, which may arrive after the Fork has failed.
-_STALLED_PREPARING_SQL = """(end_due_at <= NOW()
-    OR (end_due_at IS NULL AND updated_at < NOW() - make_interval(secs => {stall})
-        AND (coordinator_lease_expires_at IS NULL
-             OR coordinator_lease_expires_at <= clock_timestamp())))"""
 
 
 def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
@@ -784,18 +776,13 @@ class PostgresSessionForkRepository:
             if locked is None:
                 return False
             claimed = await conn.fetchval(
-                """
+                f"""
                 UPDATE agent_session_forks
                 SET coordinator_token = $2,
                     coordinator_lease_expires_at = clock_timestamp() + make_interval(secs => $3),
                     updated_at = NOW()
                 WHERE id = $1 AND state = 'preparing'
-                  AND (
-                    coordinator_token IS NULL
-                    OR coordinator_lease_expires_at IS NULL
-                    OR coordinator_lease_expires_at <= clock_timestamp()
-                    OR coordinator_token = $2
-                  )
+                  AND ({UNCOORDINATED_SQL} OR coordinator_token = $2)
                   AND ($4 OR end_due_at IS NULL)
                 RETURNING 1
                 """,
@@ -1229,7 +1216,7 @@ class PostgresSessionForkRepository:
                 operation_id,
                 coordinator_token,
                 error,
-                _STALL_S,
+                STALL_S,
             )
         return noted is not None
 
@@ -1301,7 +1288,7 @@ class PostgresSessionForkRepository:
         return taken_back
 
     async def reap_stalled_session_forks(
-        self, *, stall_seconds: float = _STALL_S
+        self, *, stall_seconds: float = STALL_S
     ) -> list[dict[str, Any]]:
         """Recover durable native-fork receipts or fail an ambiguous attempt.
 
@@ -1318,7 +1305,7 @@ class PostgresSessionForkRepository:
                 f"""
                 SELECT id FROM agent_session_forks
                 WHERE (state = 'materialized' AND updated_at < NOW() - make_interval(secs => $1))
-                   OR (state = 'preparing' AND {_STALLED_PREPARING_SQL.format(stall="$1")})
+                   OR (state = 'preparing' AND {STALLED_PREPARING_SQL.format(stall="$1")})
                 -- Any, so that ones that fail every time do not keep the rest waiting.
                 ORDER BY random() LIMIT $2
                 """,
@@ -1372,7 +1359,7 @@ class PostgresSessionForkRepository:
                         coordinator_lease_expires_at = NULL,
                         updated_at = NOW(), completed_at = NOW()
                     WHERE id = $1 AND state = 'preparing'
-                      AND {_STALLED_PREPARING_SQL.format(stall="$2")}
+                      AND {STALLED_PREPARING_SQL.format(stall="$2")}
                     RETURNING *
                     """,
                     operation["id"],

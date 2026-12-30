@@ -64,12 +64,13 @@ def _retry_lifecycle_receipt[Request: BaseModel](
     request: Request,
     *,
     heart: Heartbeater,
+    reading: type[BaseModel] | None = None,
 ) -> dict[str, Any]:
     """Send ``call`` about ``thread_id``, a step that may be repeated, until it is answered.
 
     A sandbox manager that does not answer in time is busy and keeps the turn's session, so it is
     asked for one lease length. One that cannot be reached has stopped, and its session is gone:
-    three tries.
+    three tries. ``reading`` is what the caller needs of the answer, as for ``send_step``.
 
     Raises:
         ValueError: ``call`` may not be repeated, as the delivery of a prompt may not.
@@ -79,7 +80,7 @@ def _retry_lifecycle_receipt[Request: BaseModel](
     started = time.monotonic()
     for attempt in itertools.count(1):
         try:
-            return supervisor.send_step(call, thread_id, request)
+            return supervisor.send_step(call, thread_id, request, reading=reading)
         except (httpx.TransportError, httpx.HTTPStatusError, SandboxManagerError) as exc:
             status = (
                 exc.response.status_code

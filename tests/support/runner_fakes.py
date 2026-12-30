@@ -102,7 +102,7 @@ def lose_first_settlement(supervisor: Mock, lost: Exception, answer: dict[str, A
     """Fail the first settlement with ``lost`` and answer the next; other steps succeed."""
     answers = iter([lost, answer])
 
-    def send_step(call: object, *_asked: object) -> dict[str, Any]:
+    def send_step(call: object, *_asked: object, **_options: object) -> dict[str, Any]:
         given = next(answers) if call is SETTLE else {}
         if isinstance(given, Exception):
             raise given

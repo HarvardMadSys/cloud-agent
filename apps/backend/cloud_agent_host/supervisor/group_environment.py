@@ -110,7 +110,8 @@ class GroupEnvironmentPreparation:
         current = self._manager.inspect(group.spec.container_name)
         receipt = preparer.status(backend, environment.binding_id)
         with self._state.lock:
-            wait_for_resume_locked(self._state, group)
+            if not (receipt.get("ready") and current is not None and prepared_in(receipt, current)):
+                wait_for_resume_locked(self._state, group)
             self._state.accept_observation_locked(fence, current)
             if receipt.get("ready") and prepared_in(receipt, group.inspection):
                 return receipt

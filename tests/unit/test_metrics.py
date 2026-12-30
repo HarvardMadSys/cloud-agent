@@ -34,10 +34,12 @@ from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.bootstrap.lifespan import DATABASE_POOL_SIZE, create_database_pool
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.metrics import (
+    BackgroundQueue,
     DeploymentReading,
     HostSlots,
     HostSuccesses,
     PoolUsage,
+    QueueFigures,
     TurnProgress,
 )
 from cloud_agent.metrics import (
@@ -68,6 +70,9 @@ DEPLOYMENT_METRICS = {
     "cloud_agent_host_loop_last_success_timestamp_seconds": {"host", "loop"},
     "cloud_agent_db_pool_connections_in_use": set(),
     "cloud_agent_db_pool_connections_max": set(),
+    "cloud_agent_background_queue_waiting": {"queue"},
+    "cloud_agent_background_queue_oldest_due_age_seconds": {"queue"},
+    "cloud_agent_background_queue_given_up": {"queue"},
     "cloud_agent_background_loop_up": {"loop"},
     "cloud_agent_background_loop_restarts": {"loop"},
     "cloud_agent_background_loop_last_success_timestamp_seconds": {"loop"},
@@ -96,12 +101,20 @@ def _reading(*turns: TurnProgress, at: datetime = NOW) -> DeploymentReading:
     )
 
 
+_QUEUES = (
+    QueueFigures(BackgroundQueue.FORKS, waiting=3, oldest_due_age_s=61.5, given_up=1),
+    QueueFigures(BackgroundQueue.ANNOUNCEMENTS, waiting=0, oldest_due_age_s=0, given_up=0),
+)
+
+
 class _Source:
     """Answers each read with the next of ``readings``, the last one from then on."""
 
     def __init__(self, *readings: DeploymentReading | Exception) -> None:
         self.readings = list(readings)
         self.asked: list[tuple[datetime | None, set[str]]] = []
+        self.queues: tuple[QueueFigures, ...] | Exception = _QUEUES
+        self.queue_reads = 0
 
     def pool_usage(self) -> PoolUsage:
         return PoolUsage(in_use=4, size=10)
@@ -113,6 +126,12 @@ class _Source:
         if isinstance(answer, Exception):
             raise answer
         return answer
+
+    async def read_background_queues(self, **_limit) -> tuple[QueueFigures, ...]:
+        self.queue_reads += 1
+        if isinstance(self.queues, Exception):
+            raise self.queues
+        return self.queues
 
 
 def _loops(*states: LoopState) -> SimpleNamespace:
@@ -261,6 +280,10 @@ async def test_a_scrape_holds_the_expected_metrics_and_labels_and_nothing_a_user
         assert samples[("cloud_agent_http_requests_total", labels)] >= 1, labels
     assert samples[("cloud_agent_queued_turns", ())] == 2
     assert samples[("cloud_agent_oldest_queued_turn_age_seconds", ())] == 42
+    for figure, forks in (("waiting", 3), ("oldest_due_age_seconds", 61.5), ("given_up", 1)):
+        name = f"cloud_agent_background_queue_{figure}"
+        assert samples[(name, (("queue", "forks"),))] == forks
+        assert samples[(name, (("queue", "announcements"),))] == 0
     host = (("host", "host-a"),)
     assert samples[("cloud_agent_host_slots_total", host)] == 3
     assert samples[("cloud_agent_host_slots_used", host)] == 2
@@ -403,20 +426,76 @@ async def test_a_taken_port_leaves_the_application_running() -> None:
 async def test_a_scrape_answers_with_the_database_down(no_ttl) -> None:
     registry = CollectorRegistry()
     source = _Source(ConnectionRefusedError("down"), _reading())
+    source.queues = ConnectionRefusedError("down")
     metrics = DeploymentMetrics(source, registry)
     await metrics.refresh()
     down = _samples(generate_latest(registry).decode())
     counted = _finished(registry)
     assert down[("cloud_agent_db_pool_connections_in_use", ())] == 4
-    assert not [
-        name for name, _ in down if name.startswith(("cloud_agent_queued", "cloud_agent_host"))
-    ]
+    of_the_database = ("cloud_agent_queued", "cloud_agent_host", "cloud_agent_background_queue")
+    assert not [name for name, _ in down if name.startswith(of_the_database)]
     # The counts stay: they are this process's own.
     assert counted[("", "failed")] == 0
 
     await metrics.refresh()
     up = _samples(generate_latest(registry).decode())
     assert up[("cloud_agent_queued_turns", ())] == 2
+
+
+def _of_the_queues(registry: CollectorRegistry) -> tuple[bool, bool]:
+    """Whether a scrape has the turn queue's gauges, and the background queues'."""
+    names = {name for name, _ in _samples(generate_latest(registry).decode())}
+    return (
+        "cloud_agent_queued_turns" in names,
+        any(name.startswith("cloud_agent_background_queue_") for name in names),
+    )
+
+
+@pytest.mark.parametrize("fault", ["fails", "takes too long", "ignores its cancellation"])
+async def test_only_its_own_gauges_are_missing_without_the_background_read(
+    no_ttl, monkeypatch, caplog, fault
+) -> None:
+    monkeypatch.setattr(turns_module, "BACKGROUND_QUEUES_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(turns_module, "asyncio", _ImpatientAsyncio())
+    source, registry, answered = _Source(_reading()), CollectorRegistry(), asyncio.Event()
+    read = source.read_background_queues
+
+    async def faulty(**_limit) -> tuple[QueueFigures, ...]:
+        if fault == "fails":
+            raise ConnectionResetError("gone")
+        while not answered.is_set():
+            try:
+                await answered.wait()
+            except asyncio.CancelledError:
+                if fault == "takes too long":
+                    raise
+        return _QUEUES
+
+    metrics = DeploymentMetrics(source, registry)
+    await metrics.refresh()
+    assert _of_the_queues(registry) == (True, True)
+    monkeypatch.setattr(source, "read_background_queues", faulty)
+    async with asyncio.timeout(2):
+        for reads in (2, 3):
+            await metrics.refresh()
+            assert _of_the_queues(registry) == (True, False)
+            assert len(source.asked) == reads, "the other read waited for this one"
+    failures = [r.event for r in caplog.records if getattr(r, "event", "").endswith("_read_failed")]
+    assert failures == ["background_queues_read_failed"], "an outage is logged once"
+
+    answered.set()
+    monkeypatch.setattr(source, "read_background_queues", read)
+    await metrics.refresh()
+    assert _of_the_queues(registry) == (True, True)
+    await metrics.close()
+
+
+async def test_the_background_gauges_stay_without_the_other_read(no_ttl) -> None:
+    source, registry = _Source(_reading(), ConnectionResetError("gone")), CollectorRegistry()
+    metrics = DeploymentMetrics(source, registry)
+    await metrics.refresh()
+    await metrics.refresh()
+    assert _of_the_queues(registry) == (False, True)
 
 
 async def test_a_read_that_ignores_its_cancellation_holds_up_no_scrape(monkeypatch) -> None:
@@ -466,10 +545,10 @@ async def test_scrapes_within_the_ttl_share_one_read(monkeypatch) -> None:
     await asyncio.gather(*(metrics.refresh() for _ in range(5)))
     clock.now = READ_TTL_S - 1
     await metrics.refresh()
-    assert len(source.asked) == 1, "a failed read is kept for the TTL too"
+    assert len(source.asked) == source.queue_reads == 1, "a failed read is kept for the TTL too"
     clock.now = READ_TTL_S
     await metrics.refresh()
-    assert len(source.asked) == 2
+    assert len(source.asked) == source.queue_reads == 2
 
 
 async def test_each_turn_is_counted_once_across_overlapping_reads(no_ttl) -> None:
