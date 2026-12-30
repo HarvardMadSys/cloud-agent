@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { Section } from '@/components/ui/Section';
 
 import { DETAIL_LINK, FINE_PRINT } from '../console';
-import type { PartRead } from './useOverview';
+import type { PartRead } from '../useAdminRead';
 
 /** One row of a list in a part: a name, and what is said of it at the far end. */
 export const LIST_ROW =

@@ -34,6 +34,7 @@ import { session } from '../../reads/activity';
 import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
+import { TurnWaiting } from '../../runs/TurnWaiting';
 import { AdminRequired, number, Time, TimeWithUtc } from '../../shared';
 import { WorkplaceFact } from '../../workplace';
 import { useCursorPages } from '../../useCursorPages';
@@ -97,7 +98,12 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
     unreadable: linked.error,
     next: (cursor, _last, signal) =>
       getAdminConversation(threadId, { ...linked.filters, cursor }, signal),
-    merge: (previous, next) => ({ ...next, turns: [...previous.turns, ...next.turns] }),
+    // Only the first page says what the newest turn waits for.
+    merge: (previous, next) => ({
+      ...next,
+      turns: [...previous.turns, ...next.turns],
+      wait: previous.wait,
+    }),
     onDenied,
   });
   const { page, loading, reading, error, stale, retry, reload } = list;
@@ -124,6 +130,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
       {loading && <LoadingLine>Loading task…</LoadingLine>}
       {page && (
         <div className={DETAIL_COLUMN}>
+          <NewestWaits page={page} context={context} />
           <TaskFacts conversation={page.conversation} />
           <Section
             id="task-turns-heading"
@@ -204,6 +211,35 @@ function TaskHead({
         idName="task ID"
       />
     </PageHeader>
+  );
+}
+
+/** Why the newest turn has not begun, as its own page says it. */
+function NewestWaits({
+  page: { wait, turns },
+  context,
+}: {
+  page: AdminConversationDetail;
+  context: string;
+}) {
+  const newest = turns[0];
+  if (!wait || !newest) return null;
+  return (
+    <TurnWaiting
+      wait={wait}
+      run={newest}
+      lead={
+        <>
+          <Link
+            href={`/admin/runs/${encodeURIComponent(newest.id)}${context}`}
+            className={DETAIL_LINK}
+          >
+            Turn {newest.turn_no}
+          </Link>{' '}
+          waits.{' '}
+        </>
+      }
+    />
   );
 }
 

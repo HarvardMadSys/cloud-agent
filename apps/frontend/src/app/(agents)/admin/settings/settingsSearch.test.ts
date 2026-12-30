@@ -286,7 +286,7 @@ describe('settings search', () => {
     expect(catalog).toHaveLength(11);
     expect(catalog.filter((item) => item.tab === 'compute')).toHaveLength(7);
     expect(searchSettingsItems(catalog, 'ADMIN_TOKEN')).toEqual([
-      expect.objectContaining({ tab: 'admin-tokens', targetId: 'admin-tokens-setting-list' }),
+      expect.objectContaining({ href: '/admin/security#admin-tokens' }),
     ]);
     expect(searchSettingsItems(catalog, 'authorized_keys')).toEqual([
       expect.objectContaining({ targetId: 'compute-setting-ssh-key' }),

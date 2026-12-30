@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from cloud_agent.domain.host_pool import ForceReason
+    from cloud_agent.domain.turn_wait import WaitingTurn
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 
@@ -98,6 +99,16 @@ class HostPoolRepository(Protocol):
 
     async def removed_hosts_waited_for(self, *, queue_alert_after_s: float) -> list[str]:
         """The names of the hosts of the turns that ``host_removed`` of :meth:`queue_health` counts."""
+        ...
+
+    async def waiting_turn(
+        self, *, job_id: str, expected_deployment_sha: str, max_running_turns_per_user: int
+    ) -> WaitingTurn | None:
+        """What a claim reads of this turn, in one snapshot; ``None`` for no such turn.
+
+        Of a queued turn also the hosts that could run it: the one it is bound to, or each that
+        may take its sandbox. It takes no lock and names no other owner's turn.
+        """
         ...
 
     async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:

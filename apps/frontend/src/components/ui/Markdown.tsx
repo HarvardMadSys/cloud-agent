@@ -4,7 +4,8 @@ import { createContext, Fragment, memo, useContext, useMemo, useRef, type ReactN
 import { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 
 import { useT } from '@/components/providers/LocaleProvider';
-import { highlightFence, TOKEN_CLASS } from '@/lib/codeHighlight';
+import { TOKEN_CLASS } from '@/design/colors/code';
+import { highlightFence } from '@/lib/codeHighlight';
 import { workspaceLinkPath } from '@/lib/workspaceLink';
 
 import { BoundedMarkdown, MarkdownBoundary } from './BoundedMarkdown';

@@ -11,11 +11,7 @@ from weakref import WeakValueDictionary
 
 import asyncpg
 
-from cloud_agent.domain.execution import (
-    ATTEMPT_ABORTED,
-    RUNNING,
-    ClaimRow,
-)
+from cloud_agent.domain.execution import RUNNING, ClaimRow
 from cloud_agent.domain.execution_profiles import (
     KATA_RUNTIME,
     ExecutionProfile,
@@ -40,8 +36,6 @@ from cloud_agent.storage._sql.hosts import (
 )
 from cloud_agent.storage._sql.jobs import (
     QUALIFIED_JOB_COLUMNS,
-    fail_discontinuous_follow_ups,
-    release_reason_sql,
     runnable_queued_turn,
 )
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
@@ -61,25 +55,20 @@ from cloud_agent.storage._sql.turn_caps import (
     owner_has_running_place,
     owners_at_running_cap,
 )
-from cloud_agent.storage._sql.turn_ledger import HandedBack, end_attempt
+from cloud_agent.storage._sql.turn_ledger import (
+    ContextFoundLost,
+    HandedBack,
+    end_attempt,
+    end_turns,
+)
+from cloud_agent.storage._sql.turn_tries import unserved_sql
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
-from cloud_agent_shared.shared_protocol import (
-    SANDBOX_MANAGER_UNAVAILABLE,
-    SHARED_SANDBOX_CAPABILITY,
-)
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-#: The longest pause between two hand-backs for an absent sandbox manager that belong to one
-#: absence, in seconds: the longest wait a host asks for, four minutes, and a claim that then fails.
-_UNSERVED_RUN_GAP_S = 600.0
-#: When turn ``$1`` was handed back for the reason ``$14``.
-_UNSERVED_SQL = f"""
-    SELECT a.finished_at AS at FROM agent_attempts a
-    WHERE a.job_id = $1 AND a.status = '{ATTEMPT_ABORTED}' AND {release_reason_sql("a")} = $14
-"""
 #: How long a claim waits for its turn's conversation at one ask, in milliseconds. The claim
 #: holds the turn by then, out of the lock order, so it waits only briefly.
 CLAIM_CONVERSATION_WAIT_MS = 200
@@ -731,18 +720,10 @@ async def _start_attempt(
              sandbox_runtime, sandbox_image_digest, runtime_version,
              host_kernel, guest_kernel, deployment_sha)
         VALUES ($1, $13, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7,
-                $8, $9, $10, $11, $12, $16)
+                $8, $9, $10, $11, $12, $14)
         RETURNING id, attempt_no, lease_generation,
                   sandbox_runtime, sandbox_image_digest, runtime_version,
-                  (SELECT COUNT(*) FROM ({_UNSERVED_SQL}) backs) AS unserved_attempts,
-                  -- Since the first of those that followed each other closely: after a longer
-                  -- pause, this claim's included, the manager has answered in between.
-                  (SELECT EXTRACT(EPOCH FROM MAX(at) - MAX(at) FILTER (WHERE first))
-                   FROM (SELECT at, COALESCE(at - LAG(at) OVER (ORDER BY at)
-                                             > make_interval(secs => $15), TRUE) AS first
-                         FROM ({_UNSERVED_SQL}
-                               UNION ALL SELECT clock_timestamp()) backs) runs
-                  )::float8 AS unserved_seconds
+                  {unserved_sql("agent_attempts")}
         """,
         job_id,
         next_no,
@@ -757,8 +738,6 @@ async def _start_attempt(
         attestation.host_kernel,
         attestation.guest_kernel,
         job_row["thread_id"],
-        SANDBOX_MANAGER_UNAVAILABLE,
-        _UNSERVED_RUN_GAP_S,
         attestation.deployment_sha,
     )
     await conn.execute(
@@ -884,7 +863,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
     @override
     async def sweep_queued_follow_ups(self) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
-            await fail_discontinuous_follow_ups(conn)
+            await end_turns(conn, ContextFoundLost())
 
     @override
     async def claim_job(
@@ -945,9 +924,9 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         attempt_id: int,
         lease_generation: int | None = None,
         reason: str = "credential_unavailable",
-        retry_after_seconds: float = 0,
+        retry_after_seconds: float | None = None,
     ) -> bool:
-        if not math.isfinite(retry_after_seconds) or retry_after_seconds < 0:
+        if retry_after_seconds is not None and not 0 <= retry_after_seconds < math.inf:
             raise ValueError("claim retry delay must be finite and nonnegative")
         async with self._pool.acquire() as conn, conn.transaction():
             if not await self._lock_live_attempt(conn, attempt_id, lease_generation):

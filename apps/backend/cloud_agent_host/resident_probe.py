@@ -21,7 +21,8 @@ from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_host.launch.facets import ResidentLaunch
+    from cloud_agent_host.resident_transport import ResidentTransport
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
 
 _REFUSAL_FIELDS = re.compile(r"\(differs: ([a-z_]+(?:,[a-z_]+)*)\)")

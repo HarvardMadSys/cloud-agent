@@ -1,0 +1,196 @@
+@layer base {
+  :root {
+    --ui-surface: 255 255 255;
+    --ui-surface-raised: 255 255 255;
+    --ui-surface-muted: 248 248 250;
+    --ui-surface-hover: 240 240 243;
+    /*
+     * Three text inks: the foreground for titles, body copy and values; the secondary for
+     * descriptions, labels, cells and menu items; the muted for timestamps, counts, keyboard hints
+     * and placeholders.
+     */
+    --ui-foreground: 24 24 27;
+    --ui-ink-secondary: 63 63 70;
+    --ui-muted: 107 107 116;
+    /* The agent's reasoning, set apart from its replies by a cooler ink: the
+       text (6.4:1 on the surface), its label under the pointer, and the rule
+       down the side of an open one. */
+    --ui-reasoning: 92 92 124;
+    --ui-reasoning-strong: 55 55 82;
+    --ui-reasoning-rule: 221 221 234;
+    --ui-border: 228 228 231;
+    --ui-border-strong: 161 161 170;
+    --ui-border-control: 212 212 216;
+    --ui-accent: 165 28 48;
+    --ui-accent-hover: 139 23 41;
+    --ui-accent-subtle: 252 236 239;
+    --ui-accent-foreground: 255 255 255;
+    /* The filled main button and its label: a deeper crimson than the accent in the dark theme. */
+    --ui-accent-fill: 165 28 48;
+    --ui-accent-fill-hover: 139 23 41;
+    --ui-accent-fill-foreground: 255 255 255;
+    /*
+     * The accent marks the primary action; focus is blue and an error vermilion, so neither reads
+     * as the brand.
+     */
+    --ui-focus: 37 99 235;
+    /*
+     * Four states: blue at work, green done, amber waits for the reader or is nearly full, vermilion
+     * failed. The plain name is the ink of words, and of a dot that pulses or stands in a badge;
+     * `mark` is for dots, glyphs and bars; `tint` is the ground under that state's words. An amber
+     * outline takes `line`, since the mark is too light for a thin one.
+     */
+    --ui-status-success: 23 100 63;
+    --ui-status-success-mark: 0 125 73;
+    --ui-status-success-tint: 230 245 237;
+    --ui-status-error: 176 42 12;
+    --ui-status-error-mark: 198 64 34;
+    --ui-status-error-tint: 253 238 234;
+    --ui-status-warning: 135 73 10;
+    --ui-status-warning-mark: 205 122 13;
+    --ui-status-warning-line: 180 105 12;
+    --ui-status-warning-tint: 252 241 228;
+    --ui-status-info: 22 86 149;
+    --ui-status-info-mark: 56 144 210;
+    --ui-status-info-tint: 231 243 253;
+    /* Hues that tell kinds apart (chips, code, lanes): an ink, and the tint it reads on. */
+    --ui-hue-teal: 5 99 91;
+    --ui-hue-teal-tint: 226 245 242;
+    --ui-hue-plum: 124 58 116;
+    --ui-hue-plum-tint: 249 236 247;
+    --ui-hue-gold: 107 82 9;
+    --ui-hue-gold-tint: 249 242 220;
+    --ui-hue-rose: 144 68 88;
+    --ui-hue-rose-tint: 253 236 239;
+    --ui-hue-graphite: 67 74 89;
+    --ui-hue-graphite-tint: 236 238 242;
+    /* Data: a server's dials, bars and leases. */
+    --ui-data-cpu: 72 191 180;
+    --ui-data-memory: 141 70 132;
+    --ui-data-cost: 211 162 59;
+    --ui-data-cost-shown: 148 108 18;
+    --ui-data-cost-part: 248 239 212;
+    --ui-data-lease: 91 101 121;
+    --ui-data-in-use: 60 66 81;
+    --ui-data-idle: 172 178 190;
+    /* Amounts, from little to much. 5 is the plain bar and 6 the one under the pointer. */
+    --ui-ramp-1: 224 239 254;
+    --ui-ramp-2: 181 215 249;
+    --ui-ramp-3: 130 184 237;
+    --ui-ramp-4: 95 160 223;
+    --ui-ramp-6: 14 86 144;
+    --ui-ramp-7: 17 63 103;
+    /* What a request is made of: teal the reader, gold the agent, blue its tools, plum what the
+       platform adds, grey the fixed parts. */
+    --ui-context-system-prompt: 46 53 69;
+    --ui-context-tool-schemas: 173 177 185;
+    --ui-context-summary: 104 47 106;
+    --ui-context-inject: 170 106 171;
+    --ui-context-skill: 228 180 229;
+    --ui-context-user: 33 126 118;
+    --ui-context-assistant: 238 216 148;
+    --ui-context-tool-calls: 25 85 145;
+    --ui-context-mcp-tools: 122 130 145;
+    --ui-context-instructions: 74 80 92;
+    --ui-context-agents: 99 105 117;
+    --ui-context-platform-context: 189 132 190;
+    --ui-context-turn-prompts: 139 207 194;
+    --ui-context-messages: 106 134 171;
+    --ui-context-other: 207 211 218;
+    --ui-context-folded: 223 226 232;
+    /* The terminal's ground, as `colors/terminal.ts` gives it to xterm. */
+    --ui-terminal: 255 255 255;
+    /* The colours of `ui-page-glow`, as faint as muted text over them needs (design/tests/pageGlow.test.ts). */
+    --ui-glow: 255 201 208 / 0.5;
+    --ui-glow-far: 255 212 251 / 0.4;
+  }
+
+  .dark {
+    --ui-surface: 24 24 27;
+    --ui-surface-raised: 30 30 34;
+    --ui-surface-muted: 19 19 22;
+    --ui-surface-hover: 39 39 44;
+    --ui-foreground: 244 244 245;
+    --ui-ink-secondary: 204 204 210;
+    --ui-muted: 161 161 170;
+    --ui-reasoning: 170 170 200;
+    --ui-reasoning-strong: 208 208 230;
+    --ui-reasoning-rule: 58 58 78;
+    --ui-border: 48 48 54;
+    --ui-border-strong: 113 113 122;
+    --ui-border-control: 63 63 70;
+    --ui-accent: 241 139 155;
+    --ui-accent-hover: 245 172 183;
+    --ui-accent-subtle: 57 36 45;
+    --ui-accent-foreground: 17 24 39;
+    --ui-accent-fill: 191 58 80;
+    --ui-accent-fill-hover: 169 48 70;
+    --ui-accent-fill-foreground: 255 255 255;
+    --ui-focus: 96 165 250;
+    --ui-status-success: 138 217 178;
+    --ui-status-success-mark: 111 207 159;
+    --ui-status-success-tint: 26 49 39;
+    --ui-status-error: 247 154 130;
+    --ui-status-error-mark: 222 94 69;
+    --ui-status-error-tint: 61 34 28;
+    --ui-status-warning: 246 184 138;
+    --ui-status-warning-mark: 235 141 64;
+    --ui-status-warning-line: 235 141 64;
+    --ui-status-warning-tint: 58 40 25;
+    --ui-status-info: 147 203 247;
+    --ui-status-info-mark: 91 169 231;
+    --ui-status-info-tint: 26 44 61;
+    --ui-hue-teal: 131 216 206;
+    --ui-hue-teal-tint: 23 49 47;
+    --ui-hue-plum: 224 169 217;
+    --ui-hue-plum-tint: 56 33 58;
+    --ui-hue-gold: 236 212 136;
+    --ui-hue-gold-tint: 51 43 23;
+    --ui-hue-rose: 248 177 192;
+    --ui-hue-rose-tint: 58 36 42;
+    --ui-hue-graphite: 197 201 210;
+    --ui-hue-graphite-tint: 45 48 55;
+    --ui-data-cpu: 99 211 201;
+    --ui-data-memory: 167 92 158;
+    --ui-data-cost: 229 189 85;
+    --ui-data-cost-shown: 247 239 205;
+    --ui-data-cost-part: 59 50 28;
+    --ui-data-lease: 142 152 171;
+    --ui-data-in-use: 197 199 205;
+    --ui-data-idle: 95 102 115;
+    --ui-ramp-1: 26 45 62;
+    --ui-ramp-2: 32 69 101;
+    --ui-ramp-3: 40 99 148;
+    --ui-ramp-4: 58 132 194;
+    --ui-ramp-6: 156 207 254;
+    --ui-ramp-7: 209 232 254;
+    --ui-context-system-prompt: 212 215 222;
+    --ui-context-tool-schemas: 102 108 120;
+    --ui-context-summary: 219 170 220;
+    --ui-context-inject: 181 116 182;
+    --ui-context-skill: 111 64 113;
+    --ui-context-user: 27 143 126;
+    --ui-context-assistant: 247 239 205;
+    --ui-context-tool-calls: 45 102 167;
+    --ui-context-mcp-tools: 134 140 153;
+    --ui-context-instructions: 185 190 199;
+    --ui-context-agents: 159 167 181;
+    --ui-context-platform-context: 199 147 200;
+    --ui-context-turn-prompts: 63 157 142;
+    --ui-context-messages: 125 151 187;
+    --ui-context-other: 68 74 85;
+    --ui-context-folded: 54 59 68;
+    --ui-terminal: 17 24 39;
+    --ui-glow: 155 66 81 / 0.32;
+    --ui-glow-far: 136 71 131 / 0.26;
+  }
+
+  /* One colour under two names: a turn is work, and so is what its tools return. */
+  :root,
+  .dark {
+    --ui-data-turns: var(--ui-status-info-mark);
+    --ui-ramp-5: var(--ui-status-info-mark);
+    --ui-context-reasoning: var(--ui-data-cost);
+    --ui-context-tool-results: var(--ui-status-info-mark);
+  }
+}

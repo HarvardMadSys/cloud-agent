@@ -54,14 +54,14 @@ from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
 from cloud_agent_host.runtimes.acp.own_turns import GrokWork, OwnCalls, SharedOutput
 from cloud_agent_host.runtimes.acp.reports import exit_code
 from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
-from cloud_agent_host.runtimes.unreadable import (
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
+from cloud_agent_host.unreadable_fields import (
     OPTIONAL_OBJECT,
     OPTIONAL_TEXT,
     require,
     unreadable,
     unreadable_text,
 )
-from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.event_payloads import bound_event_payload
 from cloud_agent_shared.secret_redaction import SecretRedactor
 

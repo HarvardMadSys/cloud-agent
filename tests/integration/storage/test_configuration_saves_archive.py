@@ -199,10 +199,48 @@ async def test_a_bucket_that_holds_copies_stays(archive):
                (id, user_id, environment_id, revision, setup_fingerprint, state, object_key)
            VALUES (repeat('d', 32), 'u1', 'env-1', 1, repeat('f', 64), 'building', 'cloud-agent/sandbox/env/snap')"""
     )
+    documents, _ = await archive.store.configuration.read()
+    assert set(documents[2].fixed) == {"bucket"}
     refused = await archive.refused(2, bucket=None, region="")
     assert set(refused) == {"bucket", "region"}
     assert "1 environment snapshot is stored in s3://other-archives/" in refused["bucket"]
     assert await archive.save(2, bucket="other-archives", max_archive_bytes=1024**3) == 3
+
+
+@pytest.mark.parametrize(
+    ("damage", "key", "repair"),
+    [
+        (
+            """'{aws_secret_access_key,ciphertext}', '"broken"'""",
+            "aws_secret_access_key",
+            {"aws_secret_access_key": "y" * 40},
+        ),
+        ("""'{s3_uri}', '"ftp://somewhere"'""", "bucket", {"bucket": "other-archives"}),
+        (
+            """'{expected_bucket_owner}', '"mine"'""",
+            "expected_bucket_owner",
+            {"expected_bucket_owner": None},
+        ),
+    ],
+)
+async def test_a_stored_value_that_cannot_be_read_is_named_and_replaced(
+    archive, damage, key, repair
+):
+    await archive.save(0, **_ON, **_KEY)
+    await archive.db.execute(
+        "UPDATE agent_runner_policy SET sandbox_archive_settings = "
+        f"jsonb_set(sandbox_archive_settings, {damage})"
+    )
+    documents, _ = await archive.store.configuration.read()
+    assert [one.document for one in documents] == ["application", "servers", "sandbox-archive"]
+    assert set(documents[2].problems) == {key}
+
+    # Every reader takes the policy whole.
+    assert set(await archive.refused(1, max_archive_bytes=1024**3)) == {key}
+    assert await archive.save(1, **repair) == 2
+    assert (await archive.policy()).enabled
+    documents, _ = await archive.store.configuration.read()
+    assert documents[2].problems == {}
 
 
 async def test_a_stored_default_of_the_archive_is_forgotten_without_a_change(archive):

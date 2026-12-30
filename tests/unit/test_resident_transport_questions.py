@@ -23,8 +23,9 @@ from cloud_agent_host.drivers import (
     QuestionWriteRefused,
     StaleActivationWrite,
 )
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.native_process_input import NativeProcessInput
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes import member_launch
 from cloud_agent_host.supervisor.member_sessions import MemberSessions
 from cloud_agent_shared.shared_protocol import INPUT_PROCESS_GONE, INPUT_REFUSED, INPUT_TURN_ENDED

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobStreamState
+    from cloud_agent.domain.turn_endings import Tries
 
 
 class ExecutionQueries(Protocol):
@@ -75,6 +76,13 @@ class ExecutionQueries(Protocol):
         mapping -- the ingest needs the sandbox and host that served *this*
         attempt -- and text fails at ``.get()`` with an ``AttributeError`` that
         only a real database produces.
+        """
+        ...
+
+    async def tries_so_far(self, *, attempt_id: int, lease_generation: int) -> Tries | None:
+        """What came before a running attempt that could not start its turn.
+
+        ``None`` when the attempt's lease is over.
         """
         ...
 

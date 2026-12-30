@@ -78,6 +78,11 @@
       "AccountEntry": {
         "description": "One account as the administration page lists it.",
         "properties": {
+          "admin_by_setting": {
+            "default": false,
+            "title": "Admin By Setting",
+            "type": "boolean"
+          },
           "admin_note": {
             "anyOf": [
               {
@@ -1061,7 +1066,7 @@
         "type": "object"
       },
       "AdminAttemptTrajectory": {
-        "description": "An attempt's tool calls and processes, and what the sandbox measured of them together.",
+        "description": "An attempt with the spans asked for, and what the sandbox measured of its processes.",
         "properties": {
           "attempt_id": {
             "title": "Attempt Id",
@@ -1650,6 +1655,17 @@
             },
             "title": "Turns",
             "type": "array"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminTurnWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the newest turn has not begun, as its own page says it. Null when it does not wait, and on every page of turns but the first."
           }
         },
         "required": [
@@ -2013,6 +2029,30 @@
         "title": "AdminConversationTurn",
         "type": "object"
       },
+      "AdminEarlierTurn": {
+        "description": "The unfinished turn of the same task that runs first.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "turn_no": {
+            "title": "Turn No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "turn_no",
+          "state"
+        ],
+        "title": "AdminEarlierTurn",
+        "type": "object"
+      },
       "AdminOverview": {
         "description": "The admin Overview's counts.",
         "properties": {
@@ -2372,6 +2412,17 @@
           },
           "usage": {
             "$ref": "#/components/schemas/JobUsageResponse"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminTurnWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the turn has not begun; null once its agent has the message, or it ended."
           }
         },
         "required": [
@@ -3890,7 +3941,7 @@
         "type": "object"
       },
       "AdminSecurityChecks": {
-        "description": "The checklist, in the order the Overview lists it.",
+        "description": "The checks, in the order Admin lists them.",
         "properties": {
           "checks": {
             "items": {
@@ -3937,6 +3988,574 @@
           "checks"
         ],
         "title": "AdminSecurityChecks",
+        "type": "object"
+      },
+      "AdminStartup": {
+        "description": "The startup of one attempt of a turn.",
+        "properties": {
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "attempt_no": {
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "container_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container Action"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for one that did not end.",
+            "title": "Duration Ms"
+          },
+          "execution_profile": {
+            "title": "Execution Profile",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "physical_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The host's physical server name, else its ID; null when no host claimed it.",
+            "title": "Physical Host"
+          },
+          "resident_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resident Action"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          },
+          "started_at": {
+            "description": "When the turn was claimed.",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "description": "`open` is still under way. `lost` was cut off with its attempt.",
+            "enum": [
+              "open",
+              "done",
+              "failed",
+              "stopped",
+              "lost"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "turn_no": {
+            "title": "Turn No",
+            "type": "integer"
+          },
+          "workspace_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Action"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "attempt_no",
+          "job_id",
+          "turn_no",
+          "thread_id",
+          "host",
+          "physical_host",
+          "runtime",
+          "runtime_version",
+          "execution_profile",
+          "path",
+          "container_action",
+          "resident_action",
+          "workspace_action",
+          "started_at",
+          "duration_ms",
+          "state"
+        ],
+        "title": "AdminStartup",
+        "type": "object"
+      },
+      "AdminStartupGroup": {
+        "description": "The startups of one agent version, in one execution profile, that took one path.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "execution_profile": {
+            "title": "Execution Profile",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "max_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "Max Ms"
+          },
+          "min_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "Min Ms"
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "P50 Ms"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "P95 Ms"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the start had to do for a running agent, from `new_group` to `reuse_live`. Null when it ended before that was known.",
+            "title": "Path"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it was not recorded.",
+            "title": "Runtime Version"
+          }
+        },
+        "required": [
+          "count",
+          "failed",
+          "p50_ms",
+          "p95_ms",
+          "min_ms",
+          "max_ms",
+          "runtime",
+          "runtime_version",
+          "execution_profile",
+          "path"
+        ],
+        "title": "AdminStartupGroup",
+        "type": "object"
+      },
+      "AdminStartupList": {
+        "description": "A stable window of startups, newest first, and a keyset page within it.",
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on the last page. One page looks at a bounded number of attempts, so it can have fewer startups than asked for, or none, and still have a next one.",
+            "title": "Next Cursor"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when all of a turn's startups are listed.",
+            "title": "Since"
+          },
+          "startups": {
+            "items": {
+              "$ref": "#/components/schemas/AdminStartup"
+            },
+            "title": "Startups",
+            "type": "array"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "startups",
+          "since",
+          "until"
+        ],
+        "title": "AdminStartupList",
+        "type": "object"
+      },
+      "AdminStartupStage": {
+        "description": "One stage of the startups. Stages can overlap, so they add up to nothing.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a stage that this release does not know.",
+            "title": "Name"
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "P50 Ms"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "P95 Ms"
+          },
+          "part": {
+            "description": "Which part of a host ran it.",
+            "enum": [
+              "runner",
+              "sandbox_manager"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "within": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner's stage it ran inside, if any.",
+            "title": "Within"
+          }
+        },
+        "required": [
+          "count",
+          "failed",
+          "p50_ms",
+          "p95_ms",
+          "name",
+          "part",
+          "within"
+        ],
+        "title": "AdminStartupStage",
+        "type": "object"
+      },
+      "AdminStartupSummary": {
+        "description": "How the turns of a time window started.",
+        "properties": {
+          "attempts": {
+            "description": "The attempts of turns in the window, whatever the filters, since stages are recorded.",
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "groups": {
+            "description": "Those with most startups first.",
+            "items": {
+              "$ref": "#/components/schemas/AdminStartupGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "never_started": {
+            "description": "Attempts that ended without a startup, since their process never started. `attempts` counts them too, and no other figure does.",
+            "title": "Never Started",
+            "type": "integer"
+          },
+          "recorded_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When stages were first recorded; null if none are. Nothing is counted from before then.",
+            "title": "Recorded Since"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "stages": {
+            "description": "In about the order they run, each followed by those that ran inside it.",
+            "items": {
+              "$ref": "#/components/schemas/AdminStartupStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "stages_one_in": {
+            "description": "The stages are those of one startup in this many. 1 means every startup, as for all but very many. Every other figure is of them all.",
+            "minimum": 1.0,
+            "title": "Stages One In",
+            "type": "integer"
+          },
+          "startups": {
+            "$ref": "#/components/schemas/AdminStartupTotals"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "recorded_since",
+          "attempts",
+          "never_started",
+          "startups",
+          "groups",
+          "stages_one_in",
+          "stages"
+        ],
+        "title": "AdminStartupSummary",
+        "type": "object"
+      },
+      "AdminStartupTotals": {
+        "description": "All the startups, by how each stands.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "lost": {
+            "description": "Cut off with its attempt: a process died or a lease ran out.",
+            "title": "Lost",
+            "type": "integer"
+          },
+          "max_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "Max Ms"
+          },
+          "min_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "Min Ms"
+          },
+          "open": {
+            "description": "Still under way.",
+            "title": "Open",
+            "type": "integer"
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "P50 Ms"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of those that are done; null when none is.",
+            "title": "P95 Ms"
+          },
+          "stopped": {
+            "title": "Stopped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "failed",
+          "p50_ms",
+          "p95_ms",
+          "min_ms",
+          "max_ms",
+          "done",
+          "stopped",
+          "lost",
+          "open"
+        ],
+        "title": "AdminStartupTotals",
         "type": "object"
       },
       "AdminTeamAuditEvent": {
@@ -4611,6 +5230,208 @@
           "since"
         ],
         "title": "AdminTokenSecurityCheck",
+        "type": "object"
+      },
+      "AdminTurnWait": {
+        "description": "The one cause a turn that has not begun waits for, and what it is about.",
+        "properties": {
+          "cause": {
+            "description": "The first cause in the order that servers are handed turns; `said_of` says which servers a cause about servers means. `unknown` when nothing that is known keeps it, or that could not be read.",
+            "enum": [
+              "not_set_up",
+              "account_out_of_use",
+              "handed_back",
+              "earlier_turn",
+              "account_limit",
+              "server_removed",
+              "server_without_isolation",
+              "server_offline",
+              "server_outdated",
+              "server_held",
+              "server_provider_not_ready",
+              "server_provider_not_read",
+              "server_draining",
+              "server_not_ready",
+              "server_short_of_room",
+              "server_full",
+              "sandbox_left_server",
+              "sandbox_busy",
+              "archives_off",
+              "restore_failed",
+              "sign_in",
+              "restoring",
+              "starting",
+              "unknown"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "earlier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminEarlierTurn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `earlier_turn`: that turn."
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server it waits for, that starts it, that had it when it was given back, or that its sandbox left.",
+            "title": "Host"
+          },
+          "own_limit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: whether the limit was set for this account alone.",
+            "title": "Own Limit"
+          },
+          "physical_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That server's physical server name, else its ID.",
+            "title": "Physical Host"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `handed_back`: the code of the reason, which a server or the control plane gave.",
+            "title": "Reason"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `handed_back`: when it is offered to a server again, if not yet.",
+            "title": "Retry At"
+          },
+          "running_turns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: how many turns the account runs.",
+            "title": "Running Turns"
+          },
+          "said_of": {
+            "anyOf": [
+              {
+                "enum": [
+                  "only",
+                  "every",
+                  "nearest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which servers the cause is about: `host`, the `only` one that can run the turn; `every` one that could; or, where their causes differ, `host`, the `nearest` to taking it.",
+            "title": "Said Of"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The turn's sandbox, with `sandbox_busy`, `sandbox_left_server`, `archives_off`, `restore_failed` and `restoring`.",
+            "title": "Sandbox Id"
+          },
+          "slots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `server_full`: how many slots there are.",
+            "title": "Slots"
+          },
+          "slots_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `server_full`: the slots in use on that server, or on all of them.",
+            "title": "Slots Used"
+          },
+          "turn_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: how many it may run at once.",
+            "title": "Turn Limit"
+          }
+        },
+        "required": [
+          "cause",
+          "said_of",
+          "host",
+          "physical_host",
+          "sandbox_id",
+          "slots_used",
+          "slots",
+          "earlier",
+          "running_turns",
+          "turn_limit",
+          "own_limit",
+          "retry_at",
+          "reason"
+        ],
+        "title": "AdminTurnWait",
         "type": "object"
       },
       "AdminUsageAccount": {
@@ -15839,9 +16660,54 @@
         "title": "ConfigurationChangedError",
         "type": "object"
       },
-      "ConfigurationResponse": {
-        "description": "What administrators can configure, in the order the admin pages show it.",
+      "ConfigurationHistoryResponse": {
+        "description": "Saves of the configuration, newest first.",
         "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as before for the saves that follow. Absent at the end.",
+            "title": "Next Before"
+          },
+          "saves": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigurationSave"
+            },
+            "title": "Saves",
+            "type": "array"
+          }
+        },
+        "required": [
+          "saves"
+        ],
+        "title": "ConfigurationHistoryResponse",
+        "type": "object"
+      },
+      "ConfigurationResponse": {
+        "description": "What administrators can configure, in the order the admin pages show it, and its values.",
+        "properties": {
+          "documents": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DocumentState"
+            },
+            "description": "All but server: one server's values are in the answer of the pool.",
+            "propertyNames": {
+              "enum": [
+                "application",
+                "servers",
+                "server",
+                "sandbox-archive"
+              ]
+            },
+            "title": "Documents",
+            "type": "object"
+          },
           "pages": {
             "items": {
               "$ref": "#/components/schemas/SettingsPageView"
@@ -15851,9 +16717,89 @@
           }
         },
         "required": [
-          "pages"
+          "pages",
+          "documents"
         ],
         "title": "ConfigurationResponse",
+        "type": "object"
+      },
+      "ConfigurationSave": {
+        "description": "One save of one document, from the audit trail.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedSetting"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A number missing between two saves is one whose record was lost.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "document",
+          "id",
+          "by",
+          "at",
+          "changes"
+        ],
+        "title": "ConfigurationSave",
         "type": "object"
       },
       "ConnectOutcomeRequest": {
@@ -18446,6 +19392,40 @@
           "changes"
         ],
         "title": "DocumentChanges",
+        "type": "object"
+      },
+      "DocumentState": {
+        "description": "The settings that are saved together, and the revision to save changes against.",
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "servers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServersUsing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the sandbox archive, which servers use this revision."
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SettingState"
+            },
+            "description": "Every setting, by its key.",
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "DocumentState",
         "type": "object"
       },
       "EffortFactView": {
@@ -23407,6 +24387,29 @@
         "title": "ListAgentRunnerHostsResponse",
         "type": "object"
       },
+      "ListedAdministratorsResponse": {
+        "description": "Who is in ``accounts.admin_emails`` and is no administrator yet.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountEntry"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "without_account": {
+            "description": "How many of the addresses no account has.",
+            "title": "Without Account",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accounts",
+          "without_account"
+        ],
+        "title": "ListedAdministratorsResponse",
+        "type": "object"
+      },
       "LocalSnapshotImages": {
         "additionalProperties": false,
         "description": "The snapshot images one host holds, by snapshot id.",
@@ -23545,6 +24548,41 @@
           "created_at"
         ],
         "title": "LoginEventEntry",
+        "type": "object"
+      },
+      "LoginEventsBeforeResponse": {
+        "description": "What a purge of everyone's sign-in events up to one moment would delete.",
+        "properties": {
+          "before": {
+            "description": "The moment asked about: events older than it count.",
+            "format": "date-time",
+            "title": "Before",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "oldest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The oldest sign-in event of all, whether or not it is among the counted.",
+            "title": "Oldest At"
+          }
+        },
+        "required": [
+          "before",
+          "count",
+          "oldest_at"
+        ],
+        "title": "LoginEventsBeforeResponse",
         "type": "object"
       },
       "LoginEventsResponse": {
@@ -28021,6 +29059,25 @@
         "title": "ProvidedModelSource",
         "type": "object"
       },
+      "ProviderAccountResponse": {
+        "description": "What the linked provider account is for, besides signing in.",
+        "properties": {
+          "models": {
+            "enum": [
+              "given",
+              "needed",
+              "off"
+            ],
+            "title": "Models",
+            "type": "string"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ProviderAccountResponse",
+        "type": "object"
+      },
       "ProviderFinishRequest": {
         "additionalProperties": false,
         "description": "What the provider sent back to the web app's callback page.",
@@ -28403,6 +29460,81 @@
           "turns_truncated"
         ],
         "title": "RecordedComposition",
+        "type": "object"
+      },
+      "RecordedSetting": {
+        "description": "What one save made of one setting.",
+        "properties": {
+          "final": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why previous cannot be saved again. Absent when it can.",
+            "title": "Final"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null on one server without a value of its own, or where final says so.",
+            "title": "Previous"
+          },
+          "secret": {
+            "description": "Then the values say only whether it was set.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "previous",
+          "value"
+        ],
+        "title": "RecordedSetting",
         "type": "object"
       },
       "RecordedShare": {
@@ -30798,6 +31930,43 @@
         "title": "SelectedSkill",
         "type": "object"
       },
+      "ServersUsing": {
+        "description": "How far a saved value has reached the servers that are connected.",
+        "properties": {
+          "not_yet": {
+            "description": "Those that should use it and have not said so.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Yet",
+            "type": "array"
+          },
+          "online": {
+            "description": "Servers that are connected.",
+            "title": "Online",
+            "type": "integer"
+          },
+          "own": {
+            "description": "Those with a value of their own, which wins.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Own",
+            "type": "array"
+          },
+          "using": {
+            "description": "Servers that say they use the value for every server.",
+            "title": "Using",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "using",
+          "online"
+        ],
+        "title": "ServersUsing",
+        "type": "object"
+      },
       "ServiceLoadResponse": {
         "additionalProperties": false,
         "description": "Whether a task started now would start as usual.",
@@ -31680,6 +32849,81 @@
           "configured"
         ],
         "title": "SettingSecurityCheck",
+        "type": "object"
+      },
+      "SettingState": {
+        "description": "What a setting is now.",
+        "properties": {
+          "configured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, whether it is set.",
+            "title": "Configured"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the stored value cannot be used; value is then the default.",
+            "title": "Problem"
+          },
+          "read_only": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be changed now.",
+            "title": "Read Only"
+          },
+          "servers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServersUsing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a setting of every server."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved value or the default. Absent for a secret.",
+            "title": "Value"
+          }
+        },
+        "title": "SettingState",
         "type": "object"
       },
       "SettingsPageView": {
@@ -37407,7 +38651,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long no host claims the turn again; null leaves it to the control plane.",
+            "description": "How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
             "title": "Retry After Seconds"
           }
         },
@@ -38235,6 +39479,39 @@
           "state"
         ],
         "title": "WorkerSettledOutcome",
+        "type": "object"
+      },
+      "WorkerStartFailedRequest": {
+        "description": "A claimed turn that its host could not start.",
+        "properties": {
+          "reason": {
+            "description": "Why the turn never started, as its release would say.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WorkerStartFailedRequest",
+        "type": "object"
+      },
+      "WorkerStartFailedResponse": {
+        "description": "What the host does with a turn that it could not start.",
+        "properties": {
+          "goes_back": {
+            "description": "Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+            "title": "Goes Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goes_back"
+        ],
+        "title": "WorkerStartFailedResponse",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {
@@ -41296,7 +42573,7 @@
     },
     "/admin/agent/configuration": {
       "get": {
-        "description": "Return the Settings pages with their groups and settings, without any saved value.",
+        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool.",
         "operationId": "read_configuration_admin_agent_configuration_get",
         "parameters": [
           {
@@ -41407,6 +42684,150 @@
           }
         },
         "summary": "Save Configuration"
+      }
+    },
+    "/admin/agent/configuration/history": {
+      "get": {
+        "description": "Return who changed the configuration, newest first, from the audit trail.\n\nTo undo a change, save its previous values. A secret is not recorded and cannot come back.",
+        "operationId": "read_history_admin_agent_configuration_history_get",
+        "parameters": [
+          {
+            "description": "Of every document without it.",
+            "in": "query",
+            "name": "document",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application",
+                    "servers",
+                    "server",
+                    "sandbox-archive"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Of every document without it.",
+              "title": "Document"
+            }
+          },
+          {
+            "description": "With the document server.",
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 253,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With the document server.",
+              "title": "Host"
+            }
+          },
+          {
+            "description": "One setting of the document.",
+            "in": "query",
+            "name": "key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One setting of the document.",
+              "title": "Key"
+            }
+          },
+          {
+            "description": "The next_before of an answer.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The next_before of an answer.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read History"
       }
     },
     "/admin/agent/conversations": {
@@ -44681,7 +46102,7 @@
     },
     "/admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory": {
       "get": {
-        "description": "An attempt's tool calls and processes with what the sandbox measured, and no text.",
+        "description": "An attempt's spans with what the sandbox measured, and no text.",
         "operationId": "get_admin_attempt_trajectory_admin_agent_runs__job_id__attempts__attempt_id__trajectory_get",
         "parameters": [
           {
@@ -44703,6 +46124,24 @@
               "minimum": 1,
               "title": "Attempt Id",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The kinds of span to read, such as `stage` for the startup. The attempt itself always comes with them.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": [
+                "tool",
+                "process"
+              ],
+              "description": "The kinds of span to read, such as `stage` for the startup. The attempt itself always comes with them.",
+              "items": {
+                "$ref": "#/components/schemas/Kind"
+              },
+              "title": "Kind",
+              "type": "array"
             }
           },
           {
@@ -46214,6 +47653,450 @@
         ]
       }
     },
+    "/admin/agent/startups": {
+      "get": {
+        "description": "List startups, newest first, of the last seven days unless a window is given.\n\nWith `job_id`, `thread_id` or `attempt_id` and no `since`, they are listed from any time. The\nstages of one are in its attempt's trajectory.",
+        "operationId": "list_admin_startups_admin_agent_startups_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime"
+            }
+          },
+          {
+            "description": "`unknown` selects the startups it was not recorded for.",
+            "in": "query",
+            "name": "runtime_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`unknown` selects the startups it was not recorded for.",
+              "title": "Runtime Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "execution_profile",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Execution Profile"
+            }
+          },
+          {
+            "description": "`unknown` selects the startups it was not recorded for.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`unknown` selects the startups it was not recorded for.",
+              "title": "Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "done",
+                    "failed",
+                    "stopped",
+                    "lost"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thread_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Thread Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attempt_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attempt Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStartupList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Admin Startups"
+      }
+    },
+    "/admin/agent/startups/summary": {
+      "get": {
+        "description": "Count the startups of a window, and say how long they and their stages took.",
+        "operationId": "summarize_admin_startups_admin_agent_startups_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime"
+            }
+          },
+          {
+            "description": "`unknown` selects the startups it was not recorded for.",
+            "in": "query",
+            "name": "runtime_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`unknown` selects the startups it was not recorded for.",
+              "title": "Runtime Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "execution_profile",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Execution Profile"
+            }
+          },
+          {
+            "description": "`unknown` selects the startups it was not recorded for.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`unknown` selects the startups it was not recorded for.",
+              "title": "Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStartupSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summarize Admin Startups"
+      }
+    },
     "/admin/agent/teams": {
       "get": {
         "description": "Teams newest first.",
@@ -47233,6 +49116,24 @@
             }
           },
           {
+            "description": "Only administrators, or only the others.",
+            "in": "query",
+            "name": "admin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only administrators, or only the others.",
+              "title": "Admin"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -47277,12 +49178,80 @@
         ]
       }
     },
+    "/v1/admin/accounts/listed-administrators": {
+      "get": {
+        "description": "The accounts at an address of ``accounts.admin_emails`` that are no administrators yet.\n\nAn address makes its account an administrator only at a sign-in, and only once it is proven,\nwhich ``admin_by_setting`` says.",
+        "operationId": "listed_administrators_v1_admin_accounts_listed_administrators_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListedAdministratorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Listed Administrators",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
     "/v1/admin/accounts/login-events": {
       "delete": {
-        "description": "Purge sign-in events by age (retention) or for one account; exactly one of the two.",
+        "description": "Purge everyone's sign-in events by age, or all of one account; exactly one of the three.",
         "operationId": "purge_login_events_v1_admin_accounts_login_events_delete",
         "parameters": [
           {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "description": "Counted back from now. ``before`` names the moment.",
             "in": "query",
             "name": "older_than_days",
             "required": false,
@@ -47297,6 +49266,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Counted back from now. ``before`` names the moment.",
               "title": "Older Than Days"
             }
           },
@@ -47358,6 +49328,64 @@
           }
         },
         "summary": "Purge Login Events",
+        "tags": [
+          "admin-accounts"
+        ]
+      },
+      "get": {
+        "description": "How many sign-in events a purge with the same ``before`` deletes, unless some go earlier.",
+        "operationId": "count_login_events_v1_admin_accounts_login_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Before",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginEventsBeforeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count Login Events",
         "tags": [
           "admin-accounts"
         ]
@@ -64195,6 +66223,72 @@
         "summary": "Worker Settle Thread Sandbox"
       }
     },
+    "/v1/agent/worker/jobs/{job_id}/start-failed": {
+      "post": {
+        "description": "Decide whether a turn that its host could not start is tried again.\n\nNothing is written: the host then releases the turn or finishes it.",
+        "operationId": "worker_start_failed_v1_agent_worker_jobs__job_id__start_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerStartFailedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerStartFailedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Start Failed"
+      }
+    },
     "/v1/agent/worker/jobs/{job_id}/subscription-login": {
       "post": {
         "description": "Keep a chat's changed login for its owner, unless a newer one is kept.\n\nA copy that lost that race is ``kept: false``, not a 409, which a host takes for a lost lease.",
@@ -65161,6 +67255,28 @@
         ]
       }
     },
+    "/v1/auth/provider/account": {
+      "get": {
+        "description": "What the signed-in account's linked provider account is for.",
+        "operationId": "provider_account_v1_auth_provider_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAccountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Provider Account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/provider/finish": {
       "post": {
         "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
@@ -65243,6 +67359,48 @@
           }
         },
         "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/open": {
+      "post": {
+        "description": "Answer where the owner opens their account at the provider, once they confirmed it.\n\nWhoever opens an account a setup made can sign in with it here, so the proof is the one\nlinking needs.",
+        "operationId": "open_provider_account_v1_auth_provider_open_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Provider Account",
         "tags": [
           "auth"
         ]

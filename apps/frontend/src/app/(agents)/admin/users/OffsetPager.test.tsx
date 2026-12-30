@@ -13,7 +13,7 @@ const pager = (offset: number, total: number, busy = false) => (
     size={50}
     total={total}
     busy={busy}
-    label="adminAccounts.page"
+    label="adminAccounts.mail.page"
     onMove={move}
   />
 );

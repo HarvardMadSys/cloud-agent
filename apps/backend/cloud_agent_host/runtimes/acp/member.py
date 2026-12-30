@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.launch_record import LaunchRecord
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch
 
 
 class AcpMember(MemberLaunch):
@@ -39,7 +39,7 @@ class AcpMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         batch: MemberPreparation,
     ) -> None:
         prepare_member_cli_home(
@@ -52,7 +52,7 @@ class AcpMember(MemberLaunch):
         )
 
     @override
-    def config_dir(self, launch: ResidentLaunch) -> str | None:
+    def config_dir(self, launch: LaunchRecord) -> str | None:
         return self._home(launch.slot_id, launch.thread_id)
 
 

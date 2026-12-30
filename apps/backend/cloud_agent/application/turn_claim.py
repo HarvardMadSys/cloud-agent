@@ -70,9 +70,6 @@ if TYPE_CHECKING:
 #: The claim route's logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
 
-#: How long a handed-back claim waits before it is eligible again.
-_RETRY_AFTER_S = 30
-
 
 @dataclass(frozen=True, slots=True)
 class _Credentials:
@@ -184,9 +181,7 @@ def claim_fence(claim: ClaimRow) -> dict[str, Any]:
 
 async def _hand_back(store: Storage, claim: ClaimRow, error: Unavailable) -> Unavailable:
     """Return the claim to the queue, spending no attempt, and give back ``error``."""
-    await store.attempt_commands.release_claim(
-        **claim_fence(claim), retry_after_seconds=_RETRY_AFTER_S
-    )
+    await store.attempt_commands.release_claim(**claim_fence(claim))
     return error
 
 

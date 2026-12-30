@@ -4,6 +4,7 @@
 // `TIMING_DOM_MAX` bands the strip is one CSS gradient.
 
 import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
+import { TIMING_CSS } from '@/design/colors/context';
 
 export const TIMING_DOM_MAX = 600;
 
@@ -56,15 +57,6 @@ export function bandAt(bands: readonly { leftPct: number }[], pct: number): numb
   }
   return hit;
 }
-
-/** The palette's light steps for the gradient: Tailwind classes cannot be interpolated into one. */
-const TIMING_CSS: Record<TimingKind, string> = {
-  reasoning: 'rgb(147 51 234)',
-  text: 'rgb(232 121 249)',
-  toolarg: 'rgb(14 165 233)',
-  tools: 'rgb(37 99 235)',
-  unsplit: 'rgb(100 116 139)',
-};
 
 export function stripGradient(bands: readonly StripBand[], only: TimingKind | null): string {
   const runs: { color: string; start: number; end: number }[] = [];

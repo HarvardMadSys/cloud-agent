@@ -28,7 +28,7 @@ from cloud_agent_host.runtimes.pi.fork_point import (
     read_entries,
 )
 from cloud_agent_host.runtimes.pi.turn import PiTurn
-from cloud_agent_host.runtimes.unreadable import require, unreadable
+from cloud_agent_host.unreadable_fields import require, unreadable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

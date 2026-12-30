@@ -9,7 +9,8 @@ import { saveAccountLocale } from '@/lib/api/accountSelf';
 import { pinAccount } from '@/lib/api/client';
 import { markLocaleChoice, readLocaleChoice } from '@/lib/i18n/locales';
 import type { RequestFacts } from './requestFacts';
-import { Providers, useAuth, useLocale } from './index';
+import { Providers } from '@/app/Providers';
+import { useAuth, useLocale } from './index';
 
 // The root layout's payload names the account of the request that fetched it. The router may keep a
 // payload and use it again, so what it names must count for one document load alone.

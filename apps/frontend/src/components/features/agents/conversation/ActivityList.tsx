@@ -42,7 +42,7 @@ function TodoMark({ status }: { status?: string }) {
       <span
         className={
           status === 'in_progress'
-            ? 'h-2 w-2 rounded-full bg-accent'
+            ? 'h-2 w-2 rounded-full bg-status-info-mark'
             : `h-3 w-3 rounded-full border-[1.5px] ${failed ? 'border-status-error' : 'border-border-strong'}`
         }
       />

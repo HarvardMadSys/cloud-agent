@@ -50,7 +50,7 @@ export function SharedWorkspaceBadge({ sandboxId }: { sandboxId?: string | null 
         role="note"
         aria-label={t('fork.sharedWorkspace')}
         tabIndex={0}
-        className="ui-focus-ring inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-amber-50 px-1.5 text-xs font-medium text-status-warning ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:ring-amber-400/20"
+        className="ui-focus-ring inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-status-warning-tint px-1.5 text-xs font-medium text-status-warning ring-1 ring-inset ring-status-warning/20"
       >
         <svg
           aria-hidden="true"

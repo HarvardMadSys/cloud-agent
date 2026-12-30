@@ -24,7 +24,7 @@ import type { LoadCell, ServerLoad } from './serverLoad';
 import { useServersAsTable } from './serversView';
 import {
   allocationHosts,
-  existingServers as listExistingServers,
+  existingServersInUse,
   existingServerStatus,
   hostsStatus,
   isBeingCreated,
@@ -45,7 +45,15 @@ const VIEWS = [
 const QUIET = 'text-muted';
 
 /** A measured share: a thin meter and the figure, or why there is no figure. */
-function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
+function Load({
+  cell,
+  of,
+  stale,
+}: {
+  cell: LoadCell | undefined;
+  of: 'cpu' | 'memory';
+  stale: boolean;
+}) {
   if (!cell || cell.share === null) {
     return (
       <span className={QUIET} title={cell?.title ?? undefined}>
@@ -58,7 +66,7 @@ function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
       className={`inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums ${stale ? QUIET : ''}`}
       title={cell.title ?? undefined}
     >
-      <Meter share={cell.share} className="w-14 self-center" />
+      <Meter share={cell.share} of={of} className="w-14 self-center" />
       {cell.text}
     </span>
   );
@@ -74,10 +82,10 @@ function LoadCells({ load }: { load: ServerLoad | null }) {
         {load ? load.slots.text : <span className={QUIET}>None</span>}
       </td>
       <td className={DATA_TD}>
-        <Load cell={load?.cpu} stale={load?.stale ?? false} />
+        <Load cell={load?.cpu} of="cpu" stale={load?.stale ?? false} />
       </td>
       <td className={DATA_TD}>
-        <Load cell={load?.memory} stale={load?.stale ?? false} />
+        <Load cell={load?.memory} of="memory" stale={load?.stale ?? false} />
       </td>
     </>
   );
@@ -336,7 +344,7 @@ function listedServers({
         nodes: groupNodes(allocation, hosts, loadOf),
       };
     }),
-    ...listExistingServers(current, inventory, serverGroups).map((server) => ({
+    ...existingServersInUse(current, inventory, serverGroups).map((server) => ({
       provider: 'unmanaged',
       words: [server.name, ...server.members.map((member) => member.host)].join(' '),
       id: server.host,

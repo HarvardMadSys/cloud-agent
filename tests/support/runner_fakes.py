@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.turn_endings import Tries, fails_instead
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
+
+if TYPE_CHECKING:
+    from unittest.mock import Mock
+
+    from cloud_agent_host.claimed_job import ClaimedJob
+
+#: The attempt that fails a turn whose request was never answered, or whose sandbox ended.
+LAST_UNANSWERED_ATTEMPT = 3
+#: The same for a sandbox that had no process left.
+LAST_FULL_SANDBOX_ATTEMPT = 5
 
 
 class NoRuntimeDownloads:
@@ -67,3 +78,15 @@ def lease_heart(**changes: Any) -> SimpleNamespace:
     ttl = HOST_SETTINGS_BY_KEY["lease_ttl_s"].default
     state = {"cancel_requested": False, "lease_lost": False, "ttl": ttl}
     return SimpleNamespace(**{**state, "let_lease_end": lambda: None, **changes})
+
+
+def tries_of(job: ClaimedJob) -> Tries:
+    """What the control plane reads of the attempts of ``job``."""
+    return Tries(
+        attempt_no=job.attempt_no, unserved=job.unserved_attempts, unserved_s=job.unserved_s
+    )
+
+
+def decide_retries(control: Mock, job: ClaimedJob) -> None:
+    """Have the stand-in ``control`` decide by the real rules whether ``job`` is tried again."""
+    control.start_failed.side_effect = lambda reason: not fails_instead(reason, tries_of(job))

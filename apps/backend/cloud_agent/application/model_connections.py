@@ -353,14 +353,14 @@ async def claim_model_connection(
     try:
         access = await access_for_job(store.model_connections, claim)
         if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
-            await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
+            await store.attempt_commands.release_claim(**fence)
             raise waiting
         if MODEL_CONTEXT_CAPABILITY in capabilities and not access.subscription:
             length = await _context_length(store.model_connections, claim, access.connection_id)
             return access.model_copy(update={"context_length": length})
         return access
     except CredentialCipherError:
-        await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
+        await store.attempt_commands.release_claim(**fence)
         raise waiting from None
     except ModelConnectionUnusable as exc:
         await store.attempt_commands.transition(**fence, to_state=FAILED, detail=str(exc))

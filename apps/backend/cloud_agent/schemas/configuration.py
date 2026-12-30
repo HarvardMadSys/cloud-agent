@@ -1,4 +1,4 @@
-"""The published form of the configuration: the Settings pages, and one save of their values."""
+"""The published form of the configuration: the Settings pages, their values, saves and history."""
 
 from __future__ import annotations
 
@@ -80,6 +80,13 @@ class SettingDefinition(BaseModel):
     consequence: SettingConsequence | None = None
 
 
+class DocumentPlace(BaseModel):
+    """A document of the configuration."""
+
+    document: DocumentName
+    host: str | None = Field(None, description="The server, for the document server.")
+
+
 class SettingGroupView(BaseModel):
     """Settings shown together. Consecutive groups of one title are shown under it once."""
 
@@ -102,10 +109,87 @@ class SettingsPageView(BaseModel):
     groups: list[SettingGroupView]
 
 
+class ServersUsing(BaseModel):
+    """How far a saved value has reached the servers that are connected."""
+
+    using: int = Field(..., description="Servers that say they use the value for every server.")
+    online: int = Field(..., description="Servers that are connected.")
+    not_yet: list[str] = Field(
+        default_factory=list, description="Those that should use it and have not said so."
+    )
+    own: list[str] = Field(
+        default_factory=list, description="Those with a value of their own, which wins."
+    )
+
+
+class SettingState(BaseModel):
+    """What a setting is now."""
+
+    value: SettingValue | None = Field(
+        default=None, description="The saved value or the default. Absent for a secret."
+    )
+    configured: bool | None = Field(default=None, description="Of a secret, whether it is set.")
+    read_only: str | None = Field(default=None, description="Why it cannot be changed now.")
+    problem: str | None = Field(
+        default=None,
+        description="Why the stored value cannot be used; value is then the default.",
+    )
+    servers: ServersUsing | None = Field(default=None, description="For a setting of every server.")
+
+
+class DocumentState(BaseModel):
+    """The settings that are saved together, and the revision to save changes against."""
+
+    revision: int
+    settings: dict[str, SettingState] = Field(..., description="Every setting, by its key.")
+    servers: ServersUsing | None = Field(
+        default=None, description="For the sandbox archive, which servers use this revision."
+    )
+
+
 class ConfigurationResponse(BaseModel):
-    """What administrators can configure, in the order the admin pages show it."""
+    """What administrators can configure, in the order the admin pages show it, and its values."""
 
     pages: list[SettingsPageView]
+    documents: dict[DocumentName, DocumentState] = Field(
+        ..., description="All but server: one server's values are in the answer of the pool."
+    )
+
+
+class RecordedSetting(BaseModel):
+    """What one save made of one setting."""
+
+    key: str
+    secret: bool = Field(..., description="Then the values say only whether it was set.")
+    previous: SettingValue | None = Field(
+        ..., description="null on one server without a value of its own, or where final says so."
+    )
+    value: SettingValue | None
+    final: str | None = Field(
+        None, description="Why previous cannot be saved again. Absent when it can."
+    )
+
+
+class ConfigurationSave(DocumentPlace):
+    """One save of one document, from the audit trail."""
+
+    id: int
+    revision: int | None = Field(
+        None, description="A number missing between two saves is one whose record was lost."
+    )
+    by: str
+    at: datetime
+    note: str | None = None
+    changes: list[RecordedSetting]
+
+
+class ConfigurationHistoryResponse(BaseModel):
+    """Saves of the configuration, newest first."""
+
+    saves: list[ConfigurationSave]
+    next_before: int | None = Field(
+        None, description="Pass it as before for the saves that follow. Absent at the end."
+    )
 
 
 _SettingKey = Annotated[str, Field(min_length=1, max_length=128, pattern=NO_NUL_PATTERN)]
@@ -172,13 +256,6 @@ class SaveConfigurationRequest(BaseModel):
         if len({(one.document, one.host) for one in self.documents}) < len(self.documents):
             raise ValueError("each document, and each server, goes into a save once")
         return self
-
-
-class DocumentPlace(BaseModel):
-    """A document of the configuration."""
-
-    document: DocumentName
-    host: str | None = Field(None, description="The server, for the document server.")
 
 
 class SavedDocumentView(DocumentPlace):

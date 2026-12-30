@@ -45,15 +45,15 @@ these that holds.
 | Mark | Meaning |
 |---|---|
 | Amber, an exclamation mark | The run waits for its owner: an answer to a question, or a sign-in |
-| Grey, turning | Running |
+| Blue, turning | Running |
 | Grey, a clock's hands | Queued |
 | Red, a cross | The latest turn failed |
-| Blue, a check | An unread result |
+| Green, a check | An unread result |
 
 All are one 14px circle with one line in it, in the 1.2px outline of the
-sidebar's other icons (`StatusGlyph.tsx`). A mark has a colour where the owner
-has something to do or read, and is grey while the task goes on by itself.
-Each has its own line, so none depends on colour alone. A turn that is done
+sidebar's other icons (`StatusGlyph.tsx`). Each colour is that of the
+state everywhere: blue at work, green done, amber waiting for the reader, red
+failed. Each has its own line, so none depends on colour alone. A turn that is done
 has no mark once it is read, and one that was stopped has none, since they ask
 for nothing. The mark's
 label says the rest: whether the result is unread, the state and when the
@@ -758,8 +758,8 @@ was not signed in to its owner's own plan reads **Waiting for sign-in** while
 it is still the conversation's latest turn, as its sidebar row does: signing
 in is the owner's next step, and the turn's card offers it. While the agent waits for an answer to a
 question it reads **Needs review**. Its dot has the colour of the state
-(blue while the run is under way, green when done, amber when stopped or waiting for a sign-in or an
-answer, red when failed, grey while queued or stopping; `stateTones.ts`) and pulses while the run is
+(blue while the run is under way, green when done, amber when waiting for a sign-in or an
+answer, red when failed, grey when stopped, queued or stopping; `stateTones.ts`) and pulses while the run is
 live, except under reduced motion. The pill keeps one width whatever it says,
 12rem, so the title does not move as the run goes from one state to the next.
 Below 42rem it shows the time while the run is live and the state once it has
@@ -1401,7 +1401,7 @@ its name. Trajectory links a child step to its delegating step through runtime
 ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
-In Chat, a call that started a subagent is a row like any step's, with a violet
+In Chat, a call that started a subagent is a row like any step's, with a plum
 mark (`steps/SubagentStep.tsx`). It names the subagent's task, its type, how
 many calls it made and its recorded status, or how the starting call ended when
 no status is recorded, and how long the starting call took. The instructions the
@@ -2195,15 +2195,15 @@ tabs show none. The tabs inside the views, such as Git's **preview** and
 fill, which forced colours drop, so there the current one is outlined in the
 highlight colour, except while it has focus and its focus ring shows.
 
-From 1024px wide the workspace is a column beside the conversation. On a
-narrower screen it opens as a sheet over the page, at the pane's default width
-from the right edge, or across the whole screen below 640px. The page behind it
-is dimmed and cannot be reached, and its **Chat**, **Trajectory** and
-**Context** tabs go on naming the view underneath. Focus moves into the sheet
-when it opens and back to the control that opened it when it closes. The
-sheet's close button, a click on the dimmed page and Escape each close it, and
-an Escape while it is open never stops the run. Step and run details open the
-same way
+From 1024px wide the workspace is a column beside the conversation, and on a
+phone each of its tabs is a page ([On a phone](#on-a-phone)). On a screen
+between the two it opens as a sheet over the page, at the pane's default width
+from the right edge. The page behind it is dimmed and cannot be reached, and its
+**Chat**, **Trajectory** and **Context** tabs go on naming the view underneath.
+Focus moves into the sheet when it opens and back to the control that opened it
+when it closes. The sheet's close button, a click on the dimmed page and Escape
+each close it, and an Escape while it is open never stops the run. Step and run
+details open the same way
 ([`narrowSheet.tsx`](../../apps/frontend/src/components/features/agents/job-detail/narrowSheet.tsx)).
 
 The Git tab shows every changed file one after another in its own scroll,
@@ -2690,7 +2690,7 @@ files** in place of the tree and preview.
 ## On a phone
 
 The page reaches the edges of the screen, under the camera and the home bar, and
-its controls keep clear of them. `styles/tokens.css` has what is covered at each
+its controls keep clear of them. `design/tokens/edges.css` has what is covered at each
 edge as `--ui-safe-*`. The app's frame, the page and the task list each keep
 their own edge clear (`pt-safe-t`, `pb-safe-b`), so their ground is drawn to it.
 A layer over the whole window takes `top-view-t bottom-view-b` when its ground
@@ -2705,7 +2705,7 @@ these layers to what the keyboard leaves.
 
 Hover styles apply only to a pointer that can hover, since a tap would leave them
 behind: `hover:` classes by a setting in `tailwind.config.ts`, and rules in
-`styles/` by their media query, which `hoverStyles.test.ts` checks. Under a finger
+`design/styles/` by their media query, which `hoverStyles.test.ts` checks. Under a finger
 a control is tinted while it is held instead (`touch.css`), and a menu that a tap
 opened marks none of its rows.
 
@@ -2745,9 +2745,24 @@ header has: a tile for each part of the task, **Changes** with its number and
 **Context** with its share, how much of the steps Chat shows, the to-dos and
 subagents once there are any, and the task's actions, **Archive task** and
 **Permanently delete…** among them. **Stop** is there only while no message box
-shows. Trajectory and Context put their name in the bar over the task's title,
-with an arrow back to the chat in place of the task list's button. The name takes
-the focus as the part opens, and **...** as the reader comes back.
+shows. **Side chats** opens a list inside the sheet, with those that nothing was
+sent in yet, which only this browser has.
+
+Each part of a task, a tab of the workspace or a side chat as well as Trajectory
+and Context, is a page over the conversation under the bar (`PART_PAGE` in
+`narrowSheet.tsx`). It slides in from the right by its whole width while the
+conversation goes a part of the way to the left, and out the same way; a part
+opened from another fades in over it (`PaneMotion.tsx`). The conversation stays
+laid out beneath, so it keeps its place and its draft, but cannot be reached. The
+bar has the part's name over the task's title and the mark of its run, with an
+arrow back in place of the task list's button. The name takes the focus as the
+part opens, and **...** as the reader comes back.
+
+The to-dos, the subagents and a step's details are glances at what the page is
+about, so they are sheets that rise from the foot of the screen over it
+(`FOOT_SHEET` in `narrowSheet.tsx`) and leave its bar to be seen. The two lists
+are as tall as what they hold, and a step's details as tall as a sheet can be,
+so that nothing jumps from one step to the next.
 
 A task's message box is one row there: the **+** button, the text, and one round
 button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the
@@ -2772,13 +2787,21 @@ are the cards and rows of
 [`SheetList.tsx`](../../apps/frontend/src/components/ui/SheetList.tsx), on the
 `cards` ground of `DialogFrame`.
 
+## Colours and other shared values
+
+Colours, shadows, durations and typefaces are in
+[`src/design`](../../apps/frontend/src/design), and `oneHome.test.ts` refuses a
+colour written elsewhere. Its
+[`README.md`](../../apps/frontend/src/design/README.md) says which file holds
+what, what each colour means and how to change one.
+
 ## Buttons
 
 A button of words is a
 [`Button`](../../apps/frontend/src/components/ui/Button.tsx), and a link that
 looks like one takes `buttonClass(look, size)` from the same file. Each look is
 a set of classes in
-[`controls.css`](../../apps/frontend/src/styles/controls.css), never fills,
+[`controls.css`](../../apps/frontend/src/design/styles/controls.css), never fills,
 borders and corners written by hand:
 
 | `look` | Classes | Use |
@@ -2806,10 +2829,10 @@ on a solid fill with light text written by hand.
 ## Shared components
 
 A style rule for every page goes in the file of
-[`src/styles`](../../apps/frontend/src/styles) for what it styles, and inside
+[`src/design/styles`](../../apps/frontend/src/design/styles) for what it styles, and inside
 that file's `@layer` where it has one, so that a utility class still overrides
 it. A rule in a file without `@layer` beats a utility class.
-[`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files and
+[`globals.css`](../../apps/frontend/src/design/globals.css) lists the files and
 what each holds.
 
 A page is put together from the parts in
@@ -2919,7 +2942,7 @@ What parts and pages do is shared too:
 | Files dropped on a box | [`useFileDrop`](../../apps/frontend/src/components/features/agents/attachments/useFileDrop.ts) |  |
 | Drawing a change as a movement | [`AroundChange`](../../apps/frontend/src/lib/aroundChange.tsx) | With `glide.ts` for what moves, `fade.ts` for what comes and goes, and `exitGhost.tsx` for what has left the page |
 
-Tests beside the parts and in `src/styles` read the source and fail on a copy
+Tests beside the parts and in `src/design/tests` read the source and fail on a copy
 made by hand. Each lists the few places that differ on purpose, with the reason.
 Add to such a list only for a control that is something else.
 

@@ -279,6 +279,7 @@ async def _given_back(store: Any, claim: Any, sandbox: Any, **said: Any) -> Any:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="sandbox_manager_unavailable",
+        retry_after_seconds=0,
     )
     return left
 

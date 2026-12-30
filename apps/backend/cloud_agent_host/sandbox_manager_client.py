@@ -89,7 +89,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_shared.contract.call import Call, Facts, Refusal
 
 logger = get_logger("cloud_agent_host.runner")

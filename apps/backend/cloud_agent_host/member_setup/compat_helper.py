@@ -25,9 +25,9 @@ import cloud_agent_shared.model_request as model_request
 import cloud_agent_shared.protocol_compat as protocol_compat
 import cloud_agent_shared.request_prefix as request_prefix
 import cloud_agent_shared.text_tokens as text_tokens
+from cloud_agent_host.cli_connection import COMPAT_LAUNCHER
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
-from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec

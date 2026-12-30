@@ -12,11 +12,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.process_state import (
     flush_profiling_sink,
     forget_measured_interactions,
     forget_profiling,
 )
+
+from cloud_agent_shared.contract.manager_files import OPEN_PATH, WorkspacePathRequest
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -208,7 +211,7 @@ def test_candidate_operations_survive_the_real_header_parser(monkeypatch):
     assert call.call_id == "c1"
 
 
-class _RecordingClient:
+class _RecordingClient(AnswersCalls):
     """A sandbox manager that answers a fragment exactly the way the real sandbox manager does."""
 
     def __init__(
@@ -265,14 +268,15 @@ class _RecordingClient:
         """Accept the manifest re-registration a workspace request performs."""
         return None
 
-    async def files(
-        self, workspace_id: str, path: str, *, profiling: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked) -> dict[str, Any]:
         """Answer a file or directory read."""
-        self.calls.append({"op": "files", "workspace_id": workspace_id, "path": path})
+        path = asked.request.path
+        self.calls.append({"op": "files", "workspace_id": asked.workspace_id, "path": path})
         if self.delay_s:
             await asyncio.sleep(self.delay_s)
-        call = self._open(profiling, *(["files.list", "files.open"] if path else ["files.list"]))
+        candidates = ["files.list", "files.open"] if path else ["files.list"]
+        call = self._open(asked.profiling, *candidates)
         if self.fail is not None:
             raise self.fail
         with call.stage("exec"):
@@ -740,9 +744,11 @@ async def test_the_sandbox_manager_client_sends_the_selection_and_preserves_the_
     client = SandboxManagerClient(SANDBOX_MANAGER_URL, "token")
     monkeypatch.setattr(client, "_http", _http_for(_Http()))
 
-    body = await client.files("athr_1", "", profiling=_context())
+    body = await client.send(
+        OPEN_PATH, WorkspacePathRequest(path=""), profiling=_context(), workspace_id="athr_1"
+    )
 
-    assert body == {"path": "", "kind": "directory", "entries": []}
+    assert body.model_dump(exclude_unset=True) == {"path": "", "kind": "directory", "entries": []}
     assert seen[0]["headers"]["X-Agent-Operation-Profiling"]
     assert seen[0]["headers"]["X-Agent-Workspace-Token"] == "token"
 

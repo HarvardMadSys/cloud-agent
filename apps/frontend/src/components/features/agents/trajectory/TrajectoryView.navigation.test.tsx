@@ -184,13 +184,13 @@ describe('the step list’s filters', () => {
     const failed = list().querySelector<HTMLElement>('[data-step-key="tool:job-2:1:t2"]')!;
     const passed = list().querySelector<HTMLElement>('[data-step-key="tool:job-2:1:t1"]')!;
 
-    expect(failed.className).toContain('shadow-[inset_3px_0_0_0_theme(colors.rose.500)]');
-    expect(failed.className).toContain('bg-rose-50/70');
-    expect(passed.className).not.toMatch(/rose/);
+    expect(failed.className).toContain('shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))]');
+    expect(failed.className).toContain('bg-status-error-tint/60');
+    expect(passed.className).not.toMatch(/status-error/);
 
     fireEvent.click(failed);
-    expect(failed.className).toContain('shadow-[inset_3px_0_0_0_theme(colors.rose.500)]');
-    expect(failed.className).toContain('bg-rose-100');
+    expect(failed.className).toContain('shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))]');
+    expect(failed).toHaveClass('bg-status-error-tint');
   });
 });
 
@@ -221,7 +221,7 @@ describe('an edit that had nothing to change', () => {
     expect(within(skipped).queryByText('Failed')).not.toBeInTheDocument();
     expect(skipped).toHaveTextContent('no change');
     expect(skipped).not.toHaveTextContent('No changes to make');
-    expect(skipped.className).not.toMatch(/rose/);
+    expect(skipped.className).not.toMatch(/status-error/);
     expect(within(failed).getByText('Failed')).toBeInTheDocument();
     expect(chips().getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
 

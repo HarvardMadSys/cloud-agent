@@ -101,19 +101,32 @@ def _long_queued(age: str) -> str:
                       AND {first_unfinished_turn("j")}"""
 
 
-#: The hosts that claim turns now. ``$4`` is whether archives are on, ``$5`` their revision.
-_SERVING_SQL = """serving AS (
-    SELECT h.* FROM agent_runner_hosts h
-    WHERE h.status = 'online' AND h.credential_hash IS NOT NULL
-      AND h.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
-      AND h.capabilities @> '["shared-sandbox-v1"]'::jsonb
+#: Whether host ``h`` is enrolled and heard from.
+_HEARD_FROM_SQL = """h.credential_hash IS NOT NULL
+      AND h.last_heartbeat_at >= NOW() - INTERVAL '90 seconds'"""
+
+#: Whether host ``h`` could claim turns once it is online: what it says of itself, and the archive
+#: settings it applied. ``$4`` is whether archives are on, ``$5`` their revision.
+_READY_SQL = """h.capabilities @> '["shared-sandbox-v1"]'::jsonb
       AND COALESCE(h.slots_total, 1) > 0
       AND EXISTS (
           SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
           WHERE c LIKE 'shared-sandbox-deployment:%'
       )
-      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
+      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)"""
+
+#: The hosts that claim turns now.
+_SERVING_SQL = f"""serving AS (
+    SELECT h.* FROM agent_runner_hosts h
+    WHERE h.status = 'online' AND {_HEARD_FROM_SQL}
+      AND {_READY_SQL}
 )"""
+
+#: Whether host ``h`` isolates a ``waiting`` turn as its profile asks.
+_ISOLATES_SQL = "(waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)"
+
+#: Whether host ``h`` runs the release ``$1`` of the control plane, as one that takes a new chat must.
+_RUNS_THIS_RELEASE_SQL = "($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))"
 
 
 def _no_host_serves(new_sandbox: str = "TRUE") -> str:
@@ -123,14 +136,14 @@ def _no_host_serves(new_sandbox: str = "TRUE") -> str:
     """
     return f"""NOT EXISTS (
                            SELECT 1 FROM serving h
-                           WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
+                           WHERE {_ISOLATES_SQL}
                              AND (
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)
                                  OR (waiting.cold AND $4::boolean AND {new_sandbox}
                                      AND (waiting.uncontained OR h.host <> waiting.owner))
                                  OR (waiting.owner IS NULL AND {new_sandbox}
-                                     AND ($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))
+                                     AND {_RUNS_THIS_RELEASE_SQL}
                                      AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
                                           OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
                              )
