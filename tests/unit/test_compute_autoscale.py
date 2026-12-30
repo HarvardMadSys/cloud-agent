@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
 
 import pytest
 from tests.support.storage import partial_storage
@@ -13,9 +13,6 @@ from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-
-if TYPE_CHECKING:
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
 
 NOW = datetime(2026, 10, 11, 16, 0, tzinfo=UTC)
 GIB = 1024**3
@@ -283,8 +280,7 @@ class HostPool:
 
 def autoscaler(repository: Repository, hosts: HostPool) -> CloudLabAutoscaler:
     return CloudLabAutoscaler(
-        repository=cast("ComputeResourceRepository", repository),
-        store=partial_storage(host_pool=hosts),
+        store=partial_storage(compute_resources=repository, host_pool=hosts),
         expected_deployment_sha="deployment-sha",
     )
 

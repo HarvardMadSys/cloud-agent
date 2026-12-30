@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.saved_settings import adopt_settings
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
 from cloud_agent.application import compute_resources
@@ -408,7 +409,7 @@ async def compute_api(monkeypatch):
         )
     )
     commands = ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         registry=registry,
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
         cloudlab_inventory=cast("Any", cloudlab_inventory),

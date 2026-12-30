@@ -73,7 +73,6 @@ if TYPE_CHECKING:
 
     from cloud_agent.application.compute_setup import AutomaticComputeSetup
     from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
     from cloud_agent.providers.compute.compute_registry import (
         ComputeProviderRegistration,
@@ -92,6 +91,7 @@ if TYPE_CHECKING:
         UpdateComputeConnection,
         UpdateComputePolicy,
     )
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -197,21 +197,22 @@ class ComputeCommands:
     def __init__(
         self,
         *,
-        repository: ComputeResourceRepository,
+        store: Storage,
         registry: ComputeProviderRegistry,
         secrets: ComputeSecretStore,
         automatic_setup: AutomaticComputeSetup | None = None,
         cloudlab_inventory: CloudLabNodeInventory | None = None,
         bootstrap: HostBootstrap | None = None,
     ) -> None:
-        self.repository = repository
+        self.store = store
+        self.repository = store.compute_resources
         self.registry = registry
         self.secrets = secrets
         self.automatic_setup = automatic_setup
         self.cloudlab_inventory = cloudlab_inventory
         self.bootstrap = bootstrap
         self.queries = ServerQueries(
-            repository,
+            store,
             registry,
             secrets,
             observation_seconds=observation_seconds,
@@ -1113,7 +1114,7 @@ class ComputeCommands:
         allocation = await self.repository.get_allocation(operation["allocation_id"])
         if allocation is None or self.bootstrap is None:
             return False
-        return await source_holds_files(self.repository, self.bootstrap, operation, allocation)
+        return await source_holds_files(self.store, self.bootstrap, operation, allocation)
 
     async def resolve_operation(self, operation_id: str, external_id: str) -> dict[str, Any]:
         """Record a deliberate adoption; the worker verifies its provider scope before deployment."""

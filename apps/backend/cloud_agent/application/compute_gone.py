@@ -29,7 +29,7 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
-    from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
+    from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
     from cloud_agent.ports.external.compute_provider import ComputeProvider
 
 #: The code of a read that the provider answered with 404.

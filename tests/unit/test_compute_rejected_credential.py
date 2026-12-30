@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from tests.support.storage import partial_storage
 from tests.unit.test_compute_providers import CONFIG, EXPERIMENT, TOKEN, provider
 from tests.unit.test_compute_reconcile import NOW, harness
 
@@ -301,7 +302,7 @@ def _view(extends_within_seconds: int | None = None, **row: object) -> dict:
         }
     )
     queries = ServerQueries(
-        repository=SimpleNamespace(),
+        store=partial_storage(compute_resources=SimpleNamespace()),
         registry=registry,
         secrets=SimpleNamespace(configured=True),
         observation_seconds=lambda: 120,

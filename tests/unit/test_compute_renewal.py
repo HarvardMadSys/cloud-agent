@@ -16,8 +16,8 @@ from cloud_agent.application.compute_renewal import (
     not_needed,
     retry_before_end,
 )
+from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
 from cloud_agent.domain.compute_values import RenewalPolicy
-from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 
 END = NOW + timedelta(hours=2)
