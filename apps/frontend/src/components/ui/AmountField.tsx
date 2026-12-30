@@ -133,7 +133,7 @@ export function AmountField({
               setShown(written(shown.value, shown.size));
           }}
           style={digits > USUAL_DIGITS ? { width: `calc(${digits}ch + 1.5rem)` } : undefined}
-          className={`ui-input w-[104px] min-w-0 text-right tabular-nums placeholder:text-foreground ${sizes.length && !zero ? 'max-[899px]:w-[76px]' : ''}`}
+          className={`ui-input w-[104px] min-w-0 text-right tabular-nums placeholder:text-foreground ${sizes.length ? (zero ? 'max-[899px]:w-[92px]' : 'max-[899px]:w-[76px]') : ''}`}
         />
       )}
       {sizes.length > 1 ? (

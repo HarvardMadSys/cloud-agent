@@ -25,7 +25,7 @@ import {
 /** Switches and amounts take only their own width, so they stand beside the name on a phone too. */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
-  control: 'items-end max-[899px]:max-w-[188px]',
+  control: 'items-end max-[899px]:max-w-[212px]',
   controls: 'justify-end',
 };
 const UNDER = {
