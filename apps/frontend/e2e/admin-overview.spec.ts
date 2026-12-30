@@ -216,7 +216,7 @@ test.describe('beside the task list at 1,100px', () => {
   test('the running turns open as a list of just those', async ({ page }) => {
     await page.goto('/admin');
     const asked = page.waitForRequest('**/api/admin/agent/runs?*');
-    await page.getByRole('link', { name: 'Turns running 14 of 60' }).click();
+    await page.getByRole('link', { name: 'Turns running 14 of 68' }).click();
     expect(new URL((await asked).url()).searchParams.get('state')).toBe('running');
     await expect(page.getByRole('button', { name: 'Turns', pressed: true })).toBeVisible();
     await expect(page.getByText('This link')).toHaveCount(0);
@@ -303,7 +303,7 @@ test.describe('beside the task list at 1,100px', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const answer = await holdUsage(page, overviewAnswers()[USAGE]);
     await page.goto('/admin');
-    await expect(page.getByRole('link', { name: 'Turns running 14 of 60' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Turns running 14 of 68' })).toBeVisible();
     await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(6);
     const before = await boxes(page, LOWER);
     await expect(part(page, 'Most active users').getByRole('listitem')).toHaveCount(0);
