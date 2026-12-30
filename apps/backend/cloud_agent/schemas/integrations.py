@@ -83,6 +83,9 @@ class SourceControlProviderResponse(BaseModel):
     #: What ``error`` says of a connected account, for a client that words it itself:
     #: ``unreachable`` passes, and its ``repositories`` may lack some; ``reconnect`` does not.
     error_code: Literal["unreachable", "reconnect"] | None = None
+    #: Why a connection that did not end by itself has to be made again: it was made while this
+    #: deployment used another address for the provider.
+    reconnect_reason: Literal["address_changed"] | None = None
     #: The provider is still listing ``repositories``: a later read finds more.
     repositories_reading: bool = False
     #: Why ``repositories`` lacks some although the provider answered.

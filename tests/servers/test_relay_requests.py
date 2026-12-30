@@ -37,6 +37,7 @@ from cloud_agent.mcp.host import McpHost
 from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
 from cloud_agent.providers import web_search
+from cloud_agent.source_control.github_app import GITHUB_API
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import (
     mint_residency_github_token,
@@ -365,7 +366,9 @@ class _GitHub(_Relay):
     def build(self) -> FastAPI:
         app = app_module.create_github_relay_app()
         credentials = SimpleNamespace(
-            cipher=SimpleNamespace(decrypt=lambda text: self.decrypt(text)), request_timeout_s=30.0
+            api_address=GITHUB_API,
+            cipher=SimpleNamespace(decrypt=lambda text: self.decrypt(text)),
+            request_timeout_s=30.0,
         )
         app.dependency_overrides[get_agent_app_credentials] = lambda: (
             credentials if self.configured else None
