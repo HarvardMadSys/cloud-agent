@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listAdminAuditLog, type AdminAuditLogEntry } from '@/lib/api/admin';
+import { listAdminAuditLog } from '@/lib/api/admin';
 import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { configurationOf } from '@/test/settings';
@@ -142,77 +142,3 @@ it.each(['Only about', 'And about', 'Setting'])(
     expect(window.location.search).toBe(`?${link}`);
   },
 );
-
-describe('an entry about settings', () => {
-  const entry = (target_id: string, action: string, changes: object): AdminAuditLogEntry => ({
-    id: 1,
-    action,
-    category: 'settings',
-    kind: 'change',
-    actor_id: 'admin:u-me',
-    actor_type: 'admin',
-    actor_account_id: 'u-me',
-    actor_label: 'me',
-    actor_deleted: false,
-    actor_erased: false,
-    actor_token: null,
-    admin_ip: '203.0.113.9',
-    target_user_id: null,
-    subject_label: null,
-    subject_deleted: false,
-    subject_erased: false,
-    target_type: 'setting',
-    target_id,
-    target_label: null,
-    details: { changes },
-    success: true,
-    outcome: 'applied',
-    result: null,
-    result_at: null,
-    progress_at: null,
-    reason: null,
-    created_at: '2026-12-21T12:00:00Z',
-  });
-  const fact = (label: string) =>
-    within(screen.getByRole('dialog')).getByText(label, { selector: 'dt' }).nextElementSibling;
-
-  it.each([
-    {
-      of: 'Settings of the service',
-      saved: entry('application', 'agent.settings.update', {
-        'accounts.session_ttl_days': { previous: 30, value: 1 },
-      }),
-      name: 'Sign in again after',
-      href: '/admin/settings/sign-in#accounts.session_ttl_days',
-    },
-    {
-      of: 'Settings of all servers',
-      saved: entry('host_defaults', 'agent.host_settings.set', {
-        agent_timeout_s: { previous: 3600, value: 7200 },
-        // It is no setting now.
-        gone_since: { previous: 1, value: 2 },
-      }),
-      name: 'Longest turn',
-      href: '/admin/settings/sandboxes#agent_timeout_s',
-    },
-    {
-      of: 'Server setup',
-      saved: entry('server_setup', 'agent.compute.server_setup.set', {
-        'server_setup.slots': { previous: 2, value: 3 },
-      }),
-      name: 'Servers prepared for',
-      href: '/admin/settings/servers/setup#server_setup.slots',
-    },
-  ])('says $of, and leads to the row of each', async ({ of, saved, name, href }) => {
-    vi.mocked(listAdminAuditLog).mockResolvedValue({
-      entries: [saved],
-      next_before: null,
-      write_failures: { count: 0, latest_at: null },
-    });
-    render(<AdminAuditLogPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Changed/ }));
-    expect(fact('On')).toHaveTextContent(`${of}setting ${saved.target_id}`);
-    expect(await screen.findByRole('link', { name })).toHaveAttribute('href', href);
-    expect(screen.queryByRole('link', { name: 'gone since' })).toBeNull();
-  });
-});

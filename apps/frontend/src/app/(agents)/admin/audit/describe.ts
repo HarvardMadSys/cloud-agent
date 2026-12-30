@@ -454,17 +454,16 @@ function fieldName(field: string, definitions: NamedSetting[]): string {
   return name === field ? field.replace(/[._]/g, ' ') : name;
 }
 
-/** The values an entry changed, each with its field, by its key and as it is called. */
+/** The values an entry changed, each with its field. */
 export function recordedChanges(
   entry: AdminAuditLogEntry,
   definitions: NamedSetting[],
   names?: RecordNames,
-): { key: string; field: string; before: string; after: string }[] {
+): { field: string; before: string; after: string }[] {
   const save = SETTING_SAVES[entry.action];
   const show = (value: unknown, field: string) =>
     save && value === null ? save.cleared : changeValue(value, field, definitions, names);
   return auditChanges(entry.details).map(({ field, before, after: value }) => ({
-    key: field,
     field: fieldName(field, definitions),
     before: show(before, field),
     after: show(value, field),

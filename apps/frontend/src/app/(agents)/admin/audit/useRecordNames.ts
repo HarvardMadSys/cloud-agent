@@ -22,9 +22,8 @@ const ignoreDenied = () => {};
 const NO_DEFINITIONS: NamedSetting[] = [];
 
 const definitionsIn = (answer: Configuration | null): NamedSetting[] =>
-  answer?.pages.flatMap(({ key: page, groups }) =>
-    groups.flatMap(({ settings }) => settings.map((setting) => ({ ...setting, page }))),
-  ) ?? NO_DEFINITIONS;
+  answer?.pages.flatMap(({ groups }) => groups.flatMap(({ settings }) => settings)) ??
+  NO_DEFINITIONS;
 
 /** The names for the entries of a page, and what the settings are called, which this reads too. */
 export function useRecordNames(
