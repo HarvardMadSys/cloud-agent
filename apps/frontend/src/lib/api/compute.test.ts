@@ -1,18 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { renewalPolicy } from '@/test/compute';
-
 import * as client from './client';
 import {
+  extendComputeAllocation,
   importComputeResource,
   removeComputeConnection,
   removeComputeServer,
   saveComputeConnection,
-  setComputePolicy,
   type ServerRequest,
 } from './compute';
-
-const policy = renewalPolicy({ enabled: true, reason: 'Finish evaluation' });
 
 function stub(status = 200, body: unknown = {}) {
   return vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(
@@ -98,7 +94,13 @@ describe('compute API contracts', () => {
         message: 'Resource changed; review the current revision.',
       },
     });
-    await expect(setComputePolicy('resource-a', policy, 4)).rejects.toMatchObject({
+    await expect(
+      extendComputeAllocation('resource-a', {
+        request_id: 'request-a',
+        target_expires_at: '2026-10-06T08:00:00Z',
+        reason: 'Finish evaluation',
+      }),
+    ).rejects.toMatchObject({
       statusCode: 409,
       message: 'Resource changed; review the current revision.',
     });

@@ -10,6 +10,7 @@ import {
   auditChanges,
   changeField,
   changeValue,
+  definitionsFor,
   SETTING_SAVES,
   settingChanges,
   type NamedSetting,
@@ -461,10 +462,11 @@ export function recordedChanges(
   names?: RecordNames,
 ): { field: string; before: string; after: string }[] {
   const save = SETTING_SAVES[entry.action];
+  const known = definitionsFor(entry.action, definitions);
   const show = (value: unknown, field: string) =>
-    save && value === null ? save.cleared : changeValue(value, field, definitions, names);
+    save && value === null ? save.cleared : changeValue(value, field, known, names);
   return auditChanges(entry.details).map(({ field, before, after: value }) => ({
-    field: fieldName(field, definitions),
+    field: fieldName(field, known),
     before: show(before, field),
     after: show(value, field),
   }));
