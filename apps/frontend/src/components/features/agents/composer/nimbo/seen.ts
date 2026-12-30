@@ -15,6 +15,8 @@ export interface NimboSeen {
   milestone?: number;
   /** It has said where it keeps its tricks. */
   tricks?: true;
+  /** The plans, by their agents, of which it has said that the sign-in is kept. */
+  plans?: readonly string[];
 }
 
 const NOTHING: NimboSeen = {};
@@ -22,7 +24,7 @@ const NOTHING: NimboSeen = {};
 function parse(saved: string | null): NimboSeen {
   if (saved === null) return NOTHING;
   try {
-    const { visit, hello, late, newYear, milestone, tricks } = JSON.parse(saved) ?? {};
+    const { visit, hello, late, newYear, milestone, tricks, plans } = JSON.parse(saved) ?? {};
     return {
       ...(Number.isFinite(visit) && { visit }),
       ...(hello === true && { hello }),
@@ -30,6 +32,7 @@ function parse(saved: string | null): NimboSeen {
       ...(Number.isFinite(newYear) && { newYear }),
       ...(Number.isFinite(milestone) && { milestone }),
       ...(tricks === true && { tricks }),
+      ...(Array.isArray(plans) && { plans: plans.filter((plan) => typeof plan === 'string') }),
     };
   } catch {
     return NOTHING;

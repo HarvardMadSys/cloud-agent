@@ -299,7 +299,7 @@ def test_a_start_creates_the_experiment_and_reports_it() -> None:
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
-                "operations": ["attempt.startup", "terminal.open", "files.list", "files.open"],
+                "operations": ["terminal.open", "files.list", "files.open"],
                 "target": {"host": HOST},
                 "duration_seconds": 600,
             },
@@ -321,6 +321,27 @@ def test_a_start_creates_the_experiment_and_reports_it() -> None:
     assert storage.audit.entries[-1]["action"] == "agent.profiling.start"
 
 
+def test_a_page_of_the_release_before_is_told_that_startups_are_not_measured() -> None:
+    """A page that was open at the upgrade offers them until it reads the control again."""
+    storage = _FakeStorage()
+    with _client(storage) as client:
+        offered = client.get("/admin/agent/profiling-control").json()["operations"]["selectable"]
+        response = client.post(
+            "/admin/agent/profiling-runs",
+            json={
+                "request_id": "req-1",
+                "expected_revision": 0,
+                "operations": ["attempt.startup", "files.open"],
+                "target": {},
+                "duration_seconds": 600,
+            },
+        )
+    assert set(offered) == {"terminal_open", "file_access"}
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["message"] == "unknown operation: attempt.startup"
+    assert storage.profiling_control.runs == {}
+
+
 def test_a_stale_revision_is_refused_with_the_number_to_re_read() -> None:
     """Two administrators, one experiment: the loser is told how to recover."""
     storage = _FakeStorage()
@@ -330,7 +351,7 @@ def test_a_stale_revision_is_refused_with_the_number_to_re_read() -> None:
             json={
                 "request_id": "req-1",
                 "expected_revision": 0,
-                "operations": ["attempt.startup"],
+                "operations": ["terminal.open"],
                 "target": {},
                 "duration_seconds": 600,
             },

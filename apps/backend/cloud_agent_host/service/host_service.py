@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from cloud_agent_host.claimed_job import ClaimedJob, ClaimUnreachable
+from cloud_agent_host.claimed_job import ClaimUnreachable
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
@@ -34,7 +34,6 @@ from cloud_agent_host.host_capacity import (
 from cloud_agent_host.local_settings import _runner_local_settings, low_storage_error
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.loops import HostLoops
-from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
 from cloud_agent_host.memory_room import (
     MemoryProbe,
     MemoryRoom,
@@ -82,7 +81,6 @@ from cloud_agent_host.service.host_runtime import (
     default_slots,
     requested_slots,
 )
-from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
 from cloud_agent_host.service.retained_sandbox_stop import RetainedSandboxStopWorker
 from cloud_agent_host.service.runner_stop import (
@@ -93,7 +91,6 @@ from cloud_agent_host.service.runner_stop import (
 from cloud_agent_host.service.runtime_qualification import HostQualification
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
 from cloud_agent_host.service.turn_launch import CLAIM_KEY, TurnSpare, spawn_turn
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_loops import RUNNER_LOOPS, HostLoopReport
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.sandbox_manager_wire import heartbeat_members
@@ -107,10 +104,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.service.enrollment import HostIdentity
 
 logger = get_logger("cloud_agent_host.runner")
-
-#: One attempt's startup, from the claim request to the prompt's handover; the
-#: name an experiment lists in its run descriptor's ``operations``.
-STARTUP_OPERATION = "attempt.startup"
 
 
 def _jittered(interval_s: float) -> float:
@@ -1004,16 +997,10 @@ class _ClaimLoop:
         # A distinct lease owner per turn, so logs can tell concurrent ones apart.
         self.claims += 1
         turn_worker_id = f"{self.config.worker_id}-{self.claims}"
-        # Selected before the request: the wait for a claim is part of the startup.
-        measurement = operation_profiling.start_operation(
-            operation=STARTUP_OPERATION,
-            host=self.config.host,
-            worker_id=turn_worker_id,
-        )
         # The claim is the first stage of a startup, which has no process of its own yet.
         log = StageLog()
         with log.stage(CLAIM):
-            answer = self._claim(turn_worker_id, measurement)
+            answer = self._claim(turn_worker_id)
         if answer is None:
             return
         attestation, payload = answer
@@ -1023,7 +1010,6 @@ class _ClaimLoop:
             logger.info("%s", recovered, extra={"event": "agent_claims_accepted_again"})
         if payload is None:
             self._passed()
-            operation_profiling.discard(measurement)
             if self.environment_tests is not None:
                 self.environment_tests.poll(
                     self.pool.credential,
@@ -1044,38 +1030,33 @@ class _ClaimLoop:
                 turns=self.turns,
                 base_url=self.config.base_url,
                 worker_id=turn_worker_id,
-                measurement=_bound_measurement(measurement, payload),
                 host_settings=self.runtime_settings.turn_settings(),
                 client=self.client,
                 claimed=log.told()[0],
             )
             self._passed("" if accepted else "turn_not_accepted")
 
-    def _claim(
-        self, turn_worker_id: str, measurement: operation_profiling.Measurement | None
-    ) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+    def _claim(self, turn_worker_id: str) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
         """The proof presented and the turn got, if any; ``None`` for a failed claim."""
         tick_s = self.config.tick_s
         try:
-            with operation_profiling.span(measurement, "claim"):
-                # The environment-test claim after an empty one presents it too.
-                attestation = claim_attestation(
-                    self.config.backend,
-                    sandbox_archive_settings_applied_revision=self.archive_settings.report(),
-                    host_settings=self.runtime_settings.turn_settings(),
-                    storage_low=bool(self.status.new_sandbox_error),
-                )
-                payload = claim_payload(
-                    base_url=self.config.base_url,
-                    host_credential=self.pool.credential,
-                    worker_id=turn_worker_id,
-                    lease_ttl=self.runtime_settings.turn_settings()["lease_ttl_s"],
-                    attestation=attestation,
-                    client=self.client,
-                )
+            # The environment-test claim after an empty one presents it too.
+            attestation = claim_attestation(
+                self.config.backend,
+                sandbox_archive_settings_applied_revision=self.archive_settings.report(),
+                host_settings=self.runtime_settings.turn_settings(),
+                storage_low=bool(self.status.new_sandbox_error),
+            )
+            payload = claim_payload(
+                base_url=self.config.base_url,
+                host_credential=self.pool.credential,
+                worker_id=turn_worker_id,
+                lease_ttl=self.runtime_settings.turn_settings()["lease_ttl_s"],
+                attestation=attestation,
+                client=self.client,
+            )
         except ClaimUnreachable as exc:
             self._passed("control_plane_unreachable")
-            operation_profiling.discard(measurement)
             logger.warning(
                 "control plane unreachable, retrying: %s",
                 exc,
@@ -1086,7 +1067,6 @@ class _ClaimLoop:
         except httpx.HTTPStatusError as exc:
             self._passed("claim_refused")
             # Refused: wait longer each time, and say why only when that changes.
-            operation_profiling.discard(measurement)
             delay, report = self.refusals.refused(exc.response)
             if report is not None:
                 logger.warning(
@@ -1102,7 +1082,6 @@ class _ClaimLoop:
             return None
         except Exception as exc:
             self._passed("claim_failed")
-            operation_profiling.discard(measurement)
             logger.warning(
                 "claim failed unexpectedly: %s",
                 exc,
@@ -1191,43 +1170,12 @@ def run_forever(
     return 0
 
 
-def _bound_measurement(
-    measurement: operation_profiling.Measurement | None, payload: dict[str, Any]
-) -> operation_profiling.Measurement | None:
-    """Apply the target filter to a selection, now that the turn is known.
-
-    One out of scope gives its slot back: it must not spend the experiment.
-    """
-    if measurement is None:
-        return None
-    try:
-        job = ClaimedJob.from_response(payload)
-    except (KeyError, TypeError, ValueError):
-        # The child's problem to decline.
-        operation_profiling.discard(measurement)
-        return None
-    if not operation_profiling.bind(
-        measurement,
-        attempt_id=job.attempt_id,
-        job_id=job.job_id,
-        thread_id=job.thread_id,
-        sandbox_id=str((job.thread_sandbox or {}).get("sandbox_id") or "") or None,
-        runtime_id=job.runtime,
-        runtime_version=job.runtime_version,
-        execution_profile=job.execution_profile,
-    ):
-        operation_profiling.discard(measurement)
-        return None
-    return measurement
-
-
 def _hand_over_turn(
     payload: dict[str, Any],
     *,
     turns: TurnPool,
     base_url: str,
     worker_id: str,
-    measurement: operation_profiling.Measurement | None,
     host_settings: Mapping[str, float],
     client: httpx.Client,
     claimed: Mapping[str, Any] | None = None,
@@ -1240,35 +1188,9 @@ def _hand_over_turn(
     control plane decides under the retained-session rules.
     """
     job_id = str(payload.get("job_id") or "")
-    try:
-        delivery_job = ClaimedJob.from_response(payload)
-    except (KeyError, TypeError, ValueError):
-        delivery_job = None
-
-    def deliver(outcome_stage: str) -> None:
-        operation_profiling.finish(measurement, outcome="incomplete", failure_stage=outcome_stage)
-        if delivery_job is not None:
-            enqueue_delivery(
-                measurement,
-                job=delivery_job,
-                base_url=base_url,
-                drain_s=DELIVERY_HANDOFF_DRAIN_S,
-            )
-
-    # The child runs the part worth measuring; the parent holds the budget slot.
-    context = operation_profiling.handoff_context(measurement)
-    if measurement is not None and context is None:
-        measurement.expired = measurement.expired or measurement.past_deadline()
-        deliver(
-            "expired_before_handoff"
-            if measurement.expired
-            else "selection_unavailable_before_handoff"
-        )
-        measurement = None
     payload = {
         **payload,
         "_worker_id": worker_id,
-        **({"_profiling": context} if context else {}),
         # Fixed for the turn: a change on the admin page never lands mid-turn.
         **({"_host_settings": dict(host_settings)} if host_settings else {}),
         **({CLAIM_KEY: dict(claimed)} if claimed else {}),
@@ -1285,13 +1207,8 @@ def _hand_over_turn(
         )
         result = LaunchResult(LAUNCH_UNCERTAIN, None, f"{type(exc).__name__}: {exc}")
     if result.outcome == LAUNCH_STARTED:
-        # The child owns the record now; the budget slot stays spent.
-        if measurement is not None:
-            measurement.finished = True
-            measurement.reserved = False
         return True
     if result.outcome == LAUNCH_UNCERTAIN:
-        deliver("handover_uncertain")
         logger.warning(
             "agent_turn_handover_uncertain",
             extra={
@@ -1301,7 +1218,6 @@ def _hand_over_turn(
             },
         )
         return False
-    deliver("not_started")
     worker_token = str(payload.get("worker_token") or "")
     released = bool(worker_token) and release_turn(
         base_url=base_url,

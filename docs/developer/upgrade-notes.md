@@ -940,9 +940,6 @@ them changes stored data.
 - **Next pages.** A next-page cursor of the conversation list or of a
   conversation search issued before the upgrade is refused. Loading the list
   again starts from its first page.
-- **Profiling samples.** While operation profiling collects, each record a host
-  of the previous release delivers is refused with 422, and the host drops that
-  sample. Stop collection for the rollout to keep the samples whole.
 
 ### The tunnel firewall on the control-plane machine
 
@@ -1318,6 +1315,25 @@ three.
 `python -m cloud_agent.deployment.import_accounts`. The old names are gone. The
 arguments, the output and what each writes are the same. No deployment script of
 this repository runs either; change the name in your own scripts.
+
+### Measurement no longer times startups
+
+Every turn records [the stages of its startup](operations.md#the-stages-of-every-startup),
+which **Admin → Measurements** shows under **Startup**. What **Turn on** collects
+is about terminals and files only. The startup samples that earlier releases
+stored stay in the list of **Terminals and files**.
+
+- **Collection that is on at the upgrade** goes on with the terminals or files it
+  names, and goes on naming startup too. If it names startup alone, the control
+  plane turns it off when it starts, with the reason *every turn records its own
+  startup*.
+- **A static run** (`AGENT_OPERATION_PROFILING_RUN`) can go on naming
+  `attempt.startup`, for which nothing is collected.
+- **Hosts and the control plane** can be updated in either order. A host of the
+  release before goes on sending the startups that it measures, and the updated
+  control plane keeps none of them. An updated host sends none.
+- **An Admin page from before the upgrade** that asks to measure startup is
+  refused with 422, until it has been reloaded.
 
 ### Records stored by earlier builds
 

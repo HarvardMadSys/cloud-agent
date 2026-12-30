@@ -34,7 +34,6 @@ from cloud_agent_host.github_relay_env import residency_github_launch
 from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
 from cloud_agent_host.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
 from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
 from cloud_agent_host.sandbox_manager_client import (
@@ -49,7 +48,6 @@ from cloud_agent_host.service.attempt_lease import (
     send_failure,
     send_finish,
 )
-from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.source_preparation import (
     GitSourcePrefetch,
     SourceRequest,
@@ -116,7 +114,6 @@ from cloud_agent_host.turn.turn_stream import (
     _TurnOutcome,
 )
 from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_members import (
     DISK_FULL,
     SETTLE,
@@ -125,7 +122,6 @@ from cloud_agent_shared.contract.manager_members import (
 )
 from cloud_agent_shared.contract.manager_start import CheckpointRead
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
-from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
@@ -202,17 +198,16 @@ def _run_shared_live_attempt(
     backend: SandboxBackend,
     host: str | None,
     finish_attempt: Any,
-    measurement: operation_profiling.Measurement | None = None,
     host_settings: Mapping[str, float] | None = None,
     startup: StartupStages | None = None,
 ) -> int:
     """Deliver one chat turn to its supervisor-owned resident CLI member.
 
     A setting absent from ``host_settings`` is read from this process's environment. ``startup``
-    began before, with ``measurement``; without it, one begins here.
+    began before; without it, one begins here.
     """
     settings = host_settings or {}
-    startup = startup or StartupStages(measurement)
+    startup = startup or StartupStages()
     startup.mark("validate")
     try:
         plan = plan_group(job, backend=backend, host=host, settings=settings)
@@ -255,7 +250,7 @@ class _SharedLiveAttempt:
 
     A stage returns the attempt's exit code when the attempt ends there, or
     ``None`` to go on. Whatever ends it, :meth:`run` releases or settles the
-    group exactly once and reports the measurement.
+    group exactly once.
     """
 
     # Set by the stages, each before any later stage or cleanup reads it.
@@ -292,7 +287,6 @@ class _SharedLiveAttempt:
         self.heart = heart
         self.finish_attempt = finish_attempt
         self.startup = startup
-        self.measurement = startup.measurement
         self.settings = settings
         self.mcp_url = plan.mcp_url
         self.manager = plan.manager
@@ -447,15 +441,8 @@ class _SharedLiveAttempt:
             stopped=self._cancelled,
         )
         self.supervisor = supervisor = sandbox_manager_from_env()
-        # One fragment per request. A refused one did work of its own, so the
-        # record owes its fragment and says it is missing.
-        acquire_calls: list[str | None] = []
 
         def acquire(conflict_wait_s: float | None) -> dict[str, Any]:
-            acquire_call = operation_profiling.expect_fragment(
-                self.measurement, SANDBOX_MANAGER_PRODUCER, "supervisor_acquire"
-            )
-            acquire_calls.append(acquire_call)
             # Before each request, so a proof made during it is never taken for younger than it is.
             self.acquire_started = time.monotonic()
             return self.startup.call(
@@ -467,7 +454,6 @@ class _SharedLiveAttempt:
                 has_settled_context=self.has_context,
                 members=self.manifest,
                 expected_container_id=self.reservation.get("container_id"),
-                profiling=operation_profiling.measurement_context(self.measurement, acquire_call),
                 start_seq=self.reservation.get("start_seq"),
                 restore=self.restore,
                 environment_snapshot=(
@@ -519,12 +505,12 @@ class _SharedLiveAttempt:
         if self.restore is not None:
             # The host made the container from it, whatever fails from here on.
             self.checkpoint_valid = True
-        self._accept_lease(lease, acquire_calls[-1])
+        self._accept_lease(lease)
         self.startup_container_action = acquire_container_action(refusals, self.container_action)
         self.startup.learn(container_action=self.startup_container_action)
         return None
 
-    def _accept_lease(self, lease: dict[str, Any], acquire_call: str | None) -> None:
+    def _accept_lease(self, lease: dict[str, Any]) -> None:
         # Whether this attempt or an earlier one created it, the workspace must be kept.
         self.from_snapshot = bool(lease.get("environment_snapshot_id"))
         if self.snapshot is not None:
@@ -534,14 +520,6 @@ class _SharedLiveAttempt:
                 else str(lease.get("environment_snapshot_failure") or "unavailable")
             )
         self.container_action = str(lease.get("container_action") or "unknown")
-        # Durations, not offsets, so they hang off the stage they happened in.
-        operation_profiling.record_fragment(
-            self.measurement,
-            producer=SANDBOX_MANAGER_PRODUCER,
-            call_id=acquire_call,
-            stage="supervisor_acquire",
-            response=lease,
-        )
         if int(lease["activation_generation"]) != self.activation_generation:
             raise SandboxError("shared supervisor returned the wrong activation generation")
         if self.reservation.get("container_id") not in {None, lease.get("container_id")}:
@@ -858,8 +836,7 @@ class _SharedLiveAttempt:
         launch = self._resident_launch()
         self.restore_point = RestorePointRequest(self)
         self.begin_stage("resident_start")
-        resident_descriptor, resident_call = probe_live_resident(
-            self.measurement,
+        resident_descriptor = probe_live_resident(
             supervisor,
             lease=self.lease,
             thread_id=self.job.thread_id,
@@ -871,13 +848,12 @@ class _SharedLiveAttempt:
             opened = open_resident_signed_in(self, launch)
             if opened is None:
                 return 0
-            launch, resident_descriptor, resident_call = opened
+            launch, resident_descriptor = opened
         else:
-            # What the process was started with and this turn was never sent. Taken out of the
-            # answer, which the measurement reads next.
+            # What the process was started with and this turn was never sent.
             self.control.add_secrets(resident_descriptor.pop("launch_secrets", {}))
         self.launch = launch
-        self._record_resident(resident_descriptor, resident_call)
+        self._record_resident(resident_descriptor)
         return None
 
     def _give_kept_login(
@@ -974,7 +950,7 @@ class _SharedLiveAttempt:
 
     def _open_resident(
         self, launch: ResidentLaunch, *, signed_in_here: bool = False
-    ) -> tuple[ResidentLaunch, dict[str, Any], str | None]:
+    ) -> tuple[ResidentLaunch, dict[str, Any]]:
         """Open a residency for a new CLI process and start it under that residency.
 
         ``signed_in_here``: the owner has signed in since the claim, in this chat. The kept
@@ -1012,26 +988,17 @@ class _SharedLiveAttempt:
         )
         # Masked from here on, before the process starts.
         self.control.add_secrets(launch_secrets(launch))
-        resident_call = operation_profiling.expect_fragment(
-            self.measurement, SANDBOX_MANAGER_PRODUCER, "resident_start"
-        )
         try:
             resident_descriptor = self.startup.call(
-                supervisor.ensure_shared_resident,
-                job.thread_id,
-                token=token,
-                launch=launch,
-                profiling=operation_profiling.measurement_context(self.measurement, resident_call),
+                supervisor.ensure_shared_resident, job.thread_id, token=token, launch=launch
             )
         except SandboxManagerError as exc:
             report_refused_start_models(self.control, job, exc)
             self.context_invalid = self._chat_is_gone(exc)
             raise
-        return launch, resident_descriptor, resident_call
+        return launch, resident_descriptor
 
-    def _record_resident(
-        self, resident_descriptor: dict[str, Any], resident_call: str | None
-    ) -> None:
+    def _record_resident(self, resident_descriptor: dict[str, Any]) -> None:
         self.context_status = str(resident_descriptor.get("context_status") or self.context_status)
         if self.context_status not in {"new", "live", "restored"}:
             raise SandboxError(
@@ -1039,13 +1006,6 @@ class _SharedLiveAttempt:
             )
         process_generation = int(resident_descriptor["process_generation"])
         resident_action = str(resident_descriptor.get("resident_action") or "unknown")
-        operation_profiling.record_fragment(
-            self.measurement,
-            producer=SANDBOX_MANAGER_PRODUCER,
-            call_id=resident_call,
-            stage="resident_start",
-            response=resident_descriptor,
-        )
         facts = startup_facts(
             self.startup_container_action,
             resident_action,
@@ -1054,14 +1014,6 @@ class _SharedLiveAttempt:
             imported_base=bool(self.imported_base),
         )
         self.startup.learn(**facts)
-        if self.measurement is not None:
-            operation_profiling.set_attributes(
-                self.measurement,
-                context_status=self.context_status,
-                process_generation=process_generation,
-                container_id=str(self.lease["container_id"]),
-                **facts,
-            )
         continuity: tuple[str | None, str] = (None, "new")
         if self.context_status == "live":
             continuity = ("hot", "live")
@@ -1111,12 +1063,6 @@ class _SharedLiveAttempt:
             # The last startup stage: a failure inside the turn is not one.
             self.begin_stage("prompt_dispatch")
             self.stage = "turn_stream"
-
-            def frozen(sample: operation_profiling.Measurement) -> None:
-                enqueue_delivery(
-                    sample, job=job, base_url=control._base, drain_s=DELIVERY_HANDOFF_DRAIN_S
-                )
-
             outcome = _stream_shared_agent_turn(
                 supervisor=supervisor,
                 job=job,
@@ -1124,9 +1070,7 @@ class _SharedLiveAttempt:
                 heart=self.heart,
                 lease_token=token,
                 timeout_s=host_setting("agent_timeout_s", self.settings),
-                measurement=self.measurement,
                 startup=self.startup,
-                on_frozen=frozen,
                 on_saved_session=self._keep_saved_session,
             )
             result_frame = outcome.result_frame
@@ -1341,7 +1285,6 @@ class _SharedLiveAttempt:
         self.workspace_prepared = False  # no marker without the lease
         self.startup.leave()
         self.failure_detail = "attempt lease lost during shared live execution"
-        operation_profiling.finish(self.measurement, outcome="lease_lost", failure_stage=self.stage)
         return 3
 
     def _hand_back(self, exc: HandBack) -> int:
@@ -1377,13 +1320,6 @@ class _SharedLiveAttempt:
         return 2
 
     def _close(self) -> None:
-        # A path that stopped before the prompt handoff still reports the stage
-        # it stopped at; after a dispatch this is a no-op.
-        operation_profiling.finish(
-            self.measurement,
-            outcome="failed" if self.failure_detail else "incomplete",
-            failure_stage=self.stage,
-        )
         if not self.settled and not self.abandoned:
             self._abandon_before_finish(
                 lost=self.turn_admitted or self.context_invalid, detail=self.failure_detail
@@ -1488,7 +1424,6 @@ class _SharedLiveAttempt:
         if not self.heart.cancel_requested:
             return False
         self.failure_detail = "cancelled by owner before prompt admission"
-        operation_profiling.finish(self.measurement, outcome="cancelled", failure_stage=self.stage)
         self._abandon_before_finish(lost=False, detail=self.failure_detail)
         self._finish_decided("cancelled", "cancelled by owner", base_sha)
         return True

@@ -5771,7 +5771,6 @@ export interface ApiSchemas {
   /** The operations each checkbox selects; none is sent when the Admin API does not control. */
   SelectableOperations: {
     file_access?: string[];
-    sandbox_startup?: string[];
     terminal_open?: string[];
   };
   /** The identity and revision selected for one immutable turn. */
@@ -7012,17 +7011,6 @@ export interface ApiSchemas {
   /** Whether to mark the chat's login with the copy's digest; ``false`` if another came first. */
   WorkerKeepLoginResponse: {
     kept: boolean;
-  };
-  /** One finished measurement, opaque here: the route validates the record. */
-  WorkerMeasurementRequest: {
-    record: Record<string, unknown>;
-    run?: Record<string, unknown> | null;
-  };
-  /** What became of one measurement; a refused one must not be retried. */
-  WorkerMeasurementResponse: {
-    measurement_id?: string | null;
-    reason?: string | null;
-    result: 'stored' | 'duplicate' | 'conflict' | 'run_conflict' | 'rejected';
   };
   /** The notes a chat's agent keeps in its sandbox, as the turn left them. */
   WorkerNativeMemoriesRequest: {

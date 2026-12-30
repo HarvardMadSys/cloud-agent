@@ -12,12 +12,9 @@ from unittest.mock import Mock
 import httpx
 import pytest
 from tests.support.process_backend import ProcessBackend
-from tests.support.process_state import forget_profiling
 from tests.support.runner_fakes import lease_heart
 from tests.unit.test_agent_runner import (
     _configure_host,
-    _enable_profiling,
-    _profiled_measurement,
     _run_shared_boundary_case,
     _Supervisor,
 )
@@ -36,14 +33,13 @@ from cloud_agent_host.session_lifecycle import MANAGER_STOPPING
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
 from cloud_agent_host.turn.startup_requests import HandBack
 from cloud_agent_host.turn.startup_stages import StartupStages
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_start import StagesHad
 from cloud_agent_shared.shared_protocol import SANDBOX_STOPPED
 from cloud_agent_shared.trajectory.spans import fold
 from cloud_agent_shared.trajectory.stages import CLAIM, STAGE, StageLog
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
     from cloud_agent_host.normalized_event import NormalizedEvent
 
@@ -62,13 +58,6 @@ _FOLLOW_UP = [
     "prompt_admission",
     "prompt_dispatch",
 ]
-
-
-@pytest.fixture(autouse=True)
-def _no_leftover_profiling() -> Iterator[None]:
-    forget_profiling()
-    yield
-    forget_profiling()
 
 
 class _Told:
@@ -132,8 +121,6 @@ def _to_the_prompt(
         frames = [{"kind": "result", "status": "completed", "exit_code": 0}]
         supervisor.start_shared_turn = _Supervisor(frames).start_shared_turn
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-        # Its thread would try again, and sleep, into the tests after this one.
-        monkeypatch.setattr(shared_live_attempt, "enqueue_delivery", Mock())
         if then is not None:
             then(control, supervisor, finish)
 
@@ -207,6 +194,42 @@ def test_a_turn_tells_the_stages_of_its_startup_and_those_of_the_sandbox_manager
         assert abs(end - following) < timedelta(milliseconds=1)
 
 
+@pytest.mark.parametrize(
+    ("container_action", "resident_action", "path"),
+    [
+        # The container was created by this activation.
+        ("create", "new", "new_group"),
+        # It existed, was stopped, and this activation started it.
+        ("start", "resume", "resume_stopped"),
+        # It was running; only the member's CLI was reopened.
+        ("reuse", "resume", "resume_running"),
+        # Actions that do not identify a path name none, rather than a guess.
+        ("unknown", "reuse", None),
+        # A running container with no reported resident action says nothing
+        # about how the CLI got there, so it does not become a resume.
+        ("reuse", "unknown", None),
+    ],
+)
+def test_a_startups_path_comes_from_the_actions_the_sandbox_manager_reported(
+    monkeypatch, container_action, resident_action, path
+) -> None:
+    """The four paths differ by what was done, not by how long it took."""
+    told = _Told()
+    result, *_ = _follow_up(
+        monkeypatch,
+        startup=_startup(told),
+        container_action=container_action,
+        resident_action=resident_action,
+    )
+
+    assert result == 0
+    facts = told.spans()[0].facts
+    assert facts.get("startup_path") == path
+    # What is not known is left out.
+    assert facts.get("container_action", "unknown") == container_action
+    assert facts.get("resident_action", "unknown") == resident_action
+
+
 def test_the_owners_environment_is_a_stage_of_its_own(monkeypatch) -> None:
     told = _Told()
     monkeypatch.setattr(
@@ -238,104 +261,6 @@ def test_a_startup_is_over_before_the_agents_first_event(monkeypatch) -> None:
 
     assert order.index("stage:startup") + 1 == order.index("turn_started")
     assert not [entry for entry in order[order.index("turn_started") :] if "stage" in entry]
-
-
-class _FakeTime:
-    """A clock that only the work of a startup moves, never by whole milliseconds."""
-
-    def __init__(self) -> None:
-        self.began = datetime.now(UTC).timestamp()
-        self.ns = 5_000_000_000
-        self.step = 0
-
-    def works(self) -> None:
-        self.step += 1
-        self.ns += 1_700_300 * self.step + 333_333
-
-    def monotonic_ns(self) -> int:
-        return self.ns
-
-    def monotonic(self) -> float:
-        return self.ns / 1_000_000_000
-
-    def time(self) -> float:
-        return self.began + self.monotonic()
-
-    def sleep(self, _seconds: float) -> None: ...
-
-
-def test_the_spans_of_a_startup_agree_with_its_measurement(monkeypatch, tmp_path) -> None:
-    """Stage by stage, for as long as both exist."""
-    clock = _FakeTime()
-    monkeypatch.setattr(operation_profiling, "time", clock)
-    _enable_profiling(monkeypatch, tmp_path / "startup.jsonl")
-    measurement = _profiled_measurement()
-    assert measurement is not None
-    told = _Told()
-    kept: list[Any] = []
-
-    def manager(control: Any, supervisor: Any, _finish: Any) -> None:
-        def timed(call: str, *names: str) -> None:
-            answer = getattr(supervisor, call).side_effect
-
-            def works(*args: Any, **kwargs: Any) -> dict[str, Any]:
-                recorder = operation_profiling.StageRecorder()
-                observer = operation_profiling.timed_by(StageLog(clock), recorder)
-                clock.works()
-                for name in names:
-                    with operation_profiling.substage(observer, name):
-                        clock.works()
-                kept.append(recorder.stages)
-                return {
-                    **answer(*args, **kwargs),
-                    "stages": recorder.stages,
-                    "startup_stages": recorder.log.told(),
-                }
-
-            getattr(supervisor, call).side_effect = works
-
-        timed("acquire_shared", "container_create", "group_network", "host_rules")
-        timed("ensure_shared_resident", "cli_spawn")
-        reserve = control.reserve_chat_sandbox.side_effect
-        control.reserve_chat_sandbox.side_effect = lambda seed: clock.works() or reserve(seed)
-        for call in ("suspend_terminals", "resume_terminals", "append_event"):
-            getattr(control, call).side_effect = lambda *_args: clock.works()
-
-        def bridge(*, observer: Any) -> None:
-            with operation_profiling.substage(observer, "guest_network_sync"):
-                clock.works()
-
-        retained = shared_live_attempt.RetainedChatBackend(None, None)
-        retained.require_network.side_effect = bridge
-
-    _follow_up(
-        monkeypatch,
-        measurement=measurement,
-        startup=_startup(told, measurement=measurement),
-        configure=_to_the_prompt(monkeypatch, manager),
-    )
-
-    record = measurement.frozen_payload
-    assert record is not None and record["collection_complete"] is True
-    spans = told.spans()
-    startup = spans[0]
-    stages = [span for span in spans if span.parent == startup.no]
-    assert [span.name for span in stages] == [stage["stage"] for stage in record["stages"]]
-    below = 0
-    for span, stage in zip(stages, record["stages"], strict=True):
-        assert abs(span.duration_ms * 1000 - stage["duration_us"]) < 1000, span.name
-        inside = [child for child in spans if child.parent == span.no]
-        assert [child.name for child in inside] == [
-            child["stage"] for child in stage.get("children", [])
-        ]
-        for child, measured in zip(inside, stage.get("children", []), strict=True):
-            below += 1
-            assert abs(child.duration_ms * 1000 - measured["duration_us"]) < 1000, child.name
-    assert below == 5
-    assert sum(span.duration_ms for span in stages) > 100, "the clock moved"
-    # The measurement of this test starts with the runner; the whole is as long in both.
-    assert abs(startup.duration_ms * 1000 - record["duration_us"]) < 1000
-    assert startup.facts["startup_path"] == record["facts"]["startup_path"]
 
 
 def test_a_new_chats_clone_runs_beside_the_other_stages(monkeypatch) -> None:
@@ -422,6 +347,23 @@ def test_a_failed_call_leaves_its_stages_under_the_stage_that_failed(monkeypatch
         "container_create": "failed",
     }
     control.abandon_chat_sandbox.assert_called_once()
+
+
+def test_a_prompt_that_the_agent_does_not_get_fails_the_last_stage(monkeypatch) -> None:
+    told = _Told()
+
+    def refuse(_control: Any, supervisor: Any, _finish: Any) -> None:
+        supervisor.start_shared_turn = Mock(side_effect=SandboxManagerError(409, "turn rejected"))
+
+    result, *_ = _follow_up(
+        monkeypatch, startup=_startup(told), configure=_to_the_prompt(monkeypatch, refuse)
+    )
+
+    assert result == 2
+    assert told.tree()["startup"] == _FOLLOW_UP
+    states = told.states()
+    assert [name for name in _FOLLOW_UP if states[name] != "done"] == ["prompt_dispatch"]
+    assert states["prompt_dispatch"] == states["startup"] == "failed"
 
 
 def test_a_call_without_an_answer_leaves_the_runners_stage_alone(monkeypatch) -> None:
@@ -557,21 +499,12 @@ def test_a_failure_to_record_changes_nothing_for_the_turn(monkeypatch) -> None:
 # ── the control plane and the host of two releases ────────────────────
 
 
-def test_a_control_plane_that_does_not_read_stages_is_sent_none(monkeypatch, tmp_path) -> None:
-    """The turn is measured as before."""
-    _enable_profiling(monkeypatch, tmp_path / "startup.jsonl")
-    measurement = _profiled_measurement()
+def test_a_control_plane_that_does_not_read_stages_is_sent_none(monkeypatch) -> None:
     told = _Told()
-    result, *_ = _follow_up(
-        monkeypatch,
-        measurement=measurement,
-        startup=_startup(told, reads=False, measurement=measurement),
-    )
+    result, *_ = _follow_up(monkeypatch, startup=_startup(told, reads=False))
 
     assert result == 0
     assert told.events == []
-    assert measurement is not None and measurement.frozen_payload is not None
-    assert [stage["stage"] for stage in measurement.frozen_payload["stages"]] == _FOLLOW_UP
 
 
 @pytest.mark.parametrize(
@@ -636,7 +569,6 @@ def test_the_host_service_hands_the_claims_time_over() -> None:
         base_url="http://control",
         worker_id="runner-a-1",
         host_settings={},
-        measurement=None,
         client=None,
         claimed=claimed,
     )

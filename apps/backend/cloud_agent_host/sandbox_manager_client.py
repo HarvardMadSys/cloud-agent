@@ -650,7 +650,6 @@ class SandboxManagerClient:
         has_settled_context: bool,
         members: builtins.list[dict[str, Any]],
         expected_container_id: str | None = None,
-        profiling: dict[str, Any] | None = None,
         start_seq: int | None = None,
         restore: dict[str, Any] | None = None,
         environment_snapshot: dict[str, Any] | None = None,
@@ -672,7 +671,6 @@ class SandboxManagerClient:
                 owner=owner,
                 activation_generation=activation_generation,
                 has_settled_context=has_settled_context,
-                profiling=profiling,
                 start_seq=start_seq,
                 restore=restore,
                 environment_snapshot=environment_snapshot,
@@ -738,7 +736,6 @@ class SandboxManagerClient:
         *,
         token: str,
         launch: ResidentLaunch,
-        profiling: dict[str, Any] | None = None,
         borrow_only: bool = False,
     ) -> dict[str, Any]:
         """Open or reuse one member's supervisor-owned live process.
@@ -754,7 +751,6 @@ class SandboxManagerClient:
                 token=token,
                 borrow_only=borrow_only,
                 launch=SharedResidentLaunchConfig.model_construct(**config),
-                profiling=profiling,
             ),
             timeout=resident_start_timeout_s(plugins=bool(launch.plugins)),
         )
