@@ -197,6 +197,24 @@ describe('the drawer of auto-scaling', () => {
     expect(screen.getByText('On')).toBeInTheDocument();
   });
 
+  it('leads to the account whose token it waits for', () => {
+    const why = 'The pool adds and removes no servers until its account Main has its token again.';
+    const stopped = {
+      blocker_code: 'account_needs_token',
+      blocker_message: why,
+      last_decision: { action: 'blocked', reason: 'account_needs_token', account: 'Main' },
+    };
+    open(autoscalingPool({ connection_id: 'main' }, stopped));
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/admin/settings/servers/cloud-accounts?edit=main',
+    );
+    cleanup();
+    open(autoscalingPool({ connection_id: 'main', enabled: false }, stopped));
+    expect(screen.queryByRole('link', { name: 'Open the account' })).not.toBeInTheDocument();
+  });
+
   it('says that the controller has stopped looking, and what it said last', () => {
     const blocker = { blocker_code: 'acquire_blocked', blocker_message: 'Decide about cedar.' };
     open(autoscalingPool({}, { observed_at: '2026-10-11T09:00:00Z', ...blocker }));

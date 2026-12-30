@@ -3,6 +3,7 @@ import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 
 import { useFieldsLocked } from '../settings/fieldsLocked';
 import { FORM_ROW, inputClass } from './compute-ui';
+import { UNUSABLE } from './ComputeCredentials';
 
 /** Providers that can grow the auto-scaling pool, in the order offered. */
 export const AUTOSCALING_PROVIDERS = ['cloudlab', 'chameleon'] as const;
@@ -34,10 +35,10 @@ export function defaultNodeTypes(
 export function connectionOptions(connections: ComputeConnection[]) {
   return [
     { value: '', label: 'Select…' },
-    ...connections.map((connection) => ({
-      value: connection.id,
-      label: `${connection.name}${connection.status === 'verified' ? '' : ' (not verified)'}`,
-      disabled: connection.status !== 'verified',
+    ...connections.map(({ id, name, status }) => ({
+      value: id,
+      label: status === 'verified' ? name : name + (UNUSABLE[status] ?? ' (not verified)'),
+      disabled: status !== 'verified',
     })),
   ];
 }

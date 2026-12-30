@@ -19,6 +19,7 @@ import { FILTER_ROW, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
 import { serverHref } from '../serverName';
 import { inputClass } from './compute-ui';
+import { leaseOutlook, tokenNeededAt } from './lease';
 import { Lease, LiveState, State } from './serverCells';
 import { ServerDials, ServerDialsOutline } from './ServerDials';
 import { nodeKey, type MenuOf, type ServerEntry, type ServerNodeEntry } from './serverEntry';
@@ -99,7 +100,8 @@ function LoadCells({ load }: { load: ServerLoad | null }) {
 }
 
 function ServerRow({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }) {
-  const { id, name, source, status, selected, sandboxes, load, lease, warning } = server;
+  const { id, name, source, status, selected, sandboxes, load, lease, warning, warningHref } =
+    server;
   const href = serverHref(id);
   return (
     <tr aria-label={name} data-row={id} className={DATA_ROW}>
@@ -120,10 +122,10 @@ function ServerRow({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf })
             {warning}{' '}
             <Link
               data-row-opener=""
-              href={href}
+              href={warningHref ?? href}
               className="ui-focus-ring rounded-sm underline underline-offset-2"
             >
-              Review
+              {warningHref ? 'Open the account' : 'Review'}
             </Link>
           </p>
         )}
@@ -353,6 +355,7 @@ function listedServers({
       const hostIds = allocation.nodes.flatMap((node) => node.hosts);
       const hosts = allocationHosts(allocation, inventory);
       const provider = catalog?.providers.find(({ id }) => id === allocation.provider_id)?.label;
+      const waits = leaseOutlook(allocation, null, Date.now()) === 'accountNeedsToken';
       return {
         provider: allocation.provider_id,
         words: [
@@ -371,9 +374,12 @@ function listedServers({
         sandboxes: hosts.reduce((total, host) => total + host.retained_groups, 0),
         load: loadOf?.([...hostIds, ...hosts.map((host) => host.host)]) ?? null,
         lease: allocation.expires_at
-          ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length }
+          ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length, waits }
           : undefined,
-        warning: allocation.blocked_reasons[0]?.message,
+        warning: waits
+          ? 'Its lease is not renewed: its CloudLab account needs its token again.'
+          : allocation.blocked_reasons[0]?.message,
+        warningHref: tokenNeededAt(allocation) ?? undefined,
         open: hosts.some(takesNewSandboxes),
         making: isBeingCreated(allocation),
         nodes: groupNodes(allocation, hosts, loadOf),

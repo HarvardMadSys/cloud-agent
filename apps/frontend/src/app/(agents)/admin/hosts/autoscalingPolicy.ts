@@ -167,15 +167,18 @@ interface DraftChecks {
   configurationStarted: boolean;
 }
 
+/** Why the account cannot be used, or null if it can. */
+function accountBlocker({ account, providerLabel }: DraftChecks): string | null {
+  if (account?.status === 'verified') return null;
+  return account?.status === 'needs_token'
+    ? `${account.name} needs its token again. Enter it in Cloud accounts.`
+    : `Select a verified ${providerLabel} account connection.`;
+}
+
 /** What in the configuration blocks a save, unless the save only pauses the pool. */
-function listConfigurationBlockers({
-  policy,
-  providerLabel,
-  catalog,
-  account,
-  sshBlocker,
-  configurationStarted,
-}: DraftChecks): string[] {
+function listConfigurationBlockers(checks: DraftChecks): string[] {
+  const { policy, catalog, sshBlocker, configurationStarted } = checks;
+  const unusable = accountBlocker(checks);
   const requiredProfiles = policy.max_hosts;
   const configuredProfiles = new Set(catalog.deployment_profiles.map((profile) => profile.id));
   const unavailableProfiles = policy.deployment_profiles.filter(
@@ -193,8 +196,8 @@ function listConfigurationBlockers({
       `Select at least ${requiredProfiles} available deployment profiles for ${policy.max_hosts} Hosts.`,
     );
   }
-  if (configurationStarted && account?.status !== 'verified') {
-    configurationBlockers.push(`Select a verified ${providerLabel} account connection.`);
+  if (configurationStarted && unusable) {
+    configurationBlockers.push(unusable);
   }
   if (configurationStarted && sshBlocker) {
     configurationBlockers.push(sshBlocker);
@@ -204,10 +207,12 @@ function listConfigurationBlockers({
 
 /** What blocks turning the pool on: every save blocker, then what enabling adds. */
 function listEnableBlockers(
-  { policy, providerLabel, activeHost, account, sshBlocker, configurationStarted }: DraftChecks,
+  checks: DraftChecks,
   policyBlockers: string[],
   configurationBlockers: string[],
 ): string[] {
+  const { policy, activeHost, sshBlocker, configurationStarted } = checks;
+  const unusable = accountBlocker(checks);
   const enableBlockers = [...policyBlockers, ...configurationBlockers];
   if (policy.max_hosts < 1) enableBlockers.push('Set Maximum hosts to at least 1.');
   if (activeHost) {
@@ -215,8 +220,8 @@ function listEnableBlockers(
       'New sandboxes go to one server. Set New sandbox location to Any server before enabling auto-scaling.',
     );
   }
-  if (!configurationStarted && account?.status !== 'verified') {
-    enableBlockers.push(`Select a verified ${providerLabel} account connection.`);
+  if (!configurationStarted && unusable) {
+    enableBlockers.push(unusable);
   }
   if (!configurationStarted && sshBlocker) {
     enableBlockers.push(sshBlocker);

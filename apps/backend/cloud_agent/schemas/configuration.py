@@ -51,7 +51,8 @@ class SettingConsequence(BaseModel):
     count: Literal["provider_links", "cloudlab_accounts", "github_tokens"] | None = Field(
         None,
         description="What the page counts to say how much a change affects: the accounts it "
-        "unlinks, or the saved credentials that go to the new address.",
+        "unlinks, the CloudLab accounts that need their token again unless it was entered for the "
+        "new address, or the saved credentials that go to the new address.",
     )
 
 

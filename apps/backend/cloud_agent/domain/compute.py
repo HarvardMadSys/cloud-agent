@@ -35,6 +35,42 @@ CREDENTIAL_REJECTED_REASON = {
         "then check it."
     ),
 }
+#: The token was entered for another address than the provider's setting names now, so nothing is sent
+#: with it. This is worked out at each read and never stored: a change of the address, and the way
+#: back, count at once, and the stored status keeps what the provider last said.
+CONNECTION_NEEDS_TOKEN = "needs_token"
+#: Nothing is asked of the provider for the servers of such an account, apart from their few reads.
+CONNECTION_UNUSABLE = frozenset({CONNECTION_REJECTED, CONNECTION_NEEDS_TOKEN})
+CREDENTIAL_ADDRESS_CHANGED = "credential_address_changed"
+#: Why a request to the provider failed because of the account's credential.
+CREDENTIAL_FAILURES = frozenset(
+    {
+        CREDENTIAL_ADDRESS_CHANGED,
+        "credential_invalid",
+        "credential_unavailable",
+        "permission_denied",
+        "secret_store_unavailable",
+    }
+)
+
+
+def credential_reason(status: Any, entered_for: str | None) -> dict[str, str] | None:
+    """Why an account's credential is not used, as its servers and the account itself say it."""
+    if status == CONNECTION_REJECTED:
+        return dict(CREDENTIAL_REJECTED_REASON)
+    return needs_token_reason(entered_for) if status == CONNECTION_NEEDS_TOKEN else None
+
+
+def needs_token_reason(entered_for: str | None) -> dict[str, str]:
+    """Says that the token is needed again; ``entered_for`` is the address it was entered for."""
+    why = (
+        "The account's token was entered for another CloudLab API address"
+        if entered_for
+        else "It is not known which CloudLab API address the account's token was entered for"
+    )
+    message = f"{why}, so it is not sent. Edit the account to enter the token again."
+    return {"code": CREDENTIAL_ADDRESS_CHANGED, "message": message}
+
 
 #: How old a server's last good provider read may be while new sandboxes still start on it.
 OBSERVATION_FRESH_SECONDS = 300
@@ -544,8 +580,8 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
         configuration = record.get("configuration")
         result.update(ssh_key_facts(configuration if isinstance(configuration, dict) else {}))
     status = record.get("status")
-    if status == CONNECTION_REJECTED:
-        result["blocked_reasons"] = [dict(CREDENTIAL_REJECTED_REASON)]
+    if reason := credential_reason(status, record.get("entered_for")):
+        result["blocked_reasons"] = [reason]
     elif status != "verified":
         result["blocked_reasons"] = [
             {

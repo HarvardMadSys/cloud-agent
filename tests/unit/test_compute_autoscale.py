@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 NOW = datetime(2026, 10, 11, 16, 0, tzinfo=UTC)
 GIB = 1024**3
+LONG_AGO = NOW - timedelta(hours=1)
 
 
 def policy(**changes: Any) -> dict[str, Any]:
@@ -155,6 +156,11 @@ class Repository:
         self.slot_target_writes: list[dict[str, Any]] = []
         self.slot_results = slot_results or {}
         self.now = NOW
+        self.account: dict[str, Any] | None = None
+
+    async def get_connection(self, connection_id: str) -> dict[str, Any] | None:
+        assert connection_id == self.state["policy"]["connection_id"]
+        return deepcopy(self.account)
 
     async def get_cloudlab_autoscaling(self) -> dict[str, Any]:
         return deepcopy(self.state)
@@ -905,6 +911,45 @@ async def test_pinned_placement_blocks_actions_and_slot_mutation() -> None:
     assert "Any server" in message
 
 
+@pytest.mark.parametrize(
+    ("limits", "clocks", "turns"),
+    [
+        pytest.param({}, {}, 0, id="nothing-to-do"),
+        pytest.param({"min_hosts": 3}, {}, 0, id="below-minimum"),
+        pytest.param({"scale_down_enabled": True}, {"idle_since": LONG_AGO}, 0, id="idle"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_pool_whose_account_needs_its_token_stops_and_names_it(
+    limits: dict[str, Any], clocks: dict[str, Any], turns: int
+) -> None:
+    repository = Repository(
+        configured_policy=policy(connection_id="lab", **limits),
+        configured_runtime=runtime(**clocks),
+        members=[member("a"), member("b")],
+    )
+    repository.account = {
+        "name": "Main",
+        "status": "needs_token",
+        "entered_for": "https://old.example.org",
+    }
+    pool = HostPool(hosts=[host("a"), host("b")], runnable=turns)
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert (repository.scale_ups, repository.scale_downs) == ([], [])
+    shown = repository.state["runtime"]
+    assert shown["blocker_code"] == "account_needs_token"
+    assert shown["last_decision"]["account"] == "Main"
+    assert "its account Main has its token again" in shown["blocker_message"]
+    assert "old.example.org" not in str(shown)
+    # Its servers go on, and so does the pool once the token is there.
+    assert len(repository.slot_target_writes) == 2
+    repository.account["status"] = "verified"
+    await autoscaler(repository, pool).reconcile()
+    assert repository.state["runtime"]["blocker_code"] is None
+
+
 @pytest.mark.asyncio
 async def test_disabled_policy_sizes_its_servers() -> None:
     """A server still held for its slot limit would otherwise take no turn until the pool is on."""
@@ -920,9 +965,6 @@ async def test_disabled_policy_sizes_its_servers() -> None:
     assert pool.slot_writes == []
     assert [write["target_slots"] for write in repository.slot_target_writes] == [6]
     assert repository.state["runtime"]["last_decision"] == {"action": "disabled"}
-
-
-LONG_AGO = NOW - timedelta(hours=1)
 
 
 @pytest.mark.parametrize(

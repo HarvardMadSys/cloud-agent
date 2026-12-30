@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.storage._sql.compute_accounts import with_account_status
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
@@ -147,7 +148,9 @@ class ComputeRepositoryBase:
         # changes only when another secret is saved.
         result = _optional_row(
             await conn.fetchrow(
-                """SELECT a.*, c.status AS connection_status, c.revision AS connection_revision,
+                """SELECT a.*, c.status AS connection_status,
+                          c.entered_for AS connection_entered_for,
+                          c.revision AS connection_revision,
                           md5(c.secret_ciphertext) AS connection_secret_hash
                    FROM agent_compute_allocations a
                    LEFT JOIN agent_compute_connections c ON c.id=a.connection_id
@@ -156,6 +159,7 @@ class ComputeRepositoryBase:
             )
         )
         if result is not None:
+            result = with_account_status(result)
             member_state = await conn.fetchval(
                 "SELECT state FROM agent_cloudlab_autoscaling_members WHERE allocation_id=$1",
                 allocation_id,

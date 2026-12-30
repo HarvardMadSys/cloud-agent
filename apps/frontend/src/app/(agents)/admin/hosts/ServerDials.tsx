@@ -308,7 +308,21 @@ function ServerCard({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }
         {nodes && <Nodes nodes={nodes} server={server} />}
       </div>
       {server.warning && (
-        <p className="mt-4 text-pretty text-xs text-status-warning">{server.warning}</p>
+        <p className="mt-4 text-pretty text-xs text-status-warning">
+          {server.warning}
+          {server.warningHref && (
+            <>
+              {' '}
+              {/* Over the link that covers the card. */}
+              <Link
+                href={server.warningHref}
+                className="ui-focus-ring relative z-[2] rounded-sm underline underline-offset-2"
+              >
+                Open the account
+              </Link>
+            </>
+          )}
+        </p>
       )}
       <div className="mt-auto pt-4">
         <div className="flex items-baseline justify-between gap-3 border-t border-border/60 pt-3 text-[13px] leading-5 tabular-nums text-secondary">

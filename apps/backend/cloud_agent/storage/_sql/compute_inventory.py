@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from cloud_agent.storage._sql.compute_accounts import with_account_status
 from cloud_agent.storage._sql.compute_admission import compute_admission
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import COPIED_SERVERS_SQL, RETAINED_GROUP_SQL
@@ -16,11 +17,12 @@ RowDecoder = Callable[[Any], dict[str, Any]]
 async def load_allocations(conn: Any, decode: RowDecoder) -> list[dict[str, Any]]:
     """Hydrate every allocation in five reads, preserving child ordering."""
     allocations = [
-        decode(row)
+        with_account_status(decode(row))
         for row in await conn.fetch("""
         SELECT a.*, m.state AS autoscaling_member_state,
                (m.allocation_id IS NOT NULL) AS autoscaling_owned,
-               c.status AS connection_status, c.revision AS connection_revision,
+               c.status AS connection_status,
+               c.entered_for AS connection_entered_for, c.revision AS connection_revision,
                md5(c.secret_ciphertext) AS connection_secret_hash
         FROM agent_compute_allocations a
         LEFT JOIN agent_cloudlab_autoscaling_members m ON m.allocation_id=a.id

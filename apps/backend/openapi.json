@@ -33169,7 +33169,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address.",
+            "description": "What the page counts to say how much a change affects: the accounts it unlinks, the CloudLab accounts that need their token again unless it was entered for the new address, or the saved credentials that go to the new address.",
             "title": "Count"
           },
           "text": {
