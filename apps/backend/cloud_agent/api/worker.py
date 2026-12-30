@@ -109,6 +109,12 @@ from cloud_agent.tokens import (
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_terminals import (
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+    TerminalCoordinationRequest,
+)
 from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 from cloud_agent_shared.subscriptions import is_subscription_source
 
@@ -239,7 +245,12 @@ async def _restore_terminal_suspension(
     if ended:
         return
     try:
-        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
+        await sandbox_manager.send(
+            SUSPEND_TERMINALS,
+            TerminalCoordinationRequest.model_construct(job_id=job_id),
+            reading=Unread,
+            workspace_id=workspace_id,
+        )
     except SandboxManagerError:
         logger.warning(
             "agent_terminal_resume_compensation_failed",
@@ -304,7 +315,12 @@ async def _resume_before_finish(
         async with asyncio.timeout(_FINISH_RESUME_TIMEOUT_S):
             sandbox_manager = await _worker_sandbox_manager(job_store, job, attempt_id=attempt_id)
             if sandbox_manager is not None:
-                await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
+                await sandbox_manager.send(
+                    RESUME_TERMINALS,
+                    TerminalCoordinationRequest.model_construct(job_id=job_id),
+                    reading=Unread,
+                    workspace_id=workspace_id,
+                )
     except (SandboxManagerError, TimeoutError) as exc:
         logger.warning(
             "agent_finish_terminals_left",
@@ -1014,7 +1030,12 @@ async def worker_suspend_terminals(
         job_store, job, attempt_id=claims["attempt_id"]
     )
     try:
-        await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
+        await sandbox_manager.send(
+            SUSPEND_TERMINALS,
+            TerminalCoordinationRequest.model_construct(job_id=job_id),
+            reading=Unread,
+            workspace_id=workspace_id,
+        )
     except SandboxManagerError as exc:
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     return WorkerAckResponse(ok=True)
@@ -1050,7 +1071,12 @@ async def worker_resume_terminals(
         lease_generation=claims["lease_generation"],
     )
     try:
-        await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
+        await sandbox_manager.send(
+            RESUME_TERMINALS,
+            TerminalCoordinationRequest.model_construct(job_id=job_id),
+            reading=Unread,
+            workspace_id=workspace_id,
+        )
     except SandboxManagerError as exc:
         await restore()
         raise typed_error(503, "workspace_unavailable", exc.message) from exc

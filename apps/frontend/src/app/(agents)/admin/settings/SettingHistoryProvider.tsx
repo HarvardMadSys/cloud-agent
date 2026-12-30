@@ -37,7 +37,7 @@ const LastChange = onDemand(
       SettingHistory.provide(module.SettingHistory);
       return module.LastChange;
     }),
-  ({ reading }, { failed }) => (failed ? 'Could not read' : reading),
+  ({ reading }, { failed }) => (failed ? 'Could not be read' : reading),
 );
 
 const READING = (

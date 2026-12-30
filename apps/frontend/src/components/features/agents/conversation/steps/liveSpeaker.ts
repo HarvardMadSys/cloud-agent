@@ -1,5 +1,4 @@
-import type { LiveTool } from '../../trajectory/liveStatus';
-import type { ToolUseEvent } from '../../types';
+import type { LiveTool, ToolUseEvent } from '../../types';
 import type { ChatBlock, ChatRow, StepGroupBlock, SubagentChatRow } from './types';
 
 /** Whether `event` is the running call, and its row still says so. */

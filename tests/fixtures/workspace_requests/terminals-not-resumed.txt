@@ -262,7 +262,7 @@ store sandbox.fence_workspace_start of runner-a, generation 3
 host POST /workspaces/{chat}/environment/prepare, start 27, for 1050 s
   sends {"environment": "..."}
 store environments.record_environment_preparation
-answer 200 {"binding_id":"bind","steps":[]}
+answer 200 {"binding_id":"bind","container_id":"c1","boot_id":"b1","steps":[]}
   with {"cache-control": "no-store"}
 
 == skip the start script

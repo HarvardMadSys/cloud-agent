@@ -6,7 +6,6 @@ import type {
   NativeForkBlockerApi,
 } from '@/lib/api/agents';
 import type { Message } from '@/lib/i18n/translate';
-import type { LiveNote, LiveStage, LiveTool } from './trajectory/liveStatus';
 
 export type AgentJobState = 'queued' | 'running' | 'needs_review' | 'done' | 'failed' | 'cancelled';
 export type ConversationState = 'queued' | 'running' | 'idle' | 'failed';
@@ -248,6 +247,33 @@ export interface AgentWorkspacePullRequest {
   baseRef?: string | null;
   draft: boolean;
 }
+
+/** What a running turn's agent does now; `LiveAgentStatus` says each in the reader's language. */
+export type LiveNote =
+  | 'Starting agent'
+  | 'Waiting for first response'
+  | 'Running tool call'
+  | 'Waiting for LLM response'
+  | 'Receiving LLM response'
+  | 'Summarizing the conversation';
+
+export interface LiveTool {
+  /** The call's row; `at` is when it started. */
+  call: ToolUseEvent;
+  /**
+   * The end of what the call has printed so far, from a runtime that reports a command's output
+   * while it runs (`REPORTS_OUTPUT` in `LiveAgentStatus.tsx`).
+   */
+  output?: string;
+  /** The command has printed more than its records hold, so the newest output is not known. */
+  outputCut?: boolean;
+}
+
+/**
+ * `settled`: the agent's turn is over (`SETTLING` in `liveStatus.ts`) while the platform has yet to
+ * end the attempt.
+ */
+export type LiveStage = 'setup' | 'agent' | 'settled';
 
 export interface AgentJob {
   skills?: SelectedSkillApi[];

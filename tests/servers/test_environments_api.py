@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, call
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.host_calls import Asked, HostOf, terminal
 from tests.support.owners import SESSIONS, account_record
 from tests.support.services import use_services
 
@@ -23,6 +24,13 @@ from cloud_agent.application.workspace_repositories import every_repository
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.schemas.environments import EnvironmentTeamView, described
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_environment import PREPARE_ENVIRONMENT, READ_PREPARATION
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    OPEN_TERMINAL,
+    READ_TERMINAL_OUTPUT,
+)
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
 
 pytestmark = pytest.mark.asyncio
@@ -33,6 +41,8 @@ _ALICE = SimpleNamespace(get_account=AsyncMock(return_value=account_record("alic
 
 #: The start fence the stand-in store below gives every request that counts a start.
 _START = 7
+#: What a host is asked to end one's command.
+_CLOSED = Asked("thread", NoFields(), path={"terminal_id": "term_run"})
 
 
 def _counting_starts(**reads: AsyncMock) -> SimpleNamespace:
@@ -359,12 +369,15 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
 
     repo = SimpleNamespace(
         create_environment_action_run=AsyncMock(return_value=starting),
-        get_environment_binding=AsyncMock(return_value=object()),
+        get_environment_binding=AsyncMock(return_value=BoundEnvironment(binding_id="bound")),
         update_environment_action_run=AsyncMock(side_effect=update),
     )
-    broker = SimpleNamespace(
-        create_terminal=AsyncMock(return_value={"id": "term_run", "state": "running"}),
-        delete_terminal=AsyncMock(),
+    close = AsyncMock(return_value=terminal(id="term_run", state="closed"))
+    broker = HostOf(
+        {
+            OPEN_TERMINAL: AsyncMock(return_value=terminal(id="term_run")),
+            CLOSE_TERMINAL: close,
+        }
     )
     opened = AsyncMock(return_value=ChatWorkspace("thread", broker, every_repository(job)))
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
@@ -386,10 +399,10 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
     assert opened.await_args.kwargs["require_ready"] is True
     if stopped:
         assert result["state"] == "stopped"
-        broker.delete_terminal.assert_awaited_once_with("thread", "term_run")
+        close.assert_awaited_once_with(_CLOSED)
     else:
         assert result["terminal_id"] == "term_run"
-        broker.delete_terminal.assert_not_awaited()
+        close.assert_not_awaited()
 
 
 @pytest.mark.parametrize("answers", [True, False])
@@ -424,17 +437,17 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     )
     sandbox = _counting_starts(terminal_control_route=AsyncMock(return_value=route))
     repo = SimpleNamespace(
-        get_environment_binding=AsyncMock(return_value=object()),
+        get_environment_binding=AsyncMock(return_value=BoundEnvironment(binding_id="bound")),
         record_environment_preparation=AsyncMock(),
     )
-    receipt = {"binding_id": "bound", "steps": []}
+    receipt = {"binding_id": "bound", "container_id": "c1", "boot_id": "b1", "steps": []}
 
     def with_start_fence(count_start):
-        async def prepare_environment(_thread_id, _environment):
+        async def prepare_environment(_asked):
             assert await count_start() == _START
             return receipt
 
-        return SimpleNamespace(prepare_environment=prepare_environment)
+        return HostOf({PREPARE_ENVIRONMENT: prepare_environment})
 
     broker = SimpleNamespace(
         register_shared_sandbox=AsyncMock(
@@ -487,11 +500,10 @@ async def test_a_host_that_refuses_a_preparation_retry_is_told_of_in_the_stream(
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
     job = {"id": "job", "thread_id": "thread", "environment_binding_id": "bound"}
-    host = SimpleNamespace(
-        prepare_environment=AsyncMock(side_effect=SandboxManagerError(503, "Host is restarting"))
-    )
+    refused = SandboxManagerError(503, "Host is restarting")
+    host = HostOf({PREPARE_ENVIRONMENT: AsyncMock(side_effect=refused)})
     repo = SimpleNamespace(
-        get_environment_binding=AsyncMock(return_value=object()),
+        get_environment_binding=AsyncMock(return_value=BoundEnvironment(binding_id="bound")),
         record_environment_preparation=AsyncMock(),
     )
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
@@ -531,10 +543,8 @@ async def test_lost_terminal_becomes_an_explicit_unknown_result_not_an_endless_4
             side_effect=lambda user, run_id, update: {**run, **update}
         ),
     )
-    broker = SimpleNamespace(
-        terminal_output=AsyncMock(side_effect=SandboxManagerError(404, "terminal missing")),
-        delete_terminal=AsyncMock(side_effect=SandboxManagerError(404, "terminal missing")),
-    )
+    missing = AsyncMock(side_effect=SandboxManagerError(404, "terminal missing"))
+    broker = HostOf({READ_TERMINAL_OUTPUT: missing, CLOSE_TERMINAL: missing})
     monkeypatch.setattr(
         environments,
         "_action_context",
@@ -571,9 +581,12 @@ async def test_a_member_who_left_the_team_can_still_stop_an_action(monkeypatch):
         update_environment_action_run=AsyncMock(side_effect=lambda u, i, update: {**run, **update}),
         require_binding_access=AsyncMock(side_effect=EnvironmentAccessRevoked("left the team")),
     )
-    broker = SimpleNamespace(
-        terminal_output=AsyncMock(return_value={"state": "running", "output": "so far"}),
-        delete_terminal=AsyncMock(),
+    close = AsyncMock(return_value=terminal(id="term_run", state="closed"))
+    broker = HostOf(
+        {
+            READ_TERMINAL_OUTPUT: AsyncMock(return_value=terminal(output="so far")),
+            CLOSE_TERMINAL: close,
+        }
     )
     broker.with_start_fence = lambda _count_start: broker
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
@@ -587,7 +600,7 @@ async def test_a_member_who_left_the_team_can_still_stop_an_action(monkeypatch):
     )
 
     assert result["state"] == "stopped"
-    broker.delete_terminal.assert_awaited_once_with("thread", "term_run")
+    close.assert_awaited_once_with(_CLOSED)
 
 
 @pytest.mark.parametrize(("answered", "shown"), [(401, 503), (403, 503), (409, 409)])
@@ -608,11 +621,8 @@ async def test_action_status_recovers_the_persisted_terminal_exit(monkeypatch):
         get_environment_action_run=AsyncMock(return_value=run),
         update_environment_action_run=AsyncMock(side_effect=lambda u, i, update: {**run, **update}),
     )
-    broker = SimpleNamespace(
-        terminal_output=AsyncMock(
-            return_value={"state": "exited", "exit_code": 0, "output": "done"}
-        )
-    )
+    exited = terminal(state="exited", exit_code=0, output="done")
+    broker = HostOf({READ_TERMINAL_OUTPUT: AsyncMock(return_value=exited)})
     monkeypatch.setattr(
         environments,
         "_action_context",
@@ -639,20 +649,9 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
         "environment_binding_id": "empty",
         "thread_sandbox": {"host": "runner-a", "generation": 1},
     }
-    broker = SimpleNamespace(
-        prepare_environment=AsyncMock(side_effect=SandboxManagerError(409, "SessionBusy")),
-        create_terminal=AsyncMock(
-            return_value={
-                "id": "term_1",
-                "shell": "/bin/bash",
-                "state": "running",
-                "cwd": "/workspace",
-                "rows": 24,
-                "cols": 80,
-                "last_seq": 0,
-            }
-        ),
-    )
+    prepare = AsyncMock(side_effect=SandboxManagerError(409, "SessionBusy"))
+    open_one = AsyncMock(return_value=terminal())
+    broker = HostOf({PREPARE_ENVIRONMENT: prepare, OPEN_TERMINAL: open_one})
     store = SimpleNamespace(
         local_accounts=_ALICE,
         conversation_queries=object(),
@@ -672,8 +671,9 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
         app_credentials=None,
     )
     assert response.status_code == 200
-    broker.prepare_environment.assert_not_awaited()
-    assert "environment" not in broker.create_terminal.call_args.kwargs
+    prepare.assert_not_awaited()
+    (asked,) = open_one.await_args.args
+    assert asked.request.environment is None
 
 
 async def test_test_retry_returns_original_before_github_or_latest_config(monkeypatch):
@@ -723,17 +723,16 @@ async def test_workspace_get_only_reads_and_redacts_without_persistence(monkeypa
     monkeypatch.setattr(
         "cloud_agent.api._owner_auth._owned_job", AsyncMock(return_value={"thread_id": "thread"})
     )
-    broker = SimpleNamespace(
-        environment_status=AsyncMock(
-            return_value={"binding_id": "bound", "steps": [{"output": "private"}]}
-        )
-    )
+    step = {"phase": "setup", "state": "succeeded", "output": "private"}
+    status = {"binding_id": "bound", "steps": [step], "ready": True}
+    broker = HostOf({READ_PREPARATION: AsyncMock(return_value=status)})
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job",
         AsyncMock(return_value=broker),
     )
     result = await environments.workspace_environment("job", user={"user_id": "alice"}, store=store)
     assert result["steps"] == [{"output": "masked"}]
+    repository.redact_environment_steps.assert_awaited_once_with("alice", "bound", [step])
     repository.record_environment_preparation.assert_not_awaited()
     repository.get_environment_binding.assert_not_awaited()
 

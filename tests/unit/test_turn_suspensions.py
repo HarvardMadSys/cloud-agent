@@ -21,6 +21,7 @@ from tests.support.archive_policy import hooked_supervisor
 from tests.support.manager_wire import ManagerWire
 from tests.support.sandbox_manager_stand_ins import manager_app
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
+from tests.support.workspace_manager import prepared
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
@@ -648,7 +649,7 @@ def test_a_setup_for_a_new_terminal_waits_a_little_for_a_resume(host, monkeypatc
     token = host.acquire(1)
     host.suspend(token)
     host._context.environment_preparation = SimpleNamespace(
-        status=lambda *_args: {}, prepare=lambda *_args, **_more: {"ready": True}
+        status=lambda *_args: {}, prepare=lambda *_args, **_more: prepared("bind")
     )
     environment = BoundEnvironment(binding_id="bind", setup_script="make")
     with ThreadPoolExecutor(1) as beside:
@@ -666,7 +667,7 @@ def test_a_setup_for_a_new_terminal_waits_a_little_for_a_resume(host, monkeypatc
         host.shell.meanwhile = opens_a_terminal
         host.abandon(token)
         if ends_in_time:
-            assert setups[0].result(timeout=10) == {"ready": True}
+            assert setups[0].result(timeout=10) == prepared("bind")
     assert not host.shell.frozen
 
 
@@ -675,13 +676,12 @@ def test_a_new_terminal_waits_for_no_resume_when_its_setup_is_ready(host, monkey
     token = host.acquire(1)
     host.suspend(token)
     group, _ = host.supervisor._state.member(_CHAT)
-    ready = {
-        "ready": True,
+    ready = prepared("bind") | {
         "container_id": group.inspection.container_id,
         "boot_id": group.inspection.started_at,
     }
     # Another setup finishes between the two times that the supervisor looks.
-    looks = iter([{}, ready])
+    looks = iter([{}, {**ready, "ready": True}])
     host._context.environment_preparation = SimpleNamespace(status=lambda *_args: next(looks))
     environment = BoundEnvironment(binding_id="bind", setup_script="make")
     answers: list[Any] = []

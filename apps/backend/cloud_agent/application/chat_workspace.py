@@ -323,8 +323,10 @@ class ChatWorkspace:
         answer = await self.host.send(
             call,
             request,
+            reading=None,
             in_query=in_query,
             profiling=profiling,
+            timeout=None,
             workspace_id=self.id,
             **path_values,
         )

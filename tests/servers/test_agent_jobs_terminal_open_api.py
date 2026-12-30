@@ -20,6 +20,7 @@ from tests.support.fake_storage import (
     _TERM_LIMITS,
     FakeStorage,
 )
+from tests.support.host_calls import Asked, HostOf, answers
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -43,6 +44,12 @@ from cloud_agent.domain.errors import Unavailable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
+from cloud_agent_shared.contract.manager_terminals import (
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    OPEN_TERMINAL,
+    TerminalFollowRequest,
+)
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 
 pytestmark = pytest.mark.asyncio
@@ -112,8 +119,11 @@ async def test_a_failed_create_is_the_error_a_create_answers_and_nothing_streams
     store: FakeStorage, monkeypatch, refusal: SandboxManagerError
 ):
     class _CreateFails(_TerminalSessionSandboxManager):
-        async def create_terminal(self, workspace_id: str, *, rows: int, cols: int, profiling=None):
-            self.calls.append(("create", workspace_id, rows, cols))
+        @answers(OPEN_TERMINAL)
+        async def create_terminal(self, asked: Asked):
+            self.calls.append(
+                ("create", asked.workspace_id, asked.request.rows, asked.request.cols)
+            )
             raise refusal
 
     sandbox_manager = _CreateFails()
@@ -139,21 +149,22 @@ class _AttachFails(_TerminalSessionSandboxManager):
         super().__init__()
         self.created: list[dict[str, Any]] = []
 
-    async def create_terminal(self, workspace_id: str, *, rows: int, cols: int, profiling=None):
-        terminal = await super().create_terminal(
-            workspace_id, rows=rows, cols=cols, profiling=profiling
-        )
+    @answers(OPEN_TERMINAL)
+    async def create_terminal(self, asked: Asked):
+        terminal = await super().create_terminal(asked)
         self.created.append(terminal)
         return terminal
 
-    async def list_terminals(self, workspace_id: str, *, profiling=None):
-        self.calls.append(("list", workspace_id))
+    @answers(LIST_TERMINALS)
+    async def list_terminals(self, asked: Asked):
+        self.calls.append(("list", asked.workspace_id))
         return {"terminals": list(self.created), **_TERM_LIMITS}
 
-    async def stream_terminal(
-        self, workspace_id: str, terminal_id: str, *, after: int, profiling=None
-    ):
-        self.calls.append(("stream", workspace_id, terminal_id, after))
+    @answers(FOLLOW_TERMINAL)
+    async def stream_terminal(self, asked: Asked):
+        self.calls.append(
+            ("stream", asked.workspace_id, asked.path["terminal_id"], asked.request.after)
+        )
         raise SandboxManagerError(503, "The live workspace is temporarily unavailable.")
 
 
@@ -342,10 +353,9 @@ async def test_an_opened_terminal_runs_with_the_chats_environment_as_a_created_o
         "thread_sandbox": {"host": "runner-a", "generation": 1},
     }
     stream = _FiniteTerminalStream(b'event: output\ndata: {"seq":1,"data":"aGk="}\n\n')
-    broker = SimpleNamespace(
-        create_terminal=AsyncMock(return_value=_terminal_session_descriptor()),
-        stream_terminal=AsyncMock(return_value=stream),
-    )
+    open_one = AsyncMock(return_value=_terminal_session_descriptor())
+    follow = AsyncMock(return_value=stream)
+    broker = HostOf({OPEN_TERMINAL: open_one, FOLLOW_TERMINAL: follow})
     bindings = SimpleNamespace(get_environment_binding=AsyncMock(return_value=bound))
     store = SimpleNamespace(
         local_accounts=SimpleNamespace(get_account=AsyncMock(return_value=account_record(_OWNER))),
@@ -374,8 +384,11 @@ async def test_an_opened_terminal_runs_with_the_chats_environment_as_a_created_o
     assert json.loads(data.removeprefix(b"data: ")) == _terminal_session_descriptor()
     assert authorize.await_args.kwargs["require_ready"] is True
     bindings.get_environment_binding.assert_awaited_once_with(_OWNER, "aenvb_team")
-    assert broker.create_terminal.await_args.kwargs["environment"] is bound
-    broker.stream_terminal.assert_awaited_once_with("thread", "term_1", after=0, profiling=None)
+    (opened,) = open_one.await_args.args
+    assert opened.request.environment is bound
+    follow.assert_awaited_once_with(
+        Asked("thread", TerminalFollowRequest(after=0), path={"terminal_id": "term_1"})
+    )
     assert stream.closed is True
 
 
@@ -391,11 +404,10 @@ async def test_a_terminal_opened_as_its_owners_access_ended_is_killed_and_never_
     store.local_accounts.reopen_termination = reopen_termination  # type: ignore[attr-defined]
 
     class _RevokedWhileCreating(_TerminalSessionSandboxManager):
-        async def create_terminal(self, workspace_id: str, *, rows: int, cols: int, profiling=None):
+        @answers(OPEN_TERMINAL)
+        async def create_terminal(self, asked: Asked):
             store.local_accounts.accounts.pop(_OWNER)
-            return await super().create_terminal(
-                workspace_id, rows=rows, cols=cols, profiling=profiling
-            )
+            return await super().create_terminal(asked)
 
     sandbox_manager = _RevokedWhileCreating()
     _use(monkeypatch, sandbox_manager)

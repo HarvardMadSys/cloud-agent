@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from tests.support.host_calls import terminal
 from tests.support.storage import partial_storage
 
 from cloud_agent import settings
@@ -29,7 +30,9 @@ from cloud_agent.domain.subscriptions import (
     SUBSCRIPTION_GROUP,
     enabled_key,
 )
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
+from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
 from cloud_agent_shared.model_connections import ProtocolPlan
 
 CLAUDE = "sub_claude-code"
@@ -283,7 +286,7 @@ def _sign_in_job(**changes: Any) -> dict[str, Any]:
 
 def test_a_sign_in_terminal_names_the_chats_member(offer) -> None:
     offer({enabled_key("codex"): True})
-    assert _member_sign_in(_sign_in_job()) == {
+    assert _member_sign_in(_sign_in_job()).model_dump() == {
         "runtime_id": "codex",
         "runtime_version": "0.145.0",
         "slot_id": 2,
@@ -333,13 +336,13 @@ async def test_the_sign_in_reaches_the_sandbox_manager_with_no_environment() -> 
 
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, json={"id": "term"})
+        return httpx.Response(200, json=terminal())
 
-    sign_in = {"runtime_id": "codex", "runtime_version": None, "slot_id": 2, "thread_id": "t"}
+    sign_in = TerminalSignIn(runtime_id="codex", slot_id=2, thread_id="t")
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         manager = SandboxManagerClient("http://manager", "credential", client=client)
-        await manager.create_terminal("workspace", rows=24, cols=80, sign_in=sign_in)
+        await open_terminal(manager, "workspace", rows=24, cols=80, sign_in=sign_in)
     (request,) = requests
     body = json.loads(request.content)
-    assert body["sign_in"] == sign_in
+    assert body["sign_in"] == sign_in.model_dump()
     assert "environment" not in body and "action_id" not in body

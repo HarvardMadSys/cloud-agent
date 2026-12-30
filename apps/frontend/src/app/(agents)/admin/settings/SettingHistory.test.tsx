@@ -460,6 +460,6 @@ describe('the notes of a setting', () => {
     await waitFor(() => expect(changed(openAbout('Running turns'))).toHaveTextContent('Never'));
     readHistory.mockRejectedValue(new Error('No answer'));
     const notes = openAbout('Queued turns');
-    await waitFor(() => expect(changed(notes)).toHaveTextContent('Could not read'));
+    await waitFor(() => expect(changed(notes)).toHaveTextContent('Could not be read'));
   });
 });

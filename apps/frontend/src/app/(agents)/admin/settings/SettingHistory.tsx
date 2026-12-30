@@ -69,7 +69,7 @@ export function LastChange({ place, reading }: { place: SettingPlace; reading: R
   const view = useAdminView(settingHistory, place, 1, null);
   const { data, error } = useAdminRead(view, 0, ignoreDenied);
   if (data) return <Told change={data.changes[0]} />;
-  return error === null ? reading : <span title={error}>Could not read</span>;
+  return error === null ? reading : <span title={error}>Could not be read</span>;
 }
 
 const PAGE = 50;

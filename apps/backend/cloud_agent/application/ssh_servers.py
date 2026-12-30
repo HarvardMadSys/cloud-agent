@@ -32,6 +32,8 @@ from cloud_agent.outbound.addresses import look_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.settings import setting_env
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_environment import APPLY_SSH_ACCESS, SshAccessRequest
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.ssh_access import (
@@ -501,7 +503,12 @@ async def _push_ssh_host(
                 async with semaphore, asyncio.timeout(_PUSH_GROUP_TIMEOUT_S):
                     for chat in chats:
                         try:
-                            await client.sync_ssh_access(chat, access)
+                            await client.send(
+                                APPLY_SSH_ACCESS,
+                                SshAccessRequest.model_construct(access=access),
+                                reading=Unread,
+                                workspace_id=chat,
+                            )
                             break
                         except SandboxManagerError as exc:
                             # The origin may be absent from a post-restart manifest.

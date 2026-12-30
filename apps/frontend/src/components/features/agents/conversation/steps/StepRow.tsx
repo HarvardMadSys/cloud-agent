@@ -7,7 +7,7 @@ import { memo, useId, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
-import type { LiveTool } from '../../trajectory/liveStatus';
+import type { LiveTool } from '../../types';
 import { FailedMark, ToolIcon } from '../activityIcons';
 import { drawsSame } from '../drawsSame';
 import { usePaced } from '../LatestOutputLine';

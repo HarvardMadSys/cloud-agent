@@ -21,11 +21,7 @@ from cloud_agent_host.manager_api.context import (
     supervisor_error,
     workspace_error_detail,
 )
-from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
-    EnvironmentPrepareRequest,
-    SshAccessRequest,
-)
-from cloud_agent_host.manager_api.routing import route, serves, streams
+from cloud_agent_host.manager_api.routing import serves, streams
 from cloud_agent_host.member_setup.history_program import RESTORE_POINT, history_answer
 from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.refused_call import Refused
@@ -50,6 +46,20 @@ from cloud_agent_host.workspace_git import (
     run_multi_git,
     run_multi_git_metadata,
     validate_git_mount,
+)
+from cloud_agent_shared.contract.manager_environment import (
+    APPLY_SSH_ACCESS,
+    CANCEL_PREPARATION,
+    PREPARE_ENVIRONMENT,
+    READ_PREPARATION,
+    EnvironmentCancelRequest,
+    EnvironmentPrepareRequest,
+    EnvironmentStatus,
+    EnvironmentStatusRequest,
+    PreparationCancelled,
+    PreparedEnvironment,
+    SshAccessApplied,
+    SshAccessRequest,
 )
 from cloud_agent_shared.contract.manager_files import (
     COMPARE_FILES,
@@ -79,7 +89,6 @@ from cloud_agent_shared.contract.manager_files import (
 from cloud_agent_shared.contract.manager_workspaces import (
     MALFORMED,
     TOO_LARGE,
-    WORKSPACE_REFUSALS,
 )
 from cloud_agent_shared.workspace_browser import (
     ClosedReason,
@@ -390,43 +399,50 @@ class WorkspaceRoutes:
             headers={"Content-Length": str(size), "Cache-Control": "no-store"},
         )
 
-    @route("GET", "/workspaces/{workspace_id}/environment/status", refusals=WORKSPACE_REFUSALS)
-    async def environment_status(self, workspace_id: str, binding_id: str) -> dict[str, Any]:
+    @serves(READ_PREPARATION)
+    async def environment_status(
+        self, workspace_id: str, query: Annotated[EnvironmentStatusRequest, Query()]
+    ) -> EnvironmentStatus:
         """Report how far the workspace's environment preparation has come."""
         context = self._context
 
         def read_status() -> dict[str, Any]:
             return context.environment_preparation.status(
-                context.retained_owner(workspace_id).backend(workspace_id), binding_id
+                context.retained_owner(workspace_id).backend(workspace_id), query.binding_id
             )
 
         # The page asks every few seconds, whether or not the last question was answered.
-        return await context.joined_reads.read(
-            f"environment {workspace_id} {binding_id}", context.container_pool, read_status
+        receipt = await context.joined_reads.read(
+            f"environment {workspace_id} {query.binding_id}", context.container_pool, read_status
         )
+        return EnvironmentStatus.model_construct(**receipt)
 
-    @route("POST", "/workspaces/{workspace_id}/environment/cancel", refusals=WORKSPACE_REFUSALS)
-    async def environment_cancel(self, workspace_id: str, activation_owner: str) -> dict[str, bool]:
+    @serves(CANCEL_PREPARATION)
+    async def environment_cancel(
+        self, workspace_id: str, query: Annotated[EnvironmentCancelRequest, Query()]
+    ) -> PreparationCancelled:
         """Cancel the named activation's environment preparation."""
         context = self._context
 
         def cancel() -> None:
-            context.retained_owner(workspace_id).cancel_environment(workspace_id, activation_owner)
+            context.retained_owner(workspace_id).cancel_environment(
+                workspace_id, query.activation_owner
+            )
 
         await context.endpoint_calls.run(cancel)
-        return {"cancelled": True}
+        return PreparationCancelled.model_construct(cancelled=True)
 
-    @route("POST", "/workspaces/{workspace_id}/environment/prepare", refusals=WORKSPACE_REFUSALS)
+    @serves(PREPARE_ENVIRONMENT)
     async def prepare_environment(
         self, workspace_id: str, start_seq: StartSeq, body: EnvironmentPrepareRequest
-    ) -> dict[str, Any]:
+    ) -> PreparedEnvironment:
         """Prepare the workspace for its exact environment binding."""
         context = self._context
         # The supervisor's lock stays off the event loop.
         owner = await context.endpoint_calls.run(context.retained_owner, workspace_id)
         # Only a script's own failure is told; any other keeps its message in this process.
         with supervised(EnvironmentScriptFailed):
-            return await context.endpoint_calls.run_on(
+            receipt = await context.endpoint_calls.run_on(
                 context.preparation_pool,
                 owner.prepare_environment,
                 workspace_id,
@@ -435,27 +451,26 @@ class WorkspaceRoutes:
                 activation_owner=body.activation_owner,
                 start_seq=start_seq,
             )
+        return PreparedEnvironment.model_construct(**receipt)
 
-    @route("PUT", "/workspaces/{workspace_id}/ssh-access", refusals=WORKSPACE_REFUSALS)
-    async def sync_ssh_access(self, workspace_id: str, body: SshAccessRequest) -> dict[str, Any]:
+    @serves(APPLY_SSH_ACCESS)
+    async def sync_ssh_access(self, workspace_id: str, body: SshAccessRequest) -> SshAccessApplied:
         """Converge a running group to its owner's SSH state; a stopped one waits for its turn."""
         context = self._context
 
-        def sync() -> dict[str, Any]:
+        def sync() -> SshAccessApplied:
             retained = context.retained_owner(workspace_id).backend(workspace_id)
             current = retained.manager.inspect(retained.spec.container_name)
             if current is None or not current.running:
-                return {"newest": False, "running": False}
+                return SshAccessApplied.model_construct(newest=False, running=False)
             retained.manager.require_network(retained.spec)
-            return {
-                **apply_ssh_access(
-                    retained.manager,
-                    retained.spec,
-                    body.access,
-                    starting_thread_id=workspace_id if body.starting else None,
-                ),
-                "running": True,
-            }
+            applied = apply_ssh_access(
+                retained.manager,
+                retained.spec,
+                body.access,
+                starting_thread_id=workspace_id if body.starting else None,
+            )
+            return SshAccessApplied.model_construct(**applied, running=True)
 
         try:
             return await context.ordered_step(f"ssh {workspace_id}", sync)
