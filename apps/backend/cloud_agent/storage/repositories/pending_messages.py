@@ -752,9 +752,12 @@ class PostgresPendingMessageRepository:
                 UPDATE agent_pending_messages
                 SET prompt = $2, skill_ids = $3::jsonb, attachment_ids = $4::jsonb,
                     model = $5, reasoning_effort = $6, state = $7, model_connection_id = $8,
-                    -- A message put back in line is being tried afresh, so
-                    -- the refusal that held it no longer describes it.
-                    last_error = CASE WHEN $7 = 'queued' THEN NULL ELSE last_error END,
+                    -- A message put back in line is being tried afresh, so the refusal
+                    -- that held it no longer describes it. Nor does a failed "Send now"
+                    -- describe one that its owner takes out of the line to edit: with
+                    -- an error, a held message is one that was refused.
+                    last_error = CASE WHEN $7 = 'queued' OR state = 'queued'
+                                      THEN NULL ELSE last_error END,
                     revision = revision + 1, updated_at = NOW()
                 WHERE id = $1
                 """,
