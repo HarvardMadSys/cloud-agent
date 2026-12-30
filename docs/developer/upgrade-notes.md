@@ -1341,6 +1341,22 @@ waits at most five seconds for the lock of each table. The index is built
 interrupted, run the migration again. The control plane being replaced serves on
 it. The downgrade drops the columns.
 
+### A check before the old events can go
+
+A later release deletes the events and resource reports that logs were made of
+before hosts wrote them. This command makes each of those logs again and compares it
+with the stored one:
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.check_trajectories
+```
+
+It changes nothing and can run beside the control plane. It prints how many logs are
+the same, and for each that differs the attempt, the spans and the fields, but not
+what they say. It also names each event that leaves no record in its log. It ends
+with status 1 if a log differs or is still to be made. Then the events are needed, so
+report it before you update to the release that deletes them.
+
 ### The control plane decides whether a turn is tried again
 
 A host that could not start a turn now asks the control plane whether the turn

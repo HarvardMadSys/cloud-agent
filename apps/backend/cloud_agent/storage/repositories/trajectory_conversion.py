@@ -39,7 +39,7 @@ _NO_DATABASE = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError
 _PAGE = 1_000
 
 #: What tells whether the ended attempt ``a`` lacks its log, if it has events at all.
-_STORED_SQL = """
+STORED_SQL = """
     CROSS JOIN LATERAL (
         SELECT seq, created_at FROM agent_job_events
         WHERE attempt_id = a.id ORDER BY seq DESC LIMIT 1
@@ -53,7 +53,7 @@ _STORED_SQL = """
 #: It has none or no totals, one that an earlier release made, or one older than the newest of its
 #: events or of its windows, each of which leaves a record in its own transaction. Nothing dates a
 #: report, but it leaves facts of the attempt. A log that a host wrote is the only copy.
-_LACKS_SQL = f"""
+LACKS_SQL = f"""
     a.status <> 'running'
     AND a.uploads IS NULL
     AND (a.log_version < {LOG_VERSION}
@@ -78,8 +78,8 @@ _UNCONVERTED_SQL = f"""
     FROM (SELECT MIN(id) AS oldest, COUNT(*) AS attempts FROM recent) bounds
     LEFT JOIN LATERAL (
         SELECT a.id AS attempt_id, event.seq AS event_seq
-        FROM recent a {_STORED_SQL}
-        WHERE {_LACKS_SQL}
+        FROM recent a {STORED_SQL}
+        WHERE {LACKS_SQL}
     ) lacking ON TRUE
     ORDER BY lacking.attempt_id DESC
 """
@@ -87,8 +87,8 @@ _UNCONVERTED_SQL = f"""
 #: The attempt, unless another process converts it or has done so since the window was read.
 _LOCK_SQL = f"""
     SELECT j.runtime
-    FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id {_STORED_SQL}
-    WHERE a.id = $1 AND {_LACKS_SQL}
+    FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id {STORED_SQL}
+    WHERE a.id = $1 AND {LACKS_SQL}
     FOR UPDATE OF a SKIP LOCKED
 """
 
@@ -173,25 +173,42 @@ async def _convert(conn: Any, attempt_id: int) -> None:
         if runtime is None:
             return
         await forget_records(conn, attempt_id)
-        await _convert_events(conn, attempt_id, runtime)
-        await _convert_resources(conn, attempt_id)
+        await make_records(conn, attempt_id, runtime)
         await keep_totals(conn, attempt_id)
         await conn.execute(_CONVERTED_SQL, attempt_id)
 
 
-async def _convert_events(conn: Any, attempt_id: int, runtime: str) -> None:
+async def make_records(conn: Any, attempt_id: int, runtime: str) -> list[int]:
+    """Write the log that the attempt's events and reports make. It has none yet.
+
+    Returns the places of the events that left no record in it.
+    """
+    silent = await _convert_events(conn, attempt_id, runtime)
+    await _convert_resources(conn, attempt_id)
+    return silent
+
+
+async def _convert_events(conn: Any, attempt_id: int, runtime: str) -> list[int]:
     reader, after = EventReader(runtime), 0
+    silent: list[int] = []
     while rows := await conn.fetch(_EVENTS_SQL, attempt_id, after, _PAGE):
-        await append_records(conn, attempt_id, await to_thread(_read, reader, rows), sum_up=False)
+        records = await to_thread(_read, reader, rows, silent)
+        await append_records(conn, attempt_id, records, sum_up=False)
         after = rows[-1]["seq"]
+    return silent
 
 
-def _read(reader: EventReader, rows: Sequence[Any]) -> list[Record]:
+def _read(reader: EventReader, rows: Sequence[Any], silent: list[int]) -> list[Record]:
+    records: list[Record] = []
     for row in rows:
         payload, at = load_json(row["payload"]), row["occurred_at"]
         event = ReportedEvent(row["event_type"], payload, occurred_at=at)
         read_stored(reader, event, row["created_at"])
-    return reader.take()
+        made = reader.take()
+        if not made:
+            silent.append(row["seq"])
+        records += made
+    return records
 
 
 async def _convert_resources(conn: Any, attempt_id: int) -> None:
