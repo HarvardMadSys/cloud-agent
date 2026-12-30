@@ -1,5 +1,5 @@
 import type { AgentPluginInputApi } from '@/lib/api/agents';
-import { readDraftPlugins } from '@/lib/pluginConfiguration';
+import { readDraftPlugins } from '@/components/features/agents/pluginConfiguration';
 import type { ComposerMode } from '@/components/features/agents/models/providedModels';
 import { updateStoredComposerDraft } from './useComposerDraft';
 
