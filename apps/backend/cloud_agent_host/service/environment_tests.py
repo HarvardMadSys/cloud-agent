@@ -16,7 +16,6 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
     ChatSandboxSpec,
 )
-from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.environment_process import PHASE_UIDS
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
@@ -27,6 +26,7 @@ from cloud_agent_host.environment_preparation import (
     run_step,
     write_setup_marker,
 )
+from cloud_agent_host.environment_run import as_created, environment_run_spec
 from cloud_agent_host.local_settings import container_limits, source_import_max_bytes
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
@@ -40,12 +40,10 @@ from cloud_agent_host.source_preparation import (
 )
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.secret_redaction import SecretRedactor
-from cloud_agent_shared.shared_protocol import environment_run_ids
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxInspection
     from cloud_agent_host.service.host_control import WorkWait
 
 logger = logging.getLogger(__name__)
@@ -65,30 +63,6 @@ POLL_INTERVAL_S = 5.0
 #: The most time between two claims, and orphan sweeps, whatever was announced.
 BACKSTOP_INTERVAL_S = 60.0
 _SNAPSHOT_CLEANUP_INTERVAL_S = 600.0
-
-
-def environment_run_spec(run_id: str, generation: int, image_digest: str | None) -> ChatSandboxSpec:
-    """The disposable group of one environment run (test or prebuild), with the default limits."""
-    thread_id, sandbox_id = environment_run_ids(run_id)
-    return ChatSandboxSpec(
-        thread_id=thread_id,
-        sandbox_id=sandbox_id,
-        generation=generation,
-        runtime_id="claude-code",
-        sandbox_image_digest=image_digest,
-        labels={ENVIRONMENT_TEST_LABEL: run_id},
-    )
-
-
-def as_created(spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> ChatSandboxSpec:
-    """``spec`` with the limits its container was created with, whatever the settings are now."""
-    made = ChatSandboxSpec.from_labels(inspection.labels)
-    return replace(
-        spec,
-        memory_limit=made.memory_limit,
-        cpu_limit=made.cpu_limit,
-        disk_limit_mib=made.disk_limit_mib,
-    )
 
 
 def claim_and_execute(

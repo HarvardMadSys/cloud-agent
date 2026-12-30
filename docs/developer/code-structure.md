@@ -80,14 +80,14 @@ CONTROL PLANE  cloud_agent/
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
-                control_plane_client  environment_tests  ephemeral_sign_in  event_sender
-                manager_api  question_change_signals  runner  runtime_downloads  runtime_probe
+                control_plane_client  ephemeral_sign_in  event_sender  manager_api
+                question_change_signals  runner  runtime_downloads  runtime_probe
                 runtime_probe_model  sandbox_incident_routes  sandbox_manager
                 sandbox_manager_client  sandbox_manager_profiling_policy  service
                 source_prefetch  source_preparation  terminal_session  turn
   supervisor    archive  member_manifest  supervisor
-  sessions      cli_connection  drivers  environment_preparation  kept_logins  launch
-                launch_record  loopback_service  member_setup  model_passthrough
+  sessions      cli_connection  drivers  environment_preparation  environment_run  kept_logins
+                launch  launch_record  loopback_service  member_setup  model_passthrough
                 model_request_log  native_memories  native_process_input
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
@@ -318,8 +318,8 @@ The host package groups its modules by concern. Paths below are relative to
 
 | Package | Owns |
 |---|---|
-| `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, the proof of its Kata runtime, and starting each turn's child |
-| `turn/` | One claimed turn in its child process: reservation, source preparation, the import of attachments and of a CLI's notes, the attempt's stages, and the stream it relays |
+| `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, the proof of its Kata runtime, environment tests and prebuilds, and starting each turn's child |
+| `turn/` | One claimed turn in its child process: reservation, the import of attachments and of a CLI's notes, the attempt's stages, and the stream it relays |
 | `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, the commands and scripts run in them, the images of downloaded CLI versions, and the exact-container identity gate |
 | `network/` | The sandbox network: this deployment's host rules, and per-group bridges |
 | `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions, the check of every container behind the host rules, and the verified deletion of a stopped sandbox |
@@ -345,7 +345,8 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `runtime_downloads`, `runtime_probe`, `runtime_probe_model` | Agent CLI versions downloaded on demand and their checks |
 | `model_passthrough`, `protocol_translator`, `loopback_service`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter, the protocol translator and what they share |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
-| `environment_preparation`, `environment_tests`, `setup`, `action_receipts` | Repository environments: preparation, tests, the setup script and manual commands |
+| `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
+| `environment_preparation`, `environment_run`, `setup`, `action_receipts` | Repository environments: preparation, the group of a test or prebuild, the setup script and manual commands |
 | `retained_workspace`, `workspace_git`, `workspace_commands`, `workspace_download`, `upload_receipts`, `terminal_session` | Workspace files, Git views, the commands behind them, downloads, which attachments a container has, and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
 | `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
@@ -408,7 +409,7 @@ each claim carries. Each claimed turn runs in a child process,
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
   asks the control plane whether a turn that could not start is tried again;
 - `turn/turn_stream.py` relays the admitted turn;
-- `turn/source_preparation.py` does the trusted Git work on the chat's source,
+- `source_preparation.py` does the trusted Git work on the chat's source,
   outside the sandbox.
 
 `claimed_job.py` defines claim payloads and lease errors.

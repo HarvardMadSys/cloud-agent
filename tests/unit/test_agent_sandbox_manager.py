@@ -55,7 +55,7 @@ from cloud_agent_host.container.sandbox import (
     TerminalProcess,
 )
 from cloud_agent_host.drivers import TurnResult
-from cloud_agent_host.environment_tests import environment_run_spec
+from cloud_agent_host.environment_run import environment_run_spec
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod

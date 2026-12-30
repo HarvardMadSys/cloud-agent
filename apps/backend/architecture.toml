@@ -81,12 +81,12 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 4
+max_exceptions = 3
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
-        "environment_tests", "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals",
-        "runner", "runtime_downloads", "runtime_probe", "runtime_probe_model", "sandbox_incident_routes",
+        "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
+        "runtime_downloads", "runtime_probe", "runtime_probe_model", "sandbox_incident_routes",
         "sandbox_manager", "sandbox_manager_client", "sandbox_manager_profiling_policy", "service",
         "source_prefetch", "source_preparation", "terminal_session", "turn",
     ] },
@@ -94,12 +94,13 @@ layers = [
         "archive", "member_manifest", "supervisor",
     ] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "cli_connection", "drivers", "environment_preparation", "kept_logins", "launch", "launch_record",
-        "loopback_service", "member_setup", "model_passthrough", "model_request_log", "native_memories",
-        "native_process_input", "platform_instructions", "protocol_translator", "resident_launch_config",
-        "resident_probe", "resident_transport", "retained_workspace", "runtimes", "sandbox_browser",
-        "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in",
-        "workspace_commands", "workspace_download", "workspace_git", "workspace_history",
+        "cli_connection", "drivers", "environment_preparation", "environment_run", "kept_logins", "launch",
+        "launch_record", "loopback_service", "member_setup", "model_passthrough", "model_request_log",
+        "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
+        "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
+        "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access",
+        "subscription_sign_in", "workspace_commands", "workspace_download", "workspace_git",
+        "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
@@ -128,8 +129,6 @@ layers = [
 programs = [
     # Step 2, `Call`: what the runner and the Sandbox Manager send each other moves to the shared contract.
     "ephemeral_sign_in -> manager_api.models",
-    # Step 4, folders for the loose modules, with the values that two of them share moved down.
-    "service.host_service -> environment_tests",
 ]
 sessions = [
     # Step 2, `Call`, as above.

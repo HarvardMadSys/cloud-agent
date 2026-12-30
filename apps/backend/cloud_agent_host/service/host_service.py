@@ -26,7 +26,6 @@ from cloud_agent_host.container.sandbox import (
     build_backend_from_env,
 )
 from cloud_agent_host.control_plane_client import keepalive_client
-from cloud_agent_host.environment_tests import EnvironmentTestWorker
 from cloud_agent_host.host_capacity import (
     HostCapacityCollector,
     build_storage_probe,
@@ -60,6 +59,7 @@ from cloud_agent_host.service.enrollment import (
     HostHeartbeat,
     ensure_enrolled,
 )
+from cloud_agent_host.service.environment_tests import EnvironmentTestWorker
 from cloud_agent_host.service.host_capabilities import (
     _environment_host_capabilities,
     _shared_live_deployment_ready,
