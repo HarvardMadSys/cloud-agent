@@ -13,9 +13,9 @@ from tests.support.refusals import raises_http
 
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
-from cloud_agent_host import environment_preparation
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment import environment_preparation
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_shared.environment import (
     ENVIRONMENT_DOMAIN,
     BoundEnvironment,

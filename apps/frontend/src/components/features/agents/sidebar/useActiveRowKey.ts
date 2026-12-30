@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useState } from 'react';
 import { useSectionOpening } from '../sectionOpening';
 import { useTaskOpening, type TaskOpening } from '../taskOpening';
 import type { SidebarConversation } from './useConversationList';
@@ -63,24 +63,6 @@ export function useActiveRowKey(shown: string | null, pathname: string, rows: Ro
   if (!followed || followed.done) return shown;
   for (const row of rows.values()) if (row.jobIds.includes(followed.jobId)) return row.key;
   return shown;
-}
-
-/** The address the reader is at and the key of the task open there, or null. */
-export type OpenTask = MutableRefObject<{ route: string; key: string | null }>;
-
-/**
- * The task open now, for an answer that comes long after the render that asked. An archive or a
- * deletion is announced before it is answered, which takes the task's row, and so `activeKey`,
- * while its page is still on screen: the last key stands until the reader goes somewhere else.
- */
-export function useOpenTask(activeKey: string | null, route: string, active: boolean): OpenTask {
-  const section = useSectionOpening();
-  // Behind a settings page the list keeps the row it had, which is not open.
-  const elsewhere = !active || section !== null;
-  const key = elsewhere ? null : activeKey;
-  const open = useRef({ route, key });
-  if (key !== null || elsewhere || open.current.route !== route) open.current = { route, key };
-  return open;
 }
 
 /** What `markedRow` answers for Archived, which is not a task's key. */

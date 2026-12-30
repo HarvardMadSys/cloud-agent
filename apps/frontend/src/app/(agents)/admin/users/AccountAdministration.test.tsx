@@ -1,15 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as accounts from '@/lib/api/accounts';
@@ -20,19 +11,17 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserLocale } from '@/test/browserLocale';
-import { deferred } from '@/test/deferred';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { openAbout } from '../aboutTestFixtures';
 import { AccessActions } from './AccessActions';
 import { ask, heard, offered } from './accessTestFixtures';
-import { AccountNotes, SignInHistory } from './AccountDetails';
+import { SignInHistory } from './AccountDetails';
 import { actionsFor, whyFewer } from './decisions';
 import { ErasureSummary } from './Erasure';
 import { OwnedTeams } from './OwnedTeams';
 import AccountPolicyPage from './policy/page';
-import { useUnsaved } from './unsaved';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({ state: { user: { id: 'admin' } } }));
@@ -46,7 +35,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn(), listAccounts: vi.fn() }));
 vi.mock('@/lib/api/accountAdmin', () => ({
   eraseAccount: vi.fn(),
-  saveAccountNotes: vi.fn(),
   listLoginEvents: vi.fn(),
   purgeLoginEvents: vi.fn(),
   listSignupDomains: vi.fn(),
@@ -530,130 +518,6 @@ describe('the teams a closed account owns', () => {
     expect(optionNames(screen.getByRole('combobox', { name: 'New owner' }))).toEqual([
       'member@example.edu',
     ]);
-  });
-});
-
-describe('the notes on an account', () => {
-  it('saves the private note and the suspension message', async () => {
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const saved = vi.fn();
-    render(<AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={saved} />);
-    fireEvent.change(screen.getByLabelText(/Administrator note/), { target: { value: 'VIP' } });
-    fireEvent.change(screen.getByLabelText(/suspended account signs in/), {
-      target: { value: 'Contact the lab' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
-    await waitFor(() =>
-      expect(admin.saveAccountNotes).toHaveBeenCalledWith(base, {
-        admin_note: 'VIP',
-        suspension_message: 'Contact the lab',
-      }),
-    );
-    expect(saved).toHaveBeenCalled();
-  });
-
-  const at = (version: number, over: Partial<AccountEntry> = {}): AccountEntry => ({
-    ...base,
-    ...over,
-    waitlist: { ...base.waitlist, version },
-  });
-  const note = () => screen.getByLabelText(/Administrator note/);
-  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
-
-  it('takes in notes written elsewhere while none is being edited', async () => {
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const { rerender } = render(
-      <AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={vi.fn()} />,
-    );
-    const newer = at(8, { admin_note: 'From a colleague' });
-    rerender(<AccountNotes tellUnsaved={vi.fn()} account={newer} onSaved={vi.fn()} />);
-    expect(note()).toHaveValue('From a colleague');
-    save();
-    await waitFor(() =>
-      expect(admin.saveAccountNotes).toHaveBeenCalledWith(newer, {
-        admin_note: 'From a colleague',
-        suspension_message: '',
-      }),
-    );
-  });
-
-  it('keeps an edit, and saves it against the notes it was made from', async () => {
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
-    const { rerender } = render(
-      <AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={vi.fn()} />,
-    );
-    fireEvent.change(note(), { target: { value: 'Mine' } });
-    // Another change of the account leaves the notes as they were edited from.
-    const approved = at(8);
-    rerender(<AccountNotes tellUnsaved={vi.fn()} account={approved} onSaved={vi.fn()} />);
-    rerender(
-      <AccountNotes
-        tellUnsaved={vi.fn()}
-        account={at(9, { admin_note: 'Theirs' })}
-        onSaved={vi.fn()}
-      />,
-    );
-    expect(note()).toHaveValue('Mine');
-    save();
-    // The server refuses it: the account is at version 9.
-    await waitFor(() =>
-      expect(admin.saveAccountNotes).toHaveBeenCalledWith(approved, {
-        admin_note: 'Mine',
-        suspension_message: '',
-      }),
-    );
-  });
-
-  it('saves a second time against what the first save answered', async () => {
-    const first = at(8, { admin_note: 'One' });
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(first);
-    const saved = vi.fn();
-    render(<AccountNotes tellUnsaved={vi.fn()} account={base} onSaved={saved} />);
-    fireEvent.change(note(), { target: { value: 'One' } });
-    save();
-    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
-    fireEvent.change(note(), { target: { value: 'Two' } });
-    save();
-    await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
-    expect(admin.saveAccountNotes).toHaveBeenLastCalledWith(first, {
-      admin_note: 'Two',
-      suspension_message: '',
-    });
-  });
-
-  it('has nothing unsaved once notes that end in a blank line are saved', async () => {
-    // The server trims both.
-    const trimmed = at(8, { admin_note: 'One', suspension_message: 'Two' });
-    vi.mocked(admin.saveAccountNotes).mockResolvedValue(trimmed);
-    const { result } = renderHook(() => useUnsaved());
-    const saved = vi.fn();
-    render(<AccountNotes tellUnsaved={result.current.tell} account={base} onSaved={saved} />);
-    fireEvent.change(note(), { target: { value: 'One\n' } });
-    fireEvent.change(screen.getByLabelText(/suspended account signs in/), {
-      target: { value: 'Two ' },
-    });
-    expect(result.current.parts).toEqual(['adminAccounts.heading.notes']);
-    save();
-    await waitFor(() => expect(saved).toHaveBeenCalled());
-    expect(result.current.parts).toEqual([]);
-  });
-
-  it('keeps what is typed during a save, as unsaved', async () => {
-    const answer = deferred<AccountEntry>();
-    vi.mocked(admin.saveAccountNotes).mockReturnValue(answer.promise);
-    const { result } = renderHook(() => useUnsaved());
-    const notes = (account: AccountEntry) => (
-      <AccountNotes tellUnsaved={result.current.tell} account={account} onSaved={vi.fn()} />
-    );
-    const { rerender } = render(notes(base));
-    fireEvent.change(note(), { target: { value: 'One ' } });
-    save();
-    fireEvent.change(note(), { target: { value: 'One more' } });
-    const first = at(8, { admin_note: 'One' });
-    await act(async () => answer.resolve(first));
-    rerender(notes(first));
-    expect(note()).toHaveValue('One more');
-    expect(result.current.parts).toEqual(['adminAccounts.heading.notes']);
   });
 });
 

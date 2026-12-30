@@ -244,6 +244,7 @@ class ServerQueries:
                 row, policy, rotation, autoscaling_owned=autoscaling_owned
             ),
             "revision": row["revision"],
+            "policy_revision": row.get("policy_revision", 0),
             "management_mode": row.get("management_mode", "observe"),
             "desired_state": row.get("desired_state", "present"),
             "allowed_actions": actions,

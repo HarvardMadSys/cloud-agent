@@ -262,7 +262,7 @@ class MemoryResources:
         return await self.create_operation(allocation_id=allocation_id, **kwargs)
 
     async def update_policy(
-        self, *, allocation_id, expected_revision, policy, management_mode=None
+        self, *, allocation_id, expected_revision, policy, management_mode=None, **_who
     ):
         row = self.allocations[allocation_id]
         if expected_revision != row["revision"]:

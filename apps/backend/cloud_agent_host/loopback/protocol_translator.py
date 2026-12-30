@@ -1,7 +1,7 @@
 """The launcher and loopback service a member runs beside its CLI.
 
 On a translated plan the service translates; on a direct plan it forwards the CLI's
-requests unchanged (:mod:`cloud_agent_host.model_passthrough`). In both it writes one
+requests unchanged (:mod:`cloud_agent_host.loopback.model_passthrough`). In both it writes one
 record per model request on the CLI's stderr (:mod:`cloud_agent_shared.request_prefix`).
 
 A host starts a member as ``python3 -I model-protocol-translator.pyz <CLI argv ...>`` with
@@ -56,7 +56,7 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlsplit
 
-from cloud_agent_host.loopback_service import (
+from cloud_agent_host.loopback.loopback_service import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
     CodexWaits,
@@ -74,7 +74,7 @@ from cloud_agent_host.loopback_service import (
     shutdown_socket,
     when_client_leaves,
 )
-from cloud_agent_host.model_request_log import RequestLog
+from cloud_agent_host.loopback.model_request_log import RequestLog
 from cloud_agent_shared.protocol_compat import (
     ANTHROPIC_MESSAGES,
     CATALOG_PLACEHOLDER,
@@ -105,7 +105,7 @@ from cloud_agent_shared.protocol_compat.tool_images import without_images
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, MutableMapping
 
-    from cloud_agent_host.model_request_log import ModelRequest
+    from cloud_agent_host.loopback.model_request_log import ModelRequest
     from cloud_agent_shared.protocol_compat.namespaces import ToolNames
 
 MIN_TOKEN_CHARS = 32
@@ -1072,7 +1072,7 @@ def _replaced(value: str, replacements: dict[str, str]) -> str:
 
 def _launch_passthrough(argv: list[str], env: dict[str, str]) -> NoReturn:
     """A direct plan's member: its CLI behind the meter, or straight at its origin."""
-    from cloud_agent_host import model_passthrough
+    from cloud_agent_host.loopback import model_passthrough
 
     if any(TOKEN_PLACEHOLDER in value for value in (*argv, *env.values())):
         raise LaunchError("a passthrough has no token to write")

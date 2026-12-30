@@ -140,7 +140,7 @@ class ComputeDocument(Document):
         return refusals
 
     async def _scales(self, conn: Any) -> bool:
-        pool = self.beside.get("autoscaling")
+        pool = self.beside.get(("autoscaling", None))
         if pool is not None:
             return bool(pool.after.get("enabled"))
         return bool(

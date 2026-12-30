@@ -36,7 +36,7 @@ from cloud_agent_host.container.sandbox import (
     build_backend_from_env,
 )
 from cloud_agent_host.container.sandbox_preflight import preflight
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.loops import HostLoops
@@ -54,6 +54,10 @@ from cloud_agent_host.manager_api.context import (
 )
 from cloud_agent_host.manager_api.errors import install_error_handlers
 from cloud_agent_host.manager_api.routing import bind
+from cloud_agent_host.manager_api.sandbox_incident_routes import (
+    IncidentRoutes,
+    sandbox_incidents_for,
+)
 from cloud_agent_host.manager_api.settings import SettingsRoutes
 from cloud_agent_host.manager_api.shared_sessions import SharedSessionRoutes
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
@@ -65,7 +69,6 @@ from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
 from cloud_agent_host.memory_room import MemoryProbe
 from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
-from cloud_agent_host.sandbox_incident_routes import IncidentRoutes, sandbox_incidents_for
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     DEFAULT_ARCHIVE_STATE_DIR,

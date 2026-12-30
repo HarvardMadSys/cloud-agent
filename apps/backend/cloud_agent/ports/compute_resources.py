@@ -472,6 +472,8 @@ class ComputeResourceRepository(Protocol):
         expected_revision: int,
         policy: dict[str, Any],
         management_mode: str | None = None,
+        actor_id: str,
+        admin_ip: str,
     ) -> dict[str, Any]:
         """Compare-and-swap policy without bypassing a committed release."""
         ...

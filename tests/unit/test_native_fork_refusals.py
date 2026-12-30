@@ -16,7 +16,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.member_setup.member_homes import empty_place_steps
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 

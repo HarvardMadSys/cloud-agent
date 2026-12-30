@@ -48,7 +48,7 @@ from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.http_bridge import member as http_member
