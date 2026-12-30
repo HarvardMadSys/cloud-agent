@@ -69,7 +69,7 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
     """A conversation's push.
 
     A tab skips its reads for a push one revision after the last in which only ``revision`` and
-    ``updated_at`` moved (``onlyActivityMoved`` in ``agentPush.ts``), so a write that changes
+    ``updated_at`` moved (``onlyActivityMoved`` in ``pushedRecords.ts``), so a write that changes
     something a tab reads must change a value here too. The tab compares with ``===``, so each
     value is flat.
     """

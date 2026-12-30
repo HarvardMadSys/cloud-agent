@@ -3,7 +3,7 @@ import { listAgentConversations, type AgentConversationApi } from '@/lib/api/age
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { failureText } from '@/lib/utils/errors';
-import { onAgentRecordsChanged } from '../agentPush';
+import { onAgentRecordsChanged } from '../pushedRecords';
 import { recordedJob } from '../adapt/recordedJob';
 import type { AgentJob } from '../types';
 import type { ConversationReader } from './sidebarReadQueue';

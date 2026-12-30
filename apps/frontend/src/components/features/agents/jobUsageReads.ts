@@ -3,7 +3,7 @@ import { hashKey, type QueryKey } from '@tanstack/react-query';
 import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
-import { isOlderUsage } from './agentPush';
+import { isOlderUsage } from './pushedRecords';
 
 type Usage = AgentJobUsageApi | null;
 
