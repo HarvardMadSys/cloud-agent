@@ -32,6 +32,25 @@ export const SETTING_SAVES: Record<string, { cleared: string; where: (host: stri
   },
 };
 
+/** The documents that an action changes, where a key alone would name a setting of another one. */
+const DOCUMENTS: Record<string, string[]> = {
+  'agent.compute.allocation.policy': ['lease'],
+  'agent.compute.cloudlab_autoscaling.set': ['autoscaling'],
+  'agent.runner_host.set_settings': ['server', 'servers'],
+  'agent.runner_host.set_slots': ['server'],
+};
+/** What only a server's own page sets. */
+const OF_ONE_SERVER = ['server', 'lease'];
+
+/** The definitions to read the changes of `action` with. */
+export function definitionsFor(action: string, definitions: NamedSetting[]): NamedSetting[] {
+  const own = DOCUMENTS[action];
+  return definitions.filter(
+    ({ document }) =>
+      document === undefined || (own ? own.includes(document) : !OF_ONE_SERVER.includes(document)),
+  );
+}
+
 export interface AuditChange {
   field: string;
   /** `undefined` when the row did not record it. */

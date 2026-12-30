@@ -12,5 +12,9 @@ export const FOLDS: Record<ListFold, string> = {
   phone: 'list-phone:hidden',
 };
 
+/** On one line, and on as many as it needs where the list is narrow and would cut most of them. */
+export const WHOLE_IN_NARROW =
+  'truncate list-narrow:whitespace-normal list-narrow:[overflow-wrap:anywhere]';
+
 /** A line under a row's name, for a value whose column is gone on a phone. */
 export const PHONE_LINE = 'hidden list-phone:block';

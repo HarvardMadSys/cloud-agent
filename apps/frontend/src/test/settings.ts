@@ -11,10 +11,14 @@ import type {
   SetupState,
 } from '@/lib/api/adminConfiguration';
 
+import serverSettings from './serverSettings.json';
 import pages from './settingsPages.json';
 
 /** What the control plane publishes. A test of the control plane keeps the file as it is. */
 export const SETTINGS_PAGES = pages as unknown as SettingsPageView[];
+
+/** What it publishes for the page of one server: its own settings, and those of its lease. */
+export const SERVER_SETTINGS = serverSettings as unknown as Pick<Configuration, 'server' | 'lease'>;
 
 type States = Record<string, Partial<SettingState>>;
 
@@ -43,7 +47,7 @@ export function configurationOf(
       ...states[`${document}/${key}`],
     };
   }
-  return { pages: SETTINGS_PAGES, documents: found, setup } as Configuration;
+  return { pages: SETTINGS_PAGES, ...SERVER_SETTINGS, documents: found, setup } as Configuration;
 }
 
 /** Who saves elsewhere, as the audit trail tells it. */

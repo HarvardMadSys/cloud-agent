@@ -1,8 +1,10 @@
-import type { ReactNode, Ref } from 'react';
+import { useEffect, type ReactNode, type Ref } from 'react';
 
 import { Bone } from '@/components/ui/Bone';
+import { BoneLines } from '@/components/ui/BoneLines';
 import { Stat } from '@/components/ui/StatStrip';
 import type { AdminOverview } from '@/lib/api/adminOverview';
+import { browserSetting } from '@/lib/storedSetting';
 
 import { EMPTY_VALUE } from './console';
 import type { ServerSummary } from './hosts/serverStatus';
@@ -35,6 +37,7 @@ export function Figure<T>({
   onOpen,
   opener,
   read,
+  noteBefore = '',
   children,
 }: {
   label: string;
@@ -43,6 +46,8 @@ export function Figure<T>({
   /** The button of `onOpen`. */
   opener?: Ref<HTMLButtonElement>;
   read: PartRead<T>;
+  /** The note that it had last time, whose lines are kept free while it is read. */
+  noteBefore?: string;
   children: (data: T) => Shown;
 }) {
   if (read.data !== null)
@@ -57,9 +62,13 @@ export function Figure<T>({
         </span>
       }
       note={
-        <span className="flex h-5 items-center">
-          <Bone className="h-3 w-20" />
-        </span>
+        noteBefore ? (
+          <BoneLines>{noteBefore}</BoneLines>
+        ) : (
+          <span className="flex h-5 items-center">
+            <Bone className="h-3 w-20" />
+          </span>
+        )
       }
     />
   );
@@ -76,6 +85,36 @@ function serversNote(servers: ServerSummary[]): string {
   }
   if (others.size === 0) return 'None offline';
   return [...others].map(([status, count]) => `${number(count)} ${status}`).join(', ');
+}
+
+const useServersNote = browserSetting<string>(
+  'agents.admin.servers.note',
+  (saved) => saved ?? '',
+  (note) => note,
+);
+
+/**
+ * How many servers are online, and how the others stand. That takes two lines or more where they
+ * are in many states, so this browser keeps the note for the next time that it waits for them.
+ */
+export function ServersFigure({
+  read,
+  ...figure
+}: {
+  label: string;
+  href?: string;
+  read: PartRead<ServerSummary[]>;
+}) {
+  const [noteBefore, keep] = useServersNote();
+  const note = read.data && serversNote(read.data);
+  useEffect(() => {
+    if (note !== null && note !== noteBefore) keep(note);
+  }, [keep, note, noteBefore]);
+  return (
+    <Figure {...figure} {...{ read, noteBefore }}>
+      {serversOnline}
+    </Figure>
+  );
 }
 
 export function serversOnline(servers: ServerSummary[]): Shown {
