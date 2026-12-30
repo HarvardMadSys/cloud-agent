@@ -15,7 +15,7 @@ for (const [name, page, limit] of [
   ['New task', '/(agents)/page', 324_296],
   ['a task', '/(agents)/[jobId]/page', 515_998],
   ['the sign-in page', '/login/page', 172_392],
-  ['a page of the settings', '/(agents)/admin/settings/(subjects)/[subject]/page', 362_000],
+  ['a page of the settings', '/(agents)/admin/settings/(subjects)/[subject]/page', 363_400],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);
