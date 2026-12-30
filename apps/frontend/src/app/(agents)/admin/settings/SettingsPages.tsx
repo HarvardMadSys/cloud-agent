@@ -688,6 +688,18 @@ function Overview({
   );
 }
 
+/** Whether one subject is on screen, or will be, and which of `subjects` that is. */
+function shownOf(
+  subjects: readonly Listed[],
+  { subject, looking }: ReturnType<typeof useSubjectAddress>,
+  searching: boolean,
+  failed: boolean,
+): { own: boolean; listed?: Listed } {
+  if (searching || (subject === null && (!looking || failed))) return { own: false };
+  const listed = subject === null ? LOOKED_FOR : subjects.find(({ key }) => key === subject);
+  return { own: true, listed };
+}
+
 /** Unmounted once a read or a save says that admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const servers = useServerChoices();
@@ -706,16 +718,14 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const addressed = useAddressedSetting(address, settings);
   const heading = useHeadingFocus(address, search.searching);
   const { configuration, catalogue, editor, failed } = settings;
-  const looking = address.looking && !failed;
-  const inSubject = !search.searching && (current !== null || looking);
   unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
 
   const setupRead = useAdminSetupRead();
   const left = setupLeft(setupRead.setup);
   const subjects = configuration ? catalogue.subjects : EXPECTED_SUBJECTS;
-  const listed = subjects.find(({ key }) => key === current);
   const { searching } = search;
+  const { own, listed } = shownOf(subjects, address, searching, failed !== null);
   const hits = searching && configuration ? found(search, settings, left) : null;
   const field = useRef<HTMLInputElement>(null);
   useFindShortcut(field);
@@ -731,7 +741,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
       <div onClickCapture={follow} className="contents">
         <SettingsHead
           subject={current}
-          own={inSubject}
+          own={own}
           heading={heading}
           search={search}
           field={field}
@@ -742,12 +752,12 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
         <div className="grid items-start gap-x-12 min-[900px]:grid-cols-[168px_minmax(0,736px)] min-[900px]:max-[1179px]:gap-x-8 min-[1180px]:grid-cols-[184px_minmax(0,736px)]">
           <Rail
             subjects={subjects}
-            current={searching || looking ? undefined : current}
+            current={own ? listed?.key : searching ? undefined : null}
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
             <SettingHistoryProvider settings={settings} servers={servers} onDenied={denied}>
-              {!inSubject ? (
+              {own ? null : (
                 <Overview
                   search={search}
                   hits={hits}
@@ -758,12 +768,12 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                   left={left}
                   onShowAll={showAll}
                 />
-              ) : null}
-              {current && !searching && !configuration ? <Unread {...settings} /> : null}
+              )}
+              {own && !configuration ? <Unread {...settings} /> : null}
               <SubjectContent
                 current={searching ? null : current}
                 addressed={addressed}
-                listed={inSubject ? (looking ? LOOKED_FOR : listed) : undefined}
+                listed={listed}
                 settings={settings}
                 servers={servers}
                 heading={heading}
