@@ -59,6 +59,8 @@ def _dictionary(name: str) -> dict[str, str]:
     """The English of one of the web app's dictionaries, by key."""
     source = (DICTIONARIES / name).read_text()
     entries = re.findall(r"""'([\w.]+)':\s*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")""", source)
+    # An entry written in another way would go unread, and with it unchecked.
+    assert len(entries) == len(re.findall(r"^  \S+:(?:\s|$)", source, re.M)), name
     return {key: ast.literal_eval(text) for key, text in entries}
 
 
