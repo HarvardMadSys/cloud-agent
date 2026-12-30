@@ -7,7 +7,7 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { useLiveClock } from '@/lib/liveClock';
-import { finiteMetric } from '@/lib/metricFormat';
+import { finiteMetric, runClock, wholeDuration } from '@/lib/metricFormat';
 import { type Resource } from '@/design/colors/charts';
 
 import { EMPTY_VALUE } from '../../console';
@@ -17,7 +17,6 @@ import { cpuLimit, serverNow } from '../liveReadings';
 import {
   formatBytes,
   formatDiskLimit,
-  formatDuration,
   formatRate,
   sampleFreshness,
   type SandboxObservation,
@@ -33,6 +32,11 @@ function terminalCount({ sandbox }: SandboxObservation, now: number) {
   if (!Number.isFinite(observed)) return `${terminals}, age unknown`;
   return `${terminals}${now - observed > SILENT_AFTER_MS ? `, ${formatAge((now - observed) / 1000)}` : ''}`;
 }
+
+const lengthOf = (seconds: number | null) =>
+  seconds === null || !Number.isFinite(seconds)
+    ? 'Unavailable'
+    : runClock(seconds * 1000, wholeDuration);
 
 const total = (bytes: number | null | undefined, rate: number | null | undefined) =>
   finiteMetric(bytes) === null ? 'Unavailable' : `${formatBytes(bytes)}, ${formatRate(rate)}`;
@@ -70,7 +74,7 @@ function Readings({ observation }: { observation: SandboxObservation }) {
     ],
     [
       'Reading’s age',
-      usage ? `${formatDuration(ageSeconds)}${stale ? ', too old to count' : ''}` : 'Unavailable',
+      usage ? `${lengthOf(ageSeconds)}${stale ? ', too old to count' : ''}` : 'Unavailable',
     ],
     ['Sampled', <Time key="sampled" value={usage?.sampled_at} />],
     ['Received', <Time key="received" value={usage?.received_at} />],
@@ -79,10 +83,7 @@ function Readings({ observation }: { observation: SandboxObservation }) {
       'Limits set',
       `${sandbox.cpu_limit} CPU, ${sandbox.memory_limit} memory, ${formatDiskLimit(sandbox.disk_limit_mib)}`,
     ],
-    [
-      'Sandbox’s age',
-      Number.isFinite(created) ? formatDuration((now - created) / 1000) : 'Unavailable',
-    ],
+    ['Sandbox’s age', lengthOf((now - created) / 1000)],
     ['Container name', <Code key="name">{sandbox.container_name}</Code>],
     [
       'Container ID',

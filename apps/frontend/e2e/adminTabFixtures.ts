@@ -336,7 +336,7 @@ export const ADMIN_DETAILS = [
   { name: 'Sandbox', path: '/admin/sandboxes/sandbox-1', answered: LONG },
   { name: 'Server', path: '/admin/servers/alloc-0', answered: 'exp-0' },
   { name: 'Server settings', path: '/admin/servers/alloc-0/settings', answered: 'Turns at once' },
-  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Save renewal policy' },
+  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Renew automatically' },
   {
     name: 'Server history',
     path: '/admin/servers/alloc-0/history',

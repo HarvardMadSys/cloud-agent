@@ -1,5 +1,8 @@
 import type { ServerTab } from '../../serverName';
 
+/** What the strip of tabs is called. */
+export const TABS_LABEL = 'Server sections';
+
 const TABS: readonly ServerTab[] = ['settings', 'lease', 'history'];
 
 /** The tab an address names after the server; null for one that is not a server's. */
