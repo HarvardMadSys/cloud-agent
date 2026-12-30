@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents/config';
 import type { SubscriptionSnapshot } from '@/lib/api/subscriptionLogins';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import type { formatComposerQuotaNotice } from '@/lib/subscriptionQuotaFormat';
+import type { formatComposerQuotaNotice } from '@/components/features/agents/subscriptionQuotaFormat';
 import {
   keepsSignIn,
   subscriptionSources,
@@ -84,7 +84,7 @@ export function useSubscriptionPlanState(
         setState(saved);
         // Optional usage details must never hold up a saved sign-in.
         if (next.snapshots.some((snapshot) => snapshot.windows.length)) {
-          void import('@/lib/subscriptionQuotaFormat').then(
+          void import('@/components/features/agents/subscriptionQuotaFormat').then(
             ({ formatComposerQuotaNotice }) => {
               if (live) setState({ ...saved, formatNotice: formatComposerQuotaNotice });
             },

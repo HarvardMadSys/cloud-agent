@@ -70,7 +70,7 @@ describe('capacity panel', () => {
 
     // A healthy single-source sandbox count is not repeated under the curves.
     expect(within(screen.getByLabelText('Work')).getByText('3 running · 7 stopped')).toBeVisible();
-    expect(screen.getByText('Retained sandboxes')).not.toBeVisible();
+    expect(screen.getByText('Sandbox containers')).not.toBeVisible();
     expect(screen.getByText('example-agent-kata')).not.toBeVisible();
 
     await waitFor(() =>
@@ -115,7 +115,7 @@ describe('capacity panel', () => {
     // The last count stays, and says on hover that it is the last.
     const last = within(screen.getByLabelText('Work')).getByText('3 running · 7 stopped');
     expect(last.title).toMatch(/last reported, not the current count/);
-    expect(screen.getByText('Retained sandboxes')).not.toBeVisible();
+    expect(screen.getByText('Sandbox containers')).not.toBeVisible();
     const old = screen
       .getAllByText(/stale|expired|excluded/i)
       .filter((it) => it.closest('[hidden]') === null);

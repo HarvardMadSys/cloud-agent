@@ -6,12 +6,8 @@ import { Disclosing } from '@/components/ui/Disclosing';
 import { ShowMore } from '@/components/ui/ShowMore';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { recordedResultUrl } from '../recordedResultUrl';
-import type { AgentJobState } from '../types';
-import {
-  hasSettledTurn,
-  type RecordedFileSelection,
-  type RecordedTurnOutputs,
-} from './recordedTurnOutputs';
+import type { AgentJobState, RecordedFileSelection } from '../types';
+import { hasSettledTurn, type RecordedTurnOutputs } from './recordedTurnOutputs';
 
 /** Files listed before the rest is asked for. */
 const FIRST_FILES = 4;
