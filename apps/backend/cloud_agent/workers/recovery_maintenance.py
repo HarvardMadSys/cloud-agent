@@ -12,6 +12,7 @@ from cloud_agent.workers.attempts import REAP_INTERVAL_S
 from cloud_agent.workers.periodic import Pass, run_every
 
 if TYPE_CHECKING:
+    import asyncio
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.source_control.source_control_runtime import GitHubAppSource
@@ -36,9 +37,13 @@ async def run_queued_follow_up_maintenance(store: Storage) -> None:
 
 
 async def run_conversation_advance(
-    store: Storage, *, github_app: GitHubAppSource | None, owners: Any
+    store: Storage,
+    *,
+    github_app: GitHubAppSource | None,
+    owners: Any,
+    chats_due: asyncio.Event | None = None,
 ) -> None:
-    """Start the next turns that no request started.
+    """Start the next turns that no request started: every 30 seconds, and when ``chats_due`` is set.
 
     Goals that nothing would look at again are first given a wakeup, or paused. The cursor outlives
     a pass, so that the next one goes on where one was cut short.
@@ -67,4 +72,5 @@ async def run_conversation_advance(
         REAP_INTERVAL_S,
         _recovery("goal_scheduling_maintenance", repair_goals, 30.0),
         _recovery("conversation_advance", sweep, 90.0),
+        wake=chats_due,
     )

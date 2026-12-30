@@ -86,7 +86,7 @@ async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(mon
         "goals.stalled_after_seconds": 1800.0,
     }
 
-    async def two_passes(_interval: float, repair_goals: Any, _sweep: Any) -> None:
+    async def two_passes(_interval: float, repair_goals: Any, _sweep: Any, *, wake: Any) -> None:
         await repair_goals()
         saved["goals.arm_after_seconds"] = 30.0
         await repair_goals()

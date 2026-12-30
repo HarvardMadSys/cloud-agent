@@ -17,6 +17,8 @@ from cloud_agent.workers import profiling_control
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
     from cloud_agent.bootstrap.background_loops import Loop
 
 #: Every loop in the order of the start, with its place in the order of the shutdown. A new loop
@@ -84,6 +86,7 @@ def _needs() -> MainNeeds:
             "compute_worker": ComputeResourceWorker(refusing, autoscaler=refusing),
             "profiling_policy_worker": profiling_control.ProfilingPolicyWorker(service=refusing),
             "receivers": (),
+            "chats_due": asyncio.Event(),
         }
     )
 
@@ -125,7 +128,13 @@ async def test_a_loop_waits_as_long_as_the_list_says(
             waiting.set()
         await asyncio.Event().wait()
 
+    async def wait_for(woken: Coroutine[Any, Any, Any], timeout: float) -> None:
+        """The wait of a loop that something can wake."""
+        woken.close()
+        await sleep(timeout)
+
     monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(asyncio, "wait_for", wait_for)
     # Its wait after a failed read is shorter; the list names the one between two reads.
     monkeypatch.setattr(profiling_control, "profile_mode", lambda: "disabled")
     await _run(loop, PassRecord(time.monotonic), waiting)
