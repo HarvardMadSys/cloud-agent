@@ -1,22 +1,24 @@
-"""The records that an attempt's stored events stand for.
+"""An attempt's events, read in order as records.
 
-For turns whose host still sends events, and for those from before there were records. It goes when
-the events go.
-
-A reader keeps nothing of its own between two batches. Which call is open and which answer a block
-belongs to is read from the spans the log already adds up to, so it can go on from any batch.
+A reader keeps nothing that its spans do not say. Which call is open and which answer a block
+belongs to is read from them, so another reader can go on after any event from the spans alone.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import datetime, timedelta
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
-from cloud_agent.domain.bridge_lines import bridge_event
-from cloud_agent.domain.codex_notifications import (
+from cloud_agent_shared.runtime_catalog import runtime_definition
+from cloud_agent_shared.storable_text import storable_text
+from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
+from cloud_agent_shared.text_tokens import estimate_from_counts
+from cloud_agent_shared.trajectory.events.bridge_lines import bridge_event
+from cloud_agent_shared.trajectory.events.codex_notifications import (
     BESIDE,
     LATEST,
     LOG,
@@ -25,10 +27,7 @@ from cloud_agent.domain.codex_notifications import (
     notification_of,
     words_of,
 )
-from cloud_agent_shared.runtime_catalog import runtime_definition
-from cloud_agent_shared.storable_text import storable_text
-from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
-from cloud_agent_shared.text_tokens import estimate_from_counts
+from cloud_agent_shared.trajectory.events.resources import TURN_STARTED, resource_records
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
 from cloud_agent_shared.trajectory.records import (
     ATTEMPT,
@@ -45,13 +44,14 @@ from cloud_agent_shared.trajectory.stages import MAX_STAGES, STAGE_NAMES, STARTU
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    from cloud_agent.domain.execution import ReportedEvent
     from cloud_agent_shared.trajectory.facts import Kind
     from cloud_agent_shared.trajectory.records import Clock, Ending, Record, State
 
 #: The version of what a log and its sums are made with. Raise it when either says more or other
 #: things of the same events: the worker then makes those of earlier turns again.
-LOG_VERSION: Final = 1
+LOG_VERSION: Final = 2
+
+logger = logging.getLogger(__name__)
 
 #: The protocol of a ``raw`` event that is a piece of an answer.
 _REPLY_PREVIEW: Final = "reply-preview"
@@ -132,7 +132,26 @@ _ENDINGS: Final[dict[str, Ending]] = {
 }
 
 
-def named_ids(events: Iterable[ReportedEvent]) -> list[str]:
+class Event(Protocol):
+    """One thing that an adapter said of a turn, its texts masked."""
+
+    @property
+    def event_type(self) -> str:
+        """Its kind, such as ``message``."""
+        ...
+
+    @property
+    def payload(self) -> Mapping[str, Any] | None:
+        """What it says."""
+        ...
+
+    @property
+    def occurred_at(self) -> datetime | None:
+        """When it happened, if that is known."""
+        ...
+
+
+def named_ids(events: Iterable[Event]) -> list[str]:
     """The runtime's ids that ``events`` name: a reader of them needs the spans that have one."""
     ids: dict[str, None] = {}
     for event in events:
@@ -186,7 +205,7 @@ class EventReader:
         for span in sorted(spans, key=lambda span: span.no):
             self._keep(span)
 
-    def read(self, event: ReportedEvent, *, clock: Clock = "read") -> None:
+    def read(self, event: Event, *, clock: Clock = "read") -> None:
         """Add the records of ``event``, at least one. ``clock`` says what its time is."""
         self._at, self._clock = known_time(event.occurred_at), clock
         payload, before = event.payload or {}, len(self.records)
@@ -200,10 +219,25 @@ class EventReader:
         taken, self.records = self.records, []
         return taken
 
-    def set_aside(self, event: ReportedEvent) -> None:
-        """Keep an event that :meth:`read` failed on, as it came."""
-        said = {"event_type": event.event_type, "payload": event.payload}
-        self._open("event", name="unread", state="failed", data=said)
+    def read_or_keep(self, event: Event, *, clock: Clock = "read") -> None:
+        """As :meth:`read`, but an event that cannot be read is kept as it came."""
+        try:
+            self.read(event, clock=clock)
+        except Exception:
+            logger.exception("An event of type %s cannot be read", event.event_type)
+            said = {"event_type": event.event_type, "payload": event.payload}
+            self._open("event", name="unread", state="failed", data=said)
+
+    def report(self, resources: Mapping[str, Any]) -> None:
+        """Add the records of the turn's resource report, which comes once, at the end."""
+        told = [
+            span
+            for span in self._spans.values()
+            if span.kind == "tool" or (span.kind == "event" and span.name == TURN_STARTED)
+        ]
+        for record in resource_records(resources, told, last_no=self._last_no):
+            self._last_no = max(self._last_no, record.no)
+            self._write(record)
 
     def _read(self, event_type: str, payload: Mapping[str, Any]) -> None:
         _READERS.get(event_type, EventReader._other)(self, event_type, payload)

@@ -61,7 +61,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
     "reads records that are stored in the CLI's own format": {
         "cloud_agent/context/context_events.py": {CLAUDE},
         "cloud_agent/context/context_request.py": {CLAUDE},
-        "cloud_agent/domain/trajectory_events.py": {
+        "cloud_agent_shared/trajectory/events/reader.py": {
             ANTIGRAVITY,
             CLAUDE,
             CODEX,
@@ -292,8 +292,8 @@ from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
 from cloud_agent.domain.execution_profiles import SHARED_SANDBOX_RUNTIME_PINS
 from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent_shared.trajectory.events.reader import EventReader
 from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES
-from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.domain.tool_calls import COMMAND_TOOLS
 from cloud_agent_shared.environment import INFERENCE_NAMES, RESERVED_PREFIXES
 from cloud_agent_shared.trajectory.records import End

@@ -397,6 +397,7 @@ async def worker_claim(
             expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
             running_turn_exceptions=running_turn_exceptions_may_exist(),
+            writes_records=body.writes_records,
         )
     if signal is not None:
         signal.claim_answered(
@@ -1003,12 +1004,7 @@ async def worker_suspend_terminals(
     if job is None:
         raise _lease_lost()
     workspace_id = chat_workspace_id(job)
-    event_id = await job_store.attempt_commands.append_event(
-        **claims,
-        event_type="lifecycle",
-        payload={"phase": body.phase},
-    )
-    if event_id is None:
+    if not await job_store.attempt_commands.set_workspace_ready(**claims, ready=False):
         raise _lease_lost()
     sandbox_manager = await _required_sandbox_manager(
         job_store, job, attempt_id=claims["attempt_id"]
@@ -1055,15 +1051,11 @@ async def worker_resume_terminals(
         await restore()
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     try:
-        event_id = await job_store.attempt_commands.append_event(
-            **claims,
-            event_type="lifecycle",
-            payload={"phase": "workspace_ready"},
-        )
+        ready = await job_store.attempt_commands.set_workspace_ready(**claims, ready=True)
     except Exception:
         await restore()
         raise
-    if event_id is None:
+    if not ready:
         await restore()
         raise _lease_lost()
     return WorkerAckResponse(ok=True)
@@ -1208,6 +1200,7 @@ async def worker_finish(
             to_state=body.state,
             detail=body.detail,
             base_sha=body.base_sha,
+            uploads=body.uploads,
             goal_envelope=goal_envelope,
             terminals_left=terminals_left is not None,
         )

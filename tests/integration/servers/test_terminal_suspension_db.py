@@ -149,19 +149,14 @@ class _Chat:
         assert job is not None
         return dict(job)
 
-    async def phases(self, job_id: str) -> list[str]:
-        """The steps that the turn's record says about its terminals and its hand-backs."""
+    async def preparations(self, job_id: str) -> list[str]:
+        """How each preparation of the workspace that the turn's log has stands."""
         rows = await self._pool.fetch(
-            "SELECT event_type, payload->>'phase' AS phase FROM agent_job_events "
-            "WHERE job_id = $1 ORDER BY id",
+            "SELECT s.state FROM agent_spans s JOIN agent_attempts a ON a.id = s.attempt_id "
+            "WHERE a.job_id = $1 AND s.name = 'workspace_preparing' ORDER BY a.id, s.no DESC",
             job_id,
         )
-        kept = {"workspace_preparing", "workspace_ready"}
-        return [
-            row["phase"] or row["event_type"]
-            for row in rows
-            if row["phase"] in kept or row["event_type"].startswith("attempt_")
-        ]
+        return [row["state"] for row in rows]
 
 
 @pytest.fixture
@@ -236,7 +231,7 @@ async def test_a_turn_freezes_the_terminals_only_while_it_prepares_the_workspace
 
     assert chat.shell.runs()
     assert (await chat.job(turn.job_id))["state"] == "succeeded"
-    assert await chat.phases(turn.job_id) == ["workspace_preparing", "workspace_ready"]
+    assert await chat.preparations(turn.job_id) == ["done"]
 
 
 async def test_a_stop_thaws_the_terminals_once_the_turn_hears_of_it(chat: _Chat):

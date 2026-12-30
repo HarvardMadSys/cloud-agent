@@ -300,6 +300,7 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         host=HOST,
         host_credential_hash=CREDENTIAL_HASH,
         claim_attestation=_shared_claim_attestation(),
+        writes_records=True,
     )
     assert claim is not None
     sandbox = await store.sandbox.reserve_thread_sandbox(
@@ -325,11 +326,10 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         context_status="new",
     )
     assert sandbox is not None
-    assert await store.attempt_commands.append_event(
+    assert await store.attempt_commands.set_workspace_ready(
         attempt_id=int(claim["attempt_id"]),
         lease_generation=int(claim["lease_generation"]),
-        event_type="lifecycle",
-        payload={"phase": "workspace_ready"},
+        ready=True,
     )
     refreshed = await store.conversation_queries.get_job(str(job["id"]))
     assert refreshed is not None
