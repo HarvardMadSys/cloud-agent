@@ -84,7 +84,8 @@ export function AccountNotes({
   const [from, setFrom] = useState(account);
   const [{ note, message }, setNotes] = useState(() => notesOf(account));
   const before = notesOf(from);
-  const edited = note !== before.note || message !== before.message;
+  // The server trims what it saves, so spaces and line breaks at the ends are no edit.
+  const edited = note.trim() !== before.note.trim() || message.trim() !== before.message.trim();
   useTellUnsaved(tellUnsaved, 'adminAccounts.heading.notes', edited);
   if (account.waitlist.version > from.waitlist.version) {
     const now = notesOf(account);

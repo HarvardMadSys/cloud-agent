@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as accounts from '@/lib/api/accounts';
@@ -11,6 +20,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserLocale } from '@/test/browserLocale';
+import { deferred } from '@/test/deferred';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
@@ -22,6 +32,7 @@ import { actionsFor, whyFewer } from './decisions';
 import { ErasureSummary } from './Erasure';
 import { OwnedTeams } from './OwnedTeams';
 import AccountPolicyPage from './policy/page';
+import { useUnsaved } from './unsaved';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({ state: { user: { id: 'admin' } } }));
@@ -608,6 +619,41 @@ describe('the notes on an account', () => {
       admin_note: 'Two',
       suspension_message: '',
     });
+  });
+
+  it('has nothing unsaved once notes that end in a blank line are saved', async () => {
+    // The server trims both.
+    const trimmed = at(8, { admin_note: 'One', suspension_message: 'Two' });
+    vi.mocked(admin.saveAccountNotes).mockResolvedValue(trimmed);
+    const { result } = renderHook(() => useUnsaved());
+    const saved = vi.fn();
+    render(<AccountNotes tellUnsaved={result.current.tell} account={base} onSaved={saved} />);
+    fireEvent.change(note(), { target: { value: 'One\n' } });
+    fireEvent.change(screen.getByLabelText(/suspended account signs in/), {
+      target: { value: 'Two ' },
+    });
+    expect(result.current.parts).toEqual(['adminAccounts.heading.notes']);
+    save();
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(result.current.parts).toEqual([]);
+  });
+
+  it('keeps what is typed during a save, as unsaved', async () => {
+    const answer = deferred<AccountEntry>();
+    vi.mocked(admin.saveAccountNotes).mockReturnValue(answer.promise);
+    const { result } = renderHook(() => useUnsaved());
+    const notes = (account: AccountEntry) => (
+      <AccountNotes tellUnsaved={result.current.tell} account={account} onSaved={vi.fn()} />
+    );
+    const { rerender } = render(notes(base));
+    fireEvent.change(note(), { target: { value: 'One ' } });
+    save();
+    fireEvent.change(note(), { target: { value: 'One more' } });
+    const first = at(8, { admin_note: 'One' });
+    await act(async () => answer.resolve(first));
+    rerender(notes(first));
+    expect(note()).toHaveValue('One more');
+    expect(result.current.parts).toEqual(['adminAccounts.heading.notes']);
   });
 });
 
