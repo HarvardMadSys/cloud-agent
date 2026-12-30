@@ -1,6 +1,7 @@
 // Which settings a search finds. It reads what is published about them and never a value.
 import type { SettingField } from '@/components/features/admin/values/types';
 import { idOf } from '@/components/features/admin/values/words';
+import { amountSizes } from '@/lib/amounts';
 
 import { hrefIn, type Catalogue, type Subject } from './catalogue';
 import { SEARCH_PLACES, WORDS_OF_TITLES, type SearchPlace } from './searchWords';
@@ -65,10 +66,18 @@ const wordsOfTitle = (title: string) => `${title} ${WORDS_OF_TITLES[title] ?? ''
 
 const namesOf = ({ label, former }: SettingField) => (former ? [label, former] : [label]);
 
+/** Every unit that a size may be asked for in: people write GB for what the pages call GiB. */
+const SIZE_UNITS = 'KB KiB MB MiB GB GiB TB TiB';
+
+/** `query` without the numbers before such a unit: "4 GB" finds the sizes, whatever they are. */
+const withoutAmounts = (query: string) => query.replace(/[\d.,]+\s*(?=[KMGT]i?B(?!\p{L}))/giu, '');
+
+const isSize = ({ unit }: SettingField) => amountSizes(unit).some(({ name }) => name === 'GiB');
+
 function wordsOf(field: SettingField, around: string[] = []): string[] {
   const { key, description = '', searchWords = '', document } = field;
   const everywhere = document === 'servers' ? 'every server all servers' : '';
-  return [key, description, searchWords, everywhere, ...around];
+  return [key, description, searchWords, everywhere, isSize(field) ? SIZE_UNITS : '', ...around];
 }
 
 /** The former name of `field`, if the search names that and not the present one. */
@@ -85,7 +94,7 @@ export function findSettings(
   query: string,
   insteadOf: (field: SettingField) => SettingField | null,
 ): Found[] {
-  const asked = normal(query);
+  const asked = normal(withoutAmounts(query));
   if (!asked) return [];
   const around = new Map(subjects.flatMap((subject) => [...wordsAround(subject)]));
   const found = new Map<string, { rank: number; hit: Found }>();

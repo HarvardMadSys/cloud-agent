@@ -8,6 +8,9 @@ import {
   deletionStatus,
   formatBytes,
   formatCpu,
+  formatCpuLimit,
+  formatDiskLimit,
+  formatMemoryLimit,
   sampleFreshness,
   summarizeSandboxes,
 } from './present';
@@ -92,6 +95,19 @@ describe('sandbox resource formatting', () => {
     expect(formatBytes(1024 ** 2 - 1)).toBe('1 MiB');
     expect(formatBytes(-1)).toBe('Unavailable');
     expect(formatCpu(Infinity)).toBe('Unavailable');
+  });
+
+  it('says a limit in the words of its setting, or as it is where it is no amount', () => {
+    expect(formatMemoryLimit('4096m')).toBe('4 GiB');
+    expect(formatMemoryLimit('1500m')).toBe('1,500 MiB');
+    expect(formatMemoryLimit('4g')).toBe('4 GiB');
+    expect(formatMemoryLimit('lots')).toBe('lots');
+    expect(formatCpuLimit('2')).toBe('2 cores');
+    expect(formatCpuLimit('1.000')).toBe('1 core');
+    expect(formatCpuLimit('many')).toBe('many');
+    expect(formatDiskLimit(10_240)).toBe('10 GiB disk');
+    expect(formatDiskLimit(16_777_216)).toBe('16 TiB disk');
+    expect(formatDiskLimit(0)).toBe('No disk quota');
   });
 });
 

@@ -197,7 +197,7 @@ test.describe('with a finger', () => {
     const fits = () =>
       page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(await fingerHeight(control(page, 'Turns at once'))).toBeGreaterThanOrEqual(44);
-    const shared = page.getByText(/^Every server: \d+ GB$/);
+    const shared = page.getByText(/^Every server: \d+ GiB$/);
     expect(await shared.evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
     const use = page.getByRole('button', { name: 'Use here too' });
     expect(await fingerHeight(use)).toBeGreaterThanOrEqual(44);
