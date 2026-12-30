@@ -257,6 +257,26 @@ describe('the identity element', () => {
     }
   });
 
+  it('does not say that it was not read while it is asked for again', async () => {
+    vi.mocked(lookupAccounts).mockReset().mockRejectedValueOnce(new Error('Bad gateway'));
+    const fact = (
+      <Facts>
+        <Fact label="Owner">
+          <AccountName id={ADA} stacked />
+        </Fact>
+      </Facts>
+    );
+    const { unmount } = render(fact);
+    expect(await screen.findByText('Could not be read')).toBeInTheDocument();
+    unmount();
+    const answer = deferred<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReturnValueOnce(answer.promise);
+    render(fact);
+    expect(screen.queryByText('Could not be read')).not.toBeInTheDocument();
+    await act(async () => answer.resolve({ accounts: [account(ADA, {}, { user_name: 'Ada' })] }));
+    expect(screen.getByRole('link', { name: /^Ada/ })).toBeInTheDocument();
+  });
+
   it('says Erased, not Closed, for an account erased since, from the record or the account', async () => {
     vi.mocked(lookupAccounts).mockResolvedValue({
       accounts: [account('01ERASED', { status: 'deleted', erased_at: '2026-12-01T00:00:00Z' })],
@@ -610,6 +630,18 @@ describe('a page that waits for the names in its facts', () => {
     expect(lookupAccounts).toHaveBeenCalledTimes(1);
     vi.mocked(lookupAccounts).mockRejectedValueOnce(new Error('Bad gateway'));
     expect(await ended(['01OTHER'])).toHaveBeenCalled();
+  });
+
+  it('asks for a name that could not be read again after half a minute, and not before', async () => {
+    vi.useFakeTimers();
+    vi.mocked(lookupAccounts).mockReset().mockRejectedValue(new Error('Bad gateway'));
+    await ended([ADA]);
+    await act(() => vi.advanceTimersByTimeAsync(29_000));
+    expect(await ended([ADA])).toHaveBeenCalled();
+    expect(lookupAccounts).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(await ended([ADA])).toHaveBeenCalled();
+    expect(lookupAccounts).toHaveBeenCalledTimes(2);
   });
 
   it('goes on after a second without them, and does not wait for them again', async () => {

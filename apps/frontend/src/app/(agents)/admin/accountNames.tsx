@@ -1,7 +1,7 @@
 'use client';
 // Names accounts by id on admin pages. Ids asked for in one render are looked up together, once per
 // page load; an id with no account, or a failed lookup, shows the end of the id.
-import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { EmailText } from '@/components/ui/UrlText';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -24,8 +24,8 @@ const queued = new Set<string>();
 const asking = new Set<string>();
 /** Those of `asking` that a view asked for meanwhile, to be asked for once more if that fails. */
 const owed = new Set<string>();
-/** Those whose last lookup failed. */
-const failed = new Set<string>();
+/** Those whose last lookup failed, with when it did. Asked for again, one is not among them. */
+const failed = new Map<string, number>();
 /** Those that a page has waited for as long as it may. */
 const late = new Set<string>();
 const listeners = new Set<() => void>();
@@ -53,10 +53,9 @@ async function flush() {
       const { accounts } = await lookupAccounts(chunk);
       const found = new Map(accounts.map((account) => [account.id, account]));
       for (const id of chunk) known.set(id, found.get(id) ?? null);
-      for (const id of chunk) failed.delete(id);
     } catch {
       // The next page that shows them asks again.
-      for (const id of chunk) failed.add(id);
+      for (const id of chunk) failed.set(id, performance.now());
     }
     const again = chunk.filter((id) => failed.has(id) && owed.has(id));
     for (const id of chunk) {
@@ -70,6 +69,7 @@ async function flush() {
 
 function request(ids: Iterable<string>) {
   let added = false;
+  let cleared = false;
   for (const id of ids) {
     if (!id || known.has(id) || queued.has(id)) continue;
     if (asking.has(id)) {
@@ -78,7 +78,9 @@ function request(ids: Iterable<string>) {
     }
     queued.add(id);
     added = true;
+    if (failed.delete(id)) cleared = true;
   }
+  if (cleared) changed();
   if (added && !flushing) {
     flushing = true;
     queueMicrotask(() => void flush());
@@ -92,6 +94,8 @@ function subscribe(listener: () => void) {
 
 /** How long a page waits for the names in its facts. */
 const NAMES_WAIT_MS = 1_000;
+/** How long after a failure the reads behind a page, such as a poll, ask for no name again. */
+const NAMES_AGAIN_MS = 30_000;
 
 /**
  * Asks for these names, and ends once each is read or has failed, or a second is over. The read
@@ -102,7 +106,8 @@ const NAMES_WAIT_MS = 1_000;
 export async function namesRead(values: (string | null | undefined)[]): Promise<void> {
   const ids = values.filter((value): value is string => !!value).map(accountIdOf);
   const asked = ids.filter((id) => !failed.has(id) && !late.has(id));
-  request(ids);
+  const paused = (id: string) => performance.now() - (failed.get(id) ?? -Infinity) < NAMES_AGAIN_MS;
+  request(ids.filter((id) => !paused(id)));
   const waiting = () => asked.some((id) => queued.has(id) || asking.has(id));
   if (!waiting()) return;
   await new Promise<void>((resolve) => {
@@ -147,7 +152,8 @@ export function useAccounts(values: (string | null | undefined)[]) {
   const seen = useVersion();
   const ids = values.filter((value): value is string => !!value).map(accountIdOf);
   const key = ids.join('\n');
-  useEffect(() => {
+  // Before the paint: where the last lookup failed, that is not said while a new one is out.
+  useLayoutEffect(() => {
     if (key) request(key.split('\n'));
   }, [key]);
   return useCallback(
