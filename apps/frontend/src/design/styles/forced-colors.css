@@ -5,9 +5,20 @@
  * The system greys a disabled button itself, and not a held one.
  */
 @media (forced-colors: active) {
+  /* A mark that is only a ground in the ink of its words, such as the square of Stop. */
+  .bg-current {
+    background-color: CanvasText;
+  }
+
   button.ui-button-held[aria-disabled='true'] {
     border-color: GrayText;
     color: GrayText;
+  }
+
+  /* A switch: its track, and its thumb at the end that says on or off. */
+  [role='switch'] span {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
   }
 
   .agent-view-tabs > [aria-current='page']::after {

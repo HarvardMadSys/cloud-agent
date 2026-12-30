@@ -40,11 +40,7 @@ const timed = (fields: Partial<AttemptLog> = {}): AttemptLog =>
 
 /** The breakdown of the turns `jobs`, of which the page has read `attempts`. */
 const Breakdown = ({ jobs, attempts = [] }: { jobs: AgentJobApi[]; attempts?: AttemptLog[] }) => (
-  <ConversationMetricsProvider
-    jobs={jobs}
-    trajectory={withRead(NO_TRAJECTORY, attempts)}
-    getSteps={() => []}
-  >
+  <ConversationMetricsProvider jobs={jobs} trajectory={withRead(NO_TRAJECTORY, attempts)}>
     <TrajectoryTimeBreakdown />
   </ConversationMetricsProvider>
 );

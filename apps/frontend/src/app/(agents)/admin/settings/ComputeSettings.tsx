@@ -164,6 +164,14 @@ function ComputeSection({
   );
 }
 
+export interface ComputeSettingsProps {
+  /** The subject on screen, or null for another one. */
+  subject: 'servers' | 'auto-scaling' | null;
+  /** The setting that a link led to, which one of the forms may have. */
+  addressed?: Addressed | null;
+  onAccessDenied: (cause: unknown) => void;
+}
+
 /**
  * What today's forms save of the servers and of their auto-scaling, each with an Edit of its own,
  * until the subjects hold it in rows. Mounted for both, so that a move between the subjects keeps
@@ -173,13 +181,7 @@ export default function ComputeSettings({
   subject,
   addressed = null,
   onAccessDenied,
-}: {
-  /** The subject on screen, or null for another one. */
-  subject: 'servers' | 'auto-scaling' | null;
-  /** The setting that a link led to, which one of the forms may have. */
-  addressed?: Addressed | null;
-  onAccessDenied: (cause: unknown) => void;
-}) {
+}: ComputeSettingsProps) {
   const visited = useVisited(subject !== null);
   const { catalog, connections, activeHost, error, reload } = useServerSetupData(
     visited,

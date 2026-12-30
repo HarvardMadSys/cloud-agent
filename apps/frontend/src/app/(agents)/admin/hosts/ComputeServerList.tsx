@@ -26,8 +26,10 @@ import type { LoadCell, ServerLoad } from './serverLoad';
 import { useServersAsTable } from './serversView';
 import {
   allocationHosts,
+  allocationWords,
   existingServersInUse,
   existingServerStatus,
+  existingServerWords,
   hostsStatus,
   isBeingCreated,
   isTerminalAllocation,
@@ -355,11 +357,7 @@ function listedServers({
       const provider = catalog?.providers.find(({ id }) => id === allocation.provider_id)?.label;
       return {
         provider: allocation.provider_id,
-        words: [
-          allocation.name,
-          allocation.external_id,
-          ...allocation.nodes.flatMap((node) => [node.name, ...node.hosts]),
-        ].join(' '),
+        words: allocationWords(allocation),
         id: allocation.id,
         name: allocation.name,
         source:
@@ -381,7 +379,7 @@ function listedServers({
     }),
     ...existingServersInUse(current, inventory, serverGroups).map((server) => ({
       provider: 'unmanaged',
-      words: [server.name, ...server.members.map((member) => member.host)].join(' '),
+      words: existingServerWords(server),
       id: server.host,
       name: server.name,
       source: 'Existing server',

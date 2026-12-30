@@ -2727,6 +2727,76 @@ msgstr ""
 " 和 `agent_pending_message_maintenance` 开头的事件。以 "
 "`agent_goal_scheduling_maintenance` 开头的事件名称不变。"
 
+#: ../developer/upgrade-notes.md:1418
+msgid "Three admin routes for settings are gone"
+msgstr "三个用于设置的管理路由已移除"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"The admin pages stopped using them. A script of yours that calls one with"
+" `ADMIN_TOKEN` or a named token uses `/admin/agent/configuration` "
+"instead:"
+msgstr ""
+"管理页面已不再使用它们。如果你自己的脚本用 `ADMIN_TOKEN` 或命名令牌调用其中之一，请改用 "
+"`/admin/agent/configuration`："
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**`PUT /admin/agent/host-settings`:** `PUT` with the document `servers`, "
+"as in [the example](operations.md#sandbox-settings)."
+msgstr ""
+"**`PUT /admin/agent/host-settings`**：改为 `PUT`，文档为 "
+"`servers`，见[示例](operations.md#sandbox-settings)。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**`GET /admin/agent/sandbox-archive-settings`:** `GET`, where a value is "
+"at `documents[\"sandbox-archive\"].settings.<key>.value`. `s3_uri` is "
+"`bucket` now, the secret shows only `configured`, and there is no "
+"`updated_at`."
+msgstr ""
+"**`GET /admin/agent/sandbox-archive-settings`**：改为 `GET`，每个值在 `documents"
+"[\"sandbox-archive\"].settings.<key>.value`。`s3_uri` 现在是 `bucket`，密钥只显示 "
+"`configured`，并且不再有 `updated_at`。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**`PUT /admin/agent/sandbox-archive-settings`:** `PUT` with the document "
+"`sandbox-archive`. It changes only the settings that it names, where the "
+"old route replaced all of them. `bucket` takes the name of the bucket, in"
+" place of the address in `s3_uri`. A bucket that cannot be changed is "
+"refused with 422, no longer 409."
+msgstr ""
+"**`PUT /admin/agent/sandbox-archive-settings`**：改为 `PUT`，文档为 `sandbox-"
+"archive`。它只更改请求中写明的设置，而旧路由会替换全部设置。`bucket` 填写存储桶的名称，代替 `s3_uri` "
+"中的地址。无法更换的存储桶现在以 422 拒绝，不再是 409。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**The revision:** both saves need the revision that you read, as "
+"`reviewed_revision`. The archive's was `revision`."
+msgstr "**修订版**：两种保存都需要在 `reviewed_revision` 中写明你读取到的修订版。归档设置以前用的是 `revision`。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**The secret access key:** leave `aws_secret_access_key` out to keep the "
+"stored one. An empty one beside the same key ID kept it before. Now it "
+"means no secret and is refused with 422."
+msgstr ""
+"**Secret access key**：不写 `aws_secret_access_key` 即可保留已存储的密钥。以前，与相同的 key "
+"ID 一起发送空值会保留它；现在空值表示没有密钥，会以 422 拒绝。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"An admin page that was loaded before the Settings pages were replaced "
+"cannot save these settings any more. Reload it."
+msgstr "在 Settings 页面被替换之前加载的管理页面不能再保存这些设置。请重新加载该页面。"
+
+#: ../developer/upgrade-notes.md:1418
+#, python-brace-format
+msgid "`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays."
+msgstr "用于单台服务器的 `PUT /admin/agent/runner-hosts/{host}/settings` 仍然保留。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
