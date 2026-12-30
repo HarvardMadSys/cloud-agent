@@ -149,7 +149,8 @@ test('on a phone a toast stays under the app’s bar when the task list opens', 
   await expect(toasts(page)).toHaveCount(1);
   const toggle = page.locator('#agents-sidebar-toggle');
   await toggle.click();
-  await expect(page.locator('#agents-workspace')).toBeHidden();
+  await expect(page.locator('#agents-sidebar')).toBeVisible();
+  await settled(page.locator('body'));
   const bar = (await page.locator('header', { has: toggle }).boundingBox())!;
   await settled(page.locator('[data-toasts]'));
   expect((await toasts(page).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);

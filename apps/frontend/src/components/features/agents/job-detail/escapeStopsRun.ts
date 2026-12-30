@@ -27,14 +27,14 @@ export function isEmptyMessageBoxEscape(event: KeyboardEvent): boolean {
 
 /**
  * Whether an Escape is the page's, which stops the running turn. A field keeps its own, except the
- * empty message box, where the key has nothing to edit. The open mobile task list hides the
- * conversation, and Escape must not stop a run the owner cannot see.
+ * empty message box, where the key has nothing to edit. While a phone's task list is open, the
+ * conversation is out of reach beside it, and Escape must not stop its run.
  */
 export function isPageEscape(event: KeyboardEvent): boolean {
   const target = event.target instanceof Element ? event.target : null;
   return (
     isFreshEscape(event) &&
     (!target?.closest(KEYBOARD_INPUT_SELECTOR) || isEmptyMessageBoxEscape(event)) &&
-    !document.getElementById('agents-workspace')?.hidden
+    !document.getElementById('agents-workspace')?.closest('[inert]')
   );
 }

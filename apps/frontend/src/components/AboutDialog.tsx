@@ -97,9 +97,9 @@ const AboutContext = createContext<About | null>(null);
 /**
  * The app shell's one About. It is held above the task list and the header,
  * so it stays open when the account menu that opened it unmounts: the task
- * list folds when a run's sandbox starts, and on a phone's width it is a
- * drawer that closes. Its clicks do not pass through the task list either,
- * whose link handler closes that drawer. Closing About gives focus to
+ * list folds when a run's sandbox starts, and on a phone's width it goes back
+ * under the page. Its clicks do not pass through the task list either, whose
+ * link handler closes it there. Closing About gives focus to
  * whichever account menu button is on the page by then.
  */
 export function AboutProvider({ children }: { children: ReactNode }) {
@@ -120,7 +120,8 @@ export function AboutProvider({ children }: { children: ReactNode }) {
   const returnFocus = useMemo<RefObject<HTMLElement>>(
     () => ({
       get current() {
-        for (const trigger of triggers.current)
+        // The newest first: a phone's open list lies beside a page whose bar has one too.
+        for (const trigger of [...triggers.current].reverse())
           if (trigger.current?.isConnected) return trigger.current;
         return null;
       },
