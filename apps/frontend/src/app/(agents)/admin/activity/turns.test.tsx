@@ -75,12 +75,16 @@ vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
 
 import { getAdminRunCounts, getAdminRuns } from '@/lib/api/adminRuns';
 import { getAdminConversations } from '@/lib/api/adminConversations';
+import { getComputeServers } from '@/lib/api/compute';
 import { openAbout } from '../aboutTestFixtures';
 import ActivityPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { deferred } from '@/test/deferred';
 import { inYear } from '@/test/inYear';
+import { serversNamed } from '@/test/compute';
+import { setPageHidden } from '@/test/pageVisibility';
+import { fakePollTimers } from '@/test/pollTimers';
 
 inYear(2026);
 
@@ -307,6 +311,28 @@ describe('the turns of Activity', () => {
     expect(
       screen.getByTitle('box-a, box-b · host IDs runner-a, runner-b, runner-c'),
     ).toHaveTextContent('box-a, box-b');
+  });
+
+  it('names a server as the Servers page does, in its row and its menu', async () => {
+    vi.mocked(getComputeServers).mockResolvedValue(serversNamed({ 'runner-a': 'oak' }));
+    onTestFinished(() => void vi.mocked(getComputeServers).mockReset());
+    vi.mocked(getAdminRuns).mockResolvedValue(
+      page([
+        run({ hosts: ['runner-a'], physical_hosts: ['machine-runner-a'] }),
+        // The name of one of its servers is not known, so both are what the machines report.
+        run({ id: 'job-2', hosts: ['gone', 'runner-a'], physical_hosts: ['box', 'machine'] }),
+      ]),
+    );
+    render(<ActivityPage />);
+    expect(await screen.findByTitle('oak · host ID runner-a')).toHaveTextContent('oak');
+    expect(row('job-1')).not.toHaveTextContent('machine');
+    expect(row('job-2')).toHaveTextContent('box, machine');
+    fireEvent.click(within(row('job-2')).getByRole('button', { name: /^Actions for/ }));
+    expect(screen.getByRole('menuitem', { name: 'Open oak' })).toHaveAttribute(
+      'href',
+      '/admin/servers/runner-a',
+    );
+    expect(screen.getByRole('menuitem', { name: 'Open gone' })).toBeInTheDocument();
   });
 
   it('opens on the turns of the last seven days, newest first', async () => {
@@ -593,6 +619,88 @@ describe('the turns of Activity', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Show more turns' }));
     await screen.findByText('Admin access required');
     expect(queryRow('job-1')).toBeNull();
+  });
+});
+
+describe('while a turn goes on', () => {
+  beforeEach(fakePollTimers);
+  afterEach(() => {
+    setPageHidden(false);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const running = run({ id: 'live', state: 'running' });
+
+  it('reads the list again until it is over, and then its count', async () => {
+    vi.mocked(getAdminRuns).mockResolvedValue(page([running, run()]));
+    render(<ActivityPage />);
+    await findRow('live');
+    const asked = vi.mocked(getAdminRuns).mock.lastCall![0];
+    const opened = row('live');
+    const counts = vi.mocked(getAdminRunCounts).mock.calls.length;
+    await pass(10_000);
+    expect(getAdminRuns).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(getAdminRuns).mock.lastCall![0]).toEqual(asked);
+    expect(getAdminRunCounts).toHaveBeenCalledTimes(counts);
+
+    vi.mocked(getAdminRuns).mockResolvedValue(page([{ ...running, state: 'failed' }, run()]));
+    await pass(10_000);
+    expect(row('live')).not.toHaveTextContent('running');
+    expect(row('live')).toHaveTextContent('failed');
+    expect(row('live')).toBe(opened);
+    expect(getAdminRunCounts).toHaveBeenCalledTimes(counts + 1);
+    await pass(60_000);
+    expect(getAdminRuns).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads nothing while the page is hidden', async () => {
+    vi.mocked(getAdminRuns).mockResolvedValue(page([run({ state: 'queued' })]));
+    render(<ActivityPage />);
+    await findRow('job-1');
+    act(() => setPageHidden(true));
+    await pass(60_000);
+    expect(getAdminRuns).toHaveBeenCalledTimes(1);
+    act(() => setPageHidden(false));
+    await pass(0);
+    expect(getAdminRuns).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the filters, the pages, the menu and Refresh as they are', async () => {
+    search.value = 'state=running&days=7';
+    vi.mocked(getAdminRuns).mockImplementation(async ({ cursor }) =>
+      cursor ? page([run({ id: 'older', state: 'running' })]) : page([running], 'c1'),
+    );
+    render(<ActivityPage />);
+    await findRow('live');
+    fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
+    await findRow('older');
+    fireEvent.click(within(row('older')).getByRole('button', { name: /^Actions for/ }));
+    const before = vi.mocked(getAdminRuns).mock.calls.length;
+    await pass(10_000);
+    const asked = vi
+      .mocked(getAdminRuns)
+      .mock.calls.slice(before)
+      .map(([filters]) => filters);
+    expect(asked).toEqual([
+      expect.objectContaining({ state: 'running' }),
+      expect.objectContaining({ state: 'running', cursor: 'c1' }),
+    ]);
+    expect(row('older')).toHaveTextContent('running');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('says that the rows are old while they cannot be read, and no longer once they are', async () => {
+    vi.mocked(getAdminRuns).mockResolvedValue(page([running]));
+    render(<ActivityPage />);
+    await findRow('live');
+    vi.mocked(getAdminRuns).mockRejectedValue(new Error('Gateway down'));
+    await pass(10_000);
+    expect(screen.getByText(/Gateway down/)).toBeInTheDocument();
+    expect(row('live')).toBeInTheDocument();
+    vi.mocked(getAdminRuns).mockResolvedValue(page([running]));
+    await pass(10_000);
+    expect(screen.queryByText(/Gateway down/)).not.toBeInTheDocument();
   });
 });
 

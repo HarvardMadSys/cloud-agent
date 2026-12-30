@@ -11,7 +11,7 @@ vi.mock('@/lib/api/adminConfiguration', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { AgentAccessApi } from '@/lib/api/session';
 import type { AgentJobUsageApi } from '@/lib/api/agents';
@@ -55,6 +55,8 @@ import { getAdminConversation, type AdminConversationDetail } from '@/lib/api/ad
 import { getAdminStartups, type AdminStartup } from '@/lib/api/adminStartups';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
+import { getComputeServers } from '@/lib/api/compute';
+import { serversNamed } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 import { jobUsage } from '@/test/responses';
 import { attemptTrajectory, observed, span } from '@/test/trajectories';
@@ -739,6 +741,36 @@ describe('admin run observation', () => {
     render(<AdminRunPage />);
     await screen.findByRole('link', { name: 'Inspect parser' });
     expect(screen.queryByRole('group', { name: 'Why it failed' })).not.toBeInTheDocument();
+  });
+
+  it('names the servers of its runs, and the one that it waits for, by the names they were given', async () => {
+    vi.mocked(getComputeServers).mockResolvedValue(
+      serversNamed({ 'host-a': 'oak', 'host-b': 'elm' }),
+    );
+    onTestFinished(() => void vi.mocked(getComputeServers).mockReset());
+    vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
+    render(<AdminRunPage />);
+    const server = await screen.findByRole('link', { name: 'elm' });
+    expect(server).toHaveAttribute('title', 'elm · host ID host-b');
+    expect(server).toHaveAttribute('href', '/admin/servers/host-b');
+    expect(screen.getByText(/^Restarted once: the run on oak stopped responding/)).toBeVisible();
+    cleanup();
+
+    const wait: AdminRunDetail['wait'] = {
+      ...WAITS,
+      cause: 'server_offline',
+      said_of: 'only',
+      host: 'host-a',
+      physical_host: 'machine',
+    };
+    route.jobId = 'job-9';
+    vi.mocked(getAdminRun).mockResolvedValue(
+      detail({ run: run({ state: 'queued' }), attempts: [], wait }),
+    );
+    render(<AdminRunPage />);
+    expect(await screen.findByRole('group', { name: 'Why it waits' })).toHaveTextContent(
+      'Only oak can run this turn',
+    );
   });
 
   it('links the user, server and sandbox, naming the server as the Servers page does', async () => {

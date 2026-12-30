@@ -7,6 +7,7 @@ import { serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 
+import { serverItems } from './serverAttention';
 import { overviewServers } from './servers';
 
 const EMPTY: ComputeServerSnapshot = {
@@ -42,6 +43,31 @@ it('counts the places of a server that went silent for as long as turns are runn
   const online = { slots_total: 8, slots_used: 3 };
   expect(atOnce(online, { slots_total: 2, slots_used: 1, status: 'offline' })).toBe(10);
   expect(atOnce(online, { slots_total: 2, slots_used: 0, status: 'offline' })).toBe(8);
+});
+
+it('has a server whose host refuses new sandboxes among those that need attention', () => {
+  const read = (new_sandbox_error: string | null) =>
+    overviewServers(
+      {
+        ...EMPTY,
+        allocations: [allocation('elm')],
+        hosts: [serverHost('one', 'online', { allocation_id: 'elm' }), serverHost('oak', 'online')],
+      },
+      {
+        pool: runnerPool({
+          execution_profile: 'trusted-v1',
+          hosts: ['one', 'oak'].map((host) => runnerHost({ host, new_sandbox_error })),
+        }),
+        readAtMs: 0,
+      },
+    );
+  const lines = (error: string | null) =>
+    serverItems(read(error), { operations: [], pool: null, now: 0 }).map(({ text }) => text);
+  expect(lines(null)).toEqual([]);
+  expect(lines('no memory left in /dev/shm')).toEqual([
+    'Server elm takes no new sandboxes',
+    'Server oak takes no new sandboxes',
+  ]);
 });
 
 it('takes the last word of any of a server’s agents', () => {

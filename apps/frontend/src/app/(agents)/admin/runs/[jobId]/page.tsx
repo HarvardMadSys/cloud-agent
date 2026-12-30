@@ -19,6 +19,7 @@ import { AdminPage } from '../../AdminPage';
 import { turn } from '../../reads/activity';
 import { Resources } from '../Resources';
 import { serverName } from '../../serverName';
+import { useHostNames } from '../../serverNames';
 import { TurnFacts } from '../TurnFacts';
 import { TurnFailure } from '../TurnFailure';
 import { TurnFigures } from '../TurnFigures';
@@ -36,8 +37,10 @@ const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 const LIVE_MS = 5_000;
 
 /** How an earlier run of the turn ended, in the words an admin reads it in. */
-function earlierRun(attempt: AdminAttempt): string {
-  const host = attempt.host ? serverName(attempt.host, attempt.physical_host) : 'an unknown server';
+function earlierRun(attempt: AdminAttempt, servers: ReadonlyMap<string, string>): string {
+  const host = attempt.host
+    ? (servers.get(attempt.host) ?? serverName(attempt.host, attempt.physical_host))
+    : 'an unknown server';
   const at = dateTime(attempt.finished_at ?? attempt.started_at);
   if (attempt.status === 'superseded') return `the run on ${host} stopped responding (${at})`;
   if (attempt.status === 'aborted') return `the run on ${host} could not start (${at})`;
@@ -55,12 +58,15 @@ const RESTART_SCOPE =
  * the turn after the first one stopped reporting or could not start, which is
  * the one thing about runs an admin needs to know.
  */
-function restartNote(attempts: AdminAttempt[]): string | null {
+function restartNote(
+  attempts: AdminAttempt[],
+  servers: ReadonlyMap<string, string>,
+): string | null {
   // Newest first, so every run after the first entry is an earlier one.
   const earlier = attempts.slice(1).reverse();
   if (!earlier.length) return null;
   const times = earlier.length === 1 ? 'once' : `${earlier.length} times`;
-  return `Restarted ${times}: ${earlier.map(earlierRun).join('; ')}.`;
+  return `Restarted ${times}: ${earlier.map((attempt) => earlierRun(attempt, servers)).join('; ')}.`;
 }
 
 export default function AdminRunPage() {
@@ -180,7 +186,8 @@ function TurnBody({
   // The latest run is the one that produced, or is producing, the turn's result.
   const latest = attempts[0];
   const first = attempts[attempts.length - 1];
-  const restarted = restartNote(attempts);
+  const servers = useHostNames();
+  const restarted = restartNote(attempts, servers);
   const tokens = <UsageSnapshot usage={detail.usage} />;
   return (
     <div className={DETAIL_COLUMN}>

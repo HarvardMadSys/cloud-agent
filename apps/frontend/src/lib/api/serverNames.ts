@@ -17,6 +17,20 @@ export function serverNames(snapshot: ComputeServerSnapshot): Map<string, Server
   return byHost;
 }
 
+/**
+ * What the Servers page calls the server of each host: the name it was given or, where no server
+ * claims the host, the one that the host reported.
+ */
+export function hostNames(snapshot: ComputeServerSnapshot): Map<string, string> {
+  const names = serverNames(snapshot);
+  return new Map(
+    snapshot.hosts.map(({ host, physical_host }) => [
+      host,
+      names.get(host)?.name ?? (physical_host?.trim() || host),
+    ]),
+  );
+}
+
 /** Every server that a snapshot has, by the id of its host and of its lease. */
 export function serversIn(snapshot: ComputeServerSnapshot): Map<string, string> {
   const names = serverNames(snapshot);

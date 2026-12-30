@@ -10,6 +10,7 @@ import { AccountName } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
 import { isolationName } from '../isolation';
 import { ServerName } from '../serverName';
+import { useHostNames } from '../serverNames';
 import { EMPTY_VALUE, DETAIL_LINK as LINK, ID_LINK } from '../console';
 import { TimeWithUtc } from '../shared';
 import { agentName } from '../agents/agentNames';
@@ -47,6 +48,7 @@ export function TurnFacts({
   taskHref: string | null;
 }) {
   const { run } = detail;
+  const servers = useHostNames();
   const facts: [string, ReactNode][] = [
     ['User', <AccountName key="user" id={run.user_id} stacked />],
     ['Repository', <WorkplaceFact key="repository" of={run} />],
@@ -70,7 +72,13 @@ export function TurnFacts({
     facts.push([
       'Server',
       latest.host ? (
-        <ServerName host={latest.host} reported={latest.physical_host} link className={LINK} />
+        <ServerName
+          host={latest.host}
+          given={servers.get(latest.host)}
+          reported={latest.physical_host}
+          link
+          className={LINK}
+        />
       ) : (
         none('Unknown host')
       ),

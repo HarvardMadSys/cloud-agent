@@ -14,6 +14,8 @@ import { useLiveClock } from '@/lib/liveClock';
 
 import { FINE_PRINT, Notice } from '../console';
 import type { ProfilingControlRead } from '../reads/measurements';
+import { ServerName } from '../serverName';
+import { useHostNames } from '../serverNames';
 import { dateTime, number, timeTitle } from '../shared';
 import type { MeasurementView } from './measurementLink';
 import { SERVER_SIDE_NOTE } from './present';
@@ -264,9 +266,15 @@ function Run({ read }: { read: ProfilingControlRead }) {
 function RunFacts({ read, run }: { read: ProfilingControlRead; run: ProfilingControlRun }) {
   const secondsLeft = useLiveClock((nowMs) => secondsUntilEnd(read, nowMs));
   const samples = read.control.stored_samples;
+  const servers = useHostNames();
+  const host = run.target?.host;
   const facts: ReactNode[] = [
     <span key="operations">{operationWords(run.operations)}</span>,
-    <span key="server">{run.target?.host || 'All servers'}</span>,
+    host ? (
+      <ServerName key="server" host={host} given={servers.get(host)} />
+    ) : (
+      <span key="server">All servers</span>
+    ),
   ];
   if (run.started_at)
     facts.push(

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { serverNames } from './serverNames';
+import { hostNames, serverNames } from './serverNames';
 
 it('names each host by the server that claims it, and leaves unclaimed hosts out', () => {
   const names = serverNames({
@@ -13,4 +13,22 @@ it('names each host by the server that claims it, and leaves unclaimed hosts out
     observed_at: '2026-12-21T00:00:00Z',
   } as never);
   expect([...names]).toEqual([['compute-pot', { name: 'pot', allocationId: 'alloc-pot' }]]);
+});
+
+it('names every host as the Servers page does: by its server, else by what it reported', () => {
+  const names = hostNames({
+    allocations: [{ id: 'alloc-pot', name: 'pot' }],
+    hosts: [
+      { host: 'compute-pot', allocation_id: 'alloc-pot', physical_host: 'machine-1' },
+      { host: 'compute-box', allocation_id: null, physical_host: ' box ' },
+      { host: 'compute-bare', allocation_id: null, physical_host: null },
+    ],
+    active_host: null,
+    observed_at: '2026-12-21T00:00:00Z',
+  } as never);
+  expect(Object.fromEntries(names)).toEqual({
+    'compute-pot': 'pot',
+    'compute-box': 'box',
+    'compute-bare': 'compute-bare',
+  });
 });

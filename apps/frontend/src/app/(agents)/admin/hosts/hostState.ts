@@ -32,7 +32,10 @@ export type KnownHost = AgentRunnerHost &
 
 /** The inventory, with its hosts in the state that both reads together give them. */
 interface KnownServers extends ComputeServerSnapshot {
-  hosts: (ComputeServerSnapshot['hosts'][number] & HostState)[];
+  hosts: (ComputeServerSnapshot['hosts'][number] &
+    HostState &
+    // Only the pool has it.
+    Partial<Pick<AgentRunnerHost, 'new_sandbox_error'>>)[];
 }
 
 /** What one read says of a host, and when the control plane answered it. */
@@ -98,7 +101,7 @@ export function knownHosts(
 export const poolHosts = (pool: AgentRunnerHostPool): KnownHost[] =>
   knownHosts({ hosts: pool.hosts, observedAt: pool.observed_at ?? null }, null);
 
-/** The inventory, with the state that `hosts` have of each host in it. */
+/** The inventory, with what `hosts` say of each host: its state, and if it is short of room. */
 export function withPool(inventory: ComputeServerSnapshot, hosts: KnownHost[]): KnownServers {
   const known = new Map(hosts.map((host) => [host.host, host]));
   const at = Date.parse(inventory.observed_at);
@@ -114,6 +117,7 @@ export function withPool(inventory: ComputeServerSnapshot, hosts: KnownHost[]): 
         removal_pending,
         last_heartbeat_at,
         silentMs,
+        new_sandbox_error: known.get(host.host)?.new_sandbox_error,
       };
     }),
   };

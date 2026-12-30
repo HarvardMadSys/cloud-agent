@@ -11,6 +11,7 @@ import { agentName } from '../agents/agentNames';
 import { DETAIL_LINK as LINK } from '../console';
 import { settingHref } from '../settings/subjects';
 import { SERVERS_HREF, ServerName } from '../serverName';
+import { useHostNames } from '../serverNames';
 import { dateTime } from '../shared';
 
 type Cause = AdminTurnWait['cause'];
@@ -22,8 +23,9 @@ interface Waiting {
 }
 
 function Server({ wait: { host, physical_host: name } }: Waiting) {
+  const servers = useHostNames();
   if (!host) return <>A server</>;
-  return <ServerName host={host} reported={name} link className={LINK} />;
+  return <ServerName host={host} given={servers.get(host)} reported={name} link className={LINK} />;
 }
 
 function Owner({ run }: Waiting) {

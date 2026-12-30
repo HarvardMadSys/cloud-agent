@@ -2,34 +2,25 @@ import { useMemo } from 'react';
 
 import { Select } from '@/components/ui/Select';
 
-import { useAdminView } from '../../adminKept';
-import { computeServers } from '../../reads/servers';
-import { serverName } from '../../serverName';
-import { useAdminRead } from '../../useAdminRead';
+import { useHostNames } from '../../serverNames';
 
 const ALL = '';
-/** The page's own reads say so. */
-const ignoreDenied = () => {};
 
 /** The servers by host ID, each named as the rows name it. Empty until they are read. */
-function useServers(): Map<string, string> {
-  const { data } = useAdminRead(useAdminView(computeServers), 0, ignoreDenied);
+export function useDistinctNames(): Map<string, string> {
+  const servers = useHostNames();
   return useMemo(() => {
-    const hosts = data?.hosts ?? [];
-    const names = hosts.map(({ host, physical_host }) => serverName(host, physical_host));
+    const names = [...servers.values()];
     const isTwice = (name: string) => names.indexOf(name) !== names.lastIndexOf(name);
     return new Map(
-      hosts.map(({ host }, at) => [
-        host,
-        isTwice(names[at]) ? `${names[at]} · ${host}` : names[at],
-      ]),
+      [...servers].map(([host, name]) => [host, isTwice(name) ? `${name} · ${host}` : name]),
     );
-  }, [data]);
+  }, [servers]);
 }
 
 /** The name of a server whose startups the page is held to. */
 export function useServerName(host: string | null): string | null {
-  const names = useServers();
+  const names = useDistinctNames();
   return host === null ? null : (names.get(host) ?? host);
 }
 
@@ -42,7 +33,7 @@ export function ServerSelect({
   host: string | null;
   onChange: (host: string | null) => void;
 }) {
-  const names = useServers();
+  const names = useDistinctNames();
   const servers = [...names].map(([value, label]) => ({ value, label }));
   // An address may name one that is gone.
   if (host !== null && !names.has(host)) servers.push({ value: host, label: host });

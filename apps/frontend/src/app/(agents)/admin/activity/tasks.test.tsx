@@ -11,7 +11,7 @@ vi.mock('@/lib/api/adminConfiguration', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { AdminConversationMatch, AdminConversationsPage } from '@/lib/api/adminConversations';
 import { getAdminConversations } from '@/lib/api/adminConversations';
@@ -60,6 +60,7 @@ import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { holdFrames } from '@/test/heldFrames';
 import { inYear } from '@/test/inYear';
+import { fakePollTimers } from '@/test/pollTimers';
 
 inYear(2026);
 
@@ -329,6 +330,25 @@ describe('the tasks of Activity', () => {
       'Project Checkout: org/api, org/web',
     );
   });
+});
+
+it('reads the tasks again while one of them runs, and no more once it rests', async () => {
+  fakePollTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const task = { state: 'running', latest_turn_state: 'running' };
+  vi.mocked(getAdminConversations).mockResolvedValue(page([conversation(task)]));
+  render(<ActivityPage />);
+  const link = await screen.findByRole('link', { name: 'Fix login' });
+  expect(link.closest('tr')).toHaveTextContent('running');
+  vi.mocked(getAdminConversations).mockResolvedValue(page());
+  await pass(10_000);
+  expect(link.closest('tr')).not.toHaveTextContent('running');
+  await pass(60_000);
+  expect(getAdminConversations).toHaveBeenCalledTimes(2);
 });
 
 describe('what the tasks are held to', () => {

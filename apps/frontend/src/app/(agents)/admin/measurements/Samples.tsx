@@ -19,6 +19,8 @@ import { listMeasurements, type MeasurementSummary } from '@/lib/api/adminMeasur
 import { useAdminView } from '../adminKept';
 import { LoadMore } from '../CursorList';
 import { samples } from '../reads/measurements';
+import { ServerName } from '../serverName';
+import { useHostNames } from '../serverNames';
 import { dateTime, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { LISTED_OPERATIONS, operationLabel, operationName } from './present';
@@ -39,7 +41,10 @@ const VIEWS = [
 
 const sampleKey = (row: MeasurementSummary) => row.measurement_id;
 
-const columnsOf = (onOpen: (id: string) => void): ListColumn<MeasurementSummary>[] => [
+const columnsOf = (
+  onOpen: (id: string) => void,
+  servers: ReadonlyMap<string, string>,
+): ListColumn<MeasurementSummary>[] => [
   {
     key: 'operation',
     label: 'Operation',
@@ -51,7 +56,12 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<MeasurementSummary>
         </RowName>
         <RowLine className={PHONE_LINE}>
           <SampleResult of={row} />
-          {row.host_id ? ` · ${row.host_id}` : null}
+          {row.host_id ? (
+            <>
+              {' · '}
+              <ServerName host={row.host_id} given={servers.get(row.host_id)} />
+            </>
+          ) : null}
         </RowLine>
       </>
     ),
@@ -75,7 +85,10 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<MeasurementSummary>
     label: 'Server',
     folds: 'phone',
     width: 'w-[18%]',
-    cell: (row) => <span className="text-muted">{row.host_id}</span>,
+    cell: (row) =>
+      row.host_id ? (
+        <ServerName host={row.host_id} given={servers.get(row.host_id)} className="text-muted" />
+      ) : null,
   },
   {
     key: 'time',
@@ -142,7 +155,8 @@ export function Samples({
   const rows = page?.measurements ?? null;
   const open = selection.measurement;
   const onOpen = useCallback((id: string) => update({ measurement: id }), [update]);
-  const columns = useMemo(() => columnsOf(onOpen), [onOpen]);
+  const servers = useHostNames();
+  const columns = useMemo(() => columnsOf(onOpen, servers), [onOpen, servers]);
   const linked = linkedFilters(selection);
   const clear = () => update({ ...EMPTY_SELECTION, run: selection.run });
   const from = everyRun ? ['From every run'] : [];

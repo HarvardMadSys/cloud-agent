@@ -2,6 +2,7 @@
 // Servers page's inventory and the admin Overview's server card, so the two
 // name the same servers in the same words.
 
+import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation, ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { elapsedSince, neverCreated } from './compute-ui';
@@ -14,7 +15,7 @@ export type InventoryHost = Pick<
   ServerHost,
   'host' | 'status' | 'retained_groups' | 'allocation_id' | 'compute_node_id'
 > &
-  Partial<ServerHost & HostState>;
+  Partial<ServerHost & HostState & Pick<AgentRunnerHost, 'new_sandbox_error'>>;
 
 /** How many sandboxes the Sandboxes page lists as running and as stopped. */
 export interface SandboxCount {
@@ -69,7 +70,8 @@ export function stoppedCreation(
   hosts: InventoryHost[],
 ): Creation | null {
   if (!creation || !needsAttention(creation)) return null;
-  return hosts.some(takesNewSandboxes) ? null : creation;
+  // One that is short of room for now has been set up all the same.
+  return hosts.some(allowsNewSandboxes) ? null : creation;
 }
 
 /** What it did, of which its status, what is wrong with it and what can be done speak. */
@@ -116,9 +118,13 @@ export function serverWarning(
   return `${why} ${creationAdvice(allocation, creation)}`.trim();
 }
 
-/** Whether a host is up and takes new sandboxes. */
+/** Whether a host is up and new sandboxes may be sent to it. */
+const allowsNewSandboxes = (host: InventoryHost) =>
+  host.status === 'online' && host.allows_new_groups !== false;
+
+/** Whether a host is up and takes new sandboxes: it refuses them itself while short of room. */
 export function takesNewSandboxes(host: InventoryHost): boolean {
-  return host.status === 'online' && host.allows_new_groups !== false;
+  return allowsNewSandboxes(host) && !host.new_sandbox_error?.trim();
 }
 
 /** A managed server's status, from its provider state and its hosts. */
@@ -168,7 +174,7 @@ export const existingServerWords = ({ name, members }: ExistingServer) =>
 
 /** An existing server's status, from its representative enrollment. */
 export function existingServerStatus(host: InventoryHost): string {
-  return host.status === 'online' && host.allows_new_groups === false
+  return host.status === 'online' && !takesNewSandboxes(host)
     ? 'Not accepting new sandboxes'
     : hostStatusLabel(host);
 }

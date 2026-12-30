@@ -62,7 +62,7 @@ function menuColumn<Row extends { title?: string | null; thread_id: string | nul
 }
 
 /** How a task stands. One that rests has the result of its latest turn. */
-const taskState = ({ state, latest_turn_state }: AdminConversationMatch) =>
+export const taskState = ({ state, latest_turn_state }: AdminConversationMatch) =>
   state === 'idle' ? latest_turn_state : state;
 
 /** The result that a filter asks for, in front of `turn`. One that runs or waits is the latest. */
@@ -154,8 +154,14 @@ export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[]
   ];
 }
 
-/** The servers a turn ran on, as the Servers page names them, with their host IDs on hover. */
-function RanOn({ names, hosts }: { names: string[]; hosts: string[] }) {
+/**
+ * The servers a turn ran on, as the Servers page names them, with their host IDs on hover. Until
+ * the name of each is read, they are what the machines call themselves.
+ */
+function RanOn({ run, servers }: { run: AdminRun; servers: RowActs['servers'] }) {
+  const { hosts } = run;
+  const given = new Set(hosts.flatMap((host) => servers.get(host) ?? []));
+  const names = hosts.every((host) => servers.has(host)) ? [...given] : run.physical_hosts;
   if (names.length === 0) return <span className="text-muted">None yet</span>;
   return (
     <span className="block [overflow-wrap:anywhere]" title={serverTitle(names, hosts)}>
@@ -182,7 +188,7 @@ function Used({ of }: { of: AdminRun['resource_summary'] }) {
   );
 }
 
-const TURN_CELLS: ListColumn<AdminRun>[] = [
+const turnCells = (servers: RowActs['servers']): ListColumn<AdminRun>[] => [
   {
     key: 'turn',
     label: 'Turn',
@@ -230,7 +236,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     label: 'Server',
     folds: 'narrow',
     width: 'w-[13%]',
-    cell: (run) => <RanOn names={run.physical_hosts} hosts={run.hosts} />,
+    cell: (run) => <RanOn run={run} servers={servers} />,
   },
   {
     key: 'tools',
@@ -261,6 +267,6 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
 
 /** The columns of Turns. */
 export const turnColumns = (acts: RowActs): ListColumn<AdminRun>[] => [
-  ...TURN_CELLS,
+  ...turnCells(acts.servers),
   menuColumn((run) => turnMenu(run, acts)),
 ];
