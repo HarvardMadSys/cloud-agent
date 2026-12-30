@@ -761,6 +761,26 @@ describe('archived session management', () => {
     expect(mocks.list).toHaveBeenCalledTimes(calls);
   });
 
+  it('waits for reads that take longer than 10 seconds, and shows their answers', async () => {
+    vi.useFakeTimers();
+    sessions = [session('running', { can_delete: false }, { state: 'running' })];
+    await act(async () => {
+      render(<ArchivedTasksView />);
+    });
+    sessions = [session('running')];
+    mocks.list.mockImplementation(async (options: AgentSessionListOptions, signal: AbortSignal) => {
+      await new Promise((resolve) => setTimeout(resolve, options.limit === 1 ? 2_000 : 15_000));
+      signal.throwIfAborted();
+      return listing(options);
+    });
+    // The page draws only between two steps.
+    for (let seconds = 0; seconds < 30; seconds += 5)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+    expectReady(screen.getByRole('button', { name: 'Permanently delete Session running' }));
+  });
+
   it('reads running sessions again only while the page is shown', async () => {
     vi.useFakeTimers();
     sessions = [session('running', { can_delete: false }, { state: 'running' })];

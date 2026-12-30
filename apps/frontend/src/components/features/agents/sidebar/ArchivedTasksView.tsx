@@ -26,6 +26,7 @@ import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { ArchiveEmpty, ArchiveLoadFailed, ArchiveNotice, type Notice } from './ArchiveMessages';
 import { ArchiveFilters, ArchivePage } from './ArchivePage';
 import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
+import { awaitsArchive, startArchiveRead, type ArchiveReads } from './archiveReads';
 import { ARCHIVE_LOAD, ArchiveListSkeleton } from './ArchiveSkeleton';
 import { projectTitle } from './conversations';
 import type { ConversationState } from '../types';
@@ -76,6 +77,7 @@ export function ArchivedTasksView() {
   const [pendingDelete, setPendingDelete] = useState<DeleteSnapshot | null>(null);
   const actionRequest = useRef<AbortController | null>(null);
   const loadedFilters = useRef<AgentSessionListOptions | null>(null);
+  const [reads] = useState<ArchiveReads>(() => new Set());
   const {
     busy,
     error: actionError,
@@ -123,13 +125,13 @@ export function ArchivedTasksView() {
   useEffect(() => {
     if (!hasLiveSessions || busy || pendingDelete) return;
     return pollWhileVisible(async () => {
-      setRevision((current) => current + 1);
+      if (!awaitsArchive(reads)) setRevision((current) => current + 1);
       return 10_000;
     }, 10_000);
-  }, [hasLiveSessions, busy, pendingDelete]);
+  }, [hasLiveSessions, busy, pendingDelete, reads]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = startArchiveRead(reads);
     if (loadedFilters.current !== filters) setLoading(true);
     setRefreshing(true);
     setError(false);
@@ -162,9 +164,10 @@ export function ArchivedTasksView() {
         setError(true);
         setLoading(false);
         setRefreshing(false);
-      });
+      })
+      .finally(() => reads.delete(controller));
     return () => controller.abort();
-  }, [filters, revision]);
+  }, [filters, revision, reads]);
 
   const filtered = isFiltered(filters);
   const hasCurrentIndex = loadedFilters.current === filters;
@@ -425,6 +428,7 @@ export function ArchivedTasksView() {
                 project={project}
                 filters={listFilters}
                 revision={revision}
+                reads={reads}
                 removed={removed}
                 held={held}
                 busy={busy}
