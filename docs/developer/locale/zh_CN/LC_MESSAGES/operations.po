@@ -817,6 +817,19 @@ msgstr ""
 
 #: ../developer/operations.md:191
 msgid ""
+"**Search** in the sidebar of Admin finds pages, settings, servers and "
+"users from any page of the console. The keys that the account has set for "
+"Search open it as well: Ctrl+K, or Command+K on a Mac, unless they were "
+"changed under **My settings → Keyboard shortcuts**. It finds a setting by "
+"the same words as **Find a setting** and opens its page at that setting. "
+"In place of a setting that does not apply with the saved values, it names "
+"the one to change first. Users are found by name, email, login name, "
+"phone or ID."
+msgstr ""
+"Admin 侧边栏中的 **Search** 可以在管理后台的任何页面上查找页面、设置、服务器和用户。账号为“搜索”设置的快捷键也能打开它：Ctrl+K，Mac 上为 Command+K，除非在 **My settings → Keyboard shortcuts** 中改过。它查找设置所用的词与 **Find a setting** 相同，并打开该设置所在的页面和位置。如果某个设置在已保存的取值下不适用，则显示需要先修改的那个设置。用户可以按姓名、邮箱、登录名、手机号或 ID 查找。"
+
+#: ../developer/operations.md:180
+msgid ""
 "A saved credential is sent only where it was entered for. The SMTP "
 "password goes with the SMTP host, port and security, the GitHub App's "
 "**Private key** and **OAuth client secret** with the **GitHub API "

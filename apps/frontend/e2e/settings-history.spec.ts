@@ -102,6 +102,8 @@ test('nothing in the drawer moves when the values arrive', async ({ page }) => {
   await settled(notes);
   const [box, wait] = [await notes.boundingBox(), notes.getByText('Loading…')];
   await expect(wait).toBeAttached();
+  // The words can stand there before the request has reached the route.
+  await expect.poll(() => answers.length).toBe(1);
   await answers.shift()!();
   await expect(notes).toContainText('by Ada Marsh');
   expect(await notes.boundingBox()).toEqual(box);
