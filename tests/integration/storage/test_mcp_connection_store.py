@@ -18,6 +18,10 @@ from tests.support.mcp_connections import (
 
 from cloud_agent.mcp import refresh
 from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
+from cloud_agent.storage.repositories.mcp.connections import (
+    MAX_OWNER_CONNECTIONS,
+    ConnectionLimitReached,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -69,6 +73,66 @@ async def test_concurrent_setup_retries_resume_one_pending_connection(mcp_store)
     # Re-importing the original no-auth URL keeps OAuth registration and pause
     # state, instead of resetting the connection or enabling a duplicate.
     assert await mcp_store.mcp.create_mcp_connection(**values) == before
+
+
+def _draft(number: int, user_id: str = _OWNER, **changes: Any) -> dict[str, Any]:
+    return {
+        "user_id": user_id,
+        "label": f"Server {number}",
+        "transport": "streamable-http",
+        "location": "remote",
+        "url": f"https://mcp{number}.example.com/mcp",
+        "launch_spec": None,
+        "auth_kind": "none",
+        "auth_config": {},
+        **changes,
+    }
+
+
+async def test_an_owner_adds_connections_up_to_a_limit(mcp_store):
+    """Adding one at a time, together and as an import all count, and so does nobody else's."""
+    mcp = mcp_store.mcp
+    await mcp.create_mcp_connections(
+        connections=[_draft(number) for number in range(MAX_OWNER_CONNECTIONS - 2)]
+    )
+    with pytest.raises(ConnectionLimitReached, match="at most 50"):
+        await mcp.create_mcp_connections(connections=[_draft(100 + number) for number in range(3)])
+    assert len(await mcp.list_mcp_connections(user_id=_OWNER)) == MAX_OWNER_CONNECTIONS - 2
+
+    together = await asyncio.gather(
+        *(mcp.create_mcp_connection(**_draft(200 + number)) for number in range(8)),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(added, ConnectionLimitReached) for added in together) == 6
+    rows = await mcp.list_mcp_connections(user_id=_OWNER)
+    assert len(rows) == MAX_OWNER_CONNECTIONS
+
+    # Resuming a setup adds nothing, and another owner has a count of their own.
+    resumed = await mcp.create_mcp_connection(**_draft(0, reuse_pending=True))
+    assert resumed["id"] in {row["id"] for row in rows}
+    await mcp.create_mcp_connection(**_draft(0, _OTHER))
+
+    assert await mcp.disconnect_mcp_connection(connection_id=rows[0]["id"], user_id=_OWNER)
+    await mcp.create_mcp_connection(**_draft(300))
+
+
+async def test_an_owner_past_the_limit_keeps_what_they_have(mcp_store, mcp_pool):
+    mcp = mcp_store.mcp
+    await mcp.create_mcp_connection(**_draft(0))
+    async with mcp_pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_mcp_connections (user_id, label, transport, location, url,"
+            " auth_kind, status) SELECT user_id, 'More ' || n, transport, location, url,"
+            " auth_kind, status FROM agent_mcp_connections, generate_series(1, 60) n"
+        )
+    rows = await mcp.list_mcp_connections(user_id=_OWNER)
+    assert len(rows) == 61
+    changed = await mcp.update_mcp_connection(
+        connection_id=rows[0]["id"], user_id=_OWNER, expected_config_revision=1, label="Renamed"
+    )
+    assert changed["label"] == "Renamed"
+    with pytest.raises(ConnectionLimitReached):
+        await mcp.create_mcp_connection(**_draft(300))
 
 
 async def test_bulk_create_rolls_back_when_a_later_credential_insert_is_rejected(
@@ -250,6 +314,8 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
         is True
     )
 
+    # Its owner has it no longer; what was started for it still finds that it was removed.
+    assert await mcp_store.mcp.get_mcp_connection(connection_id=row["id"], user_id=_OWNER) is None
     gone = await mcp_store.mcp.get_mcp_connection(connection_id=row["id"])
     assert gone is not None
     assert gone["deleted_at"] is not None

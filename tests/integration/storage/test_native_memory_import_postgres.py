@@ -501,6 +501,7 @@ async def test_every_repository_whose_owner_has_not_chosen_imports_after_the_upg
         )
     finally:
         await conn.close()
+    # To the head, as the store reads the schema of this release only.
     apply_migrations(config)
     memories = upgrade_store.agent_memory
     assert await memories.native_import_enabled("alice", "owner/api") is True
@@ -595,6 +596,7 @@ async def test_the_upgrade_holds_every_active_imported_memory_for_approval(
         )
     finally:
         await conn.close()
+    # To the head, as the store reads the schema of this release only.
     apply_migrations(config)
     scope = await upgrade_store.agent_memory.list_memories("alice", _REPO)
     assert [(m["id"], m["version"]) for m in scope["pending"]] == [("native-1", 1)]

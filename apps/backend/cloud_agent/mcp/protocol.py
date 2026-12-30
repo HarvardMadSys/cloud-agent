@@ -334,6 +334,23 @@ def _encoded_size(text: str) -> int:
     return len(text.encode(errors="surrogatepass"))
 
 
+def _kept_entry(capability: Capability) -> str:
+    """One entry of a catalogue as its size is counted: the compact JSON of the fields kept."""
+    return _compact(
+        [
+            capability.name,
+            capability.description,
+            capability.input_schema,
+            capability.annotations,
+        ]
+    )
+
+
+def catalogue_size(capabilities: Iterable[Capability]) -> int:
+    """The bytes that ``capabilities`` count for toward a bound on a catalogue."""
+    return sum(_encoded_size(_kept_entry(capability)) for capability in capabilities)
+
+
 @dataclass
 class _Budget:
     """What is left for one discovery to keep, across every surface."""
@@ -350,14 +367,7 @@ class _Budget:
                 f"the server lists more than {MAX_CATALOGUE_ITEMS:,} tools, resources, "
                 "resource templates and prompts in all; refusing a catalogue this large"
             )
-        entry = _compact(
-            [
-                capability.name,
-                capability.description,
-                capability.input_schema,
-                capability.annotations,
-            ]
-        )
+        entry = _kept_entry(capability)
         self.kept_bytes -= _encoded_size(entry)
         if self.kept_bytes < 0:
             raise ProtocolError(

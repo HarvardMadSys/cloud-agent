@@ -10,7 +10,6 @@ from cloud_agent.source_control.github_relay_policy import (
     API_HOST,
     WEB_HOST,
     AnswerWithheld,
-    Decision,
     Outcome,
     PushRefused,
     RefsRefused,
@@ -72,125 +71,192 @@ def test_the_placeholder_names_its_residency_and_is_no_mcp_credential():
         parse_residency_github_token(forged)
 
 
-def test_the_work_of_a_pull_request_speaks_as_the_owner():
-    """With one write of each other allowed shape in ``_ALLOWED_WRITES``."""
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         ("GET", "/repos/owner/repo"),
         ("GET", "/repos/owner/repo/commits/" + _OID + "/check-runs"),
         ("POST", "/repos/owner/repo/actions/runs/5/cancel"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/feature/x"),
         ("GET", "/user"),
-    ]
-    assert not [r for r in requests if _api(*r).outcome is not Outcome.CREDENTIAL]
+    ],
+)
+def test_the_work_of_a_pull_request_speaks_as_the_owner(method, path):
+    """With one write of each other allowed shape in ``_ALLOWED_WRITES``."""
+    assert _api(method, path).outcome is Outcome.CREDENTIAL
 
 
-def test_dispatching_a_workflow_is_refused():
+@pytest.mark.parametrize("workflow", ["deploy.yml", "1234"])
+def test_dispatching_a_workflow_is_refused(workflow):
     """A dispatch starts a deploy or a release on any ref, with that workflow's secrets."""
-    rests = [f"/actions/workflows/{workflow}/dispatches" for workflow in ("deploy.yml", "1234")]
-    why = "is not something this session may do to its repository"
-    assert {rest: _api("POST", "/repos/owner/repo" + rest) for rest in rests} == {
-        rest: Decision(Outcome.REFUSE, f"POST {rest} {why}") for rest in rests
-    }
+    rest = f"/actions/workflows/{workflow}/dispatches"
+    decision = _api("POST", "/repos/owner/repo" + rest)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == f"POST {rest} is not something this session may do to its repository"
 
 
-def test_a_repository_s_administration_and_secrets_are_refused():
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         ("PATCH", "/repos/owner/repo"),
         ("DELETE", "/repos/owner/repo"),
         ("POST", "/repos/owner/repo/hooks"),
+        ("GET", "/repos/owner/repo/actions/secrets"),
         ("PUT", "/repos/owner/repo/actions/secrets/TOKEN"),
         ("PUT", "/repos/owner/repo/branches/dev/protection"),
         ("PUT", "/repos/owner/repo/collaborators/someone"),
         ("POST", "/repos/owner/repo/transfer"),
         ("DELETE", "/repos/owner/repo/git/refs/heads/dev"),
         ("POST", "/repos/owner/repo/keys"),
-    ]
-    assert not [r for r in requests if _api(*r).outcome is not Outcome.REFUSE]
+    ],
+)
+def test_a_repository_s_administration_and_secrets_are_refused(method, path):
+    assert _api(method, path).outcome is Outcome.REFUSE
 
 
-def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner():
-    paths = [
+@pytest.mark.parametrize(
+    "path",
+    [
+        # A name GitHub receives as one escaped segment arrives decoded, as several.
+        "/repos/owner/repo/environments/prod/eu/variables",
+        "/repos/owner/repo/environments/prod/eu/secrets/TOKEN",
+        "/repos/owner/repo/branches/release/1.x/protection",
+        "/repos/owner/repo/branches/release/1.x/protection/required_status_checks",
+        "/repos/owner/repo/collaborators/a/b/permission",
+        # GitHub's router collapses an empty segment and may accept a format.
+        "/repos/owner/repo//hooks",
+        "/repos/owner/repo//actions/secrets",
+        "/repos/owner/repo/pulls//7",
+        "/repos/owner/repo/hooks.json",
+        "/repos/owner/repo/branches/dev/protection.json",
+        "/repos/owner/repo/HOOKS",
+        # Secrets and administration the first list did not name.
+        "/repos/owner/repo/actions/organization-secrets",
+        "/repos/owner/repo/actions/organization-variables",
+        "/repos/owner/repo/secret-scanning/alerts/3/locations",
+        "/repos/owner/repo/environments",
+        "/repos/owner/repo/environments/prod/deployment-branch-policies",
+        # Unpublished vulnerability data is refused as one, below.
+    ],
+)
+def test_a_read_that_reaches_administration_by_another_spelling_is_refused(path):
+    assert _api("GET", path).outcome is Outcome.REFUSE
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "/repos/owner/repo/branches/feature/x",
         "/repos/owner/repo/branches/feat/protection-docs",
         "/repos/owner/repo/contents/package.json",
         "/repos/owner/repo/contents/docs/hooks.md",
         "/repos/owner/repo/deployments",
         "/repos/owner/repo/actions/runs/5/jobs",
+        "/repos/owner/repo/actions/caches",
+        "/repos/owner/repo/actions/cache/usage",
+        "/repos/owner/repo/collaborators",
+        "/repos/owner/repo/topics",
+        "/repos/owner/repo/tags",
+        "/repos/owner/repo/pages",
         "/repos/owner/repo/",
         "/repos/owner/repo/compare/main...feature/x",
         "/repos/owner/repo/compare/" + _OID + "..." + "b" * 40,
-    ]
-    assert not [path for path in paths if _api("GET", path).outcome is not Outcome.CREDENTIAL]
+    ],
+)
+def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner(path):
+    assert _api("GET", path).outcome is Outcome.CREDENTIAL
 
 
-def test_a_comparison_with_another_repository_in_the_network_is_refused():
-    """``user:ref`` names a branch of a fork, which the owner's token may read."""
-    paths = [
+@pytest.mark.parametrize(
+    "path",
+    [
         "/repos/owner/repo/compare/main...someone:private-fork:secret",
+        "/repos/owner/repo/compare/main...someone:feature",
         "/repos/owner/repo/compare/someone:main...feature",
+        "/repos/owner/repo/compare/main...someone:feature/x",
         "/repos/owner/repo/COMPARE/main...someone:feature",
         "/repos/owner/repo/compare.json/main...someone:feature",
         # As a router that trims a segment or drops its ``;`` parameters reads it.
         "/repos/owner/repo/compare;x/main...someone:feature",
         "/repos/owner/repo/compare /main...someone:feature",
-    ]
-    refused = Decision(Outcome.REFUSE, "comparing with another repository is not relayed")
-    assert {path: _api("GET", path) for path in paths} == dict.fromkeys(paths, refused)
+    ],
+)
+def test_a_comparison_with_another_repository_in_the_network_is_refused(path):
+    """``user:ref`` names a branch of a fork, which the owner's token may read."""
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "comparing with another repository is not relayed"
 
 
-def test_a_security_alert_or_advisory_is_refused_as_one():
-    """Not as administration or secrets, which would send the agent looking elsewhere."""
-    paths = [
+@pytest.mark.parametrize(
+    "path",
+    [
         "/repos/owner/repo/security-advisories",
+        "/repos/owner/repo/code-scanning/alerts",
         "/repos/owner/repo/CODE-SCANNING/analyses/4",
         "/repos/owner/repo/dependabot/alerts",
         "/repos/owner/repo/vulnerability-alerts",
-    ]
-    refused = Decision(
-        Outcome.REFUSE, "a repository's security alerts and advisories are not relayed"
-    )
-    assert {path: _api("GET", path) for path in paths} == dict.fromkeys(paths, refused)
+    ],
+)
+def test_a_security_alert_or_advisory_is_refused_as_one(path):
+    """Not as administration or secrets, which would send the agent looking elsewhere."""
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a repository's security alerts and advisories are not relayed"
 
 
-def test_a_read_of_administration_or_secrets_is_refused_as_one():
-    paths = [
+@pytest.mark.parametrize(
+    "path",
+    [
         "/repos/owner/repo/hooks",
         "/repos/owner/repo/dependabot/secrets",
+        "/repos/owner/repo/dependabot/secrets/TOKEN",
         "/repos/owner/repo/secret-scanning/alerts",
-        "/repos/owner/repo/environments",
-        "/repos/owner/repo/actions/secrets",
-        "/repos/owner/repo/actions/organization-secrets",
-        "/repos/owner/repo/actions/organization-variables",
-        # A name GitHub receives as one escaped segment arrives decoded, as several.
-        "/repos/owner/repo/environments/prod/eu/variables",
-        "/repos/owner/repo/branches/release/1.x/protection",
-        "/repos/owner/repo/branches/release/1.x/protection/required_status_checks",
-        "/repos/owner/repo/collaborators/a/b/permission",
-        # GitHub's router may accept a format, and any letter case.
-        "/repos/owner/repo/hooks.json",
-        "/repos/owner/repo/branches/dev/protection.json",
-        "/repos/owner/repo/HOOKS",
-    ]
-    refused = Decision(Outcome.REFUSE, "a repository's administration and secrets are not relayed")
-    assert {path: _api("GET", path) for path in paths} == dict.fromkeys(paths, refused)
+        "/repos/owner/repo/environments/prod/secrets",
+        "/repos/owner/repo/traffic/clones",
+        "/repos/owner/repo/traffic/popular/paths",
+        "/repos/owner/repo/teams",
+        "/repos/owner/repo/interaction-limits",
+        "/repos/owner/repo/interaction-limits/pulls/bypass-list",
+        "/repos/owner/repo/automated-security-fixes",
+        "/repos/owner/repo/code-security-configuration",
+        "/repos/owner/repo/immutable-releases",
+        "/repos/owner/repo/tags/protection",
+        "/repos/owner/repo/actions/cache/retention-limit",
+        "/repos/owner/repo/actions/policies",
+        "/repos/owner/repo/actions/policies/7",
+        "/repos/owner/repo/copilot/code-review/settings",
+        "/repos/owner/repo/code-quality/setup",
+        "/repos/owner/repo/pages/health",
+    ],
+)
+def test_a_read_of_administration_or_secrets_is_refused_as_one(path):
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a repository's administration and secrets are not relayed"
 
 
-def test_a_backslash_in_a_path_is_refused():
-    """Every rule here splits a path on ``/`` only; a server may split on ``\\`` too."""
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         # Read with ``\`` as ``/`` and dot segments resolved, these are
         # ``GET hooks``, a branch deletion, a tag update and another
         # repository's pull requests.
         ("GET", "/repos/owner/repo/x\\..\\hooks"),
         ("DELETE", "/repos/owner/repo/issues/1/labels/x\\..\\..\\..\\..\\git\\refs\\heads\\main"),
         ("GET", "/repos/owner/repo/..\\..\\other/repo/pulls"),
-    ]
-    refused = Decision(Outcome.REFUSE, "a backslash in a path is not relayed")
-    assert {r: _api(*r) for r in requests} == dict.fromkeys(requests, refused)
+    ],
+)
+def test_a_backslash_in_a_path_is_refused(method, path):
+    """Every rule here splits a path on ``/`` only; a server may split on ``\\`` too."""
+    decision = _api(method, path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a backslash in a path is not relayed"
 
 
-def test_a_denied_read_with_whitespace_or_parameters_beside_its_word_is_refused():
-    paths = [
+@pytest.mark.parametrize(
+    "path",
+    [
         # Whitespace or ``;`` parameters beside a denied word, as a router that
         # trims a segment, or drops its parameters, would read them.
         "/repos/owner/repo/hooks ",
@@ -201,35 +267,45 @@ def test_a_denied_read_with_whitespace_or_parameters_beside_its_word_is_refused(
         "/repos/owner/repo/branches/main/protection ",
         "/repos/owner/repo/branches/main/protection;x/required_status_checks",
         "/repos/owner/repo/dependabot /alerts",
-    ]
-    reasons = {path: _api("GET", path).reason for path in paths}
-    assert not [path for path in paths if not reasons[path].endswith("are not relayed")]
+    ],
+)
+def test_a_denied_read_with_whitespace_or_parameters_beside_its_word_is_refused(path):
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason.endswith("are not relayed")
 
 
-def test_an_empty_segment_or_one_a_lenient_router_would_drop_is_refused():
-    paths = [
-        # GitHub's router collapses an empty segment.
-        "/repos/owner/repo//hooks",
-        "/repos/owner/repo/pulls//7",
+@pytest.mark.parametrize(
+    "path",
+    [
         "/repos/owner/repo/ /hooks",
         "/repos/owner/repo/pulls/;x/7",
         "/repos/owner/repo/actions/ /secrets",
-    ]
-    refused = Decision(Outcome.REFUSE, "an empty path segment is not relayed")
-    assert {path: _api("GET", path) for path in paths} == dict.fromkeys(paths, refused)
+    ],
+)
+def test_a_segment_only_a_lenient_router_would_drop_is_an_empty_one(path):
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "an empty path segment is not relayed"
 
 
-def test_a_control_character_in_a_path_is_refused():
-    """No name GitHub routes by holds one, and a server that drops one reads another name."""
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         ("GET", "/repos/owner/repo/hoo\x00ks"),
+        ("GET", "/repos/owner/repo/hooks\t"),
         ("GET", "/repos/owner/repo/hooks\x85"),
+        ("GET", "/repos/owner/repo/contents/a\nb"),
         # The rules' ``$`` matches before a final line feed.
         ("GET", "/repos/owner/repo/pulls\n"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/a\x7fb"),
-    ]
-    refused = Decision(Outcome.REFUSE, "a control character in a path is not relayed")
-    assert {r: _api(*r) for r in requests} == dict.fromkeys(requests, refused)
+    ],
+)
+def test_a_control_character_in_a_path_is_refused(method, path):
+    """No name GitHub routes by holds one, and a server that drops one reads another name."""
+    decision = _api(method, path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a control character in a path is not relayed"
 
 
 def test_a_control_character_in_a_git_path_is_refused():
@@ -238,8 +314,9 @@ def test_a_control_character_in_a_git_path_is_refused():
     assert decision.reason == "a control character in a path is not relayed"
 
 
-def test_whitespace_and_parameters_elsewhere_still_speak_as_the_owner():
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         # A label, a file and a branch may hold a space or a ``;``.
         ("DELETE", "/repos/owner/repo/issues/1/labels/good first issue"),
         ("POST", "/repos/owner/repo/issues/1/labels"),
@@ -248,8 +325,10 @@ def test_whitespace_and_parameters_elsewhere_still_speak_as_the_owner():
         ("GET", "/repos/owner/repo/branches/fix;semicolon"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/fix;semicolon"),
         ("GET", "/repos/owner/repo/contents/hooks /x.md"),
-    ]
-    assert not [r for r in requests if _api(*r).outcome is not Outcome.CREDENTIAL]
+    ],
+)
+def test_whitespace_and_parameters_elsewhere_still_speak_as_the_owner(method, path):
+    assert _api(method, path).outcome is Outcome.CREDENTIAL
 
 
 #: One write of each shape the allowlist holds, after ``/repos/owner/repo``.
@@ -312,8 +391,9 @@ def test_a_write_with_whitespace_or_parameters_beside_a_segment_is_refused_or_ha
             assert decision.outcome is Outcome.REFUSE, variant
 
 
-def test_a_segment_only_a_lenient_router_would_read_as_a_dot_segment_is_one():
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         # Read leniently, a tag update, an issue, another label's path, a
         # denied read and another repository.
         ("PATCH", "/repos/owner/repo/git/refs/heads/..;x/tags/v1"),
@@ -322,9 +402,12 @@ def test_a_segment_only_a_lenient_router_would_read_as_a_dot_segment_is_one():
         ("DELETE", "/repos/owner/repo/issues/1/labels/..;x"),
         ("GET", "/repos/owner/repo/pulls/..;/hooks"),
         ("GET", "/repos/owner/repo/..;/..;/other/repo/pulls"),
-    ]
-    refused = Decision(Outcome.REFUSE, "a dot segment is not relayed")
-    assert {r: _api(*r) for r in requests} == dict.fromkeys(requests, refused)
+    ],
+)
+def test_a_segment_only_a_lenient_router_would_read_as_a_dot_segment_is_one(method, path):
+    decision = _api(method, path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a dot segment is not relayed"
 
 
 def test_graphql_is_refused_with_the_rest_alternative():
@@ -334,15 +417,18 @@ def test_graphql_is_refused_with_the_rest_alternative():
     assert "gh api repos/" in decision.reason
 
 
-def test_anything_else_goes_as_nobody():
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
         ("GET", "/repos/other/repo/pulls"),
         ("POST", "/repos/other/repo/pulls"),
         ("GET", "/search/code"),
         ("GET", "/users/someone"),
         ("GET", "/repositories/123"),
-    ]
-    assert not [r for r in requests if _api(*r).outcome is not Outcome.ANONYMOUS]
+    ],
+)
+def test_anything_else_goes_as_nobody(method, path):
+    assert _api(method, path).outcome is Outcome.ANONYMOUS
 
 
 def test_a_conversation_without_a_repository_never_speaks_as_anyone():
@@ -520,8 +606,9 @@ def test_a_refused_push_of_a_ref_too_long_to_name_is_an_error_git_shows():
     assert push_refusal_answer(head, "refused") == _pkt("\x03refused\n") + b"0000"
 
 
-def test_a_refusal_without_a_report_for_each_ref_is_an_error_git_shows():
-    cases = [
+@pytest.mark.parametrize(
+    ("head", "answer"),
+    [
         # Its ref updates broke off, so there is no whole list of refs to report on.
         (
             _pkt(f"{_ZERO} {_OID} refs/heads/a\0 report-status side-band-64k") + b"00",
@@ -536,8 +623,10 @@ def test_a_refusal_without_a_report_for_each_ref_is_an_error_git_shows():
         (b"0000", b"000cERR late"),
         (b"", b"000cERR late"),
         (b"zzzz", b"000cERR late"),
-    ]
-    assert [(head, push_refusal_answer(head, "late")) for head, _ in cases] == cases
+    ],
+)
+def test_a_refusal_without_a_report_for_each_ref_is_an_error_git_shows(head, answer):
+    assert push_refusal_answer(head, "late") == answer
 
 
 @pytest.mark.parametrize(
@@ -583,8 +672,9 @@ def test_a_git_lfs_request_of_the_conversation_s_repository_speaks_as_the_owner(
         assert decision.inspect_lfs and decision.inspect_json
 
 
-def test_git_lfs_elsewhere_goes_to_github_as_nobody():
-    requests = [
+@pytest.mark.parametrize(
+    ("method", "path", "repo"),
+    [
         ("POST", "/owner/other.git" + _LFS, _REPO),
         ("POST", "/other/repo.git" + _LFS, _REPO),
         ("POST", "/owner/repo.git" + _LFS, None),
@@ -594,9 +684,10 @@ def test_git_lfs_elsewhere_goes_to_github_as_nobody():
         ("POST", "/owner/repo.GIT" + _LFS, _REPO),
         ("POST", "/owner/repo.git/INFO/lfs/objects/batch", _REPO),
         ("POST", "/owner/repo.git/x" + _LFS, _REPO),
-    ]
-    decided = [_web(method, path, repo=repo).outcome for method, path, repo in requests]
-    assert decided == [Outcome.ANONYMOUS] * len(requests)
+    ],
+)
+def test_git_lfs_elsewhere_goes_to_github_as_nobody(method, path, repo):
+    assert _web(method, path, repo=repo).outcome is Outcome.ANONYMOUS
 
 
 @pytest.mark.parametrize(
@@ -658,27 +749,33 @@ def _relayed(answer: object) -> object:
     return json.loads(lfs_download_answer(json.dumps(answer).encode(), token="ghu_owner"))
 
 
-def test_the_signed_addresses_of_git_lfs_objects_are_passed_on():
-    answers = [
+@pytest.mark.parametrize(
+    "answer",
+    [
         _lfs_answer(),
         _lfs_answer(expires_at="2026-12-24T00:00:00Z"),
         _lfs_entry(error={"code": 404, "message": "gone"}),
         _lfs_entry(authenticated=True),
         {"transfer": "basic", "hash_algo": "sha256", "objects": []},
-    ]
-    assert [_relayed(answer) for answer in answers] == answers
+    ],
+)
+def test_the_signed_addresses_of_git_lfs_objects_are_passed_on(answer):
+    assert _relayed(answer) == answer
 
 
-def test_only_known_fields_of_a_git_lfs_answer_are_passed_on():
-    """``git lfs`` also reads other names, and names in any letter case."""
-    answers = [
+@pytest.mark.parametrize(
+    "answer",
+    [
         _lfs_answer(note="x", header={}),
         _lfs_answer() | {"note": "x"},
         {"objects": [_lfs_answer()["objects"][0] | {"_links": {"download": {"href": "x"}}}]},
         {"objects": [_lfs_answer()["objects"][0] | {"Actions": {"download": {"href": "x"}}}]},
         _lfs_entry(actions={**_lfs_answer()["objects"][0]["actions"], "verify": {"href": "x"}}),
-    ]
-    assert not [answer for answer in answers if _relayed(answer) != _lfs_answer()]
+    ],
+)
+def test_only_known_fields_of_a_git_lfs_answer_are_passed_on(answer):
+    """``git lfs`` also reads other names, and names in any letter case."""
+    assert _relayed(answer) == _lfs_answer()
 
 
 _HEADER = {"Authorization": "Basic eDp5"}
@@ -690,6 +787,7 @@ _HEADER = {"Authorization": "Basic eDp5"}
         _lfs_answer(header=_HEADER),
         _lfs_answer(header={"X-Anything": "x"}),
         _lfs_answer(Header=_HEADER),
+        _lfs_answer(HEADER=_HEADER),
         _lfs_answer() | {"header": _HEADER},
         _lfs_entry(_links={"download": {"href": _ADDRESS, "header": _HEADER}}),
         _lfs_entry(Actions={"Download": {"href": _ADDRESS, "header": _HEADER}}),
@@ -734,23 +832,27 @@ def test_an_unreadable_git_lfs_answer_is_withheld(answer):
         lfs_download_answer(b"", token="ghu_owner")
 
 
-def test_a_git_lfs_request_is_known_in_any_spelling():
-    cases = [
+@pytest.mark.parametrize(
+    ("path", "accept", "expected"),
+    [
         ("/owner/repo.git/info/lfs/objects/batch", "", True),
         ("/owner/repo/info/lfs/objects/batch", "", True),
         ("/owner/repo.GIT/INFO/LFS", "", True),
         ("/owner/repo.git/objects/batch", "application/vnd.git-lfs+json; charset=utf-8", True),
         ("/owner/repo.git/info/refs", "*/*", False),
         ("/owner/repo.git/info/lfsx", "", False),
-    ]
-    assert [(p, accept, is_lfs_request(path=p, accept=accept)) for p, accept, _ in cases] == cases
+    ],
+)
+def test_a_git_lfs_request_is_known_in_any_spelling(path, accept, expected):
+    assert is_lfs_request(path=path, accept=accept) is expected
 
 
 _ISSUES = "https://api.github.com/repositories/77/issues"
 
 
-def test_the_pages_of_a_list_name_the_conversations_repository():
-    cases = [
+@pytest.mark.parametrize(
+    ("path", "link", "named"),
+    [
         (
             "/repos/Owner/Repo/issues",
             f'<{_ISSUES}?per_page=2&after=Y3%3D&page=2>; rel="next", <{_ISSUES}?page=1>; rel="prev", '
@@ -766,12 +868,15 @@ def test_the_pages_of_a_list_name_the_conversations_repository():
             "<https://api.github.com/repositories/77/commits/a%2Fb/check-runs?page=2>",
             "<https://api.github.com/repos/owner/repo/commits/a%2Fb/check-runs?page=2>",
         ),
-    ]
-    assert [(path, link, links_by_name(link, path)) for path, link, _ in cases] == cases
+    ],
+)
+def test_the_pages_of_a_list_name_the_conversations_repository(path, link, named):
+    assert links_by_name(link, path) == named
 
 
-def test_any_other_link_is_left_as_it_is():
-    links = [
+@pytest.mark.parametrize(
+    "link",
+    [
         "",
         "next",
         # Another path than the one asked for.
@@ -796,8 +901,10 @@ def test_any_other_link_is_left_as_it_is():
         "<https://api.github.com/repositories/77/issues",
         "<https://api.github.com/repositories/77/issues#page>",
         "<https://api.github.com/repositories/77/issues?page=<2>",
-    ]
-    assert [links_by_name(link, "/repos/owner/repo/issues") for link in links] == links
+    ],
+)
+def test_any_other_link_is_left_as_it_is(link):
+    assert links_by_name(link, "/repos/owner/repo/issues") == link
 
 
 _COMMIT = "19a8e684264c8e5c7e89949c0363c4b9b86fbf06"

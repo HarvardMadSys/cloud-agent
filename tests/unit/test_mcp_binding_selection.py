@@ -67,7 +67,9 @@ class _Store:
         self, *, connection_id: int, user_id: str
     ) -> dict[str, Any] | None:
         row = self.connections.get(connection_id)
-        return dict(row) if row is not None and row["user_id"] == user_id else None
+        if row is None or row["user_id"] != user_id or row["deleted_at"] is not None:
+            return None
+        return dict(row)
 
     async def get_mcp_capabilities(self, *, connection_id: int) -> dict[str, Any] | None:
         return self.capabilities.get(connection_id)

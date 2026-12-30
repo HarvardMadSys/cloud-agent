@@ -44,10 +44,14 @@ from cloud_agent.domain.model_connections import model_paths
 from cloud_agent.domain.model_usage import UsageReader
 from cloud_agent.domain.operator_models import RelayQueryRefused, relay_query, relay_route
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.outbound.addresses import EndpointRejected
+from cloud_agent.outbound.addresses import EndpointRejected, look_up_for
 from cloud_agent.outbound.clients import AddressPolicy
 from cloud_agent.relays.bodies import BODY_DEADLINE_S, BodyLate, BodyTooLarge, whole_body
-from cloud_agent.relays.forwarding import upstream_answer, upstream_client, upstream_request
+from cloud_agent.relays.forwarding import (
+    upstream_answer,
+    upstream_client,
+    upstream_request,
+)
 from cloud_agent.relays.limits import RETRY_AFTER_S, RelayBusy
 from cloud_agent.relays.live_turn import NoRunningTurn, log_for, running_turn, turn_after_wait
 from cloud_agent.relays.model.admitted import Admitted, settling
@@ -350,6 +354,7 @@ async def _admit(
     try:
         caller = await running_turn(store.operator_models.resolve_model_relay_caller, residency)
         log_for(caller)
+        look_up_for(str(caller["user_id"]))
         connection = _live_connection(caller)
         route = relay_route(str(connection["base_url"]), request.method, raw_path)
         if route is None:
@@ -661,6 +666,7 @@ async def _settle(
         return
     connection = admitted.connection
     connection_id = str(connection["id"])
+    config_revision = int(connection["config_revision"])
     if status == 401:
         if not await refused():
             raise Refused(
@@ -669,7 +675,7 @@ async def _settle(
                 "The model provider refused to authorize this request.",
             )
         await admitted.store.operator_models.mark_operator_key_refused(
-            connection_id=connection_id, refused=True
+            connection_id=connection_id, config_revision=config_revision, refused=True
         )
         logger.error(
             "agent_model_relay_key_refused",
@@ -683,7 +689,7 @@ async def _settle(
         )
     if status < 400 and connection.get("key_refused_at") is not None:
         await admitted.store.operator_models.mark_operator_key_refused(
-            connection_id=connection_id, refused=False
+            connection_id=connection_id, config_revision=config_revision, refused=False
         )
 
 

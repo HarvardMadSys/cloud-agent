@@ -108,8 +108,9 @@ class IdentifierTaken(Exception):
 
 
 #: ``until_deleted``: its owner frees it by deleting the account. ``in_use``: by unlinking it there.
+#: ``not_accepted``: its last review turned it down, so its owner cannot unlink it there either.
 #: ``out_of_use``: the account is closed or suspended, and only an administrator can help.
-ProviderLinkKept = Literal["until_deleted", "in_use", "out_of_use"]
+ProviderLinkKept = Literal["until_deleted", "in_use", "not_accepted", "out_of_use"]
 
 
 class ProviderLinkTaken(IdentifierTaken):
@@ -231,6 +232,19 @@ def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider
     return record.phone is not None
 
 
+def accepted_at_review(record: AccountRecord) -> bool:
+    """Whether no administrator turned the account down, or withdrew it, at its last review.
+
+    One that was keeps its phone number and its provider link: freed, either could open a new
+    account, which the deployment may approve on its own.
+    """
+    # A review outlasts applying again. Closing an approved account writes one in its owner's name.
+    return record.admission_status == "approved" or record.reviewed_by in (
+        None,
+        f"self:{record.id}",
+    )
+
+
 def keeps_provider_link(
     record: AccountRecord, *, self_closed: bool, has_work: bool
 ) -> ProviderLinkKept | None:
@@ -238,17 +252,15 @@ def keeps_provider_link(
 
     ``None`` lets the link move: the owner closed the account, only the link can sign in to it, and
     it holds no work that would be out of reach afterwards. An account an administrator closed, or
-    that was turned down or withdrawn at its last review, keeps its link, so that its owner cannot
-    start over with it.
+    did not accept at its last review (:func:`accepted_at_review`), keeps its link, so that its
+    owner cannot start over with it.
     """
-    # A review outlasts applying again. Closing an approved account writes one in its owner's name.
-    accepted = record.admission_status == "approved" or record.reviewed_by in (
-        None,
-        f"self:{record.id}",
-    )
+    accepted = accepted_at_review(record)
     only_the_link = not (record.email or record.login_name or record.phone)
     can_go = accepted and only_the_link and not has_work
     if record.status == "active":
+        if not accepted:
+            return "not_accepted"
         # An administrator cannot delete their own account.
         return "until_deleted" if can_go and not record.is_admin else "in_use"
     return None if can_go and self_closed and record.status == "deleted" else "out_of_use"

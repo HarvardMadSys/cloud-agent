@@ -627,6 +627,7 @@ async def import_variables(
             for v in _imported_variables(body, current)
         ],
         expected_global_revision=body.global_revision,
+        project_id=current.get("project_id"),
     )
 
 
