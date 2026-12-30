@@ -338,6 +338,21 @@ describe('PendingMessageQueue', () => {
     );
   });
 
+  it.each([
+    ['Escape', () => fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ])('closes the editor of a refused message with %s, and leaves it held', async (_, cancel) => {
+    vi.mocked(editPendingMessage).mockImplementation(serverEdit);
+    queueWith([message({ state: 'held', last_error: 'Model gone.' })]);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit queued message' }));
+    await screen.findByRole('textbox', { name: 'Edit queued message' });
+    cancel();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(editPendingMessage).not.toHaveBeenCalled();
+    expect(screen.getByText('Not sent · Model gone.')).toBeInTheDocument();
+  });
+
   it('keeps an unsaved edit while the reader is on another page', async () => {
     vi.mocked(editPendingMessage).mockImplementation(serverEdit);
     const page = render(<Harness />);
