@@ -19,9 +19,9 @@ import { AroundChange } from '@/lib/aroundChange';
 import { leaveGhost } from '@/lib/exitGhost';
 import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
-import { useComposerPlacement } from '../composer/composerFrame';
-import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
-import { OptionsIcon } from '../composer/OptionsIcon';
+import { useComposerPlacement } from './composerFrame';
+import { iconButtonSize, iconButtonTone } from './composerMenuStyles';
+import { OptionsIcon } from './OptionsIcon';
 import { isEmptyMessageBoxEscape, isPageEscape } from './escapeStopsRun';
 
 /**
