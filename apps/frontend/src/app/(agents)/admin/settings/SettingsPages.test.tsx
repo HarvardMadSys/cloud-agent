@@ -40,6 +40,10 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
+vi.mock('@/lib/api/accountAdmin', async (original) => ({
+  ...(await original<typeof import('@/lib/api/accountAdmin')>()),
+  getGitHubTokens: vi.fn(async () => ({ users: 12 })),
+}));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(),
@@ -91,6 +95,14 @@ beforeEach(() => {
 afterEach(() => {
   act(() => toast.remove());
   cleanup();
+});
+
+it("counts the users who connect again in the review of GitHub's address", async () => {
+  await open('/admin/settings/integrations');
+  const address = 'https://github-proxy.example.org';
+  fireEvent.change(control('github_api_url'), { target: { value: address } });
+  const dialog = await openReview();
+  expect(await within(dialog).findByText(/^12 users have to connect GitHub again/)).toBeVisible();
 });
 
 describe('the settings pages', () => {

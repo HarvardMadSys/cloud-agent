@@ -1196,6 +1196,17 @@ upgrade takes the address in effect at that time for every account. After it,
 enter the token again of each account whose token is for another address: its
 page no longer says so.
 
+`0214_github_token_address` adds `connected_to` to `agent_github_accounts`: the
+GitHub API address that was set when the user connected. After a change of the
+address their token [is not used](operations.md#who-may-run-a-job-against-which-repository)
+until they connect again. Existing connections get the address in effect, whether
+it was saved by hand, imported from `AGENT_GITHUB_API` or is the default, so
+nobody has to connect again. So does a first connection that the release before
+makes while it runs beside this one, or after a rollback. When a user connects
+again there, that release leaves `connected_to` as it is, so change the address
+only once no control plane of that release runs. The migration writes no row and
+waits at most five seconds for the table's lock. The downgrade drops the column.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP
