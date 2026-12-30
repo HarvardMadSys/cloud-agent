@@ -28,7 +28,7 @@ describe('the figures of a turn', () => {
 
     const section = within(screen.getByLabelText('Figures'));
     expect(section.getByText('27m 47s')).toBeVisible();
-    expect(section.getByText('108m 10s')).toBeVisible();
+    expect(section.getByText('1h 48m').closest('dd')).toHaveTextContent(/^1h 48m 10s$/);
     expect(section.getByText('1m 36s')).toBeVisible();
     expect(section.getByText('4,735')).toBeVisible();
     expect(section.getByText('Time taken').parentElement).toHaveTextContent(

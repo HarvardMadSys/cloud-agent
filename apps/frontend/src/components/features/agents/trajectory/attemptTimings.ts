@@ -54,12 +54,17 @@ export function attemptTimings(jobs: AgentJobApi[], trajectory: Trajectory): Att
 
 /**
  * One column of the attempts' timing summed, and a dash when none has a value. `leavesOutRuns`
- * says whether the sum is short of the whole.
+ * says whether the sum is short of the whole. `say` writes it, `wholeDuration` where it is
+ * said to the second.
  */
-export function attemptTotal(attempts: AttemptTiming[], field: TimingField): string {
+export function attemptTotal(
+  attempts: AttemptTiming[],
+  field: TimingField,
+  say = formatDuration,
+): string {
   const values = attempts.flatMap((attempt) => (attempt[field] === null ? [] : [attempt[field]]));
   if (values.length === 0 || (field === 'otherMs' && values.length !== attempts.length)) return '—';
-  return formatDuration(values.reduce((sum, value) => sum + value, 0)) ?? '—';
+  return say(values.reduce((sum, value) => sum + value, 0)) ?? '—';
 }
 
 /**

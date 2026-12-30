@@ -7,7 +7,7 @@ import { ListArea } from '@/components/features/admin/list/ListHead';
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { Disclosure } from '@/components/ui/Disclosure';
 
-import { formatBinaryBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
+import { cpuMs, formatBinaryBytes, wholeDuration } from '@/lib/metricFormat';
 import type { TurnResourceSummaryApi } from '@/lib/api/adminRuns';
 import type { Span } from '@/lib/api/agents/spans';
 import {
@@ -24,6 +24,7 @@ import { SECTION_HEADING, Section } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { Duration } from '@/components/ui/Duration';
 
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
@@ -39,6 +40,10 @@ const UNAVAILABLE = 'Unavailable';
 /** A table cell's figure, set quietly when there is none. */
 function Figure({ value }: { value: string | null }) {
   return value === null ? <span className={EMPTY_VALUE}>{UNAVAILABLE}</span> : value;
+}
+
+function Length({ ms }: { ms: number | null | undefined }) {
+  return <Duration whole ms={ms} none={<Figure value={null} />} />;
 }
 
 export function Resources({
@@ -176,7 +181,7 @@ const TOOL_COLUMNS: ListColumn<PlacedCall>[] = [
           <span title={call.facts.call_id}>{call.facts.call_id}</span>
         </RowLine>
         <RowLine className={PHONE_LINE}>
-          CPU <Figure value={formatCpu(call.facts.cpu_usec)} /> · memory{' '}
+          CPU <Figure value={wholeDuration(cpuMs(call.facts.cpu_usec))} /> · memory{' '}
           <Figure value={formatBinaryBytes(call.facts.mem_peak_bytes)} /> · read{' '}
           <Figure value={formatBinaryBytes(call.facts.io_read_bytes)} /> · written{' '}
           <Figure value={formatBinaryBytes(call.facts.io_write_bytes)} />
@@ -191,7 +196,7 @@ const TOOL_COLUMNS: ListColumn<PlacedCall>[] = [
     width: 'w-[17%] list-phone:w-[36%]',
     cell: ({ call }) => (
       <>
-        <Figure value={formatDuration(callDuration(call))} />
+        <Length ms={callDuration(call)} />
         <RowLine>{isMeasured(call) ? 'Exact · hooks' : 'Approximate · messages'}</RowLine>
       </>
     ),
@@ -200,7 +205,8 @@ const TOOL_COLUMNS: ListColumn<PlacedCall>[] = [
     ...FIGURE,
     key: 'cpu',
     label: 'CPU time',
-    cell: ({ call }) => <Figure value={formatCpu(call.facts.cpu_usec)} />,
+    width: 'w-[16%]',
+    cell: ({ call }) => <Length ms={cpuMs(call.facts.cpu_usec)} />,
   },
   {
     ...FIGURE,
@@ -344,7 +350,7 @@ function Processes({
                       )}
                     </td>
                     <td className={figure}>
-                      <Figure value={formatCpu(process.facts.cpu_usec)} />
+                      <Length ms={cpuMs(process.facts.cpu_usec)} />
                     </td>
                     <td className={figure}>
                       <Figure value={formatBinaryBytes(process.facts.mem_peak_bytes)} />

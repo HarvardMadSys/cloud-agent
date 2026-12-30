@@ -4,7 +4,7 @@
 import { projectKey } from '@/lib/temporaryWorkspace';
 import type { Translator } from '@/lib/i18n/translate';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
-import { formatDuration } from '@/lib/metricFormat';
+import { wholeDuration } from '@/lib/metricFormat';
 
 import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentJob } from '../types';
@@ -30,7 +30,7 @@ export function elapsedLabel(
   if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) {
     return t('stepDetails.notRecorded');
   }
-  return formatDuration(to - from) ?? t('stepDetails.notRecorded');
+  return wholeDuration(to - from) ?? t('stepDetails.notRecorded');
 }
 
 /** What to do about a turn that failed, where its cause asks for something. */

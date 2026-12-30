@@ -11,10 +11,10 @@ type Head = Parameters<typeof attempt>[1];
 const HEAD: Head = { started_at: new Date(T0).toISOString(), tool_time_ms: 15_500 };
 
 /**
- * An answer and its call for each part. With two heads, the second half is a second attempt five
- * minutes later. `last` comes at its end.
+ * An answer and its call for each part. With two heads, the second half is a second attempt `idle`
+ * later, five minutes. `last` comes at its end.
  */
-function run({ count = 12, heads = [HEAD], last = [] as Part[] } = {}) {
+function run({ count = 12, heads = [HEAD], last = [] as Part[], idle = 5 * 60_000 } = {}) {
   let now = T0 + 4000;
   const later = (ms: number) => {
     now += ms;
@@ -41,7 +41,7 @@ function run({ count = 12, heads = [HEAD], last = [] as Part[] } = {}) {
       ];
     }).flat();
   const attempts = heads.map((head, index) => {
-    if (index > 0) now += 5 * 60_000;
+    if (index > 0) now += idle;
     const spans = parts((index * count) / heads.length);
     const isLast = index === heads.length - 1;
     const ending = isLast ? last.map((part) => ({ ...part, started_at: later(0) })) : [];
@@ -258,6 +258,41 @@ test('the open card shows its four lanes and their axis whole, and where the res
   ]) {
     const { y, height } = await box(part);
     expect(y + height).toBeLessThan(top + cardHeight);
+  }
+});
+
+test('the axis of a task that went on the next day reads clearly on a phone', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('agents.trajectory.overview.expanded', '1'));
+  const heads = [{ duration_ms: 70_000 }, { duration_ms: 75_000 }];
+  await configure(request, run({ heads, idle: 26 * 3_600_000 }));
+  await openTrajectory(page);
+  await page.getByRole('button', { name: 'Time', exact: true }).click();
+  await page.getByRole('button', { name: 'Compress gaps' }).click();
+  await expect(page.locator('[data-timeline-break]').first()).toBeVisible();
+
+  const axis = page.locator('[data-timeline-axis]');
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(async () => {
+      const edge = await box(axis);
+      const labels = await page.locator('[data-axis-tick]').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { left, right } = node.getBoundingClientRect();
+          return { text: `${node.textContent} at ${innerWidth}px`, left, right };
+        }),
+      );
+      expect(labels.map(({ text }) => text).join()).toMatch(/\b1d 2h/);
+      let free = edge.x - 0.5;
+      for (const { text, left, right } of labels) {
+        expect(left, text).toBeGreaterThan(free);
+        expect(right, text).toBeLessThan(edge.x + edge.width + 0.5);
+        free = right;
+      }
+    }).toPass({ timeout: 5_000 });
   }
 });
 

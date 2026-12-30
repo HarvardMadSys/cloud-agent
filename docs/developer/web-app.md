@@ -1812,10 +1812,16 @@ Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K,
 M and B, and at most one decimal (`523.3K`, `5.8M`). An estimate is
 written the same way: no number carries an approximation or lower-bound sign.
-Durations are written by `formatDuration` in the same file, the size of a file by
-`formatFileSize`, memory and disk in Admin by `formatBinaryBytes`, and other
-counts by `compactCount`. The tool-call count is taken from the
-trajectory the page holds, and follows a running turn.
+Durations are written by `formatDuration` in the same file, in at most two units:
+`4.2s`, `2m 5s`, `1h 48m`, `2d 3h`. A duration of an hour or more is cut in rows,
+headings and headline figures, and the details that open from there say it to
+the second in their text: a tip cannot be reached with a finger or a key. Where
+no details open, the duration is written whole where it stands. The
+[`Duration`](../../apps/frontend/src/components/ui/Duration.tsx) component does
+both, the second with `whole`.
+The size of a file is written by `formatFileSize`, memory and disk in Admin by
+`formatBinaryBytes`, and other counts by `compactCount`. The tool-call count is
+taken from the trajectory the page holds, and follows a running turn.
 
 Sources: [`ComposerStatusLine.tsx`](../../apps/frontend/src/components/features/agents/job-detail/ComposerStatusLine.tsx),
 [`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
