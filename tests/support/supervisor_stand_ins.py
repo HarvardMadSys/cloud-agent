@@ -34,6 +34,8 @@ from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.launch.facets import ResidentLaunch
 
 
@@ -335,9 +337,26 @@ class StandInManager:
         return subprocess.CompletedProcess(args=argv, returncode=0, stdout="", stderr="")
 
     def finish_guest_observation(
-        self, spec: ChatSandboxSpec, cursor: GuestObserverCursor | None
+        self,
+        spec: ChatSandboxSpec,
+        cursor: GuestObserverCursor | None,
+        *,
+        before_release: Callable[[GuestObservation], None] | None = None,
     ) -> GuestObservation:
         self.events.append(("observe-finish", None if cursor is None else cursor.uid))
+        observation = self.drained_observation(cursor)
+        if before_release is not None:
+            before_release(observation)
+        return observation
+
+    def member_window_journal_delta(
+        self, spec: ChatSandboxSpec, cursor: GuestObserverCursor
+    ) -> tuple[bytes, int]:
+        """A journal that nothing is written to."""
+        return b"", cursor.offset
+
+    def drained_observation(self, _cursor: GuestObserverCursor | None) -> GuestObservation:
+        """What the turn's drain reads: here, a whole slice without a record."""
         return GuestObservation(
             source="kata-guest-ebpf-v1",
             complete=True,

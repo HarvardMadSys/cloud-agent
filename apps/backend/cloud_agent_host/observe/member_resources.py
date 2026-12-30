@@ -152,6 +152,10 @@ class MemberWindowReducer:
         if lost_events > 0:
             self._cpu_reasons.add("ring_loss")
 
+    def note_loss_unknown(self) -> None:
+        """Record that nobody could say whether lifecycle events were dropped."""
+        self._cpu_reasons.add("observer_unavailable")
+
     def observe_sample(self, sample: WindowSample) -> None:
         """Take one census cycle.
 
@@ -595,10 +599,11 @@ class MemberWindowSampler:
 
 
 class WindowAccumulator:
-    """One window's cumulative measurement, kept across journal reads for its checkpoints.
+    """One window's cumulative measurement, kept across journal reads.
 
-    Consumption is serialized: the census ticks on its own thread while a checkpoint may be
-    requested from the turn's. The final report is reduced from the whole journal, not from here.
+    Its checkpoints come from here, and so does the final report of a turn whose journal is longer
+    than one read or could not be read at its end; :func:`reduce_window` reports the others. The
+    caller passes slices one at a time and in order; a snapshot may be taken meanwhile.
     """
 
     def __init__(
@@ -610,10 +615,13 @@ class WindowAccumulator:
         self._measurement_id = measurement_id
         self._opened_guest_mono_ns = opened_guest_mono_ns
         self._boot_id = boot_id
+        #: When the guest took the window's closing census, once a slice held it.
+        self.closed_guest_mono_ns: int | None = None
 
-    def consume(self, payload: bytes) -> int:
+    def consume(self, payload: bytes, *, closing_census: int | None = None) -> int:
         """Fold one new slice in, and return how many cycles it held.
 
+        ``closing_census`` is the number of the census that ends the window, once it has one.
         A slice that raises is not to be passed again: it would fail again. The counters are marked
         partial for what it held.
         """
@@ -631,6 +639,8 @@ class WindowAccumulator:
             with self._lock:
                 for sample in samples:
                     self._reducer.observe_sample(sample)
+                    if sample.sample_seq == closing_census:
+                        self.closed_guest_mono_ns = sample.guest_mono_ns
                 for event in exits:
                     self._reducer.observe_exit(event)
             return len(samples)
@@ -651,6 +661,32 @@ class WindowAccumulator:
                 open_scan_ms=open_scan_ms,
             )
 
+    def final(
+        self,
+        *,
+        lost_events: int | None,
+        duration_ms: int,
+        report_seq: int,
+        open_scan_ms: int,
+        close_scan_ms: int,
+    ) -> dict[str, Any]:
+        """The closed window's report: a prefix unless what was folded reaches its end.
+
+        ``lost_events`` is ``None`` when the observer could not say how many it dropped.
+        """
+        with self._lock:
+            if lost_events is None:
+                self._reducer.note_loss_unknown()
+            else:
+                self._reducer.note_ring_loss(lost_events)
+            return self._reducer.summary(
+                state="final",
+                duration_ms=duration_ms,
+                report_seq=report_seq,
+                open_scan_ms=open_scan_ms,
+                close_scan_ms=close_scan_ms,
+            )
+
 
 def reduce_window(
     *,
@@ -668,6 +704,8 @@ def reduce_window(
 ) -> dict[str, Any]:
     """Reduce one closed window into its reported snapshot: every census, then the settled exits.
 
+    ``journal_payload`` must be the turn's whole slice; :class:`WindowAccumulator` reports a turn
+    whose slice was cut.
     A shared guest has other members' processes in the same journal; only ``uid``'s are charged.
     """
     reducer = MemberWindowReducer(measurement_id, opened_guest_mono_ns)

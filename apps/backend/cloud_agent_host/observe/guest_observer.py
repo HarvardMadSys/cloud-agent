@@ -285,6 +285,9 @@ class GuestObservation:
     #: The raw journal this slice was parsed from. ``processes`` is folded per thread group; the
     #: window reducer needs the thread-level records.
     journal_payload: bytes = b""
+    #: Whether ``journal_payload`` reaches the turn's end: false for a slice cut at its bound and for
+    #: one that could not be read. Not ``truncated``, which damaged and dropped lines also set.
+    slice_whole: bool = True
 
     @classmethod
     def unavailable(cls, detail: str | None) -> GuestObservation:
@@ -295,6 +298,7 @@ class GuestObservation:
             lost_events=0,
             truncated=False,
             detail=(detail or "guest observer unavailable")[:300],
+            slice_whole=False,
         )
 
 
@@ -1132,7 +1136,7 @@ def finish_observation(
     payload: bytes,
     truncated: bool,
 ) -> GuestObservation:
-    """Close an available cursor on the slice read for it."""
+    """Close an available cursor on the slice read for it, ``truncated`` if cut at its bound."""
     lost = max(0, snapshot.status.lost - cursor.lost)
     journal_dropped = max(0, snapshot.status.journal_dropped - cursor.journal_dropped)
     processes, tool_marks, malformed = parse_events(payload, cursor=cursor)
@@ -1160,6 +1164,7 @@ def finish_observation(
         clock_error_ns=cursor.clock_error_ns,
         window_samples=window_samples,
         journal_payload=payload,
+        slice_whole=not truncated,
     )
 
 
