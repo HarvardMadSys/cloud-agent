@@ -22,13 +22,13 @@ from cloud_agent.accounts.session_cookie import (
 )
 from cloud_agent.api._local_auth import required_storage
 from cloud_agent.api.deps import bearer_token
-from cloud_agent.application.accounts import identifier_key
+from cloud_agent.application.accounts.accounts import identifier_key
 from cloud_agent.domain.account_records import BrowserFull
 
 if TYPE_CHECKING:
     from fastapi import Request, Response
 
-    from cloud_agent.application.accounts import SignedIn
+    from cloud_agent.application.accounts.accounts import SignedIn
     from cloud_agent.domain.account_records import BrowserState
     from cloud_agent.domain.accounts import AccountRecord
 

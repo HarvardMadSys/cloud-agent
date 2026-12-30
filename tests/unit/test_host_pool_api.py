@@ -1286,7 +1286,7 @@ def test_a_claim_warns_about_a_new_untrusted_group_without_a_disk_quota(
     caplog, disk_limit_mib, profile, thread_sandbox, warned
 ):
     """A warning only: the claim itself is never changed by the quota."""
-    from cloud_agent.application.turn_claim import warn_on_unbounded_untrusted_group
+    from cloud_agent.application.turns.turn_claim import warn_on_unbounded_untrusted_group
     from cloud_agent.schemas.workers import WorkerClaimAttestation
 
     claim = {"id": "ajob_1", "execution_profile": profile, "thread_sandbox": thread_sandbox}

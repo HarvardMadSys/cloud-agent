@@ -720,7 +720,7 @@ async def test_empty_binding_fork_reaches_coordination_without_environment_prepa
     from tests.support.owners import CONNECTION_ID, CONNECTION_MODEL, connection_row
     from tests.support.refusals import raises_http
 
-    from cloud_agent.application import session_fork
+    from cloud_agent.application.turns import session_fork
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "fork-regression-encryption-key")
     prepare = AsyncMock(side_effect=RuntimeError("old broker"))

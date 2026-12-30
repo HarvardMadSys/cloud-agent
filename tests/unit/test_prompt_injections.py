@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from cloud_agent.application.prompt_injections import claim_prompt
+from cloud_agent.application.turns.prompt_injections import claim_prompt
 from cloud_agent.application.workspace.sandbox_incidents import SandboxNotes
 from cloud_agent_host.claimed_job import ClaimedJob
 

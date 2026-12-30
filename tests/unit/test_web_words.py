@@ -47,7 +47,7 @@ SENTENCES_OF = {
         "cloud_agent/mcp/oauth.py",
     ),
     "forkRefused.ts": (
-        "cloud_agent/application/session_fork.py",
+        "cloud_agent/application/turns/session_fork.py",
         "cloud_agent_host/driver_errors.py",
         "cloud_agent_host/supervisor/workspace_copy.py",
     ),
