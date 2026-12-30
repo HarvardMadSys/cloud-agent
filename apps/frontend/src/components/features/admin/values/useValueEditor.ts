@@ -245,6 +245,18 @@ export function useValueEditor(options: ValueEditorOptions) {
       const change = unsaved.find((one) => one.id === idOf(field));
       return crossed[idOf(field)] ?? (change && draft && refusalOf(field, draft.to));
     }) ?? null;
+  const blockedWhy = blocked
+    ? (crossed[idOf(blocked)] ?? `${blocked.label} has a value that is not allowed`)
+    : undefined;
+  /** The secret that has to be entered again because of the change of `field`. */
+  const secretFor = (field: SettingField) => {
+    if (!unsaved.some(({ id }) => id === idOf(field))) return undefined;
+    return shown.find((one) => {
+      const goesThere = one.document === field.document && one.sentTo?.includes(field.key);
+      return goesThere && crossed[idOf(one)];
+    });
+  };
+  const show = useCallback((field: SettingField) => latest.current.options.onShow?.(field), []);
 
   const { run, clear } = sending;
   /** An edit may answer a refusal of another value too, so the next save asks again about all. */
@@ -448,6 +460,10 @@ export function useValueEditor(options: ValueEditorOptions) {
     leftOut,
     /** The first setting whose value keeps the review closed. */
     blocked,
+    /** What is wanted before the review opens. */
+    blockedWhy,
+    secretFor,
+    show,
     draftOf: (field: SettingField) => drafts[idOf(field)]?.to,
     refusalAt,
     edit,

@@ -113,7 +113,7 @@ export function ValueEditing({
   /** Which other addresses this editor is on, so that a move to one leaves nothing behind. */
   inside?: (pathname: string) => boolean;
 }) {
-  const { unsaved, leftOut, blocked } = editor;
+  const { unsaved, leftOut, blockedWhy } = editor;
   const count = unsaved.length;
   useLoadWhen(count > 0, ValueReview);
   useReviewKey(count > 0, editor.review);
@@ -127,7 +127,7 @@ export function ValueEditing({
       <SaveBar
         count={count}
         places={[...new Set(unsaved.map(({ field }) => field.path[0]))]}
-        blockedBy={blocked?.label}
+        blocked={blockedWhy}
         leftOut={leftOutInBar(editor)}
         onDiscard={() => editor.discard()}
         onReview={editor.review}

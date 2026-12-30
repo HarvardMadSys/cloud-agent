@@ -205,3 +205,29 @@ describe('a save whose answer was lost', () => {
     });
   });
 });
+
+describe('a read that is refused', () => {
+  const refuse = async (status: number) => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    read.mockRejectedValue(new APIError('REFUSED', 'Refused.', status));
+    await poll();
+  };
+
+  it('says that the access is gone, and what was not saved', async () => {
+    await refuse(403);
+    expect(screen.getByText('Admin access required')).toBeVisible();
+    expect(
+      screen.getByText(
+        'You no longer have administrator access. Your changes were not saved: Service name.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('is no missing right where the session ended', async () => {
+    await refuse(401);
+    expect(screen.queryByText('Admin access required')).toBeNull();
+    expect(document.getElementById(`setting-${NAME}`)).toHaveValue('Team Agent');
+  });
+});

@@ -23,6 +23,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
+import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
@@ -395,7 +396,7 @@ function SubjectContent({
   settings: ConfigurationState;
   servers: ServerChoices;
   followed: boolean;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
 }) {
   const { configuration, catalogue, failed } = settings;
   const subject = catalogue.subjects.find(({ key }) => key === current);
@@ -447,10 +448,27 @@ function NoSubject() {
 const isSettings = (pathname: string) => subjectAt(pathname) !== undefined;
 
 export function SettingsPages() {
-  const [denied, setDenied] = useState(false);
-  const onDenied = useCallback(() => setDenied(true), []);
-  if (denied) return <AdminRequired message="Settings are visible to admins only." />;
-  return <SettingsView onDenied={onDenied} />;
+  /** The names of what was not saved, once the access is gone. */
+  const [denied, setDenied] = useState<string[] | null>(null);
+  if (denied) {
+    const lost = denied.length ? ` Your changes were not saved: ${denied.join(', ')}.` : '';
+    return <AdminRequired message={`You no longer have administrator access.${lost}`} />;
+  }
+  return <SettingsView onDenied={setDenied} />;
+}
+
+/** Calls `onDenied` with the names of what is not saved, for a request that was refused. */
+function useDenied(onDenied: (unsaved: string[]) => void) {
+  const unsaved = useRef<string[]>([]);
+  const denied = useCallback(
+    (cause: unknown) => {
+      // After a session that ended, the app goes to the sign-in page by itself.
+      if (cause instanceof APIError && cause.statusCode === 401) return;
+      onDenied(unsaved.current);
+    },
+    [onDenied],
+  );
+  return { unsaved, denied };
 }
 
 /** The way back, the title and the field that finds a setting. */
@@ -581,15 +599,16 @@ function Overview({
   );
 }
 
-/** Unmounted once a read or a save says admin access is gone, which stops every poll. */
-function SettingsView({ onDenied }: { onDenied: () => void }) {
+/** Unmounted once a read or a save says that admin access is gone, which stops every poll. */
+function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const servers = useServerChoices();
   const address = useSubjectAddress();
   const { subject: current, visits, go, follow } = address;
   const search = useSearch(current, visits, go);
+  const { unsaved, denied } = useDenied(onDenied);
   const settings = useConfiguration({
     servers,
-    onDenied,
+    onDenied: denied,
     onSubject: ({ key }) => {
       search.clear();
       if (key !== subjectAt(window.location.pathname)) go(subjectHref(key));
@@ -597,6 +616,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   });
   const addressed = useAddressedSetting(address, settings);
   const { configuration, catalogue, editor, failed } = settings;
+  unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
 
   const setupRead = useAdminSetupRead();
@@ -651,7 +671,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               settings={settings}
               servers={servers}
               followed={visits > 0}
-              onDenied={onDenied}
+              onDenied={denied}
             />
             {configuration && failed ? <StaleNotice {...settings} /> : null}
             <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />
