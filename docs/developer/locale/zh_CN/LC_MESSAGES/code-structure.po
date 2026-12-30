@@ -1153,8 +1153,9 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "One claimed turn in its child process: reservation, source preparation, "
-"the attempt's stages, and the stream it relays"
-msgstr "在子进程里运行的一个已认领轮次：预留、源码准备、attempt 的各个阶段，以及它转发的流"
+"the import of attachments and of a CLI's notes, the attempt's stages, and"
+" the stream it relays"
+msgstr "在子进程里运行的一个已认领轮次：预留、源码准备、附件和 CLI 笔记的导入、attempt 的各个阶段，以及它转发的流"
 
 #: ../developer/code-structure.md
 msgid "`container/`"
@@ -1163,9 +1164,9 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "The Docker/Kata boundary: retained chat containers, their models and "
-"markers, the commands run in them, the images of downloaded CLI versions, "
-"and the exact-container identity gate"
-msgstr "Docker/Kata 边界：保留的对话容器、它们的数据模型和标记、在容器里运行的命令、已下载的 CLI 版本的镜像，以及精确容器的身份关卡"
+"markers, the commands and scripts run in them, the images of downloaded "
+"CLI versions, and the exact-container identity gate"
+msgstr "Docker/Kata 边界：保留的对话容器、它们的数据模型和标记、在容器里运行的命令和脚本、已下载的 CLI 版本的镜像，以及精确容器的身份关卡"
 
 #: ../developer/code-structure.md
 msgid "`network/`"
@@ -1252,16 +1253,16 @@ msgstr "负责的内容"
 
 #: ../developer/code-structure.md
 msgid ""
-"`drivers`, `driver_errors`, `harness_event`, `reply_preview`, "
-"`unreadable_fields`, `line_guard`, `cli_connection`, "
+"`drivers`, `driver_errors`, `harness_event`, `normalized_event`, "
+"`reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, "
 "`native_process_input`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The Driver, Session and Turn contract, its errors and stream items, what "
-"a CLI is connected to, and its stdin"
-msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
+"The Driver, Session and Turn contract, its errors and stream items, the "
+"events they become, what a CLI is connected to, and its stdin"
+msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，流条目转成的事件，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
 
 #: ../developer/code-structure.md
 msgid ""
@@ -1340,25 +1341,27 @@ msgstr "成员的厂商登录、它访问 GitHub 中继的方式，以及它的 
 
 #: ../developer/code-structure.md
 msgid ""
-"`environment_preparation`, `environment_process`, `environment_tests`, "
-"`setup`, `action_receipts`"
+"`environment_preparation`, `environment_tests`, `setup`, "
+"`action_receipts`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Repository environments: preparation, script processes, tests, the setup "
-"script and manual commands"
-msgstr "仓库环境：准备、脚本进程、测试、安装脚本和手动命令"
+"Repository environments: preparation, tests, the setup script and manual "
+"commands"
+msgstr "仓库环境：准备、测试、安装脚本和手动命令"
 
 #: ../developer/code-structure.md
 msgid ""
-"`retained_workspace`, `workspace_git`, `workspace_download`, "
-"`upload_import`, `terminal_session`"
+"`retained_workspace`, `workspace_git`, `workspace_commands`, "
+"`workspace_download`, `upload_receipts`, `terminal_session`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Workspace files, Git views, downloads, attachments and terminals"
-msgstr "工作区文件、Git 视图、下载、附件和终端"
+msgid ""
+"Workspace files, Git views, the commands behind them, downloads, which "
+"attachments a container has, and terminals"
+msgstr "工作区文件、Git 视图、它们背后的命令、下载、容器已有的附件，以及终端"
 
 #: ../developer/code-structure.md
 msgid ""
@@ -1381,12 +1384,14 @@ msgid "Sandbox incidents, and refusing new sandboxes when storage is short"
 msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
 
 #: ../developer/code-structure.md
-msgid "`host_credential`"
+msgid "`host_credential`, `local_settings`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Where a host keeps the credential it enrolled with"
-msgstr "主机存放注册所得凭据的位置"
+msgid ""
+"Where a host keeps the credential it enrolled with, and its own values "
+"for the settings"
+msgstr "主机存放注册所得凭据的位置，以及它自己的设置值"
 
 #: ../developer/code-structure.md
 msgid "`loops`"
@@ -1674,14 +1679,6 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid "Adapter contracts, capabilities, MCP configuration, and runtime errors"
 msgstr "适配器契约、能力声明、MCP 配置和运行时错误"
-
-#: ../developer/code-structure.md
-msgid "`events.py`"
-msgstr ""
-
-#: ../developer/code-structure.md
-msgid "Normalized event vocabulary and bounded payload helpers"
-msgstr "统一的事件类型，以及控制数据大小的辅助函数"
 
 #: ../developer/code-structure.md
 msgid "`member_launch.py`"
