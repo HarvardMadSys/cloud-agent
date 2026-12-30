@@ -24,7 +24,7 @@ import { PartWaiting } from '@/components/ui/PartWaiting';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
-import { onDemand } from '@/lib/onDemand';
+import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
@@ -40,7 +40,7 @@ import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
-import { AllSettings } from './AllSettings';
+import { AllSettings, Summary } from './AllSettings';
 import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
 import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAppRow } from './GitHubAppRow';
@@ -729,6 +729,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const hits = searching && configuration ? found(search, settings, left) : null;
   const field = useRef<HTMLInputElement>(null);
   useFindShortcut(field);
+  useLoadWhen(configuration !== null, Summary);
   const showAll = () => {
     search.showAll();
     field.current?.focus({ preventScroll: true });
