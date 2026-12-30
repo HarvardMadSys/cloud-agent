@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComposerDraftStore } from './useComposerDraft';
 
 /**
@@ -14,12 +14,14 @@ export function useSentText(
   draftWith: (text: string) => string,
 ) {
   const [sent, setSent] = useState<{ text: string; choices: string } | null>(null);
-  const unsent = sent?.text === text ? '' : text;
+  const isSent = sent?.text === text;
+  const unsent = isSent ? '' : text;
   const draft = draftWith(unsent);
   // The choices went with the text. Those made since are kept.
-  const value = draft === sent?.choices ? '' : draft;
-  // Also when a failed send puts the text back, which the reader may have deleted since.
-  useEffect(() => store.setValue(value), [store, value, sent]);
+  const value = isSent && draft === sent.choices ? '' : draft;
+  useEffect(() => store.setValue(value), [store, value]);
+  const shown = useRef(text);
+  shown.current = text;
 
   /** Sends the text with `create`. Storage keeps it until that is answered. */
   async function send<T>(create: () => Promise<T>): Promise<T> {
@@ -31,7 +33,9 @@ export function useSentText(
       store.acknowledge(held);
       return created;
     } catch (cause) {
-      store.restore(held);
+      // A text the reader has changed or deleted meanwhile does not come back.
+      if (shown.current === text) store.restore(held);
+      else store.acknowledge(held);
       setSent(null);
       throw cause;
     }

@@ -326,6 +326,70 @@ it('opens the next New task without the choices of the task sent', async () => {
   await waitFor(() => expect(project()).toHaveAccessibleName(/Select project/));
 });
 
+/** Runs a task whose create the returned function refuses. */
+async function sendRefused() {
+  const refused = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(refused.promise);
+  await open('Ship the release');
+  enter();
+  await waitFor(expectHeld);
+  return () => refused.refuse(new Error('No room'));
+}
+
+it.each([
+  ['rewritten', 'A second thought', 'repository'],
+  ['deleted', '', 'repository'],
+  ['kept for another project', 'Ship the release', 'Scratch'],
+])(
+  'keeps the text %s in New task opened again when the create is refused',
+  async (_, written, where) => {
+    const refuse = await sendRefused();
+    cleanup();
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue('Ship the release');
+    write(written);
+    if (where === 'Scratch') await pickScratch();
+    await refuse();
+    expect(box()).toHaveValue(written);
+    cleanup();
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue(written);
+    await waitFor(() => expect(project()).toHaveAccessibleName(new RegExp(where)));
+  },
+);
+
+it.each(['Ship the release', ''])(
+  'keeps what another tab wrote when the create is refused and the box holds “%s”',
+  async (left) => {
+    const refuse = await sendRefused();
+    write(left);
+    const key = 'agents.composer.draft.alice:new-task';
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    const other = { ...JSON.parse(saved.value), task: 'Written in the other tab' };
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...saved, value: JSON.stringify(other), revision: saved.revision + 1 }),
+    );
+    await refuse();
+    expect(box()).toHaveValue(left);
+    cleanup();
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue('Written in the other tab');
+  },
+);
+
+it('takes the text away when it was refused and goes on the second try', async () => {
+  const refuse = await sendRefused();
+  await refuse();
+  await waitFor(() => expect(run()).toBeEnabled());
+  vi.mocked(createAgentJob).mockResolvedValueOnce({ id: 'new-job' } as AgentJobApi);
+  enter();
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/new-job'));
+  cleanup();
+  render(<TaskComposer />);
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+});
+
 it.each([
   ['stays', () => {}],
   ['left', cleanup],

@@ -395,6 +395,125 @@ describe('a draft held while its send is out', () => {
     expect(saved()).toBe('And this');
   });
 
+  /** A message whose send is out, with its box left or still there. */
+  function sending({ left }: { left: boolean }) {
+    const { result, unmount } = renderHook(() => useDraft());
+    act(() => result.current.setValue('Send this once'));
+    const sent = result.current.capture();
+    act(() => result.current.hold(sent));
+    const fail = () => act(() => result.current.restore(sent));
+    if (left) unmount();
+    return { result, fail };
+  }
+  const openedNext = () => {
+    cleanup();
+    return renderHook(() => useDraft()).result.current.value;
+  };
+
+  it.each(['A second thought', ''])(
+    'keeps “%s” written in the chat opened again when the send fails',
+    (written) => {
+      const { fail } = sending({ left: true });
+      const { result } = renderHook(() => useDraft());
+      act(() => result.current.setValue(written));
+      fail();
+      expect(result.current.value).toBe(written);
+      expect(openedNext()).toBe(written);
+    },
+  );
+
+  it('keeps what another tab wrote when the send fails, and puts the text back in its box', () => {
+    const { result, fail } = sending({ left: false });
+    const tab = renderHook(() => useDraft());
+    act(() => tab.result.current.setValue('Written in the other tab'));
+    fail();
+    expect(result.current.value).toBe('Send this once');
+    expect(openedNext()).toBe('Written in the other tab');
+  });
+
+  it.each(['its box', 'its box, with more typed', 'its box, left since', 'the chat opened again'])(
+    'takes a message out of the draft that failed and went when sent again from %s',
+    (from) => {
+      const opened = from === 'the chat opened again';
+      const { result: first, fail } = sending({ left: opened });
+      let box = first;
+      if (opened) box = renderHook(() => useDraft()).result;
+      if (from.includes('typed')) act(() => box.current.setValue('And this'));
+      fail();
+      const { hold, acknowledge, capture } = box.current;
+      const again = capture();
+      act(() => hold(again));
+      if (from.includes('left')) {
+        cleanup();
+        box = renderHook(() => useDraft()).result;
+        expect(box.current.value).toBe('Send this once');
+      }
+      act(() => acknowledge(again));
+      expect(box.current.value).toBe('');
+      expect(openedNext()).toBe('');
+    },
+  );
+
+  describe('a draft that another box left', () => {
+    type Box = ReturnType<typeof renderHook<ReturnType<typeof useDraft>, unknown>>['result'];
+    /** A send that goes after its box was left, with more typed. */
+    function left() {
+      const { result, unmount } = renderHook(() => useDraft());
+      act(() => result.current.setValue('Send this once'));
+      const sent = result.current.capture();
+      act(() => result.current.hold(sent));
+      act(() => result.current.setValue('And this'));
+      const { acknowledge } = result.current;
+      unmount();
+      return () => acknowledge(sent);
+    }
+
+    it.each<[string, () => Box]>([
+      [
+        'in the chat opened again',
+        () => {
+          const went = left();
+          const { result } = renderHook(() => useDraft());
+          act(went);
+          return result;
+        },
+      ],
+      [
+        'as the chat is opened again',
+        () => {
+          let went: (() => void) | null = left();
+          return renderHook(() => {
+            const draft = useDraft();
+            went?.();
+            went = null;
+            return draft;
+          }).result;
+        },
+      ],
+      [
+        'in another tab, at the same time as this one wrote',
+        () => {
+          const { result } = renderHook(() => useDraft());
+          const tab = renderHook(() => useDraft());
+          act(() => result.current.setValue('Send this once'));
+          act(() => tab.result.current.setValue('And this'));
+          const sent = result.current.capture();
+          act(() => result.current.acknowledge(sent));
+          return result;
+        },
+      ],
+    ])('stays, %s, and goes when it is sent', (_, open) => {
+      const box = open();
+      expect(box.current.value).toBe('And this');
+      expect(saved()).toBe('And this');
+      const sent = box.current.capture();
+      act(() => box.current.hold(sent));
+      act(() => box.current.acknowledge(sent));
+      expect(box.current.value).toBe('');
+      expect(saved()).toBe('');
+    });
+  });
+
   it('keeps what was typed while a held send was out once it lands', () => {
     const { result } = renderHook(() => useDraft());
     act(() => result.current.setValue('Send this once'));

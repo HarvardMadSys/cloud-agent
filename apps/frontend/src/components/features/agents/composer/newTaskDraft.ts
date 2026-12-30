@@ -56,7 +56,7 @@ export const NEW_TASK_DRAFT: DraftPlace = {
   putBack: (held, since) => {
     if (!since) return held;
     if (newTaskText(since)) return since;
-    return JSON.stringify({ ...readNewTaskDraft(since), task: newTaskText(held) });
+    return JSON.stringify({ ...(JSON.parse(since) as object), task: newTaskText(held) });
   },
 };
 
