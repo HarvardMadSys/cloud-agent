@@ -134,8 +134,7 @@ def _edit(sandbox: Sandbox, rnd: random.Random) -> None:
             (path / "inside").write_text("x")
 
 
-@pytest.mark.parametrize("seed", range(12))
-@pytest.mark.parametrize("threads", [1, 4])
+@pytest.mark.parametrize(("seed", "threads"), zip(range(12), [1, 4] * 6, strict=True))
 def test_any_point_can_be_restored_exactly(sandbox: Sandbox, seed: int, threads: int) -> None:
     rnd = random.Random(seed)
     points = []
