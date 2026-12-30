@@ -259,8 +259,13 @@ describe('All settings', () => {
     await open('/admin/settings?show=setup', server);
     expect(screen.getByRole('button', { name: 'To set up' })).toBeVisible();
     expect(screen.queryByText('Nothing is left to set up.')).toBeNull();
+    expect(screen.queryByText('Loading settings…')).toBeNull();
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent(
+      'Could not read what is left to set up: The server does not say it.',
+    );
     server.read = () => configurationOf({}, {}, LEFT);
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: '4 to set up' })).toBeVisible();
   });
 

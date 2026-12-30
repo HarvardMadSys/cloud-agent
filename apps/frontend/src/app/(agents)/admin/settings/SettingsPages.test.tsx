@@ -738,6 +738,55 @@ describe('Undo of a text that the record does not hold whole', () => {
   });
 });
 
+describe('what is left to set up', () => {
+  const PRIVATE_KEY = { key: 'github_app_private_key', label: 'Private key' };
+  const left = {
+    required: true,
+    bootstrap_missing: [],
+    groups: [
+      {
+        key: 'github',
+        label: 'GitHub account connections',
+        required: false,
+        configured: false,
+        needs_setup: true,
+        missing: [PRIVATE_KEY],
+      },
+    ],
+  };
+  const server = () => settingsServer({ 'application/github_app_id': { value: '7' } }, {}, left);
+
+  it('is marked at its setting and at what waits for it', async () => {
+    await open('/admin/settings/integrations', server());
+    expect(row('application/github_app_private_key')).toHaveTextContent('Not set up');
+    expect(screen.getByText('Missing: Private key')).toBeVisible();
+  });
+
+  it('is listed in administrator setup, with a way to each setting', async () => {
+    const setup = <ConfigurationSetup recoveryToken="t" onDenied={vi.fn()} />;
+    await open('/setup', server(), setup);
+    fireEvent.click(screen.getByRole('link', { name: 'Private key' }));
+    await waitFor(() => expect(control(PRIVATE_KEY.key)).toHaveFocus());
+    expect(row(`application/${PRIVATE_KEY.key}`)).toHaveTextContent('Not set up');
+  });
+
+  it('is not known in administrator setup where a server from before does not tell', async () => {
+    const before = server();
+    const { setup: _setup, ...untold } = before.read();
+    before.read = () => untold;
+    const setup = <ConfigurationSetup recoveryToken="t" onDenied={vi.fn()} />;
+    await open('/setup', before, setup);
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent(
+      'Could not read what is left to set up: The server does not say it.',
+    );
+    before.read = server().read;
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Administrator setup required')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 it.each([
   ['the settings', <SettingsPages key="settings" />],
   // Nothing keeps the answers of a recovery token, so only the page itself can order them.

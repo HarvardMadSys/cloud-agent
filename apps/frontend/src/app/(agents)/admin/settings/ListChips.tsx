@@ -17,7 +17,7 @@ export function ListChips({
 }: {
   only: Only | null;
   settings: ConfigurationState;
-  /** Null while it is not known: the settings say it. */
+  /** Null until the settings are read, or when they do not say it. */
   left: SetupLeft | null;
   onOnly: (only: Only | null) => void;
 }) {

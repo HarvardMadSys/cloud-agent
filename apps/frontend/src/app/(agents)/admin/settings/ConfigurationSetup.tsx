@@ -10,7 +10,7 @@ import { SectionList } from '@/components/ui/SectionList';
 
 import type { ServerChoices } from './catalogue';
 import { IssuerConsequence } from './IssuerChangeImpact';
-import { missingIn, SetupRequired } from './SetupRequired';
+import { missingIn, SetupRequired, SetupUnread } from './SetupRequired';
 import { SubjectGroups } from './SubjectGroups';
 import { useConfiguration } from './useConfiguration';
 
@@ -59,6 +59,11 @@ export function ConfigurationSetup({
           busy={reading}
           onRetry={() => void retry()}
         />
+      ) : null}
+      {configuration && !setup ? (
+        <div className="my-4">
+          <SetupUnread {...settings} />
+        </div>
       ) : null}
       <SetupRequired setup={setup} hrefOf={(key) => `#${key}`} onFollow={reveal} />
       {setup && !setup.required ? (

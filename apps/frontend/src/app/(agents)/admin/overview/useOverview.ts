@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -72,19 +73,31 @@ const settled = ({ data, error }: PartRead<unknown>) => data !== null || error !
 /** Not every reason ends as a sentence does, and another one follows it. */
 const ended = (reason: string) => (/[.!?…]$/.test(reason) ? reason : `${reason}.`);
 
-/** What the answer lacks when the release before this one gave it, while the service is updated. */
-function unsentOf(overview: AdminOverview | null): string[] {
-  if (overview === null) return [];
-  const { turns, pending_applications: pending, unfinished_deletions: deletions } = overview;
-  return [
-    ...(turns ? [] : ['running turns']),
-    ...(pending.names || pending.count === 0 ? [] : ['the names of those who wait']),
-    ...(deletions ? [] : ['sandbox deletions']),
-  ];
+interface Unsent {
+  /** What the answer lacks. */
+  name: string;
+  /** Whose answer it is. */
+  part: keyof OverviewReads;
+}
+
+/** What answers lack when the release before this one gave them, while the service is updated. */
+function unsentOf(overview: AdminOverview | null, settings: Configuration | null): Unsent[] {
+  const unsent: Unsent[] = [];
+  const look = (part: Unsent['part'], name: string, sent: unknown) => {
+    if (!sent) unsent.push({ part, name });
+  };
+  if (overview) {
+    const { turns, pending_applications: pending, unfinished_deletions: deletions } = overview;
+    look('overview', 'running turns', turns);
+    look('overview', 'the names of those who wait', pending.names || pending.count === 0);
+    look('overview', 'sandbox deletions', deletions);
+  }
+  if (settings) look('settings', 'the settings left to set up', settings.setup);
+  return unsent;
 }
 
 /** What could not be read, in one line for the whole page, and what reads only that again. */
-function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent: string[]) {
+function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent: Unsent[]) {
   const failed = (Object.keys(sources) as (keyof OverviewReads)[]).filter(
     (part) => sources[part].error !== null,
   );
@@ -97,7 +110,8 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
     lines.push(`Could not load ${listed(lost.map((part) => NAMES[part]))}.`, ...reasons);
   }
   if (unsent.length > 0) {
-    lines.push(`Could not load ${listed(unsent)}.`, 'The server did not send them.');
+    const names = listed(unsent.map(({ name }) => name));
+    lines.push(`Could not load ${names}.`, 'The server did not send them.');
   }
   if (old.length > 0) {
     // The names are told of only where one is missing.
@@ -110,7 +124,7 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
   return {
     message: lines.join(' '),
     retry: () => {
-      const again = unsent.length > 0 ? new Set([...failed, 'overview' as const]) : failed;
+      const again = new Set([...failed, ...unsent.map(({ part }) => part)]);
       again.forEach((part) => sources[part].retry());
     },
   };
@@ -187,7 +201,7 @@ export function useOverview(onDenied: () => void) {
     connections: { ...connections, age: () => computeConnections.age(account) },
   };
   const { sandboxes: _sandboxes, week: _week, connections: _connections, ...attention } = sources;
-  const unsent = unsentOf(overview.data);
+  const unsent = unsentOf(overview.data, settings.data);
 
   return {
     reads: sources satisfies OverviewReads as OverviewReads,

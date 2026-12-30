@@ -599,6 +599,21 @@ describe('the Overview while the service is updated', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('says that the settings came without what is left to set up', async () => {
+    const { setup: _setup, ...before } = SETTINGS;
+    vi.mocked(getConfiguration).mockResolvedValueOnce(before);
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load the settings left to set up. The server did not send them.',
+    );
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('does not say that nothing needs attention when it was not sent all of it', async () => {
     const { unfinished_deletions: _deletions, ...before } = quietOverview();
     vi.mocked(getAdminOverview).mockResolvedValue(before);

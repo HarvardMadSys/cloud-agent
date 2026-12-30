@@ -17,6 +17,7 @@ import type { Only } from './ListChips';
 import { findSettings, type Found } from './searchSettings';
 import type { SearchPlace } from './searchWords';
 import type { SetupLeft } from './setupLeft';
+import { SetupUnread } from './SetupRequired';
 import { AT_RULE, GROUP, Rows, SubjectOutline } from './SubjectGroups';
 import type { ConfigurationState } from './useConfiguration';
 
@@ -163,13 +164,13 @@ export function SettingResults({
   search: Search;
   /** Null until the settings are read. */
   hits: Found[] | null;
-  /** Null while it is not known: the settings say it. */
+  /** Null until the settings are read, or when they do not say it. */
   left: SetupLeft | null;
   onShowAll: () => void;
 }) {
   const [pages, setPages] = useState({ of: search.asked, count: 1 });
   const shown = PAGE * (pages.of === search.asked ? pages.count : 1);
-  if (!hits || (search.only === 'setup' && !left)) {
+  if (!hits) {
     if (rows.settings.failed) return null;
     return (
       <Outlined
@@ -185,7 +186,8 @@ export function SettingResults({
   const more = hits.length - shown;
   const grouped = !search.asked && search.only === 'setup';
   let body: ReactNode;
-  if (grouped && left?.count) body = <SetupGroups left={left} {...rows} />;
+  if (search.only === 'setup' && !left) body = <SetupUnread {...rows.settings} />;
+  else if (grouped && left?.count) body = <SetupGroups left={left} {...rows} />;
   else if (hits.length) body = <Hits hits={hits.slice(0, shown)} {...rows} />;
   else {
     body = (
