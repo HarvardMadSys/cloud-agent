@@ -51,13 +51,9 @@ export function LeaseSettings({
   const places = useMemo(() => ({ groups: lease, advanced: [] }), [lease]);
   useReveal(places, { wanted: shown ? values.wanted : null, found: values.found }, values.folds);
   const applying = new Set(editor.fields.map(idOf));
-  const unread = !values.loading && !values.failed && !lease.length;
   return (
     <>
       <SettingsUnread values={values} />
-      {unread ? (
-        <p className="text-sm text-secondary">Could not read how this lease is renewed.</p>
-      ) : null}
       <Outlined
         name="admin:server-lease"
         loading={values.loading}

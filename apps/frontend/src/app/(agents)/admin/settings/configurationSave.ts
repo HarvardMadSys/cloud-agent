@@ -112,7 +112,7 @@ type Related = NonNullable<ChangedSetting['also_changed']>[number];
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
   const { document, key: named, value, revision, by, at, destinations } = changed;
   const { also_changed: besides, defaults_revision: defaults } = changed;
-  /** `previous` is null where it is not known, and left out by a control plane from before it. */
+  /** `previous` is null where it is not known. */
   const related = (one: Related) => ({
     key: one.key,
     value: valueIn(definitions, one, one.value),
@@ -145,8 +145,7 @@ function savedDocumentOf(
   return {
     ...placeOf(saved),
     revision,
-    // A control plane from before this page says nothing of it, so nothing can be taken back.
-    replaced: (changes ?? []).map(
+    replaced: changes.map(
       ({ key, previous, final, previous_cut: cut }): Replaced => ({
         key,
         previous: previous === null ? null : valueIn(definitions, { document, key }, previous),
@@ -156,10 +155,6 @@ function savedDocumentOf(
     ),
   };
 }
-
-/** The control plane is from before this page, as while an update is under way. */
-const UPDATING =
-  'Nothing was saved, because the server is being updated. Save again when the update is finished.';
 
 function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
   const settings = cause instanceof APIError ? cause.details?.settings : undefined;
@@ -172,10 +167,9 @@ function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
       };
     }
     if (cause.code === CONFIGURATION_CHANGED) {
-      const changed = settings as ChangedSetting[];
-      // Without it the answer to a question could not be saved.
-      if (changed.some(({ revision }) => typeof revision !== 'number')) return { failed: UPDATING };
-      return { conflicts: changed.map((one) => conflictOf(one, definitions)) };
+      return {
+        conflicts: (settings as ChangedSetting[]).map((one) => conflictOf(one, definitions)),
+      };
     }
   }
   return { failed: getErrorMessage(cause) };

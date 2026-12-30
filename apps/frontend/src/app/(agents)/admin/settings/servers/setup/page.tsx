@@ -252,8 +252,6 @@ export default function ServerSetupPage() {
   const refocus = useRefocus(title, title);
   const setups = data?.setups;
   const nameOf = useCallback((setup: ComputeSetup) => setupName(setup, setups ?? []), [setups]);
-  // An older control plane does not send them.
-  const releases = data?.setups.some(({ deployment_sha: sha }) => sha) ?? false;
   const columns = useMemo<ListColumn<ComputeSetup>[]>(
     () => [
       {
@@ -266,7 +264,7 @@ export default function ServerSetupPage() {
           </>
         ),
       },
-      ...(releases ? [RELEASE] : []),
+      RELEASE,
       {
         key: 'uses',
         label: 'Used by',
@@ -287,7 +285,7 @@ export default function ServerSetupPage() {
         ),
       },
     ],
-    [releases, nameOf],
+    [nameOf],
   );
 
   return (

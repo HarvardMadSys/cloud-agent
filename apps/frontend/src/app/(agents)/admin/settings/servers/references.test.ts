@@ -28,6 +28,7 @@ const setup = (id: string, over: Partial<ComputeSetup> = {}): ComputeSetup => ({
   automatic: true,
   ready: true,
   pending: false,
+  deployment_sha: null,
   created_at: null,
   servers: [],
   autoscaling: false,

@@ -671,48 +671,6 @@ describe('Server setup', () => {
     expect(await open()).toHaveTextContent('The settings changed since the last run');
   });
 
-  it('goes on with a run that a page of the release before kept', async () => {
-    answer({ status: { ...available, defaults: parameters } });
-    vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
-    await open();
-    type('DNS server', '8.8.8.8');
-    send();
-    await screen.findByRole('alert');
-    cleanup();
-    const [key] = Object.keys(sessionStorage);
-    const kept = JSON.parse(sessionStorage.getItem(key) ?? '');
-    const { control, slots } = parameters;
-    const former = [
-      [control.connection_id, control.address, control.port, control.username],
-      parameters.chat_network_pool,
-      parameters.dns_server,
-      parameters.protected_cidrs,
-      slots,
-    ];
-    sessionStorage.setItem(key, JSON.stringify({ ...kept, made_from: JSON.stringify(former) }));
-    expect(await open()).toHaveTextContent('The last run did not finish.');
-    cleanup();
-    answer({ status: { ...available, defaults: { ...parameters, slots: 5 } } });
-    expect(await open()).toHaveTextContent('The settings changed since the last run');
-  });
-
-  it('names no revision to a control plane of the release before, which refuses it', async () => {
-    const { compares_revision: _, ...before } = available;
-    answer({ status: { ...before, defaults: parameters } });
-    await open();
-    send();
-    await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]).not.toHaveProperty('reviewed_revision');
-    cleanup();
-
-    // The page was opened before the update, and the run is sent after it.
-    await open();
-    answer({ status: { ...available, revision: 0, defaults: parameters } });
-    send();
-    await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]).toMatchObject({ reviewed_revision: 0 });
-  });
-
   it('leaves out a value that was cleared since the last run', async () => {
     const { dns_server: _, ...others } = parameters;
     const status = { ...available, defaults: { ...others, control: { port: 22 } } };
