@@ -6,13 +6,20 @@ domain list is empty, otherwise only a proven email on a listed domain.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from cloud_agent.domain.signup_domains import (
     SIGNUP_DOMAINS,
-    ascii_domain,
+    SignupPolicy,
     domain_entries,
-    lists_domain,
+    email_domain,
 )
-from cloud_agent.settings import boolean_setting, text_setting
+from cloud_agent.settings import boolean_setting, saved_values, text_setting
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+_APPROVAL_POLICY = "accounts.approval_policy"
 
 #: Disposable and reserved mail domains refused at sign-up.
 BLOCKED_EMAIL_DOMAINS: frozenset[str] = frozenset(
@@ -45,11 +52,6 @@ _RESERVED_TLDS: tuple[str, ...] = (".test", ".example", ".invalid", ".localhost"
 POLICY_ACTOR = "signup-policy"
 
 
-def email_domain(email: str) -> str:
-    """The domain of a normalized address, lowercased and ASCII; empty when there is none."""
-    return ascii_domain(email.rsplit("@", 1)[1].strip().lower()) if "@" in email else ""
-
-
 def is_email_domain_blocked(email: str) -> bool:
     """Whether an address uses a disposable or reserved domain."""
     domain = email_domain(email)
@@ -66,14 +68,26 @@ def require_email_verification() -> bool:
 
 
 def approval_policy() -> str:
-    """``manual`` or ``domains``."""
-    value = text_setting("accounts.approval_policy")
+    """``manual`` or ``domains``, as this process has read it: for display alone.
+
+    What decides on an account is :func:`signup_policy`.
+    """
+    value = text_setting(_APPROVAL_POLICY)
     return value if value in ("manual", "domains") else "manual"
 
 
-def signup_domains() -> list[str]:
-    """The entries of the domain list, which only the ``domains`` policy reads."""
-    return domain_entries(text_setting(SIGNUP_DOMAINS))
+def signup_policy(saved: Mapping[str, Any]) -> SignupPolicy:
+    """The policy in ``saved``, the stored values of the settings as they were just read.
+
+    This process may have read them five seconds ago, or longer while the database failed, and a
+    domain that was removed since must let nobody in. Without values it approves nobody.
+    """
+    read = (_APPROVAL_POLICY, SIGNUP_DOMAINS)
+    values, _problems = saved_values({key: saved[key] for key in read if key in saved})
+    return SignupPolicy(
+        by_domain=values[_APPROVAL_POLICY] == "domains",
+        entries=tuple(domain_entries(str(values[SIGNUP_DOMAINS]))),
+    )
 
 
 def admin_notify_enabled() -> bool:
@@ -96,19 +110,3 @@ def admin_emails() -> set[str]:
 def terms_url() -> str:
     """Where the Terms of Service are published, or empty."""
     return text_setting("accounts.terms_url").strip()
-
-
-def approves_automatically(email: str | None, *, proven: bool) -> bool:
-    """Whether the policy approves an account with this email (or none) once verified.
-
-    An email accepted unproven because email verification is off says nothing about who holds the
-    mailbox, so a listed domain does not approve it.
-    """
-    if approval_policy() != "domains":
-        return False
-    return not signup_domains() or (proven and on_listed_domain(email))
-
-
-def on_listed_domain(email: str | None) -> bool:
-    """Whether the domain list names the domain of this address."""
-    return bool(email) and lists_domain(signup_domains(), email_domain(email or ""))

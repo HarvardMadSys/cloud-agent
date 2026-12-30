@@ -20,7 +20,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.local_accounts import LOCAL_SECRET
-from tests.support.saved_settings import adopt_settings
+from tests.support.saved_settings import save_settings
 from tests.support.services import use_services
 
 from cloud_agent import settings
@@ -319,13 +319,15 @@ async def test_an_address_whose_domain_approves_automatically_is_proven_by_its_l
     """Proving it approves the account: many sign-ups on the domain get no guesses."""
     http, app = env
     mailer = app.state.services.account_mailer
+    storage = app.state.services.storage
     by_domain = {**settings.initial_settings(), "accounts.approval_policy": "domains"}
-    adopt_settings(monkeypatch, {**by_domain, "accounts.signup_domains": "other.edu"})
+    await save_settings(storage, monkeypatch, {**by_domain, "accounts.signup_domains": "other.edu"})
     # Its domain not listed, proving it approves nothing: the mail shows a code.
     await _sign_up(http)
     code = mailer.code()
     # Listed after its mail went out: the code it showed proves nothing.
-    adopt_settings(monkeypatch, {**by_domain, "accounts.signup_domains": "example.edu"})
+    listed = {**by_domain, "accounts.signup_domains": "example.edu"}
+    await save_settings(storage, monkeypatch, listed)
     refused = await _enter(http, code)
     assert refused.status_code == 403 and _refusal(refused) == "email_link_required"
     assert _refusal(await _login(http)) == "email_not_verified"
@@ -343,10 +345,11 @@ async def test_an_address_whose_domain_approves_automatically_is_proven_by_its_l
 
 async def test_an_open_domain_policy_keeps_its_code(env, monkeypatch):
     """With no domain listed every account is approved unproven: a code proves it as before."""
-    http, _app = env
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
+    http, app = env
+    by_domain = {**settings.initial_settings(), "accounts.approval_policy": "domains"}
+    await save_settings(app.state.services.storage, monkeypatch, by_domain)
     await _sign_up(http)
-    code = env[1].state.services.account_mailer.code()
+    code = app.state.services.account_mailer.code()
     assert code
     entered = await _enter(http, code)
     assert entered.status_code == 200, entered.text

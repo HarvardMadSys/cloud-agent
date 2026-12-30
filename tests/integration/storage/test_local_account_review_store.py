@@ -14,7 +14,7 @@ from tests.support.local_accounts import (
     finish_termination,
     make_account,
 )
-from tests.support.saved_settings import adopt_settings
+from tests.support.saved_settings import save_settings
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
@@ -113,7 +113,8 @@ async def test_with_verification_off_a_listed_address_waits_for_proof_of_its_mai
 async def test_with_verification_off_a_listed_domain_waits_for_proof_of_its_mailbox(
     storage, monkeypatch
 ):
-    adopt_settings(
+    await save_settings(
+        storage,
         monkeypatch,
         {
             "accounts.require_email_verification": False,

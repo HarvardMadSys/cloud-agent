@@ -53,6 +53,7 @@ from cloud_agent.storage._sql.local_accounts import (
     locked_account,
     read_account,
     record,
+    saved_signup_policy,
     write_audit,
 )
 from cloud_agent.storage._sql.local_erasure import (
@@ -670,7 +671,9 @@ class PostgresLocalAccountRepository(
             return AdminActionResult(account=await read_account(conn, account_id), edit=edit)
 
     @override
-    async def approve_by_policy(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
+    async def approve_by_policy(
+        self, *, account_id: str, actor_id: str, by_signup_policy: bool = False
+    ) -> AccountRecord | None:
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 current = await locked_account(conn, account_id)
@@ -685,6 +688,10 @@ class PostgresLocalAccountRepository(
                 or current.reviewed_by is not None
             ):
                 return None
+            if by_signup_policy:
+                policy = await saved_signup_policy(conn)
+                if not policy.approves(current.email, proven=current.email_proven):
+                    return None
             try:
                 await _refuse_grant_while_cleanup_open(conn, account_id)
                 edit = plan_admin_action(current, "approve", reason=None, actor_account_id=None)

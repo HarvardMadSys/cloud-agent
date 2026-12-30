@@ -14,7 +14,7 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
-from tests.support.saved_settings import adopt_settings
+from tests.support.saved_settings import adopt_settings, save_settings
 from tests.support.services import use_services
 from tests.support.teams import join, new_team
 
@@ -678,8 +678,9 @@ async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(
 
 
 async def test_the_domain_policy_leaves_withdrawn_access_to_an_administrator(env, monkeypatch):
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
     storage, email = env.state.services.storage, "member@lab.edu"
+    by_domain = {**settings.initial_settings(), "accounts.approval_policy": "domains"}
+    await save_settings(storage, monkeypatch, by_domain)
     account_id = await make_account(storage, email, admission="approved")
     async with _client(env) as http:
         assert (await _admin(http, env, account_id, "revoke")).status_code == 200

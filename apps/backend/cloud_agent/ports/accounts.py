@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from cloud_agent.domain.accounts import AccountRecord, AccountValues, AdmissionEdit
+    from cloud_agent.domain.signup_domains import SignupPolicy
 
 EmailTokenPurpose = Literal["verify_email", "reset_password", "bind_email"]
 #: What one check of a verification code came to: it matched and verified the
@@ -759,12 +760,18 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def approve_by_policy(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
-        """Approve a verified, active account the signup policy admits; ``None`` if it may not.
+    async def approve_by_policy(
+        self, *, account_id: str, actor_id: str, by_signup_policy: bool = False
+    ) -> AccountRecord | None:
+        """Approve a verified, active account that a policy admits; ``None`` if it may not.
 
         The automatic counterpart of an administrator's approval, in its own
         audited transaction: refused (``None``) unless the account is active,
         verified, never decided on before and has no open termination.
+
+        With ``by_signup_policy``, refused as well unless the saved sign-up policy
+        approves the account, both as they are in that transaction. When the policy
+        cannot be read this raises, and nothing is approved.
         """
         ...
 
@@ -1020,6 +1027,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
 
         Also those recorded under one of its identifiers alone.
         """
+        ...
+
+    async def read_signup_policy(self) -> SignupPolicy:
+        """Whom the saved settings approve without an administrator, as they are now."""
         ...
 
     async def list_signup_domains(self) -> list[SignupDomain]:

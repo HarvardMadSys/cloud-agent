@@ -1,12 +1,13 @@
 """The email domains whose people need no approval, as one setting keeps them.
 
 ``example.edu, *.lab.edu``: an entry names a domain, or with ``*.`` its subdomains and not the
-domain itself. The ``domains`` policy that reads them is in ``cloud_agent.accounts.policy``.
+domain itself. :class:`SignupPolicy` says whom they let in.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from email_validator import EmailNotValidError, validate_email
@@ -68,9 +69,37 @@ def checked_domains(text: str) -> str:
     return domain_text(kept)
 
 
-def lists_domain(entries: Iterable[str], domain: str) -> bool:
-    """Whether an entry names the lowercase ASCII ``domain``."""
-    return any(
-        domain.endswith(entry[1:]) if entry.startswith(_WILDCARD) else domain == entry
-        for entry in entries
-    )
+def email_domain(email: str) -> str:
+    """The domain of a normalized address, lowercased and ASCII; empty when there is none."""
+    return ascii_domain(email.rsplit("@", 1)[1].strip().lower()) if "@" in email else ""
+
+
+@dataclass(frozen=True)
+class SignupPolicy:
+    """Who is approved without waiting: the approval policy and the list, of one read.
+
+    Without the ``domains`` policy nobody is, and the list is not looked at. An empty list then
+    approves everyone, so whoever cannot read the list must not make it an empty one.
+    """
+
+    by_domain: bool = False
+    entries: tuple[str, ...] = ()
+
+    def approves(self, email: str | None, *, proven: bool) -> bool:
+        """Whether an account with this email (or none) is approved once verified.
+
+        An email accepted unproven because email verification is off says nothing about who holds
+        the mailbox, so a listed domain does not approve it.
+        """
+        return self.by_domain and (not self.entries or (proven and self._lists(email)))
+
+    def approves_the_domain_of(self, email: str) -> bool:
+        """Whether proving this address approves its account, since its domain is listed."""
+        return self.by_domain and self._lists(email)
+
+    def _lists(self, email: str | None) -> bool:
+        domain = email_domain(email or "")
+        return bool(domain) and any(
+            domain.endswith(entry[1:]) if entry.startswith(_WILDCARD) else domain == entry
+            for entry in self.entries
+        )

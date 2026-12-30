@@ -306,7 +306,7 @@ async def test_an_allowlist_entry_is_a_domain_or_a_subdomain_wildcard(raw, kept)
 @pytest.mark.parametrize("typed", ["user@bücher.de", "user@Bücher.de", "user@xn--bcher-kva.de"])
 async def test_an_international_address_has_the_domain_its_allowlist_entry_has(typed):
     normalized = normalize_email(typed)[1]
-    assert policy.email_domain(normalized) == signup_domains.domain_entry("bücher.de")
+    assert signup_domains.email_domain(normalized) == signup_domains.domain_entry("bücher.de")
 
 
 @pytest.mark.parametrize("raw", ["", "*", "*.edu*", "edu", "bü cher.de", "ü", f"{'a' * 250}.edu"])
@@ -341,31 +341,35 @@ async def test_the_list_is_saved_without_repeats_and_by_domain():
     ],
 )
 async def test_approval_follows_hybridinference_under_the_domain_policy(
-    monkeypatch, approval, listed, email, approves
+    approval, listed, email, approves
 ):
-    adopt_settings(
-        monkeypatch, {"accounts.approval_policy": approval, "accounts.signup_domains": listed}
-    )
-    assert policy.approves_automatically(email, proven=True) is approves
+    saved = {"accounts.approval_policy": approval, "accounts.signup_domains": listed}
+    assert policy.signup_policy(saved).approves(email, proven=True) is approves
 
 
 @pytest.mark.parametrize(("listed", "approves"), [("x.edu", False), ("", True)])
-async def test_a_listed_domain_approves_only_a_proven_address(monkeypatch, listed, approves):
+async def test_a_listed_domain_approves_only_a_proven_address(listed, approves):
     """With verification off an address is accepted unproven; a domain match then counts not."""
-    adopt_settings(
-        monkeypatch, {"accounts.approval_policy": "domains", "accounts.signup_domains": listed}
-    )
-    assert policy.approves_automatically("a@x.edu", proven=False) is approves
+    saved = {"accounts.approval_policy": "domains", "accounts.signup_domains": listed}
+    assert policy.signup_policy(saved).approves("a@x.edu", proven=False) is approves
 
 
-async def test_a_saved_list_that_cannot_be_read_does_not_open_sign_up(monkeypatch):
+async def test_a_saved_list_that_cannot_be_read_does_not_open_sign_up():
     """An empty list approves everyone, so a refused one must never become the empty default."""
-    listed = "x.edu, not a domain"
-    adopt_settings(
-        monkeypatch, {"accounts.approval_policy": "domains", "accounts.signup_domains": listed}
-    )
-    assert policy.signup_domains() == ["x.edu", "not a domain"]
-    assert not policy.approves_automatically("a@y.edu", proven=True)
+    saved = {
+        "accounts.approval_policy": "domains",
+        "accounts.signup_domains": "x.edu, not a domain",
+    }
+    kept = policy.signup_policy(saved)
+    assert kept.entries == ("x.edu", "not a domain")
+    assert not kept.approves("a@y.edu", proven=True)
+
+
+@pytest.mark.parametrize("saved", [{}, {"accounts.approval_policy": "anyone"}])
+async def test_without_a_usable_saved_policy_nobody_is_approved(monkeypatch, saved):
+    """Whatever this process has read before."""
+    adopt_settings(monkeypatch, {"accounts.approval_policy": "domains"})
+    assert not policy.signup_policy(saved).approves("a@x.edu", proven=True)
 
 
 # ── Device cookies ───────────────────────────────────────────────────────

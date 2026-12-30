@@ -38,10 +38,7 @@ from cloud_agent.accounts.passwords import (
 from cloud_agent.accounts.policy import (
     POLICY_ACTOR,
     admin_emails,
-    approval_policy,
-    approves_automatically,
     is_email_domain_blocked,
-    on_listed_domain,
     require_email_verification,
 )
 from cloud_agent.application.account_mail import while_due
@@ -266,7 +263,7 @@ class LocalAccountFlows:
         # No code for an address only its link proves, so its mail shows none.
         code = (
             tokens.new_email_code()
-            if purpose == "verify_email" and not self._proven_by_link_alone(email)
+            if purpose == "verify_email" and not await self._proven_by_link_alone(email)
             else ""
         )
         await self._accounts.issue_email_token(
@@ -284,7 +281,7 @@ class LocalAccountFlows:
             account_id,
         )
 
-    def _proven_by_link_alone(self, email: str) -> bool:
+    async def _proven_by_link_alone(self, email: str) -> bool:
         """Whether no code may prove ``email``, only its link.
 
         Proving a listed administrator address makes an administrator, and one on a
@@ -294,7 +291,8 @@ class LocalAccountFlows:
         """
         if email.lower() in admin_emails():
             return True
-        return approval_policy() == "domains" and on_listed_domain(email)
+        policy = await self._accounts.read_signup_policy()
+        return policy.approves_the_domain_of(email)
 
     async def sign_up(
         self,
@@ -360,11 +358,9 @@ class LocalAccountFlows:
         account = await self._accounts.get_account(account_id)
         if account is None:
             return SignUpOutcome(account=None, waits_for_approval=False)
-        if account.identity_verified and approves_automatically(
-            account.email, proven=account.email_proven
-        ):
+        if account.identity_verified:
             approved = await self._accounts.approve_by_policy(
-                account_id=account_id, actor_id=POLICY_ACTOR
+                account_id=account_id, actor_id=POLICY_ACTOR, by_signup_policy=True
             )
             if approved is not None:
                 return SignUpOutcome(account=approved, waits_for_approval=False)
@@ -508,7 +504,11 @@ class LocalAccountFlows:
         if not tokens.looks_like_email_code(code):
             raise InvalidEmailCode
         account = await self._accounts.get_account(account_id)
-        if account is not None and account.email and self._proven_by_link_alone(account.email):
+        if (
+            account is not None
+            and account.email
+            and await self._proven_by_link_alone(account.email)
+        ):
             raise EmailCodeLinkOnly
         checked = await self._accounts.verify_email_code(
             account_id=account_id,

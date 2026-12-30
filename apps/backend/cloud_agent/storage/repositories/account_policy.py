@@ -19,6 +19,7 @@ from cloud_agent.storage._sql.local_accounts import (
     count_hit,
     delete_login_events,
     read_account,
+    saved_signup_policy,
     write_audit,
 )
 
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     import asyncpg
+
+    from cloud_agent.domain.signup_domains import SignupPolicy
 
 
 async def _owner_eligible(conn: Any, account_id: str | None, purpose: str) -> bool:
@@ -275,6 +278,11 @@ class PolicyMixin(LocalAccountRepository):
     async def purge_login_events(self, *, account_id: str) -> int:
         async with self._pool.acquire() as conn:
             return await delete_login_events(conn, account_id)
+
+    @override
+    async def read_signup_policy(self) -> SignupPolicy:
+        async with self._pool.acquire() as conn:
+            return await saved_signup_policy(conn)
 
     @override
     async def list_signup_domains(self) -> list[SignupDomain]:

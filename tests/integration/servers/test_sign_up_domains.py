@@ -10,6 +10,7 @@ import asyncio
 import re
 from typing import TYPE_CHECKING, Any
 
+import asyncpg
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -218,20 +219,94 @@ async def test_an_address_that_a_listed_domain_lets_in_is_proven_by_its_link_alo
     assert bool(deployment.mailer.sent[-1].code) is code_shown
 
 
-async def test_a_domain_that_the_release_before_adds_counts_once_the_settings_are_read_again(
+async def _save_elsewhere(pool: Any, **changed: str) -> None:
+    """Save as another process does. This one goes on with the settings that it has read."""
+    before = {key: text_setting(f"accounts.{key}") for key in changed}
+    await Storage(pool).settings.update_settings(
+        settings.encode_changes({f"accounts.{key}": value for key, value in changed.items()}),
+        actor_id="admin:bo",
+        admin_ip="203.0.113.7",
+    )
+    assert {key: text_setting(f"accounts.{key}") for key in changed} == before != changed
+
+
+@pytest.mark.parametrize(
+    ("before", "then", "email", "let_in"),
+    [
+        pytest.param("lab.edu, a.edu", "a.edu", "ada@lab.edu", False, id="its domain removed"),
+        pytest.param("", "a.edu", "ada@lab.edu", False, id="a first domain listed"),
+        pytest.param("a.edu", "a.edu, lab.edu", "ada@lab.edu", True, id="its domain added"),
+        pytest.param("a.edu", "", "ada@lab.edu", True, id="the last domain removed"),
+    ],
+)
+async def test_the_list_saved_by_another_process_decides_before_this_one_reads_it_again(
+    deployment: _Deployment, pool: Any, before: str, then: str, email: str, let_in: bool
+) -> None:
+    await deployment.save(approval_policy="domains", signup_domains=before)
+    await deployment.sign_up(email)
+    await _save_elsewhere(pool, signup_domains=then)
+    await deployment.follow("verify_email")
+    assert await deployment.let_in(email) is let_in
+
+
+@pytest.mark.parametrize(("before", "then"), [("domains", "manual"), ("manual", "domains")])
+async def test_so_does_the_approval_policy(
+    deployment: _Deployment, pool: Any, before: str, then: str
+) -> None:
+    await deployment.save(approval_policy=before, signup_domains="lab.edu")
+    await deployment.sign_up("ada@lab.edu")
+    await _save_elsewhere(pool, approval_policy=then)
+    await deployment.follow("verify_email")
+    assert await deployment.let_in("ada@lab.edu") is (then == "domains")
+
+
+async def test_a_domain_listed_by_another_process_is_proven_by_the_link_alone(
     deployment: _Deployment, pool: Any
 ) -> None:
-    """Every process asks for the revision of the settings, which the table raises."""
-    await deployment.save(approval_policy="domains", signup_domains="other.edu")
+    await deployment.save(approval_policy="domains", signup_domains="a.edu")
     await deployment.sign_up("ada@lab.edu")
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_local_signup_domains (domain, is_wildcard, created_by) "
-            "VALUES ('lab.edu', FALSE, 'admin:ada')"
-        )
-    settings.apply_settings(*await Storage(pool).settings.read_settings())
+    code = deployment.mailer.sent[-1].code
+    assert code
+    await _save_elsewhere(pool, signup_domains="a.edu, lab.edu")
+    refused = await deployment.http.post(
+        "/v1/auth/verify-email/code",
+        json={"email": "ada@lab.edu", "code": code, "password": PASSWORD},
+    )
+    assert refused.status_code == 403, refused.text
+    await deployment.sign_up("ben@lab.edu")
+    assert deployment.mailer.sent[-1].code == ""
+
+
+async def test_a_domain_that_the_release_before_adds_or_removes_decides_at_once(
+    deployment: _Deployment, pool: Any
+) -> None:
+    await deployment.save(approval_policy="domains", signup_domains="a.edu")
+    await deployment.sign_up("ada@lab.edu")
+    await pool.execute(
+        "INSERT INTO agent_local_signup_domains (domain, is_wildcard, created_by) "
+        "VALUES ('lab.edu', FALSE, 'admin:ada')"
+    )
     await deployment.follow("verify_email")
     assert await deployment.let_in("ada@lab.edu") is True
+    await deployment.sign_up("ben@lab.edu")
+    await pool.execute("DELETE FROM agent_local_signup_domains WHERE domain = 'lab.edu'")
+    await deployment.follow("verify_email")
+    assert await deployment.let_in("ben@lab.edu") is False
+
+
+async def test_nobody_is_approved_while_the_saved_policy_cannot_be_read(
+    deployment: _Deployment, pool: Any
+) -> None:
+    await deployment.save(approval_policy="domains")
+    await deployment.sign_up("ada@lab.edu")
+    token = deployment.mailer.token("verify_email")
+    await pool.execute("ALTER TABLE agent_settings RENAME TO agent_settings_away")
+    try:
+        with pytest.raises(asyncpg.UndefinedTableError):
+            await deployment.http.post("/v1/auth/verify-email", json={"token": token})
+    finally:
+        await pool.execute("ALTER TABLE agent_settings_away RENAME TO agent_settings")
+    assert await deployment.let_in("ada@lab.edu") is False
 
 
 async def _records(deployment: _Deployment) -> list[dict[str, Any]]:
