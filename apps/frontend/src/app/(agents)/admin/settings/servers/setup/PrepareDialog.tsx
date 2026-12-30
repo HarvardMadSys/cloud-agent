@@ -18,7 +18,8 @@ import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import { WARNING_TEXT } from '../../../console';
-import { setupStatus, type ServerSetup } from '../../../reads/connections';
+import { setupStatus } from '../../../reads/connections';
+import type { ServerSetup } from '../../../reads/serverSetup';
 import { ChangedMeanwhile } from './ChangedMeanwhile';
 import { SetupKey, useSetupKey } from './HostKeys';
 import {

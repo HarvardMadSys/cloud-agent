@@ -9,7 +9,7 @@ import {
 
 import { WARNING_TEXT } from '../../../console';
 import { PublicKey } from '../../../hosts/SshKeyFacts';
-import type { ServerSetup } from '../../../reads/connections';
+import type { ServerSetup } from '../../../reads/serverSetup';
 import { hostKeyProblem, knownHostsName } from './setupIntent';
 
 const FIELD = 'known_hosts';

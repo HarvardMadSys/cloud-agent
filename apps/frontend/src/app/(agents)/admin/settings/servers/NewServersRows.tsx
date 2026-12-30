@@ -18,7 +18,7 @@ import type { ComputeConnection } from '@/lib/api/compute';
 
 import { EMPTY_VALUE } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
-import type { ServerSetup } from '../../reads/connections';
+import type { ServerSetup } from '../../reads/serverSetup';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
 import { tokensNeeded } from './connectionStates';
 import { FirstKey } from './FirstKey';
