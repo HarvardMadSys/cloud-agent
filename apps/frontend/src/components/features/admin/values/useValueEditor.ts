@@ -30,6 +30,7 @@ import {
   isShared,
   refOf,
   refusalOf,
+  saidInRow,
   sameValue,
   valueInWords,
   valueWithout,
@@ -239,7 +240,8 @@ export function useValueEditor(options: ValueEditorOptions) {
   const crossed = check?.(entered.map(({ change }) => change)) ?? {};
   const waiting = entered.map((one): Unsaved => {
     const own = refusalOf(one.field, one.change.to, words) ?? crossed[one.id];
-    return { ...one, refusal: own ?? refused[one.id]?.message ?? null };
+    const { message } = refused[one.id] ?? {};
+    return { ...one, refusal: own ?? (message ? saidInRow(one.field, message) : null) };
   });
   // The other half of a pair may not be in the review: what it refuses is said at one that is.
   // A stored value that cannot be used is said at its own row (`refusalAt`).
@@ -256,8 +258,13 @@ export function useValueEditor(options: ValueEditorOptions) {
   /** Every setting a rule refuses, one that is not changed itself included. */
   const refusalAt = (field: SettingField): string | undefined => {
     const id = idOf(field);
-    const broken = savedOf(field).problem === undefined ? undefined : refused[id]?.message;
-    return unsaved.find((one) => one.id === id)?.refusal ?? crossed[id] ?? broken;
+    const { message } = refused[id] ?? {};
+    const broken = message && savedOf(field).problem !== undefined;
+    return (
+      unsaved.find((one) => one.id === id)?.refusal ??
+      crossed[id] ??
+      (broken ? saidInRow(field, message) : undefined)
+    );
   };
   const blocked =
     shown.find((field) => {
