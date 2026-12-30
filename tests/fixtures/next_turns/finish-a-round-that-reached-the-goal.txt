@@ -1,0 +1,42 @@
+A round of the goal succeeds and reports that the goal is reached.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_goal_wakeups new: update
+  - agent_jobs turn-2: no key update
+
+rows
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "finish"
+  trigger_ref: "job:turn-2"
+  state: "processed"
+  attempts: 1
+  detail: "goal complete"
+  now: not_before, created_at, updated_at
+agent_jobs turn-2: updated
+  state: "running" -> "succeeded"
+  detail: null -> "ended succeeded"
+  goal_report_parse: null -> "valid"
+  goal_report_outcome: null -> "complete"
+  goal_report_reason: null -> "the export"
+  renewed updated_at, revision
+agent_threads chat-1: updated
+  goal_state: "active" -> "complete"
+  goal_revision: 1 -> 2
+  goal_completion_basis: null -> "model_reported"
+  goal_completed_by_job_id: null -> "turn-2"
+  queue_settled_job_id: "turn-1" -> "turn-2"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

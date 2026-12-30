@@ -1,0 +1,23 @@
+The owner pauses a goal whose queued round a message waits behind.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_environment_bindings #1: key share
+    agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+
+rows
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "user"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "paused by the user"
+  queue_settled_job_id: "turn-1" -> "turn-2"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

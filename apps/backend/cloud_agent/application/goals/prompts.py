@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from cloud_agent.goals.models import MAX_REASON_CHARS
-from cloud_agent.goals.report import (
+from cloud_agent.application.goals.report import (
     GOAL_REPORT_FENCE,
     MAX_EVIDENCE_CHARS,
     MAX_EVIDENCE_ITEMS,
     REPORT_VERSION,
 )
+from cloud_agent.domain.goals import MAX_REASON_CHARS
 
 REPORT_INSTRUCTIONS = (
     "If and only if you are finishing — the objective is met, or you genuinely "

@@ -71,8 +71,8 @@ PORTS_TO_FOLD = {
 SEVERAL_IMPLEMENTATIONS = {"ChangeWakes"}
 
 #: Packages above storage that the imports do not show to be: ``metrics`` does not
-#: import it yet, and storage still imports ``goals.models``.
-ALSO_ABOVE_STORAGE = {"goals", "metrics"}
+#: import it yet.
+ALSO_ABOVE_STORAGE = {"metrics"}
 
 #: Shared vocabulary beside the ports, with no Protocol of its own.
 NOT_PORTS = {"__init__.py", "errors.py"}

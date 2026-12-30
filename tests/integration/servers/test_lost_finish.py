@@ -22,8 +22,8 @@ from tests.integration.servers.test_pending_message_send_now import (
 )
 
 from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import settle_waiting_queues
-from cloud_agent.goals.controller import run_goal_wakeups
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api

@@ -534,7 +534,7 @@ msgid "Protocol or upstream session behavior changes"
 msgstr "协议行为或上游会话行为要变"
 
 #: ../developer/code-structure.md
-msgid "`goals/`"
+msgid "`application/goals/`"
 msgstr ""
 
 #: ../developer/code-structure.md
