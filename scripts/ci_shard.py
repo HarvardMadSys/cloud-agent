@@ -29,7 +29,16 @@ def partition(counts: dict[str, int], total: int) -> list[list[str]]:
 def collect(pytest_args: list[str]) -> dict[str, int]:
     """Count the tests pytest would run for these arguments, by file."""
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", *pytest_args],
+        # A warning can name a test, on a line that would be read as one.
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "--disable-warnings",
+            *pytest_args,
+        ],
         capture_output=True,
         text=True,
         check=False,
