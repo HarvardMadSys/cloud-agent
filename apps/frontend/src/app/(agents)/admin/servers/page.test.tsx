@@ -79,10 +79,12 @@ describe('AdminServersPage', () => {
     const servers = screen.getByRole('region', { name: 'Servers' });
     const location = within(servers).getByLabelText('New sandbox location');
     expect(screen.queryByRole('heading', { name: 'Global settings' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'sandbox defaults' })).toHaveAttribute(
+    const actions = screen.getByRole('group', { name: 'Server inventory actions' });
+    expect(within(actions).getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
-      '/admin/settings/sandboxes',
+      '/admin/settings/servers',
     );
+    expect(screen.queryByText(/settings for every server/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByText('Harness version')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();
