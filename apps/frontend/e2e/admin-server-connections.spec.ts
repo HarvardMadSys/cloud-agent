@@ -201,7 +201,7 @@ test('the search of the console opens that form from the page itself, each time'
   page,
 }) => {
   const reads = await open(page, 'setup');
-  for (const read of [...PAGES.setup.reads, 'settings', 'queue', 'configuration'] as Read[])
+  for (const read of [...PAGES.setup.reads, 'queue', 'configuration'] as Read[])
     await reads.answer(read);
   await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
   const search = page.getByRole('dialog', { name: 'Search', exact: true });

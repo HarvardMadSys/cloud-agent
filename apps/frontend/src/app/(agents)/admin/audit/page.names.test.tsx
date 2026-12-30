@@ -261,6 +261,19 @@ describe('the names of settings in the Audit log', () => {
     ).toBeVisible();
   });
 
+  it('come again with Refresh, in one request', async () => {
+    vi.mocked(getConfiguration).mockResolvedValue({ ...configurationOf(), pages: [] });
+    holds(smtp);
+    await open();
+    expect(await screen.findByText(/^accounts smtp port: 0 → 587/)).toBeVisible();
+    expect(getConfiguration).toHaveBeenCalledOnce();
+
+    vi.mocked(getConfiguration).mockResolvedValue(configurationOf());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^SMTP port: Automatic → 587/)).toBeVisible();
+    expect(getConfiguration).toHaveBeenCalledTimes(2);
+  });
+
   it('have an outline until they are read, and are the keys where they cannot be', async () => {
     let fail = () => {};
     vi.mocked(getConfiguration).mockReturnValue(
