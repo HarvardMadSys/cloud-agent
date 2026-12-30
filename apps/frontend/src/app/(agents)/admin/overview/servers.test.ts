@@ -57,6 +57,29 @@ it('takes the last word of any of a server’s agents', () => {
   expect(elm).toMatchObject({ lastSeen: '2026-12-21T11:00:00Z', href: '/admin/servers/elm' });
 });
 
+it('says when an offline server was last heard, whichever read came last', () => {
+  const seen = (poolAt: string, pool: string | null, servers: string | null) =>
+    overviewServers(
+      { ...EMPTY, hosts: [serverHost('elm', 'offline', { last_heartbeat_at: servers })] },
+      {
+        pool: runnerPool({
+          execution_profile: 'trusted-v1',
+          hosts: [runnerHost({ host: 'elm', status: 'offline', last_heartbeat_at: pool })],
+          observed_at: poolAt,
+        }),
+        readAtMs: 0,
+      },
+    ).list[0].lastSeen;
+  const [heard, before, after] = ['11:18:00', '11:59:55', '12:00:05'].map(
+    (time) => `2026-12-21T${time}Z`,
+  );
+  expect(seen(before, heard, heard)).toBe(heard);
+  expect(seen(after, heard, heard)).toBe(heard);
+  // A host that has registered since the older read has no report to tell of.
+  expect(seen(before, heard, null)).toBeNull();
+  expect(seen(after, null, heard)).toBeNull();
+});
+
 it('calls a server what the newer of the two reads does, and offline once it is silent', () => {
   const status = (pool: [string, string], servers: [string, string], heard: string) =>
     overviewServers(

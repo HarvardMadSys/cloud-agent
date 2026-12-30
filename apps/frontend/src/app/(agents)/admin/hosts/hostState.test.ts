@@ -74,6 +74,31 @@ describe('the state of a host, of which two reads tell', () => {
     expect(read(again, 20, before)).toEqual(['enrolling', 'enrolling']);
   });
 
+  it('has the time of the last report from the newer read, which has none after a registration', () => {
+    // Both read it from one record, where nothing but a registration takes it away.
+    const told = (pool: string | null, poolAt: number, listed: string | null) => {
+      const servers = inventory(1000, serverHost('elm', 'offline', { last_heartbeat_at: listed }));
+      const host = runnerHost({ host: 'elm', status: 'offline', last_heartbeat_at: pool });
+      const hosts = knownHosts({ hosts: [host], observedAt: at(poolAt) }, servers);
+      return [hosts, withPool(servers, hosts).hosts].map(([{ status, last_heartbeat_at }]) => [
+        status,
+        last_heartbeat_at,
+      ]);
+    };
+    const both = (time: string | null) => [
+      ['offline', time],
+      ['offline', time],
+    ];
+    expect(told(at(0), 990, at(0))).toEqual(both(at(0)));
+    expect(told(at(0), 1010, at(0))).toEqual(both(at(0)));
+    // It has reported for the first time since the older read.
+    expect(told(null, 500, at(800))).toEqual(both(at(800)));
+    expect(told(at(1200), 1500, null)).toEqual(both(at(1200)));
+    // It has registered again since the older read, and never reported.
+    expect(told(at(0), 500, null)).toEqual(both(null));
+    expect(told(null, 1500, at(0))).toEqual(both(null));
+  });
+
   it('comes with the age of the last word from the same read', () => {
     const heard = (pool: Partial<AgentRunnerHost>, last_heartbeat_at: string | null, read = 130) =>
       knownHosts(
