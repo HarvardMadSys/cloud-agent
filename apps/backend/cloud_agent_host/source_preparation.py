@@ -24,6 +24,7 @@ from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
 from cloud_agent_host.source_prefetch import SourcePrefetch
 from cloud_agent_host.workspace.project_repositories import (
+    finished_script,
     missing_commits_script,
     starting_commits,
     starting_commits_script,
@@ -771,6 +772,29 @@ def missing_repository_bases(
         )
     )
     return {repo: found[mount] for mount, repo in unknown.items() if mount in found}
+
+
+def finished_workspace_commit(job: ClaimedJob, backend: RetainedChatBackend) -> str | None:
+    """The commit a new chat's workspace was prepared at, if its preparation came to its end.
+
+    ``None`` for one that was not finished, or that does not hold the commit the chat is pinned to.
+    One repository of a project is enough: the others may have been deleted since.
+    """
+    repositories = job.repositories or ()
+    folders = [_validate_mount_path(entry.mount_path) for entry in repositories] or ["."]
+    what = "checking whether the workspace was prepared"
+    if not _ask_repositories(CHAT_WORKDIR, finished_script(folders), what, backend).strip():
+        return None
+    if not _resident_base_ready(CHAT_WORKDIR, job, backend):
+        return None
+    if job.base_sha or repositories:
+        return job.base_sha or _retained_head(backend, repositories)
+    found = starting_commits(
+        _ask_repositories(CHAT_WORKDIR, starting_commits_script(folders), what, backend)
+    )
+    if not found:
+        raise WorktreeError("the commit of the prepared workspace cannot be read")
+    return found["."]
 
 
 def _sandbox_has_commit(

@@ -24,7 +24,12 @@ from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.service import host_capabilities, host_service, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult, encode_turn
-from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child
+from cloud_agent_host.turn import (
+    group_reservation,
+    prepared_workspace,
+    shared_live_attempt,
+    turn_child,
+)
 from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -249,6 +254,7 @@ def _run_new_chat(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
+    monkeypatch.setattr(prepared_workspace, "finished_workspace_commit", lambda *_args: None)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     checkouts: list[dict[str, Any]] = []
     prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)

@@ -11,7 +11,8 @@ from tests.unit.test_runner_source_prefetch import _ARCHIVE, _BASE, Source, _run
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.turn import shared_live_attempt
+from cloud_agent_host.source_preparation import SandboxGitError
+from cloud_agent_host.turn import prepared_workspace, shared_live_attempt
 from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
 from cloud_agent_shared.environment import BoundEnvironment
 
@@ -283,6 +284,71 @@ def test_a_tree_that_cannot_be_left_does_not_change_how_the_turn_ends(monkeypatc
     assert turn.result == 2
     assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
     assert turn.supervisor.abandon_shared.called
+    # Once before the terminals are free, and once more as the turn ends.
+    assert turn.manager.markers.write_prepared_workspace_marker.call_count == 2
+
+
+def test_a_tree_that_could_not_be_put_on_record_at_once_is_when_the_turn_ends(monkeypatch):
+    refuse = _refuse_resident(monkeypatch)
+
+    def refuse_and_fail_once(manager: Any, supervisor: Any) -> None:
+        refuse(manager, supervisor)
+        manager.markers.write_prepared_workspace_marker.side_effect = [OSError("busy"), None]
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="create",
+        job_changes=_PINNED,
+        configure=refuse_and_fail_once,
+    )
+
+    assert turn.result == 2
+    writes = turn.manager.markers.write_prepared_workspace_marker.call_args_list
+    assert [call.args[1] for call in writes] == [_payload(), _payload()]
+
+
+@pytest.mark.parametrize("job_changes", [_PINNED, {"base_sha": None}], ids=["pinned", "unpinned"])
+def test_a_finished_tree_that_is_not_on_record_is_kept(monkeypatch, job_changes):
+    """Every write of the marker failed, and the owner had the terminals since."""
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes={**job_changes, **_INSTALLS},
+        configure=_record_steps,
+        finished_commit=_BASE,
+    )
+
+    assert turn.result == 0
+    assert turn.imported == []
+    assert not turn.supervisor.forget_installation.called
+    turn.manager.files.reset_unsettled_state.assert_called_once()
+    assert turn.manager.files.reset_unsettled_state.call_args.kwargs == {"keep_workspace": True}
+    assert not turn.manager.files.prepare_shared_workspace.called
+    assert turn.finish.call_args.kwargs["base_sha"] == _BASE
+    (_spec, payload), _options = turn.manager.markers.write_prepared_workspace_marker.call_args
+    assert payload == _payload(), "and it is put on record now"
+
+
+def test_a_tree_that_cannot_be_asked_about_is_not_emptied(monkeypatch):
+    def unanswered(*_args: Any) -> str | None:
+        raise SandboxGitError("the command was killed", 137)
+
+    def configure(_manager: Any, _supervisor: Any) -> None:
+        monkeypatch.setattr(prepared_workspace, "finished_workspace_commit", unanswered)
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=_PINNED,
+        configure=configure,
+    )
+
+    assert turn.result == 2
+    assert not turn.manager.files.reset_unsettled_state.called
+    assert turn.imported == []
 
 
 _ORDER = pytest.mark.parametrize(

@@ -719,13 +719,14 @@ class _SharedLiveAttempt:
         if not self.workspace_prepared:
             prove_network()
         else:
-            self.workspace_prepared = False
             # Before the terminals are free: from then on the workspace can hold the owner's work.
-            run_beside(
+            on_record, _ = run_beside(
                 partial(prepared_workspace.leave_from, self),
                 prove_network,
                 name="turn-prepared-workspace",
             )
+            # If not, it is tried once more when the turn ends before its prompt.
+            self.workspace_prepared = not on_record
         if job.ssh_access is not None:
             # A newer state the control plane already pushed wins: what it
             # closed stays closed.

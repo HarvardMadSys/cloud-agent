@@ -25,7 +25,11 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.source_preparation import RepositoryNotFetched, WorktreeError
-from cloud_agent_host.turn import group_reservation, shared_live_attempt
+from cloud_agent_host.turn import (
+    group_reservation,
+    prepared_workspace,
+    shared_live_attempt,
+)
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.git.source_cancellation import check_source_stop
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -87,6 +91,7 @@ def _run_turn(
     reservation: dict[str, Any] | None = None,
     configure: Callable[[Mock, Mock], None] | None = None,
     startup: StartupStages | None = None,
+    finished_commit: str | None = None,
 ) -> SimpleNamespace:
     """Drive one shared turn with the clone scripted and everything else mocked."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", source.prepare_worktree)
@@ -112,6 +117,9 @@ def _run_turn(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
+    monkeypatch.setattr(
+        prepared_workspace, "finished_workspace_commit", lambda *_args: finished_commit
+    )
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
     control.mark_chat_sandbox_running.return_value = {}

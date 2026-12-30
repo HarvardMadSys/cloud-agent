@@ -1,11 +1,15 @@
 """A new chat's prepared workspace, kept for its next turn when none has settled.
 
 A first turn leaves a root-only marker in its container that names what it prepared, before the
-owner's terminals are free. If the turn ends before its prompt reaches the CLI (no sign-in, a Stop,
-a runner that died), the chat's next first turn finds the marker and keeps the workspace when it
+owner's terminals are free. If the turn ends before its prompt reaches the CLI (no sign-in, a
+Stop), the chat's next first turn finds the marker and keeps the workspace when it
 would prepare the same: the owner may have changed files there since. A chat that named no commit
 keeps the commit its workspace was prepared at. A turn whose prompt was admitted settles or loses
-the chat, so none of its successors on this container is a first turn.
+the chat, so none of its successors on this container is a first turn. Neither is one after a turn
+whose runner died: the end of its lease loses the chat.
+
+A marker that could not be written costs the owner nothing. The next first turn then sees by the
+repository's settings that the workspace was finished, and keeps it.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox_markers import PREPARED_WORKSPACE_MARKER_MAX_BYTES
 from cloud_agent_host.control_plane_client import _log_control_failure
+from cloud_agent_host.source_preparation import finished_workspace_commit
 from cloud_agent_host.workspace.workspace_git import COMMIT_SHA
 
 if TYPE_CHECKING:
@@ -67,7 +72,7 @@ def take_for(attempt: _SharedLiveAttempt) -> bool:
     container_id = str(attempt.lease["container_id"])
     found = manager.markers.read_prepared_workspace_marker(spec, expected_container_id=container_id)
     if found is None:
-        return _take_archived_baseline(attempt, container_id)
+        return _take_archived_baseline(attempt, container_id) or _take_unrecorded(attempt)
     # A chat that named no commit goes on from the one its workspace was prepared at.
     base_sha = job.base_sha or _prepared_commit(found)
     if base_sha is None or found != prepared_workspace_payload(
@@ -93,6 +98,19 @@ def _keep(attempt: _SharedLiveAttempt, base_sha: str) -> None:
         attempt.source = None
 
 
+def _take_unrecorded(attempt: _SharedLiveAttempt) -> bool:
+    """As :func:`take_for`, for a finished workspace whose marker could not be written.
+
+    A failure to find out ends the turn: emptying the workspace could remove the owner's work.
+    """
+    base_sha = finished_workspace_commit(attempt.job, attempt.retained)
+    if base_sha is None:
+        return False
+    _keep(attempt, base_sha)
+    attempt.workspace_prepared = True
+    return True
+
+
 # COMPAT(remove-after=2027-01-31): no first turn is left that a release which archived new
 # workspaces prepared and ended before its prompt.
 def _take_archived_baseline(attempt: _SharedLiveAttempt, container_id: str) -> bool:
@@ -112,11 +130,14 @@ def _take_archived_baseline(attempt: _SharedLiveAttempt, container_id: str) -> b
     return True
 
 
-def leave_from(attempt: _SharedLiveAttempt) -> None:
-    """Record a first turn's prepared workspace for a next first turn; never fails the turn."""
+def leave_from(attempt: _SharedLiveAttempt) -> bool:
+    """Record a first turn's prepared workspace for a next first turn; whether it is on record.
+
+    It never fails the turn.
+    """
     job, base_sha = attempt.job, attempt.base_sha
     if base_sha is None or (job.base_sha is not None and base_sha != job.base_sha):
-        return
+        return False
     try:
         container_id = str(attempt.lease["container_id"])
         payload = prepared_workspace_payload(
@@ -125,9 +146,12 @@ def leave_from(attempt: _SharedLiveAttempt) -> None:
             base_sha=base_sha,
             snapshot_id=attempt.lease.get("environment_snapshot_id"),
         )
-        if len(payload) <= PREPARED_WORKSPACE_MARKER_MAX_BYTES:
-            attempt.manager.markers.write_prepared_workspace_marker(
-                attempt.spec, payload, expected_container_id=container_id
-            )
+        if len(payload) > PREPARED_WORKSPACE_MARKER_MAX_BYTES:
+            return False
+        attempt.manager.markers.write_prepared_workspace_marker(
+            attempt.spec, payload, expected_container_id=container_id
+        )
     except Exception as exc:
         _log_control_failure("prepared_workspace_keep", job.job_id, exc)
+        return False
+    return True

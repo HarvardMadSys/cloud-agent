@@ -70,3 +70,19 @@ def starting_commits_script(folders: Sequence[str]) -> str:
 def starting_commits(output: str) -> dict[str, str]:
     """The commit of each folder that :func:`starting_commits_script` printed."""
     return dict(line.split(" ", 1) for line in output.splitlines())
+
+
+def finished_script(folders: Sequence[str]) -> str:
+    """Name each of ``folders`` that the last step of preparing a workspace has reached.
+
+    That step makes every repository one its group shares, once all files are there and open to the
+    group (``sandbox_files.SHARED_WORKSPACE_PERMISSIONS_SCRIPT``). A clone or an archive of one
+    never says so. Git exits with 1 for a setting that is not there.
+    """
+    return (
+        f"for folder in {shlex.join(folders)}; do "
+        '[ -f "$folder/.git/config" ] || continue; '
+        'shared=$(git config --file "$folder/.git/config" --get core.sharedRepository); status=$?; '
+        '[ "$status" -le 1 ] || exit "$status"; '
+        '[ "$shared" != group ] || printf "%s\\n" "$folder"; done'
+    )
