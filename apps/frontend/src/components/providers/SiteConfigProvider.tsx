@@ -5,7 +5,8 @@
 
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
 
-import { NEUTRAL_SITE_CONFIG, type RuntimeSiteConfig } from '@/config/site';
+import { NEUTRAL_SITE_CONFIG } from '@/config/neutralSite';
+import type { RuntimeSiteConfig } from '@/config/site';
 
 const SiteConfigContext = createContext<RuntimeSiteConfig>(NEUTRAL_SITE_CONFIG);
 const ReadAgainContext = createContext(async () => {});
