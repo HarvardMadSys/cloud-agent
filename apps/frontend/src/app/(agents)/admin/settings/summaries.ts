@@ -4,23 +4,44 @@ import { countOf, valueInWords } from '@/components/features/admin/values/words'
 import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
 import { listed, type Catalogue } from './catalogue';
+import type { SetupLeft } from './setupLeft';
 import type { ConfigurationState } from './useConfiguration';
 
 /** What of the summaries is not a published setting. Null until it is read. */
 export interface Beside {
   servers: number | null;
   autoScaling: CloudLabAutoscalingSnapshot['policy'] | null;
+  left: SetupLeft | null;
 }
 
 type Values = {
   /** Undefined where this control plane has no such setting. */
   of: (key: string) => SettingValue | undefined;
   words: (key: string) => string;
+  /** What `value` of the setting is called. */
+  choice: (key: string, value: string) => string;
   fields: SettingField[];
   beside: Beside;
 };
 
 const host = (address: string) => address.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+
+/** By the provider, in the order in which the control plane looks for one with a key. */
+const SEARCH_KEYS = {
+  serper: 'serper_api_key',
+  brave: 'brave_search_api_key',
+  parallel: 'parallel_api_key',
+};
+
+/** What the web is searched with. Undefined where that has no key. */
+function searchWith({ of, choice }: Values) {
+  const chosen = of('web_search_provider');
+  const [found] =
+    Object.entries(SEARCH_KEYS).find(
+      ([provider, key]) => (chosen === 'auto' || chosen === provider) && of(key),
+    ) ?? [];
+  return found && choice('web_search_provider', found);
+}
 
 const PROVIDERS = { cloudlab: 'CloudLab', chameleon: 'Chameleon' };
 
@@ -44,14 +65,16 @@ const SUMMARIES: Record<string, (values: Values) => string> = {
     const own = fields.filter(({ key }) => /^subscription\..+\.enabled$/.test(key));
     return `${own.filter(({ key }) => of(key)).length} of ${own.length} own subscriptions allowed`;
   },
-  integrations: ({ of, words }) =>
-    [
-      of('github_app_id') ? 'GitHub' : '',
-      of('gitlab_client_id') ? 'GitLab' : '',
-      of('web_search_provider') === 'auto' ? '' : words('web_search_provider'),
-    ]
-      .filter(Boolean)
-      .join(', ') || 'None set up',
+  integrations: (values) => {
+    const { of, beside } = values;
+    const isWhole = (group: string) => !beside.left?.groups.some(({ key }) => key === group);
+    const setUp = [
+      of('github_app_id') && isWhole('github') ? 'GitHub' : '',
+      of('gitlab_client_id') && isWhole('gitlab') ? 'GitLab' : '',
+      searchWith(values),
+    ];
+    return setUp.filter(Boolean).join(', ') || 'None set up';
+  },
   sandboxes: ({ of, words }) => {
     const machines = of('default_execution_profile') !== 'trusted-v1';
     const size = `${words('sandbox_cpu_millicores')}, ${words('sandbox_memory_mib')}`;
@@ -100,6 +123,7 @@ export function summaryOf(
     const field = fieldOf(name);
     return field ? valueInWords(field, savedOf(field).value) : '';
   };
+  const choice = (name: string, value: string) => valueInWords(fieldOf(name)!, value);
   if (NEEDS[key]?.some((name) => !fieldOf(name))) return '';
-  return SUMMARIES[key]?.({ of, words, fields, beside }) ?? '';
+  return SUMMARIES[key]?.({ of, words, choice, fields, beside }) ?? '';
 }

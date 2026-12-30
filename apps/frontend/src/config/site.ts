@@ -7,6 +7,9 @@
 import { isRecord } from '@/lib/record';
 
 import { agentApiBase } from './env';
+import { NEUTRAL_SITE_CONFIG } from './neutralSite';
+
+export { NEUTRAL_SITE_CONFIG };
 
 /** An empty URL hides its link. */
 export interface SiteBranding {
@@ -50,18 +53,6 @@ export interface RuntimeSiteConfig extends PublicAppearance {
     deployedAt: string;
   };
 }
-
-/** Also the context's default, so it is generic: a fallback never names a real site. */
-export const NEUTRAL_SITE_CONFIG: RuntimeSiteConfig = {
-  branding: {
-    appName: 'Cloud Agent',
-    orgName: '',
-    orgUrl: '',
-    statusUrl: '',
-    docsUrl: '',
-    contactUrl: '',
-  },
-};
 
 /** Quoted literals, so that the backend suite's inventory test sees them. */
 const SITE_CONFIG_ENV = {
