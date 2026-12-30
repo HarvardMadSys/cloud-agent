@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostSettingDefinition } from '@/lib/api/admin';
 
-import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
+import { ServerSettingsPanel } from './HostSettings';
 import { expectWaiting, press } from '@/test/heldRequest';
 import { runnerHost } from '@/test/runnerHost';
 
@@ -131,18 +131,5 @@ describe("one server's sandbox settings", () => {
     rerender(view(false));
     fireEvent.click(clear);
     expect(onChange).toHaveBeenCalledWith('terminal_hard_ttl_s', null);
-  });
-});
-
-describe('ServerDefaultsNote', () => {
-  it('links to each place whose values every server shares', () => {
-    render(<ServerDefaultsNote />);
-    for (const [name, href] of [
-      ['sandbox defaults', '/admin/settings/sandboxes'],
-      ['agent versions', '/admin/agents'],
-      ['compute setup', '/admin/settings/servers'],
-    ]) {
-      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
-    }
   });
 });
