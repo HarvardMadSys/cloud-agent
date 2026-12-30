@@ -138,7 +138,7 @@ class HostQualification:
             self._failures += 1
             self._failure = str(exc) or "runtime qualification failed"
             self._retry_at = now + min(
-                LAUNCH_BACKOFF_S * 2 ** (self._failures - 1), LAUNCH_BACKOFF_CAP_S
+                LAUNCH_BACKOFF_S * 2 ** min(self._failures - 1, 16), LAUNCH_BACKOFF_CAP_S
             )
             raise
         self._failure, self._failures = "", 0
