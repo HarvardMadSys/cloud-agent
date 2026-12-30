@@ -190,11 +190,10 @@ Of the runner's 28 requests to the Sandbox Manager, 25 are declared, in `cloud_a
 
 The turn is answered with a stream. Its lines have no shared type: both sides are tested with the same recorded ones, and a check on reading would change what becomes of an incomplete line. It is never repeatable.
 
-Three are not declared:
+One is not declared:
 
 | Request | Why not |
 |---|---|
-| `archive-initial`, `archive-initial/status` | Whether the initial archive stays is one of the [open decisions](#open-decisions) |
 | `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
 
 The control plane's own requests are calls as well. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. `manager_terminals` has those about a chat's terminals and the sign-ins that have a sandbox of their own. `manager_environment` has the preparation of an environment and its state, and the owner's SSH servers. `manager_deletion` has the steps that delete a stopped sandbox, with an archive and without, and the state of a chat's sandbox. `manager_sessions` has what is asked about a chat's agent session: its registration, its Forks, and Stop, messages and answers for the turn that runs. The control plane sends the preparation, the servers, the inventory and the end of a residency as the runner does. The download and the output of a terminal are answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
@@ -258,9 +257,10 @@ No program reads these, so they go: unused functions and constants, resets of go
 
 Each removes data, a feature or a public route, or changes a security boundary written in `AGENTS.md`, so the owner decides. Until then each stays as it is.
 
+The owner decided one on 2026-12-30: no more initial and final archives of a sandbox are taken. Nothing read them back, and the first prompt waited for the initial one. Objects that are stored stay in the bucket.
+
 | Decision | For | Against |
 |---|---|---|
-| Stop taking the initial and final archives of a sandbox | Nothing reads them back, and the first prompt waits for the initial one | They are kept for export and forensics |
 | Remove the move of a whole server | Moving chats out through checkpoints does the same job in about a fifth of the code | Groups without a checkpoint cannot move |
 | Remove operation profiling | About 7,000 lines and five tables, off by default | Stage times for each sample |
 | Replace the admin's sandbox change feed and the copy of recent requests with plain queries | Fewer triggers on every heartbeat | A page reads more at a time |

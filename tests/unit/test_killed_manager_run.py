@@ -52,8 +52,7 @@ def test_a_sandbox_that_ran_when_its_manager_was_killed_gets_its_checkpoint(tmp_
     host = node.restart()
 
     assert not _container(node).running
-    assert node.state() == "skipped"
-    assert (node.checkpoints(), len(node.bucket.keys("final"))) == (1, 0)
+    assert node.checkpoints() == len(node.bucket.objects) == 1
     assert _covers(host.checkpoints.latest(_spec().sandbox_id)) == (_START_SEQ, _BOTH)
     # It is owed once.
     node.restart()
@@ -98,7 +97,7 @@ def test_a_run_its_manager_ended_with_is_in_the_checkpoint_but_not_named(tmp_pat
 def test_it_is_still_taken_when_the_next_manager_is_killed_too(tmp_path: Path) -> None:
     node = _Node(tmp_path)
     _running(node)
-    node.bucket.kills = ["checkpoint"]
+    node.bucket.kills = 1
     node.restart()
     assert node.checkpoints() == 0
 
@@ -129,11 +128,9 @@ def test_a_kill_before_a_stop_recorded_its_checkpoint_leaves_what_the_run_record
     with monkeypatch.context() as patch, pytest.raises(_KilledError):
         patch.setattr(SandboxCheckpointStore, "owe", killed)
         host.supervisor.sweep()
-    assert node.state() == "pending"
 
     host = node.restart()
 
-    assert node.state() == "uploaded"
     assert _covers(host.checkpoints.latest(_spec().sandbox_id)) == (_START_SEQ, _BOTH)
 
 

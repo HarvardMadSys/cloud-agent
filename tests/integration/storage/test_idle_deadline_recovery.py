@@ -163,7 +163,7 @@ class _Host:
         asked for it has its lease or its terminal: nothing holds the group yet.
         """
         samples: list[dict[str, Any]] = []
-        start, prove = self.containers.start, self.supervisor._lifecycle.start_and_prove
+        start, prove = self.containers.start, self.supervisor._lifecycle.start_group
 
         def sampled_start(*args: Any, **options: Any) -> Any:
             started = start(*args, **options)
@@ -176,7 +176,7 @@ class _Host:
             return proved
 
         monkeypatch.setattr(self.containers, "start", sampled_start)
-        monkeypatch.setattr(self.supervisor._lifecycle, "start_and_prove", sampled_prove)
+        monkeypatch.setattr(self.supervisor._lifecycle, "start_group", sampled_prove)
         return samples
 
 

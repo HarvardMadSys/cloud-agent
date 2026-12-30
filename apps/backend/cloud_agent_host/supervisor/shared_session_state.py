@@ -127,7 +127,7 @@ class SharedSessionDescriptor:
     context_status: ContextStatus
     #: What the resident call did to the member's CLI process: ``reuse``, ``resume`` or ``new``.
     resident_action: str = "unknown"
-    #: A lifecycle check or final archive is queued, running, or needs retry.
+    #: A lifecycle check is queued or running, or a stop is not finished.
     lifecycle_pending: bool = False
     #: The archive or deletion request that holds the stopped group, and makes it busy.
     archive_request_id: str | None = None
@@ -383,7 +383,7 @@ class SharedSessionState:
 
     @staticmethod
     def archive_members_locked(group: _Group) -> tuple[SharedMemberManifest, ...]:
-        """Snapshot final-archive membership while the supervisor lock is held."""
+        """The membership that a checkpoint records; the caller holds the lock."""
         return tuple(
             SharedMemberManifest(
                 thread_id=member.thread_id,
@@ -434,8 +434,6 @@ class SharedSessionState:
         if group.life.container_lost:
             raise RetainedChatLost("shared sandbox container identity was lost")
         group.inspection = inspection
-        if not inspection.running:
-            group.life.accepted_stopped_locked()
         return inspection
 
     def begin_lifecycle_check_locked(self, group: _Group) -> _LifecycleCheck:
@@ -541,10 +539,7 @@ class SharedSessionState:
             group.lifecycle.is_quiescent()
             and group.inspection.running
             and not group.life.container_lost
-            and not group.life.final_archive_pending
-            and not group.life.final_archive_blocked
-            and group.life.orphan is None
-            and not group.life.start_completion_pending
+            and group.life.unfinished_stop is None
         ):
             idle_from = self.clock() if last_activity is None else last_activity
             group.idle_since = idle_from
@@ -594,8 +589,7 @@ class SharedSessionState:
             lifecycle_pending=(
                 group.life.check is not None
                 or group.life.stop is not None
-                or group.life.final_archive_pending
-                or group.life.orphan is not None
+                or group.life.unfinished_stop is not None
             ),
             busy=member.lease_token is not None or member.current_turn is not None,
             terminal_count=sum(

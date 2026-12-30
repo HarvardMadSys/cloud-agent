@@ -129,9 +129,9 @@ with open(lock_path, 'a') as lock:
         if runner:
             docker('stop', '-t', '60', *runner)
         go_on()
-        # Then the sandbox manager, alone: its shutdown stops each running sandbox cleanly.
-        # While lifecycle archives are enabled, the next node's sandbox manager quarantines
-        # a sandbox that Docker stopped behind the sandbox manager's back.
+        # Then the sandbox manager, alone: its shutdown stops each running sandbox cleanly and
+        # takes its checkpoint. A sandbox that Docker stops behind the sandbox manager's back
+        # has not flushed the native history of its chats.
         sandbox_manager = service('sandbox-manager')
         if sandbox_manager:
             docker('stop', '-t', str(params['sandbox_manager_drain_seconds']), *sandbox_manager)

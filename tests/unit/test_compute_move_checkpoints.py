@@ -20,11 +20,8 @@ import pytest
 
 from cloud_agent.providers.compute.keep_scripts import KEPT
 from cloud_agent.providers.compute.transfer_scripts import _ARCHIVE_ROOM, _PUSH, _TRANSFER_RECEIVE
+from cloud_agent_host.archive.old_initial_uploads import INITIAL_UPLOAD_DIRNAME
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
-from cloud_agent_host.archive.sandbox_initial_uploads import (
-    INITIAL_UPLOAD_DIRNAME,
-    InitialUploadSpool,
-)
 from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
 from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     ArchiveIdentity,
@@ -183,37 +180,26 @@ def test_the_final_copy_leaves_what_the_new_server_set_aside(servers):
     assert not (servers.target / "containerd/old").exists()
 
 
-def _spool(server: Path, servers: Servers) -> InitialUploadSpool:
-    return InitialUploadSpool(
-        servers.state(server) / "sandbox-archives" / INITIAL_UPLOAD_DIRNAME / "namespace"
-    )
+def _first_archives(server: Path, servers: Servers) -> Path:
+    """Where a release that took initial archives kept those that wait for their upload."""
+    return servers.state(server) / "sandbox-archives" / INITIAL_UPLOAD_DIRNAME / "namespace"
 
 
 def test_a_first_archive_that_still_waits_for_its_upload_moves_along(servers):
-    """The workspace no longer rebuilds it, so the old server holds the only copy."""
-    old = _spool(servers.source, servers)
-    old.start()
-    entry_id = old.entry_id(namespace_sha256="n", sandbox_id="asbx_one", generation=1)
-    reserved = old.reserve(entry_id, 100)
-    assert reserved is not None
-    reserved.stream.write(b"bundle")
-    old.commit(old.publish(reserved, marker=b"marker", size=6))
-    unfinished = old.reserve("f" * 64, 100)
-    assert unfinished is not None
+    """The old server may run an earlier release, and its new one too."""
+    old = _first_archives(servers.source, servers)
+    (old / ("a" * 64)).mkdir(parents=True)
+    for name, content in (("bundle.tar.gz", "bundle"), ("marker.json", "{}"), ("committed", "")):
+        (old / ("a" * 64) / name).write_text(content)
+    (old / ".staging-one").mkdir()
+    (old / ".staging-one/bundle.tar.gz").write_text("unfinished")
 
     assert servers.push(final=True)["copied"] is True
 
-    new = _spool(servers.target, servers)
-    new.start()
-    entry = new.find(entry_id, b"marker")
-    assert entry is not None
-    digest = hashlib.sha256(b"bundle").hexdigest()
-    bundle = new.open_bundle(entry, size=6, sha256=digest)
-    assert bundle is not None and bundle.read() == b"bundle"
-    assert [entry.entry_id for entry in new.entries()] == [entry_id]
+    moved = _first_archives(servers.target, servers)
     # What was being written belongs to a capture that is made again.
-    moved = servers.state(servers.target) / "sandbox-archives/initial-uploads/namespace"
-    assert [path.name for path in moved.iterdir()] == [entry_id]
+    assert [path.name for path in moved.iterdir()] == ["a" * 64]
+    assert (moved / ("a" * 64) / "bundle.tar.gz").read_text() == "bundle"
 
 
 IDENTITY = ArchiveIdentity(
@@ -322,12 +308,12 @@ def test_the_room_is_that_of_what_the_final_copy_takes(servers):
 
 def _waiting(servers: Servers, name: str, size: int) -> Path:
     """A first archive that waits on the old server; answers its place on the new one."""
-    entry = _spool(servers.source, servers)._root / (name * 64)
+    entry = _first_archives(servers.source, servers) / (name * 64)
     entry.mkdir(parents=True)
     (entry / "bundle.tar.gz").write_bytes(os.urandom(size))
     (entry / "marker.json").write_text(json.dumps({"sandbox_id": f"asbx_{name * 32}"}))
     (entry / "committed").write_text("")
-    return _spool(servers.target, servers)._root / entry.name
+    return _first_archives(servers.target, servers) / entry.name
 
 
 def test_a_copy_with_too_little_room_leaves_only_what_does_not_fit(servers):

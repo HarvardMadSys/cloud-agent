@@ -25,8 +25,8 @@ from cloud_agent_shared.storable_fields import StorableName
 from cloud_agent_shared.storable_text import storable_json
 
 #: What was not stored, and why: its size, a disk without room to build it, or any other fault. It is
-#: a stop's archive or checkpoint, or the archive before a new chat's first prompt, whose sandbox goes
-#: on running.
+#: a stop's checkpoint. The first three come only from hosts of earlier releases, which also archived
+#: a sandbox before its first prompt and at each stop. Stored records keep these names.
 UnarchivedKind = Literal[
     "initial_archive_too_large",
     "archive_too_large",
@@ -54,7 +54,7 @@ MEMBER_KINDS = frozenset({"mcp_server_failed"})
 #: Kinds the chat shows a line for, in the turn they broke.
 KINDS_SHOWN_TO_USER = frozenset({"out_of_memory", "container_exited", "mcp_server_failed"})
 #: Kinds after which a stopped sandbox has no copy of its last run, which the chat shows in its next
-#: turn. A full disk only delays a stop's archive, and the chat says so while it waits.
+#: turn. A full disk only delayed the archive of a stop, so that kind is not among them.
 KINDS_SHOWN_IN_NEXT_TURN = frozenset(
     {"archive_too_large", "checkpoint_too_large", "checkpoint_no_space", "checkpoint_failed"}
 )

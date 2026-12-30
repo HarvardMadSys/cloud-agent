@@ -116,7 +116,7 @@ def _first_turn(monkeypatch, *, saved, ends, code=1, found="same-container"):
 
         monkeypatch.setattr(shared_live_attempt._SharedLiveAttempt, "_prepare_workspace", prepared)
         monkeypatch.setattr(
-            shared_live_attempt._SharedLiveAttempt, "_record_initial_archive", lambda _attempt: None
+            shared_live_attempt._SharedLiveAttempt, "_report_checkout", lambda _attempt: None
         )
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
         if ends == "not settled":

@@ -380,21 +380,21 @@ def test_post_failure_rescan_stops_a_new_environment_run() -> None:
     ]
 
 
-def test_guard_exact_stops_a_stopping_group_then_its_archive_finishes() -> None:
+def test_guard_exact_stops_a_stopping_group_then_its_stop_finishes() -> None:
     manager = _RecordingManager()
-    prepare_entered = threading.Event()
-    finish_prepare = threading.Event()
-    archived: list[tuple[bool, tuple[str, ...]]] = []
+    owe_entered = threading.Event()
+    finish_owe = threading.Event()
+    checkpoints: list[tuple[bool, tuple[str, ...]]] = []
 
-    def prepare(_spec, inspection) -> None:
+    def owe(_spec, inspection) -> None:
         assert inspection.running is True
-        prepare_entered.set()
-        assert finish_prepare.wait(timeout=60)
+        owe_entered.set()
+        assert finish_owe.wait(timeout=60)
 
     supervisor = hooked_supervisor(
         manager,
-        prepare_final=prepare,
-        stopped=lambda _spec, inspection, _members: archived.append(
+        owe_checkpoint=owe,
+        stopped=lambda _spec, inspection, _members: checkpoints.append(
             (inspection.running, inspection.networks)
         ),
     )
@@ -422,7 +422,7 @@ def test_guard_exact_stops_a_stopping_group_then_its_archive_finishes() -> None:
 
     stopping = threading.Thread(target=stop_group)
     stopping.start()
-    assert prepare_entered.wait(timeout=30)
+    assert owe_entered.wait(timeout=30)
     assert supervisor.state.members["athr_source"].life.stop is not None
 
     manager.host_rule_failures = 2
@@ -437,12 +437,12 @@ def test_guard_exact_stops_a_stopping_group_then_its_archive_finishes() -> None:
             False,
         )
     finally:
-        finish_prepare.set()
+        finish_owe.set()
         stopping.join(timeout=30)
 
     assert not stopping.is_alive()
     assert errors == []
-    assert archived == [(False, ("agent-net",))]
+    assert checkpoints == [(False, ("agent-net",))]
     assert manager.items[_spec().container_name].networks == ()
 
 

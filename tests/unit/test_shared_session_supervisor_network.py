@@ -11,7 +11,6 @@ from tests.unit.test_shared_session_supervisor import (
     ChatSandboxInspection,
     ProcessBackend,
     RetainedChatLost,
-    SimpleNamespace,
     _Manager,
     _members,
     _spec,
@@ -25,7 +24,6 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.sandbox import TerminalProcess
 from cloud_agent_host.terminal_session import _TerminalSession
-from cloud_agent_shared.environment import BoundEnvironment
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionLease
@@ -57,68 +55,6 @@ def test_a_lease_claims_a_bridge_proof_only_for_a_call_that_made_one():
     assert repeat.token == first.token
     assert manager.starts == [_spec().container_name]
     assert repeat.network_verified is False
-
-
-@pytest.mark.parametrize("entrypoint", ["acquire", "environment", "operation", "terminal"])
-def test_a_request_after_a_failed_start_completion_is_proved_exactly_once(entrypoint: str) -> None:
-    """Every admitted request gets one fresh network proof before it runs."""
-    manager = _Manager()
-    completions = 0
-
-    def complete(_spec, inspection) -> None:
-        nonlocal completions
-        assert inspection.running is True
-        completions += 1
-        if completions == 1:
-            raise RuntimeError("marker clear failed")
-
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_start=lambda *_args: None,
-        started=complete,
-    )
-    supervisor.register_manifest(_spec(), _members())
-    manager.stop(_spec(), release_networks=False)
-    with pytest.raises(RuntimeError, match="marker clear failed"):
-        supervisor.acquire(
-            _spec(),
-            thread_id="athr_source",
-            owner="attempt:1",
-            activation_generation=1,
-            has_settled_context=True,
-            manifest=_members(),
-            expected_container_id="container-shared",
-        )
-    assert manager.items[_spec().container_name].running is True
-    manager.starts.clear()
-
-    if entrypoint == "acquire":
-        lease = supervisor.acquire(
-            _spec(),
-            thread_id="athr_source",
-            owner="attempt:2",
-            activation_generation=2,
-            has_settled_context=True,
-            manifest=_members(),
-            expected_container_id="container-shared",
-        )
-        assert lease.network_verified is True, "the runner's commands stand on this proof"
-    elif entrypoint == "environment":
-        ready = {"ready": True, "container_id": "container-shared", "boot_id": ""}
-        preparer = SimpleNamespace(status=lambda _backend, _binding_id: ready)
-        supervisor.prepare_environment(
-            "athr_source", BoundEnvironment(binding_id="binding"), preparer
-        )
-    else:
-        token, _ = getattr(supervisor, f"{entrypoint}_opened")("athr_source")
-        getattr(supervisor, f"{entrypoint}_closed")("athr_source", token)
-
-    assert completions == 2
-    assert len(manager.starts) + len(manager.network_proofs) == 1
-    if entrypoint in {"acquire", "environment"}:
-        # Their admission only retried the completion and started nothing, so
-        # the running container was proved on its own.
-        assert manager.network_proofs == [_spec().container_name]
 
 
 class _Shell(TerminalProcess):

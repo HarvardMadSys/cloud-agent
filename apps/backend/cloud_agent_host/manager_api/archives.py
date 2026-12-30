@@ -1,25 +1,16 @@
-"""A group's archives: the pre-prompt baseline, and the admin deletion's final copy."""
+"""The archive that an admin deletion stores of its group."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
-from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace, disk_was_full
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.manager_api.context import shared_spec
-from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
-    SharedInitialArchiveRequest,
-    SharedInitialArchiveStatusRequest,
-)
-from cloud_agent_host.manager_api.routing import route, serves
+from cloud_agent_host.manager_api.routing import serves
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.supervisor.sandbox_deletion_backup import ArchiveIdentity
-from cloud_agent_host.workspace.workspace_git import COMMIT_SHA
 from cloud_agent_shared.contract.manager_deletion import (
     ABORT_DELETION,
     DELETE_ARCHIVED,
@@ -61,7 +52,7 @@ def _sandbox_archive_identity(
 
 
 class ArchiveRoutes:
-    """The initial archive a fresh activation stores, and the admin deletion's archive."""
+    """The admin deletion's archive."""
 
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
@@ -74,72 +65,6 @@ class ArchiveRoutes:
             lambda _supervisor: step(*args, **kwargs),
             SandboxError,
             ValueError,
-            executor=self._context.archive_pool,
-        )
-
-    @route("POST", "/shared-sandboxes/{thread_id}/archive-initial/status")
-    async def shared_initial_archive_status(
-        self, thread_id: str, body: SharedInitialArchiveStatusRequest
-    ) -> dict[str, Any]:
-        """Resolve a crash-committed pre-prompt baseline before reset/setup."""
-        self._context.require_shared_supervisor()
-        if thread_id != body.origin_thread_id:
-            raise HTTPException(status_code=422, detail="initial archive must name the origin")
-        controller = self._context.archive_controller
-        if controller is None:
-            return {"enabled": False, "prepared": False, "stored": False}
-        return await self._context.supervisor_call(
-            lambda owner: owner.capture_initial_archive(
-                thread_id,
-                body.token,
-                expected_spec=shared_spec(body),
-                expected_container_id=body.expected_container_id,
-                capture=lambda backend, _spec, _members, marker: controller.probe_initial(
-                    backend,
-                    expected_container_id=body.expected_container_id,
-                    preparation_id=body.preparation_id,
-                    marker_payload=marker,
-                ),
-            ),
-            SandboxError,
-            ValueError,
-            safe_detail=archive_failure_http_detail,
-            executor=self._context.archive_pool,
-        )
-
-    @route("POST", "/shared-sandboxes/{thread_id}/archive-initial")
-    async def capture_shared_initial_archive(
-        self, thread_id: str, body: SharedInitialArchiveRequest
-    ) -> dict[str, Any]:
-        """Persist the exact prepared workspace before any resident/prompt."""
-        self._context.require_shared_supervisor()
-        if thread_id != body.origin_thread_id:
-            raise HTTPException(status_code=422, detail="initial archive must name the origin")
-        if not COMMIT_SHA.fullmatch(body.base_sha):
-            raise HTTPException(status_code=422, detail="base SHA is invalid")
-        controller = self._context.archive_controller
-        if controller is None:
-            return {"enabled": False, "stored": False}
-        return await self._context.supervisor_call(
-            lambda owner: owner.capture_initial_archive(
-                thread_id,
-                body.token,
-                expected_spec=shared_spec(body),
-                expected_container_id=body.expected_container_id,
-                capture=lambda backend, _spec, _members, marker: controller.capture_initial(
-                    backend,
-                    expected_container_id=body.expected_container_id,
-                    preparation_id=body.preparation_id,
-                    base_sha=body.base_sha,
-                    marker_payload=marker,
-                ),
-                # A marker counts even while archives are off, so only a container that can hold
-                # none is spared the read of it, and the freeze around that.
-                unneeded=controller.initial_off if body.new_container else None,
-            ),
-            SandboxError,
-            ValueError,
-            safe_detail=archive_failure_http_detail,
             executor=self._context.archive_pool,
         )
 
