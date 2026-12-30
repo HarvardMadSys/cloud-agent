@@ -258,13 +258,15 @@ def run_setup(
     if (phase != "start" or exit_code != 0) and not output.reaped:
         process.kill()
     reported = getattr(process, "script_bytes", None) is not None
-    script_output = tail.text() if reported and exit_code != 0 else None
-    output.show(redactor.text(process.stderr_text()))
     if exit_code != 0:
+        said = tail.text()
+        # The helper sends a script's own stderr to its stdout, so this is Docker's or the
+        # helper's, and never shown as output.
+        cause = "" if reported else redactor.text(process.stderr_text())
         return SetupResult(
             ran=True,
             exit_code=exit_code,
-            detail=tail.text()[-500:],
-            script_output=script_output,
+            detail=(said + cause)[-500:],
+            script_output=said if reported else None,
         )
     return SetupResult(ran=True, detail="setup completed")

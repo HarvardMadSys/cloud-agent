@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { StatStrip } from '@/components/ui/StatStrip';
 import type { AgentRunnerHost } from '@/lib/api/admin';
@@ -26,6 +26,8 @@ export function ServersFigures({
   servers,
   hosts,
   allocations,
+  showPool = false,
+  onPoolClosed,
   onDenied,
 }: {
   /** The servers that the list under the figures shows. */
@@ -34,9 +36,13 @@ export function ServersFigures({
   hosts: AgentRunnerHost[] | null;
   /** The managed servers, with the removed ones. */
   allocations: ComputeAllocation[];
+  /** Opens with what auto-scaling does, as from the Overview. */
+  showPool?: boolean;
+  onPoolClosed?: () => void;
   onDenied: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(showPool);
+  const poolButton = useRef<HTMLButtonElement>(null);
   const overview = useFigure(useAdminView(overviewSummary), POOL_REFRESH_MS, onDenied);
   const running = useFigure(
     useAdminView(sandboxCount, 'running', false),
@@ -70,7 +76,12 @@ export function ServersFigures({
             note: count.stopped === 0 ? 'None stopped' : `${number(count.stopped)} stopped`,
           })}
         </Figure>
-        <Figure label="Auto-scaling" onOpen={() => setOpen(true)} read={current(pool)}>
+        <Figure
+          label="Auto-scaling"
+          onOpen={() => setOpen(true)}
+          opener={poolButton}
+          read={current(pool)}
+        >
           {autoscalingFigure}
         </Figure>
       </StatStrip>
@@ -78,7 +89,11 @@ export function ServersFigures({
         <AutoscalingDrawer
           read={pool}
           names={new Map(allocations.map(({ id, name }) => [id, name]))}
-          onClose={() => setOpen(false)}
+          returnFocus={poolButton}
+          onClose={() => {
+            setOpen(false);
+            onPoolClosed?.();
+          }}
         />
       )}
     </>

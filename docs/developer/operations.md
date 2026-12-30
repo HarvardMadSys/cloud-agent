@@ -63,6 +63,7 @@ what has failed, then warnings.
 | Failed turns | Turns created in the last 24 hours ended failed; the server that had the most is named | Activity, filtered to them |
 | A lease | Its renewal was refused, or it ends within three days and is not renewed on its own. Red under 24 hours | The server |
 | A server operation | It stopped, may not have finished, or has not moved for six hours | The server |
+| Auto-scaling | It is stopped until an administrator acts: servers failed in a row, an operation on one of its servers needs a decision, or one server is chosen for new sandboxes. This line stands for the lines of the operations that stopped it. A line of its own, in red, says when it is not working: it is on, and nothing has looked at its servers for ten minutes | Auto-scaling on Servers |
 | Not set up | A group of settings that the deployment needs is not complete | Settings |
 | A security check | It failed. A missing alert webhook is named too | The setting that fixes it |
 | A sandbox deletion | It was requested over six hours ago and has not finished, or its automatic retries stopped | The sandbox |
@@ -144,8 +145,8 @@ address that GitHub credentials are sent to. Saved credentials stay write-only.
 
 **All settings** says in a line what each page is set to and how many of its
 settings differ from their defaults. **Changed** lists those, and **To set up**
-the settings that a part of the service waits for. **Recently changed** names the
-newest changes with who made them; **Audit log** has all of them.
+the settings that a part of the service waits for. **Recently changed** has the
+newest saves with who made them; **Audit log** has all of them.
 
 Change an application setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
@@ -160,6 +161,12 @@ enters a new one, and an empty replacement keeps the saved value. The (i) beside
 a setting's name has **Use default**, or **Remove** for a credential. Both wait
 for the review like any other change. The **Administrator setup required**
 notice opens the list of required or partly configured fields.
+
+The (i) also says when the setting was changed last and by whom. **History** there
+lists every value it has had, with who saved it, when and with which note. **Use
+again** puts an earlier value into the setting, where it waits for the review.
+Of a credential the history says only when it was set, replaced or removed, and of
+a text over 4,096 characters it has the start; neither can be used again.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
@@ -673,6 +680,9 @@ and logs `pg_dump`'s error in the control plane; one that fails part way ends th
 download with an error, so the browser does not keep a truncated file. The API is
 `GET /admin/agent/database-backup` (whether it is allowed, and whether the image
 has `pg_dump`) and `POST /admin/agent/database-backup`.
+
+A client-key passphrase in the URL (`sslpassword`) could reach `pg_dump` only on
+its command line, so with one the download is refused with 503.
 
 The archive holds every account, conversation and setting; treat it as the
 database itself. Saved secrets stay encrypted under
@@ -1787,6 +1797,17 @@ catalogue past a bound is refused, not cut short: the test fails with a message
 that names the bound, the connection is marked failed, and its earlier snapshot
 is not replaced.
 
+What a chat's servers offer together is bounded too. A list that merges them holds
+at most 16 MiB of their entries: the first server whose entries do not fit is left
+out whole, with every server after it, and the relay logs
+`agent_mcp_host_catalogue_full` with their aliases. An account may have 50
+connections, and adding or importing one more is answered `429`; an account that
+already has more keeps them.
+
+A server's address is looked up on one of 64 threads that all accounts share, and
+one account may use 16 at once. One more lookup fails as a name that could not be
+looked up right now.
+
 Browser sign-ins are bounded as well. An account starts two at a time
 (`POST /v1/agent/mcp/connections/{connection_id}/authorize`) and the service 32;
 one more gets the same `429`. In a sign-in and in the renewal of a token, the
@@ -2435,10 +2456,11 @@ refuses:
 - a query string on a write whose JSON body it checks (creating a ref or a pull
   request), and such a body sent as another type or naming a key twice. GitHub
   is sent the document the relay checked, written out again;
-- reads of the repository's administration, its secrets, variables and
-  secret-scanning alerts, and its unpublished vulnerability data: security
-  advisories, code scanning, Dependabot and vulnerability alerts, also when
-  whitespace or a `;` parameter sits beside the name;
+- reads of the repository's administration (its traffic, teams and interaction
+  limits included), its secrets, variables and secret-scanning alerts, and its
+  unpublished vulnerability data: security advisories, code scanning, Dependabot
+  and vulnerability alerts, also when whitespace or a `;` parameter sits beside
+  the name;
 - comparing with a branch of another repository (`main...user:branch`), and
   opening a pull request from one: a `head` of `owner:branch` whose owner is not
   this repository's, or any `head_repo`. `branch`, and `owner:branch` with this
@@ -2497,7 +2519,11 @@ The relay keeps 1,000 connections to GitHub, and a request holds one from before
 any of its body is read until its answer has been relayed, so a body the relay
 holds to check counts while it arrives. A JSON body it checks may hold at most
 1 MiB and 25,000 values (a request for 100 Git LFS objects holds about 300), and
-must arrive within a minute, or the request is answered `408`. Each chat may
+must arrive within a minute, or the request is answered `408`. So is a body that
+goes on as it comes, a push included, once its sandbox has sent nothing for a
+minute or has kept the relay waiting for an hour in all; the time GitHub takes
+does not count. An answer whose sandbox reads nothing of it for five minutes is
+cut. Each chat may
 have 32 requests at GitHub at once, and
 the requests that present no placeholder (git's first try at any repository,
 and requests with a token the sandbox brought itself) may have 500 together,
@@ -2515,7 +2541,9 @@ To turn it on:
    offline, or delete it: nothing at runtime needs it, and rotating makes a new
    CA. The CA is name-constrained to `github.com` and `api.github.com`, which,
    as DNS name constraints do, admits every name under `github.com` as well,
-   so whoever holds `ca.key` could sign for any of them. Give `relay.pem` and
+   so whoever holds `ca.key` could sign for any of them. IP addresses are excluded; a CA
+   made before they were is replaced as
+   [below](#replacing-the-github-relays-certificate). Give `relay.pem` and
    `relay.key` to the control plane (`AGENT_GITHUB_RELAY_TLS_DIR`) and `ca.pem`
    to every host (`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`).
 2. Give `relay.key` to the relay's user. The `github-relay` container runs as

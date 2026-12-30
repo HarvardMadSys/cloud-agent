@@ -3,9 +3,9 @@
 // keepalives is dead; aborting it makes the client reconnect.
 
 /**
- * Three times the server's 15 s keepalive (`_KEEPALIVE_S` in `cloud_agent/api/changes.py` and
- * `threads.py`, `TERMINAL_STREAM_WAIT_S` in the host's `terminals.py`). A job stream's frames can
- * be up to 30 s apart. Raise this if those grow.
+ * Three times the server's 15 s keepalive (`KEEPALIVE_S` in `cloud_agent/api/_live_stream.py`,
+ * `TERMINAL_STREAM_WAIT_S` in the host's `terminals.py`). A job stream's frames can be up to 30 s
+ * apart. Raise this if those grow.
  */
 export const STREAM_IDLE_TIMEOUT_MS = 45_000;
 

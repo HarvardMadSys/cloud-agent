@@ -158,7 +158,13 @@ async def set_agent_host_settings(
     return await pool_snapshot(change.store)
 
 
-@router.get("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
+# COMPAT(remove-after=2027-01-31): no page is open any more that was loaded before the archive
+# settings got their page among the settings (#3207). The route below goes with it.
+@router.get(
+    "/agent/sandbox-archive-settings",
+    response_model=SandboxArchiveSettingsResponse,
+    deprecated=True,
+)
 async def get_sandbox_archive_settings(
     store: Storage | None = Depends(get_storage),
 ) -> SandboxArchiveSettingsResponse:
@@ -167,7 +173,12 @@ async def get_sandbox_archive_settings(
     return SandboxArchiveSettingsResponse.model_validate(values)
 
 
-@router.put("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
+# COMPAT(remove-after=2027-01-31): as the route above.
+@router.put(
+    "/agent/sandbox-archive-settings",
+    response_model=SandboxArchiveSettingsResponse,
+    deprecated=True,
+)
 async def set_sandbox_archive_settings(
     payload: SetSandboxArchiveSettingsRequest, change: _PoolChange = Depends()
 ) -> SandboxArchiveSettingsResponse:

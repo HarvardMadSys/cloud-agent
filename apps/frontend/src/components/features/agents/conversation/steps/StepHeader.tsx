@@ -83,17 +83,6 @@ export function StepHeader({
   );
 }
 
-/** Pulses in a running step's mark. Blue, as everywhere a run is under way. */
-export function RunningDot() {
-  return (
-    <span
-      aria-hidden="true"
-      data-running=""
-      className="ui-pulse h-2 w-2 rounded-full bg-status-info motion-reduce:animate-none"
-    />
-  );
-}
-
 /**
  * The ground a group's steps share, raised in the dark as the reader's own messages are. It reaches
  * past the text's column, so the marks and words on it stay in line with the prose around it: on a

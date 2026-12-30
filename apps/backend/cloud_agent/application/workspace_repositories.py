@@ -178,6 +178,13 @@ def every_repository(job: JobRow) -> WorkspaceRepositories:
     return WorkspaceRepositories(entries, {}, job.get("project_name"))
 
 
+async def every_repository_open(
+    *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
+) -> bool:
+    """Whether :func:`require_every_repository` passes, for what can also do without."""
+    return not await _closed(job=job, user=user, store=store, app_credentials=app_credentials)
+
+
 async def require_every_repository(
     *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
 ) -> WorkspaceRepositories:

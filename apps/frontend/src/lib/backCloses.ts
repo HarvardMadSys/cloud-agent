@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { PHONE_QUERY } from './phoneQuery';
 
 // On a phone, Back closes what is open over the page, one thing for one press, before it leaves the
-// page. Each open thing has a history entry over the page's own, made as it opens.
+// page; elsewhere only what asks for it. Each open thing has a history entry over the page's own,
+// made as it opens.
 //
 // One closed in another way leaves its entry behind. Taking it out would be a move, for which the
 // router drops a page that is on its way, as after a tap on a link in the task list. The next thing
@@ -97,8 +98,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('popstate', moved, true);
 }
 
-function opened(thing: OpenThing): (() => void) | undefined {
-  if (!window.matchMedia?.(PHONE_QUERY).matches) return undefined;
+function opened(thing: OpenThing, onAnyScreen: boolean): (() => void) | undefined {
+  if (!onAnyScreen && !window.matchMedia?.(PHONE_QUERY).matches) return undefined;
   things.push(thing);
   const under = at ?? markPage();
   if (things.length > under.depth) addEntry(under);
@@ -107,11 +108,14 @@ function opened(thing: OpenThing): (() => void) | undefined {
   };
 }
 
-/** While `active` on a phone, Back calls `close` in place of leaving the page. */
-export function useBackCloses(active: boolean, close: () => void): void {
+/** While `active` on a phone, or on any screen, Back calls `close` in place of leaving the page. */
+export function useBackCloses(active: boolean, close: () => void, onAnyScreen = false): void {
   const latest = useRef(close);
   useLayoutEffect(() => {
     latest.current = close;
   });
-  useEffect(() => (active ? opened({ close: () => latest.current() }) : undefined), [active]);
+  useEffect(
+    () => (active ? opened({ close: () => latest.current() }, onAnyScreen) : undefined),
+    [active, onAnyScreen],
+  );
 }

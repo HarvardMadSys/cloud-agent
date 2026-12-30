@@ -36,6 +36,7 @@ from cloud_agent_host.local_settings import host_setting, source_import_max_byte
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
+from cloud_agent_host.owner_errors import control_plane_failure, log_hidden_cause, owner_text
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -87,11 +88,8 @@ from cloud_agent_host.turn.run_failure import (
     SANDBOX_PROCESSES_FULL,
     SANDBOX_SERVICE_SILENT,
     UNEXPECTED,
-    control_plane_failure,
     from_sandbox,
-    log_hidden_cause,
     out_of_disk_space,
-    owner_text,
     with_reason,
 )
 from cloud_agent_host.turn.sandbox_room import SandboxRoom, sandbox_room

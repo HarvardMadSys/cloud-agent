@@ -12882,6 +12882,19 @@
             "title": "Request Id",
             "type": "string"
           },
+          "reviewed_revision": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed Revision"
+          },
           "slots": {
             "default": 2,
             "maximum": 8.0,
@@ -15456,6 +15469,12 @@
             },
             "title": "Blocked Reasons",
             "type": "array"
+          },
+          "compares_revision": {
+            "const": true,
+            "default": true,
+            "title": "Compares Revision",
+            "type": "boolean"
           },
           "defaults": {
             "additionalProperties": true,
@@ -43132,7 +43151,7 @@
     },
     "/admin/agent/compute-deployment-profiles/automatic": {
       "post": {
-        "description": "Generate recoverable encrypted setups through explicitly selected SSH access.",
+        "description": "Generate recoverable encrypted setups through explicitly selected SSH access.\n\nAnswers 409 ``configuration_changed``, as a save of the configuration does, where somebody else\nchanged one of the saved values since ``reviewed_revision``.",
         "operationId": "create_automatic_setup_admin_agent_compute_deployment_profiles_automatic_post",
         "parameters": [
           {
@@ -47595,6 +47614,7 @@
     },
     "/admin/agent/sandbox-archive-settings": {
       "get": {
+        "deprecated": true,
         "description": "Read the one database-backed archive policy shared by every host.",
         "operationId": "get_sandbox_archive_settings_admin_agent_sandbox_archive_settings_get",
         "parameters": [
@@ -47640,6 +47660,7 @@
         "summary": "Get Sandbox Archive Settings"
       },
       "put": {
+        "deprecated": true,
         "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nThe bucket is set once: a change is refused (409, ``archive_bucket_locked``) while it\nholds a checkpoint or snapshot that may still be read. An omitted ``s3_uri`` keeps it.",
         "operationId": "set_sandbox_archive_settings_admin_agent_sandbox_archive_settings_put",
         "parameters": [
@@ -55359,7 +55380,7 @@
     },
     "/v1/agent/jobs/{job_id}/files/restores": {
       "get": {
-        "description": "The restores of the files in this chat's workspace.",
+        "description": "The restores of the files in this chat's workspace.\n\nThey name no file, only how many, while a repository of the chat is closed to the owner.",
         "operationId": "list_file_restores_v1_agent_jobs__job_id__files_restores_get",
         "parameters": [
           {

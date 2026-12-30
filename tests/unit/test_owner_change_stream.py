@@ -124,7 +124,7 @@ def _listening() -> OwnerChangeSignal:
 
 @pytest.fixture(autouse=True)
 def no_keepalive(monkeypatch):
-    monkeypatch.setattr(changes, "_KEEPALIVE_S", 30.0)
+    monkeypatch.setattr(changes, "KEEPALIVE_S", 30.0)
 
 
 async def test_hello_comes_once_changes_are_collected_and_says_whether_pushes_flow():
@@ -557,7 +557,7 @@ async def test_an_outage_resynchronises_once_when_lost_and_once_when_recovered()
 
 
 async def test_an_idle_stream_sends_keepalives(monkeypatch):
-    monkeypatch.setattr(changes, "_KEEPALIVE_S", 0.05)
+    monkeypatch.setattr(changes, "KEEPALIVE_S", 0.05)
     queries = Queries()
     stream = await _open(queries, _listening())
     await anext(stream)

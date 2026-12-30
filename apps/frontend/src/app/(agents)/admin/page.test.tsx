@@ -18,6 +18,7 @@ import {
   quietOverview,
   securityChecks,
 } from '@/test/adminOverview';
+import { autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
@@ -36,10 +37,14 @@ vi.mock('@/lib/api/adminOverview', () => ({
   getSecurityChecks: vi.fn(),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => configurationOf(),
+}));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
+  getCloudLabAutoscaling: vi.fn(),
   getComputeServers: vi.fn(),
   getComputeOperations: vi.fn(),
   getComputeConnections: vi.fn(),
@@ -53,9 +58,15 @@ import { getAdminOverview, getSecurityChecks } from '@/lib/api/adminOverview';
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAdminUsage } from '@/lib/api/adminUsage';
-import { getComputeConnections, getComputeOperations, getComputeServers } from '@/lib/api/compute';
+import {
+  getCloudLabAutoscaling,
+  getComputeConnections,
+  getComputeOperations,
+  getComputeServers,
+} from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { configurationOf } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
@@ -218,6 +229,7 @@ beforeEach(() => {
   vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
   answerServers(inventory());
   vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(getCloudLabAutoscaling).mockResolvedValue(autoscalingPool());
   vi.mocked(getComputeConnections).mockResolvedValue({ connections: [] });
   vi.mocked(listAdminAuditLog).mockResolvedValue(NOTHING_LOST);
   vi.mocked(getAdminSandboxes).mockResolvedValue(sandboxes([1, 0], [0, 0], [0, 2]));
@@ -445,12 +457,6 @@ describe('the admin Overview', () => {
       ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
     ];
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: sent }));
-    vi.mocked(getAgentAdminSettings).mockResolvedValue({
-      ...SETTINGS,
-      definitions: [
-        { key: 'accounts.signup_enabled', label: 'Public sign-up' },
-      ] as AgentAdminSettings['definitions'],
-    });
     render(<AdminOverviewPage />);
     const changes = await part('Recent changes');
     const rows = texts(changes);
@@ -661,6 +667,27 @@ describe('the Overview while something is slow or fails', () => {
     expect(texts(await part('Leases ending first'))).toHaveLength(2);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(getAdminOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that auto-scaling waits for an administrator, or that it could not be read', async () => {
+    vi.mocked(getCloudLabAutoscaling).mockRejectedValueOnce(new Error('Pool unavailable'));
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Could not load auto-scaling\. Pool unavailable\.Try again$/,
+    );
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+    expect(texts(await part('Leases ending first'))).toHaveLength(2);
+
+    vi.mocked(getCloudLabAutoscaling).mockResolvedValue(
+      autoscalingPool({}, { blocker_code: 'acquire_blocked' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const line = 'Auto-scaling is stopped: needs a decision';
+    expect(await screen.findByRole('link', { name: `Open: ${line}` })).toHaveAttribute(
+      'href',
+      '/admin/servers?auto-scaling',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('keeps what an earlier visit read, and says from when it is once a later read fails', async () => {

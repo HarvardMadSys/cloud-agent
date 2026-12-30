@@ -21,10 +21,12 @@ from cloud_agent.mcp.authorization import visible_capabilities
 from cloud_agent.mcp.host import ConnectionChanged
 from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.net_policy import policy_from_environment
+from cloud_agent.mcp.protocol import MAX_CATALOGUE_BYTES
 from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused, token_refused
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
 from cloud_agent.mcp.transports import TransportError
+from cloud_agent.outbound.addresses import look_up_for
 from cloud_agent.relays.live_turn import NoRunningTurn, log_for, running_turn
 from cloud_agent.relays.placeholder import NotAPlaceholder, Placeholder
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
@@ -33,6 +35,10 @@ from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 if TYPE_CHECKING:
     from cloud_agent.mcp.host import HostError
     from cloud_agent.storage.assembly import Storage
+
+#: The most that the lists of one kind may hold together, as :func:`protocol.catalogue_size` counts
+#: them: four servers' largest.
+MAX_MERGED_CATALOGUE_BYTES = 4 * MAX_CATALOGUE_BYTES
 
 #: The states of a connection that no call may use.
 _UNUSABLE = frozenset({"disabled", "error"})
@@ -118,6 +124,7 @@ async def authorize_fence(
         {**claims, "residency_generation": residency.residency_generation}, store
     )
     log_for(identity)
+    look_up_for(str(identity["user_id"]))
     return identity
 
 
@@ -469,12 +476,18 @@ async def host_catalogue(
     A binding that cannot be resolved is skipped: one disconnected server must not
     take the others out of the catalogue. Calls are routed by looking up this map,
     never by splitting a name, because an alias may itself contain the separator.
+
+    The first connection whose list would take the catalogue past
+    :data:`MAX_MERGED_CATALOGUE_BYTES` is left out whole, and so is every one after it, unread.
+    A call still reaches them: it looks up the bindings that could present its name only.
     """
     catalogue: dict[str, tuple[Authorized, Any]] = {}
-    for binding_row in identity.get("mcp_bindings") or []:
-        alias = str(binding_row.get("alias") or "")
-        if not alias:
-            continue
+    aliases = [str(row.get("alias") or "") for row in identity.get("mcp_bindings") or []]
+    aliases = [alias for alias in aliases if alias]
+    # So few cannot pass the bound, and are not measured.
+    measured = len(aliases) * MAX_CATALOGUE_BYTES > MAX_MERGED_CATALOGUE_BYTES
+    left = MAX_MERGED_CATALOGUE_BYTES
+    for place, alias in enumerate(aliases):
         try:
             # Listing one connection must never contact another's OAuth endpoint.
             authorized = await resolve_binding(identity, alias, store, refresh_credentials=False)
@@ -490,7 +503,21 @@ async def host_catalogue(
             )
             continue
         available = authorized.snapshot.of_kind(kind) if authorized.snapshot else ()
-        for capability in visible_capabilities(authorized.binding, available, kind):
+        visible = visible_capabilities(authorized.binding, available, kind)
+        if measured:
+            left -= protocol.catalogue_size(visible)
+            if left < 0:
+                logger.warning(
+                    "agent_mcp_host_catalogue_full",
+                    extra={
+                        "event": "agent_mcp_host_catalogue_full",
+                        "job_id": identity["job_id"],
+                        "kind": kind.value,
+                        "left_out": aliases[place:],
+                    },
+                )
+                break
+        for capability in visible:
             # Connection-qualified URIs keep resource identity stable when
             # other connections advertise the same upstream URI or template.
             key = (

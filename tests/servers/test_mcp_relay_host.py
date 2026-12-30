@@ -238,7 +238,9 @@ class FakeStore(AllCapabilities):
         self, *, connection_id: int, user_id: str | None = None
     ) -> dict[str, Any] | None:
         row = self.connections.get(int(connection_id))
-        if row is None or (user_id is not None and row["user_id"] != user_id):
+        if row is None:
+            return None
+        if user_id is not None and (row["user_id"] != user_id or row.get("deleted_at") is not None):
             return None
         return dict(row)
 

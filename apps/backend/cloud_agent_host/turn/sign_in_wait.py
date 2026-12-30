@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.control_plane_client import pause_unless
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.owner_errors import owner_text
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.turn.run_failure import owner_text, with_reason
+from cloud_agent_host.turn.run_failure import with_reason
 from cloud_agent_host.turn.startup_requests import HandBack
 from cloud_agent_shared.contract.manager_start import SignInNeeded
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN

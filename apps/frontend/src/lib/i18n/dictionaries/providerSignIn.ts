@@ -32,6 +32,8 @@ export const providerSignInEn = english({
     'The account you signed in with is already linked to another account here. To use that account, sign out and continue with the provider again. To link it to this one instead, delete that account first.',
   'providerSignIn.identityInUse':
     'The account you signed in with is already linked to another account here. To link it to this one instead, unlink it there first. If that account has no other way to sign in, add one before you unlink, or ask an administrator.',
+  'providerSignIn.identityNotAccepted':
+    'The account you signed in with is linked to another account here whose access was turned down or withdrawn, so it stays linked there. Sign out and continue with the provider to apply again with that account, or ask an administrator.',
   'providerSignIn.identityOutOfUse':
     'The account you signed in with is linked to an account here that is closed or suspended. An administrator can restore that account, or erase it so that you can link to this one.',
   'providerSignIn.alreadyLinked':
@@ -68,7 +70,7 @@ export const providerSignInEn = english({
     'Continue with {name} will no longer sign in to this account, and its other sessions are signed out. You can link it again later.',
   'providerSignIn.unlinked': '{name} is unlinked. This account’s other sessions were signed out.',
   'providerSignIn.lastMethod':
-    'Add a phone number, or an email address and a password, first: without them this account could not sign in.',
+    'Add an email address and a password first, or a phone number where phone sign-in is offered: without them this account could not sign in.',
   'providerSignIn.notLinkedNow': 'This account is not linked any more.',
   'providerSignIn.signInAgain': 'Sign in again with {name}',
 } as const);

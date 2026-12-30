@@ -1215,6 +1215,17 @@ class MemberSessions:
         with self._state.lock:
             return self._state.descriptor(group, member)
 
+    def drop_expired_inputs(self) -> None:
+        """Forget each message held too long for a turn that never started here."""
+        now = self._state.clock()
+        with self._state.lock:
+            for thread_id, entries in list(self._state.held_inputs.items()):
+                kept = [entry for entry in entries if now - entry.held_at < HELD_INPUT_TTL_S]
+                if kept:
+                    self._state.held_inputs[thread_id] = kept
+                else:
+                    del self._state.held_inputs[thread_id]
+
     def close_lost_turns(self) -> None:
         """End each activation whose lost turn its stream has not closed in time."""
         now = self._state.clock()

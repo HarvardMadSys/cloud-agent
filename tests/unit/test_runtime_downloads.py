@@ -48,6 +48,8 @@ from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.runtime_catalog import runtime_release
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_shared.runtime_downloads import DownloadTarget
 
 NAMESPACE = "freeinference-cloud-agent-sandbox-staging"
@@ -299,10 +301,25 @@ class _Reader:
         return None, b""
 
 
+def _answers_docker(monkeypatch, run: Callable[..., Any]) -> None:
+    """Have ``run`` answer each Docker command, an attached container's as bytes."""
+
+    def capture(argv: list[str], **kwargs: Any) -> SimpleNamespace:
+        done = run(argv, **kwargs)
+        streams = {
+            name: text if isinstance(text, bytes) else text.encode()
+            for name, text in (("stdout", done.stdout), ("stderr", done.stderr))
+        }
+        return SimpleNamespace(returncode=done.returncode, **streams)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(runtime_downloads, "capture_bounded", capture)
+
+
 @pytest.fixture
 def docker(monkeypatch) -> FakeDocker:
     fake = FakeDocker()
-    monkeypatch.setattr(subprocess, "run", fake)
+    _answers_docker(monkeypatch, fake)
     monkeypatch.setattr(subprocess, "Popen", _Reader)
     return fake
 
@@ -596,7 +613,7 @@ def test_a_restarted_runner_leaves_no_image_wherever_the_download_was_stopped(mo
                 raise _Killed
             return _fake(argv, **kwargs)
 
-        monkeypatch.setattr(subprocess, "run", run)
+        _answers_docker(monkeypatch, run)
         killed = _downloads()
         killed.apply([_target()])
         try:
@@ -606,7 +623,7 @@ def test_a_restarted_runner_leaves_no_image_wherever_the_download_was_stopped(mo
         else:
             break
 
-        monkeypatch.setattr(subprocess, "run", fake)
+        _answers_docker(monkeypatch, fake)
         _downloads()._remove_leftovers()
 
         left = set(fake.committed) - fake.deleted
@@ -615,6 +632,46 @@ def test_a_restarted_runner_leaves_no_image_wherever_the_download_was_stopped(mo
         assert left == kept, f"stopped after {fake.calls[kill_at - 1]}"
         assert fake.images[IMAGE] == BASE
     assert points > 10
+
+
+@pytest.mark.parametrize(
+    ("writes", "refused"),
+    [
+        ("head -c 3000000 /dev/zero", "the install wrote more than 1 MiB of output"),
+        ("head -c 3000000 /dev/zero >&2", "the install wrote more than 1 MiB of output"),
+        ("exec sleep 30", "docker start timed out after 1s"),
+    ],
+    ids=["stdout", "stderr", "no end"],
+)
+def test_an_install_that_writes_or_runs_without_end_is_stopped_and_removed(
+    tmp_path, monkeypatch, writes, refused
+):
+    monkeypatch.setattr(runtime_downloads, "_INSTALL_OUTPUT_BYTES", 1024 * 1024)
+    calls = tmp_path / "calls"
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f'#!/bin/sh\necho "$@" >> "{calls}"\nif test "$1" = start; then {writes}; fi\n'
+    )
+    docker.chmod(0o755)
+    downloads = RuntimeDownloads(
+        docker=str(docker), image=IMAGE, namespace=NAMESPACE, image_menu=dict
+    )
+
+    with pytest.raises(runtime_downloads._StepError, match=refused):
+        downloads._attach("c0", 1)
+
+    assert calls.read_text().splitlines() == ["start --attach c0", "rm -f c0"]
+
+
+def test_an_installs_output_need_not_be_text(tmp_path):
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\nprintf '\\377 2.1.300\\n'\n")
+    docker.chmod(0o755)
+    downloads = RuntimeDownloads(
+        docker=str(docker), image=IMAGE, namespace=NAMESPACE, image_menu=dict
+    )
+
+    assert downloads._attach("c0", 5).stdout == "\ufffd 2.1.300\n"
 
 
 def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):

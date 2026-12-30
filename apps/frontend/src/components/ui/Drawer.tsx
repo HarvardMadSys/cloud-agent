@@ -18,7 +18,7 @@ export function Drawer({
   ...modal
 }: Omit<
   ComponentProps<typeof ModalLayer>,
-  'className' | 'layerClassName' | 'scrimClassName' | 'labelledBy' | 'describedBy' | 'standIn'
+  'className' | 'layerClassName' | 'scrimClassName' | 'labelledBy' | 'describedBy'
 > & {
   title: ReactNode;
   /** Under the title: where it belongs, or when it was. */
