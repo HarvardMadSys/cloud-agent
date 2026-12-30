@@ -47,10 +47,15 @@ def _no_real_network_helper(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     assert not attempts, f"a test reached real Docker for the guard's long-lived helper: {attempts}"
 
 
-@pytest.fixture(autouse=True)
-def _no_disk_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never wait for the disk of the machine, which many jobs may share."""
-    skip_disk_waits(monkeypatch.setattr)
+@pytest.fixture(autouse=True, scope="module")
+def _no_disk_waits() -> Iterator[None]:
+    """Never wait for the disk of the machine, which many jobs may share.
+
+    Not with the test's own ``monkeypatch``, whose ``undo()`` would let the rest of the test wait.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        skip_disk_waits(patch.setattr)
+        yield
 
 
 @pytest.fixture(autouse=True)

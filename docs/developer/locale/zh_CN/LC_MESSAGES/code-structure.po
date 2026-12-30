@@ -2163,13 +2163,15 @@ msgstr ""
 
 #: ../developer/code-structure.md:322
 msgid ""
-"The shell's modules are in one file, which every page under `(agents)` "
-"loads. `sendShellOnce` in `next.config.js` puts them there. Without it, "
-"Next.js sends a module that the shell shares with a page in the files of "
-"both."
+"The root layout, the shell under `(agents)` and the layout of the admin "
+"console each have one file with their modules, which every page in them "
+"loads. `sendLayoutsOnce` in `next.config.js` puts them there. Without it,"
+" Next.js sends a module that a layout shares with a page in the files of "
+"both, and `e2e/first-load.spec.ts` fails."
 msgstr ""
-"外壳的模块都在同一个文件里，`(agents)` 下的每个页面都会加载它。这是由 `next.config.js` 中的 "
-"`sendShellOnce` 安排的。没有它，外壳与某个页面共用的模块会在两者的文件里各发送一次。"
+"根布局、`(agents)` 下的外壳和管理控制台的布局各有一个文件，里面是它们自己的模块，布局内的每个页面都会加载它。这是由 "
+"`next.config.js` 中的 `sendLayoutsOnce` 安排的。没有它，Next.js 会把布局与某个页面共用的模块在两者的文件里各发送一次，"
+"`e2e/first-load.spec.ts` 也会失败。"
 
 #: ../developer/code-structure.md:326
 msgid ""

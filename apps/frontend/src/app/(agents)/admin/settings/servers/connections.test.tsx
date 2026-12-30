@@ -25,8 +25,8 @@ vi.mock('next/navigation', () => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -247,6 +247,7 @@ describe('Cloud accounts', () => {
       connections: [
         connection('lab-account', 'lab account', 'cloudlab', { created_at, added_by }),
         connection('old-account', 'old account', 'cloudlab', { created_at: null }),
+        connection('kept-account', 'kept account', 'cloudlab', { created_at }),
       ],
     });
     await openAccounts();
@@ -255,7 +256,12 @@ describe('Cloud accounts', () => {
     expect(drawer).toHaveTextContent('Added 2h ago by Ada Marsh');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'old account' }));
-    expect(screen.getByRole('dialog', { name: 'old account' })).not.toHaveTextContent('Added');
+    const old = screen.getByRole('dialog', { name: 'old account' });
+    expect(old).not.toHaveTextContent('Added');
+    fireEvent.click(within(old).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'kept account' }));
+    const kept = screen.getByRole('dialog', { name: 'kept account' });
+    expect(within(kept).getByText(/^Added/)).toHaveTextContent(/^Added 2h ago$/);
   });
 
   it('adds an account with its own fields, and says in its row why the check refused it', async () => {

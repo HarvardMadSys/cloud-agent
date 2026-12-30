@@ -1,5 +1,5 @@
 import type { AgentConfigApi, ProvidedModelNoteApi } from '@/lib/api/agents/config';
-import type { ComposerQuotaNotice } from '@/lib/subscriptionQuotaFormat';
+import type { ComposerQuotaNotice } from '@/components/features/agents/subscriptionQuotaFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { formatUsd } from '@/lib/money';

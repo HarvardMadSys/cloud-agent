@@ -17,12 +17,10 @@ vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentRuntimeVersion: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: vi.fn(async () => ({
+    pages: [],
+    documents: {},
   })),
 }));
 vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({

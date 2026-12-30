@@ -376,18 +376,23 @@ def test_mapped_writes_after_a_capture_are_seen(
             assert sandbox.capture() != before
 
 
-def test_a_flush_lets_the_next_mapped_write_move_the_files_times(
-    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(guest_files._libc, "syncfs", real_syncfs)
+def test_writing_a_file_out_lets_the_next_mapped_write_move_its_times(sandbox: Sandbox) -> None:
     file = sandbox.write("mapped", b"a" * 4096)
     with file.open("r+b") as opened, mmap.mmap(opened.fileno(), 4096) as shared:
         shared[0] = 1
         before = file.stat().st_mtime_ns
-        guest_files.flush(opened.fileno())
+        # What a flush does to this file, without the wait for every other one on the disk.
+        real_fsync(opened.fileno())
         time.sleep(0.03)
         shared[1] = 1
         assert file.stat().st_mtime_ns > before
+
+
+def test_a_flush_that_failed_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(guest_files._libc, "syncfs", real_syncfs)
+    with pytest.raises(OSError) as failed:
+        guest_files.flush(-1)
+    assert failed.value.errno == errno.EBADF
 
 
 def test_a_write_in_the_same_tick_as_the_reading_is_seen(
@@ -555,6 +560,7 @@ def test_a_run_that_filled_the_disk_can_be_undone_and_put_back(
     # It had to give its only copy back, so there is no point of this state.
     assert back["now"] is None
     monkeypatch.undo()
+    assert guest_files._libc.syncfs is not real_syncfs  # Or this waits for the machine's disk.
     again = sandbox.capture()
     (sandbox.workspace / "filler").unlink()
     sandbox.run("restore", point=again)

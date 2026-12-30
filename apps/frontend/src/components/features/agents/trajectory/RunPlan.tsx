@@ -6,10 +6,8 @@ import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import type {
-  RecordedFileSelection,
-  RecordedTurnOutputs,
-} from '../conversation/recordedTurnOutputs';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
+import type { RecordedFileSelection } from '../types';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { InlineCode } from './inlineCode';
 import { OutcomeMessage } from './OutcomeMessage';

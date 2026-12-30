@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { ago, configure, noUnknownCalls } from './fixture';
+import { ago, configure, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
 
 const none = { count: 0, paths: [] as string[] };
@@ -87,6 +87,7 @@ test.describe('on a touch screen', () => {
       .getByRole('tooltip')
       .filter({ hasText: 'The files before this run were not saved: they are too large.' });
     await expect(reason).toBeHidden();
+    await outlineGone(page);
     // Playwright takes an aria-disabled button for one that cannot be tapped.
     await restore.tap({ force: true });
     await expect(reason).toBeVisible();

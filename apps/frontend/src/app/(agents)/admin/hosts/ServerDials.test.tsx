@@ -28,7 +28,7 @@ function card(over: Partial<ServerEntry> = {}) {
     source: 'CloudLab',
     status: () => 'Online',
     selected: false,
-    sandboxes: 1,
+    sandboxes: { running: 1, stopped: 0 },
     load: load(),
     open: true,
     making: false,
@@ -48,7 +48,7 @@ describe('a group of machines', () => {
     name,
     host: index === 0 ? 'host-one' : null,
     status: index === 0 ? 'Online' : 'Awaiting agent',
-    sandboxes: index === 0 ? 4 : 0,
+    sandboxes: { running: 0, stopped: index === 0 ? 4 : 0 },
     load:
       index === 0 ? load({ slots: { text: '2 / 4', title: null, running: 2, limit: 4 } }) : null,
     open: index === 0,
@@ -62,7 +62,7 @@ describe('a group of machines', () => {
     expect(shown.getByText('3 of 8')).toBeInTheDocument();
     const list = within(shown.getByRole('list', { name: 'Nodes of node-a' }));
     const one = within(list.getByRole('listitem', { name: 'one' }));
-    for (const text of ['Online', '4 sandboxes', '2 of 4', '41%', '86%'])
+    for (const text of ['Online', '4 sandboxes stopped', '2 of 4', '41%', '86%'])
       expect(one.getByText(text)).toBeInTheDocument();
     expect(one.getByRole('link', { name: 'one' })).toHaveAttribute(
       'href',
@@ -70,6 +70,7 @@ describe('a group of machines', () => {
     );
     const two = within(list.getByRole('listitem', { name: 'two' }));
     expect(two.getByText('Awaiting agent')).toBeInTheDocument();
+    expect(two.getByText('No sandboxes')).toBeInTheDocument();
     expect(two.getAllByText('not measured')).toHaveLength(2);
     // Nothing has reported from it, so its link leads to the group.
     expect(two.getByRole('link', { name: 'two' })).toHaveAttribute(
@@ -115,7 +116,7 @@ describe("a server's card", () => {
       '/admin/servers/alloc-1',
     );
     const words = ['Online', 'CloudLab', 'Current target', '3 of 8', '41%', '86%'];
-    for (const text of [...words, 'Renewal was refused.', '1 sandbox', 'No lease'])
+    for (const text of [...words, 'Renewal was refused.', '1 sandbox running', 'No lease'])
       expect(shown.getByText(text)).toBeInTheDocument();
   });
 

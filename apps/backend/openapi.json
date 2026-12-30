@@ -15193,6 +15193,16 @@
             ],
             "title": "Created At"
           },
+          "creation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeCreation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "desired_state": {
             "enum": [
               "present",
@@ -15358,6 +15368,7 @@
           "created_at",
           "predecessor_id",
           "rotation",
+          "creation",
           "revision",
           "policy_revision",
           "management_mode",
@@ -15797,6 +15808,62 @@
           "connection"
         ],
         "title": "ComputeConnectionResponse",
+        "type": "object"
+      },
+      "ComputeCreation": {
+        "description": "The operation that adds a server, until it succeeds or the server's release is asked for.",
+        "properties": {
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "can_retry": {
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "acquire",
+              "import"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "blocked",
+              "succeeded",
+              "failed",
+              "unknown",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "message",
+          "blocked_reasons",
+          "can_retry"
+        ],
+        "title": "ComputeCreation",
         "type": "object"
       },
       "ComputeDeploymentProfileResponse": {
@@ -16668,7 +16735,7 @@
         "type": "object"
       },
       "ComputeServerHost": {
-        "description": "A runner Host, and whether it takes new work.",
+        "description": "A runner Host, and whether it takes new work.\n\n``running_sandboxes`` and ``stopped_sandboxes`` count what the Sandboxes page lists under each.\n``retained_groups`` counts every sandbox that a release has to settle, also one that never\nstarted.",
         "properties": {
           "allocation_id": {
             "anyOf": [
@@ -16739,6 +16806,10 @@
             "title": "Retained Groups",
             "type": "integer"
           },
+          "running_sandboxes": {
+            "title": "Running Sandboxes",
+            "type": "integer"
+          },
           "sandbox_manager_url": {
             "anyOf": [
               {
@@ -16779,6 +16850,10 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "stopped_sandboxes": {
+            "title": "Stopped Sandboxes",
+            "type": "integer"
           }
         },
         "required": [
@@ -16795,6 +16870,8 @@
           "physical_host",
           "sandbox_manager_url",
           "retained_groups",
+          "running_sandboxes",
+          "stopped_sandboxes",
           "allows_new_groups",
           "allows_claims"
         ],

@@ -14,8 +14,8 @@ import {
   endFirstLook,
   isFirstLook,
   markConversationRead,
-  useConversationReadState,
-} from './useConversationReadState';
+} from '../conversationReceipts';
+import { useConversationReadState } from './useConversationReadState';
 
 vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(),

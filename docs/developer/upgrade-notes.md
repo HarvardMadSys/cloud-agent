@@ -1354,7 +1354,7 @@ are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `
 them `attempt_telemetry` in a turn's row. An API client reads `GET
 /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream`
 and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
-app](web-app.md)). A proxy of your own must pass
+app](web-sidebar.md#conversation-history-api)). A proxy of your own must pass
 `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
 edge](operations.md#the-edge-and-request-logs)).
 
@@ -1393,6 +1393,27 @@ waits at most five seconds for the lock of each table. The index is built
 `CONCURRENTLY`, so that messages can be added meanwhile. If the build is
 interrupted, run the migration again. The control plane being replaced serves on
 it. The downgrade drops the columns.
+
+### A check before the old events can go
+
+A later release deletes the events and resource reports that logs were made of
+before hosts wrote them. This command makes each of those logs again and compares it
+with the stored one:
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.check_trajectories
+```
+
+It changes nothing and can run beside the control plane. It also looks for each value of
+an event or a report in the log. For a log that differs it prints the attempt with the
+spans and the fields, but not what they say. The last line has the sums. The status is 1
+if a log differs, is still to be made or is of a turn that still runs. Then the events
+are needed, so report it before you update to the release that deletes them.
+
+After the update the control plane makes the logs of earlier turns again, in the
+background. They then have some values that were left out, such as the model that a
+Codex subagent was started with. Until that is done, the command counts these logs as
+still to be made.
 
 ### The control plane decides whether a turn is tried again
 

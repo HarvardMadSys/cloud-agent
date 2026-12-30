@@ -19,8 +19,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
@@ -101,6 +101,54 @@ describe('a managed server', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Release server' }));
     const dialog = within(screen.getByRole('dialog', { name: `Release ${NAME}?` }));
     expect(dialog.getByText('Cloud Agent stops using it.', { exact: false })).toBeInTheDocument();
+  });
+
+  it('says why a creation stopped that no list of operations has, and gives no other advice', async () => {
+    answerPool(pool([]), [
+      managed({
+        name: 'Stopped server',
+        state: 'unknown',
+        external_id: null,
+        nodes: [],
+        management_mode: 'observe',
+        creation: {
+          id: 'op-0',
+          kind: 'acquire',
+          state: 'failed',
+          message: 'The provider has no free machine of this kind.',
+          blocked_reasons: [],
+          can_retry: true,
+        },
+      }),
+    ]);
+    openServer('resource-a');
+    await serverShown('Stopped server');
+    const setup = screen.getByRole('region', { name: 'Setup needs attention' });
+    expect(setup).toHaveTextContent('Setup stopped. Retry the setup, or remove the server.');
+    expect(setup).toHaveTextContent('The provider has no free machine of this kind.');
+    expect(screen.queryByText(/Agent not installed/)).toBeNull();
+  });
+
+  it('says so at its head too while the host written down for it has never reported', async () => {
+    answerPool(pool([host({ status: 'enrolling', enrolled: false, last_heartbeat_at: null })]), [
+      managed({
+        creation: {
+          id: 'op-0',
+          kind: 'acquire',
+          state: 'blocked',
+          message: 'Host deployment needs attention.',
+          blocked_reasons: [{ code: 'kvm', message: 'KVM is required for sandbox isolation.' }],
+          can_retry: true,
+        },
+      }),
+    ]);
+    openServer('resource-a');
+    await serverShown(NAME);
+    expect(screen.getByRole('region', { name: 'Setup needs attention' })).toHaveTextContent(
+      'Setup stopped. Fix the server, then retry the setup.KVM is required for sandbox isolation.',
+    );
+    expect(screen.getByText('Setup stopped')).toBeInTheDocument();
+    expect(screen.queryByText(/enrolling/i)).toBeNull();
   });
 
   it('confirms permanent cleanup of a pending server, then leaves for the list', async () => {
