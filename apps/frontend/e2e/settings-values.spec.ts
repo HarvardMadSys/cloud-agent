@@ -230,6 +230,29 @@ const fingerHeight = (control: Locator) =>
     return to - from;
   });
 
+for (const width of [1440, 390])
+  test(`long terms that cannot be changed here take a few lines at ${width}px`, async ({
+    page,
+  }) => {
+    const value = Array.from({ length: 200 }, (_, at) => `${at + 1}. A term of service.`).join(
+      '\n',
+    );
+    server = new SettingsServer({
+      'application/accounts.terms_text': { value, read_only: 'Set by the files of the site' },
+    });
+    await server.route(page);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/admin/settings/sign-in');
+    const terms = row(page, 'accounts.terms_text');
+    const height = () => terms.evaluate((element) => element.getBoundingClientRect().height);
+    await expect(terms).toContainText('1. A term of service.');
+    expect(await height()).toBeLessThan(200);
+    await terms.getByRole('button', { name: 'Show all' }).click();
+    expect(await height()).toBeGreaterThan(2000);
+    await terms.getByRole('button', { name: 'Show less' }).click();
+    expect(await height()).toBeLessThan(200);
+  });
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, isMobile: true });
 

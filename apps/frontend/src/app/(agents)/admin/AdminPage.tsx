@@ -23,8 +23,8 @@ export function AdminPage({
   /** Names the browser's tab and brings the console's notices; a page without one does neither. */
   section?: AdminSectionKey;
   /**
-   * The page's own name in the browser's tab, for one of several in a section. The page of a person,
-   * a team or a message says only which kind it is, since the browser's history keeps the name.
+   * The page's own name in the browser's tab, for one of several in a section. The page of a
+   * person, a team or a message says only which kind it is: the browser's history keeps the title.
    */
   page?: string;
   /** The page is in the administrator's language; the others are in English. */

@@ -48,7 +48,7 @@ export function AmountField({
   value,
   onChange,
   unit,
-  whole = false,
+  whole,
   minimum = Number.NEGATIVE_INFINITY,
   maximum = Number.POSITIVE_INFINITY,
   label,
