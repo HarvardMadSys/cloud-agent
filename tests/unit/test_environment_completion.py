@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import array
+import builtins
 import contextlib
 import fcntl
 import os
@@ -21,7 +22,7 @@ from types import SimpleNamespace
 import pytest
 
 from cloud_agent_host import environment_process
-from cloud_agent_host.bounded_output import OutputPump, TextTail
+from cloud_agent_host.bounded_output import OUTPUT_QUEUE_ITEMS, OutputPump, TextTail
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost, SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError, _PopenProcess
 from cloud_agent_host.environment_preparation import run_step
@@ -29,7 +30,7 @@ from cloud_agent_host.environment_process import EnvironmentProcess
 
 #: What a guest wait exits with when no receipt came (``environment_process._WAIT``).
 NOT_YET = 3
-from cloud_agent_host.setup import _Output, run_setup
+from cloud_agent_host.setup import CHECK_INTERVAL_S, SCRIPT_OUTPUT_WAIT_S, _Output, run_setup
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 #: How long a script's last output takes to arrive once its receipt is read:
@@ -37,9 +38,6 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 _IN_FLIGHT_S = 0.03
 _SECRET = "demo-secret-123456"
 _SERVICE = {"chatty": b"service output\n", "flood": b"x" * 65536}
-#: The wait for a start's counted bytes where a test waits it out, shorter
-#: than ``SCRIPT_OUTPUT_WAIT_S`` for speed.
-_OUTPUT_WAIT_S = 0.3
 
 
 def _eventually(check, seconds=5.0):
@@ -47,6 +45,37 @@ def _eventually(check, seconds=5.0):
     while not check():
         assert time.monotonic() < deadline
         time.sleep(0.01)
+
+
+class _TurnedClock:
+    """A monotonic clock that moves only when the test moves it."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The clock of the host's run. A run that waits on it for a limit does not end by itself."""
+    turned = _TurnedClock()
+    monkeypatch.setattr("cloud_agent_host.setup.time", turned)
+    return turned
+
+
+def _pass_waits(monkeypatch, clock, silent):
+    """While ``silent()``, each wait of a run for output passes on ``clock`` alone and brings nothing."""
+    get = _Output.get
+
+    def pass_wait(output, timeout):
+        if not silent():
+            return get(output, timeout)
+        clock.now += timeout
+        raise queue.Empty
+
+    monkeypatch.setattr(_Output, "get", pass_wait)
 
 
 class _Script:
@@ -60,7 +89,6 @@ class _Script:
         service=None,
         after=b"",
         in_flight=_IN_FLIGHT_S,
-        runs_for=0.0,
         runs_until=None,
         missing=0,
         escapes=False,
@@ -74,7 +102,6 @@ class _Script:
         self.escapes = escapes
         self.done = threading.Event()
         self.in_flight = in_flight
-        self.runs_for = runs_for
         self.runs_until = runs_until
         # The receipt counts bytes that never arrive.
         self.counted = len(self.printed[0]) + sum(map(len, self.last)) + missing
@@ -83,13 +110,11 @@ class _Script:
         self.ended = threading.Event()
         self.read = threading.Event()
         self.killed = threading.Event()
-        self.read_at = None
         self.service_chunks = 0
         self.kills = 0
 
     def byte_chunks(self):
         yield from self.printed
-        time.sleep(self.runs_for)
         if self.runs_until is not None:
             self.runs_until.wait(30)
         self.ended.set()
@@ -111,9 +136,7 @@ class _Script:
     def poll(self):
         if not self.ended.is_set():
             return None
-        if self.read_at is None:
-            self.read_at = time.monotonic()
-            self.script_bytes = self.counted
+        self.script_bytes = self.counted
         self.read.set()
         return self.code
 
@@ -151,22 +174,13 @@ def scripts():
         script.done.set()
 
 
-def _start(script, phase, output, *, on_output=None, timeout_s=60, cancel=None):
-    """Run ``script`` as ``phase`` beside the test: its result, and when it came after its receipt."""
+def _beside(run_it) -> Future:
+    """What ``run_it`` returns, run beside the test: one that never ends fails instead of hanging."""
     finished: Future = Future()
 
     def run():
         try:
-            result = run_setup(
-                script="./script",
-                backend=_ScriptBackend(script),
-                timeout_s=timeout_s,
-                secrets={"TOKEN": _SECRET},
-                on_output=on_output or output.append,
-                cancel=cancel,
-                phase=phase,
-            )
-            finished.set_result((result, time.monotonic() - script.read_at))
+            finished.set_result(run_it())
         except Exception as exc:
             finished.set_exception(exc)
 
@@ -174,26 +188,40 @@ def _start(script, phase, output, *, on_output=None, timeout_s=60, cancel=None):
     return finished
 
 
+def _start(script, phase, output, *, on_output=None, timeout_s=60, cancel=None):
+    """Run ``script`` as ``phase`` beside the test."""
+    return _beside(
+        lambda: run_setup(
+            script="./script",
+            backend=_ScriptBackend(script),
+            timeout_s=timeout_s,
+            secrets={"TOKEN": _SECRET},
+            on_output=on_output or output.append,
+            cancel=cancel,
+            phase=phase,
+        )
+    )
+
+
 def _run(script, phase, output, **options):
-    """Run ``script`` as ``phase``; return its result and when it returned after its receipt."""
-    # A run that never hands its stream over fails here instead of hanging.
+    """Run ``script`` as ``phase``; return its result."""
     return _start(script, phase, output, **options).result(timeout=10)
 
 
 @pytest.mark.parametrize("service", [None, "flood"])
-def test_a_start_scripts_output_ends_exactly_where_its_receipt_counts(scripts, service):
+def test_a_start_scripts_output_ends_exactly_where_its_receipt_counts(scripts, clock, service):
     script = scripts(code=0, last=f"listening with {_SECRET}\n", service=service)
     output = []
 
-    result, handed_over = _run(script, "start", output)
+    result = _run(script, "start", output)
 
     assert result.exit_code == 0
     # A secret wholly inside the count is masked; nothing past it is kept.
     assert "".join(output) == "working\nlistening with [secret:TOKEN]\n"
     # A started service keeps running, and gets its stream once the counted
-    # bytes have crossed the exec, not after a second of its own output.
+    # bytes have crossed the exec, not after a second of its own output: that
+    # second never passes here.
     assert not script.killed.is_set()
-    assert handed_over < _IN_FLIGHT_S + 0.25
 
 
 def test_the_split_counts_raw_bytes_before_decoding_and_masking(scripts):
@@ -205,7 +233,7 @@ def test_the_split_counts_raw_bytes_before_decoding_and_masking(scripts):
     script.counted = len(b"working h\xc3\xa9llo ") + len(last)
     output = []
 
-    result, _ = _run(script, "start", output)
+    result = _run(script, "start", output)
 
     assert result.exit_code == 0
     assert "".join(output) == "working héllo é � [secret:TOKEN] ✓\n"
@@ -267,109 +295,125 @@ def test_a_character_cut_at_the_count_is_not_shown(scripts):
     script = scripts(code=0, last=b"caf\xc3", service="chatty", after=b"\xa9 service\n")
     output = []
 
-    result, _ = _run(script, "start", output)
+    result = _run(script, "start", output)
 
     assert result.exit_code == 0
     assert "".join(output) == "working\ncaf"
 
 
-def test_a_rest_cut_at_the_deadline_shows_nothing_held_back(scripts):
+def test_a_rest_cut_at_the_deadline_shows_nothing_held_back(scripts, clock, monkeypatch):
     # A writer the reap did not reach began a secret and went quiet: the rest
     # is cut at the deadline, not ended, so the start of the secret stays hidden.
     script = scripts(
         code=1, last="error: it failed\n", service="silent", escapes=True, after=b"token demo-se"
     )
+    monkeypatch.setattr("cloud_agent_host.setup.REST_OUTPUT_S", 3600)
     output = []
 
-    result, _ = _run(script, "setup", output, timeout_s=0.5)
+    def report(text):
+        output.append(text)
+        if "token " in text:
+            clock.now = 59.8
+
+    result = _run(script, "setup", output, on_output=report, timeout_s=60)
 
     assert result.exit_code == 1
     assert "".join(output) == "working\nerror: it failed\ntoken "
     assert "demo" not in result.detail
 
 
-def test_the_rest_of_a_reaped_phase_is_read_no_longer_than_its_deadline(scripts):
+def test_the_rest_of_a_reaped_phase_is_read_no_longer_than_its_deadline(
+    scripts, clock, monkeypatch
+):
     # A writer the reap did not reach keeps the stream flowing.
     script = scripts(code=1, last="error: it failed\n", service="chatty", escapes=True)
+    monkeypatch.setattr("cloud_agent_host.setup.REST_OUTPUT_S", 3600)
     output = []
-    started = time.monotonic()
+    run = _start(script, "setup", output, timeout_s=60)
+    _eventually(lambda: "error: it failed\n" in "".join(output))
 
-    result, _ = _run(script, "setup", output, timeout_s=0.5)
+    clock.now = 59.0
+    shown = len(output)
+    _eventually(lambda: len(output) > shown + 3)
+    assert not run.done()
+    clock.now = 60.0
 
-    assert result.exit_code == 1
-    assert time.monotonic() - started < 0.5 + 0.3
+    assert run.result(timeout=10).exit_code == 1
     assert "working\nerror: it failed\n" in "".join(output)
 
 
-def test_a_start_whose_service_output_was_read_first_hands_over_at_once(scripts):
+def test_a_start_whose_service_output_was_read_first_hands_over_at_once(scripts, clock):
     # The service wrote after the script's end, and that was read before the
     # receipt was: the stream is past the count already.
-    script = scripts(code=0, last=b"", service="chatty", in_flight=0, runs_for=0.2)
+    ends = threading.Event()
+    script = scripts(code=0, last=b"", service="chatty", in_flight=0, runs_until=ends)
     script.printed = [b"working\n", b"listening\n", b"service output\n"]
     script.counted = len(b"working\nlistening\n")
     output = []
+    run = _start(script, "start", output)
+    _eventually(lambda: "service output\n" in output)
+    ends.set()
 
-    result, handed_over = _run(script, "start", output)
+    # No time passes here, so a wait for more bytes would not end.
+    result = run.result(timeout=10)
 
     assert result.exit_code == 0
     # What was read before the receipt stays the step's; nothing after it is.
     assert "".join(output) == "working\nlistening\nservice output\n"
-    assert handed_over < 0.2
 
 
-def test_a_start_whose_counted_bytes_never_arrive_hands_over_after_its_wait(scripts, monkeypatch):
-    monkeypatch.setattr("cloud_agent_host.setup.SCRIPT_OUTPUT_WAIT_S", _OUTPUT_WAIT_S)
+def test_a_start_whose_counted_bytes_never_arrive_hands_over_after_its_wait(
+    scripts, clock, monkeypatch
+):
     script = scripts(code=0, last="listening\n", service="silent", missing=10)
     output = []
+    _pass_waits(monkeypatch, clock, lambda: "listening\n" in "".join(output))
 
-    result, handed_over = _run(script, "start", output)
+    result = _run(script, "start", output)
 
     assert result.exit_code == 0
     assert "".join(output) == "working\nlistening\n"
-    assert _OUTPUT_WAIT_S - 0.1 < handed_over < _OUTPUT_WAIT_S + 0.5
+    assert clock.now == pytest.approx(SCRIPT_OUTPUT_WAIT_S, abs=1.5 * CHECK_INTERVAL_S)
 
 
-def test_a_start_whose_stream_ends_short_of_its_count_is_finished(scripts):
+def test_a_start_whose_stream_ends_short_of_its_count_is_finished(scripts, clock):
     # No service holds the stream, and it ends before the count: it is over,
-    # so even the "[" held back for a mask marker is shown, and at once.
+    # so even the "[" held back for a mask marker is shown, and at once: no
+    # wait for the rest of the count could end here.
     script = scripts(code=0, last="listening on [", missing=10)
     output = []
     draining = {t for t in threading.enumerate() if t.name == "environment-service-output"}
 
-    result, handed_over = _run(script, "start", output)
+    result = _run(script, "start", output)
 
     assert result.exit_code == 0
     assert "".join(output) == "working\nlistening on ["
-    assert handed_over < 0.25
     # Nothing is left to drain an ended stream.
     started = {t for t in threading.enumerate() if t.name == "environment-service-output"}
     assert not started - draining
 
 
-def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts, monkeypatch):
+def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts, clock):
     # Reporting the first of the counted bytes takes longer than their whole
     # wait, while the rest, and the service's output, queue behind them.
-    monkeypatch.setattr("cloud_agent_host.setup.SCRIPT_OUTPUT_WAIT_S", _OUTPUT_WAIT_S)
     script = scripts(code=0, last=["error: first\n", "error: second\n"], service="chatty")
     output = []
 
     def report(text):
         output.append(text)
         if "first" in text:
-            time.sleep(_OUTPUT_WAIT_S + 0.3)
+            clock.now += 2 * SCRIPT_OUTPUT_WAIT_S
 
-    result, _ = _run(script, "start", output, on_output=report)
+    result = _run(script, "start", output, on_output=report)
 
     assert result.exit_code == 0
     assert "".join(output) == "working\nerror: first\nerror: second\n"
 
 
 @pytest.mark.parametrize("by", ["deadline", "cancel"])
-def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, monkeypatch, by):
+def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, clock, monkeypatch, by):
     # The counted bytes take longer to arrive than the test runs, and the wait for them is
     # longer than the time limit.
-    clock = _TurnedClock()
-    monkeypatch.setattr("cloud_agent_host.setup.time", clock)
     monkeypatch.setattr("cloud_agent_host.setup.SCRIPT_OUTPUT_WAIT_S", 3600)
     ends, stopped = threading.Event(), threading.Event()
     script = scripts(code=0, last="listening\n", service="chatty", in_flight=60, runs_until=ends)
@@ -391,7 +435,7 @@ def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, monkeypatch, by):
 
     # The script succeeded before either came: its result stands, and the
     # service it started keeps the stream.
-    result, _ = run.result(timeout=10)
+    result = run.result(timeout=10)
     assert result.exit_code == 0
     assert "".join(output) == "working\n"
     assert not script.killed.is_set()
@@ -407,11 +451,11 @@ def test_a_report_that_fails_during_a_start_hand_over_leaves_the_service_drained
     with pytest.raises(RuntimeError, match="503"):
         _run(script, "start", [], on_output=report)
 
-    # The service runs on, and its pipe keeps flowing.
-    assert not script.killed.is_set()
+    # The service runs on, and its pipe keeps flowing: it writes more than the
+    # queue holds if nothing reads it.
     written = script.service_chunks
-    time.sleep(0.3)
-    assert script.service_chunks > written + 3
+    _eventually(lambda: script.service_chunks > written + 2 * OUTPUT_QUEUE_ITEMS)
+    assert not script.killed.is_set()
 
 
 def test_a_report_that_fails_after_a_failed_phase_leaves_it_reaped(scripts):
@@ -437,7 +481,7 @@ def test_a_failing_scripts_last_lines_survive_a_process_it_left_writing(scripts,
     script = scripts(code=1, last=f"error: {_SECRET} was refused\n[", service=service)
     output = []
 
-    result, _ = _run(script, phase, output)
+    result = _run(script, phase, output)
 
     assert result.exit_code == 1
     # Reaped once, as soon as the receipt came and before the script's last
@@ -448,8 +492,8 @@ def test_a_failing_scripts_last_lines_survive_a_process_it_left_writing(scripts,
     assert result.detail == "working\nerror: [secret:TOKEN] was refused\n["
 
 
-def test_an_idle_stream_is_looked_at_every_check_interval():
-    killed = threading.Event()
+def test_an_idle_stream_is_looked_at_every_check_interval(clock, monkeypatch):
+    cancel, killed = threading.Event(), threading.Event()
     polls = []
 
     class _Idle:
@@ -460,7 +504,9 @@ def test_an_idle_stream_is_looked_at_every_check_interval():
             yield from ()
 
         def poll(self):
-            polls.append(time.monotonic())
+            polls.append(clock.now)
+            if clock.now >= 0.6:
+                cancel.set()
 
         def wait(self):
             return 137
@@ -471,15 +517,16 @@ def test_an_idle_stream_is_looked_at_every_check_interval():
         def stderr_text(self):
             return ""
 
-    cancel = threading.Event()
-    threading.Timer(0.6, cancel.set).start()
+    _pass_waits(monkeypatch, clock, lambda: True)
 
-    result = run_setup(
-        script="./script",
-        backend=_ScriptBackend(_Idle()),
-        cancel=cancel,
-        phase="setup",
-    )
+    result = _beside(
+        lambda: run_setup(
+            script="./script",
+            backend=_ScriptBackend(_Idle()),
+            cancel=cancel,
+            phase="setup",
+        )
+    ).result(timeout=10)
 
     assert result.exit_code == 130
     # A receipt the guest saw waits for the loop's next look, so the loop
@@ -744,7 +791,9 @@ def local(tmp_path):
     made.reap()
 
 
-def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local, tmp_path, monkeypatch):
+def test_a_start_with_the_real_helper_hands_over_at_its_last_line(
+    local, tmp_path, clock, monkeypatch
+):
     taken = tmp_path / "taken"
     poll = EnvironmentProcess.poll
 
@@ -776,14 +825,16 @@ def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local, tmp_pat
     )
     output = []
 
-    result = run_setup(
-        script=script,
-        backend=local,
-        timeout_s=30,
-        on_output=output.append,
-        phase="start",
-    )
-    returned = time.time()
+    # No time passes for the host, so it can hand over by the count alone.
+    result = _beside(
+        lambda: run_setup(
+            script=script,
+            backend=local,
+            timeout_s=30,
+            on_output=output.append,
+            phase="start",
+        )
+    ).result(timeout=30)
 
     assert result.exit_code == 0
     # The host took the end through EnvironmentProcess.poll. If it ever took it
@@ -797,7 +848,6 @@ def test_a_start_with_the_real_helper_hands_over_at_its_last_line(local, tmp_pat
     assert "svc\n" in shown.split("last-line\n", 1)[0]
     assert "last-line\n" in shown
     assert shown.split("last-line\n", 1)[1].count("svc\n") == 0
-    assert returned - local.status.stat().st_mtime < 0.5
 
 
 def test_a_failing_scripts_error_survives_a_chatty_leftover_with_the_real_helper(local):
@@ -839,21 +889,47 @@ def test_a_guest_wait_runs_isolated_as_the_phase_identity_with_only_its_receipt(
     assert kwargs["timeout_s"] == 40
 
 
-def test_completion_is_noticed_within_a_guest_check(guest):
+def test_completion_is_noticed_by_the_guest_wait_that_runs(guest, monkeypatch):
+    # The end of the wait is the news: the host waits for nothing after it.
+    monkeypatch.setattr(environment_process, "_RETRY_S", 3600)
     process = guest.spawn_environment_script(phase="start", script="./serve &", env={})
     assert process.poll() is None
     time.sleep(0.3)
 
     guest.write_receipt("0 42")
-    written = time.monotonic()
-    while (code := process.poll()) is None:
-        assert time.monotonic() - written < 5
-        time.sleep(0.005)
+    _eventually(lambda: process.poll() is not None)
 
-    assert (code, process.script_bytes) == (0, 42)
-    # One check every 50 ms and the wait's own exit.
-    assert time.monotonic() - written < 0.25
+    assert (process.poll(), process.script_bytes) == (0, 42)
     assert guest.limits() == ["30"]
+
+
+def test_a_guest_wait_looks_for_the_receipt_every_50_ms(tmp_path, monkeypatch, capfdbinary):
+    status = tmp_path / "status"
+    clock = _TurnedClock()
+    looked = []
+
+    def sleep(seconds):
+        looked.append(clock.now)
+        clock.now += seconds
+        if clock.now >= 0.6:
+            status.write_text("0 42")
+
+    clock.sleep = sleep
+
+    def imported(name, *options):
+        return clock if name == "time" else __import__(name, *options)
+
+    monkeypatch.setattr(sys, "argv", ["-c", str(status), "30"])
+
+    with pytest.raises(SystemExit) as ended:
+        exec(
+            environment_process._WAIT, {"__builtins__": {**vars(builtins), "__import__": imported}}
+        )
+
+    assert (ended.value.code, capfdbinary.readouterr().out) == (0, b"0 42")
+    # It ends at the first look after the receipt.
+    assert clock.now < 0.7
+    assert len(looked) >= 12
 
 
 def test_a_guest_wait_that_runs_out_is_followed_by_the_next(guest, monkeypatch):
@@ -873,16 +949,6 @@ def test_a_guest_wait_that_runs_out_is_followed_by_the_next(guest, monkeypatch):
     assert 4 <= len(guest.calls) <= 12
     assert set(guest.limits()) == {"0.2"}
     assert guest.most_at_once == 1
-
-
-class _TurnedClock:
-    """A monotonic clock that moves only when the test moves it."""
-
-    def __init__(self):
-        self.now = 0.0
-
-    def monotonic(self):
-        return self.now
 
 
 @pytest.mark.parametrize("ending", [137, NOT_YET])
