@@ -53,6 +53,7 @@ export function autoscalingPool(
     },
     members: [],
     profile_reservations: [],
+    observed_at: new Date().toISOString(),
   };
 }
 
