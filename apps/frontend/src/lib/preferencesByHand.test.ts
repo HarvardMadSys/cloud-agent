@@ -15,7 +15,7 @@ const STORES = [
   'components/features/agents/composer/useComposerDraft.ts',
   'components/features/agents/conversation/sideChatStorage.ts',
   'components/features/agents/conversation/useSideChatSession.ts',
-  'components/features/agents/sidebar/useConversationReadState.ts',
+  'components/features/agents/conversationReceipts.ts',
   // A count of the requests just sent, shared by the tabs and never drawn from.
   'components/features/agents/sidebar/readsPace.ts',
   // What Nimbo has said, read as it is changed and never drawn from. A browser that keeps nothing

@@ -6,7 +6,10 @@ import { Button } from '@/components/ui/Button';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { PopupChevron } from '@/components/ui/PopupChevron';
 import type { KeptSignIn, SubscriptionSnapshot } from '@/lib/api/subscriptionLogins';
-import { accountPlanName, quotaSummaryWindow } from '@/lib/subscriptionQuotaFormat';
+import {
+  accountPlanName,
+  quotaSummaryWindow,
+} from '@/components/features/agents/subscriptionQuotaFormat';
 import { SubscriptionMark } from '../agents/SubscriptionMark';
 import { SettingsRow } from '@/components/ui/SettingsRows';
 import { QuotaSummary, SubscriptionQuotaBars } from './SubscriptionQuotaBars';

@@ -12,7 +12,7 @@ import {
   formatSnapshotUpdated,
   remainingQuotaPercent,
   quotaSummaryWindow,
-} from '@/lib/subscriptionQuotaFormat';
+} from '@/components/features/agents/subscriptionQuotaFormat';
 import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { SubscriptionQuotaBars } from './SubscriptionQuotaBars';
 

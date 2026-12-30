@@ -6,6 +6,7 @@ Its update waits for the turns it runs, so those must be able to end.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
@@ -217,8 +218,12 @@ async def test_a_sign_in_goes_on_to_a_host_that_can_serve_it(
             "status": "online",
             "sandbox_manager_url": old_host,
             "runtime_versions_available": {"claude": ["1"]},
+            "last_seen_at": seen,
         }
-        for name in ("not-updated", "updated")
+        for name, seen in (
+            ("not-updated", datetime(2026, 1, 1, 0, 1, tzinfo=UTC)),
+            ("updated", datetime(2026, 1, 1, tzinfo=UTC)),
+        )
     ]
     held: list[str] = []
     logins = SimpleNamespace(
