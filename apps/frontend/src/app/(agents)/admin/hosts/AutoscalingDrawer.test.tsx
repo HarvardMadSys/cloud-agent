@@ -1,12 +1,25 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
+import { APIError } from '@/lib/utils/errors';
+import {
+  retryAutoscaling,
+  type CloudLabAutoscalingMember,
+  type CloudLabAutoscalingSnapshot,
+} from '@/lib/api/compute';
 import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 
+import { answeredNow, type PoolAnswer } from '../reads/servers';
 import { AutoscalingDrawer } from './AutoscalingDrawer';
+
+vi.mock('@/lib/api/compute', async (original) => ({
+  ...(await original<typeof import('@/lib/api/compute')>()),
+  retryAutoscaling: vi.fn(),
+}));
 
 const NOON = '2026-10-11T12:00:00Z';
 const LATER = '2026-10-11T12:05:00Z';
@@ -16,6 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   vi.useRealTimers();
 });
 
@@ -23,8 +37,30 @@ const NAMES = new Map([['a', 'cedar']]);
 
 function open(data: CloudLabAutoscalingSnapshot | null, error: string | null = null) {
   const onClose = vi.fn();
-  render(<AutoscalingDrawer read={{ data, error }} names={NAMES} onClose={onClose} />);
+  render(<Opened first={data} error={error} onClose={onClose} />);
   return onClose;
+}
+
+/** Reads the pool again: what it takes is given the newer answer. */
+const reread = vi.fn<(replace: (pool: PoolAnswer) => void) => void>();
+function Opened({
+  first,
+  error,
+  onClose,
+}: {
+  first: CloudLabAutoscalingSnapshot | null;
+  error: string | null;
+  onClose: () => void;
+}) {
+  const [data, replace] = useState(() => first && answeredNow(first));
+  const [closed, setClosed] = useState(false);
+  if (closed) return null;
+  const read = { data, error, replace, retry: () => reread(replace) };
+  const close = () => {
+    setClosed(true);
+    onClose();
+  };
+  return <AutoscalingDrawer read={read} names={NAMES} onClose={close} />;
 }
 
 /** A row's value, by its label. */
@@ -153,6 +189,32 @@ describe('the drawer of auto-scaling', () => {
     expect(screen.getByText(/has no confirmed limit is not counted/)).toBeInTheDocument();
   });
 
+  it('says when the controller looked by the clock of the server', () => {
+    // The browser's is a quarter of an hour ahead.
+    vi.setSystemTime(Date.parse(LATER) + 15 * 60_000);
+    open({ ...autoscalingPool({}, { observed_at: NOON }), observed_at: LATER });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Observed 5m ago');
+    expect(screen.getByText('On')).toBeInTheDocument();
+  });
+
+  it('leads to the account whose token it waits for', () => {
+    const why = 'The pool adds and removes no servers until its account Main has its token again.';
+    const stopped = {
+      blocker_code: 'account_needs_token',
+      blocker_message: why,
+      last_decision: { action: 'blocked', reason: 'account_needs_token', account: 'Main' },
+    };
+    open(autoscalingPool({ connection_id: 'main' }, stopped));
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/admin/settings/servers/cloud-accounts?edit=main',
+    );
+    cleanup();
+    open(autoscalingPool({ connection_id: 'main', enabled: false }, stopped));
+    expect(screen.queryByRole('link', { name: 'Open the account' })).not.toBeInTheDocument();
+  });
+
   it('says that the controller has stopped looking, and what it said last', () => {
     const blocker = { blocker_code: 'acquire_blocked', blocker_message: 'Decide about cedar.' };
     open(autoscalingPool({}, { observed_at: '2026-10-11T09:00:00Z', ...blocker }));
@@ -197,6 +259,109 @@ describe('the drawer of auto-scaling', () => {
     expect(screen.getAllByText(/No SSH keys/)).toHaveLength(1);
     expect(fact('Failed servers')).toHaveTextContent(/^3 in a rowOct/);
     expect(fact('Last decision')).toHaveTextContent('No new server');
+  });
+
+  describe('Try again', () => {
+    const failed = (count: number) => ({
+      last_decision: { action: count ? 'blocked' : 'steady', failed_servers: { count } },
+    });
+    const stopped = { blocker_code: 'failed_servers', blocker_message: 'Three failed.' };
+    const button = () => screen.queryByRole('button', { name: 'Try again' });
+
+    it('starts the pool that failed servers have stopped', async () => {
+      let answer = (_: CloudLabAutoscalingSnapshot) => {};
+      vi.mocked(retryAutoscaling).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      act(() => button()!.focus());
+      fireEvent.click(button()!);
+      fireEvent.click(button()!);
+      expect(retryAutoscaling).toHaveBeenCalledTimes(1);
+      expect(button()).toHaveAttribute('aria-busy', 'true');
+      await act(async () => answer(autoscalingPool({}, failed(0))));
+      expect(button()).toBeNull();
+      expect(screen.queryByText('Three failed.')).toBeNull();
+      expect(screen.queryByText('Stopped')).toBeNull();
+      // Nothing outside the drawer gets the focus of the button that is gone.
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+      expect(reread).toHaveBeenCalledTimes(1);
+    });
+
+    it('is as old as its answer where nothing newer is read', async () => {
+      vi.mocked(retryAutoscaling).mockResolvedValue(autoscalingPool({}, failed(0)));
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      act(() => void vi.advanceTimersByTime(5 * 60_000));
+      expect(screen.getByRole('dialog')).toHaveTextContent('Observed 5m ago');
+      fireEvent.click(button()!);
+      await act(async () => {});
+      expect(screen.getByRole('dialog')).toHaveTextContent('Observed just now');
+      act(() => void vi.advanceTimersByTime(20 * 60_000));
+      expect(screen.getByRole('dialog')).toHaveTextContent('Observed 20m ago');
+      expect(screen.queryByText('Not working')).toBeNull();
+    });
+
+    it('says why it could not, and reads the pool again', async () => {
+      const why = 'There is nothing to try again.';
+      vi.mocked(retryAutoscaling).mockRejectedValue(
+        new APIError('autoscaling_nothing_to_retry', why, 409),
+      );
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      fireEvent.click(button()!);
+      await act(async () => {});
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        `Could not start auto-scaling again. ${why}`,
+      );
+      expect(button()).toHaveAttribute('aria-busy', 'false');
+      expect(reread).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        'another administrator was first',
+        new APIError('autoscaling_nothing_to_retry', 'There is nothing to try again.', 409),
+      ],
+      ['its answer was lost', new TypeError('Failed to fetch')],
+    ])('forgets why it could not once the pool runs, as when %s', async (_, cause) => {
+      vi.mocked(retryAutoscaling).mockRejectedValue(cause);
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      fireEvent.click(button()!);
+      await act(async () => {});
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      const [replace] = reread.mock.calls[0];
+      act(() => replace(answeredNow(autoscalingPool({}, failed(0)))));
+      expect(screen.queryByRole('alert')).toBeNull();
+      // The next stop is another one.
+      act(() => replace(answeredNow(autoscalingPool({}, { ...stopped, ...failed(3) }))));
+      expect(button()).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says why it could not after the drawer was closed', async () => {
+      const said = vi.spyOn(toast, 'error');
+      let refuse = (_: Error) => {};
+      vi.mocked(retryAutoscaling).mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      fireEvent.click(button()!);
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => refuse(new APIError('unavailable', 'The database is away.', 503)));
+      expect(said).toHaveBeenCalledExactlyOnceWith(
+        'Could not start auto-scaling again. The database is away.',
+      );
+      expect(reread).toHaveBeenCalledTimes(1);
+    });
+
+    it('is there for nothing else', () => {
+      const blocked = { blocker_code: 'acquire_blocked', blocker_message: 'Decide.' };
+      for (const pool of [
+        autoscalingPool({}, failed(2)),
+        autoscalingPool({}, blocked),
+        autoscalingPool({ enabled: false }, { ...stopped, ...failed(3) }),
+      ]) {
+        open(pool);
+        expect(button()).toBeNull();
+        cleanup();
+      }
+    });
   });
 
   it('is plain while it is off, and before the controller has looked', () => {

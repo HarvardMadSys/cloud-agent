@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { routeAdmin } from './adminTabFixtures';
-import { fileList, firstLoad, part } from './buildParts';
+import { fileList, firstLoad, part, sentTwice } from './buildParts';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
@@ -12,15 +12,21 @@ import { NO_SESSION } from './session';
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 324_270],
-  ['a task', '/(agents)/[jobId]/page', 515_970],
+  ['New task', '/(agents)/page', 319_883],
+  ['a task', '/(agents)/[jobId]/page', 505_203],
   ['the sign-in page', '/login/page', 172_392],
-  ['a page of the settings', '/(agents)/admin/settings/(subjects)/[subject]/page', 363_600],
+  ['a page of the settings', '/(agents)/admin/settings/(subjects)/[subject]/page', 341_700],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);
   });
 }
+
+// `sendLayoutsOnce` in `next.config.js` gives the root layout, the shell and the admin layout a
+// file each for this. A layout that fails here needs one too.
+test('no page is sent a module twice with the layouts around it', () => {
+  expect(sentTwice()).toEqual([]);
+});
 
 // VS Code's files take some 220 bytes of it, more or less with their names. A build without them
 // has the lower limit, so that what passes there passes with them too.

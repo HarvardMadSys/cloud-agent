@@ -3,8 +3,8 @@
 
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
 import type { AdminOverview, AdminSecurityChecks, SecurityCheck } from '@/lib/api/adminOverview';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { ComputeOperation } from '@/lib/api/compute';
+import type { Configuration } from '@/lib/api/adminConfiguration';
+import type { CloudLabAutoscalingSnapshot, ComputeOperation } from '@/lib/api/compute';
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
 import { queueNoticeText } from '../AdminQueueNotice';
@@ -13,7 +13,7 @@ import { number } from '../shared';
 import { namesOf, type AttentionItem } from './attentionItem';
 import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
 import { checkRow, settingHref } from './security';
-import { serverItems } from './serverAttention';
+import { poolItems, serverItems } from './serverAttention';
 import type { OverviewServers } from './servers';
 
 /** What each answer the lines are made from holds; null while it is unread. */
@@ -22,8 +22,9 @@ export interface AttentionReads {
   overview: AdminOverview | null;
   servers: OverviewServers | null;
   operations: ComputeOperation[] | null;
+  pool: CloudLabAutoscalingSnapshot | null;
   security: AdminSecurityChecks | null;
-  settings: AgentAdminSettings | null;
+  settings: Configuration | null;
   audit: Pick<AdminAuditLogResponse, 'write_failures'> | null;
 }
 
@@ -136,8 +137,7 @@ function securityItems(security: AdminSecurityChecks, now: number): AttentionIte
 }
 
 /** `queue` already says that no turn starts without the key of `execution`. */
-function setupItems(settings: AgentAdminSettings, queue: AdminQueueStatus | null): AttentionItem[] {
-  const { setup } = settings;
+function setupItems({ setup }: Configuration, queue: AdminQueueStatus | null): AttentionItem[] {
   if (!setup?.required) return [];
   const said = queue?.alarm === 'execution_unconfigured' ? 'execution' : null;
   const items = setup.groups
@@ -210,10 +210,12 @@ const SERIOUS = { info: 0, error: 1, warning: 2 };
  * for an answer, then what is broken, then what will be.
  */
 export function attentionItems(read: AttentionReads, now: number = Date.now()): AttentionItem[] {
-  const { queue, overview, servers, security, settings, audit } = read;
+  const { queue, overview, servers, pool, security, settings, audit } = read;
+  const operations = read.operations ?? [];
   const items = [
     ...(overview ? waitingItems(overview, now) : []),
-    ...(servers ? serverItems(servers, read.operations ?? [], now) : []),
+    ...(servers ? serverItems(servers, { operations, pool, now }) : []),
+    ...(pool ? poolItems(pool, servers, { operations, now }) : []),
     ...(overview ? failedItems(overview, servers) : []),
     ...(security ? securityItems(security, now) : []),
     ...(settings ? setupItems(settings, queue) : []),

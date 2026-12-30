@@ -2,7 +2,8 @@
 // answer, failed turns, a lease whose renewal was refused and a setting that is missing.
 import { type Page } from '@playwright/test';
 import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
-import { account, answerTo, leasePolicy, settings } from './adminPages';
+import { configurationOf } from '../src/test/settings';
+import { account, answerTo, leasePolicy } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 
 const HOUR = 3_600_000;
@@ -117,7 +118,7 @@ export function overviewAnswers(now = Date.now()) {
           target_user_id: 'acct-kit',
           subject_label: 'Kit Rowan',
         }),
-        event(6, 0, 51, setting('compute.max_servers', 4, 6)),
+        event(6, 0, 51, setting('turns.max_running_per_user', 4, 6)),
         event(5, 1, 215, {
           action: 'agent.host_settings.set',
           target_type: 'host_settings',
@@ -188,6 +189,7 @@ export function overviewAnswers(now = Date.now()) {
         allowed_actions: [],
         blocked_reasons: [],
         nodes: [{ id: `node-${name}`, name: `node-${name}`, hosts: [`compute-${name}`] }],
+        creation: null,
         ...renewed,
       })),
       hosts: servers.map(({ name, status }) => ({
@@ -195,6 +197,8 @@ export function overviewAnswers(now = Date.now()) {
         compute_node_id: `node-${name}`,
         allocation_id: `alloc-${name}`,
         retained_groups: 4,
+        running_sandboxes: 3,
+        stopped_sandboxes: 1,
         status,
         last_heartbeat_at: iso(now - silence(status)),
       })),
@@ -208,7 +212,9 @@ export function overviewAnswers(now = Date.now()) {
         host({
           host: `compute-${name}`,
           status,
+          // Each has turns, the offline one too, whose places count for as long as it does.
           slots_total: status === 'offline' ? 8 : 12,
+          slots_used: 2,
           last_heartbeat_at: iso(now - silence(status)),
           seconds_since_seen: silence(status) / 1000,
         }),
@@ -216,9 +222,7 @@ export function overviewAnswers(now = Date.now()) {
       active_host: null,
       execution_profile: 'trusted-v1',
       host_settings: {},
-      host_setting_definitions: [
-        { key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB', default: 4096 },
-      ],
+      host_setting_definitions: [],
       runtime_versions: {},
       observed_at: iso(now),
     },
@@ -240,13 +244,7 @@ export function overviewAnswers(now = Date.now()) {
         },
       ],
     },
-    '/admin/agent/settings': {
-      ...settings(),
-      definitions: [
-        { key: 'accounts.signup_enabled', label: 'Public sign-up', category: 'Accounts' },
-        { key: 'compute.max_servers', label: 'Most servers', category: 'Compute' },
-      ].map((definition) => ({ ...definition, kind: 'string', default: '', secret: false })),
-    },
+    '/admin/agent/configuration': configurationOf(),
     '/admin/agent/audit-log': {
       entries: [],
       next_before: null,

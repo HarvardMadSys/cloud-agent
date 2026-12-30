@@ -2,7 +2,10 @@
 import type { StatusTone } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
+import type { PoolAnswer } from '../reads/servers';
+import { editAccountHref } from '../settings/servers/addresses';
 import { ago, number } from '../shared';
+import { monotonicNow } from './capacity';
 
 interface PoolState {
   tone: StatusTone;
@@ -42,6 +45,8 @@ const HELD: Record<string, string> = {
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 const NEEDS_DECISION = 'Needs a decision';
+/** The token of its account was entered for another address of the provider. */
+const ACCOUNT_NEEDS_TOKEN = 'account_needs_token';
 
 /**
  * A step that the control plane refused when the controller took it, by its code: in short, and in
@@ -60,7 +65,7 @@ export const REFUSED: Record<string, [string, string]> = {
   ],
   autoscaling_connection_unverified: [
     'Account not verified',
-    'It cannot add a server: its cloud account, or the SSH key of all servers, is not verified. Test both in the settings.',
+    'It cannot add or remove a server: the server’s cloud account, or the SSH key of all servers, is not verified or needs its token again. Look at both in the settings.',
   ],
   autoscaling_disabled: ['It was turned off', 'It was turned off before it could add a server.'],
   autoscaling_member_not_found: [
@@ -101,15 +106,22 @@ export const REFUSED: Record<string, [string, string]> = {
   ],
 };
 
-/** Until an administrator does something, or null if its own last step was refused. */
+/** What an administrator has to act on first, or null if its own last step was refused. */
 function stoppedBy(code: string, decision: Record<string, unknown>): string | null {
   if (code === 'placement_pinned') return 'One server is chosen';
+  if (code === ACCOUNT_NEEDS_TOKEN) return 'Account needs token';
   if (code === 'failed_servers') {
     const failed = decision.failed_servers as { count?: number } | undefined;
     return failed?.count ? `${failed.count} servers failed` : 'Its servers failed';
   }
   return /^(acquire|retire)_/.test(code) ? NEEDS_DECISION : null;
 }
+
+/** Why it is stopped until an administrator acts, in a few words; null if it is not. */
+export const waitsFor = ({ policy, runtime }: CloudLabAutoscalingSnapshot): string | null =>
+  policy.enabled && runtime.blocker_code
+    ? stoppedBy(runtime.blocker_code, runtime.last_decision)
+    : null;
 
 function heldBy(code: string, most: number): PoolState {
   if (code in WAITING) return { tone: 'info', state: 'Waiting', why: WAITING[code] };
@@ -127,27 +139,50 @@ export const mostOf = ({ policy }: CloudLabAutoscalingSnapshot) =>
  */
 const WATCH_GAP_MS = 10 * 60_000;
 
-/** Whether the controller still looks. One that has never looked has left no time. */
-const looks = ({ runtime }: CloudLabAutoscalingSnapshot) =>
-  Date.now() - Date.parse(runtime.observed_at ?? '') <= WATCH_GAP_MS;
+/**
+ * Whether the controller still looked when the pool was read. Both times are the server's, since
+ * the browser's clock may be wrong. One that has never looked has left no time.
+ */
+export const looks = ({ runtime, observed_at: read }: CloudLabAutoscalingSnapshot) =>
+  Date.parse(read) - Date.parse(runtime.observed_at ?? '') <= WATCH_GAP_MS;
+
+/** How long ago it last looked, `later` milliseconds after the pool was read. */
+const lastLook = ({ runtime, observed_at: read }: CloudLabAutoscalingSnapshot, later = 0) =>
+  ago(runtime.observed_at, Date.parse(read) + later);
+
+/** The same as time passes. */
+export const lastLookNow = (pool: PoolAnswer) => lastLook(pool, monotonicNow() - pool.readAtMs);
 
 export function poolState(pool: CloudLabAutoscalingSnapshot): PoolState {
   const { policy, runtime } = pool;
   if (!policy.enabled) return { tone: 'neutral', state: 'Off' };
   const { observed_at: observed, blocker_code: blocker, last_decision: decision } = runtime;
   if (!looks(pool)) {
-    const why = observed ? `Last looked ${ago(observed)}` : 'Has not looked yet';
+    const why = observed ? `Last looked ${lastLook(pool)}` : 'Has not looked yet';
     return { tone: 'error', state: 'Not working', why };
   }
   if (blocker) {
-    const why = stoppedBy(blocker, decision) ?? REFUSED[blocker]?.[0] ?? 'Last step refused';
-    return { tone: 'error', state: 'Stopped', why };
+    const wanted = waitsFor(pool);
+    if (wanted) return { tone: 'warning', state: 'Stopped', why: wanted };
+    return { tone: 'error', state: 'Stopped', why: REFUSED[blocker]?.[0] ?? 'Last step refused' };
   }
   const { action, code } = decision;
   if (action === 'hold') return heldBy(text(code), mostOf(pool));
   // Right after it is turned on, the last decision is still from when it was off.
   return DOING[text(action)] ?? { tone: 'success', state: 'On' };
 }
+
+/** The name of its account, if it waits for the token of that. */
+export const needsTokenOf = ({ policy, runtime }: CloudLabAutoscalingSnapshot): string =>
+  policy.enabled && runtime.blocker_code === ACCOUNT_NEEDS_TOKEN
+    ? text(runtime.last_decision.account)
+    : '';
+
+/** Where to enter the token that it waits for, if that is why it is stopped. */
+export const poolTokenAt = ({ policy, runtime }: CloudLabAutoscalingSnapshot): string | null =>
+  policy.enabled && runtime.blocker_code === ACCOUNT_NEEDS_TOKEN
+    ? editAccountHref(policy.connection_id)
+    : null;
 
 /** The controller's own sentence. For a refused step it has a general one, and a code. */
 function controllerReason({ runtime }: CloudLabAutoscalingSnapshot): string {
@@ -186,6 +221,10 @@ export function lastDecision({ runtime }: CloudLabAutoscalingSnapshot): string {
   const action = text(decision.action);
   return action ? (DECIDED[action] ?? action.replaceAll('_', ' ')) : 'None yet';
 }
+
+/** Whether it adds no more servers since too many failed, until an administrator says so. */
+export const stoppedByFailures = ({ policy, runtime }: CloudLabAutoscalingSnapshot) =>
+  policy.enabled && runtime.blocker_code === 'failed_servers';
 
 /** The new servers that failed one after another, which the pool counts until one is ready. */
 interface FailedServers {

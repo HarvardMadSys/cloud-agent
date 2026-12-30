@@ -1,9 +1,9 @@
 import { Disclosure } from '@/components/ui/Disclosure';
+import { Duration } from '@/components/ui/Duration';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { LiveDot } from '@/components/ui/LiveDot';
 import { useT } from '@/components/providers';
-import { formatDuration } from '@/lib/metricFormat';
 import { TIME_SWATCH } from '@/design/colors/trajectory';
-import { LiveDot } from './OverviewStrip';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**
@@ -12,8 +12,8 @@ import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
  */
 export function TrajectoryTimeBreakdown() {
   const t = useT();
-  const { attempts, approximate, leftOut, execution, tools, other, shares, live } =
-    useTimeBreakdown();
+  const { attempts, approximate, leftOut, whole, shares, live } = useTimeBreakdown();
+  const { execution, tools, other } = whole;
   const missing = (value: string, partial: boolean) => {
     if (value === '—') return t('trajectory.time.unavailable');
     return partial ? t('trajectory.time.partial') : null;
@@ -57,7 +57,7 @@ export function TrajectoryTimeBreakdown() {
             >
               <span className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums">
                 {execution}
-                {live ? <LiveDot /> : null}
+                {live ? <LiveDot data-live-dot="" size="sm" /> : null}
               </span>
             </Fact>
           </Facts>
@@ -120,12 +120,14 @@ export function TrajectoryTimeBreakdown() {
                           {attempt.turnNo} / {attempt.attemptNo ?? '—'}
                         </th>
                         <td className="pr-3 text-right">
-                          {formatDuration(attempt.durationMs) ?? '—'}
+                          <Duration ms={attempt.durationMs} none="—" />
                         </td>
                         <td className="pr-3 text-right">
-                          {formatDuration(attempt.toolsMs) ?? '—'}
+                          <Duration ms={attempt.toolsMs} none="—" />
                         </td>
-                        <td className="text-right">{formatDuration(attempt.otherMs) ?? '—'}</td>
+                        <td className="text-right">
+                          <Duration ms={attempt.otherMs} none="—" />
+                        </td>
                       </tr>
                     ))}
                   </tbody>

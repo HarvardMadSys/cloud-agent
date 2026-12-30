@@ -2,6 +2,7 @@ import { type APIRequestContext, type Locator, type Page } from '@playwright/tes
 import { configure, noUnknownCalls, openTaskSheet, openWorkspace, taskActions } from './fixture';
 import { expect, test } from './network-change';
 import { routeSettings } from './settingsFixtures';
+import { routeOwnerUsage } from './usageFixtures';
 
 test.afterEach(noUnknownCalls);
 
@@ -160,7 +161,8 @@ test('a control that waits does not answer the pointer', async ({ page, request 
 test('a held button does not give way under a press', async ({ page, request }) => {
   const { retry, watch, icon } = await stoppedRun(page, request);
   const pressed = async (button: Locator, ...properties: string[]) => {
-    await button.hover({ force: true });
+    // Not by force: the outline of a task just opened may still lie over it, and take the press.
+    await button.hover();
     await page.mouse.down();
     await expect(button.and(page.locator(':active'))).toHaveCount(1);
     const style = await settled(button, ...properties);
@@ -206,6 +208,29 @@ test.describe('with forced colours', () => {
     await page.goto('/source');
     await taskActions(page).click();
     await greysAsDisabled(page.getByRole('menuitem', { name: 'Download log' }), wait);
+  });
+
+  test('a switch has a line round its track and its thumb, and the open row its bar', async ({
+    page,
+  }) => {
+    await routeOwnerUsage(page);
+    await page.goto('/usage');
+    const toggle = page.getByRole('switch', { name: 'Group by project' });
+    const lines = () =>
+      toggle
+        .locator('span')
+        .evaluateAll((parts) => parts.map((part) => getComputedStyle(part).outlineStyle));
+    await expect.poll(lines).toEqual(['solid', 'solid']);
+
+    await page.goto('/source');
+    const bar = page.locator('[data-active-row-bar]');
+    await expect(bar).toHaveCount(1);
+    const inks = await bar.evaluate((element) => {
+      const drawn = getComputedStyle(element).backgroundColor;
+      element.style.backgroundColor = 'Highlight';
+      return { drawn, highlight: getComputedStyle(element).backgroundColor };
+    });
+    expect(inks.drawn).toBe(inks.highlight);
   });
 
   test.describe('on a phone', () => {

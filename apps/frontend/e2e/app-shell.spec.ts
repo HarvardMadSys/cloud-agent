@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { noUnknownCalls } from './fixture';
+import { SettingsServer } from './settingsServer';
 
 // Beside an open list there is no header: the list holds the name, the toggle and the account. A
 // slim header holds them while the list is folded and on a phone.
@@ -23,17 +24,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/v1/admin/accounts?*', (route) =>
     route.fulfill({ json: { accounts: [], total: 0, counts: {} } }),
   );

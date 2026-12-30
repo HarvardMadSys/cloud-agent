@@ -8,6 +8,7 @@ import { flushSync } from 'react-dom';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { About } from '@/components/ui/About';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { TabStrip } from '@/components/ui/TabStrip';
@@ -82,7 +83,8 @@ export function DetailSection({
 }) {
   const t = useT();
   return (
-    <section className="space-y-1.5">
+    // Under a finger the (i) reaches 12px below its line.
+    <section className={about ? 'space-y-1.5 [@media(pointer:coarse)]:space-y-3' : 'space-y-1.5'}>
       {title === undefined ? null : (
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-1">
@@ -90,18 +92,52 @@ export function DetailSection({
             {about ? <About name={title}>{about}</About> : null}
           </span>
           {onOpen ? (
-            <button
-              type="button"
+            <Button
+              look="text"
               onClick={(event) => openTab(event.currentTarget, onOpen)}
-              className="rounded px-1 text-[12px] text-secondary transition-colors hover:text-foreground"
+              className="-my-[5px] shrink-0 [@media(pointer:coarse)]:-my-[13px]"
             >
               {t('stepDetails.openTab')}
-            </button>
+            </Button>
           ) : null}
         </div>
       )}
       {children}
     </section>
+  );
+}
+
+/** A step in the list that another step's details have. A press opens it. */
+export function NamedStep({
+  name,
+  state,
+  failed,
+  onOpen,
+  children,
+}: {
+  name: string;
+  /** How it ended, where the list says it. */
+  state?: string;
+  failed: boolean;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="ui-focus-ring flex w-full min-w-0 items-baseline gap-2 rounded border border-border px-2 py-1 text-left text-[12px] transition-colors hover:bg-surface-hover/60 [@media(pointer:coarse)]:py-3"
+      >
+        <span className="shrink-0 font-medium text-foreground">{name}</span>
+        <span className="min-w-0 flex-1 truncate text-secondary">{children}</span>
+        {state ? (
+          <span className={`shrink-0 ${failed ? 'text-status-error' : 'text-secondary'}`}>
+            {state}
+          </span>
+        ) : null}
+      </button>
+    </li>
   );
 }
 
@@ -162,7 +198,7 @@ export function CopyTextButton({
       onCopy={(copied) => {
         if (!copied) toast.error(t('stepDetails.copyFailed', { what: what.toLowerCase() }));
       }}
-      className="ui-button ui-button-secondary ui-button-compact"
+      className={buttonClass('secondary', 'compact')}
     />
   );
 }

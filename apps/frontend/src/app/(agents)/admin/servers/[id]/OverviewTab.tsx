@@ -16,7 +16,9 @@ import {
   type HostGroupCapacity,
 } from '../../hosts/capacity';
 import { reasonLabel } from '../../hosts/sandboxCapacity';
+import { Sandboxes } from '../../hosts/serverCells';
 import { SetupNeedsAttention } from '../../hosts/ServerOperations';
+import { sandboxesOn, type InventoryHost } from '../../hosts/serverStatus';
 import { useCapacityHistory } from '../../hosts/useCapacityHistory';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
@@ -49,14 +51,14 @@ export function OverviewTab({
       {allocation && (
         <SetupNeedsAttention
           allocation={allocation}
-          operations={inventory.operations}
+          inventory={inventory}
           onOperation={onOperation}
           onShowOperation={onShowOperation}
         />
       )}
       {node && facts ? (
         <>
-          <Work node={node} facts={facts} />
+          <Work node={node} facts={facts} hosts={inventory.inventory?.hosts ?? null} />
           <CapacityPanel sandboxes={facts.sandboxes} stale={facts.stale} {...history}>
             <Load node={node} facts={facts} />
           </CapacityPanel>
@@ -66,13 +68,10 @@ export function OverviewTab({
       )}
       {allocation && (
         <ComputeResourcePanel
-          section="details"
           allocation={allocation}
           source={
             inventory.catalog?.providers.find(({ id }) => id === allocation.provider_id)?.label
           }
-          onSaved={() => undefined}
-          onOperation={onOperation}
         />
       )}
     </div>
@@ -80,9 +79,19 @@ export function OverviewTab({
 }
 
 /** What the server runs now, and why it takes no more. */
-function Work({ node: { host }, facts }: { node: ServerNode; facts: HostGroupCapacity }) {
+function Work({
+  node: { host, members },
+  facts,
+  hosts,
+}: {
+  node: ServerNode;
+  facts: HostGroupCapacity;
+  /** The hosts of every server; null until they are read. */
+  hosts: InventoryHost[] | null;
+}) {
   const { launchError, newSandboxError } = concurrencyFacts(host);
   const { sandboxes } = facts;
+  const own = hosts?.filter(({ host: name }) => members.some((member) => member.host === name));
   const explanation = [sandboxes.explanation, ...sandboxes.reasons.map(reasonLabel)]
     .filter(Boolean)
     .join(' ');
@@ -102,6 +111,9 @@ function Work({ node: { host }, facts }: { node: ServerNode; facts: HostGroupCap
         )}
       </Fact>
       <Fact label="Sandboxes">
+        <Sandboxes count={own ? sandboxesOn(own) : null} />
+      </Fact>
+      <Fact label="Containers">
         <span
           title={explanation || undefined}
           className={sandboxes.staleOnly ? 'text-status-warning' : undefined}

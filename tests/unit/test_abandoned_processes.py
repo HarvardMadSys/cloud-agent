@@ -19,8 +19,8 @@ from fastapi import HTTPException
 from tests.support.model_urls import connection_url
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host import runtime_downloads, runtime_probe
 from cloud_agent_host.bounded_output import ReadyThread
+from cloud_agent_host.cli_versions import runtime_downloads, runtime_probe
 from cloud_agent_host.container import census_channel, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -30,11 +30,11 @@ from cloud_agent_host.container.chat_sandbox_models import (
 )
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess, SandboxSpec
 from cloud_agent_host.container.sandbox_commands import SandboxCommands
+from cloud_agent_host.environment.setup import run_setup
 from cloud_agent_host.member_setup import tree_copy
 from cloud_agent_host.member_setup.plugins import run_plugin_command
-from cloud_agent_host.setup import run_setup
 from cloud_agent_host.source_preparation import _read_bounded
-from cloud_agent_host.workspace_commands import _run_sandbox
+from cloud_agent_host.workspace.workspace_commands import _run_sandbox
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

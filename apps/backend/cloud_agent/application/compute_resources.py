@@ -29,26 +29,25 @@ from cloud_agent.application.compute_setup import (
     validate_host_bundle,
 )
 from cloud_agent.application.compute_source_files import source_holds_files
-from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.application.server_queries import ServerQueries, operation_projection
 from cloud_agent.domain.compute import (
+    CONNECTION_NEEDS_TOKEN,
     CONNECTION_REJECTED,
+    CONNECTION_UNUSABLE,
+    NOT_SET_UP_HERE_REASON,
     RECLAIMED_QUIET_SECONDS,
     SOURCE_SILENT_COPY_KEPT,
     SSH_KEY_REQUIRED,
     ComputeRefusal,
-    acquisition_absence_confirmable,
-    autoscaling_acquire_can_cancel,
-    autoscaling_operation_is_terminal,
-    autoscaling_retirement_needs_settlement,
     bootstrap_reasons,
     fingerprint,
     last_copy_reason,
+    needs_token_reason,
     normalize_host_keys,
     pool_checks,
     provisioned_storage_path,
     public_connection,
-    public_operation,
-    rotation_outlived_source,
+    replacement_refusal,
     rotation_switching,
 )
 from cloud_agent.domain.compute_values import (
@@ -58,6 +57,7 @@ from cloud_agent.domain.compute_values import (
     CloudLabDefaults,
     RenewalPolicy,
 )
+from cloud_agent.domain.configuration import LeaseSupport
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -118,6 +118,12 @@ _CHECK_FAILURES = {
         "user's shell startup files print nothing when a command runs over SSH."
     ),
 }
+
+
+def _replaces(entry: ComputeProviderRegistration) -> bool:
+    """Whether the provider can put a new node in the place of one."""
+    caps = entry.provider.capabilities()
+    return "provision" in caps.acquisition_modes and caps.can_extend and caps.can_release
 
 
 def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
@@ -547,6 +553,7 @@ class ComputeCommands:
             secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
             status="unverified",
+            entered=True,
         )
         return public_connection(row)
 
@@ -595,10 +602,11 @@ class ComputeCommands:
             masked_summary=f"{entry.secret_label} configured",
             # Renaming the account must not make a refused credential usable again.
             status=(
-                CONNECTION_REJECTED
-                if request.secret is None and old.get("status") == CONNECTION_REJECTED
+                None
+                if request.secret is None and old.get("status") in CONNECTION_UNUSABLE
                 else "unverified"
             ),
+            entered=request.secret is not None,
             expected_revision=request.expected_revision,
         )
         # A saved credential does not inherit the health of the previous one.
@@ -829,7 +837,7 @@ class ComputeCommands:
         return await self.operation_view(operation)
 
     async def update_policy(
-        self, allocation_id: str, request: UpdateComputePolicy
+        self, allocation_id: str, request: UpdateComputePolicy, *, actor_id: str, admin_ip: str
     ) -> dict[str, Any]:
         """Save policy independently from the result of a future renewal."""
         row = await self._allocation(allocation_id)
@@ -857,6 +865,8 @@ class ComputeCommands:
             expected_revision=request.expected_revision,
             policy=request.policy.model_dump(mode="json"),
             management_mode=request.management_mode,
+            actor_id=actor_id,
+            admin_ip=admin_ip,
         )
         return self.allocation_view({**row, **updated})
 
@@ -920,24 +930,21 @@ class ComputeCommands:
     @staticmethod
     def _require_movable(row: dict[str, Any], entry: ComputeProviderRegistration) -> None:
         """A Host moves only between nodes this control plane creates and can trust unseen."""
-        caps = entry.provider.capabilities()
-        if (
-            row.get("mode") != "provision"
-            or "provision" not in caps.acquisition_modes
-            or not caps.can_extend
-            or not caps.can_release
-            or not row.get("deployment_profile")
-        ):
-            raise ComputeRefusal(
-                "rotation_unsupported",
-                "Only a server this control plane provisioned, with a deployment profile, can move.",
-            )
-        if (row.get("configuration") or {}).get("host_key_source") != "registration":
-            raise ComputeRefusal(
-                "rotation_needs_registration",
-                "Replacement nodes must register their own host keys; "
-                "set SSH host-key checking to registration for this server.",
-            )
+        refused = replacement_refusal(row, provider_replaces=_replaces(entry))
+        if refused is not None:
+            raise ComputeRefusal(*refused)
+
+    def lease_support(self) -> LeaseSupport:
+        """What the configured providers can do with a lease."""
+        entries = self.registry.entries
+        return LeaseSupport(
+            renews=frozenset(
+                name
+                for name, entry in entries.items()
+                if self.secrets.configured and entry.provider.capabilities().can_extend
+            ),
+            replaces=frozenset(name for name, entry in entries.items() if _replaces(entry)),
+        )
 
     async def retire(
         self, allocation_id: str, request: RetireComputeRequest, *, actor: str
@@ -1035,7 +1042,7 @@ class ComputeCommands:
         allocations = {row["id"]: row for row in await self.repository.list_allocations()}
         return {
             "operations": [
-                self._operation_view(row, allocations.get(row.get("allocation_id") or ""))
+                operation_projection(row, allocations.get(row.get("allocation_id") or ""))
                 for row in rows
             ]
         }
@@ -1051,44 +1058,7 @@ class ComputeCommands:
             if row.get("allocation_id")
             else None
         )
-        return self._operation_view(row, allocation)
-
-    @staticmethod
-    def _operation_view(row: dict[str, Any], allocation: dict[str, Any] | None) -> dict[str, Any]:
-        """Check the irreversible boundary before advertising cancellation."""
-        result = public_operation(
-            row, release_committed=bool(allocation and allocation.get("release_committed_at"))
-        )
-        if (
-            row["kind"] == "acquire"
-            and row["state"] == "unknown"
-            and allocation
-            and not allocation.get("external_id")
-            and not row.get("result", {}).get("resource_ref")
-        ):
-            result["allowed_actions"].append("resolve")
-        if acquisition_absence_confirmable(row, allocation):
-            result["allowed_actions"].append("confirm_absent")
-        if autoscaling_operation_is_terminal(row, allocation):
-            result["allowed_actions"] = [
-                action for action in result["allowed_actions"] if action not in {"retry", "cancel"}
-            ]
-        elif autoscaling_retirement_needs_settlement(row, allocation):
-            result["allowed_actions"] = [
-                action for action in result["allowed_actions"] if action != "cancel"
-            ]
-        if autoscaling_acquire_can_cancel(row, allocation):
-            result["allowed_actions"].append("cancel")
-        if (
-            allocation
-            and allocation.get("release_committed_at")
-            and row["kind"] not in {"retire", "inspect", "discard"}
-        ):
-            # The dispatcher claims no ordinary mutation after release.
-            result["allowed_actions"] = (
-                ["cancel"] if rotation_outlived_source(row, allocation) else []
-            )
-        return result
+        return operation_projection(row, allocation)
 
     async def cancel_operation(
         self, operation_id: str, *, acknowledged_reason: str | None = None
@@ -1327,6 +1297,7 @@ class ComputeCommands:
                 "one under Cloud accounts, then try again.",
                 status=422,
             )
+        self._require_present_address(account.get("status"), account.get("entered_for"))
         if not self.secrets.configured:
             raise ComputeRefusal(
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503
@@ -1370,6 +1341,16 @@ class ComputeCommands:
                 "working one under Cloud accounts, then try again.",
                 status=422,
             )
+        ComputeCommands._require_present_address(
+            row.get("connection_status"), row.get("connection_entered_for")
+        )
+
+    @staticmethod
+    def _require_present_address(status: str | None, entered_for: str | None) -> None:
+        """Refuse a provider call with a token that was entered for another address."""
+        if status == CONNECTION_NEEDS_TOKEN:
+            reason = needs_token_reason(entered_for)
+            raise ComputeRefusal(reason["code"], reason["message"], status=422)
 
     def _require_managed(self, row: dict[str, Any], capability: str) -> None:
         caps = self.registry.get(row["provider_id"]).provider.capabilities()
@@ -1388,10 +1369,7 @@ class ComputeCommands:
                 "release_committed", "The resource is already releasing or terminated."
             )
         if capability == "release" and not row.get("deployment_profile"):
-            raise ComputeRefusal(
-                "inventory_unavailable",
-                "Attach a deployment profile and configured SSH connection before releasing this resource.",
-            )
+            raise ComputeRefusal(NOT_SET_UP_HERE_REASON["code"], NOT_SET_UP_HERE_REASON["message"])
 
     @staticmethod
     def _require_manual_policy_control(row: dict[str, Any]) -> None:

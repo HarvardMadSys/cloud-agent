@@ -27,6 +27,8 @@ export function ConnectionDialog({
   providers,
   adding,
   connection,
+  description,
+  keepsConfiguration = false,
   onSaved,
   onClose,
 }: {
@@ -35,11 +37,16 @@ export function ConnectionDialog({
   /** The kind that is chosen first. */
   adding?: string | null;
   connection?: ComputeConnection;
+  description?: string;
+  /** Only its name and secret are edited, as for a key that needs no host keys. */
+  keepsConfiguration?: boolean;
   onSaved: (connection: ComputeConnection) => void;
   onClose: () => void;
 }) {
   const [providerId, setProviderId] = useState(adding ?? providers[0].id);
-  const provider = providers.find(({ id }) => id === providerId) ?? providers[0];
+  const chosen = providers.find(({ id }) => id === providerId) ?? providers[0];
+  const provider = keepsConfiguration ? { ...chosen, connection_fields: [] } : chosen;
+  const saving = { configuration: !keepsConfiguration };
   const [draft, setDraft] = useState(() =>
     connection ? savedCredential(connection) : initialCredential(provider),
   );
@@ -56,6 +63,7 @@ export function ConnectionDialog({
       size={ssh ? 'xl' : 'md'}
       lang="en"
       title={connection ? `Edit ${connection.name}` : adds}
+      description={description}
       closeLabel="Close"
       initialFocus="input, textarea"
       busy={sending}
@@ -65,7 +73,7 @@ export function ConnectionDialog({
         void run(async () =>
           onSaved(
             connection
-              ? await saveCredential(provider, connection.id, revision, draft)
+              ? await saveCredential(provider, connection.id, revision, draft, saving)
               : await saveNewCredential(provider, draft, suggested),
           ),
         );
@@ -76,7 +84,7 @@ export function ConnectionDialog({
             Cancel
           </Button>
           <Button type="submit" look="primary" busy={sending}>
-            {connection ? 'Save and check' : 'Add and check'}
+            {connection ? (keepsConfiguration ? 'Save' : 'Save and check') : 'Add and check'}
           </Button>
         </>
       }
@@ -102,6 +110,7 @@ export function ConnectionDialog({
           value={draft}
           onChange={setDraft}
           editing={connection !== undefined}
+          needed={connection?.status === 'needs_token'}
           suggestedName={suggested}
           layout="stacked"
         />

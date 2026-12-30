@@ -9,6 +9,9 @@ const LAYOUTS = {
   flow: 'display:block;max-width:100%;height:auto',
 };
 
+/** All that the frame needs: its own style and the drawing. */
+const POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
+
 const sourceOf = (url: string) => decodeURIComponent(url.slice(url.indexOf(',') + 1));
 
 /** An `<img>` refuses the same ones, but nobody hears that from inside the frame. */
@@ -51,7 +54,8 @@ export function DrawingFrame({
   }, [url]);
   const page = useMemo(
     () =>
-      '<!doctype html><style>body{margin:0;overflow:hidden}' +
+      `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}">` +
+      '<style>body{margin:0;overflow:hidden}' +
       `img{${LAYOUTS[layout]};object-fit:contain;background:white;border-radius:4px}</style>` +
       `<img alt="" src="${url}">`,
     [layout, url],

@@ -9,6 +9,7 @@ import type {
 } from '@/lib/api/compute';
 import { connectionFields, providerFields, renewalPolicy } from '@/test/compute';
 
+import { connectionOptions } from './autoscaling-ui';
 import {
   asDraft,
   autoscalingView,
@@ -150,6 +151,7 @@ function snapshot(
   return {
     policy: policy(),
     members: [],
+    observed_at: '2026-10-10T12:00:00Z',
     profile_reservations: [],
     ...rest,
     runtime: {
@@ -529,6 +531,18 @@ describe('autoscalingView: blockers', () => {
 
     expect(result.saveBlockers).toEqual(expected);
     expect(result.enableBlockers).toEqual(expected);
+  });
+
+  it('names an account that needs its token again', () => {
+    const accounts = [
+      connection({ id: READY_POLICY.connection_id!, name: 'Main', status: 'needs_token' }),
+    ];
+    const result = view({ draft: asDraft(READY_POLICY, DEFAULTS), connections: accounts });
+    expect(result.enableBlockers[0]).toBe(
+      'Main needs its token again. Enter it in Cloud accounts.',
+    );
+    const [, option] = connectionOptions(accounts);
+    expect(option).toMatchObject({ label: 'Main (token needed)', disabled: true });
   });
 
   it("names the provider and the SSH key's own problem", () => {

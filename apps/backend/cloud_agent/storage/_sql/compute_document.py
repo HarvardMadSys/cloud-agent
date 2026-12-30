@@ -63,6 +63,11 @@ class ComputeDocument(Document):
         return key in self.unset or key == SETUP_KEY
 
     @override
+    def asks(self, key: str) -> bool:
+        """No page shows the key that a run of Server setup names, so nobody reviewed it."""
+        return key != SETUP_KEY
+
+    @override
     async def load(self, conn: Any, *, lock: bool = False) -> None:
         row = await conn.fetchrow(f"{_COMPUTE_SQL} FOR UPDATE" if lock else _COMPUTE_SQL)
         self._stored: dict[str, Any] = {}
@@ -135,7 +140,7 @@ class ComputeDocument(Document):
         return refusals
 
     async def _scales(self, conn: Any) -> bool:
-        pool = self.beside.get("autoscaling")
+        pool = self.beside.get(("autoscaling", None))
         if pool is not None:
             return bool(pool.after.get("enabled"))
         return bool(

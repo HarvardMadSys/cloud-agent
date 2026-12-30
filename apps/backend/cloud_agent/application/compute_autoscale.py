@@ -25,7 +25,7 @@ from cloud_agent.application.compute_pool_failures import (
     last_failure,
 )
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
-from cloud_agent.domain.compute import fingerprint
+from cloud_agent.domain.compute import CONNECTION_NEEDS_TOKEN, fingerprint, needs_token_reason
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -46,6 +46,8 @@ _NEEDS_RESOLUTION = frozenset({"blocked", "unknown", "failed"})
 _PROVIDER_LABELS = {"cloudlab": "CloudLab", "chameleon": "Chameleon"}
 _LIVE_MEMBER_STATES = frozenset({"provisioning", "active", "retiring", "blocked"})
 _CAPACITY_MEMBER_STATES = frozenset({"provisioning", "active", "blocked"})
+#: The pool's account needs its token entered again, so nothing is asked of the provider with it.
+ACCOUNT_NEEDS_TOKEN = "account_needs_token"
 #: Refusals of a queued action that only mean the autoscaler's view was stale:
 #: the policy or its runtime moved on, and the next pass decides again.
 _STALE_VIEW = frozenset({ConflictCode.AUTOSCALING_RUNTIME_CONFLICT, ConflictCode.REVISION_CONFLICT})
@@ -56,14 +58,18 @@ def _seconds(policy: Mapping[str, Any], key: str) -> float:
 
 
 def _autoscale_gate(
-    members: list[dict[str, Any]], *, enabled: bool, active_host: Any
+    members: list[dict[str, Any]],
+    *,
+    enabled: bool,
+    active_host: Any,
+    account: Mapping[str, Any] | None = None,
 ) -> tuple[str | None, str | None, dict[str, Any], dict[str, Any] | None]:
     """Decide whether a blocker or an in-flight operation holds this poll.
 
     Returns the blocker code and message, the decision to record, and the
     member whose operation is still in flight. A server that is leaving holds nothing up, however
     long its provider takes to confirm it: it takes no work any more, and it counts toward the
-    maximum until it is confirmed gone.
+    maximum until it is confirmed gone. ``account`` is the pool's own if it needs its token.
     """
     live = [
         member
@@ -91,6 +97,15 @@ def _autoscale_gate(
     if active_host is not None:
         code = "placement_pinned"
         message = "Set New sandbox location on Servers to Any server before enabling autoscaling."
+    elif account is not None:
+        code = ACCOUNT_NEEDS_TOKEN
+        message = (
+            f"The pool adds and removes no servers until its account {account['name']} has its "
+            f"token again. {needs_token_reason(account.get('entered_for'))['message']} Turn "
+            "auto-scaling off before that, and on again once the account is checked."
+        )
+        decision = {"action": "blocked", "reason": code, "account": account["name"]}
+        return code, message, decision, in_flight
     elif (failed := acquire(_NEEDS_RESOLUTION)) is not None:
         code = f"acquire_{failed['latest_acquire_state']}"
         message = (
@@ -168,7 +183,7 @@ def _without_growth(plan: _Plan, failures: Mapping[str, Any]) -> tuple[str, str,
         f"{failed_servers(failures)} servers in a row failed before they were ready, and the pool "
         "adds no more. "
         + (f"Why the last one failed: {reason}. " if reason else "")
-        + "Check its account, node types and profile at the provider, then let it try again."
+        + "Check its account, node types and profile at the provider. Then choose Try again."
     )
     if plan.action == "grow" or plan.release is not None:
         plan = _Plan({"action": "blocked", "reason": FAILED_SERVERS})
@@ -384,7 +399,10 @@ class CloudLabAutoscaler:
         failed_at = last_failure(failures)
         paused_until = [cooldown_until, failed_at + failure_pause(failures) if failed_at else None]
         blocker_code, blocker_message, decision, in_flight = _autoscale_gate(
-            members, enabled=enabled, active_host=active_host
+            members,
+            enabled=enabled,
+            active_host=active_host,
+            account=await self._account_without_token(policy) if enabled else None,
         )
         plan = _Plan(decision)
         if enabled and blocker_code is None and in_flight is None:
@@ -440,6 +458,12 @@ class CloudLabAutoscaler:
                     runtime=updated,
                     allocation_id=str(candidate["allocation_id"]),
                 )
+
+    async def _account_without_token(self, policy: Mapping[str, Any]) -> dict[str, Any] | None:
+        """The pool's account, if its token was entered for another address than the one of now."""
+        connection_id = policy.get("connection_id")
+        account = await self.repository.get_connection(connection_id) if connection_id else None
+        return account if account and account["status"] == CONNECTION_NEEDS_TOKEN else None
 
     @staticmethod
     def _plan(

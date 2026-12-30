@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import os
 import secrets
 import threading
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
+from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import apply_logging_settings, get_logger
 from cloud_agent.setting_definition import (
@@ -58,6 +60,8 @@ SETTINGS: tuple[Setting, ...] = tuple(
     for setting in group.settings
     if isinstance(setting, Setting) and setting.document == "application"
 )
+#: The variable of ``default_execution_profile``.
+ENV_DEFAULT_EXECUTION_PROFILE = "AGENT_DEFAULT_EXECUTION_PROFILE"
 #: What stored credentials are encrypted with: once saved, neither replaced nor cleared.
 KEPT_KEYS = ("source_control_encryption_key", "compute_encryption_key")
 #: Pairs of settings whose first may not exceed the second.
@@ -320,6 +324,32 @@ def _mounted_file(setting: Setting) -> str | None:
     return path if os.path.isfile(path) else None
 
 
+def has_mounted_secret(setting: Setting) -> bool:
+    """Whether the deployment mounts a secret that can be used, as it is while none is saved."""
+    path = _mounted_file(setting)
+    if path is None:
+        return False
+    try:
+        found = os.stat(path)
+        version = (found.st_ino, found.st_ctime_ns, found.st_size)
+        return _holds_secret(setting.key, path, version)
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+@functools.lru_cache(maxsize=4)
+def _holds_secret(key: str, path: str, _version: tuple[int, ...]) -> bool:
+    """Checked once for each version of the file, since that takes up to a third of a second."""
+    check = SETTINGS_BY_KEY[key].mounted_check
+    with open(path, encoding="utf-8") as file:
+        return check is not None and check(file.read())
+
+
+def named_ssh_address() -> str:
+    """The address that the deployment names for its own server, used while none is saved."""
+    return os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "").strip()
+
+
 def _deployment_value(setting: Setting) -> SettingValue:
     """What the deployment gives a setting: the value in its environment, else the default."""
     raw = os.environ.get(setting.env, "") if setting.env else ""
@@ -442,7 +472,7 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
     groups: list[dict[str, Any]] = []
     configured = dict(values)
     for setting in SETTINGS:
-        if (path := _mounted_file(setting)) and os.access(path, os.R_OK):
+        if has_mounted_secret(setting):
             configured[setting.key] = True
     for key, label, required, fields in (
         ("sign_in", "Account mail links", True, ("web_base_url",)),
@@ -603,6 +633,68 @@ def settings_environment() -> dict[str, str]:
                 value = _values[setting.key]
                 result[env] = str(value).lower() if isinstance(value, bool) else str(value)
     return result
+
+
+def default_execution_profile() -> ExecutionProfile:
+    """Return the deployment policy for newly created root threads.
+
+    An invalid value refuses job creation instead of silently weakening to the trusted profile.
+    """
+    raw = (
+        settings_environment().get(ENV_DEFAULT_EXECUTION_PROFILE) or ExecutionProfile.TRUSTED_V1
+    ).strip()
+    try:
+        return ExecutionProfile(raw)
+    except ValueError as exc:
+        allowed = ", ".join(profile.value for profile in ExecutionProfile)
+        raise ValueError(
+            f"{ENV_DEFAULT_EXECUTION_PROFILE} must be one of: {allowed}; got {raw!r}"
+        ) from exc
+
+
+def attachment_max_files() -> int:
+    """Read how many files one message can carry."""
+    return integer_setting("attachments.max_files")
+
+
+def attachment_max_file_bytes() -> int:
+    """Read the per-file upload limit."""
+    return integer_setting("attachments.max_file_bytes")
+
+
+def attachment_max_total_bytes() -> int:
+    """Read the bytes that the files of one message can total."""
+    return integer_setting("attachments.max_total_bytes")
+
+
+def attachment_staged_retention_hours() -> int:
+    """Read how long an upload that no message took is kept."""
+    return integer_setting("attachments.staged_retention_hours")
+
+
+def attachment_max_user_bytes() -> int:
+    """Read the ceiling on everything one owner's uploads keep stored."""
+    return integer_setting("attachments.max_user_bytes")
+
+
+def skill_max_bytes() -> int:
+    """Read the active editor/import byte limit within the fixed schema cap."""
+    return integer_setting("skills.max_skill_bytes")
+
+
+def skill_max_selection_bytes() -> int:
+    """Read the combined instruction quota for one turn and account defaults."""
+    return integer_setting("skills.max_selection_bytes")
+
+
+def skill_max_selected() -> int:
+    """Read how many skills one turn may select."""
+    return integer_setting("skills.max_selected")
+
+
+def skill_max_library() -> int:
+    """Read the quota for live entries in an owner's library."""
+    return integer_setting("skills.max_library")
 
 
 def weak_credentials() -> list[str]:

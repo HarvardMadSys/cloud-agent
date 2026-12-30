@@ -5,15 +5,50 @@
 import { isRecord } from '@/lib/record';
 
 import { formatSettingValue } from '../hosts/settings';
-import type { RecordNames } from './recordNames';
+import { holdsConnection, textValue, type RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
-/** What the audit log says about a setting: a definition of any document has it. */
+/** What the audit log says about a setting. The definitions that the server publishes have it. */
 export interface NamedSetting {
+  document?: string;
   key: string;
   label: string;
-  unit?: string;
+  unit?: string | null;
+  /** What 0 means where it is not an amount. */
+  zero?: string | null;
+  choices?: { value: string; label: string }[] | null;
+  /** What a text is the ID of. Without one it is any of them. */
+  refers_to?: string | null;
+}
+
+/** Saves of settings, which are named by what they changed: what a cleared value is, and where. */
+export const SETTING_SAVES: Record<string, { cleared: string; where: (host: string) => string }> = {
+  'agent.settings.update': { cleared: 'Not set', where: () => '' },
+  'agent.host_settings.set': { cleared: 'Default', where: () => ' for all servers' },
+  'agent.runner_host.set_settings': {
+    cleared: 'Settings value',
+    where: (host) => ` on ${host}`,
+  },
+};
+
+/** The documents that an action changes, where a key alone would name a setting of another one. */
+const DOCUMENTS: Record<string, string[]> = {
+  'agent.compute.allocation.policy': ['lease'],
+  'agent.compute.cloudlab_autoscaling.set': ['autoscaling'],
+  'agent.runner_host.set_settings': ['server', 'servers'],
+  'agent.runner_host.set_slots': ['server'],
+};
+/** What only a server's own page sets. */
+const OF_ONE_SERVER = ['server', 'lease'];
+
+/** The definitions to read the changes of `action` with. */
+export function definitionsFor(action: string, definitions: NamedSetting[]): NamedSetting[] {
+  const own = DOCUMENTS[action];
+  return definitions.filter(
+    ({ document }) =>
+      document === undefined || (own ? own.includes(document) : !OF_ONE_SERVER.includes(document)),
+  );
 }
 
 export interface AuditChange {
@@ -86,9 +121,6 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-/** Whether a field holds the ID of a cloud account (`connection_id`) or of an SSH key. */
-export const holdsConnection = (field: string) => field.endsWith('connection_id');
-
 /** The name the setting has now, with its key where another setting has the same name. */
 export function changeField(field: string, definitions: NamedSetting[]): string {
   const label = definitions.find((item) => item.key === field)?.label;
@@ -99,11 +131,14 @@ export function changeField(field: string, definitions: NamedSetting[]): string 
   return shared ? `${label} (${field})` : label;
 }
 
-/** A recorded text, which may be the ID of something that has a name. */
-function textValue(value: string, field: string, names?: RecordNames): string {
-  const name = names?.known.get(value)?.name;
-  if (name !== undefined) return name;
-  return holdsConnection(field) && names?.gone.has(value) ? `${value} (removed)` : value;
+/** What a value of a setting is called on its page, where that is not the value itself. */
+function settingValue(value: unknown, setting: NamedSetting): string | undefined {
+  if (value === 0 && setting.zero) return setting.zero;
+  if (typeof value === 'number') {
+    return formatSettingValue({ unit: setting.unit ?? undefined }, value);
+  }
+  if (value === '' && setting.refers_to === 'server') return 'Any server';
+  return setting.choices?.find((choice) => choice.value === value)?.label;
 }
 
 export function changeValue(
@@ -115,7 +150,8 @@ export function changeValue(
   if (value === undefined) return 'Not recorded';
   if (value === null) return 'Not set';
   const definition = definitions.find((item) => item.key === field);
-  if (definition && typeof value === 'number') return formatSettingValue(definition, value);
+  const said = definition && settingValue(value, definition);
+  if (said !== undefined) return said;
   if (typeof value === 'string') return value === '' ? 'Empty' : textValue(value, field, names);
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (typeof value === 'number') return String(value);

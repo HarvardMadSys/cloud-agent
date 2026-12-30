@@ -1,70 +1,67 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import type { Configuration } from '@/lib/api/adminConfiguration';
+import { pause } from '@/lib/api/reconnect';
 import type { ServerName } from '@/lib/api/serverNames';
 import { serverNames } from '@/lib/api/serverNames';
 
-import { useAdminView } from '../adminKept';
+import { useAdminSettings } from '../adminReads';
 import { computeConnections, computeServers } from '../reads/servers';
-import { usePartRead } from '../useAdminRead';
-import { recordNames, unnamedIn, type RecordNames } from './recordNames';
+import { configuration, settingsOfOneServer } from '../reads/settings';
+import type { NamedSetting } from './changes';
+import { connectionsOf, unnamedIn } from './entryNames';
+import { recordNames, type RecordNames } from './recordNames';
+import { useNamesFor } from './useNamesFor';
 
-/** The page's own reads say so. */
-const ignoreDenied = () => {};
-const NONE: ReadonlySet<string> = new Set();
+const NO_DEFINITIONS: NamedSetting[] = [];
 
-/**
- * The names for the entries of a page: of its servers, and of cloud accounts and SSH keys, which
- * this reads. IDs without a name are read for once more, all together, since they may have been
- * added after the read before. Those still without one are gone.
- */
+function definitionsIn(answer: Configuration | null): NamedSetting[] {
+  if (!answer) return NO_DEFINITIONS;
+  const groups = answer.pages.flatMap((page) => page.groups);
+  return [...groups.flatMap(({ settings }) => settings), ...settingsOfOneServer(answer)];
+}
+
+/** The names for the entries of a page, and what the settings are called, which this reads too. */
 export function useRecordNames(
   servers: ReadonlyMap<string, ServerName>,
   entries: AdminAuditLogEntry[],
   refreshKey = 0,
 ) {
-  const view = useAdminView(computeConnections);
-  const { data, error, loading, retry } = usePartRead(view, refreshKey, ignoreDenied);
-  const [gone, setGone] = useState(NONE);
-  /** What the last read was sent for. */
-  const asked = useRef(NONE);
-  const names = useMemo(
-    () => recordNames(servers, data?.connections ?? [], { gone, reading: error === null }),
-    [servers, data, gone, error],
-  );
-  const unnamed = useMemo(() => unnamedIn(entries, names), [entries, names]);
-  useEffect(() => {
-    if (loading || error !== null || unnamed.length === 0) return;
-    if (unnamed.every((id) => asked.current.has(id))) {
-      setGone((before) => new Set([...before, ...unnamed]));
-      return;
-    }
-    asked.current = new Set(unnamed);
-    retry();
-  }, [loading, error, unnamed, retry]);
+  const settings = useAdminSettings();
+  const readingSettings = settings.loading && settings.data === null;
+  const ids = useMemo(() => entries.flatMap(connectionsOf), [entries]);
   return {
-    names,
-    data,
-    /** Why an entry has an ID in the place of a name, if one has. */
-    error: unnamed.length > 0 ? error : null,
-    loading,
-    retry,
+    ...useNamesFor(servers, ids, { refreshKey, readingSettings }),
+    /** Of every setting. Without them a change still reads, by the key of what it changed. */
+    definitions: useMemo(() => definitionsIn(settings.data), [settings.data]),
   };
 }
 
-/** The names for entries that were read by themselves. What cannot be read is left out. */
+/** How long an export waits for them. */
+export const NAMES_WAIT_MS = 5_000;
+
+/** The names for entries that were read by themselves. Without what cannot be read, or not soon. */
 export async function readRecordNames(
   account: string | undefined,
   entries: AdminAuditLogEntry[],
-): Promise<RecordNames> {
-  const [servers, connections] = await Promise.allSettled([
-    computeServers.retry(account),
-    computeConnections.retry(account),
+  signal: AbortSignal,
+): Promise<{ names: RecordNames; definitions: NamedSetting[] }> {
+  const soon = <T>(read: Promise<T>) =>
+    Promise.race([read.catch(() => null), pause(NAMES_WAIT_MS, signal).then(() => null)]);
+  const [servers, connections, settings] = await Promise.all([
+    soon(computeServers.retry(account)),
+    soon(computeConnections.retry(account)),
+    configuration.last(account) ?? soon(configuration.read(account)),
   ]);
-  const hosts = servers.status === 'fulfilled' ? serverNames(servers.value) : new Map();
-  if (connections.status === 'rejected') return recordNames(hosts, []);
-  const names = recordNames(hosts, connections.value.connections);
-  return { ...names, gone: new Set(unnamedIn(entries, names)) };
+  const names = recordNames(
+    servers ? serverNames(servers) : new Map(),
+    connections?.connections ?? [],
+  );
+  return {
+    names: connections ? { ...names, gone: new Set(unnamedIn(entries, names)) } : names,
+    definitions: definitionsIn(settings),
+  };
 }

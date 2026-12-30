@@ -12,6 +12,7 @@ import { Lease, LiveState, State } from './serverCells';
 import styles from './serverDials.module.css';
 import { nodeKey, type MenuOf, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
+import type { SandboxCount } from './serverStatus';
 
 const DIAL = 'w-[8.5rem]';
 
@@ -308,7 +309,21 @@ function ServerCard({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }
         {nodes && <Nodes nodes={nodes} server={server} />}
       </div>
       {server.warning && (
-        <p className="mt-4 text-pretty text-xs text-status-warning">{server.warning}</p>
+        <p className="mt-4 text-pretty text-xs text-status-warning">
+          {server.warning}
+          {server.warningHref && (
+            <>
+              {' '}
+              {/* Over the link that covers the card. */}
+              <Link
+                href={server.warningHref}
+                className="ui-focus-ring relative z-[2] rounded-sm underline underline-offset-2"
+              >
+                Open the account
+              </Link>
+            </>
+          )}
+        </p>
       )}
       <div className="mt-auto pt-4">
         <div className="flex items-baseline justify-between gap-3 border-t border-border/60 pt-3 text-[13px] leading-5 tabular-nums text-secondary">
@@ -320,9 +335,13 @@ function ServerCard({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }
   );
 }
 
-function sandboxesText(count: number | null): string {
+function sandboxesText(count: SandboxCount | null): string {
   if (count === null) return 'Sandboxes not read';
-  return `${count} ${count === 1 ? 'sandbox' : 'sandboxes'}`;
+  const { running, stopped } = count;
+  if (running + stopped === 0) return 'No sandboxes';
+  const some = (running || stopped) === 1 ? 'sandbox' : 'sandboxes';
+  if (running === 0) return `${stopped} ${some} stopped`;
+  return `${running} ${some} running${stopped > 0 ? ` · ${stopped} stopped` : ''}`;
 }
 
 /** The servers as cards, each with its dial. */

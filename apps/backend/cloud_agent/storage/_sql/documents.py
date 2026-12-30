@@ -11,6 +11,7 @@ from cloud_agent.storage._sql.autoscaling_document import AutoscalingDocument
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.compute_document import ComputeDocument
 from cloud_agent.storage._sql.configuration import Document, Record, read_records
+from cloud_agent.storage._sql.lease_document import LeaseDocument
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY, admin_values
 
@@ -46,6 +47,15 @@ def settings_snapshot(row: Any) -> tuple[int, dict[str, Any]]:
     if isinstance(values, str):
         values = json.loads(values)
     return int(row["revision"]), dict(values)
+
+
+async def saved_setting(conn: Any, key: str) -> str:
+    """An application setting that is no secret, as this transaction finds it saved.
+
+    A process adopts what another one saves a few seconds later.
+    """
+    _, values = settings_snapshot(await conn.fetchrow(_APPLICATION_SQL))
+    return str(values.get(key, settings.SETTINGS_BY_KEY[key].default))
 
 
 class ApplicationDocument(Document):
@@ -238,8 +248,8 @@ class ServerDocument(Document):
     actions = ("agent.runner_host.set_settings", "agent.runner_host.set_slots")
     alone: ClassVar = {"agent.runner_host.set_slots": SLOTS}
     # A server that was added again under the same id starts anew.
-    of_host_sql = """l.target_id = {host} AND l.created_at >= COALESCE(
-        (SELECT first_seen_at FROM agent_runner_hosts WHERE host = {host}), '-infinity')"""
+    of_target_sql = """l.target_id = {target} AND l.created_at >= COALESCE(
+        (SELECT first_seen_at FROM agent_runner_hosts WHERE host = {target}), '-infinity')"""
 
     @override
     @classmethod
@@ -249,8 +259,8 @@ class ServerDocument(Document):
     @property
     @override
     def target_id(self) -> str:
-        assert self.edit.host is not None
-        return self.edit.host
+        assert self.edit.target is not None
+        return self.edit.target
 
     @override
     def knows(self, key: str) -> bool:
@@ -260,7 +270,7 @@ class ServerDocument(Document):
     async def load(self, conn: Any, *, lock: bool = False) -> None:
         self._row = await conn.fetchrow(
             f"{_SERVER_SQL} FOR UPDATE OF h" if lock else _SERVER_SQL,
-            self.edit.host,
+            self.edit.target,
         )
         if self._row is not None:
             self.revision = self._row["settings_revision"]
@@ -276,7 +286,7 @@ class ServerDocument(Document):
     @override
     async def refusals(self, conn: Any) -> list[SettingRefusal]:
         if self._row is None:
-            message = f"There is no server {self.edit.host}."
+            message = f"There is no server {self.edit.target}."
             return [self.refusal(key, message, "unknown_server") for key in self.edit.changes]
         if SLOTS in self.changes and self._row["autoscaling_managed"]:
             message = "Auto-scaling sets how many turns this server runs at once."
@@ -300,7 +310,7 @@ class ServerDocument(Document):
             WHERE host = $1
             RETURNING settings_revision
             """,
-            self.edit.host,
+            self.edit.target,
             json.dumps(values),
             slots,
             [key for key in self.changes if key != SLOTS],
@@ -310,7 +320,7 @@ class ServerDocument(Document):
     @override
     def record(self) -> tuple[str, dict[str, Any]]:
         assert self._row is not None
-        details = {"host": self.edit.host}
+        details = {"host": self.edit.target}
         if set(self.changes) == {SLOTS}:
             return self.actions[1], {**details, "reported": self._row["slots_total"]}
         return self.actions[0], details
@@ -323,4 +333,5 @@ DOCUMENTS: dict[DocumentName, type[Document]] = {
     "sandbox-archive": ArchiveDocument,
     "compute": ComputeDocument,
     "autoscaling": AutoscalingDocument,
+    "lease": LeaseDocument,
 }

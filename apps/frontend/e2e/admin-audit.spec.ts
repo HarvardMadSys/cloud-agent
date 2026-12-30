@@ -1,4 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
+import { configurationOf } from '../src/test/settings';
+import { account } from './adminPages';
 import { hintRoom } from './hintRoom';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -66,41 +68,8 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
-    route.fulfill({
-      json: {
-        hosts: [],
-        active_host: null,
-        runtime_versions: {},
-        observed_at: null,
-        execution_profile: 'untrusted-kata-v1',
-        host_settings: {},
-        host_setting_definitions: [
-          {
-            key: 'agent_timeout_s',
-            env: 'AGENT_TIMEOUT_S',
-            label: 'Longest turn',
-            description: '',
-            unit: 'seconds',
-            default: 3600,
-            minimum: 60,
-            maximum: 86400,
-            scope: 'runner',
-          },
-        ],
-      },
-    }),
+  await page.route('**/api/admin/agent/configuration', (route) =>
+    route.fulfill({ json: configurationOf() }),
   );
   await page.route('**/api/admin/agent/audit-log?*', (route) => {
     asked.push(new URL(route.request().url()));
@@ -443,6 +412,31 @@ test.describe('at the width an administrator reads it', () => {
     await expect(
       page.getByRole('dialog', { name: 'Added the cloud account or SSH key conn-old (removed)' }),
     ).toBeVisible();
+  });
+
+  test('nothing in an entry moves as the email of a person arrives', async ({ page }) => {
+    await asAdministrator(page, [], [entry(1, { actor_label: null })]);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
+      await held;
+      return route.fulfill({ json: { accounts: [{ ...account(0), id: '01LEAD' }] } });
+    });
+    await page.goto('/admin/audit');
+    await page.locator('[data-row="1"]').getByRole('button').first().click();
+    const drawer = page.getByRole('dialog');
+    await settled(drawer);
+    const facts = () =>
+      drawer
+        .locator('dt')
+        .evaluateAll((all) => all.map((fact) => Math.round(fact.getBoundingClientRect().top)));
+    const by = drawer.locator('dd').filter({ has: page.locator('[data-initial]') });
+    await expect(by.locator('.ui-bone')).toBeVisible();
+    const before = await facts();
+    answer();
+    await expect(by.locator('.ui-bone')).toHaveCount(0);
+    await expect(by).toContainText('Researcher 0 researcher-0@example.test');
+    expect(await facts()).toEqual(before);
   });
 
   test('the controls are as tall as fields and buttons are in the rest of the app', async ({

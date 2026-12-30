@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
@@ -10,9 +10,11 @@ import {
   securityChecks,
   serverOperation,
 } from '@/test/adminOverview';
+import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
+import { configurationOf } from '@/test/settings';
 
 import { attentionItems, type AttentionReads } from './attention';
 import { overviewServers } from './servers';
@@ -27,6 +29,7 @@ const UNREAD: AttentionReads = {
   overview: null,
   servers: null,
   operations: null,
+  pool: null,
   security: null,
   settings: null,
   audit: null,
@@ -53,14 +56,15 @@ function servers(...items: [ComputeAllocation, Host?][]) {
   return overviewServers(inventory, { pool: runnerPool(), readAtMs: 0 });
 }
 
-function settings(setup: Partial<NonNullable<AgentAdminSettings['setup']>>): AgentAdminSettings {
-  return {
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
-    setup: { required: true, groups: [], bootstrap_missing: [], ...setup },
-  };
+/** A server whose creation stopped, which it tells itself. */
+function neverCame(id: string): ComputeAllocation {
+  const said = { message: 'No free node.', blocked_reasons: [], can_retry: true };
+  const creation = { id: `${id}-acquire`, kind: 'acquire', state: 'failed', ...said } as const;
+  return allocation(id, { state: 'pending', nodes: [], creation });
+}
+
+function settings(setup: Partial<NonNullable<Configuration['setup']>>): Configuration {
+  return configurationOf({}, {}, { required: true, groups: [], bootstrap_missing: [], ...setup });
 }
 
 const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueStatus => ({
@@ -81,6 +85,7 @@ describe('what needs attention', () => {
         overview: quietOverview({ turns: { running: 3, waiting: 2 } }),
         servers: servers([allocation('oak', { expires_at: iso(NOW + 30 * DAY) })]),
         operations: [serverOperation('oak', 'inspect')],
+        pool: autoscalingPool(),
         security: securityChecks(),
         settings: settings({ required: false }),
         audit: { write_failures: lost(0) },
@@ -105,6 +110,7 @@ describe('what needs attention', () => {
           [allocation('maple'), { status: 'offline' }],
         ),
         operations: [],
+        pool: autoscalingPool({}, { blocker_code: 'placement_pinned' }),
         security: securityChecks({
           id: 'alert_webhook',
           status: 'warning',
@@ -126,6 +132,7 @@ describe('what needs attention', () => {
         `/admin/activity?level=turns&since=${encodeURIComponent(iso(NOW - DAY))}&until=${encodeURIComponent(iso(NOW))}&state=failed`,
       ],
       ['Lease of elm ends in 2 days', 'Open', '/admin/servers/elm/lease'],
+      ['Auto-scaling is stopped: one server is chosen', 'Open', '/admin/servers?auto-scaling'],
       ['No alert webhook', 'Set up', '/admin/settings#alert_webhook_url'],
       ['1 action is missing from the audit log', 'Open', '/admin/audit'],
     ]);
@@ -288,6 +295,120 @@ describe('server operations that need attention', () => {
       }),
     ).toEqual(['error: Server elm is offline', 'error: Adding ash stopped | Docker is missing.']);
   });
+
+  it('says the same of a creation that stopped so long ago that no list of operations has it', () => {
+    const ash = neverCame('ash');
+    const line = ['error: Adding ash stopped | No free node.'];
+    const reads = { servers: servers([ash, null]) };
+    expect(said({ ...reads, operations: [] })).toEqual(line);
+    const listed = serverOperation('ash', 'acquire', { state: 'failed', message: 'No free node.' });
+    expect(said({ ...reads, operations: [listed] })).toEqual(line);
+    // Its host is up, so somebody finished it by hand.
+    expect(said({ servers: servers([{ ...ash, state: 'ready' }]), operations: [] })).toEqual([]);
+  });
+});
+
+describe('auto-scaling that waits for an administrator', () => {
+  const failed_servers = { count: 3, reason: 'No SSH host keys.' };
+  const stopped = (blocker_code: string, last_decision = {}, ...members: string[]) => ({
+    ...autoscalingPool({}, { blocker_code, last_decision }),
+    members: members.map((id) => autoscalingMember(id, 'blocked')),
+  });
+
+  it('has a line for each reason, also while nothing else is read', () => {
+    expect(said({ pool: stopped('failed_servers', { failed_servers }) })).toEqual([
+      'warning: Auto-scaling is stopped: 3 servers failed | No SSH host keys.',
+    ]);
+    expect(said({ pool: stopped('acquire_blocked') })).toEqual([
+      'warning: Auto-scaling is stopped: needs a decision',
+    ]);
+    expect(said({ pool: stopped('account_needs_token', { account: 'Main' }) })).toEqual([
+      'warning: Auto-scaling is stopped: account needs token | Main',
+    ]);
+    expect(said({ pool: stopped('placement_pinned') })).toEqual([
+      'warning: Auto-scaling is stopped: one server is chosen',
+    ]);
+  });
+
+  it('has none while it runs, is off or was refused a step', () => {
+    for (const pool of [
+      autoscalingPool(),
+      autoscalingPool({}, { last_decision: { action: 'hold', code: 'at_maximum' } }),
+      autoscalingPool({}, { blocker_code: 'autoscaling_at_capacity' }),
+      autoscalingPool({ enabled: false }, stopped('failed_servers', { failed_servers }).runtime),
+    ])
+      expect(said({ pool })).toEqual([]);
+  });
+
+  it('says while the controller does not look, beside what it stopped for', () => {
+    // The time of the server, a quarter of an hour behind the browser's.
+    const answered = NOW - 15 * MINUTE;
+    const seen = (observed_at: string | null, over = {}) => ({
+      ...autoscalingPool({}, { observed_at, ...over }),
+      observed_at: iso(answered),
+    });
+    const away = 'error: Auto-scaling is not working: last looked 12 minutes ago';
+    const last = iso(answered - 12 * MINUTE);
+    expect(said({ pool: seen(last) })).toEqual([away]);
+    // An answer that is shown again later does not make it worse.
+    expect(attentionItems({ ...UNREAD, pool: seen(last) }, NOW + DAY)[0].text).toBe(
+      'Auto-scaling is not working: last looked 12 minutes ago',
+    );
+    expect(said({ pool: seen(null) })).toEqual([
+      'error: Auto-scaling is not working: has not looked yet',
+    ]);
+    // The drawer says both too.
+    expect(said({ pool: seen(last, { blocker_code: 'acquire_blocked' }) })).toEqual([
+      away,
+      'warning: Auto-scaling is stopped: needs a decision',
+    ]);
+    expect(said({ pool: seen(iso(answered - MINUTE)) })).toEqual([]);
+    const { policy } = autoscalingPool({ enabled: false });
+    expect(said({ pool: { ...seen(last), policy } })).toEqual([]);
+  });
+
+  it('says in its own line what became of the servers that stopped it', () => {
+    const over = { state: 'blocked', message: 'Docker is missing.' } as const;
+    const inventory = servers(
+      [allocation('ash'), null],
+      [allocation('elm'), null],
+      [allocation('oak')],
+    );
+    const operations = [
+      serverOperation('ash', 'acquire', over),
+      // Another matter, and a server that the pool did not add.
+      serverOperation('oak', 'upgrade', over),
+      serverOperation('elm', 'acquire', over),
+    ];
+    const read = { servers: inventory, operations };
+    expect(said({ ...read, pool: stopped('acquire_blocked', {}, 'ash', 'oak') })).toEqual([
+      'error: Adding elm stopped | Docker is missing.',
+      'error: Updating oak stopped | Docker is missing.',
+      'warning: Auto-scaling is stopped: needs a decision | Adding ash stopped: Docker is missing.',
+    ]);
+    expect(said({ ...read, pool: stopped('acquire_blocked', {}, 'ash', 'elm') })).toEqual([
+      'error: Updating oak stopped | Docker is missing.',
+      'warning: Auto-scaling is stopped: needs a decision | Adding ash stopped, Adding elm stopped',
+    ]);
+    const why = stopped('failed_servers', { failed_servers }, 'ash', 'elm');
+    expect(said({ ...read, pool: why })).toEqual([
+      'error: Updating oak stopped | Docker is missing.',
+      'warning: Auto-scaling is stopped: 3 servers failed | Adding 2 servers stopped. The last: No SSH host keys.',
+    ]);
+    // With its own reason, which may be another one than the last server's.
+    const ash = { servers: servers([allocation('ash'), null]), operations: operations.slice(0, 1) };
+    expect(said({ ...ash, pool: stopped('failed_servers', { failed_servers }, 'ash') })).toEqual([
+      'warning: Auto-scaling is stopped: 3 servers failed | Adding ash stopped: Docker is missing.',
+    ]);
+    // The server tells it where the list of operations does not have it.
+    const told = { servers: servers([neverCame('ash'), null]), operations: [] };
+    expect(said({ ...told, pool: stopped('acquire_blocked', {}, 'ash') })).toEqual([
+      'warning: Auto-scaling is stopped: needs a decision | Adding ash stopped: No free node.',
+    ]);
+    // It runs, so the servers have their own lines.
+    const runs = { ...why, runtime: autoscalingPool().runtime };
+    expect(said({ ...read, pool: runs })).toHaveLength(3);
+  });
 });
 
 describe('leases that need attention', () => {
@@ -337,6 +458,37 @@ describe('leases that need attention', () => {
     ]);
     expect(said({ servers: elm({ ...automatic, expiration_known: false }) })).toEqual([
       'warning: Lease of elm ends in 2 days | Not renewed until the provider confirms the end',
+    ]);
+  });
+
+  it('says once for each account that leases are not renewed until it has its token', () => {
+    const reason = { code: 'credential_address_changed', message: 'Enter it again.' };
+    const held = { ...automatic, blocked_reasons: [reason], connection_id: 'main' };
+    const far = (days: number) => ({ ...held, expires_at: iso(NOW + days * DAY) });
+    const items = (...list: Parameters<typeof servers>) =>
+      attentionItems({ ...UNREAD, servers: servers(...list), operations: [] }, NOW);
+
+    const [one, ...more] = items([allocation('elm', far(12))]);
+    expect(more).toEqual([]);
+    expect(one).toMatchObject({
+      tone: 'warning',
+      text: 'The lease of elm is not renewed',
+      detail: 'Its CloudLab account needs its token again · ends in 12 days',
+      action: 'Open',
+      href: '/admin/settings/servers/cloud-accounts?edit=main',
+    });
+    const lines = items(
+      [allocation('oak', far(20))],
+      [allocation('elm', { ...held, expires_at: iso(NOW + 5 * HOUR) })],
+      [allocation('ash', { ...far(1), connection_id: 'spare' })],
+      // It would end anyway, and says so in time.
+      [allocation('fir', { ...far(9), policy: renewalPolicy() })],
+      // Its end is not known.
+      [allocation('yew', { ...held, expires_at: null })],
+    );
+    expect(lines.map(({ tone, text, detail }) => `${tone}: ${text} | ${detail}`)).toEqual([
+      'error: The leases of 3 servers are not renewed | Their CloudLab account needs its token again · elm, oak, yew · the first ends in 5 hours',
+      'warning: The lease of ash is not renewed | Its CloudLab account needs its token again · ends in 24 hours',
     ]);
   });
 
@@ -428,6 +580,7 @@ describe('settings, checks and the audit log', () => {
         key: 'execution',
         label: 'Agent execution',
         required: true,
+        configured: false,
         needs_setup: true,
         missing: [{ key: 'control_signing_secret', label: 'Signing key' }],
       },
@@ -435,13 +588,21 @@ describe('settings, checks and the audit log', () => {
         key: 'github',
         label: 'GitHub account connections',
         required: false,
+        configured: false,
         needs_setup: true,
         missing: [
           { key: 'github_app_id', label: 'App ID' },
           { key: 'github_app_private_key', label: 'Private key' },
         ],
       },
-      { key: 'gitlab', label: 'GitLab', required: false, needs_setup: false, missing: [] },
+      {
+        key: 'gitlab',
+        label: 'GitLab',
+        required: false,
+        configured: false,
+        needs_setup: false,
+        missing: [],
+      },
     ];
     const github =
       'warning: Not set up: GitHub account connections | Missing: App ID and Private key';

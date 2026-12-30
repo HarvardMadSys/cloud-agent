@@ -22,14 +22,14 @@ import {
 import { chooseAction, openServer, removalRead, serverShown } from './serverPageTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), dismiss: vi.fn(), remove: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });

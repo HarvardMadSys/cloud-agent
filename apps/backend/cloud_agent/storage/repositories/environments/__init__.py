@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.environments.environments import (
     EnvironmentBusy,
     EnvironmentChanged,
@@ -21,6 +20,7 @@ from cloud_agent.environments.environments import (
     EnvironmentEncryptionError,
     EnvironmentNotFound,
 )
+from cloud_agent.settings import default_execution_profile
 from cloud_agent.storage._sql.environment_snapshots import (
     lock_environment_snapshots,
     lock_team_environment_snapshots,

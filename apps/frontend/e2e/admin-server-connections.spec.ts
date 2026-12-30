@@ -104,13 +104,13 @@ const blocked = {
   defaults: null,
 };
 
-async function open(page: Page, name: string, setup: object = status) {
+async function open(page: Page, name: string, setup: object = status, prepared = setups) {
   const reads = await heldAdministrator(page, 'few', {
     connections: { connections },
     providers,
   });
   await page.route(`${ADMIN}/compute-deployment-profiles`, (route) =>
-    route.fulfill({ json: { setups } }),
+    route.fulfill({ json: { setups: prepared } }),
   );
   await page.route(`${ADMIN}/compute-automatic-setup`, (route) => route.fulfill({ json: setup }));
   await watchShifts(page);
@@ -130,7 +130,7 @@ for (const [size, viewport] of [
       test(`${name} stays where it is as its answers arrive`, async ({ page }) => {
         const reads = await open(page, name);
         await expect(page.locator('[data-outline]').first()).toBeVisible();
-        for (const read of [...order, 'settings', 'queue'] as Read[]) {
+        for (const read of [...order, 'configuration', 'queue'] as Read[]) {
           await step(page, read);
           await reads.answer(read);
         }
@@ -148,7 +148,7 @@ for (const [size, viewport] of [
     test('the reason why servers cannot be prepared pushes nothing down', async ({ page }) => {
       const reads = await open(page, 'setup', blocked);
       await expect(page.locator('[data-outline]').first()).toBeVisible();
-      for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[]) {
+      for (const read of [...PAGES.setup.reads, 'configuration', 'queue'] as Read[]) {
         await step(page, read);
         await reads.answer(read);
       }
@@ -157,6 +157,22 @@ for (const [size, viewport] of [
       await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
       await step(page, 'end');
       expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    });
+
+    test('what stands beside the title stays there, with nothing prepared too', async ({
+      page,
+    }) => {
+      const reads = await open(page, 'setup', status, []);
+      const link = page.getByRole('link', { name: 'Add by hand' });
+      const prepare = page.getByRole('button', { name: /Prepare/ });
+      const places = async () => [await link.boundingBox(), await prepare.boundingBox()];
+      await expect(prepare).toBeDisabled();
+      const before = await places();
+      for (const read of [...PAGES.setup.reads, 'configuration', 'queue'] as Read[])
+        await reads.answer(read);
+      await expect(page.getByText('Not prepared', { exact: true })).toBeVisible();
+      await expect(prepare).toBeEnabled();
+      expect(await places()).toEqual(before);
     });
 
     test('what is needed first pushes the form of a new server nowhere', async ({ page }) => {
@@ -191,10 +207,37 @@ for (const [size, viewport] of [
 
 test('a link to a value of the server setup opens the form at it', async ({ page }) => {
   const reads = await open(page, 'setup#server_setup.protected_cidrs');
-  for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[])
+  for (const read of [...PAGES.setup.reads, 'configuration', 'queue'] as Read[])
     await reads.answer(read);
   const dialog = page.getByRole('dialog', { name: 'Prepare again?' });
   await expect(dialog.getByRole('textbox', { name: 'Blocked networks' })).toBeFocused();
+});
+
+test('the search of the console opens that form from the page itself, each time', async ({
+  page,
+}) => {
+  const reads = await open(page, 'setup');
+  for (const read of [...PAGES.setup.reads, 'queue', 'configuration'] as Read[])
+    await reads.answer(read);
+  await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
+  const search = page.getByRole('dialog', { name: 'Search', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Prepare again?' });
+  for (const time of ['first', 'second']) {
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(search.getByRole('combobox')).toBeFocused();
+    await page.keyboard.type('dns server');
+    await expect(search.getByRole('option', { name: /^DNS server/ })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('textbox', { name: 'DNS server' }), time).toBeFocused();
+    await expect(search).toHaveCount(0);
+    await expect(page).toHaveURL(/\/servers\/setup#server_setup\.dns_server$/);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
+  // Back leads to the page as it was opened.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/servers\/setup$/);
+  await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
 });
 
 test('Add server says what is needed first, and is as wide as a phone', async ({ page }) => {
@@ -217,7 +260,7 @@ test.describe('under a finger', () => {
   for (const name of ['cloud-accounts', 'ssh-keys'])
     test(`a name of ${name} takes a press over 44 px`, async ({ page }) => {
       const reads = await open(page, name);
-      for (const read of [...PAGES[name].reads, 'settings', 'queue'] as Read[])
+      for (const read of [...PAGES[name].reads, 'configuration', 'queue'] as Read[])
         await reads.answer(read);
       await expect(page.getByText(PAGES[name].row, { exact: true })).toBeVisible();
       // The line under a name lies in its reach, and must not take the press.

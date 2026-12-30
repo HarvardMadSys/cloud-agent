@@ -6,16 +6,18 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent import settings
 from cloud_agent.application.audit_view import audit_actor
-from cloud_agent.application.configuration import PLACED, is_setting
+from cloud_agent.application.configuration import PLACED, setting_of
 from cloud_agent.domain.audited_changes import (
     RecordedChange,
     recorded_value,
     start_and_length,
 )
 from cloud_agent.domain.compute_forms import POOL_PARAMETERS, as_text
+from cloud_agent.domain.configuration import NAMED_BY, names
 from cloud_agent.schemas.audit import AdminAuditActor
 from cloud_agent.schemas.configuration import (
     CutText,
+    DeploymentValue,
     DocumentState,
     RecordedSetting,
     ServersUsing,
@@ -36,6 +38,8 @@ if TYPE_CHECKING:
         RecordedSave,
         ServerReport,
     )
+
+_CONTROL_ADDRESS = "server_setup.control.address"
 
 
 def document_states(
@@ -59,6 +63,20 @@ def setup_state(documents: Sequence[CurrentDocument]) -> SetupState:
     return SetupState.model_validate(settings.setup_status(values))
 
 
+def _of_the_deployment(setting: Setting) -> DeploymentValue | None:
+    """What is used while nothing is saved, where the deployment itself has it."""
+    another = "Change it there, or save another one here."
+    if settings.has_mounted_secret(setting):
+        return DeploymentValue(
+            value="From a file", source=f"Set by this deployment's key file. {another}"
+        )
+    if setting.key == _CONTROL_ADDRESS and (address := settings.named_ssh_address()):
+        return DeploymentValue(
+            value=address, source=f"Set by this deployment's environment. {another}"
+        )
+    return None
+
+
 def _state(
     current: CurrentDocument,
     servers: Sequence[ServerReport],
@@ -77,6 +95,7 @@ def _state(
         if isinstance(setting, Setting) and setting.secret:
             states[key] = SettingState(
                 configured=bool(current.values.get(key)),
+                deployment=_of_the_deployment(setting),
                 read_only=reason,
                 problem=problems.get(key),
             )
@@ -84,7 +103,11 @@ def _state(
         value = as_text(values.get(key, default_now(setting, before)))
         using = _using(key, value, servers) if isinstance(setting, HostSetting) else None
         states[key] = SettingState(
-            value=value, read_only=reason, problem=problems.get(key), servers=using
+            value=value,
+            deployment=_of_the_deployment(setting) if isinstance(setting, Setting) else None,
+            read_only=reason,
+            problem=problems.get(key),
+            servers=using,
         )
     archive = current.document == "sandbox-archive"
     return DocumentState(
@@ -110,8 +133,8 @@ def _confirmed(revision: int, servers: Sequence[ServerReport]) -> ServersUsing:
 
 def value_now(current: CurrentDocument, key: str) -> Any:
     """What a setting is now: of a secret whether it is set, on one server its own value if any."""
-    if current.document == "server":
-        return current.values.get(key)
+    if current.document in NAMED_BY:
+        return as_text(current.values.get(key))
     if key == POOL_PARAMETERS:
         # They can hold a credential, so they are recorded like one.
         return bool(current.values.get(key))
@@ -145,9 +168,10 @@ def setting_history(
     ``saves`` is a page of its records. ``newest`` is the first, where the value in use is, and
     ``oldest`` the last, which ends with the value that was there before.
     """
-    setting = PLACED.get((place[0], key))
+    setting = setting_of(place[0], key)
     secret = key == POOL_PARAMETERS or (isinstance(setting, Setting) and setting.secret)
-    default = False if secret else setting and setting.default
+    # Without a value of its own a server has that of every server, or its installation's.
+    default = False if secret else None if place[0] == "server" else setting and setting.default
 
     def told(recorded: Any) -> Any:
         return default if recorded is None else recorded
@@ -155,7 +179,11 @@ def setting_history(
     def without_record(value: Any, origin: Literal["earlier", "unrecorded"]) -> SettingChange:
         change = RecordedChange(key, False, None, value, secret=secret)
         return SettingChange(
-            document=place[0], host=place[1], origin=origin, in_use=False, **_told(place[0], change)
+            document=place[0],
+            **names(*place),
+            origin=origin,
+            in_use=False,
+            **_told(place[0], change),
         )
 
     changes = recorded_changes(saves)
@@ -180,6 +208,7 @@ def _change(save: RecordedSave, change: RecordedChange) -> SettingChange:
     return SettingChange(
         document=save.document,
         host=save.host,
+        allocation_id=save.allocation_id,
         id=save.id,
         revision=save.revision,
         by=AdminAuditActor(**audit_actor(save.actor)),
@@ -220,6 +249,6 @@ def _final(document: DocumentName, change: RecordedChange, cut: CutText | None) 
     """Why a recorded value cannot be saved again."""
     if change.secret:
         return "A secret is not recorded. Enter it again."
-    if not is_setting(document, change.key):
+    if setting_of(document, change.key) is None:
         return "This release has no such setting."
     return "Only the start of this text was recorded." if cut else None

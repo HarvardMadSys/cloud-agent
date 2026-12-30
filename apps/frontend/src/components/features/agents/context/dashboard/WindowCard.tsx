@@ -8,6 +8,7 @@
 // live one, or the one selected.
 
 import { useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
@@ -15,6 +16,7 @@ import { relativeTime } from '@/lib/api/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { Callout } from '@/components/ui/Callout';
+import { Button } from '@/components/ui/Button';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
@@ -23,7 +25,7 @@ import { labelOf, partOf } from './palette';
 import { PartsBar, barSpans, type BarPart, type BarSpan } from './PartsBar';
 import { requestLedger, type RequestLedger } from './requestLedger';
 import type { LoadedComposition } from './useComposition';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 
 interface Coverage {
   parts: { key: string; tokens: number; widthPct: number }[];
@@ -168,6 +170,7 @@ export function WindowCard({
   onPart: (key: string) => void;
 }) {
   const { t, locale } = useLocale();
+  const title = useRef<HTMLHeadingElement>(null);
   if (!point) {
     return (
       <DashCard first title={t('dashboard.window.latest')}>
@@ -185,18 +188,23 @@ export function WindowCard({
   return (
     <DashCard
       first
+      titleRef={title}
       title={t(titleKey(reading.latest))}
       notes={windowNotes(reading, t)}
       aside={
         <span className="flex flex-wrap items-baseline gap-x-3 text-[13px] text-secondary">
           {!reading.latest && latest ? (
-            <button
-              type="button"
-              onClick={() => onSelect(latest.point.index)}
-              className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+            <Button
+              look="link"
+              onClick={() => {
+                // The button goes, and the card's title says what is shown now.
+                flushSync(() => onSelect(latest.point.index));
+                title.current?.focus({ preventScroll: true });
+              }}
+              className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
             >
               {t('dashboard.window.showLatest')}
-            </button>
+            </Button>
           ) : null}
           <span>{meta.filter(Boolean).join(' · ')}</span>
         </span>

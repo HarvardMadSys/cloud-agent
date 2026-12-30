@@ -4,8 +4,14 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ComputeAllocation } from '@/lib/api/compute';
-import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
+import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import {
+  allocationFields,
+  hostFields,
+  nodeAddress,
+  renewalPolicy,
+  serverHost,
+} from '@/test/compute';
 
 import ComputeServerList from './ComputeServerList';
 import { State } from './serverCells';
@@ -52,13 +58,13 @@ function creating(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
   };
 }
 
-function status(allocation: ComputeAllocation) {
+function status(allocation: ComputeAllocation, hosts: ComputeServerSnapshot['hosts'] = []) {
   render(
     <ComputeServerList
       allocations={[allocation]}
       inventory={{
         allocations: [allocation],
-        hosts: [],
+        hosts,
         active_host: null,
         observed_at: '2026-12-20T05:10:00Z',
       }}
@@ -83,6 +89,72 @@ describe('a server being created', () => {
   it('keeps the state of a server that was read once', () => {
     const lost = creating({ state: 'unknown', observed_at: '2026-12-20T05:00:00Z' });
     expect(status(lost).getByText('Unknown')).toBeInTheDocument();
+  });
+
+  it('says why its setup stopped while its host, written down before the install, is silent', () => {
+    const stopped = creating({
+      state: 'ready',
+      external_id: 'experiment-a',
+      observed_at: '2026-12-20T05:00:00Z',
+      nodes: [{ ...nodeAddress, id: 'node-1', name: 'node 1', hosts: ['host-a'] }],
+      creation: {
+        id: 'op-1',
+        kind: 'acquire',
+        state: 'blocked',
+        message: 'Host deployment needs attention.',
+        blocked_reasons: [{ code: 'kvm', message: 'KVM is required for sandbox isolation.' }],
+        can_retry: true,
+      },
+    });
+    const silent = serverHost('host-a', 'enrolling', {
+      allocation_id: 'resource-a',
+      compute_node_id: 'node-1',
+      last_heartbeat_at: null,
+    });
+    const table = status(stopped, [silent]);
+    expect(table.getByText('Setup stopped')).toBeInTheDocument();
+    expect(
+      table.getByText(
+        'KVM is required for sandbox isolation. Fix the server, then retry the setup.',
+      ),
+    ).toBeInTheDocument();
+    expect(table.queryByText(/enrolling/i)).toBeNull();
+  });
+
+  const token = { code: 'credential_address_changed', message: 'Enter the token again.' };
+  const kvm = { code: 'kvm', message: 'KVM is missing.' };
+  it.each([
+    [
+      'its account needs the token',
+      token,
+      [token],
+      /^Enter the token again\. Retry the setup once/,
+    ],
+    ['of the node, and the account needs its token', kvm, [token], /^Enter the token again\.$/],
+    ['of the node alone', kvm, [], /^KVM is missing\. Retry the setup once/],
+  ])('leads to the account only beside its reason: %s', (_, stoppedBy, now, text) => {
+    const table = status(
+      creating({
+        management_mode: 'manage',
+        policy: renewalPolicy({ enabled: true }),
+        connection_id: 'main',
+        blocked_reasons: now,
+        creation: {
+          id: 'op-1',
+          kind: 'acquire',
+          state: 'blocked',
+          message: '',
+          blocked_reasons: [stoppedBy],
+          can_retry: true,
+        },
+      }),
+    );
+    expect(table.getByText('Setup stopped')).toBeInTheDocument();
+    const link = table.getByRole('link', { name: now.length ? 'Open the account' : 'Review' });
+    const account = '/admin/settings/servers/cloud-accounts?edit=main';
+    if (now.length) expect(link).toHaveAttribute('href', account);
+    else expect(link).not.toHaveAttribute('href', account);
+    expect(table.getByText(text, { ignore: 'a' })).toBeInTheDocument();
   });
 });
 
@@ -111,8 +183,9 @@ describe("a server's row", () => {
   function row(
     loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf'],
     expiresAt = ready.expires_at,
+    over: Partial<ComputeAllocation> = {},
   ) {
-    const server = { ...ready, expires_at: expiresAt };
+    const server = { ...ready, expires_at: expiresAt, ...over };
     render(
       <ComputeServerList
         allocations={[server]}
@@ -123,7 +196,10 @@ describe("a server's row", () => {
               ...hostFields,
               host: 'host-b',
               status: 'online',
-              retained_groups: 2,
+              // One of them never started, which no page lists.
+              retained_groups: 4,
+              running_sandboxes: 1,
+              stopped_sandboxes: 2,
               allocation_id: ready.id,
               compute_node_id: 'node-1',
             },
@@ -154,6 +230,28 @@ describe("a server's row", () => {
     else expect(lease).not.toHaveClass('text-status-warning');
   });
 
+  it('says of a lease that waits for its account at any time before its end', () => {
+    const far = new Date(Date.now() + 30.5 * 86_400_000).toISOString();
+    const reason = { code: 'credential_address_changed', message: 'Enter it again.' };
+    const waiting = {
+      management_mode: 'manage',
+      policy: renewalPolicy({ enabled: true }),
+      connection_id: 'main',
+      blocked_reasons: [reason],
+    } satisfies Partial<ComputeAllocation>;
+    const { cells } = row(undefined, far, waiting);
+    expect(cells.getByText('30 days left')).toHaveClass('text-status-warning');
+    expect(cells.getByText(/Its lease is not renewed: its CloudLab account/)).toBeInTheDocument();
+    const account = '/admin/settings/servers/cloud-accounts?edit=main';
+    expect(cells.getByRole('link', { name: 'Open the account' })).toHaveAttribute('href', account);
+    cleanup();
+    // One that is not to be renewed says why nothing is asked of its provider.
+    const other = row(undefined, far, { ...waiting, policy: renewalPolicy() }).cells;
+    expect(other.getByText('30 days left')).not.toHaveClass('text-status-warning');
+    expect(other.getByText(/Enter it again\./)).toBeInTheDocument();
+    expect(other.getByRole('link', { name: 'Open the account' })).toHaveAttribute('href', account);
+  });
+
   it('reads across the columns the table names', () => {
     const asked: string[][] = [];
     const { columns, cells } = row((hosts) => {
@@ -173,7 +271,7 @@ describe("a server's row", () => {
     expect(cells.getByRole('cell', { name: '1 / 8' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '12%' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '18%' })).toBeInTheDocument();
-    expect(cells.getByRole('cell', { name: '2' })).toBeInTheDocument();
+    expect(cells.getByRole('cell', { name: '1 running · 2 stopped' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '40 minutes left' })).toBeInTheDocument();
     expect(cells.getByRole('link', { name: 'node-b' })).toHaveAttribute(
       'href',
@@ -201,7 +299,9 @@ describe("a server's row", () => {
             ...hostFields,
             host,
             status: index === 0 ? 'online' : 'offline',
-            retained_groups: index + 3,
+            retained_groups: 9,
+            running_sandboxes: index,
+            stopped_sandboxes: 1,
             allocation_id: ready.id,
             compute_node_id: index < 2 ? `node-${host}` : null,
           })),
@@ -218,14 +318,16 @@ describe("a server's row", () => {
   it('lists the machines of a group under it, each with its own sandboxes', () => {
     renderGroup();
     const cells = (name: string) => within(screen.getByRole('row', { name }));
-    expect(cells('node-b').getByRole('cell', { name: '12' })).toBeInTheDocument();
-    expect(cells('node host-b, node-b').getByRole('cell', { name: '3' })).toBeInTheDocument();
+    const sandboxes = (name: string, count: string) =>
+      expect(cells(name).getByRole('cell', { name: count })).toBeInTheDocument();
+    sandboxes('node-b', '3 running · 3 stopped');
+    sandboxes('node host-b, node-b', '0 running · 1 stopped');
     const offline = cells('node host-c, node-b');
     expect(offline.getByText('Offline')).toBeInTheDocument();
-    expect(offline.getByRole('cell', { name: '4' })).toBeInTheDocument();
+    sandboxes('node host-c, node-b', '1 running · 1 stopped');
     expect(offline.getByRole('link')).toHaveAttribute('href', '/admin/servers/host-c');
     // On none of the machines, and in the group's total.
-    expect(cells('host-d, node-b').getByRole('cell', { name: '5' })).toBeInTheDocument();
+    sandboxes('host-d, node-b', '2 running · 1 stopped');
   });
 
   it('draws the group as a card that counts its machines alone', () => {
@@ -240,7 +342,7 @@ describe("a server's row", () => {
     expect(card).toHaveTextContent('2 nodes');
     expect(card).not.toHaveTextContent('Current target');
     const line = (name: string) => within(card).getByRole('listitem', { name });
-    expect(line('host-d')).toHaveTextContent('5 sandboxes');
+    expect(line('host-d')).toHaveTextContent('2 sandboxes running · 1 stopped');
     // The free places of a machine that is offline are not on offer.
     expect(line('node host-b').querySelector('[data-closed="true"]')).toBeNull();
     expect(line('node host-c').querySelector('[data-closed="true"]')).not.toBeNull();

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.domain.configuration import CurrentDocument, Edit, ServerReport
+from cloud_agent.domain.configuration import NAMED_BY, CurrentDocument, Edit, ServerReport
 from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
 from cloud_agent.storage._sql.configuration import save_documents
 from cloud_agent.storage._sql.configuration_history import read_history
@@ -55,7 +55,7 @@ class PostgresConfigurationRepository:
                 [HOST_ONLINE, HOST_DRAINING],
             )
             for name, document in DOCUMENTS.items():
-                if name == "server":
+                if name in NAMED_BY:
                     continue
                 read = document(Edit(name, {}))
                 await read.load(conn)
@@ -82,7 +82,7 @@ class PostgresConfigurationRepository:
         """The records of saves, newest first, before the record ``before_id``.
 
         Of one document, or of one setting of it, with the document as it is now; ``None`` for a
-        server that is not there. Without ``place`` of every document. ``actor_types`` are the kinds
+        server or an allocation that is not there. Without ``place`` of every document. ``actor_types`` are the kinds
         of actor whose saves are read; empty reads all. A server that was added again starts anew.
         """
         # One snapshot, or a save in between would look like a value without a record.
@@ -132,7 +132,7 @@ class PostgresConfigurationRepository:
         """
         documents = [
             DOCUMENTS[edit.document](
-                edit, [one for one in refused if (one.document, one.host) == edit.place]
+                edit, [one for one in refused if (one.document, one.target) == edit.place]
             )
             for edit in edits
         ]

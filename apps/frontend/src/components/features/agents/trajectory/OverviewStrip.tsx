@@ -4,6 +4,7 @@
 // the button that opens the full card.
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { LiveDot } from '@/components/ui/LiveDot';
 import type { Ref } from 'react';
 
 import { useT } from '@/components/providers';
@@ -13,17 +14,6 @@ import type { TimelineModel } from './trajectoryTimeline';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 const LANE_ORDER: TrajectoryLane[] = ['input', 'model', 'tools', 'other'];
-
-/** Marks a number that is still counting up. */
-export function LiveDot() {
-  return (
-    <span
-      aria-hidden="true"
-      data-live-dot="true"
-      className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none"
-    />
-  );
-}
 
 /** The overview's marks at strip size: one thin row per lane, nothing to select. */
 function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => void }) {
@@ -74,7 +64,7 @@ export function OverviewStrip({
   onOpen: () => void;
 }) {
   const t = useT();
-  const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown();
+  const { execution, tools, other, whole, approximate, leftOut, live } = useTimeBreakdown();
   const note = elapsedNote(execution, leftOut.execution);
   const partMissing = execution !== '—' && (tools === '—' || other === '—');
   const label = t('trajectory.time.execution');
@@ -86,9 +76,9 @@ export function OverviewStrip({
       <dl className="flex shrink-0 items-baseline text-[15px] font-semibold tabular-nums tracking-[-0.01em] text-foreground">
         <div
           title={[
-            `${label}: ${execution}`,
+            `${label}: ${whole.execution}`,
             ...(note ? [t(note)] : []),
-            t('trajectory.time.split', { tools, other }),
+            t('trajectory.time.split', { tools: whole.tools, other: whole.other }),
             ...(partMissing ? [t('trajectory.time.unavailable')] : []),
             t('metric.recordedExecution'),
             ...(approximate ? [t('trajectory.time.approximate')] : []),
@@ -98,7 +88,7 @@ export function OverviewStrip({
           <dt className="sr-only">{label}</dt>
           <dd className="flex items-center gap-1.5 whitespace-nowrap">
             {execution}
-            {live ? <LiveDot /> : null}
+            {live ? <LiveDot data-live-dot="" size="sm" /> : null}
           </dd>
         </div>
       </dl>

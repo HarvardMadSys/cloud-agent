@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import type { AdminSandboxesPage } from '@/lib/api/adminSandboxes';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageDay } from '@/lib/api/adminUsage';
@@ -18,6 +18,7 @@ import {
   quietOverview,
   securityChecks,
 } from '@/test/adminOverview';
+import { autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
@@ -35,11 +36,12 @@ vi.mock('@/lib/api/adminOverview', () => ({
   getAdminOverview: vi.fn(),
   getSecurityChecks: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
+  getCloudLabAutoscaling: vi.fn(),
   getComputeServers: vi.fn(),
   getComputeOperations: vi.fn(),
   getComputeConnections: vi.fn(),
@@ -51,11 +53,17 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { getAdminOverview, getSecurityChecks } from '@/lib/api/adminOverview';
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { getAdminUsage } from '@/lib/api/adminUsage';
-import { getComputeConnections, getComputeOperations, getComputeServers } from '@/lib/api/compute';
+import {
+  getCloudLabAutoscaling,
+  getComputeConnections,
+  getComputeOperations,
+  getComputeServers,
+} from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
@@ -64,13 +72,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
 
-const SETTINGS: AgentAdminSettings = {
-  revision: 1,
-  definitions: [],
-  values: {},
-  secret_configured: {},
-  setup: { required: false, groups: [], bootstrap_missing: [] },
-};
+const SETTINGS: Configuration = { ...configurationOf(), pages: [] };
 
 const QUEUE: AdminQueueStatus = {
   alarm: '',
@@ -214,10 +216,11 @@ beforeEach(() => {
     quietOverview({ turns: { running: 2, waiting: 1 }, sensitive_events: [auditEntry(9)] }),
   );
   vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
-  vi.mocked(getAgentAdminSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(getConfiguration).mockResolvedValue(SETTINGS);
   vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
   answerServers(inventory());
   vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(getCloudLabAutoscaling).mockResolvedValue(autoscalingPool());
   vi.mocked(getComputeConnections).mockResolvedValue({ connections: [] });
   vi.mocked(listAdminAuditLog).mockResolvedValue(NOTHING_LOST);
   vi.mocked(getAdminSandboxes).mockResolvedValue(sandboxes([1, 0], [0, 0], [0, 2]));
@@ -445,11 +448,9 @@ describe('the admin Overview', () => {
       ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
     ];
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: sent }));
-    vi.mocked(getAgentAdminSettings).mockResolvedValue({
+    vi.mocked(getConfiguration).mockResolvedValue({
       ...SETTINGS,
-      definitions: [
-        { key: 'accounts.signup_enabled', label: 'Public sign-up' },
-      ] as AgentAdminSettings['definitions'],
+      pages: SETTINGS_PAGES,
     });
     render(<AdminOverviewPage />);
     const changes = await part('Recent changes');
@@ -594,6 +595,21 @@ describe('the Overview while the service is updated', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('says that the settings came without what is left to set up', async () => {
+    const { setup: _setup, ...before } = SETTINGS;
+    vi.mocked(getConfiguration).mockResolvedValueOnce(before);
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load the settings left to set up. The server did not send them.',
+    );
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('does not say that nothing needs attention when it was not sent all of it', async () => {
     const { unfinished_deletions: _deletions, ...before } = quietOverview();
     vi.mocked(getAdminOverview).mockResolvedValue(before);
@@ -663,6 +679,27 @@ describe('the Overview while something is slow or fails', () => {
     expect(getAdminOverview).toHaveBeenCalledTimes(1);
   });
 
+  it('says that auto-scaling waits for an administrator, or that it could not be read', async () => {
+    vi.mocked(getCloudLabAutoscaling).mockRejectedValueOnce(new Error('Pool unavailable'));
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Could not load auto-scaling\. Pool unavailable\.Try again$/,
+    );
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+    expect(texts(await part('Leases ending first'))).toHaveLength(2);
+
+    vi.mocked(getCloudLabAutoscaling).mockResolvedValue(
+      autoscalingPool({}, { blocker_code: 'acquire_blocked' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const line = 'Auto-scaling is stopped: needs a decision';
+    expect(await screen.findByRole('link', { name: `Open: ${line}` })).toHaveAttribute(
+      'href',
+      '/admin/servers?auto-scaling',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('keeps what an earlier visit read, and says from when it is once a later read fails', async () => {
     // Answers are kept between visits for an account that is signed in.
     account.signedIn = 'u-me';
@@ -697,7 +734,7 @@ describe('the Overview while something is slow or fails', () => {
     for (const read of [
       getAdminOverview,
       getSecurityChecks,
-      getAgentAdminSettings,
+      getConfiguration,
       getAdminQueueStatus,
       getComputeOperations,
       getAdminSandboxes,

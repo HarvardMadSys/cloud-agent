@@ -4,13 +4,12 @@
 // and its run. What it carried is in the browser beside it.
 
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { ContextPointApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { signedTokens } from '../contextPresent';
 import { requestSize } from '../requestSize';
-
-const BUTTON = 'ui-button px-2.5 text-xs';
 
 export function SelectedRequest({
   point,
@@ -54,22 +53,21 @@ export function SelectedRequest({
           })}
         </p>
         <div className="-mr-1 flex shrink-0 gap-1">
-          <button
-            type="button"
+          <Button
+            size="compact"
             onClick={() =>
               onOpenPoint({ jobId: point.job_id, turnNo: point.turn_no, spanId: point.span_id })
             }
-            className={`${BUTTON} ui-button-secondary`}
           >
             {t('context.openStep')}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            look="ghost"
+            size="compact"
             onClick={() => onOpenTurn(point.job_id, point.turn_no)}
-            className={`${BUTTON} ui-button-ghost`}
           >
             {t('context.openTurn')}
-          </button>
+          </Button>
         </div>
       </div>
       <p className="tabular-nums text-secondary">

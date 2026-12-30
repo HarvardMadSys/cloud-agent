@@ -237,7 +237,7 @@ def test_servers_manages_servers_but_not_settings_or_credentials() -> None:
         assert allows("servers", *route), route
     for route in (
         ("PUT", "/admin/agent/settings"),
-        ("PUT", "/admin/agent/host-settings"),
+        ("PUT", "/admin/agent/configuration"),
         ("PUT", "/admin/agent/runner-hosts/{host}/settings"),
         ("POST", "/admin/agent/compute-connections"),
         ("PUT", "/admin/agent/compute-ssh-key"),

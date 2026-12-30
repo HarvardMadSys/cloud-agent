@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import type { ServerLease } from './serverCells';
 import type { ServerLoad } from './serverLoad';
+import type { SandboxCount } from './serverStatus';
 
 /** One machine of a server that is a group of them. */
 export interface ServerNodeEntry {
@@ -13,7 +14,7 @@ export interface ServerNodeEntry {
   host: string | null;
   status: string;
   /** Null until they are read. */
-  sandboxes: number | null;
+  sandboxes: SandboxCount | null;
   load: ServerLoad | null;
   /** It takes new sandboxes. */
   open: boolean;
@@ -34,10 +35,12 @@ export interface ServerEntry {
   /** New sandboxes are sent to it. */
   selected: boolean;
   /** Null until they are read. */
-  sandboxes: number | null;
+  sandboxes: SandboxCount | null;
   load: ServerLoad | null;
   lease?: ServerLease;
   warning?: string;
+  /** Where the warning is dealt with, if that is not the server's own page. */
+  warningHref?: string;
   /** At least one of its hosts takes new sandboxes. */
   open: boolean;
   /** It is being created. */

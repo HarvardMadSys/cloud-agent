@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { stubMedia } from '@/lib/mediaTestSupport';
 import { pressOutsideDialog } from '@/test/dialogs';
 
 import { Drawer } from './Drawer';
@@ -61,5 +62,28 @@ describe('the drawer', () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
+  });
+
+  it('closes with Back on a wide screen only where it asks for that', async () => {
+    stubMedia(() => false);
+    window.history.pushState(null, '', '/before');
+    window.history.pushState(null, '', '/page');
+    const onClose = vi.fn();
+    const drawer = (backCloses?: boolean) => (
+      <Drawer title="Paused hazel" onClose={onClose} backCloses={backCloses}>
+        <p>Kernel update</p>
+      </Drawer>
+    );
+    render(drawer(true));
+    act(() => window.history.back());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(window.location.pathname).toBe('/page');
+    cleanup();
+
+    render(drawer());
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe('/before'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 });

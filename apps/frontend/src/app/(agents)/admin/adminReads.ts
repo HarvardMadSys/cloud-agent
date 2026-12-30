@@ -4,13 +4,15 @@ import { CancelledError, queryOptions, useQuery, type QueryClient } from '@tanst
 import { useEffect } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration, SetupState } from '@/lib/api/adminConfiguration';
 import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatus';
 import { isUnanswered } from '@/lib/api/serverReach';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { APIError } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
+import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
+import { configuration } from './reads/settings';
 import { accessDenied } from './shared';
 
 // The two answers that every admin page shows something of: the deployment's settings, for the
@@ -27,8 +29,6 @@ export const ADMIN_SETTINGS_REFRESH_MS = 5 * 60_000;
 export const ADMIN_QUEUE_REFRESH_MS = 60_000;
 /** Longer than the API client may wait before it repeats a read that was refused for its rate. */
 export const ADMIN_READ_LIMIT_MS = 60_000;
-/** How long the server is given to finish a change whose answer will not come. */
-export const ADMIN_UNANSWERED_CHANGE_MS = 5_000;
 
 type Account = string | undefined;
 
@@ -86,9 +86,10 @@ function sharedRead<T>(
   });
 }
 
+/** Sent as the settings pages send theirs, so that one request answers both. */
 export function adminSettingsQuery(account: Account) {
-  return sharedRead(account, 'settings', ADMIN_SETTINGS_REFRESH_MS, (signal) =>
-    getAgentAdminSettings(signal),
+  return sharedRead(account, 'settings', ADMIN_SETTINGS_REFRESH_MS, () =>
+    configuration.read(account),
   );
 }
 
@@ -96,39 +97,19 @@ export function adminQueueQuery(account: Account) {
   return sharedRead(account, 'queue-status', ADMIN_QUEUE_REFRESH_MS, getAdminQueueStatus);
 }
 
-const setupOf = (settings: AgentAdminSettings) => settings.setup;
+const setupOf = ({ setup }: Configuration) => setup;
 
 /** Undefined until the settings are read, or when they cannot be. */
-export function useAdminSetup(): AgentAdminSettings['setup'] {
-  return useAdminSetupRead().setup;
-}
-
-export interface AdminSetupRead {
-  setup: AgentAdminSettings['setup'];
-  /** Null where it was read, and while it is being read. */
-  failed: string | null;
-  retry: () => void;
-}
-
-/** The same with why it could not be read, for the page that lists what is left. */
-export function useAdminSetupRead(): AdminSetupRead {
+export function useAdminSetup(): SetupState | undefined {
   const query = adminSettingsQuery(useSignedInAccount());
-  const { data, error, isSuccess, refetch } = useQuery(
-    { ...query, select: setupOf },
-    appQueryClient,
-  );
-  let failed: string | null = null;
-  if (!data && error) failed = getErrorMessage(error);
-  else if (!data && isSuccess) failed = 'The server does not say it.';
-  return { setup: data, failed, retry: () => void refetch() };
+  return useQuery({ ...query, select: setupOf }, appQueryClient).data;
 }
 
-const definitionsOf = (settings: AgentAdminSettings) => settings.definitions;
-
-/** Undefined until the settings are read, or when they cannot be. */
-export function useApplicationDefinitions(): AgentAdminSettings['definitions'] | undefined {
+/** The settings as the notices have them, for what a page shows beside its own reads. */
+export function useAdminSettings(): { data: Configuration | null; loading: boolean } {
   const query = adminSettingsQuery(useSignedInAccount());
-  return useQuery({ ...query, select: definitionsOf }, appQueryClient).data;
+  const { data, isFetching } = useQuery(query, appQueryClient);
+  return { data: data ?? null, loading: isFetching };
 }
 
 /** Undefined until the queue is read, or when it cannot be. */
@@ -177,7 +158,7 @@ export async function readAdminSettings(
   client: QueryClient,
   account: Account,
   signal: AbortSignal,
-): Promise<AgentAdminSettings> {
+): Promise<Configuration> {
   const query = { ...adminSettingsQuery(account), staleTime: 0 };
   const answers = () => client.getQueryState(query.queryKey)?.dataUpdateCount ?? 0;
   const before = answers();
@@ -194,6 +175,11 @@ export async function readAdminSettings(
   }
 }
 
+/** For Refresh, on a page that shows them: asks for the settings once, for all that share them. */
+export function refreshSettings(account: Account) {
+  void appQueryClient.invalidateQueries({ queryKey: adminSettingsQuery(account).queryKey });
+}
+
 /** Once this tab has changed the settings, or may have, as by creating the GitHub App. */
 export function settingsChanged(account: Account, client: QueryClient = appQueryClient) {
   const reads = { queryKey: accountReads(account) };
@@ -201,7 +187,9 @@ export function settingsChanged(account: Account, client: QueryClient = appQuery
   void client.invalidateQueries(reads);
 }
 
-/** Reads the shared settings again where a page has read a later revision of them. */
+const revisionOf = ({ documents }: Configuration) => documents.application?.revision ?? 0;
+
+/** Shows a later revision of the settings that a page has read to all that share them. */
 export function useSettingsRevision(revision: number | undefined) {
   const account = useSignedInAccount();
   useEffect(() => {
@@ -209,7 +197,10 @@ export function useSettingsRevision(revision: number | undefined) {
     const { queryKey } = adminSettingsQuery(account);
     const shared = appQueryClient.getQueryState(queryKey);
     if (!shared?.data || shared.fetchStatus === 'fetching') return;
-    if (shared.data.revision < revision) settingsChanged(account);
+    if (revisionOf(shared.data) >= revision) return;
+    const kept = configuration.last(account);
+    if (kept && revisionOf(kept) >= revision) appQueryClient.setQueryData(queryKey, kept);
+    else settingsChanged(account);
   }, [account, revision]);
 }
 

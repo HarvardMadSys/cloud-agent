@@ -172,13 +172,16 @@ msgid ""
 " packages of one layer do not import each other in a circle. Imports "
 "inside functions and for types count too. "
 "[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) "
-"names the layers and lists the imports that still break these rules. "
-"`tests/unit/test_layers.py` refuses a new one, and an exception that is "
-"no longer needed, so the list only gets shorter. After a change to a "
+"names the layers. No import breaks these rules, and "
+"`tests/unit/test_layers.py` refuses one that does. After a change to a "
 "layer, run `uv run python scripts/render_layers.py`, which writes this "
 "picture and table. In the picture, `container` stands for the modules of "
 "`container/` that no other layer names."
-msgstr "模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) 列出各层，以及目前仍违反这些规则的导入。`tests/unit/test_layers.py` 会拒绝新的违规导入，也会拒绝已经不再需要的例外，所以这份清单只会变短。改动分层之后，运行 `uv run python scripts/render_layers.py`，它会重新写出下面的图和表。图中的 `container` 指 `container/` 里没有被其他层列出的模块。"
+msgstr ""
+"模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml)"
+" 列出各层。目前没有导入违反这些规则，`tests/unit/test_layers.py` 会拒绝违反规则的导入。改动分层之后，运行 `uv "
+"run python scripts/render_layers.py`，它会重新写出下面的图和表。图中的 `container` 指 "
+"`container/` 里没有被其他层列出的模块。"
 
 #: ../developer/code-structure.md
 msgid ""
@@ -262,6 +265,16 @@ msgid "The wire models of the API, the hosts and the workers"
 msgstr "API、主机和 worker 的传输模型"
 
 #: ../developer/code-structure.md
+msgid "`settings`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The administrator's settings: declared by page, saved, checked and read, "
+"and the tokens signed with one of them"
+msgstr "管理员设置：按页面声明、保存、检查和读取，以及用其中一项设置签名的令牌"
+
+#: ../developer/code-structure.md
 msgid "`domain`"
 msgstr ""
 
@@ -275,9 +288,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Requests to outside addresses, settings, encryption, tokens, logging, and "
-"work in a process of its own"
-msgstr "对外部地址的请求、设置、加密、令牌、日志，以及在单独进程中执行的工作"
+"Requests to outside addresses, encryption, logging, what declares a "
+"setting, and work in a process of its own"
+msgstr "对外部地址的请求、加密、日志、用来声明设置的类型，以及在独立进程中完成的工作"
 
 #: ../developer/code-structure.md
 msgid "Host"
@@ -1172,28 +1185,77 @@ msgid ""
 msgstr "成员的 CLI 启动前，可信主机装进成员里的东西：插件、MCP 辅助程序、运行时和可信文件"
 
 #: ../developer/code-structure.md
+msgid "`loopback/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The service beside a member's CLI, which meters the CLI's requests and "
+"translates their protocol"
+msgstr "与成员的 CLI 一起运行的服务，计量 CLI 的请求并转换协议"
+
+#: ../developer/code-structure.md
+msgid "`workspace/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Workspace files, Git views, downloads, and the commands behind them"
+msgstr "工作区文件、Git 视图、下载，以及它们背后的命令"
+
+#: ../developer/code-structure.md
+msgid "`resident/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Live CLI processes in retained containers, and how each is launched and "
+"reused"
+msgstr "保留容器中常驻的 CLI 进程，以及每个进程如何启动和复用"
+
+#: ../developer/code-structure.md
+msgid "`environment/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Repository environments: preparation, the group of a test or prebuild, "
+"and the setup script"
+msgstr "仓库环境：准备、测试或预构建所用的沙箱组，以及安装脚本"
+
+#: ../developer/code-structure.md
+msgid "`cli_versions/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Agent CLI versions downloaded on demand and their checks"
+msgstr "按需下载的 Agent CLI 版本及其检查"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
 "Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP "
-"layer"
-msgstr "启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP 层"
+"layer, with its copy of the profiling policy and what it measures of a "
+"call"
+msgstr ""
+"启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP "
+"层，包括它持有的性能剖析策略副本和它对一次调用的测量"
 
-#: ../developer/code-structure.md:185
+#: ../developer/code-structure.md:329
 msgid ""
 "The top level keeps the process entry points (`runner.py`, "
 "`sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the "
 "`host_capacity` and `storage_attestation` commands that deployment runs "
 "inside a runner) and the modules several packages share, such as "
-"`claimed_job.py`, `control_plane_client.py`, `drivers.py`, "
-"`resident_transport.py` and `session_lifecycle.py`:"
+"`claimed_job.py`, `control_plane_client.py`, `drivers.py` and "
+"`session_lifecycle.py`:"
 msgstr ""
 "顶层保留进程入口（`runner.py`、`sandbox_manager.py`、`archive_relay.py`、`candidate_check.py`，以及部署在"
 " runner 里运行的 `host_capacity` 和 `storage_attestation` 命令），以及多个包共用的模块，例如 "
-"`claimed_job.py`、`control_plane_client.py`、`drivers.py`、`resident_transport.py`"
-" 和 `session_lifecycle.py`："
+"`claimed_job.py`、`control_plane_client.py`、`drivers.py` 和 "
+"`session_lifecycle.py`："
 
 #: ../developer/code-structure.md
 msgid "Top-level modules"
@@ -1217,16 +1279,14 @@ msgid ""
 msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，流条目转成的事件，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
 
 #: ../developer/code-structure.md
-msgid ""
-"`resident_transport`, `launch_record`, `resident_launch_config`, "
-"`resident_probe`, `session_lifecycle`"
+msgid "`launch_record`, `session_lifecycle`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Live CLI processes in retained containers, and how each is launched and "
-"reused"
-msgstr "保留容器中常驻的 CLI 进程，以及每个进程如何启动和复用"
+"What each launch of a CLI records, and the calls about a group that the "
+"runner and the Sandbox Manager share"
+msgstr "每次启动 CLI 时记录的内容，以及 runner 和 Sandbox Manager 共用的沙箱组调用"
 
 #: ../developer/code-structure.md
 msgid "`member_manifest`"
@@ -1245,40 +1305,22 @@ msgid "A turn's claim, its worker HTTP calls and its event uploads"
 msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
 
 #: ../developer/code-structure.md
-msgid ""
-"`sandbox_manager_client`, `refused_call`, "
-"`sandbox_manager_profiling_policy`, `operation_call`"
+msgid "`sandbox_manager_client`, `refused_call`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The runner's client for the Sandbox Manager, the manager's answer when it"
-" declines a call, its copy of the profiling policy, and what it measures "
-"of a call"
-msgstr ""
-"runner 访问 Sandbox Manager 的客户端、Sandbox Manager "
-"拒绝调用时的应答、它持有的性能剖析策略副本，以及它对一次调用的测量"
+"The runner's client for the Sandbox Manager, and the manager's answer "
+"when it declines a call"
+msgstr "runner 访问 Sandbox Manager 的客户端，以及 Sandbox Manager 拒绝调用时的应答"
 
 #: ../developer/code-structure.md
-msgid "`runtime_downloads`, `runtime_probe`, `runtime_probe_model`"
+msgid "`request_meter`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Agent CLI versions downloaded on demand and their checks"
-msgstr "按需下载的 Agent CLI 版本及其检查"
-
-#: ../developer/code-structure.md
-msgid ""
-"`model_passthrough`, `protocol_translator`, `loopback_service`, "
-"`model_request_log`, `request_meter`"
-msgstr ""
-"`model_passthrough`、`protocol_translator`、`loopback_service`、`model_request_log`、`request_meter`"
-
-#: ../developer/code-structure.md
-msgid ""
-"The loopback services beside a member's CLI: the request meter, the "
-"protocol translator and what they share"
-msgstr "与成员的 CLI 一起运行的回环服务：请求计量器、协议转换器，以及它们共用的部分"
+msgid "A member's model requests, as its loopback service reports them"
+msgstr "成员的模型请求，由它的回环服务报告"
 
 #: ../developer/code-structure.md
 msgid "`subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access`"
@@ -1301,28 +1343,20 @@ msgid ""
 msgstr "为对话或环境测试准备源代码的可信 Git 操作"
 
 #: ../developer/code-structure.md
-msgid ""
-"`environment_preparation`, `environment_run`, `setup`, "
-"`action_receipts`"
+msgid "`action_receipts`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Repository environments: preparation, the group of a test or prebuild, "
-"the setup script and manual commands"
-msgstr "仓库环境：准备、测试或预构建所用的沙箱组、安装脚本和手动命令"
+msgid "What became of each manual command of an environment"
+msgstr "环境中每条手动命令的结果"
 
 #: ../developer/code-structure.md
-msgid ""
-"`retained_workspace`, `workspace_git`, `workspace_commands`, "
-"`workspace_download`, `upload_receipts`, `terminal_session`"
+msgid "`upload_receipts`, `terminal_session`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Workspace files, Git views, the commands behind them, downloads, which "
-"attachments a container has, and terminals"
-msgstr "工作区文件、Git 视图、它们背后的命令、下载、容器已有的附件，以及终端"
+msgid "Which attachments a container has, and terminals"
+msgstr "容器已有的附件，以及终端"
 
 #: ../developer/code-structure.md
 msgid ""
@@ -1337,7 +1371,7 @@ msgid ""
 msgstr "沙箱的浏览器和 MCP 服务器、CLI 自己保存的笔记，以及平台告诉 agent 的内容"
 
 #: ../developer/code-structure.md
-msgid "`sandbox_incidents`, `sandbox_incident_routes`, `storage_admission`"
+msgid "`sandbox_incidents`, `storage_admission`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1721,21 +1755,22 @@ msgstr ""
 msgid "The driver that opens a CLI's live session, and lookup of its launch steps"
 msgstr "打开 CLI 常驻会话的驱动，以及查找它的启动步骤"
 
-#: ../developer/code-structure.md:238
+#: ../developer/code-structure.md:485
 msgid ""
 "`drivers.py` holds the generic Driver, Session and Turn contract and the "
-"base classes the sessions share. `resident_transport.py` opens member "
-"processes and journals native Forks without branching on the CLI: each "
-"CLI's `member` module defines its launch steps (member config or private "
-"home, trusted helpers, plugin installer, where platform instructions go, "
-"Claude's commit attribution, and how a native Fork is made), and the "
-"factory calls them. `member_setup/member_homes.py` holds the private "
-"provider homes of Codex, OpenCode and Kilo members."
+"base classes the sessions share. `resident/resident_transport.py` opens "
+"member processes and journals native Forks without branching on the CLI: "
+"each CLI's `member` module defines its launch steps (member config or "
+"private home, trusted helpers, plugin installer, where platform "
+"instructions go, Claude's commit attribution, and how a native Fork is "
+"made), and the factory calls them. `member_setup/member_homes.py` holds "
+"the private provider homes of Codex, OpenCode and Kilo members."
 msgstr ""
 "`drivers.py` 存放通用的 Driver、Session 和 Turn "
-"契约，以及各会话共用的基类。`resident_transport.py` 启动成员进程并记录原生 Fork，不按 CLI 分支：每个 CLI 的"
-" `member` 模块定义自己的启动步骤（成员配置或私有 home、可信辅助程序、插件安装器、平台指令放在哪里、Claude "
-"的提交署名，以及怎样创建原生 Fork），由工厂调用。`member_setup/member_homes.py` 存放 Codex、OpenCode 和 Kilo "
+"契约，以及各会话共用的基类。`resident/resident_transport.py` 启动成员进程并记录原生 Fork，不按 CLI "
+"分支：每个 CLI 的 `member` 模块定义自己的启动步骤（成员配置或私有 "
+"home、可信辅助程序、插件安装器、平台指令放在哪里、Claude 的提交署名，以及怎样创建原生 "
+"Fork），由工厂调用。`member_setup/member_homes.py` 存放 Codex、OpenCode 和 Kilo "
 "成员的私有服务商 home。"
 
 #: ../developer/code-structure.md:247
@@ -2002,10 +2037,6 @@ msgid "Conversation list, folders, search, archive and getting started"
 msgstr "对话列表、文件夹、搜索、归档和入门引导"
 
 #: ../developer/code-structure.md
-msgid "`workspace/`"
-msgstr ""
-
-#: ../developer/code-structure.md
 msgid "Workspace files and tabs, terminals, recorded diffs, temporary workspaces"
 msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工作区"
 
@@ -2030,19 +2061,44 @@ msgid ""
 "which no import leads back:"
 msgstr "import 只能沿下面的顺序往下，或者指向同一层里不会再绕回来的文件夹："
 
-#: ../developer/code-structure.md:396
+#: ../developer/code-structure.md:584
 msgid ""
 "`src/config/layers.json` in the web app lists the folders of each layer "
-"and the imports that were against the order when it was introduced. The "
-"test beside it fails on a new one and on a line that is no longer needed."
-" Do not add to the list: move what both sides need to a lower layer, or "
-"pass it in. A feature has no index file, so that a page loads only the "
-"modules it names."
+"and the imports that stay against the order, each with why it stays and "
+"what would have to change for it to go. The test beside it fails on an "
+"import that is not listed, on a line without such a reason, and on a line"
+" whose import is gone. A feature has no index file, so that a page loads "
+"only the modules it names."
 msgstr ""
-"Web 应用里的 `src/config/layers.json` 列出每一层的文件夹，以及定下这个顺序时已有的反向 "
-"import。旁边的测试遇到新的反向 import "
-"会失败，某一行不再需要时也会失败。不要往列表里加：把两边都要用的代码移到更低的一层，或者作为参数传进去。功能文件夹不设 index "
-"文件，这样页面只加载它点名的模块。"
+"Web 应用里的 `src/config/layers.json` 列出每一层的文件夹，以及留下来的反向 "
+"import，每条都写明为什么留着、要改什么才能去掉。旁边的测试遇到没有列出的反向 import 会失败，某一行没写理由，或者对应的 import"
+" 已经不在了，也会失败。功能文件夹不设 index 文件，这样页面只加载它点名的模块。"
+
+#: ../developer/code-structure.md:590
+msgid ""
+"Instead of adding a line, move what both sides need to a lower layer, or "
+"pass it in. A new line has to show three things:"
+msgstr "不要急着加一行，先把两边都要用的代码移到更低的一层，或者作为参数传进去。要加新的一行，得说明三点："
+
+#: ../developer/code-structure.md:593
+msgid ""
+"Moving the file, or the piece that is read, does not help. Look at what "
+"it imports and at what imports it: from its new folder, at least as many "
+"of those imports would be against the order."
+msgstr ""
+"移动这个文件，或者只移动被用到的那一部分，都没有用。看它 import 了什么，又有谁 import 它：放到新文件夹以后，其中反向的 "
+"import 不会比现在少。"
+
+#: ../developer/code-structure.md:596
+msgid ""
+"The import is only of a type, or loads its part on demand, or stands in "
+"the one place where two features meet. It adds nothing to what a page "
+"downloads first."
+msgstr "这个 import 只引入类型，或者按需加载，或者正好是两个功能唯一相接的地方。它不会增加页面首次下载的内容。"
+
+#: ../developer/code-structure.md:599
+msgid "The reason names what would have to change for the line to go."
+msgstr "理由里写明要改什么，这一行才能去掉。"
 
 #: ../developer/code-structure.md:509
 msgid ""
@@ -2146,13 +2202,15 @@ msgstr ""
 
 #: ../developer/code-structure.md:322
 msgid ""
-"The shell's modules are in one file, which every page under `(agents)` "
-"loads. `sendShellOnce` in `next.config.js` puts them there. Without it, "
-"Next.js sends a module that the shell shares with a page in the files of "
-"both."
+"The root layout, the shell under `(agents)` and the layout of the admin "
+"console each have one file with their modules, which every page in them "
+"loads. `sendLayoutsOnce` in `next.config.js` puts them there. Without it,"
+" Next.js sends a module that a layout shares with a page in the files of "
+"both, and `e2e/first-load.spec.ts` fails."
 msgstr ""
-"外壳的模块都在同一个文件里，`(agents)` 下的每个页面都会加载它。这是由 `next.config.js` 中的 "
-"`sendShellOnce` 安排的。没有它，外壳与某个页面共用的模块会在两者的文件里各发送一次。"
+"根布局、`(agents)` 下的外壳和管理控制台的布局各有一个文件，里面是它们自己的模块，布局内的每个页面都会加载它。这是由 "
+"`next.config.js` 中的 `sendLayoutsOnce` 安排的。没有它，Next.js 会把布局与某个页面共用的模块在两者的文件里各发送一次，"
+"`e2e/first-load.spec.ts` 也会失败。"
 
 #: ../developer/code-structure.md:326
 msgid ""

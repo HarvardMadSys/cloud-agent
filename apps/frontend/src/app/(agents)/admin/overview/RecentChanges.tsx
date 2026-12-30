@@ -10,7 +10,7 @@ import type { AdminOverview } from '@/lib/api/adminOverview';
 import { describeActorByName } from '../audit/actors';
 import { ComingName } from '../audit/ComingName';
 import { auditOutcome } from '../audit/describe';
-import { isAboutConnection, waitsForName } from '../audit/recordNames';
+import { isNamedByIt, waitsForName } from '../audit/entryNames';
 import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
@@ -91,18 +91,18 @@ function Change({
               {outcome === 'refused' ? 'Refused' : 'Failed'}
             </span>
           )}
-          {waits && isAboutConnection(entry) ? (
-            <ComingName className="w-40">{text}</ComingName>
-          ) : (
-            text
-          )}
+          <ComingName coming={waits && isNamedByIt(entry)} className="w-40">
+            {text}
+          </ComingName>
         </Link>
         {detail && (
           <p
             title={waits ? undefined : detail}
             className="mt-0.5 truncate text-xs leading-4 text-muted"
           >
-            {waits ? <ComingName className="w-24">{detail}</ComingName> : detail}
+            <ComingName coming={waits} className="w-24">
+              {detail}
+            </ComingName>
           </p>
         )}
       </div>

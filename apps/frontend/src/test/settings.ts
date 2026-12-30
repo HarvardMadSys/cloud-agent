@@ -1,3 +1,4 @@
+import type { SettingPlace } from '@/lib/api/admin';
 import type {
   ChangedSetting,
   Configuration,
@@ -7,12 +8,17 @@ import type {
   SettingChange,
   SettingsPageView,
   SettingState,
+  SetupState,
 } from '@/lib/api/adminConfiguration';
 
+import serverSettings from './serverSettings.json';
 import pages from './settingsPages.json';
 
 /** What the control plane publishes. A test of the control plane keeps the file as it is. */
 export const SETTINGS_PAGES = pages as unknown as SettingsPageView[];
+
+/** What it publishes for the page of one server: its own settings, and those of its lease. */
+export const SERVER_SETTINGS = serverSettings as unknown as Pick<Configuration, 'server' | 'lease'>;
 
 type States = Record<string, Partial<SettingState>>;
 
@@ -23,10 +29,14 @@ const DEFINITIONS = SETTINGS_PAGES.flatMap(({ groups }) =>
 /** `document/key` of every setting. */
 export const SETTING_IDS = DEFINITIONS.map(({ document, key }) => `${document}/${key}`);
 
+/** Of a deployment that needs nothing more. */
+export const SET_UP: SetupState = { required: false, groups: [], bootstrap_missing: [] };
+
 /** Everything at its default but `states`, which are named `document/key`. */
 export function configurationOf(
   states: States = {},
   documents: Record<string, object> = {},
+  setup: SetupState = SET_UP,
 ): Configuration {
   const found: Record<string, { revision: number; settings: Record<string, SettingState> }> = {};
   for (const definition of DEFINITIONS) {
@@ -37,7 +47,7 @@ export function configurationOf(
       ...states[`${document}/${key}`],
     };
   }
-  return { pages: SETTINGS_PAGES, documents: found } as Configuration;
+  return { pages: SETTINGS_PAGES, ...SERVER_SETTINGS, documents: found, setup } as Configuration;
 }
 
 /** Who saves elsewhere, as the audit trail tells it. */
@@ -51,26 +61,34 @@ export const ADA: NonNullable<SettingChange['by']> = {
   actor_token: null,
 };
 
+/** Their records have the value of a default. Those of the other documents have none for it. */
+const DEFAULTS_RECORDED = ['application', 'sandbox-archive'];
 /** How much of a text the record holds. */
 const RECORDED = 4096;
-/** The value from before a change as the record has it: of a long text, the start alone. */
-function recordedBefore(previous: unknown) {
-  if (typeof previous !== 'string' || previous.length <= RECORDED) return { previous };
-  const [start, length] = [previous.slice(0, RECORDED), previous.length];
+/** A value as the record has it: of a long text, the start alone. */
+function recorded(value: unknown) {
+  if (typeof value !== 'string' || value.length <= RECORDED)
+    return { value, final: null, cut: null };
+  const [start, length] = [value.slice(0, RECORDED), value.length];
   return {
-    previous: `${start}…`,
+    value: `${start}…`,
     final: 'Only the start of this text was recorded.',
-    previous_cut: { start, length },
+    cut: { start, length },
   };
 }
 
 /** Reads and saves as the control plane does, one revision for every document. */
-export function settingsServer(states: States = {}, documents: Record<string, object> = {}) {
+export function settingsServer(
+  states: States = {},
+  documents: Record<string, object> = {},
+  setup: SetupState = SET_UP,
+) {
   const saved = structuredClone(states);
   /** Of each document, newest first. */
   const records = new Map<string, SettingChange[]>();
   const revisions = new Map<string, number>();
   let saves = 0;
+  const left = { setup };
   const read = () =>
     configurationOf(
       saved,
@@ -80,6 +98,7 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
           { ...documents[document], revision: revisions.get(document) ?? 1 },
         ]),
       ),
+      left.setup,
     );
   const definitionOf = (document: string, key: string) =>
     DEFINITIONS.find((one) => one.document === document && one.key === key)!;
@@ -129,7 +148,12 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
       }),
     );
   /** Saves whatever the revision that was reviewed: also what another administrator does. */
-  const save = (change: ConfigurationChange, by = ADA): SavedConfiguration => ({
+  const save = (
+    change: ConfigurationChange,
+    by = ADA,
+    // Each save at a time of its own, which the records of its documents share.
+    at = new Date(Date.UTC(2026, 11, 29, 10) + saves).toISOString(),
+  ): SavedConfiguration => ({
     documents: change.documents.map(({ document, host, changes }) => {
       const before = read().documents[document]?.settings ?? {};
       const now = revisions.get(document) ?? 1;
@@ -137,19 +161,23 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
       if (!made.length) return { document, host: host ?? null, revision: now, changes: [] };
       const revision = now + 1;
       revisions.set(document, revision);
-      const recorded = made.map(([key, value]) => {
+      const changed = made.map(([key, value]) => {
         const definition = definitionOf(document, key);
-        const { value: previous, configured } = before[key];
-        saved[`${document}/${key}`] = definition.secret
+        const { value: previous, configured, read_only } = before[key];
+        const state = definition.secret
           ? { configured: value !== null }
           : { value: (value ?? definition.default) as SettingState['value'] };
+        saved[`${document}/${key}`] = { ...state, ...(read_only && { read_only }) };
+        const usual = DEFAULTS_RECORDED.includes(document) ? definition.default : null;
+        const values = definition.secret
+          ? [configured ?? false, value !== null]
+          : [previous === definition.default ? usual : previous, value ?? usual];
+        const [old, given] = values.map(recorded);
         return {
           key,
           secret: definition.secret ?? false,
-          final: null,
-          previous_cut: null,
-          ...recordedBefore((definition.secret ? configured : previous) ?? null),
-          value: definition.secret ? value !== null : value,
+          ...{ previous: old.value, final: old.final, previous_cut: old.cut },
+          ...{ value: given.value, value_final: given.final, value_cut: given.cut },
         };
       });
       const record = {
@@ -158,32 +186,55 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
         id: (saves += 1),
         revision,
         by,
-        at: '2026-12-29T10:00:00Z',
+        at,
         note: change.note ?? null,
-        value_final: null,
-        value_cut: null,
         origin: 'save',
         in_use: null,
       };
       records.set(document, [
-        ...recorded.map((one) => ({ ...record, ...one }) as SettingChange),
+        ...changed.map((one) => ({ ...record, ...one }) as SettingChange),
         ...(records.get(document) ?? []),
       ]);
-      return { document, host: host ?? null, revision, changes: recorded };
+      return { document, host: host ?? null, revision, changes: changed };
     }) as SavedConfiguration['documents'],
   });
-  const recorded = (document?: string | null) =>
+  const recordsOf = (document?: string | null) =>
     document ? (records.get(document) ?? []) : [...records.values()].flat();
   /** The saves of `document`, or of all of them, newest first. */
   const savesIn = (document?: string | null) =>
-    [...new Set(recorded(document).map(({ id }) => id!))].sort((a, b) => b - a);
+    [...new Set(recordsOf(document).map(({ id }) => id!))].sort((a, b) => b - a);
   const savesOf = (document: string) => savesIn(document).length;
   /** What the newest `limit` saves of `document`, or of all of them, have changed. */
   const history = (document?: string | null, limit = 50): ConfigurationHistory => ({
     changes: savesIn(document)
       .slice(0, limit)
-      .flatMap((id) => recorded(document).filter((change) => change.id === id)),
+      .flatMap((id) => recordsOf(document).filter((change) => change.id === id)),
     next_before: null,
   });
-  return { read, save, savesOf, changedSince, history };
+  /** The values that one setting had, newest first, from before the save `before` on. */
+  const historyOf = (
+    { document, key }: SettingPlace,
+    { before = Infinity, limit = 50 } = {},
+  ): ConfigurationHistory => {
+    const all = recordsOf(document).filter((one) => one.key === key);
+    const left = all.filter((one) => one.id! < before);
+    const { secret, default: usual } = definitionOf(document, key);
+    const changes = left.slice(0, limit).map((one) => ({
+      ...one,
+      in_use: one === all[0] && (secret || !!one.value_cut || !differs(document, key, one.value)),
+    }));
+    const first = left.length <= limit ? all.at(-1) : undefined;
+    // What was there before the first record, unless that was the default.
+    if (first && (first.previous || !secret) && (first.previous ?? usual) !== usual)
+      changes.push({
+        ...first,
+        ...{ id: null, by: null, at: null, note: null, revision: null, in_use: false },
+        ...{ origin: 'earlier', value: first.previous, value_final: first.final },
+        ...{ value_cut: first.previous_cut, previous: null, final: null, previous_cut: null },
+      });
+    return { changes, next_before: left.length > limit ? left[limit - 1].id : null };
+  };
+  /** Something has been set up, or is needed now. */
+  const needs = (now: SetupState) => void (left.setup = now);
+  return { read, save, savesOf, changedSince, history, historyOf, needs };
 }

@@ -2,7 +2,7 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
-import { formatDuration } from '@/lib/metricFormat';
+import { Duration } from '@/components/ui/Duration';
 import type { Translator } from '@/lib/i18n/translate';
 import { InlineCode } from './inlineCode';
 import { failedCount, sectionDuration, type TodoSection } from './planSections';
@@ -44,7 +44,6 @@ export function SectionHeader({
   const t = useT();
   const failed = failedCount(section);
   const total = section.steps.length;
-  const duration = ongoing ? null : formatDuration(sectionDuration(section));
   const name = todoName(t, section);
   return (
     <button
@@ -73,7 +72,11 @@ export function SectionHeader({
           ? t(total === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', { count: total })
           : t('trajectory.section.matching', { count: matching, total })}
       </span>
-      {duration ? <span className="shrink-0 tabular-nums text-muted">{duration}</span> : null}
+      <Duration
+        whole
+        ms={ongoing ? null : sectionDuration(section)}
+        className="shrink-0 tabular-nums text-muted"
+      />
     </button>
   );
 }

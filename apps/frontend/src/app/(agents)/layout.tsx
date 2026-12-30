@@ -35,6 +35,7 @@ import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { isChatPath, isSettingsPath } from '@/lib/appPaths';
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
+import { dialogIsOpen } from '@/lib/dialogIsOpen';
 import { quietPointerFocus } from '@/lib/pointerFocus';
 import { useBackCloses } from '@/lib/backCloses';
 import { COMPACT_QUERY } from '@/lib/phoneQuery';
@@ -266,7 +267,10 @@ function AgentsShell({
             inert={mobile && !mobileSidebarOpen}
             className={`flex min-h-0 shrink-0 ${aside.list}`}
             onClick={(event) => {
-              if (mobileSidebarOpen && (event.target as HTMLElement).closest('a[href]'))
+              if (
+                mobileSidebarOpen &&
+                (event.target as HTMLElement).closest('a[href], [data-leaves-drawer]')
+              )
                 onSidebarNavigate();
             }}
           >
@@ -381,13 +385,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
 
   const toggleSidebar = useCallback(() => {
     // A portaled modal stays visible when the workspace is hidden: keep its focus cycle intact.
-    if (
-      [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
-        (dialog) => !dialog.closest('[hidden], [aria-hidden="true"]'),
-      )
-    ) {
-      return;
-    }
+    if (dialogIsOpen()) return;
     if (mobile) {
       if (mobileSidebarOpen) closeMobileSidebar();
       else setMobileSidebarOpen(true);

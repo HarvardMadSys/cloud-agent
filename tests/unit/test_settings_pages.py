@@ -19,10 +19,12 @@ from tests.support.storage import partial_storage
 from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.domain.configuration import CurrentDocument
-from cloud_agent.schemas.configuration import settings_pages
+from cloud_agent.schemas.configuration import lease_groups, server_groups, settings_pages
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent.settings_pages.lease import LEASE_GROUPS
+from cloud_agent.settings_pages.server import SERVER_GROUPS
 from cloud_agent.storage._sql.archive_document import ArchiveDocument
 from cloud_agent.storage._sql.documents import ACTIVE_HOST
 from cloud_agent_shared.host_settings import HOST_SETTINGS, validate_admin_change
@@ -33,6 +35,9 @@ WEB = REPO / "apps/frontend/src"
 
 GROUPS: list[SettingGroup] = [group for page in SETTINGS_PAGES for group in page.groups]
 PLACED = [setting for group in GROUPS for setting in group.settings]
+#: With those of one server and of a lease, which are on the page of the server.
+ALL_GROUPS = [*GROUPS, *SERVER_GROUPS, *LEASE_GROUPS]
+ALL_SETTINGS = [setting for group in ALL_GROUPS for setting in group.settings]
 
 #: The declarations themselves, which do not count as readers.
 DECLARED_IN = {
@@ -74,8 +79,6 @@ FREE_TEXTS = {
 #: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
 #: that All settings says of each page.
 WEB_MODULES_NAMING_SETTINGS = {
-    "app/(agents)/admin/hosts/HostSettings.tsx",
-    "app/(agents)/admin/hosts/settings.ts",
     "app/(agents)/admin/overview/security.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
@@ -91,6 +94,8 @@ WEB_MODULES_NAMING_SETTINGS = {
 
 #: The published pages, which the web app's tests draw every setting from.
 WEB_PAGES = WEB / "test/settingsPages.json"
+#: The same for what the page of one server shows.
+WEB_SERVER_SETTINGS = WEB / "test/serverSettings.json"
 
 
 @cache
@@ -106,6 +111,16 @@ def test_the_web_app_tests_the_published_pages() -> None:
     published = [page.model_dump(mode="json", exclude_none=True) for page in settings_pages()]
     assert json.loads(WEB_PAGES.read_text(encoding="utf-8")) == published, (
         f"Write settings_pages() to {WEB_PAGES.relative_to(REPO)} again"
+    )
+
+
+def test_the_web_app_tests_the_published_settings_of_a_server() -> None:
+    published = {
+        document: [group.model_dump(mode="json", exclude_none=True) for group in groups]
+        for document, groups in (("server", server_groups()), ("lease", lease_groups()))
+    }
+    assert json.loads(WEB_SERVER_SETTINGS.read_text(encoding="utf-8")) == published, (
+        f"Write server_groups() and lease_groups() to {WEB_SERVER_SETTINGS.relative_to(REPO)} again"
     )
 
 
@@ -160,8 +175,8 @@ def test_groups_of_one_title_follow_each_other_and_only_their_conditions_differ(
 
 
 def test_a_condition_names_a_setting_and_a_value_it_can_have() -> None:
-    placed = {(setting.document, setting.key): setting for setting in PLACED}
-    for group in GROUPS:
+    placed = {(setting.document, setting.key): setting for setting in ALL_SETTINGS}
+    for group in ALL_GROUPS:
         for alternative in group.when:
             [document] = {setting.document for setting in group.settings}
             assert alternative, group.title
@@ -174,8 +189,8 @@ def test_a_condition_names_a_setting_and_a_value_it_can_have() -> None:
 
 
 def test_every_default_obeys_its_own_rules_and_every_pair() -> None:
-    for setting in PLACED:
-        if isinstance(setting, Setting):
+    for setting in ALL_SETTINGS:
+        if isinstance(setting, Setting) and not setting.unset:
             assert setting.validate(setting.default) == setting.default
     for setting in HOST_SETTINGS:
         assert setting.accepts(setting.default)
@@ -187,7 +202,7 @@ def test_every_default_obeys_its_own_rules_and_every_pair() -> None:
 
 
 def test_the_words_of_a_setting_fit_its_kind() -> None:
-    for setting in PLACED:
+    for setting in ALL_SETTINGS:
         number = not isinstance(setting, Setting) or setting.kind in {"integer", "number"}
         if setting.unit or setting.zero:
             assert number, setting.key
@@ -201,6 +216,8 @@ def test_the_words_of_a_setting_fit_its_kind() -> None:
             assert consequence.when != "set" or not number, setting.key
             if consequence.to is not None:
                 assert setting.validate(consequence.to) == consequence.to
+        if isinstance(setting, Setting) and setting.on_choice:
+            assert setting.on_choice.keys() <= setting.choices.keys() and not consequence
         if isinstance(setting, Setting) and (setting.comma_separated or setting.multiline):
             assert setting.kind == "string" and not setting.choices and not setting.secret
         if isinstance(setting, Setting) and setting.ordered:
@@ -218,6 +235,11 @@ def test_an_address_that_saved_credentials_go_to_says_how_many() -> None:
         "compute.cloudlab_api_url": "cloudlab_accounts",
         "github_api_url": "github_tokens",
     }
+
+
+def test_the_archive_bucket_says_that_it_is_set_once() -> None:
+    [bucket] = [one for one in PLACED if (one.document, one.key) == ("sandbox-archive", "bucket")]
+    assert "Cannot be changed once one is stored there." in bucket.description
 
 
 def test_a_name_says_no_unit_and_an_old_one_finds_its_setting() -> None:

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ConfigurationChange } from '../src/lib/api/adminConfiguration';
-import { settingsServer } from '../src/test/settings';
+import { SET_UP, settingsServer } from '../src/test/settings';
 
 type States = Parameters<typeof settingsServer>[0];
 
@@ -16,8 +16,17 @@ export class SettingsServer {
   /** Why the next save is refused, and at which setting. */
   refusal: { key: string; message: string } | null = null;
 
-  constructor(states: States = {}, documents: Record<string, object> = {}) {
-    this.server = settingsServer(states, documents);
+  constructor(
+    states: States = {},
+    documents: Record<string, object> = {},
+    setup?: Parameters<typeof settingsServer>[2],
+  ) {
+    this.server = settingsServer(states, documents, setup);
+  }
+
+  /** Everything is set up from now on. */
+  setUp() {
+    this.server.needs(SET_UP);
   }
 
   valueOf(key: string) {
@@ -26,10 +35,11 @@ export class SettingsServer {
 
   /** Another administrator saves `changes`. */
   changeElsewhere(
-    changes: Record<string, string>,
+    changes: Record<string, string | null>,
     document: 'application' | 'compute' = 'application',
+    note?: string,
   ) {
-    this.server.save({ documents: [{ document, reviewed_revision: 0, changes }] });
+    this.server.save({ note, documents: [{ document, reviewed_revision: 0, changes }] });
   }
 
   async route(page: Page) {
@@ -54,8 +64,14 @@ export class SettingsServer {
     });
     await page.route('**/api/admin/agent/configuration/history?*', (route) => {
       const { searchParams } = new URL(route.request().url());
+      const [document, key] = [searchParams.get('document'), searchParams.get('key')];
       const limit = Number(searchParams.get('limit') ?? 20);
-      return route.fulfill({ json: this.server.history(searchParams.get('document'), limit) });
+      const before = Number(searchParams.get('before') ?? Infinity);
+      const json =
+        document && key
+          ? this.server.historyOf({ document, key }, { before, limit })
+          : this.server.history(document, limit);
+      return route.fulfill({ json });
     });
   }
 }

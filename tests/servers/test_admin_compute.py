@@ -144,7 +144,7 @@ class MemoryResources:
     async def compute_defaults_revision(self):
         return len(self.recorded)
 
-    async def save_setup_request(self, saved, *, actor_id, admin_ip):
+    async def save_setup_request(self, saved, *, reviewed_revision=None, actor_id, admin_ip):
         self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
@@ -173,6 +173,8 @@ class MemoryResources:
         old = self.connections.get(connection_id)
         if old and expected != old["revision"]:
             raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+        if kwargs.get("status") is None:
+            kwargs["status"] = old["status"] if old else "unverified"
         row = {"id": connection_id, **kwargs, "revision": old["revision"] + 1 if old else 1}
         # As the table's default: the time the row was first saved.
         row["created_at"] = old.get("created_at") if old else datetime.now(UTC)
@@ -260,7 +262,7 @@ class MemoryResources:
         return await self.create_operation(allocation_id=allocation_id, **kwargs)
 
     async def update_policy(
-        self, *, allocation_id, expected_revision, policy, management_mode=None
+        self, *, allocation_id, expected_revision, policy, management_mode=None, **_who
     ):
         row = self.allocations[allocation_id]
         if expected_revision != row["revision"]:

@@ -25,8 +25,8 @@ vi.mock('next/navigation', () => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -201,6 +201,11 @@ describe('Cloud accounts', () => {
           status: 'rejected',
           blocked_reasons: [{ code: 'credential_invalid', message: 'CloudLab refused the token.' }],
         }),
+        connection('old', 'old account', 'cloudlab', {
+          status: 'needs_token',
+          observed_at: new Date().toISOString(),
+          blocked_reasons: [{ code: 'credential_address_changed', message: 'Enter it again.' }],
+        }),
       ],
     });
     await openAccounts();
@@ -213,7 +218,37 @@ describe('Cloud accounts', () => {
     expect(row('new account')).toHaveTextContent('Not checked');
     expect(row('new account')).not.toHaveTextContent('Validate it first.');
     expect(row('bad account')).toHaveTextContent('RefusedCloudLab refused the token.');
+    // The time is that of the last check, which this state does not come from.
+    expect(row('old account')).toHaveTextContent('Token neededEnter it again.');
     expect(screen.queryByText('spare key')).not.toBeInTheDocument();
+  });
+
+  it('opens the form of the account that its address names, once', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/admin/settings/servers/cloud-accounts?edit=lab-account',
+    );
+    search.value = 'edit=lab-account';
+    await openAccounts();
+    const dialog = screen.getByRole('dialog', { name: 'Edit lab account' });
+    expect(within(dialog).getByPlaceholderText('Leave blank to keep the current credential'));
+    // A reload or Back does not open it again.
+    expect(window.location.search).toBe('');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    cleanup();
+    search.value = 'edit=gone';
+    await openAccounts();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    cleanup();
+    // One whose saved token is not used says that it has to be entered.
+    vi.mocked(api.getComputeConnections).mockResolvedValue({
+      connections: connections.map((it) => ({ ...it, status: 'needs_token' as const })),
+    });
+    search.value = 'edit=lab-account';
+    await openAccounts();
+    expect(screen.getByPlaceholderText('Enter the token again')).toBeInTheDocument();
   });
 
   it('names the servers that use an account once it is opened', async () => {
@@ -247,6 +282,7 @@ describe('Cloud accounts', () => {
       connections: [
         connection('lab-account', 'lab account', 'cloudlab', { created_at, added_by }),
         connection('old-account', 'old account', 'cloudlab', { created_at: null }),
+        connection('kept-account', 'kept account', 'cloudlab', { created_at }),
       ],
     });
     await openAccounts();
@@ -255,7 +291,12 @@ describe('Cloud accounts', () => {
     expect(drawer).toHaveTextContent('Added 2h ago by Ada Marsh');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'old account' }));
-    expect(screen.getByRole('dialog', { name: 'old account' })).not.toHaveTextContent('Added');
+    const old = screen.getByRole('dialog', { name: 'old account' });
+    expect(old).not.toHaveTextContent('Added');
+    fireEvent.click(within(old).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'kept account' }));
+    const kept = screen.getByRole('dialog', { name: 'kept account' });
+    expect(within(kept).getByText(/^Added/)).toHaveTextContent(/^Added 2h ago$/);
   });
 
   it('adds an account with its own fields, and says in its row why the check refused it', async () => {

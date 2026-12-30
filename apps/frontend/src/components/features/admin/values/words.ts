@@ -7,7 +7,20 @@ import { countOf, ENGLISH_VALUE_WORDS, type ValueWords } from './valueWords';
 export { countOf };
 
 /** One name for a value among all documents. */
-export const idOf = ({ document, host, key }: ValueRef) => [document, host ?? '', key].join('/');
+export const idOf = ({ document, host, allocation, key }: ValueRef) =>
+  [document, host ?? allocation ?? '', key].join('/');
+
+/** What names a value, without what else is known of it. */
+export const refOf = ({ document, host, allocation, key }: ValueRef): ValueRef => ({
+  document,
+  ...(host ? { host } : {}),
+  ...(allocation ? { allocation } : {}),
+  key,
+});
+
+/** Whether both are stored together: two servers have a document each. */
+export const inOneDocument = (one: Omit<ValueRef, 'key'>, other: Omit<ValueRef, 'key'>) =>
+  idOf({ ...one, key: '' }) === idOf({ ...other, key: '' });
 
 export function sameValue(first: SettingValue, second: SettingValue): boolean {
   if (Array.isArray(first) && Array.isArray(second)) {
@@ -25,7 +38,8 @@ export function valueInWords(
   value: SettingValue,
   words: ValueWords = ENGLISH_VALUE_WORDS,
 ): string {
-  const { notSet, settings } = words;
+  const { settings } = words;
+  const notSet = field.given?.value ?? words.notSet;
   if (field.kind === 'secret') return value ? settings.set : notSet;
   if (typeof value === 'boolean') return value ? settings.on : settings.off;
   const choice = field.choices?.find((one) => one.value === value);
@@ -36,6 +50,10 @@ export function valueInWords(
   }
   return Array.isArray(value) ? words.list(value) : value;
 }
+
+/** Where the value is set that the deployment has for it, while that one is used. */
+export const sourceOf = ({ given, kind }: SettingField, value: SettingValue) =>
+  (kind === 'secret' ? !value : isEmpty(value)) ? given?.source : undefined;
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -196,6 +214,4 @@ export function rolloutInWords({ using, notYet }: Rollout): string {
 }
 
 /** Said of a save where nothing tells whether the server made it. */
-export const ANSWER_LOST = 'No answer came to this save. The page shows what is stored now.';
-export const ANSWER_LOST_UNREAD =
-  'No answer came to this save, and the settings could not be read again.';
+export const ANSWER_LOST = 'The answer was lost. The page shows what is stored now.';

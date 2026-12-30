@@ -4,7 +4,8 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -15,6 +16,7 @@ import { useRecordNames } from '../audit/useRecordNames';
 import { auditLosses, overviewSummary, securityChecks } from '../reads/overview';
 import { sandboxInventory } from '../reads/sandboxes';
 import {
+  autoScaling,
   computeConnections,
   computeOperations,
   computeServers,
@@ -46,6 +48,7 @@ const NAMES: Record<keyof OverviewReads, string> = {
   overview: 'applications and turns',
   servers: 'servers',
   operations: 'server operations',
+  pool: 'auto-scaling',
   security: 'security checks',
   settings: 'settings',
   audit: 'the audit log',
@@ -54,7 +57,6 @@ const NAMES: Record<keyof OverviewReads, string> = {
   connections: 'the names of cloud accounts and SSH keys',
 };
 
-const NO_DEFINITIONS: HostSettingDefinition[] = [];
 const NO_SERVERS = new Map();
 const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
@@ -70,19 +72,31 @@ const settled = ({ data, error }: PartRead<unknown>) => data !== null || error !
 /** Not every reason ends as a sentence does, and another one follows it. */
 const ended = (reason: string) => (/[.!?…]$/.test(reason) ? reason : `${reason}.`);
 
-/** What the answer lacks when the release before this one gave it, while the service is updated. */
-function unsentOf(overview: AdminOverview | null): string[] {
-  if (overview === null) return [];
-  const { turns, pending_applications: pending, unfinished_deletions: deletions } = overview;
-  return [
-    ...(turns ? [] : ['running turns']),
-    ...(pending.names || pending.count === 0 ? [] : ['the names of those who wait']),
-    ...(deletions ? [] : ['sandbox deletions']),
-  ];
+interface Unsent {
+  /** What the answer lacks. */
+  name: string;
+  /** Whose answer it is. */
+  part: keyof OverviewReads;
+}
+
+/** What answers lack when the release before this one gave them, while the service is updated. */
+function unsentOf(overview: AdminOverview | null, settings: Configuration | null): Unsent[] {
+  const unsent: Unsent[] = [];
+  const look = (part: Unsent['part'], name: string, sent: unknown) => {
+    if (!sent) unsent.push({ part, name });
+  };
+  if (overview) {
+    const { turns, pending_applications: pending, unfinished_deletions: deletions } = overview;
+    look('overview', 'running turns', turns);
+    look('overview', 'the names of those who wait', pending.names || pending.count === 0);
+    look('overview', 'sandbox deletions', deletions);
+  }
+  if (settings) look('settings', 'the settings left to set up', settings.setup);
+  return unsent;
 }
 
 /** What could not be read, in one line for the whole page, and what reads only that again. */
-function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent: string[]) {
+function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent: Unsent[]) {
   const failed = (Object.keys(sources) as (keyof OverviewReads)[]).filter(
     (part) => sources[part].error !== null,
   );
@@ -95,7 +109,8 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
     lines.push(`Could not load ${listed(lost.map((part) => NAMES[part]))}.`, ...reasons);
   }
   if (unsent.length > 0) {
-    lines.push(`Could not load ${listed(unsent)}.`, 'The server did not send them.');
+    const names = listed(unsent.map(({ name }) => name));
+    lines.push(`Could not load ${names}.`, 'The server did not send them.');
   }
   if (old.length > 0) {
     // The names are told of only where one is missing.
@@ -108,7 +123,7 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
   return {
     message: lines.join(' '),
     retry: () => {
-      const again = unsent.length > 0 ? new Set([...failed, 'overview' as const]) : failed;
+      const again = new Set([...failed, ...unsent.map(({ part }) => part)]);
       again.forEach((part) => sources[part].retry());
     },
   };
@@ -146,6 +161,7 @@ export function useOverview(onDenied: () => void) {
     onDenied,
   );
   const activity = usePartRead(useAdminView(computeOperations), refreshKey, onDenied);
+  const pool = usePartRead(useAdminView(autoScaling), refreshKey, onDenied);
   const security = usePartRead(useAdminView(securityChecks), refreshKey, onDenied);
   const audit = usePartRead(useAdminView(auditLosses), refreshKey, onDenied);
   const sandboxes = usePartRead(
@@ -161,7 +177,7 @@ export function useOverview(onDenied: () => void) {
     () => (inventory.data ? overviewServers(...inventory.data) : null),
     [inventory.data],
   );
-  const { names, ...connections } = useRecordNames(
+  const { names, definitions, ...connections } = useRecordNames(
     servers?.names ?? NO_SERVERS,
     overview.data?.sensitive_events ?? NO_ENTRIES,
     refreshKey,
@@ -176,6 +192,7 @@ export function useOverview(onDenied: () => void) {
       data: activity.data?.operations ?? null,
       age: () => computeOperations.age(account),
     },
+    pool: { ...pool, age: () => autoScaling.age(account) },
     security: { ...security, age: () => securityChecks.age(account) },
     audit: { ...audit, age: () => auditLosses.age(account) },
     sandboxes: { ...sandboxes, age: () => sandboxInventory.age(account, 'running', false) },
@@ -183,7 +200,7 @@ export function useOverview(onDenied: () => void) {
     connections: { ...connections, age: () => computeConnections.age(account) },
   };
   const { sandboxes: _sandboxes, week: _week, connections: _connections, ...attention } = sources;
-  const unsent = unsentOf(overview.data);
+  const unsent = unsentOf(overview.data, settings.data);
 
   return {
     reads: sources satisfies OverviewReads as OverviewReads,
@@ -198,9 +215,7 @@ export function useOverview(onDenied: () => void) {
       readWeek();
       readShared();
     }, [readShared, readWeek]),
-    /** The names and units of the settings that servers take. */
-    hostSettings: inventory.data?.[1].pool.host_setting_definitions ?? NO_DEFINITIONS,
-    /** What the servers, cloud accounts and SSH keys in the recent changes are called. */
-    records: names,
+    /** What the settings, servers, cloud accounts and SSH keys in the recent changes are called. */
+    names: useMemo(() => ({ definitions, records: names }), [definitions, names]),
   };
 }

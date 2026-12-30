@@ -17,7 +17,7 @@ from cloud_agent.application.compute_creation_progress import (
 from cloud_agent.application.compute_passing_errors import PASSING_ERRORS
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.providers.alert_webhook import deliver_event
+from cloud_agent.providers.alert_webhook import deliver_event, webhook_saved
 
 if TYPE_CHECKING:
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
@@ -56,7 +56,8 @@ def _releases(operation: dict[str, Any], row: dict[str, Any] | None) -> bool:
     )
 
 
-async def _deliver(event: str, *, host: str, reason: str, effect: str = "") -> None:
+async def _deliver(event: str, *, host: str, reason: str, effect: str = "") -> bool:
+    """Log the event and send it to the webhook; whether a receiver took it."""
     details = {"host": host, "reason": reason, **({"effect": effect} if effect else {})}
     logger.warning(event, extra=details)
     try:
@@ -66,6 +67,8 @@ async def _deliver(event: str, *, host: str, reason: str, effect: str = "") -> N
             "compute_alert_delivery_failed",
             extra={"event": event, "error_type": type(exc).__name__},
         )
+        return False
+    return webhook_saved()
 
 
 class OperationSteps:
@@ -229,6 +232,6 @@ class OperationSteps:
         await self.report_failing(operation, code, outcome)
 
     @staticmethod
-    async def notify(event: str, row: dict[str, Any], reason: str) -> None:
-        """Alert about a server, with no operation to mark."""
-        await _deliver(event, host=server_name(row), reason=reason)
+    async def notify(event: str, row: dict[str, Any], reason: str) -> bool:
+        """Alert about a server, with no operation to mark; whether a receiver took it."""
+        return await _deliver(event, host=server_name(row), reason=reason)
