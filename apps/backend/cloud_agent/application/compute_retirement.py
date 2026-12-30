@@ -13,6 +13,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent_shared.log_context import bind
@@ -171,16 +172,13 @@ class ComputeRetirement:
         group's row lock: a group that became ``lost`` first keeps its container. The
         request id is kept, so a retry after a lost answer fetches the same receipt.
         """
-        held = await sandbox_manager.list_sandboxes()
+        held = await held_sandboxes(sandbox_manager)
         stopped = [
             row
             for row in held
-            if row.get("running") is False
-            and type(row.get("generation")) is int
-            and all(
-                isinstance(row.get(key), str) and row[key]
-                for key in ("sandbox_id", "container_id", "origin_thread_id")
-            )
+            if row["running"] is False
+            and row["generation"] is not None
+            and all(row[key] for key in ("sandbox_id", "container_id", "origin_thread_id"))
         ]
         superseded = await self.repository.authorize_superseded_removals(
             host=str(host["host"]), containers=stopped, operation_id=str(operation["id"])
@@ -219,7 +217,7 @@ class ComputeRetirement:
         if refusals:
             # One that waits for an administrator outranks one that may pass.
             raise next((item for item in refusals if not item.retryable), refusals[0])
-        return await sandbox_manager.list_sandboxes()
+        return await held_sandboxes(sandbox_manager)
 
     async def count_superseded(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Report how many left-behind containers this machine's Hosts confirmed removed."""

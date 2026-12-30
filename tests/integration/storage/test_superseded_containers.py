@@ -11,14 +11,15 @@ import pathlib
 import shlex
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.compute_workflow import rig, run_next
+from tests.support.deletions import OwningHost
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_calls import Asked, listed_sandbox
 from tests.support.host_docker import Docker, probe, service as host_service
 from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.support.sandbox_restores import (
@@ -613,35 +614,36 @@ async def test_a_release_removes_what_a_group_never_resumed_left_behind(
     r.bootstrap.quiesce = machine.quiesce
     r.bootstrap.inventory = machine.inventory
 
-    def listed(host: str) -> list[dict]:
-        return list(held.get(host, []))
+    def listing(host: str) -> dict:
+        return {"sandboxes": [listed_sandbox(**row) for row in held.get(host, [])]}
 
     lost = [answer_lost]
 
-    async def discard(thread_id: str, payload: dict) -> dict:
+    async def discard(asked: Asked) -> dict:
+        discarding = asked.request
         receipt = service.discard(
             ArchiveIdentity(
-                thread_id,
-                payload["request_id"],
-                payload["generation"],
-                payload["expected_container_id"],
+                asked.path["thread_id"],
+                discarding.request_id,
+                discarding.generation,
+                discarding.expected_container_id,
                 "",
             ),
-            sandbox_id=payload["sandbox_id"],
+            sandbox_id=discarding.sandbox_id,
         )
         held["runner-a"] = []
         if lost and lost.pop():
             raise SandboxManagerError(0, "no answer")
         return receipt
 
-    managers = {}
+    managers: dict[str, OwningHost] = {}
 
-    def manager_for(host: dict) -> SimpleNamespace:
+    def manager_for(host: dict) -> OwningHost:
         return managers.setdefault(
             host["host"],
-            SimpleNamespace(
-                list_sandboxes=AsyncMock(side_effect=lambda: listed(host["host"])),
-                discard_sandbox_deletion=AsyncMock(side_effect=discard),
+            OwningHost(
+                listing=AsyncMock(side_effect=lambda _asked: listing(host["host"])),
+                discard=AsyncMock(side_effect=discard),
             ),
         )
 
@@ -687,7 +689,9 @@ async def test_a_release_removes_what_a_group_never_resumed_left_behind(
     }
     assert (await r.repo.get_allocation(allocation["id"]))["release_committed_at"]
     r.provider.release.assert_awaited_once()
-    sent = [call.args[1] for call in managers["runner-a"].discard_sandbox_deletion.await_args_list]
+    sent = [
+        call.args[0].request.model_dump() for call in managers["runner-a"].discard.await_args_list
+    ]
     assert sent == [
         {
             "request_id": superseded_removal_request_id("runner-a", old),

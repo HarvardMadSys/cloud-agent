@@ -10,21 +10,30 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.audit import BY_ADMIN
+from tests.support.host_calls import AnswersCalls, answers, member_state
 from tests.support.sandbox_restores import settled_stopped_group
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage.repositories.sandbox import admin_deletion
 from cloud_agent.workers import sandbox_deletion as worker
+from cloud_agent_shared.contract.manager_deletion import (
+    ABORT_DELETION,
+    DISCARD_SANDBOX,
+    PREPARE_ARCHIVE,
+    READ_SANDBOX,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from tests.support.host_calls import Asked
 
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-class _Host:
+class _Host(AnswersCalls):
     """A sandbox manager that refuses to pack the sandbox with ``status``."""
 
     def __init__(self) -> None:
@@ -34,38 +43,36 @@ class _Host:
         self.aborts = 0
         self.answers_aborts = True
 
-    async def shared_chat_sandbox_status(self, thread_id: str, *, timeout: float) -> dict[str, Any]:
-        return {
-            "thread_id": thread_id,
-            "origin_thread_id": thread_id,
-            "sandbox_id": "asbx_restore",
-            "generation": 1,
-            "container_id": "container-aa",
-            "running": False,
-            "docker_status": "stopped",
-            "terminal_count": 0,
-            "operation_count": 0,
-            "busy": False,
-            "group_busy": False,
-            "snapshotting": False,
-        }
+    @answers(READ_SANDBOX)
+    async def held(self, asked: Asked) -> dict[str, Any]:
+        thread_id = asked.path["thread_id"]
+        return member_state(
+            thread_id=thread_id,
+            origin_thread_id=thread_id,
+            sandbox_id="asbx_restore",
+            container_id="container-aa",
+        )
 
-    async def prepare_sandbox_deletion(self, _thread_id: str, _payload: dict) -> dict[str, Any]:
+    @answers(PREPARE_ARCHIVE)
+    async def pack(self, _asked: Asked) -> dict[str, Any]:
         self.packs += 1
         raise SandboxManagerError(self.status, "refused")
 
-    async def abort_sandbox_deletion(self, _thread_id: str, payload: dict) -> dict[str, Any]:
+    @answers(ABORT_DELETION)
+    async def abort(self, asked: Asked) -> dict[str, Any]:
         self.aborts += 1
         if not self.answers_aborts:
             raise SandboxManagerError(500, "internal error")
         return {
-            "request_id": payload["request_id"],
-            "container_id": payload["expected_container_id"],
-            "archive_key": payload["archive_key"],
+            "request_id": asked.request.request_id,
+            "container_id": asked.request.expected_container_id,
+            "archive_key": asked.request.archive_key,
             "aborted": True,
+            "upload_ids": [],
         }
 
-    async def discard_sandbox_deletion(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+    @answers(DISCARD_SANDBOX)
+    async def discard(self, _asked: Asked) -> dict[str, Any]:
         self.discards += 1
         raise AssertionError("nothing may be deleted without an archive")
 
@@ -184,7 +191,7 @@ async def test_it_is_asked_for_again_when_the_worker_ended_before_it_recorded_th
         raise asyncio.CancelledError
 
     with monkeypatch.context() as patch:
-        patch.setattr(host, "abort_sandbox_deletion", ends)
+        patch.setattr(host, "abort", ends)
         with pytest.raises(asyncio.CancelledError):
             await worker.delete_one_archived_sandbox(job_store)
 

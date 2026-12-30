@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.deletions import OwningHost
 from tests.support.due_chats import advance_due
 from tests.support.host_calls import HostOf
 from tests.support.log_ids import ids_now
@@ -266,7 +267,7 @@ async def test_containers_left_behind(seen: _Seen, monkeypatch) -> None:
         authorize_superseded_removals=AsyncMock(return_value=left),
         record_superseded_removal=AsyncMock(),
     )
-    manager = SimpleNamespace(list_sandboxes=AsyncMock(return_value=[]))
+    manager: Any = OwningHost()
     retirement: Any = SimpleNamespace(repository=repository)
     await compute_retirement.ComputeRetirement.remove_superseded(
         retirement, {"id": "op"}, {"host": "a"}, manager

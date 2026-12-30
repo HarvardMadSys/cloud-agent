@@ -4,9 +4,25 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from tests.support.deletions import ABSENT, DELETION, DISCARD, PACKED, PART, DeletionSteps
 from tests.support.sign_ins import SIGN_IN
 from tests.support.workspace_manager import BASE, CHAT, SHELL, asks
 
+from cloud_agent_shared.contract.manager_deletion import (
+    ABORT_DELETION,
+    DELETE_ARCHIVED,
+    DISCARD_ABSENT,
+    DISCARD_SANDBOX,
+    PREPARE_ARCHIVE,
+    READ_SANDBOX,
+    SEND_ARCHIVE,
+    SandboxAbsentDiscardRequest,
+    SandboxArchiveCommitRequest,
+    SandboxArchiveDiscardRequest,
+    SandboxArchivePartRequest,
+    SandboxArchivePrepareRequest,
+    SandboxArchiveUploadRequest,
+)
 from cloud_agent_shared.contract.manager_environment import (
     APPLY_SSH_ACCESS,
     PREPARE_ENVIRONMENT,
@@ -34,6 +50,7 @@ from cloud_agent_shared.contract.manager_files import (
     WorkspaceFileRequest,
     WorkspacePathRequest,
 )
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY, InventoryRequest
 from cloud_agent_shared.contract.manager_terminals import (
     CANCEL_SIGN_IN,
     CLOSE_TERMINAL,
@@ -121,6 +138,24 @@ SENT: dict[Call[Any, Any], Send] = {
     TAKE_NEW_SIGN_IN: asks(
         TAKE_NEW_SIGN_IN, SharedNewSignInRequest(runtime_id="codex", slot_id=2), thread_id=CHAT
     ),
+    READ_INVENTORY: asks(READ_INVENTORY, InventoryRequest()),
+    READ_SANDBOX: asks(READ_SANDBOX, thread_id=CHAT),
+    PREPARE_ARCHIVE: asks(
+        PREPARE_ARCHIVE, SandboxArchivePrepareRequest(**DELETION), thread_id=CHAT
+    ),
+    SEND_ARCHIVE: asks(
+        SEND_ARCHIVE,
+        SandboxArchiveUploadRequest(
+            **DELETION, **PACKED, upload_id="upload-1", parts=[SandboxArchivePartRequest(**PART)]
+        ),
+        thread_id=CHAT,
+    ),
+    DELETE_ARCHIVED: asks(
+        DELETE_ARCHIVED, SandboxArchiveCommitRequest(**DELETION, **PACKED), thread_id=CHAT
+    ),
+    ABORT_DELETION: asks(ABORT_DELETION, SandboxArchivePrepareRequest(**DELETION), thread_id=CHAT),
+    DISCARD_SANDBOX: asks(DISCARD_SANDBOX, SandboxArchiveDiscardRequest(**DISCARD), thread_id=CHAT),
+    DISCARD_ABSENT: asks(DISCARD_ABSENT, SandboxAbsentDiscardRequest(**ABSENT), thread_id=CHAT),
 }
 
 
@@ -137,4 +172,6 @@ async def make_ready(manager: WorkspaceManager, call: Call[Any, Any]) -> None:
         await manager.shell_ends()
     if call in (FOLLOW_SIGN_IN, HARVEST_SIGN_IN):
         manager.login_ends()
+    if "/admin-delete/" in call.path:
+        manager.context.deletion_backup = DeletionSteps()  # type: ignore[assignment]
     manager.wire.exchanges.clear()

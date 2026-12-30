@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from tests.support.deletions import OwningHost
 from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
@@ -112,9 +113,7 @@ async def rig(store, hosts, monkeypatch):
 
     bootstrap.deploy = AsyncMock(side_effect=deploy)
     bootstrap.readiness = AsyncMock(side_effect=readiness)
-    sandbox_manager = SimpleNamespace(
-        health=AsyncMock(return_value={}), list_sandboxes=AsyncMock(return_value=[])
-    )
+    sandbox_manager = OwningHost()
     for module in ("compute_reconcile", "compute_retirement"):
         monkeypatch.setattr(
             f"cloud_agent.application.{module}.sandbox_manager_for_host",

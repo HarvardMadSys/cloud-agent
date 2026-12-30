@@ -298,7 +298,7 @@ def test_every_call_has_a_sender():
     # tested in ``tests/unit/test_manager_preparation_wire.py``.
     of_the_runner = {*SENT, PREPARE_ENVIRONMENT, CANCEL_PREPARATION}
     assert of_the_runner | SENT_BY_THE_CONTROL_PLANE.keys() == set(CALLS.values())
-    sent_by_both = {PREPARE_ENVIRONMENT, APPLY_SSH_ACCESS}
+    sent_by_both = {PREPARE_ENVIRONMENT, APPLY_SSH_ACCESS, READ_INVENTORY}
     assert of_the_runner & SENT_BY_THE_CONTROL_PLANE.keys() == sent_by_both
 
 
