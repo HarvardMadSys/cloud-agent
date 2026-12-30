@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 import { adminSandbox } from '@/test/adminSandboxes';
 
 import {
@@ -57,21 +56,21 @@ describe('the filters in the address', () => {
   });
 });
 
-it('searches the sandboxes of an API too old to tell their projects', () => {
-  const observations = ['alpha', 'bravo'].map((id) => {
-    const {
-      project_name: _name,
-      project_repositories: _all,
-      ...row
-    } = adminSandbox(id, {
-      repo: `org/${id}`,
-    });
-    return { sandbox: row as AdminSandbox, observedAtMs: 0 };
-  });
-  const found = selectSandboxes(
-    observations,
-    { search: 'org/bravo', host: '', activity: 'all' },
-    { key: 'id', direction: 'asc' },
-  );
-  expect(found.map(({ sandbox }) => sandbox.id)).toEqual(['bravo']);
+it('searches the repository, and the project with each of its repositories', () => {
+  const none = { repo: null, project_name: null, project_repositories: [] };
+  const project = { project_name: 'Checkout', project_repositories: ['org/api', 'org/web'] };
+  const observations = [
+    adminSandbox('alpha', { ...none, repo: 'org/bravo' }),
+    adminSandbox('delta', { ...none, ...project }),
+    adminSandbox('gamma', none),
+  ].map((sandbox) => ({ sandbox, observedAtMs: 0 }));
+  const found = (search: string) =>
+    selectSandboxes(
+      observations,
+      { search, host: '', activity: 'all' },
+      { key: 'id', direction: 'asc' },
+    ).map(({ sandbox }) => sandbox.id);
+  expect(found('org/bravo')).toEqual(['alpha']);
+  expect(found('checkout')).toEqual(['delta']);
+  expect(found('org/web')).toEqual(['delta']);
 });

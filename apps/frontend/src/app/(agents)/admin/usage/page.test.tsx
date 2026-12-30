@@ -802,18 +802,6 @@ describe('admin usage page', () => {
     expect(
       chart('Estimated cost').getByText('Sep 4 (whole UTC day) · <$0.01 estimated · 3 requests'),
     ).toBeInTheDocument();
-
-    // A server older than this page sends the cost without its days.
-    const { by_day: _days, ...older } = provided;
-    answer(usage({ provided_cost: older as AdminUsageProvidedCost }), usage());
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => chart('Turns'));
-    expect(chart('Turns').queryByRole('button', { name: 'Cost' })).toBeNull();
-    expect(chart('Turns').getByRole('button', { name: 'Turns' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(headline('Estimated cost')).toHaveTextContent('$5.00');
   });
 
   describe('with requests that no price is known for', () => {

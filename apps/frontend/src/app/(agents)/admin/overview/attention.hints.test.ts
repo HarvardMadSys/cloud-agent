@@ -11,8 +11,8 @@ const iso = (time: number) => new Date(time).toISOString();
 /** For `count` people who wait, the first since three days ago, and for the turns that failed. */
 function hints(count: number, oldest: string | null = iso(NOW - 3 * DAY)) {
   const overview = quietOverview({
-    pending_applications: { count, oldest_submitted_at: oldest },
-    failed_turns: { count: 2, since: iso(NOW - DAY), until: iso(NOW) },
+    pending_applications: { count, oldest_submitted_at: oldest, names: [] },
+    failed_turns: { count: 2, since: iso(NOW - DAY), until: iso(NOW), most_on: null },
   });
   const unread = { queue: null, servers: null, operations: null, pool: null };
   const read = { ...unread, security: null, settings: null, audit: null, overview };

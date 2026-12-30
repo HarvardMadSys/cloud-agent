@@ -264,20 +264,6 @@ describe('the settings pages', () => {
     expect(back()).toHaveLength(0);
   });
 
-  it('says that nothing could be read from a control plane without the settings', async () => {
-    const actual: typeof api = await vi.importActual('@/lib/api/adminConfiguration');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ settings: [] }), { status: 200 })),
-    );
-    read.mockImplementation(() => actual.getConfiguration());
-    window.history.replaceState(null, '', '/admin/settings/tasks');
-    render(<SettingsPages />);
-    expect(await screen.findByText(/The control plane sent no settings/)).toBeVisible();
-    expect(heading(/^Tasks/)).toBeVisible();
-    vi.unstubAllGlobals();
-  });
-
   it('answers an address of no subject', async () => {
     await open('/admin/settings/nothing');
     expect(screen.getByText(/There are no settings at this address/)).toBeVisible();
