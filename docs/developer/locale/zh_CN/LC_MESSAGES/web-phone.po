@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 17:11+0000\n"
+"POT-Creation-Date: 2026-12-30 16:17+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -75,25 +75,30 @@ msgstr ""
 #: ../developer/web-phone.md:28
 msgid ""
 "Back closes what is open over the page before it leaves the page, one "
-"thing for one press: a dialog, a list inside a sheet, the task list, the "
-"workspace, the to-dos and subagents, a step's details, a subagent's "
-"conversation, and the Trajectory or Context tab, from which it goes to "
-"Chat. Whatever opens over a page says so with `useBackCloses(open, "
-"close)` ([`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)), "
-"as every modal dialog does already. Each open thing has an entry in the "
-"browser's history. One closed in another way leaves its entry behind, "
-"since taking it out would drop a page that is on its way. The next thing "
-"to open takes that entry over, and Back goes past it. On a wider screen "
-"Back closes only what asks for it with `backCloses`, such as the drawer "
-"with a setting's history."
+"thing for one press: a dialog, a menu or another popup, a list inside a "
+"sheet, the task list, the workspace, the to-dos and subagents, a step's "
+"details, a subagent's conversation, and the Trajectory or Context tab, "
+"from which it goes to Chat. Whatever opens over a page says so with "
+"`useBackCloses(open, close)` "
+"([`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)), as every "
+"modal dialog and every popup with `useTopLayerEscape` does already. Each "
+"open thing has an entry in the browser's history. One closed in another "
+"way leaves its entry behind, since taking it out would drop a page that "
+"is on its way. The next thing to open takes that entry over, and Back "
+"goes past it. In a new tab, where no page is before this one, one press "
+"ends at the page's own entry instead, and the next leaves. On a wider "
+"screen Back closes only what asks for it with `backCloses`, such as the "
+"drawer with a setting's history."
 msgstr ""
-"在手机上，按返回时先关闭盖在页面上的内容，然后才离开页面，每按一次关闭一样：对话框、底部面板里的列表、任务列表、工作区、待办和子 "
-"Agent、某一步的详情、子 Agent 的对话，以及 Trajectory 或 Context 标签（从那里回到 "
+"在手机上，按返回时先关闭盖在页面上的内容，然后才离开页面，每按一次关闭一样：对话框、菜单和其他弹出层、底部面板里的列表、任务列表、工作区、待办和子"
+" Agent、某一步的详情、子 Agent 的对话，以及 Trajectory 或 Context 标签（从那里回到 "
 "Chat）。凡是盖在页面上打开的内容，都用 `useBackCloses(open, "
-"close)`（[`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)）声明，所有模态对话框都已经这样做。每样打开的内容在浏览器的历史里都有一条记录。用其他方式关闭时，这条记录会留下，因为去掉它会让正在打开的页面被丢弃。下一样打开的内容会接着使用这条记录，按返回时则会越过它。在更宽的屏幕上，返回只关闭通过"
+"close)`（[`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)）声明，所有模态对话框和使用"
+" `useTopLayerEscape` "
+"的弹出层都已经这样做。每样打开的内容在浏览器的历史里都有一条记录。用其他方式关闭时，这条记录会留下，因为去掉它会让正在打开的页面被丢弃。下一样打开的内容会接着使用这条记录，按返回时则会越过它。在新标签页里，如果这个页面之前没有别的页面，按一次返回会停在页面自己的记录上，再按一次才离开。在更宽的屏幕上，返回只关闭通过"
 " `backCloses` 要求这样做的部分，例如显示设置历史的抽屉。"
 
-#: ../developer/web-phone.md:40
+#: ../developer/web-phone.md:42
 msgid ""
 "A phone is a window up to 639px wide, or one as low as a phone held on "
 "its side ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). "
@@ -105,7 +110,7 @@ msgstr ""
 "的窗口，或者和横放的手机一样矮的窗口，都算作手机（[`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)）。类名用"
 " `phone:` 变体，样式表用 `@media theme('phone')`，在手机上绘制不同内容的组件则读取 `usePhone()`。"
 
-#: ../developer/web-phone.md:45
+#: ../developer/web-phone.md:47
 msgid ""
 "The task list lies under the page, which slides to the right with its bar"
 " and uncovers it "
@@ -119,7 +124,7 @@ msgstr ""
 " 56px 宽的一条仍然可见；点按它、按 Escape "
 "或返回，页面就会滑回来盖住列表，如果页面还在移动，就从当前位置折返。页面在列表旁保持显示，草稿和滚动位置都不变，回来之前不能操作。"
 
-#: ../developer/web-phone.md:53
+#: ../developer/web-phone.md:55
 msgid ""
 "The list has a head of its own there, with **View options** and the "
 "account menu (`PhoneListHead.tsx`). **New project** and **Archived** are "
@@ -133,7 +138,7 @@ msgstr ""
 "task** 按钮（`PhoneListFoot.tsx`）；搜索打开时，它的过滤条件显示在搜索框上方，**New task** "
 "的位置换成一个结束搜索的叉号。"
 
-#: ../developer/web-phone.md:59
+#: ../developer/web-phone.md:61
 msgid ""
 "**For you** comes first: the tasks that wait for their owner, then those "
 "that failed, then those with a result not read yet, at most five rows "
@@ -155,7 +160,7 @@ msgstr ""
 "you** 下的任务不会在 **Latest** 中重复出现，除非它的 Fork 在那里，这些 Fork "
 "仍然排在它下面。按项目分组时，它也会出现在自己的项目中。"
 
-#: ../developer/web-phone.md:70
+#: ../developer/web-phone.md:72
 msgid ""
 "A row is 60px high there. Its second line has the state in words when the"
 " task waits, runs, is queued or failed, then the project's short name and"
@@ -167,7 +172,7 @@ msgstr ""
 "60px。任务在等待、运行、排队或已失败时，第二行先用文字写出状态，然后是项目的短名称和时间（`RowWords.tsx`），标记位于行尾。长按一行会打开它的菜单。More"
 " 在使用鼠标时以及获得键盘焦点时显示，屏幕阅读器会在这一行之后读到它。"
 
-#: ../developer/web-phone.md:76
+#: ../developer/web-phone.md:78
 msgid ""
 "A task tapped in the list from another page is drawn as its outline "
 "before the page comes back, so the page left behind is not seen again "
@@ -177,7 +182,7 @@ msgstr ""
 "在其他页面上点按列表中的任务时，页面回来之前会先画出这个任务的轮廓，所以不会再看到刚离开的页面（[`taskOpening.ts`](../../apps/frontend/src/components/features/agents/taskOpening.ts)"
 " 中的 `useTaskAhead`）。"
 
-#: ../developer/web-phone.md:80
+#: ../developer/web-phone.md:82
 msgid ""
 "A phone's window has one bar, the shell's. Where the app's name stands on"
 " other pages, a task's page puts its title over one line: the state of "
@@ -195,7 +200,7 @@ msgstr ""
 "绘制顶栏并提供这个位置，[`phoneBar.tsx`](../../apps/frontend/src/components/ui/phoneBar.tsx)"
 " 里的 `PhoneBar` 填入内容，所以在页面读到任务之前顶栏就已经存在。"
 
-#: ../developer/web-phone.md:90
+#: ../developer/web-phone.md:92
 msgid ""
 "**...** at its end opens a sheet (`TaskSheet.tsx`) with what a wider "
 "window's header has: a tile for each part of the task, **Changes** with "
@@ -212,7 +217,7 @@ msgstr ""
 "**Archive task** 和 **Permanently delete…**。只有在没有消息框时，面板里才有 "
 "**Stop**。**Side chats** 在面板内打开一个列表，其中也有还没有发送过消息、只存在于这个浏览器中的侧聊。"
 
-#: ../developer/web-phone.md:98
+#: ../developer/web-phone.md:100
 msgid ""
 "Each part of a task, a tab of the workspace or a side chat as well as "
 "Trajectory and Context, is a page over the conversation under the bar "
@@ -230,7 +235,7 @@ msgstr ""
 "`PART_PAGE`）。它从右侧以整个宽度滑入，对话同时向左移动一小段，关闭时沿原路返回；从一个部分打开另一个部分时，新的部分在它上面淡入（`PaneMotion.tsx`）。对话仍然排布在下面，因此保留阅读位置和草稿，但无法操作。顶栏在任务标题上方显示这一部分的名称和它的运行标记，任务列表按钮的位置变成返回箭头。打开这一部分时焦点移到它的名称上，返回时移到"
 " **...** 上。"
 
-#: ../developer/web-phone.md:108
+#: ../developer/web-phone.md:110
 msgid ""
 "The to-dos, the subagents and a step's details are glances at what the "
 "page is about, so they are sheets that rise from the foot of the screen "
@@ -241,7 +246,7 @@ msgstr ""
 "待办事项、子智能体和步骤详情只供读者看一眼页面所讲的内容，因此它们是从屏幕底部升起、覆盖在页面上的面板（`narrowSheet.tsx` 中的 "
 "`FOOT_SHEET`），并让页面顶部的栏保持可见。两个列表的高度随内容而定；步骤详情则始终与面板所能达到的高度相同，这样从一个步骤切换到下一个步骤时，页面不会跳动。"
 
-#: ../developer/web-phone.md:114
+#: ../developer/web-phone.md:116
 msgid ""
 "A task's message box is one row there: the **+** button, the text, and "
 "one round button at its end (`PhoneMessageActions.tsx`). That button is "
@@ -262,7 +267,7 @@ msgstr ""
 "服务器、目标和 **Prompt "
 "options**。面板里的列表就在面板内打开，高度与它的第一页相同。会打开其他内容的行先关闭面板，因为面板后面的内容都得不到焦点。所选的模型或推理级别与上一轮不同时，会作为标签显示在文字上方，点它的叉号就恢复原来的选择。"
 
-#: ../developer/web-phone.md:125
+#: ../developer/web-phone.md:127
 msgid ""
 "A question of the agent's is a card over the box in place of a dialog, at"
 " most half as high as the page, with its options scrolling and its two "
@@ -274,7 +279,7 @@ msgstr ""
 "的提问是消息框上方的一张卡片，不是对话框。它最高占页面的一半，选项可以滚动，两个按钮始终可见。它不获取焦点，因为那样会弹出键盘；点它的标题可以把它折叠。只有一条消息在等待时，它显示为一行，以"
 " **Next** 开头；更多消息则折叠成一行，并写明条数。"
 
-#: ../developer/web-phone.md:131
+#: ../developer/web-phone.md:133
 msgid ""
 "The conversation is set for reading there. An answer is 16px on lines of "
 "26px, and a step 15px. An answer's code and tables, and the ground under "
@@ -285,7 +290,7 @@ msgstr ""
 "在手机上，对话按阅读的需要排版。回答是 16px，行高 26px，步骤是 "
 "15px。回答里的代码和表格，以及一组步骤下面的底色，都延伸到屏幕两侧边缘，使长行能显示更多内容（`reading.css`）；表格只在行与行之间有线。"
 
-#: ../developer/web-phone.md:136
+#: ../developer/web-phone.md:138
 msgid ""
 "A task whose last run was done and whose owner has not read the answer "
 "opens at the answer's first line, where the answer is longer than the "
@@ -296,13 +301,15 @@ msgstr ""
 "如果任务的最后一次运行已完成，而所有者还没有读过回答，并且回答比屏幕长，任务就从回答的第一行打开。再次打开时，或者运行失败时，它和在较宽的窗口里一样停在末尾（`useJobConversation.ts`"
 " 里的 `useFirstLook`，`useConversationScroll.ts` 里的 `startAtAnswer`）。"
 
-#: ../developer/web-phone.md:142
+#: ../developer/web-phone.md:144
 msgid ""
-"In **Files** and **Changes** a row is 44px high under a finger. The strip"
-" with the open file's name shows once a file is open."
-msgstr "在 **Files** 和 **Changes** 里，用手指操作时每一行高 44px。打开文件后，才显示写着该文件名称的那一栏。"
+"In **Files**, **Changes** and **Trajectory** a row is 44px high under a "
+"finger. The strip with the open file's name shows once a file is open."
+msgstr ""
+"在 **Files**、**Changes** 和 **Trajectory** 里，用手指操作时每一行高 "
+"44px。打开文件后，才显示写着该文件名称的那一栏。"
 
-#: ../developer/web-phone.md:145
+#: ../developer/web-phone.md:147
 msgid ""
 "The pages of **My settings**, **Usage** and **Archived** have their title"
 " in the middle of the bar (`BarTitle`), and what a page adds, such as a "
@@ -323,7 +330,7 @@ msgstr ""
 "`pageClasses` 列出这些页面）。行的标题是 16px，行里的按钮高 34px，触控区域为 "
 "44px；行里的输入框在获得焦点或出错之前没有边框。数字每行两个，多出的最后一个占一整行。"
 
-#: ../developer/web-phone.md:157
+#: ../developer/web-phone.md:159
 msgid ""
 "A dialog with `sheet` rises from the foot of a window narrower than 900px"
 " and goes back there (`.ui-sheet-panel` in `motion.css`, "

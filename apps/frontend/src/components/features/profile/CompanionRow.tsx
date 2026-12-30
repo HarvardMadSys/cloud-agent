@@ -23,7 +23,8 @@ export function CompanionRow({ userId, disabled }: { userId: string; disabled: b
           {...button}
           disabled={disabled || !profile}
           aria-label={name ? t('companions.change', { name }) : t('companions.choose')}
-          className={`${buttonClass('secondary')} gap-2 !pl-1.5`}
+          // Wide enough for any name: a phone's row has its height before the name is known.
+          className={`${buttonClass('secondary')} gap-2 !pl-1.5 phone:min-w-40`}
         >
           <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full">
             {profile ? (
