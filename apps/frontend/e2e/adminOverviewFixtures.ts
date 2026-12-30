@@ -2,7 +2,8 @@
 // answer, failed turns, a lease whose renewal was refused and a setting that is missing.
 import { type Page } from '@playwright/test';
 import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
-import { account, answerTo, leasePolicy, settings } from './adminPages';
+import { configurationOf } from '../src/test/settings';
+import { account, answerTo, leasePolicy } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 
 const HOUR = 3_600_000;
@@ -243,7 +244,7 @@ export function overviewAnswers(now = Date.now()) {
         },
       ],
     },
-    '/admin/agent/settings': settings(),
+    '/admin/agent/configuration': configurationOf(),
     '/admin/agent/audit-log': {
       entries: [],
       next_before: null,

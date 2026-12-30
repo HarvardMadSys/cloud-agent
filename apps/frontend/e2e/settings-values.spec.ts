@@ -11,7 +11,7 @@ let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
   const { answer } = await heldAdministrator(page, 'few');
-  for (const read of ['queue', 'settings', 'hosts', 'servers'] as const) await answer(read);
+  for (const read of ['queue', 'configuration', 'hosts', 'servers'] as const) await answer(read);
   server = new SettingsServer();
   await server.route(page);
 });

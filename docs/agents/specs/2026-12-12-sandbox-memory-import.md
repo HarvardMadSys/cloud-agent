@@ -4,7 +4,7 @@
 - **Status**: Implemented for Claude Code, on for each repository until its
   owner turns it off. It first shipped off until the owner turned it on;
   `0152_native_import_default` made it on by default.
-- **Builds on**: durable memory ([web app](../../developer/web-app.md#memory)),
+- **Builds on**: durable memory ([web app](../../developer/web-new-task.md#memory)),
   which agents write with the platform's `memory_save`, `memory_update` and
   `memory_delete` tools.
 
