@@ -22,25 +22,6 @@ export interface OneServer {
   status: () => string;
 }
 
-/**
- * The inventory with each host's state as the pool has it, which an action on the host answers
- * with: the page never shows two states of one host.
- */
-export function withPool(
-  inventory: ComputeServerSnapshot | null,
-  hosts: AgentRunnerHost[],
-): ComputeServerSnapshot | null {
-  if (inventory === null) return null;
-  const pooled = new Map(hosts.map((host) => [host.host, host]));
-  return {
-    ...inventory,
-    hosts: inventory.hosts.map((host) => {
-      const { status, drain_fence_active, removal_pending } = pooled.get(host.host) ?? host;
-      return { ...host, status, drain_fence_active, removal_pending };
-    }),
-  };
-}
-
 function managed(
   allocation: ComputeAllocation,
   inventory: ComputeServerSnapshot | null,

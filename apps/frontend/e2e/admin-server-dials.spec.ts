@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { answerTo } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
@@ -45,11 +45,29 @@ test('the choice between dials and a table is kept', async ({ page }) => {
   await expect(dials(page)).toBeVisible();
 });
 
+test('the rows of the table are as high as those drawn in their place', async ({ page }) => {
+  await routeAdmin(page);
+  await page.goto('/admin/servers');
+  await view(page, 'Table').click();
+  const height = (row: Locator) => row.evaluate((it) => it.getBoundingClientRect().height);
+  const row = await height(table(page).getByRole('row').nth(1));
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/admin/agent/servers', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.reload();
+  expect(await height(page.locator('[data-outline] tbody tr').first())).toBe(row);
+  answer();
+  await expect(table(page)).toBeVisible();
+});
+
 test('a card shows the ring under the pointer, and opens its server anywhere', async ({ page }) => {
   await routeAdmin(page);
   await page.goto('/admin/servers');
   const card = dials(page).getByRole('listitem', { name: NAME });
-  const dial = card.locator('svg');
+  const dial = card.locator('div > svg');
   const box = (await dial.boundingBox())!;
   const middle = card.locator('div:has(> svg) > span');
   await expect(middle).toHaveText('2of 3');
@@ -63,6 +81,23 @@ test('a card shows the ring under the pointer, and opens its server anywhere', a
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+});
+
+test('the menu of a card opens over its link, and asks over the list', async ({ page }) => {
+  await routeAdmin(page);
+  await routeGroup(page);
+  await page.goto('/admin/servers');
+  const menu = dials(page).getByRole('button', { name: `Actions for ${NAME}` });
+  await menu.click();
+  const items = page.getByRole('menuitem');
+  // Its corners are over the next cards, which must not cover it.
+  for (const item of await items.all()) await item.click({ trial: true });
+  await items.filter({ hasText: 'Remove server' }).click();
+  await expect(page.getByRole('dialog', { name: `Remove ${NAME}?` })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await expect(page).toHaveURL(/\/admin\/servers$/);
 });
 
 test('a group shows the machine under the pointer, and its row opens that machine', async ({

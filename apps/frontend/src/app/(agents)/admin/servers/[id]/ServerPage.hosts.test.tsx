@@ -35,6 +35,11 @@ describe('what can be done with a server', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(mocked.drain).toHaveBeenCalledWith('runner-a'));
     expect(await screen.findByText('Paused')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Remove server' })).toBeInTheDocument();
+    // It is beside the menu already.
+    expect(screen.queryByRole('menuitem', { name: 'Resume' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
     expect(screen.getByText('Takes no new turns')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));

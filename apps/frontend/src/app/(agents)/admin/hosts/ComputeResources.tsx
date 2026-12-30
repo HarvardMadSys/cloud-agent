@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
@@ -20,14 +20,22 @@ import { removedServers } from './removedServers';
 import { RemovedServersDrawer } from './RemovedServersDrawer';
 import ServersHead from './ServersHead';
 import type { ServerLoad } from './serverLoad';
-import { currentServers, type ServerSummary } from './serverStatus';
+import { currentServers, withPool, type ServerSummary } from './serverStatus';
 import { isActive, useServerInventory, type ServerInventory } from './useServerInventory';
 
 const NO_HOSTS: AgentRunnerHost[] = [];
 
+/** What can be done to the servers of the list, from the inventory that it is drawn from. */
+export interface ServerMenus {
+  menu: (id: string, inventory: ServerInventory) => ReactNode;
+  /** What the entries of the menus open. */
+  dialogs: (inventory: ServerInventory) => ReactNode;
+}
+
 /** The servers of the list, once it has them. */
 function listedServers(
-  { inventory, serversFailed }: ServerInventory,
+  inventory: ComputeServerSnapshot | null,
+  serversFailed: boolean,
   hostsPending: boolean,
   serverGroups: ComputeServerGroup[] | undefined,
 ): PartRead<ServerSummary[]> {
@@ -53,6 +61,7 @@ export default function ComputeResources({
   loadOf,
   showOperations = false,
   onOperationsClosed,
+  menus,
 }: {
   onHostsChanged: () => void;
   onInventory?: (inventory: ComputeServerSnapshot) => void;
@@ -65,7 +74,7 @@ export default function ComputeResources({
   banners?: ReactNode;
   /** The figures over the list, from the servers it shows. */
   figures?: (servers: PartRead<ServerSummary[]>) => ReactNode;
-  /** The pool's hosts, of which the removed ones are listed apart. */
+  /** The pool's hosts, whose states the list shows. The removed ones are listed apart. */
   hosts?: AgentRunnerHost[];
   /** The pool that forgetting a host answered with. */
   onPool?: (pool: AgentRunnerHostPool) => void;
@@ -75,6 +84,7 @@ export default function ComputeResources({
   /** Opens with the operations over the list, as after a server was added. */
   showOperations?: boolean;
   onOperationsClosed?: () => void;
+  menus?: ServerMenus;
 }) {
   const inventory = useServerInventory({ onHostsChanged, onInventory });
   const { catalog, providersFailed, serversFailed } = inventory;
@@ -83,6 +93,7 @@ export default function ComputeResources({
   );
   const close = () => setOpen(null);
   const operationsButton = useRef<HTMLButtonElement>(null);
+  const servers = useMemo(() => withPool(inventory.inventory, hosts), [inventory.inventory, hosts]);
   const removed = removedServers(inventory.allocations, hosts, catalog);
 
   // The list is drawn once, when its rows, their figures and the controls over it are all known.
@@ -117,7 +128,7 @@ export default function ComputeResources({
         </Notice>
       )}
       <InventoryUnread inventory={inventory} />
-      {figures?.(listedServers(inventory, hostsPending, serverGroups))}
+      {figures?.(listedServers(servers, serversFailed, hostsPending, serverGroups))}
       <ComputeServerList
         loading={!drawn}
         removed={
@@ -129,14 +140,16 @@ export default function ComputeResources({
         }
         allocations={inventory.allocations}
         serverGroups={serverGroups}
-        inventory={inventory.inventory}
+        inventory={servers}
         catalog={catalog}
         activeHost={
           activeHost === undefined ? (inventory.inventory?.active_host ?? null) : activeHost
         }
         placement={placementControl}
         loadOf={loadOf}
+        menuOf={menus && ((id) => menus.menu(id, inventory))}
       />
+      {menus?.dialogs(inventory)}
       {open === 'operations' && (
         <OperationsDrawer
           inventory={inventory}

@@ -4,7 +4,7 @@
 // load, its settings and what can be done with it.
 
 import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
@@ -25,6 +25,7 @@ import { useRunnerPool } from '../hosts/useRunnerPool';
 import { computeServers } from '../reads/servers';
 import { asksForOperations, SERVERS_HREF } from '../serverName';
 import { AdminRequired } from '../shared';
+import { useServerMenus } from './serverMenus';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
 // mean it has gone quiet, not that it is busy.
@@ -46,6 +47,8 @@ function ServersView() {
   const showOperations = asksForOperations(useSearchParams());
   const runners = useRunnerPool();
   const actions = useHostActions(runners);
+  const title = useRef<HTMLHeadingElement>(null);
+  const menus = useServerMenus(runners, actions, title);
   const { pool, hosts, servers, elapsedMs, notice } = runners;
   const busy = runners.busy !== false;
 
@@ -69,7 +72,7 @@ function ServersView() {
         }}
         header={(headActions) => (
           <>
-            <PageHeader title="Servers" actions={headActions} />
+            <PageHeader titleRef={title} title="Servers" actions={headActions} />
             <ServerDefaultsNote />
           </>
         )}
@@ -78,7 +81,7 @@ function ServersView() {
             <HostsBanners
               error={runners.error}
               onRetry={() => void runners.load()}
-              notice={notice?.text ?? null}
+              notice={notice}
               quiet={
                 staleActive && {
                   host: staleActive.host,
@@ -127,6 +130,7 @@ function ServersView() {
         activeHost={activeHost}
         serverGroups={pool === null ? undefined : servers}
         hostsPending={runners.loading}
+        menus={menus}
       />
     </AdminPage>
   );

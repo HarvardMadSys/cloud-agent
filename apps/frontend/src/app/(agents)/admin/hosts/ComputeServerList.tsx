@@ -21,7 +21,7 @@ import { serverHref } from '../serverName';
 import { inputClass } from './compute-ui';
 import { Lease, LiveState, State } from './serverCells';
 import { ServerDials, ServerDialsOutline } from './ServerDials';
-import { nodeKey, type ServerEntry, type ServerNodeEntry } from './serverEntry';
+import { nodeKey, type MenuOf, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
 import { useServersAsTable } from './serversView';
 import {
@@ -98,7 +98,7 @@ function LoadCells({ load }: { load: ServerLoad | null }) {
   );
 }
 
-function ServerRow({ server }: { server: ServerEntry }) {
+function ServerRow({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }) {
   const { id, name, source, status, selected, sandboxes, load, lease, warning } = server;
   const href = serverHref(id);
   return (
@@ -136,12 +136,21 @@ function ServerRow({ server }: { server: ServerEntry }) {
       <td className={`${DATA_TD} ${NUMERIC}`}>
         <Lease lease={lease} />
       </td>
+      {menuOf && <td className={`${DATA_TD} !py-0 text-right`}>{menuOf(id)}</td>}
     </tr>
   );
 }
 
 /** A machine of the group in the row above. */
-function NodeRow({ node, server }: { node: ServerNodeEntry; server: ServerEntry }) {
+function NodeRow({
+  node,
+  server,
+  menus,
+}: {
+  node: ServerNodeEntry;
+  server: ServerEntry;
+  menus: boolean;
+}) {
   const { name, status, load, sandboxes } = node;
   return (
     <tr
@@ -164,11 +173,12 @@ function NodeRow({ node, server }: { node: ServerNodeEntry; server: ServerEntry 
       <LoadCells load={load} />
       <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
       <td className={DATA_TD} />
+      {menus && <td className={DATA_TD} />}
     </tr>
   );
 }
 
-function ServerTableHead() {
+function ServerTableHead({ menus }: { menus: boolean }) {
   return (
     <thead>
       <tr>
@@ -193,6 +203,11 @@ function ServerTableHead() {
         <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
           Lease
         </th>
+        {menus && (
+          <th scope="col" className={`${DATA_TH} w-14`}>
+            <span className="sr-only">Actions</span>
+          </th>
+        )}
       </tr>
     </thead>
   );
@@ -245,7 +260,7 @@ function ServerTableOutline() {
     <TableOutline
       className="min-w-[880px]"
       rows={3}
-      row="h-[53px] last:h-[52px]"
+      row="h-[41px] last:h-10"
       columns={[
         { label: 'Server', bone: 'w-44' },
         { label: 'Status', bone: 'w-14' },
@@ -254,6 +269,7 @@ function ServerTableOutline() {
         { label: 'Memory', bone: 'w-20' },
         { label: 'Sandboxes', bone: 'w-6', end: true },
         { label: 'Lease', bone: 'w-16', end: true },
+        { bone: 'w-4', end: true },
       ]}
     />
   );
@@ -273,6 +289,7 @@ interface ListProps {
   placement?: ReactNode;
   /** The load of the server these hosts run, or null when none of them reports. */
   loadOf?: (hosts: string[]) => ServerLoad | null;
+  menuOf?: MenuOf;
 }
 
 interface ListedServer extends ServerEntry {
@@ -387,6 +404,7 @@ export default function ComputeServerList({
   serverGroups,
   placement,
   loadOf,
+  menuOf,
 }: ListProps) {
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('');
@@ -460,13 +478,18 @@ export default function ComputeServerList({
         ) : asTable ? (
           <TableScroll label="Servers table">
             <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
-              <ServerTableHead />
+              <ServerTableHead menus={menuOf !== undefined} />
               <tbody>
                 {shown.map((server) => (
                   <Fragment key={server.id}>
-                    <ServerRow server={server} />
+                    <ServerRow server={server} menuOf={menuOf} />
                     {server.nodes?.map((node) => (
-                      <NodeRow key={node.id} node={node} server={server} />
+                      <NodeRow
+                        key={node.id}
+                        node={node}
+                        server={server}
+                        menus={menuOf !== undefined}
+                      />
                     ))}
                   </Fragment>
                 ))}
@@ -474,7 +497,7 @@ export default function ComputeServerList({
             </table>
           </TableScroll>
         ) : (
-          <ServerDials servers={shown} />
+          <ServerDials servers={shown} menuOf={menuOf} />
         )}
       </Shown>
     </Outlined>
