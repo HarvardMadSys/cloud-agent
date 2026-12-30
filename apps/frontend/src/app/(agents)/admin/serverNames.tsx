@@ -12,8 +12,8 @@ const UNREAD = new Map<string, ServerName>();
 const ignoreDenied = () => {};
 
 /** The server behind each host id; empty until it is read, or if it cannot be. */
-export function useServerNames(): Map<string, ServerName> {
-  const { data } = useAdminRead(useAdminView(computeServers), 0, ignoreDenied);
+export function useServerNames(refreshKey = 0): Map<string, ServerName> {
+  const { data } = useAdminRead(useAdminView(computeServers), refreshKey, ignoreDenied);
   return useMemo(() => (data ? serverNames(data) : UNREAD), [data]);
 }
 

@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { call } from '@/test/storedEvents';
+import { attemptLog, call } from '@/test/trajectories';
 import { Harness } from '@/test/trajectoryHarness';
 
 afterEach(cleanup);
@@ -13,43 +13,37 @@ function row(label: string, nth = 0): HTMLElement {
   return screen.getAllByText(label, { selector: 'span' })[nth].closest('button')!;
 }
 
-const EVENTS = [
-  ...call(
-    1,
-    'Bash',
-    { command: 'npm test -- --run', description: 'Run the unit tests' },
-    { content: '12 passed' },
-  ),
-  ...call(
-    2,
+const ATTEMPT = attemptLog([
+  call('Bash', { command: 'npm test -- --run', description: 'Run the unit tests' }, '12 passed', {
+    duration_ms: 0,
+  }),
+  call(
     'Edit',
     {
       file_path: 'src/app.ts',
       old_string: 'const b = 2;',
       new_string: 'const b = 3;\nconst c = 4;',
     },
-    { content: 'The file src/app.ts has been updated. Here is the result of running cat -n' },
+    'The file src/app.ts has been updated. Here is the result of running cat -n',
+    { duration_ms: 0 },
   ),
-  ...call(
-    3,
-    'Read',
-    { file_path: 'src/router.ts', offset: 20, limit: 40 },
-    { content: '    20→import x' },
-  ),
-  ...call(4, 'Write', { file_path: 'notes.md', content: '# Notes\n\nOne\n' }, { content: 'ok' }),
-  ...call(
-    5,
+  call('Read', { file_path: 'src/router.ts', offset: 20, limit: 40 }, '    20→import x', {
+    duration_ms: 0,
+  }),
+  call('Write', { file_path: 'notes.md', content: '# Notes\n\nOne\n' }, 'ok', { duration_ms: 0 }),
+  call(
     'Edit',
     { file_path: 'src/gone.ts', old_string: 'a', new_string: 'b' },
-    { content: 'String to replace not found in file.', is_error: true },
+    'String to replace not found in file.',
+    { state: 'failed' },
   ),
-  ...call(6, 'Run tests', { command: 'pytest -q' }, { content: '3 passed' }, { kind: 'execute' }),
-  ...call(7, 'Grep', { pattern: 'TODO', path: 'src' }, { content: 'src/a.ts' }),
-];
+  call('Run tests', { command: 'pytest -q' }, '3 passed', { data: { kind: 'execute' } }),
+  call('Grep', { pattern: 'TODO', path: 'src' }, 'src/a.ts'),
+]);
 
 describe('a trajectory row of a common call', () => {
   it('reads a command as its description, then `$ command`, then its output', () => {
-    render(<Harness events={EVENTS} />);
+    render(<Harness attempts={[ATTEMPT]} />);
     const bash = row('Bash');
     expect(bash).toHaveTextContent('Run the unit tests$ npm test -- --run→12 passed');
     expect(within(bash).getByText('npm test -- --run')).toBeInTheDocument();
@@ -67,40 +61,32 @@ describe('a trajectory row of a common call', () => {
       '1 failed, 2 passed',
       '',
     ];
-    const events = call(
-      1,
-      'Bash',
-      { command: 'pytest -q' },
-      {
-        content: output.join('\n'),
-        is_error: true,
-      },
-    );
-    render(<Harness events={events} />);
+    const failed = call('Bash', { command: 'pytest -q' }, output.join('\n'), { state: 'failed' });
+    render(<Harness attempts={[attemptLog([failed])]} />);
     expect(row('Bash')).toHaveTextContent(/\$ pytest -q→1 failed, 2 passedFailed/);
     expect(row('Bash')).not.toHaveTextContent('collected 3 items');
   });
 
   it('looks past closing punctuation for the last line, unless there is nothing else', () => {
     const manifest = '{\n  "name": "demo",\n  "private": true\n}\n';
-    const events = [
-      ...call(1, 'Bash', { command: 'cat package.json' }, { content: manifest }),
-      ...call(2, 'Bash', { command: 'echo "{}"' }, { content: '{\n}\n' }),
-    ];
-    render(<Harness events={events} />);
+    const attempt = attemptLog([
+      call('Bash', { command: 'cat package.json' }, manifest, { duration_ms: 0 }),
+      call('Bash', { command: 'echo "{}"' }, '{\n}\n', { duration_ms: 0 }),
+    ]);
+    render(<Harness attempts={[attempt]} />);
     expect(row('Bash')).toHaveTextContent('$ cat package.json→"private": true0ms');
     expect(row('Bash', 1)).toHaveTextContent('$ echo "{}"→}0ms');
   });
 
   it('reads a change as its file and counts, and a read as its file and lines', () => {
-    render(<Harness events={EVENTS} />);
+    render(<Harness attempts={[ATTEMPT]} />);
     expect(row('Edit')).toHaveTextContent(/^tool\s*Editsrc\/app\.ts\+2 −10ms$/);
     expect(row('Read')).toHaveTextContent(/^tool\s*Readsrc\/router\.tslines 20–590ms$/);
     expect(row('Write')).toHaveTextContent(/^tool\s*Writenotes\.md\+30ms$/);
   });
 
   it('shows what a change returned only when it failed', () => {
-    render(<Harness events={EVENTS} />);
+    render(<Harness attempts={[ATTEMPT]} />);
     expect(row('Edit')).not.toHaveTextContent('has been updated');
     expect(row('Edit', 1)).toHaveTextContent(
       'src/gone.ts+1 −1→String to replace not found in file.',
@@ -108,12 +94,12 @@ describe('a trajectory row of a common call', () => {
   });
 
   it('keeps any other call as recorded', () => {
-    render(<Harness events={EVENTS} />);
+    render(<Harness attempts={[ATTEMPT]} />);
     expect(row('Grep')).toHaveTextContent('{"pattern":"TODO","path":"src"}→src/a.ts');
   });
 
   it('finds a row by the words it shows', () => {
-    render(<Harness events={EVENTS} />);
+    render(<Harness attempts={[ATTEMPT]} />);
     const search = screen.getByLabelText('Search steps');
     fireEvent.change(search, { target: { value: '$ npm test' } });
     expect(screen.getByText('1 of 7')).toBeInTheDocument();

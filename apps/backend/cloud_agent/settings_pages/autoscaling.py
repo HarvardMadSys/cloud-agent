@@ -54,6 +54,8 @@ PAGE = SettingsPage(
                     "provider_id",
                     "Provider",
                     applies_to=None,
+                    # Every provider that servers can be rented from, also one without an account or an
+                    # API address: a save that needs it says so.
                     choices={"cloudlab": "CloudLab", "chameleon": "Chameleon"},
                 ),
                 POOL.setting("connection_id", "Account", applies_to=None, refers_to="account"),
@@ -138,7 +140,7 @@ PAGE = SettingsPage(
         SettingGroup(
             "Hardware",
             (
-                *_as_new_servers("cloudlab", "node_types", "duration", "ssh_username", "project"),
+                *_as_new_servers("cloudlab", "node_types", "project"),
                 Setting(
                     POOL_GROUP,
                     "Project group",
@@ -147,6 +149,7 @@ PAGE = SettingsPage(
                     maximum_length=128,
                     applies_to="New servers",
                 ),
+                *_as_new_servers("cloudlab", "duration", "ssh_username"),
             ),
             when=_CLOUDLAB,
         ),

@@ -947,9 +947,6 @@ them changes stored data.
 - **Next pages.** A next-page cursor of the conversation list or of a
   conversation search issued before the upgrade is refused. Loading the list
   again starts from its first page.
-- **Profiling samples.** While operation profiling collects, each record a host
-  of the previous release delivers is refused with 422, and the host drops that
-  sample. Stop collection for the rollout to keep the samples whole.
 
 ### The tunnel firewall on the control-plane machine
 
@@ -1295,6 +1292,56 @@ input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
 
+### Conversations, commands and Context are read from the trajectories
+
+The web app reads the steps of a conversation, its commands and file activity, and its
+Context from `agent_records` and `agent_spans`.
+
+`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and
+`agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the
+lock of each table. The control plane being replaced serves on it, and the downgrade
+drops the columns.
+
+A worker then makes the logs of all ended turns again, newest first, as in the entry on
+[their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:
+
+- A turn from before `0194_trajectory` shows its prompt and its reply, and no steps,
+  commands or files. One that runs during that update gets them after its end.
+- Context and Context insights count the sizes that a turn's model reported, and none
+  of its texts.
+- Run details do not list the commands that a turn left running.
+
+Load pages again that were open during the update: the reads they make are gone. These
+are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET
+/v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with
+them `attempt_telemetry` in a turn's row. An API client reads `GET
+/v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream`
+and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
+app](web-app.md)). A proxy of your own must pass
+`/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
+edge](operations.md#the-edge-and-request-logs)).
+
+`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET
+/v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and
+its number there, which was its call and event ids. The coverage of `GET
+/v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context
+insights and commands answer 503 with `read_timed_out` when a read takes longer than
+ten seconds.
+
+Some figures of earlier turns change:
+
+- A background command lasts until its work ended, and one with no recorded end reads
+  **Left running**. A command that was stopped reads **Stopped** and does not count as
+  failed. The commands of agents that speak ACP are listed, and the lines of very long
+  edits are counted.
+- A model request is one answer of the agent, so a report that was repeated no longer
+  counts as a second request, and an answer that was cut before its size was told is not
+  counted. A request's own answer is no longer among what it carried. The time of a
+  request goes up to the start of the next one.
+
+`agent_attempt_context_profiles` is no longer read or written, and a later revision
+drops it.
+
 ### The control plane decides whether a turn is tried again
 
 A host that could not start a turn now asks the control plane whether the turn
@@ -1335,14 +1382,33 @@ three.
 arguments, the output and what each writes are the same. No deployment script of
 this repository runs either; change the name in your own scripts.
 
+### Measurement no longer times startups
+
+Every turn records [the stages of its startup](operations.md#the-stages-of-every-startup),
+which **Admin → Measurements** shows under **Startup**. What **Turn on** collects
+is about terminals and files only. The startup samples that earlier releases
+stored stay in the list of **Terminals and files**.
+
+- **Collection that is on at the upgrade** goes on with the terminals or files it
+  names, and goes on naming startup too. If it names startup alone, the control
+  plane turns it off when it starts, with the reason *every turn records its own
+  startup*.
+- **A static run** (`AGENT_OPERATION_PROFILING_RUN`) can go on naming
+  `attempt.startup`, for which nothing is collected.
+- **Hosts and the control plane** can be updated in either order. A host of the
+  release before goes on sending the startups that it measures, and the updated
+  control plane keeps none of them. An updated host sends none.
+- **An Admin page from before the upgrade** that asks to measure startup is
+  refused with 422, until it has been reloaded.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
 records still open, with less detail:
 
 - **Trajectories.** A Codex event stored without the mark that names its
-  protocol shows as a raw step, and a Claude progress counter that a run kept
-  as a diagnostic shows as a step of its own.
+  protocol, and a Claude progress counter that a run kept as a diagnostic, are
+  in **Raw** in a run's details and are not steps.
 - **Audit log.** A sandbox archive settings change recorded without the
   settings before and after it reads *Changed sandbox archive settings*. A
   server request whose server was removed by an earlier build lost its result,

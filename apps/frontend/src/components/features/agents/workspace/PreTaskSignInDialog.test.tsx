@@ -10,6 +10,7 @@ import {
   streamPreTaskSignIn,
 } from '@/lib/api/preTaskSignIn';
 import { notifyKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
+import { newsForNimbo, newsShown } from '@/components/features/profile/nimboNews';
 import { PreTaskSignInDialog } from './PreTaskSignInDialog';
 
 vi.mock('@/lib/api/preTaskSignIn', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/lib/api/subscriptionSignInEvents', () => ({
 }));
 
 beforeEach(() => {
+  newsShown();
   vi.mocked(startPreTaskSignIn).mockReset();
   vi.mocked(streamPreTaskSignIn).mockReset();
   vi.mocked(completePreTaskSignIn).mockReset();
@@ -73,6 +75,10 @@ describe('PreTaskSignInDialog', () => {
     expect(notifyKeptSignInsChanged).toHaveBeenCalledOnce();
     expect(onSignedIn).toHaveBeenCalledWith('grok');
     expect(await screen.findByText('Signed in to Grok')).toBeVisible();
+    // Nimbo is behind the dialog, and hears of it once that has gone.
+    expect(newsForNimbo()).toBeNull();
+    cleanup();
+    expect(newsForNimbo()).toEqual({ kind: 'plan', runtime: 'grok', account: 'Grok' });
   });
 
   it('cancels the disposable host session when closed before completion', async () => {
@@ -103,6 +109,8 @@ describe('PreTaskSignInDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancelPreTaskSignIn).toHaveBeenCalledWith('codex', 'sgn_2');
     expect(onClose).toHaveBeenCalledOnce();
+    cleanup();
+    expect(newsForNimbo()).toBeNull();
   });
 
   it('cancels the disposable host session immediately when the CLI exits non-zero', async () => {
@@ -127,6 +135,8 @@ describe('PreTaskSignInDialog', () => {
 
     await waitFor(() => expect(cancelPreTaskSignIn).toHaveBeenCalledWith('grok', 'sgn_3'));
     expect(completePreTaskSignIn).not.toHaveBeenCalled();
+    cleanup();
+    expect(newsForNimbo()).toBeNull();
   });
 
   const session = { runtime: 'codex', state: 'running', rows: 24, cols: 80, last_seq: 0 };

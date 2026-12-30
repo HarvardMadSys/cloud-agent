@@ -21,6 +21,7 @@ from cloud_agent.domain.execution_profiles import (
 from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES, HOST_ONLINE
 from cloud_agent.domain.runtimes import resolve_runtime_version
 from cloud_agent.domain.sandbox_group import GroupState
+from cloud_agent.domain.trajectory_events import LOG_VERSION
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
@@ -718,9 +719,9 @@ async def _start_attempt(
             (job_id, thread_id, attempt_no, lease_owner, lease_generation,
              lease_expires_at, base_sha, host_id,
              sandbox_runtime, sandbox_image_digest, runtime_version,
-             host_kernel, guest_kernel, deployment_sha)
+             host_kernel, guest_kernel, deployment_sha, log_version)
         VALUES ($1, $13, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7,
-                $8, $9, $10, $11, $12, $14)
+                $8, $9, $10, $11, $12, $14, {LOG_VERSION})
         RETURNING id, attempt_no, lease_generation,
                   sandbox_runtime, sandbox_image_digest, runtime_version,
                   {unserved_sql("agent_attempts")}

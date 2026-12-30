@@ -32,6 +32,7 @@ SettingUnit = Literal[
     "per 15 minutes",
     "per hour",
     "per day",
+    "port",
 ]
 
 

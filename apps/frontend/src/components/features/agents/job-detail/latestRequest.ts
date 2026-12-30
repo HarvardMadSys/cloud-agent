@@ -1,15 +1,12 @@
-// The latest finished request of the conversation's own agent, read from the events the page
-// already holds. The server reads the same request for the Context tab (`context_profile.py`), but
-// derives a running attempt's whole profile each time. The size, the window and the compaction here
-// follow the server's rules for each agent, so the header and the tab agree. A window is only ever
-// one an agent reported.
+// The latest request of the conversation's own agent, read from the trajectory the page already
+// holds. The server reads it by the same rule for the Context tab
+// (`storage/_sql/context_steps.py`). A window is only ever one an agent reported.
 
-import { asParsedRecord } from '../trajectory/payload';
-import { asRecord } from '@/lib/record';
-import { rawNotification } from '../trajectory/trajectoryProtocol';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { scopeOf, jobIdOf } from '../trajectory/trajectoryStepIdentity';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
+import { asRecord } from '@/lib/record';
+import type { AttemptLog, ToldSpan, Trajectory } from '@/lib/api/agents/spans';
+import { endOf } from '@/lib/trajectory/spans';
+import { areWhole } from '@/lib/trajectory/trajectory';
 
 interface MeasuredTools {
   count: number;
@@ -29,193 +26,41 @@ export interface LatestRequest {
   tools: MeasuredTools | null;
 }
 
-interface Request {
-  /** Null when the endpoint reported no size: it is never 0, since no input is empty. */
-  tokens: number | null;
-  window: number | null;
-}
-
-type Payload = Record<string, unknown>;
-
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-/** An input whose cache reads and writes are counted beside it. */
-function splitInput(input: unknown, read: unknown, write: unknown): Request | null {
-  const uncached = count(input);
-  if (uncached === null) return null;
-  const tokens = uncached + (count(read) ?? 0) + (count(write) ?? 0);
-  return { tokens: tokens || null, window: null };
+/** Whether `span` answers a request whose size is known. */
+const isSized = ({ kind, agent, facts }: ToldSpan) =>
+  kind === 'answer' && agent === null && facts.prompt_tokens !== undefined;
+
+/** Whether `span` is an answer that is over. One that was cut before its size was told is none. */
+const isWhole = ({ kind, agent, state }: ToldSpan) =>
+  kind === 'answer' && agent === null && state === 'done';
+
+/** The newest answer that `counts`, and where its attempt is among `attempts`. */
+function newestAnswer(attempts: readonly AttemptLog[], counts: (span: ToldSpan) => boolean) {
+  const at = attempts.findLastIndex(({ spans }) => spans.some(counts));
+  const answer = attempts[at]?.spans.findLast(counts);
+  return answer && { at, answer };
 }
 
-/** The records Claude Code puts a response's usage on. */
-const CLAUDE_BLOCKS = new Set(['message', 'thinking', 'tool_use', 'tool_result', 'user_message']);
+const COMPACTIONS = new Set(['compaction_start', 'compact_boundary']);
 
-function claudeRequest(payload: Payload): Request | null {
-  if (payload.usage_scope === 'attempt') return null;
-  const usage = asRecord(payload.usage);
-  return splitInput(
-    usage.input_tokens,
-    usage.cache_read_input_tokens,
-    usage.cache_creation_input_tokens,
-  );
-}
-
-/**
- * Whether Codex sent its own estimate of the context, as it does after compacting, and no request
- * (`codex_usage_is_estimate` on the server). A request without counts has no total either.
- */
-function isEstimate(usage: Payload): boolean {
-  return [usage.last, usage.total].map(asRecord).some((counts) => {
-    const { inputTokens, outputTokens, totalTokens } = counts;
-    return inputTokens === 0 && outputTokens === 0 && Boolean(count(totalTokens));
-  });
-}
-
-/** Codex's input, which already holds its cache reads and writes. */
-function codexInput(input: unknown, window: unknown): Request | null {
-  const tokens = count(input);
-  return tokens === null ? null : { tokens: tokens || null, window: count(window) || null };
-}
-
-function codexRequest(params: Payload): Request | null {
-  const usage = asRecord(params.tokenUsage);
-  if (isEstimate(usage)) return null;
-  return codexInput(asRecord(usage.last).inputTokens, usage.modelContextWindow);
-}
-
-/**
- * What names a Codex call: its thread and the thread's running total, which a call without counts
- * leaves as it was. It is the `usage_id` of a call the host counted.
- */
-function codexCall(event: StoredEvent): string | null {
-  if (event.event_type === 'usage') {
-    const id = String(asRecord(event.payload).usage_id);
-    return id.startsWith('codex:') ? id : null;
-  }
-  const notification = rawNotification(event);
-  if (notification?.method !== 'thread/tokenUsage/updated') return null;
-  const { threadId, tokenUsage } = asRecord(notification.params);
-  const total = count(asRecord(asRecord(tokenUsage).total).totalTokens);
-  return total === null ? null : `codex:${threadId}:${total}`;
-}
-
-/** The event an OpenCode or Kilo raw line holds, when its text has one of `markers`. */
-function bridgeEvent(payload: Payload, ...markers: string[]): Payload {
-  const { text } = payload;
-  // Parsed only when it can match: most raw lines are pieces of an answer.
-  if (payload.protocol != null || typeof text !== 'string') return {};
-  return markers.some((marker) => text.includes(marker))
-    ? asRecord(asParsedRecord(text).event)
-    : {};
-}
-
-function rawRequest(event: StoredEvent, payload: Payload): Request | null {
-  const notification = rawNotification(event);
-  if (notification) {
-    return notification.method === 'thread/tokenUsage/updated'
-      ? codexRequest(asRecord(notification.params))
-      : null;
-  }
-  const line = bridgeEvent(payload, 'step-finish');
-  const part = asRecord(asRecord(line.properties).part);
-  if (line.type !== 'message.part.updated' || part.type !== 'step-finish') return null;
-  const tokens = asRecord(part.tokens);
-  const cache = asRecord(tokens.cache);
-  return splitInput(tokens.input, cache.read, cache.write);
-}
-
-function isDelegated(payload: Payload): boolean {
-  return Boolean(payload.parent_tool_use_id || payload.agent_thread_id);
-}
-
-function requestOf(event: StoredEvent): Request | null {
-  const payload = asRecord(event.payload);
-  if (isDelegated(payload)) return null;
-  if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
-  if (event.event_type === 'usage') {
-    // Codex's input already holds its cache; that of pi, OpenCode and Kilo does not.
-    if (codexCall(event)) return codexInput(payload.input_tokens, payload.context_window);
-    return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
-  }
-  return event.event_type === 'raw' ? rawRequest(event, payload) : null;
-}
-
-/**
- * The size a Claude Code request reported only as its answer ended, for a request whose blocks are
- * held without one (`_claude_end` on the server).
- */
-function lateRequest(events: readonly StoredEvent[], index: number): Request | null {
-  const event = events[index];
-  const payload = asRecord(event.payload);
-  if (event.event_type !== 'usage' || !payload.usage_id || isDelegated(payload)) return null;
-  const late = claudeRequest(payload);
-  if (!late?.tokens) return null;
-  const isUnsizedBlock = (held: StoredEvent) =>
-    CLAUDE_BLOCKS.has(held.event_type) &&
-    scopeOf(held) === scopeOf(event) &&
-    asRecord(held.payload).usage_id === payload.usage_id &&
-    requestOf(held)?.tokens === null;
-  return events.slice(0, index).some(isUnsizedBlock) ? late : null;
-}
-
-/**
- * Whether Codex reports an earlier call again: on a rate-limit update, and as it resumes the
- * conversation. The host once stored Codex's estimate after compacting under the call's name too,
- * with an input of 0 and before it kept the window (`_codex_call` on the server).
- */
-function isResent(events: readonly StoredEvent[], index: number): boolean {
-  const event = events[index];
-  const call = codexCall(event);
-  if (call === null) return false;
-  const tokens = requestOf(event)?.tokens;
-  const isOldEstimate =
-    !tokens && event.event_type === 'usage' && !asRecord(event.payload).context_window;
-  return events
-    .slice(0, index)
-    .some(
-      (held) => codexCall(held) === call && (isOldEstimate || requestOf(held)?.tokens === tokens),
-    );
-}
-
-/** What can arrive while an answer streams without ending it. */
-const BESIDE_AN_ANSWER = new Set(['raw', 'model_request', 'stage']);
-
-/**
- * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks, and
- * what can arrive beside them, follow. Its size may come with its end (`_streaming` on the server).
- */
-function isStreaming(events: readonly StoredEvent[], index: number): boolean {
-  const block = events[index];
-  if (!CLAUDE_BLOCKS.has(block.event_type)) return false;
-  const answer = asRecord(block.payload).usage_id;
-  return events.slice(index + 1).every((event) => {
-    const payload = asRecord(event.payload);
-    if (BESIDE_AN_ANSWER.has(event.event_type) || isDelegated(payload)) return true;
-    if (scopeOf(event) !== scopeOf(block)) return true;
-    return CLAUDE_BLOCKS.has(event.event_type) && payload.usage_id === answer;
-  });
-}
-
-function isCompaction(event: StoredEvent): boolean {
-  const payload = asRecord(event.payload);
-  if (isDelegated(payload)) return false;
-  if (event.event_type === 'lifecycle') {
-    return payload.phase === 'compact_boundary' && payload.completed !== false;
-  }
-  if (event.event_type !== 'raw') return false;
-  const notification = rawNotification(event);
-  if (!notification) return bridgeEvent(payload, 'session.compacted').type === 'session.compacted';
-  const item = asRecord(asRecord(notification.params).item);
-  return (
-    notification.method === 'thread/compacted' ||
-    (notification.method === 'item/completed' && item.type === 'contextCompaction')
+/** Whether the conversation was compacted after `answer`, whose own request can be part of it. */
+function compactedSince({ spans }: AttemptLog, answer: ToldSpan | undefined): boolean {
+  const from = Date.parse(answer?.started_at ?? '');
+  return spans.some(
+    (span) =>
+      COMPACTIONS.has(span.name ?? '') &&
+      span.agent === null &&
+      span.state === 'done' &&
+      (!answer || span.no > answer.no || Date.parse(endOf(span) ?? '') > from),
   );
 }
 
 /** The tokens of a text from its counts, as the server estimates them (`chars_cjk_v1`). */
-function estimate({ chars, ascii, cjk }: Payload): number | null {
+function estimate({ chars, ascii, cjk }: Record<string, unknown>): number | null {
   const [all, plain, wide] = [count(chars), count(ascii), count(cjk)];
   if (all === null || plain === null || wide === null) return null;
   return Math.ceil(plain / 4) + wide + Math.ceil(Math.max(0, all - plain - wide) / 2);
@@ -228,115 +73,69 @@ function measuredTools(prefix: unknown): MeasuredTools | null {
   return offered && tokens !== null ? { count: offered, tokens } : null;
 }
 
-/** The window of the attempt's own model, when its events reported one. */
-function mainWindow(windows: Map<string, number>, model: string | null, snapshot: number | null) {
-  if (windows.size === 0) return snapshot;
-  if (model !== null && windows.has(model)) return windows.get(model) ?? null;
-  return windows.size === 1 ? [...windows.values()][0] : null;
+/** The window that the attempt last reported: with an answer, or once for all of the attempt. */
+function windowOf({ spans }: AttemptLog): number | null {
+  const told = spans.findLast(({ agent, facts }) => agent === null && facts.context_window);
+  return told?.facts.context_window ?? null;
 }
 
-interface AttemptFacts {
-  model: string | null;
-  window: number | null;
-  tools: MeasuredTools | null;
-}
-
-function attemptFacts(attempt: readonly StoredEvent[]): AttemptFacts {
-  const windows = new Map<string, number>();
-  let model: string | null = null;
-  let snapshotWindow: number | null = null;
-  let tools: MeasuredTools | null = null;
-  for (const event of attempt) {
-    const payload = asRecord(event.payload);
-    for (const [name, size] of Object.entries(asRecord(payload.context_windows))) {
-      const window = count(size);
-      if (window) windows.set(name, window);
-    }
-    if (payload.phase === 'init' && typeof payload.model === 'string') model ??= payload.model;
-    if (payload.phase === 'context_snapshot') {
-      const snapshot = asRecord(payload.snapshot);
-      const read = snapshot.status === 'ok' || snapshot.status === 'partial';
-      snapshotWindow = (read && count(snapshot.context_window)) || snapshotWindow;
-    }
-    // The first that offers tools is the agent's own; later ones are a delegated agent's
-    // (`main_prefix` on the server).
-    if (payload.phase === 'request_prefix') tools ??= measuredTools(payload.prefix);
+/**
+ * The tools that the attempt's own agent was offered: those of the first prefix with any. Later
+ * ones are a delegated agent's (`main_prefix` on the server).
+ */
+function toolsOf({ spans }: AttemptLog): MeasuredTools | null {
+  for (const { name, data } of spans) {
+    const tools = name === 'request_prefix' ? measuredTools(data.prefix) : null;
+    if (tools) return tools;
   }
-  return { model, window: mainWindow(windows, model, snapshotWindow), tools };
-}
-
-/** The records `attemptFacts` reads, by attempt, in the order the attempts started. */
-function factEvents(events: readonly StoredEvent[]): Map<string, StoredEvent[]> {
-  const byAttempt = new Map<string, StoredEvent[]>();
-  for (const event of events) {
-    if (event.event_type !== 'lifecycle' && event.event_type !== 'error') continue;
-    const key = scopeOf(event);
-    const held = byAttempt.get(key);
-    if (held) held.push(event);
-    else byAttempt.set(key, [event]);
-  }
-  return byAttempt;
+  return null;
 }
 
 export type RunRow = Pick<AgentJobApi, 'id' | 'runtime' | 'model'>;
 
 /** The agent and model an attempt ran, or null when either is unknown. */
-function ranOn(jobId: string, reported: string | null, jobs: readonly RunRow[]): string | null {
-  const row = jobs.find((job) => job.id === jobId);
+function ranOn(attempt: AttemptLog, jobs: readonly RunRow[]): string | null {
+  const row = jobs.find((job) => job.id === attempt.job_id);
+  const reported = attempt.spans.find(({ kind }) => kind === 'attempt')?.facts.model;
   const model = reported || row?.model;
   return row?.runtime && model ? JSON.stringify([row.runtime, model]) : null;
 }
 
-/** The window the newest earlier attempt on the same agent and model reported. */
+/** The window that the newest of the `earlier` attempts on the same agent and model reported. */
 function earlierWindow(
-  request: StoredEvent,
-  model: string | null,
-  byAttempt: Map<string, StoredEvent[]>,
+  attempt: AttemptLog,
+  earlier: readonly AttemptLog[],
   jobs: readonly RunRow[],
 ): number | null {
-  const wanted = ranOn(jobIdOf(request), model, jobs);
+  const wanted = ranOn(attempt, jobs);
   if (wanted === null) return null;
-  const earlier = [...byAttempt.values()].filter(
-    ([first]) => scopeOf(first) !== scopeOf(request) && first.id < request.id,
-  );
-  for (const attempt of earlier.reverse()) {
-    const facts = attemptFacts(attempt);
-    if (facts.window && ranOn(jobIdOf(attempt[0]), facts.model, jobs) === wanted) {
-      return facts.window;
-    }
-  }
-  return null;
+  const same = earlier.findLast((run) => windowOf(run) && ranOn(run, jobs) === wanted);
+  return same ? windowOf(same) : null;
 }
 
 /**
- * The conversation's latest finished request, or null. An attempt that has reported no window yet
- * takes the one its agent last reported here for the same model.
+ * The conversation's newest request of a known size, or its newest one if none has any, or null. An
+ * attempt that has reported no window yet takes the one its agent last reported here for the same
+ * model.
  */
 export function readLatestRequest(
-  events: readonly StoredEvent[],
+  trajectory: Trajectory,
   jobs: readonly RunRow[] = [],
 ): LatestRequest | null {
-  let compactedAfter = false;
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    const request = requestOf(event) ?? lateRequest(events, index);
-    if (!request) {
-      compactedAfter ||= isCompaction(event);
-      continue;
-    }
-    if (isResent(events, index)) continue;
-    if (request.tokens === null && isStreaming(events, index)) continue;
-    const byAttempt = factEvents(events);
-    const facts = attemptFacts(byAttempt.get(scopeOf(event)) ?? []);
-    const own = request.window ?? facts.window;
-    const window = own ?? earlierWindow(event, facts.model, byAttempt, jobs);
-    return {
-      tokens: request.tokens,
-      window,
-      windowFromEarlierRun: own === null && window !== null,
-      compactedAfter,
-      tools: facts.tools,
-    };
-  }
-  return null;
+  const attempts = [...trajectory.values()].flat().sort((a, b) => a.attempt_id - b.attempt_id);
+  const latest = newestAnswer(attempts, isSized) ?? newestAnswer(attempts, isWhole);
+  // What an attempt whose records are missing asked for since is not known.
+  if (!latest || !areWhole(attempts.slice(latest.at + 1))) return null;
+  const { at, answer } = latest;
+  const own = answer.facts.context_window || windowOf(attempts[at]);
+  const window = own ?? earlierWindow(attempts[at], attempts.slice(0, at), jobs);
+  return {
+    tokens: answer.facts.prompt_tokens ?? null,
+    window,
+    windowFromEarlierRun: own === null && window !== null,
+    compactedAfter:
+      compactedSince(attempts[at], answer) ||
+      attempts.slice(at + 1).some((attempt) => compactedSince(attempt, undefined)),
+    tools: toolsOf(attempts[at]),
+  };
 }

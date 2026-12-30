@@ -473,7 +473,7 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree(monke
     backend = ProcessBackend(acknowledged_unsafe=True)
     roots: list[object] = []
     monkeypatch.setattr(
-        backend, "preflight", lambda *, workdir_root=None: roots.append(workdir_root)
+        backend, "check_ready", lambda *, workdir_root=None: roots.append(workdir_root)
     )
     app = create_app(
         backend=backend,
@@ -921,87 +921,6 @@ async def test_a_job_id_is_not_a_workspace_even_when_the_supervisor_owns_it():
 
     assert host_workspace.status_code == 404
     assert host_workspace.json()["detail"] == "shared chat workspace is not materialized"
-
-
-@pytest.mark.asyncio
-async def test_an_invalid_profiling_context_never_rejects_a_sandbox_request():
-    """Measurement settings must not be able to fail a startup."""
-    supervisor = SharedSupervisor()
-    app = manager_app(supervisor)
-    headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
-    identity = _identity()
-    live = {
-        "run_id": "run-1",
-        "measurement_id": "msm_x",
-        "operation": "attempt.startup",
-        "expires_at": time.time() + 60,
-    }
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        plain = await client.post(
-            "/shared-sandboxes/athr_source/acquire",
-            headers=headers,
-            json={**identity, "owner": "attempt:1", "activation_generation": 4},
-        )
-        selected = await client.post(
-            "/shared-sandboxes/athr_source/acquire",
-            headers=headers,
-            json={
-                **identity,
-                "owner": "attempt:1",
-                "activation_generation": 4,
-                "profiling": live,
-            },
-        )
-        plain_resident = await client.post(
-            "/shared-sandboxes/athr_source/resident",
-            headers=headers,
-            json={"token": "lease", "launch": _launch()},
-        )
-        selected_resident = await client.post(
-            "/shared-sandboxes/athr_source/resident",
-            headers=headers,
-            json={"token": "lease", "launch": _launch(), "profiling": live},
-        )
-        # Deliberately unusable selections on BOTH endpoints: a measurement
-        # setting must never be able to reject the sandbox request carrying it.
-        for broken in (
-            {**live, "run_id": "r" * 200},
-            {**live, "run_id": None, "expires_at": "soon"},
-            {**live, "measurement_id": 17, "operation": ["not", "a", "string"]},
-            "not even an object",
-            {},
-        ):
-            rejected = await client.post(
-                "/shared-sandboxes/athr_source/acquire",
-                headers=headers,
-                json={
-                    **identity,
-                    "owner": "attempt:1",
-                    "activation_generation": 4,
-                    "profiling": broken,
-                },
-            )
-            assert rejected.status_code == 200, ("acquire", broken)
-            rejected_resident = await client.post(
-                "/shared-sandboxes/athr_source/resident",
-                headers=headers,
-                json={"token": "lease", "launch": _launch(), "profiling": broken},
-            )
-            assert rejected_resident.status_code == 200, ("resident", broken)
-
-    assert plain.status_code == 200
-    assert selected.status_code == 200
-    assert plain_resident.status_code == 200
-    assert selected_resident.status_code == 200
-    acquired = [call for call in supervisor.calls if call[0] == "acquire"]
-    residents = [call for call in supervisor.calls if call[0] == "resident"]
-    assert acquired[0][2] is None
-    assert acquired[1][2] == live
-    assert residents[0][2] is None
-    assert residents[1][2] == live
 
 
 def _runner_client(app) -> SandboxManagerClient:

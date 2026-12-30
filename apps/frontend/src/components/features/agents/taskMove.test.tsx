@@ -10,11 +10,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShownTask } from '@/lib/api/shownTasks';
-import {
-  conversationAt,
-  useConversationOnPage,
-  useTaskPageAddress,
-} from './conversation/turnAddress';
+import { conversationAt, useConversationOnPage, useTaskPageAddress } from './turnAddress';
 import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { TaskLink, useGoToTask, type TaskTarget } from './taskMove';
 import { QUICK_MOVE_MS, resetTaskOpenings, useTaskOpening } from './taskOpening';

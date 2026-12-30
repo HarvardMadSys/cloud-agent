@@ -1,8 +1,8 @@
 'use client';
 
-// The compositions the dashboard reads, one per request event. A kept one is final only once a
-// later turn started: the newest turn's are read again with each read of the view, since its
-// measured prefix and stored items can arrive after the request is listed.
+// The compositions the dashboard reads, one per request. A kept one is final only once a later turn
+// started: the newest turn's are read again with each read of the view, since its measured prefix
+// and items can arrive after the request is listed.
 
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -12,9 +12,9 @@ import {
   type ThreadContextApi,
 } from '@/lib/api/agents';
 
-/** The compositions kept, by request event. */
+/** The compositions kept, by the span of each request's answer. */
 export interface CompositionCache {
-  map: Map<number, { value: RequestCompositionApi; version: string }>;
+  map: Map<string, { value: RequestCompositionApi; version: string }>;
   /** The view's latest read and its newest turn, which a kept entry is checked against. */
   view: { generatedAt: string; newestTurn: number | null };
 }
@@ -45,13 +45,13 @@ function versionOf(cache: CompositionCache, point: ContextPointApi): string {
 
 function keep(
   cache: CompositionCache,
-  eventId: number,
+  spanId: string,
   value: RequestCompositionApi,
   version: string,
 ) {
-  cache.map.delete(eventId);
-  cache.map.set(eventId, { value, version });
-  if (cache.map.size > KEPT) cache.map.delete(cache.map.keys().next().value as number);
+  cache.map.delete(spanId);
+  cache.map.set(spanId, { value, version });
+  if (cache.map.size > KEPT) cache.map.delete(cache.map.keys().next().value as string);
 }
 
 export function useComposition(
@@ -59,40 +59,40 @@ export function useComposition(
   cache: CompositionCache,
   point: ContextPointApi | null,
 ): LoadedComposition {
-  const eventId = point?.event_id ?? null;
+  const spanId = point?.span_id ?? null;
   const version = point ? versionOf(cache, point) : '';
   const [state, setState] = useState<{
-    eventId: number;
+    spanId: string;
     value: RequestCompositionApi | null;
     error: boolean;
   } | null>(null);
   useEffect(() => {
-    if (eventId === null) return undefined;
-    const kept = cache.map.get(eventId);
-    if (kept) setState({ eventId, value: kept.value, error: false });
+    if (spanId === null) return undefined;
+    const kept = cache.map.get(spanId);
+    if (kept) setState({ spanId, value: kept.value, error: false });
     if (kept?.version === version) return undefined;
     const controller = new AbortController();
-    getRequestComposition(jobId, eventId, controller.signal).then(
+    getRequestComposition(jobId, spanId, controller.signal).then(
       (value) => {
         if (controller.signal.aborted) return;
-        if (value) keep(cache, eventId, value, version);
-        setState({ eventId, value, error: false });
+        if (value) keep(cache, spanId, value, version);
+        setState({ spanId, value, error: false });
       },
       () => {
         if (controller.signal.aborted) return;
         // A failed read leaves what was read before on screen.
         setState((previous) =>
-          previous?.eventId === eventId && previous.value
+          previous?.spanId === spanId && previous.value
             ? previous
-            : { eventId, value: null, error: true },
+            : { spanId, value: null, error: true },
         );
       },
     );
     return () => controller.abort();
-  }, [jobId, eventId, cache, version]);
-  if (eventId === null) return { value: null, loading: false, error: false };
+  }, [jobId, spanId, cache, version]);
+  if (spanId === null) return { value: null, loading: false, error: false };
   if (!state) return { value: null, loading: true, error: false };
   // The one before it stays, so that a live run's cards do not blink to a loading line.
-  if (state.eventId !== eventId) return { value: state.value, loading: true, error: false };
+  if (state.spanId !== spanId) return { value: state.value, loading: true, error: false };
   return { value: state.value, loading: false, error: state.error };
 }

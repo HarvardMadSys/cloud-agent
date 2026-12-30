@@ -35,6 +35,16 @@ _PREPARATIONS = 3
 _SETTINGS = settings_of("autoscaling")
 _EMPTY = CloudLabAutoscalingPolicy().model_dump(mode="json")
 _UNSET = flattened_pool(_EMPTY)
+#: What the policy's own checks compare a setting with, where they name only that one.
+_COMPARED_WITH = {
+    "min_hosts": {"max_hosts"},
+    "deployment_profiles": {"max_hosts"},
+    "renewal_policy.renew_before_seconds": {
+        "renewal_policy.extend_to_horizon_seconds",
+        "renewal_policy.stop_new_groups_before_seconds",
+        "renewal_policy.stop_claims_before_seconds",
+    },
+}
 
 
 async def save_with_pool(
@@ -64,24 +74,23 @@ async def with_prepared_pool(
     """The edits with the policy that a change of auto-scaling would store, and its refusals.
 
     The transaction checks what the database says of it: the account, the SSH key and the setups.
-    A value that was refused already is left out, and all that is missing is told at once.
+    All that is missing is told at once. A value that was ``refused`` already is no longer in its
+    edit, so what the saved one would be refused for is not told.
     """
-    changed = {
-        edit.document: {
-            key: value
-            for key, value in edit.changes.items()
-            if (edit.document, key) not in {(one.document, one.key) for one in refused}
-        }
-        for edit in edits
-        if edit.document in ("autoscaling", "compute")
-    }
-    if not changed.get("autoscaling"):
+    changes = {edit.document: edit.changes for edit in edits if edit.document != "server"}
+    if not changes.get("autoscaling"):
         return list(edits), []
-    [edit] = [edit for edit in edits if edit.document == "autoscaling"]
-    pool, unfit = await _prepared(changed["autoscaling"], changed.get("compute", {}), commands)
-    left_out = edit.changes.keys() - changed["autoscaling"].keys()
-    refusals = [_refusal(key, words) for key, words in unfit.items() if key not in left_out]
-    return [replace(one, pool=pool) if one is edit else one for one in edits], refusals
+    pool, unfit = await _prepared(changes["autoscaling"], changes.get("compute", {}), commands)
+    unknown = {one.key for one in refused if one.document == "autoscaling"}
+    refusals = [
+        _refusal(key, words)
+        for key, words in unfit.items()
+        if unknown.isdisjoint({key, *_COMPARED_WITH.get(key, ())})
+    ]
+    prepared = [
+        replace(edit, pool=pool) if edit.document == "autoscaling" else edit for edit in edits
+    ]
+    return prepared, refusals
 
 
 async def _prepared(

@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { RequestCompositionApi } from '@/lib/api/agents';
+import type { CompositionEntryApi, RequestCompositionApi } from '@/lib/api/agents';
+import { compositionEntry, contextPoint, requestComposition } from '@/test/threadContext';
 import { PartsTable, type OpenPart } from './PartsTable';
 import type { PermissionsLink } from './PrefixRows';
 import { requestLedger } from './requestLedger';
@@ -27,33 +28,25 @@ const PREFIX = {
   other_prefixes: 0,
 };
 
-/** A request whose stored categories have these sizes, one item each. */
-function composition(sizes: Record<string, number>, prefix = true): RequestCompositionApi {
-  const parts = Object.entries(sizes);
-  return {
-    prefix: prefix ? PREFIX : null,
-    reconstructed: {
-      categories: parts.map(([key, tokens]) => ({
-        key,
-        tokens,
-        entries: 1,
-        chars: tokens * 4,
-        truncated_entries: 0,
-      })),
-      entries: parts.map(([category, tokens], i) => ({
-        category,
-        label: `item ${category}`,
-        event_id: 100 + i,
-        job_id: 'j',
-        turn_no: 1,
-        chars: tokens * 4,
-        tokens,
-        preview: `words of ${category}`,
-        truncated: false,
-      })),
-    },
-  } as unknown as RequestCompositionApi;
-}
+type Sizes = Partial<Record<CompositionEntryApi['category'], number>>;
+
+/** A request whose recorded categories have these sizes, one item each. */
+const composition = (sizes: Sizes, prefix = true) =>
+  requestComposition(
+    contextPoint(0),
+    (Object.entries(sizes) as [CompositionEntryApi['category'], number][]).map(
+      ([category, tokens], position) =>
+        compositionEntry({
+          category,
+          tokens,
+          position,
+          name: `item ${category}`,
+          span_id: `1:${position}`,
+          preview: `words of ${category}`,
+        }),
+    ),
+    { prefix: prefix ? PREFIX : null },
+  );
 
 function Harness({
   now,
@@ -92,13 +85,13 @@ function Harness({
 }
 
 const NINE = {
-  user_messages: 40,
+  user: 40,
   assistant: 500,
   reasoning: 900,
   tool_calls: 300,
   tool_results: 5_000,
-  injected: 60,
-  skills: 20,
+  inject: 60,
+  skill: 20,
 };
 
 const table = () => screen.getByRole('list', { name: 'Parts, estimated' });
@@ -128,7 +121,7 @@ describe('PartsTable', () => {
   });
 
   it('folds nothing while the list is short', () => {
-    render(<Harness now={composition({ user_messages: 40, tool_results: 500 })} />);
+    render(<Harness now={composition({ user: 40, tool_results: 500 })} />);
     expect(names()).toHaveLength(4);
     expect(screen.queryByRole('button', { name: /smaller parts/ })).not.toBeInTheDocument();
   });
@@ -138,7 +131,7 @@ describe('PartsTable', () => {
     fireEvent.click(screen.getByRole('button', { name: 'the bar' }));
     const row = screen.getByRole('button', { name: /^Skills/ });
     expect(row).toHaveAttribute('aria-expanded', 'true');
-    expect(within(table()).getByText('words of skills')).toBeInTheDocument();
+    expect(within(table()).getByText('words of skill')).toBeInTheDocument();
     // Pressed again, the row closes, and with it the fold it had opened.
     fireEvent.click(row);
     expect(screen.queryByRole('button', { name: /^Skills/ })).not.toBeInTheDocument();
@@ -153,7 +146,7 @@ describe('PartsTable', () => {
   });
 
   it('keeps what nothing measured in sight, last and without a number', () => {
-    render(<Harness now={composition({ user_messages: 40, tool_results: 500 }, false)} />);
+    render(<Harness now={composition({ user: 40, tool_results: 500 }, false)} />);
     expect(names()).toEqual(['Tool results', 'User messages', 'System prompt', 'Tool schemas']);
     expect(screen.getAllByText('not recorded')).toHaveLength(2);
   });
@@ -163,7 +156,7 @@ describe('PartsTable', () => {
     // Seven measured parts: folding the last one would save no line.
     expect(names().slice(-2)).toEqual(['System prompt', 'Tool schemas']);
     expect(screen.queryByRole('button', { name: /smaller parts/ })).not.toBeInTheDocument();
-    const many = { ...NINE, compaction_summary: 10 };
+    const many = { ...NINE, summary: 10 };
     rerender(<Harness now={composition(many, false)} />);
     expect(screen.getByRole('button', { name: /2 smaller parts/ })).toHaveTextContent('30');
     expect(names().slice(-2)).toEqual(['System prompt', 'Tool schemas']);

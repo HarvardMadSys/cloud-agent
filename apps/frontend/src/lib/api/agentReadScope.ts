@@ -3,13 +3,14 @@ import { CancelledError, type QueryKey } from '@tanstack/react-query';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
 import type { ThreadHistoryOptions } from './agents/threads';
+import { readThrough } from './agents/trajectoryPlaces';
 import {
   getAgentJob,
   getAgentJobThread,
-  listAgentThreadEvents,
+  readTrajectoryPage,
   type AgentJobApi,
   type AgentThreadApi,
-  type AgentThreadEventsPage,
+  type TrajectoryPage,
 } from './agents';
 import { createShownTasks, type ShownTasks } from './shownTasks';
 
@@ -22,33 +23,26 @@ export interface AgentReadScope {
   /** The tasks shown last, for going back to one. */
   shownTasks: ShownTasks;
   /**
-   * Reads a conversation's turn and anchored page ahead of opening it, and then the first page of
-   * its events; the open takes the answers once, within `PREFETCH_FRESH_MS`. Of a task in
+   * The newest page of what was done in a conversation, in attempts after `after`: the one that
+   * `prefetch` read, once, or one asked for now.
+   */
+  readTrajectoryPage: (
+    jobId: string,
+    options?: { after?: number; signal?: AbortSignal },
+  ) => Promise<TrajectoryPage>;
+  /**
+   * Reads a conversation's turn and anchored page ahead of opening it, and then the newest page of
+   * its trajectory; the open takes the answers once, within `PREFETCH_FRESH_MS`. Of a task in
    * `shownTasks`, only what was added since is read.
    *
    * With `opening` the page is moving there now, so the reads serve it even once answered. A read
-   * made earlier, on hover, does so only while `live`. Without `events`, once `signal` is aborted,
-   * or once another conversation is read ahead, the events are not read.
+   * made earlier, on hover, does so only while `live`. Without `steps`, once `signal` is aborted,
+   * or once another conversation is read ahead, the trajectory is not read.
    */
   prefetch: (
     jobId: string,
-    options?: { opening?: boolean; events?: boolean; signal?: AbortSignal },
+    options?: { opening?: boolean; steps?: boolean; signal?: AbortSignal },
   ) => void;
-  /**
-   * The page of events after `after` that was read ahead, once, for the page that took `row` from
-   * the same `prefetch`: a turn's events are all stored before its row says that it ended, so they
-   * count as complete only beside the row read before them.
-   */
-  takeEvents: (row: AgentJobApi, after: number) => Promise<AgentThreadEventsPage> | undefined;
-  /**
-   * The first page of a conversation's events, asked for beside its turn's row and not after it. It
-   * may lack the last events of a turn whose row says that it ended. Undefined when it could not be
-   * read, and when `prefetch` is reading that page already.
-   */
-  readEventsEarly: (
-    jobId: string,
-    signal: AbortSignal,
-  ) => Promise<AgentThreadEventsPage | undefined> | undefined;
   invalidate: (jobId?: string) => void;
 }
 
@@ -67,6 +61,8 @@ const ANCHORED = { anchor: true } satisfies ThreadHistoryOptions;
 function threadKey(jobId: string, options?: ThreadHistoryOptions): string {
   return options ? JSON.stringify([jobId, options]) : jobId;
 }
+
+const pageKey = (jobId: string, after: number) => JSON.stringify([jobId, after]);
 
 function belongsTo(key: string, jobId: string): boolean {
   return key === jobId || key.startsWith(`${JSON.stringify([jobId]).slice(0, -1)},`);
@@ -194,37 +190,19 @@ export function createAgentReadScope({
   const readJob = (jobId: string) => takeRead(prefetchedJobs, jobId, live) ?? loadJob(jobId);
   const readThread = (jobId: string, options?: ThreadHistoryOptions) =>
     takeRead(prefetchedThreads, threadKey(jobId, options), live) ?? loadThread(jobId, options);
-  /** The conversation read ahead last; and the one page of events held for an open. */
+  const prefetchedPages = new Map<string, Prefetched<TrajectoryPage>>();
+  /** The conversation read ahead last. */
   let wanted: string | null = null;
-  let events: { row: AgentJobApi; after: number; read: Promise<AgentThreadEventsPage> } | null =
-    null;
-  const readEventsAhead = (
-    jobId: string,
-    after: number,
-    turn: Prefetched<AgentJobApi>,
-    signal?: AbortSignal,
-  ) => {
-    const start = (row: AgentJobApi) => {
-      const waitedFor = turn.opening || (live() && !signal?.aborted);
-      if (!waitedFor || wanted !== jobId || prefetchedJobs.get(jobId) !== turn) return;
-      if (events?.row === row) return;
-      const page = { row, after, read: listAgentThreadEvents(jobId, after) };
-      events = page;
-      const drop = () => {
-        if (events === page) events = null;
-      };
-      page.read.catch(drop);
-      setTimeout(drop, PREFETCH_FRESH_MS);
-    };
-    turn.read.then(start).catch(() => undefined);
-  };
   // It dies with the owner's scope, so that it never reaches another account's session.
   const shownTasks = createShownTasks();
   return {
     getAgentJob: readJob,
     getAgentJobThread: readThread,
     shownTasks,
-    prefetch: (jobId, { opening = false, events: withEvents = true, signal } = {}) => {
+    readTrajectoryPage: (jobId, { after = 0, signal } = {}) =>
+      takeRead(prefetchedPages, pageKey(jobId, after), live) ??
+      readTrajectoryPage(jobId, { after, signal }),
+    prefetch: (jobId, { opening = false, steps = true, signal } = {}) => {
       wanted = jobId;
       const shown = shownTasks.get(jobId);
       // Left at another turn, the page first reads the one it opens on (`threadHistory.ts`).
@@ -233,28 +211,44 @@ export function createAgentReadScope({
       const key = threadKey(jobId, page);
       const turn = readAhead(prefetchedJobs, jobId, () => loadJob(jobId), { live, opening });
       readAhead(prefetchedThreads, key, () => loadThread(jobId, page), { live, opening });
-      if (withEvents) readEventsAhead(jobId, shown?.after ?? 0, turn, signal);
+      if (!steps) return;
+      const after = shown ? readThrough(shown.trajectory) : 0;
+      const readPage = () => {
+        readAhead(
+          prefetchedPages,
+          pageKey(jobId, after),
+          () => readTrajectoryPage(jobId, { after }),
+          {
+            live,
+            opening,
+          },
+        );
+      };
+      if (opening) {
+        readPage();
+        return;
+      }
+      // It can be large: a row that is only passed over does not ask for it.
+      const isWanted = () =>
+        wanted === jobId &&
+        prefetchedJobs.get(jobId) === turn &&
+        (turn.opening || (live() && !signal?.aborted));
+      turn.read.then(
+        () => {
+          if (isWanted()) readPage();
+        },
+        () => undefined,
+      );
     },
-    takeEvents: (row, after) => {
-      if (events?.row !== row || events.after !== after) return undefined;
-      const { read } = events;
-      events = null;
-      return read;
-    },
-    readEventsEarly: (jobId, signal) =>
-      events?.row.id === jobId
-        ? undefined
-        : listAgentThreadEvents(jobId, 0, signal).catch(() => undefined),
     invalidate: (jobId) => {
       // Not `shownTasks`: a page that shows one reads the task again behind it.
-      if (jobId === undefined || events?.row.id === jobId) events = null;
       if (jobId === undefined) {
         epoch += 1;
         changes.clear();
       } else {
         changes.set(jobId, (changes.get(jobId) ?? 0) + 1);
       }
-      for (const held of [prefetchedJobs, prefetchedThreads]) {
+      for (const held of [prefetchedJobs, prefetchedThreads, prefetchedPages]) {
         for (const key of held.keys()) {
           if (jobId === undefined || belongsTo(key, jobId)) held.delete(key);
         }

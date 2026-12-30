@@ -14,7 +14,7 @@ added, under its ``ACCESS EXCLUSIVE`` lock. The revision waits for the lock at m
 release replaces neither writes nor reads the column. The downgrade drops it with its sequence.
 
 Revision ID: 0209_lease_revision
-Revises: 0207_given_up_indexes
+Revises: 0208_context_totals
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0209_lease_revision"
-down_revision = "0207_given_up_indexes"
+down_revision = "0208_context_totals"
 branch_labels = None
 depends_on = None
 

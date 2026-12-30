@@ -95,9 +95,8 @@ def main() -> int:
     container = Mock(**{"sandbox_metadata.return_value": {}, "has_binary.return_value": True})
     attempt = shared_live_attempt._SharedLiveAttempt
     with (
-        patch.multiple(
-            backend, version_stamp=_stamp, preflight=Mock(), adopt_rules_verification=Mock()
-        ),
+        patch.multiple(backend, version_stamp=_stamp, adopt_rules_verification=Mock()),
+        patch.object(turn_child, "preflight", Mock()),
         patch.object(turn_child, "build_backend_from_env", lambda: backend),
         patch.object(group_reservation, "ChatSandboxManager", Mock()),
         patch.multiple(

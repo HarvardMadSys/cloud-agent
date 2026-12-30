@@ -2,30 +2,28 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentEvent, AgentJob } from '../types';
+import type { AgentEvent, AgentJob, ToolUseEvent } from '../types';
 import { displayJob } from '@/test/displayJob';
 import { useResizablePane } from '../useResizablePane';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { buildActivityOverview, type OverviewSubagent } from './activityOverview';
 import { SubagentPane } from './SubagentPane';
 
-type ToolUse = Extract<AgentEvent, { kind: 'tool_use' }>;
-
-const launch: ToolUse = {
+const launch: ToolUseEvent = {
   kind: 'tool_use',
   tool: 'Agent',
-  id: 'toolu_scan',
+  spanId: '1:1',
   detail: 'Scan the repository',
   input: { description: 'Scan the repository', prompt: 'List the dead code.' },
   resultState: 'waiting',
   attemptNo: 1,
 };
 
-function subagent(result: Partial<ToolUse> = {}): OverviewSubagent {
+function subagent(result: Partial<ToolUseEvent> = {}): OverviewSubagent {
   return buildActivityOverview([{ ...launch, ...result }]).subagents[0];
 }
 
-const replied: Partial<ToolUse> = { resultState: 'received', output: ['No dead code found.'] };
+const replied: Partial<ToolUseEvent> = { resultState: 'received', output: ['No dead code found.'] };
 
 // The same array throughout, as the transcript cache keeps it while only the main agent's records
 // change.
@@ -33,12 +31,12 @@ const own: AgentEvent[] = [
   {
     kind: 'tool_use',
     tool: 'Read',
-    id: 'toolu_read',
+    spanId: '1:2',
     detail: 'src/app.ts',
     input: { file_path: 'src/app.ts' },
     resultState: 'received',
     output: ['export {};'],
-    parentToolUseId: 'toolu_scan',
+    starter: '1:1',
     attemptNo: 1,
   },
 ];
@@ -140,12 +138,12 @@ describe('SubagentPane', () => {
 
   it('says in Compact what a running subagent does, as far as its records tell', () => {
     const job = displayJob({ id: 'ajob_1', state: 'running' });
-    const pending = { ...own[0], id: 'toolu_next', resultState: 'waiting', output: undefined };
+    const pending = { ...own[0], spanId: '1:3', resultState: 'waiting', output: undefined };
     const line = () => screen.getByRole('button', { name: /step|Read/ });
     const compact = (props: Partial<Parameters<typeof Pane>[0]>) => (
       <Pane agent={subagent()} job={job} presentation="compact" {...props} />
     );
-    const { rerender } = render(compact({ events: [...own, pending as ToolUse] }));
+    const { rerender } = render(compact({ events: [...own, pending as ToolUseEvent] }));
     expect(line()).toHaveTextContent(/^Read app\.ts, after 1 step$/);
     // Between calls: that it runs, and not what it does.
     rerender(compact({}));
@@ -154,7 +152,7 @@ describe('SubagentPane', () => {
     rerender(compact({ agent: subagent(replied) }));
     expect(line()).toHaveTextContent(/^1 step$/);
     // It ended without a result for its last call.
-    rerender(compact({ agent: subagent(replied), events: [...own, pending as ToolUse] }));
+    rerender(compact({ agent: subagent(replied), events: [...own, pending as ToolUseEvent] }));
     expect(line()).toHaveTextContent(/^2 steps$/);
     // The state recorded in a run that is over, or in another turn, is past.
     rerender(compact({ job: { ...job, state: 'done' } }));
@@ -169,7 +167,7 @@ describe('SubagentPane', () => {
     const { rerender } = render(<Pane agent={subagent({ ...replied, durationMs: 42_000 })} />);
     expect(screen.getByText('42s')).toBeInTheDocument();
 
-    const background: Partial<ToolUse> = {
+    const background: Partial<ToolUseEvent> = {
       input: { description: 'Scan the repository', run_in_background: true },
       resultState: 'received',
       output: ['Async agent launched successfully.'],

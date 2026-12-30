@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
 import { listTime } from '@/components/features/admin/list/listTime';
@@ -11,7 +11,6 @@ import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
-import type { ServerName } from '@/lib/api/serverNames';
 
 import { AccountName } from '../accountNames';
 import { useAdminView } from '../adminKept';
@@ -24,6 +23,7 @@ import { AuditResult } from './AuditResult';
 import type { NamedSetting } from './changes';
 import { describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
+import type { RecordNames } from './recordNames';
 
 /** Actors the list shows while Automation is hidden. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -100,12 +100,14 @@ function ChangeTable({ changes }: { changes: Changes }) {
 function Details({
   entry,
   definitions,
+  names,
 }: {
   entry: AdminAuditLogEntry;
   definitions: NamedSetting[];
+  names: RecordNames;
 }) {
   const { target_user_id: subject, target_type: type, target_id: id } = entry;
-  const changes = recordedChanges(entry, definitions);
+  const changes = recordedChanges(entry, definitions, names);
   const [change] = changes.length === 1 ? changes : [];
   return (
     <>
@@ -199,7 +201,7 @@ export const AUDIT_LIST = 'admin:audit';
 interface DrawerProps {
   id: number;
   definitions: NamedSetting[];
-  servers: Map<string, ServerName>;
+  names: RecordNames;
   onClose: () => void;
 }
 
@@ -208,7 +210,7 @@ export function AuditDrawer({
   id,
   entry,
   definitions,
-  servers,
+  names,
   onClose,
   children,
 }: DrawerProps & {
@@ -220,7 +222,7 @@ export function AuditDrawer({
   const opener = useMemo(() => rowOpener(String(id), AUDIT_LIST), [id]);
   return (
     <Drawer
-      title={entry ? describeRow(entry, definitions, servers).what : `Entry #${id}`}
+      title={entry ? describeRow(entry, definitions, names).what : `Entry #${id}`}
       description={
         entry ? <Time value={entry.created_at}>{listTime(entry.created_at)}</Time> : undefined
       }
@@ -228,7 +230,11 @@ export function AuditDrawer({
       returnFocus={opener}
       lang="en"
     >
-      {entry ? <Details key={id} entry={entry} definitions={definitions} /> : children}
+      {entry ? (
+        <Details key={id} entry={entry} definitions={definitions} names={names} />
+      ) : (
+        children
+      )}
     </Drawer>
   );
 }
@@ -236,16 +242,23 @@ export function AuditDrawer({
 /** The entry of a link, read by itself: the list may not have come to it, or a filter hides it. */
 export function LinkedEntry({
   listed,
+  onRead,
   onDenied,
   ...props
 }: DrawerProps & {
   /** The same entry, where the list has it. */
   listed?: AdminAuditLogEntry;
+  /** For what the page reads to name what is in it. Memoize it. */
+  onRead: (entry: AdminAuditLogEntry) => void;
   onDenied: () => void;
 }) {
   const { data, error, retry } = useAdminRead(useAdminView(auditEntry, props.id), 0, onDenied);
+  const read = data?.entry;
+  useEffect(() => {
+    if (read) onRead(read);
+  }, [read, onRead]);
   return (
-    <AuditDrawer {...props} entry={data?.entry ?? listed}>
+    <AuditDrawer {...props} entry={read ?? listed}>
       {error !== null ? (
         <RetryNotice
           className="text-sm"

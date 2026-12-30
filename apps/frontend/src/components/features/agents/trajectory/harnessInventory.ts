@@ -24,8 +24,8 @@ function harnessMcpServers(value: unknown): HarnessMcpServer[] {
  * object is read. An inventory that names no tool, no server and no permission mode is nothing
  * either.
  */
-export function harnessOf(payload: Record<string, unknown>): HarnessInventory | null {
-  const reported = payload.harness;
+export function harnessOf(data: Record<string, unknown>): HarnessInventory | null {
+  const reported = data.harness;
   if (!reported || typeof reported !== 'object' || Array.isArray(reported)) return null;
   const harness = reported as Record<string, unknown>;
   const tools = harnessTools(harness.tools);
@@ -34,8 +34,8 @@ export function harnessOf(payload: Record<string, unknown>): HarnessInventory | 
   const permissionMode = typeof mode === 'string' && mode.trim() ? mode : null;
   if (tools.length === 0 && mcpServers.length === 0 && permissionMode === null) return null;
   return {
-    runtimeVersion: typeof payload.runtime_version === 'string' ? payload.runtime_version : null,
-    model: typeof payload.model === 'string' ? payload.model : null,
+    runtimeVersion: typeof data.runtime_version === 'string' ? data.runtime_version : null,
+    model: typeof data.model === 'string' ? data.model : null,
     permissionMode,
     tools,
     toolsTruncated: harness.tools_truncated === true,

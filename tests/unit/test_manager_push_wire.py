@@ -256,8 +256,7 @@ def _group(*, incidents: bytes) -> bytes:
         b'"process_generation":2,"residency_generation":7,"resident_state":"live",'
         b'"resident_slot_id":0,"last_settled_job_id":"ajob_source",'
         b'"native_session_id":"native-source","idle_deadline_monotonic":1900.0,'
-        b'"context_status":"live","resident_action":"unknown","stages":[],'
-        b'"profiling_call_id":null,"profiling_recorded":false,"profiling_truncated":false,'
+        b'"context_status":"live","resident_action":"unknown",'
         b'"lifecycle_pending":false,"archive_request_id":null,'
         b'"members":[%s,%s],"incidents":%s,"resource_usage":%s,"checkpoint":%s}'
     ) % (

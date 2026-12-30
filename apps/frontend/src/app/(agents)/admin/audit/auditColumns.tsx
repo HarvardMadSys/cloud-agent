@@ -2,13 +2,14 @@ import { listTime } from '@/components/features/admin/list/listTime';
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
-import type { ServerName } from '@/lib/api/serverNames';
 
 import { Time } from '../shared';
 import { AuditActor } from './AuditActor';
 import { AuditResult, plainlyDone } from './AuditResult';
 import type { NamedSetting } from './changes';
+import { ComingName } from './ComingName';
 import { describeRow } from './describe';
+import { isAboutConnection, waitsForName, type RecordNames } from './recordNames';
 
 /**
  * What an account's name takes on to be 44px high under a finger, out of the room its row has
@@ -25,12 +26,12 @@ const DOWN =
 /** The columns of the Audit log. Keep what this answers: every row is drawn again with another. */
 export function auditColumns({
   definitions,
-  servers,
+  names,
   userId,
   onOpen,
 }: {
   definitions: NamedSetting[];
-  servers: Map<string, ServerName>;
+  names: RecordNames;
   userId: string | null;
   onOpen: (entry: AdminAuditLogEntry) => void;
 }): ListColumn<AdminAuditLogEntry>[] {
@@ -40,11 +41,21 @@ export function auditColumns({
       label: 'What',
       bones: ['w-44', 'w-24'],
       cell: (entry) => {
-        const { what, target, values } = describeRow(entry, definitions, servers);
+        const { what, target, values } = describeRow(entry, definitions, names);
         const detail = [target, values.join(', ')].filter(Boolean).join(' · ');
+        const waits = waitsForName(entry, names);
         return (
           <>
-            <RowName onOpen={() => onOpen(entry)}>{what}</RowName>
+            <RowName onOpen={() => onOpen(entry)}>
+              {isAboutConnection(entry) ? (
+                // One line, as its outline is.
+                <span title={waits ? undefined : what} className="block truncate">
+                  {waits ? <ComingName className="w-44">{what}</ComingName> : what}
+                </span>
+              ) : (
+                what
+              )}
+            </RowName>
             {plainlyDone(entry) ? null : (
               <RowLine>
                 <AuditResult entry={entry} />
@@ -52,7 +63,11 @@ export function auditColumns({
             )}
             {detail ? (
               <RowLine className="truncate">
-                <span title={detail}>{detail}</span>
+                {waits ? (
+                  <ComingName className="w-24">{detail}</ComingName>
+                ) : (
+                  <span title={detail}>{detail}</span>
+                )}
               </RowLine>
             ) : null}
             <RowLine className={PHONE_LINE}>

@@ -48,6 +48,8 @@ export function Rows({ fields, settings, missing, address, placeOf }: RowsProps)
         rollout={rollout}
         draft={editor.draftOf(field)}
         refusal={editor.refusalAt(field)}
+        secret={editor.secretFor(field)}
+        onShow={editor.show}
         missing={missing.has(field.key) && !value}
         id={controlId(field)}
         link={place || address ? link : undefined}

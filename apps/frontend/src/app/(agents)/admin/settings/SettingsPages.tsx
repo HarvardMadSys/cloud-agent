@@ -23,6 +23,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
+import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
@@ -46,6 +47,7 @@ import { ListChips } from './ListChips';
 import { LastSaved } from './RecentChanges';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
+import { IN_ONE_FORM, type Addressed } from './settingsInForms';
 import { setupLeft, type SetupLeft } from './setupLeft';
 import { missingIn } from './SetupRequired';
 import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
@@ -124,7 +126,10 @@ const FORMER_KEYS: Record<string, string> = {
   'archive-setting-s3_uri': 'bucket',
 };
 
-/** Brings the setting in the address on screen, an address from before the subjects included. */
+/**
+ * Brings the setting in the address on screen, an address from before the subjects included. It
+ * answers with it for the settings that have a form of their own.
+ */
 function useAddressedSetting(
   { subject, visits, replaces }: ReturnType<typeof useSubjectAddress>,
   { configuration, reveal }: ConfigurationState,
@@ -132,6 +137,7 @@ function useAddressedSetting(
   const latest = useRef({ subject, reveal });
   latest.current = { subject, reveal };
   const ready = configuration !== null;
+  const [addressed, setAddressed] = useState<Addressed | null>(null);
   // What a redirect from one of the former tabs left in the address.
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -148,14 +154,16 @@ function useAddressedSetting(
       } catch {
         return;
       }
+      const at = subjectAt(window.location.pathname);
+      setAddressed(at && name ? { subject: at, key: name } : null);
       if (!name) return;
       const compute = subjectOfComputeSection(name);
       if (compute && compute !== latest.current.subject) {
         const { search, hash } = window.location;
         window.history.replaceState(null, '', `${subjectHref(compute)}${search}${hash}`);
-      } else if (!compute) {
+      } else if (!compute && at !== IN_ONE_FORM) {
         replaces.current = true;
-        latest.current.reveal(FORMER_KEYS[name] ?? name.replace(FORMER_IDS, ''));
+        latest.current.reveal(FORMER_KEYS[name] ?? name.replace(FORMER_IDS, ''), at);
         replaces.current = false;
       }
     };
@@ -163,6 +171,8 @@ function useAddressedSetting(
     window.addEventListener('hashchange', show);
     return () => window.removeEventListener('hashchange', show);
   }, [ready, visits, replaces]);
+  // Not before its subject is on screen, since nothing else can take the focus.
+  return addressed?.subject === subject ? addressed : null;
 }
 
 const railLook = (current: boolean) =>
@@ -373,6 +383,7 @@ function SubjectBody({
 /** Everything of the subject on screen. Forms that are saved another way stay mounted. */
 function SubjectContent({
   current,
+  addressed,
   listed,
   settings,
   servers,
@@ -380,11 +391,12 @@ function SubjectContent({
   onDenied,
 }: {
   current: string | null;
+  addressed: Addressed | null;
   listed: Listed | undefined;
   settings: ConfigurationState;
   servers: ServerChoices;
   followed: boolean;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
 }) {
   const { configuration, catalogue, failed } = settings;
   const subject = catalogue.subjects.find(({ key }) => key === current);
@@ -412,6 +424,7 @@ function SubjectContent({
         <div className={subject?.groups.length ? 'mt-9' : undefined}>
           <ComputeSettings
             subject={current === 'servers' || current === 'auto-scaling' ? current : null}
+            addressed={addressed}
             onAccessDenied={onDenied}
           />
         </div>
@@ -435,10 +448,27 @@ function NoSubject() {
 const isSettings = (pathname: string) => subjectAt(pathname) !== undefined;
 
 export function SettingsPages() {
-  const [denied, setDenied] = useState(false);
-  const onDenied = useCallback(() => setDenied(true), []);
-  if (denied) return <AdminRequired message="Settings are visible to admins only." />;
-  return <SettingsView onDenied={onDenied} />;
+  /** The names of what was not saved, once the access is gone. */
+  const [denied, setDenied] = useState<string[] | null>(null);
+  if (denied) {
+    const lost = denied.length ? ` Your changes were not saved: ${denied.join(', ')}.` : '';
+    return <AdminRequired message={`You no longer have administrator access.${lost}`} />;
+  }
+  return <SettingsView onDenied={setDenied} />;
+}
+
+/** Calls `onDenied` with the names of what is not saved, for a request that was refused. */
+function useDenied(onDenied: (unsaved: string[]) => void) {
+  const unsaved = useRef<string[]>([]);
+  const denied = useCallback(
+    (cause: unknown) => {
+      // After a session that ended, the app goes to the sign-in page by itself.
+      if (cause instanceof APIError && cause.statusCode === 401) return;
+      onDenied(unsaved.current);
+    },
+    [onDenied],
+  );
+  return { unsaved, denied };
 }
 
 /** The way back, the title and the field that finds a setting. */
@@ -569,22 +599,24 @@ function Overview({
   );
 }
 
-/** Unmounted once a read or a save says admin access is gone, which stops every poll. */
-function SettingsView({ onDenied }: { onDenied: () => void }) {
+/** Unmounted once a read or a save says that admin access is gone, which stops every poll. */
+function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const servers = useServerChoices();
   const address = useSubjectAddress();
   const { subject: current, visits, go, follow } = address;
   const search = useSearch(current, visits, go);
+  const { unsaved, denied } = useDenied(onDenied);
   const settings = useConfiguration({
     servers,
-    onDenied,
+    onDenied: denied,
     onSubject: ({ key }) => {
       search.clear();
       if (key !== subjectAt(window.location.pathname)) go(subjectHref(key));
     },
   });
-  useAddressedSetting(address, settings);
+  const addressed = useAddressedSetting(address, settings);
   const { configuration, catalogue, editor, failed } = settings;
+  unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
 
   const setupRead = useAdminSetupRead();
@@ -634,11 +666,12 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             {current && !searching && !configuration ? <Unread {...settings} /> : null}
             <SubjectContent
               current={searching ? null : current}
+              addressed={addressed}
               listed={searching ? undefined : subjects.find(({ key }) => key === current)}
               settings={settings}
               servers={servers}
               followed={visits > 0}
-              onDenied={onDenied}
+              onDenied={denied}
             />
             {configuration && failed ? <StaleNotice {...settings} /> : null}
             <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />

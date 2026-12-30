@@ -69,7 +69,7 @@ function operationItem(
 }
 
 /** Not a fault: an administrator asked for it, or it is on its way. */
-const EXPECTED = /^(online|paused|updating|removing|enrolling|creating\b.*)$/i;
+const EXPECTED = /^(online|paused|updating|removing|enrolling|creating)( · .*)?$/i;
 
 const STATE_WORDS: Record<string, { text: string; error?: boolean }> = {
   offline: { text: 'is offline', error: true },

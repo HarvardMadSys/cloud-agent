@@ -3,13 +3,13 @@
 // The conversation's tokens as a share bar. Layout adapted from bowenliang123/dsh-context
 // `src/client/components/statsTokens.tsx` (Apache-2.0, commit
 // 32982aa6aa2c70fbda6b81281de98a72ea625001). The bar shows one basis at a time and never mixes
-// their denominators: the tokens the agents reported (exact), or each stored item once, priced from
-// its characters (estimate). A count an agent did not report is never drawn as 0.
+// their denominators: the tokens the agents reported (exact), or each recorded item once, priced
+// from its characters (estimate). A count an agent did not report is never drawn as 0.
 
 import { useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
+import type { AgentThreadStatsApi, RecordedContentApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
@@ -109,16 +109,17 @@ function reportedView(stats: AgentThreadStatsApi | null, t: Translator): ShareVi
   };
 }
 
-function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): ShareView {
-  const total = tokens.recorded_total;
+function recordedView(recorded: RecordedContentApi, t: Translator, locale: string): ShareView {
+  const total = recorded.total_tokens;
+  const { turns } = recorded;
   return {
-    segments: tokens.recorded.map((share) => ({
+    segments: recorded.shares.map((share) => ({
       key: share.key,
       bg: swatchOf(share.key).bg,
       value: share.tokens,
     })),
     rows: [
-      ...tokens.not_recorded.map((key) => ({
+      ...recorded.not_recorded.map((key) => ({
         key,
         bg: swatchOf(key).bg,
         label: t(labelOf(key)),
@@ -126,7 +127,7 @@ function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): 
         pct: null,
         tip: t('dashboard.notRecordedTip'),
       })),
-      ...tokens.recorded.map((share) => ({
+      ...recorded.shares.map((share) => ({
         key: share.key,
         bg: swatchOf(share.key).bg,
         label: t(labelOf(share.key)),
@@ -137,10 +138,12 @@ function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): 
     ],
     center: formatTokens(total),
     sub: t('dashboard.tokens.recordedSub'),
-    note: t(tokens.truncated ? 'dashboard.tokens.runsReadLow' : 'dashboard.tokens.runsRead', {
-      read: tokens.turns_read.toLocaleString(locale),
-      turns: tokens.turns.toLocaleString(locale),
-    }),
+    note: [
+      t(turns === 1 ? 'dashboard.tokens.runs.one' : 'dashboard.tokens.runs.other', {
+        count: turns.toLocaleString(locale),
+      }),
+      ...(recorded.truncated ? [t('dashboard.tokens.low')] : []),
+    ].join(' · '),
   };
 }
 
@@ -168,7 +171,7 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
 }
 
 function tokenNotes(
-  tokens: SessionTokensApi | null,
+  recorded: RecordedContentApi,
   stats: AgentThreadStatsApi | null,
   t: Translator,
 ): CardNote[] {
@@ -185,20 +188,20 @@ function tokenNotes(
       text: `${t('dashboard.tokens.recordedTip')} ${t('dashboard.tokens.recordedNote')}`,
     },
   ];
-  if (tokens?.truncated) notes.push({ text: t('dashboard.tokens.truncated') });
-  if (tokens && tokens.not_recorded.length > 0) {
+  if (recorded.truncated) notes.push({ text: t('dashboard.tokens.truncated') });
+  if (recorded.not_recorded.length > 0) {
     notes.push({ term: t('dashboard.notRecorded'), text: t('dashboard.notRecordedTip') });
   }
   return notes;
 }
 
 export function TokenStats({
-  tokens,
+  recorded,
   stats,
   status,
   footer,
 }: {
-  tokens: SessionTokensApi | null;
+  recorded: RecordedContentApi;
   stats: AgentThreadStatsApi | null;
   status: ThreadStatsStatus;
   /** The latest run's own count, under the conversation's. */
@@ -207,7 +210,7 @@ export function TokenStats({
   const { t, locale } = useLocale();
   const [basis, setBasis] = useState<Basis>('provider');
   const [hover, setHover] = useState<string | null>(null);
-  const notes = tokenNotes(tokens, stats, t);
+  const notes = tokenNotes(recorded, stats, t);
   const late = useLateContent<HTMLDivElement>(status === 'ready');
   const aside = (
     <SegmentedControl
@@ -234,22 +237,20 @@ export function TokenStats({
     />
   );
   // Not read yet, or not at all: never "nothing recorded".
-  const unread = basis === 'provider' && status !== 'ready';
-  if ((basis === 'recorded' && !tokens) || unread) {
-    let words: TranslationKey = 'dashboard.tokens.none';
-    if (unread) words = status === 'loading' ? 'context.loading' : 'dashboard.tokens.failed';
+  if (basis === 'provider' && status !== 'ready') {
     return (
       <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-5">
-          <p className="text-[13px] text-secondary">{t(words)}</p>
+          <p className="text-[13px] text-secondary">
+            {t(status === 'loading' ? 'context.loading' : 'dashboard.tokens.failed')}
+          </p>
           <ReportedRates stats={stats} />
         </div>
         {footer}
       </DashCard>
     );
   }
-  const view =
-    basis === 'recorded' && tokens ? recordedView(tokens, t, locale) : reportedView(stats, t);
+  const view = basis === 'recorded' ? recordedView(recorded, t, locale) : reportedView(stats, t);
   const empty = view.segments.every((segment) => segment.value <= 0);
   return (
     <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>

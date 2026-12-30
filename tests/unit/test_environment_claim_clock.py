@@ -105,7 +105,7 @@ def test_an_idle_hosts_polls_claim_on_announcements_and_once_a_minute(monkeypatc
 def test_each_environment_poll_is_given_the_claim_loops_last_wait_answer(service, monkeypatch):
     _identity, _process_backend, _released = service
     backend = sandbox.ContainerBackend(image="img")
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: None)
+    monkeypatch.setattr(host_service, "preflight", lambda _backend: None)
     monkeypatch.setattr(
         backend, "version_stamp", lambda **_: {"sandbox_image_digest": "sha256:" + "a" * 64}
     )

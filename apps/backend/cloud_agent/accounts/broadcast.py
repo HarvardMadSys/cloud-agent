@@ -47,8 +47,8 @@ def _wrap(fragment: str) -> str:
         '<html><body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">'
         f'<div style="max-width: 600px; margin: 0 auto; padding: 20px;">{fragment}'
         '<hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">'
-        '<p style="color: #999; font-size: 12px;">You received this because you have a '
-        f"{html.escape(application_name())} account.</p></div></body></html>"
+        '<p style="color: #999; font-size: 12px;">You received this because you have an account at '
+        f"{html.escape(application_name())}.</p></div></body></html>"
     )
 
 

@@ -67,7 +67,7 @@ it('the headline figures, their exact values, changes and notes', async () => {
       'Input tokens',
       '19.6M',
       '19,600,000',
-      'from 700 in the previous 7 days50% cached',
+      'from 700 in the previous 7 days · 50% cached',
       'Previous 7 days: 700 (28,000×)',
     ],
     [
@@ -81,7 +81,7 @@ it('the headline figures, their exact values, changes and notes', async () => {
       'Estimated cost',
       '$48.32',
       '$48.31525',
-      'from $0.12 in the previous 8 UTC days, Aug 26 – Sep 2provided modelswhole UTC days',
+      'from $0.12 in the previous 8 UTC days, Aug 26 – Sep 2 · provided models · whole UTC days',
       'Previous 8 UTC days, Aug 26 – Sep 2: $0.12 (403×)',
     ],
   ]);

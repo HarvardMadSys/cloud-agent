@@ -102,6 +102,10 @@ class Edit:
         """What tells the document from every other one."""
         return self.document, self.target
 
+    def reviewed_at(self, key: str) -> int:
+        """The revision that a setting of the save was reviewed at."""
+        return self.reviewed.get(key, self.reviewed_revision or 0)
+
 
 @dataclass(frozen=True)
 class SavedDocument:
@@ -183,6 +187,8 @@ class RelatedChange:
     value: Any
     by: str
     at: datetime
+    #: What it was when it was reviewed, as the record of the change has it.
+    previous: Any = None
 
 
 @dataclass(frozen=True)

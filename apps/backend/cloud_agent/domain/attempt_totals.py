@@ -6,12 +6,12 @@ A count that no runtime told is None and never zero.
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, Field, NonNegativeInt
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
     from datetime import datetime
 
     from cloud_agent.domain.trajectory import Attempt
@@ -124,11 +124,8 @@ def thread_stats(turns: Collection[Iterable[Attempt]]) -> ThreadStats:
     silent = any(
         each.prompt_tokens and each.cache_read_tokens is None for each in _totals(attempts)
     )
-    uncached = hit = None
-    if prompt is not None and read is not None and not silent:
-        rest = prompt - read - (tokens.cache_write_tokens or 0)
-        if rest >= 0:
-            uncached, hit = rest, read / prompt if prompt else None
+    uncached = None if silent else uncached_input(tokens.model_dump())
+    hit = None if uncached is None or read is None or not prompt else read / prompt
     return ThreadStats(
         **tokens.model_dump(),
         turns=len(turns),
@@ -136,6 +133,15 @@ def thread_stats(turns: Collection[Iterable[Attempt]]) -> ThreadStats:
         cache_hit_ratio=hit,
         output_tokens_per_second=output_rate(attempts),
     )
+
+
+def uncached_input(counts: Mapping[str, Any]) -> int | None:
+    """How much of the input in ``counts`` was neither read from a cache nor written to one."""
+    prompt, read = counts.get("prompt_tokens"), counts.get("cache_read_tokens")
+    if prompt is None or read is None:
+        return None
+    rest: int = prompt - read - (counts.get("cache_write_tokens") or 0)
+    return rest if rest >= 0 else None
 
 
 def session_statistics(attempts: Sequence[Attempt]) -> SessionStatistics:

@@ -268,7 +268,8 @@ describe('TaskComposer source-control onboarding', () => {
   it('runs a scratch workspace with the global variables and no task variables', async () => {
     account.id = 'alice';
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
+    // Not answered: a new New task would read the variables again.
+    vi.mocked(createAgentJob).mockReturnValue(new Promise(() => {}));
     render(<TaskComposer />);
     expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
     await openAttachMenu();

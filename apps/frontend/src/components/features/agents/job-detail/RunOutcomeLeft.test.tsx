@@ -31,7 +31,8 @@ const WARMUP: AgentEvent = {
   detail: 'sleep 90',
   input: { command: 'sleep 90', run_in_background: true },
   resultState: 'received',
-  structuredOutput: { backgroundTaskId: 'b1', backgroundOutputPath: OUTPUT },
+  taskId: 'b1',
+  structuredOutput: { backgroundOutputPath: OUTPUT },
 };
 
 function show(events: AgentEvent[], job: Partial<AgentJob> = {}, laterTurn = false) {

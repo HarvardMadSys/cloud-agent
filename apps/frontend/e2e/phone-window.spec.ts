@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { EVENTS } from './contextFixture';
+import { ATTEMPT } from './contextFixture';
 import { box, configure, messageBox, noUnknownCalls, openTaskSheet, state } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -14,7 +14,7 @@ const HOME_BAR = 34;
 test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page, request }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await configure(request, { threadEvents: { source: EVENTS } });
+  await configure(request, { attempts: [ATTEMPT] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -179,17 +179,18 @@ test('a control answers a press, and shows nothing of it afterwards', async ({ p
 test('a menu that a tap opened marks no row until a key is pressed', async ({ page }) => {
   await page.goto('/source');
   await page.getByRole('button', { name: 'Expand task list' }).tap();
-  const actions = page.getByRole('button', { name: 'More actions for Other conversation' });
+  const actions = page.getByRole('button', { name: 'View options' });
   await expect(actions).toBeVisible();
   const before = await drawn(actions);
   await actions.tap();
-  const rows = page.getByRole('menuitem');
-  await expect(rows.first()).toBeFocused();
-  expect((await drawn(rows.first())).backgroundColor).toBe('rgba(0, 0, 0, 0)');
-  await page.keyboard.press('ArrowDown');
+  const rows = page.getByRole('menuitemradio');
+  // The view in use, where the menu puts the focus.
   await expect(rows.nth(1)).toBeFocused();
+  expect((await drawn(rows.nth(0))).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  await page.keyboard.press('ArrowUp');
+  await expect(rows.nth(0)).toBeFocused();
   await expect
-    .poll(async () => (await drawn(rows.nth(1))).backgroundColor)
+    .poll(async () => (await drawn(rows.nth(0))).backgroundColor)
     .not.toBe('rgba(0, 0, 0, 0)');
 
   await page.keyboard.press('Escape');

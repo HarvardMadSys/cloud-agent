@@ -8,7 +8,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { usePoll } from '@/lib/usePoll';
 import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
-import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
+import { workspaceMayHaveChanged } from '@/components/features/agents/workspaceGitNews';
 import { restoresByRun, type RestoreRequest } from './restoredFiles';
 
 export interface FileRestores {

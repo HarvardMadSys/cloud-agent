@@ -21,7 +21,9 @@ import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
 import { SETTING_GROUP, SETTING_LABEL, SETTING_ROW } from './settingRows';
+import type { Addressed } from './settingsInForms';
 import SshKeySetting from './SshKeySetting';
+import { AddressedSetting } from './useAddressedControl';
 import { useVisited } from './useVisited';
 import { SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
 
@@ -169,10 +171,13 @@ function ComputeSection({
  */
 export default function ComputeSettings({
   subject,
+  addressed = null,
   onAccessDenied,
 }: {
   /** The subject on screen, or null for another one. */
   subject: 'servers' | 'auto-scaling' | null;
+  /** The setting that a link led to, which one of the forms may have. */
+  addressed?: Addressed | null;
   onAccessDenied: (cause: unknown) => void;
 }) {
   const visited = useVisited(subject !== null);
@@ -190,51 +195,53 @@ export default function ComputeSettings({
   }, [loaded, subject]);
   if (!visited) return null;
   return (
-    <div hidden={subject === null} className={SETTING_GROUP}>
-      <Notice error className="my-3">
-        {error}
-      </Notice>
-      <div hidden={subject !== 'servers'}>
-        <ComputeSection
-          id={SSH_KEY_SECTION}
-          title="SSH key"
-          about="Every new server and this node sign in with this one key. Servers already added keep theirs."
-        >
-          {catalog ? (
-            <SshKeySetting
-              current={catalog.ssh_connection_id ?? null}
-              keys={sshKeys}
-              onSaved={() => void reload()}
-            />
-          ) : (
-            <LoadingLine>Loading SSH keys…</LoadingLine>
-          )}
-        </ComputeSection>
-        <NewServers catalog={catalog} connections={connections} />
-        <CloudLabSettings onAccessDenied={onAccessDenied} onSaved={() => void reload()} />
-        <ChameleonSettings
-          onAccessDenied={onAccessDenied}
-          onSaved={() => void reload()}
-          maxDuration={
-            catalog?.providers
-              .find((provider) => provider.id === 'chameleon')
-              ?.fields.find((field) => field.key === 'duration')?.max
-          }
-        />
-      </div>
-      <div hidden={subject !== 'auto-scaling'}>
-        {catalog ? (
-          <ComputeSection id="compute-setting-autoscaling" label="Auto-scaling">
-            <CloudLabAutoscaling
-              catalog={catalog}
-              connections={connections}
-              activeHost={activeHost}
-            />
+    <AddressedSetting.Provider value={subject && addressed}>
+      <div hidden={subject === null} className={SETTING_GROUP}>
+        <Notice error className="my-3">
+          {error}
+        </Notice>
+        <div hidden={subject !== 'servers'}>
+          <ComputeSection
+            id={SSH_KEY_SECTION}
+            title="SSH key"
+            about="Every new server and this node sign in with this one key. Servers already added keep theirs."
+          >
+            {catalog ? (
+              <SshKeySetting
+                current={catalog.ssh_connection_id ?? null}
+                keys={sshKeys}
+                onSaved={() => void reload()}
+              />
+            ) : (
+              <LoadingLine>Loading SSH keys…</LoadingLine>
+            )}
           </ComputeSection>
-        ) : (
-          <LoadingLine>Loading auto-scaling…</LoadingLine>
-        )}
+          <NewServers catalog={catalog} connections={connections} />
+          <CloudLabSettings onAccessDenied={onAccessDenied} onSaved={() => void reload()} />
+          <ChameleonSettings
+            onAccessDenied={onAccessDenied}
+            onSaved={() => void reload()}
+            maxDuration={
+              catalog?.providers
+                .find((provider) => provider.id === 'chameleon')
+                ?.fields.find((field) => field.key === 'duration')?.max
+            }
+          />
+        </div>
+        <div hidden={subject !== 'auto-scaling'}>
+          {catalog ? (
+            <ComputeSection id="compute-setting-autoscaling" label="Auto-scaling">
+              <CloudLabAutoscaling
+                catalog={catalog}
+                connections={connections}
+                activeHost={activeHost}
+              />
+            </ComputeSection>
+          ) : (
+            <LoadingLine>Loading auto-scaling…</LoadingLine>
+          )}
+        </div>
       </div>
-    </div>
+    </AddressedSetting.Provider>
   );
 }

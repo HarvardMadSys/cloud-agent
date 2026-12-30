@@ -9,7 +9,7 @@ import { runWaitsForSignIn, waitsForSignIn } from '../runState';
 import { useRowRun, type ShownRun } from '../shownRun';
 import { activityLabel } from './relativeTime';
 
-type RowStatus =
+export type RowStatus =
   | 'review'
   | 'queued'
   | 'running'

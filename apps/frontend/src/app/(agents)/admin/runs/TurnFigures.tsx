@@ -12,6 +12,12 @@ function duration(seconds: number | null | undefined): string {
   return formatDuration(typeof seconds === 'number' ? seconds * 1000 : null) ?? UNAVAILABLE;
 }
 
+/** As whole as the task's own Context says it, but for a speed that would then read 0 or 1. */
+function speed(rate: number | null | undefined): string {
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0) return UNAVAILABLE;
+  return number(rate < 10 ? Math.round(rate * 10) / 10 : Math.round(rate));
+}
+
 /** Whether the turn recorded anything these estimates come from. */
 function measured(statistics: AdminSessionStatistics | null): boolean {
   if (!statistics) return false;
@@ -45,7 +51,6 @@ export function TurnFigures({
   finished: string | null | undefined;
   statistics: AdminSessionStatistics | null;
 }) {
-  const rate = statistics?.output_tokens_per_second;
   const estimates = [
     {
       label: 'Model time',
@@ -69,8 +74,7 @@ export function TurnFigures({
     },
     {
       label: 'Output speed',
-      value:
-        typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? number(rate) : UNAVAILABLE,
+      value: speed(statistics?.output_tokens_per_second),
       note: 'Tokens per second',
       description:
         'Runtime-reported output tokens divided by estimated model time, where both were measured.',

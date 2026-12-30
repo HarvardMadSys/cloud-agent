@@ -1,13 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { LIST_AREA } from '@/components/features/admin/list/listFolds';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { Bone } from '@/components/ui/Bone';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -21,7 +20,8 @@ import { useRefocus } from '@/lib/useRefocus';
 
 import { useAdminView } from '../../../adminKept';
 import { AuditActor } from '../../../audit/AuditActor';
-import { DETAIL_LINK, EMPTY_VALUE, LINK_REACH } from '../../../console';
+import { DETAIL_LINK, EMPTY_VALUE, LINK_REACH, PAGE_STACK } from '../../../console';
+import { GroupOutline, Outlined, RowsOutline } from '../../../outlines';
 import { serverSetup, type ServerSetup } from '../../../reads/connections';
 import { serverHref } from '../../../serverName';
 import { Time } from '../../../shared';
@@ -30,6 +30,7 @@ import { NEW_SETUP } from '../addresses';
 import { FirstKey } from '../FirstKey';
 import { ENCRYPTION_KEY, SIGNING_KEY } from '../missingKeys';
 import { ServerSettingsPage } from '../ServerSettingsPage';
+import { addressedSetupField } from '../../settingsInForms';
 import { PrepareDialog, signInKey, unfinishedRun } from './PrepareDialog';
 import { RemoveSetup } from './RemoveSetup';
 
@@ -143,23 +144,18 @@ function Release({ setup }: { setup: ServerSetup }) {
   );
 }
 
-/** The lines are there from the start, so that the list under them does not move. */
-function SetupFacts({ setup, loading }: { setup: ServerSetup | null; loading: boolean }) {
-  if (setup) return <KnownFacts setup={setup} />;
-  // The list says for the page why it could not be read.
-  if (!loading) return null;
-  return (
-    <Facts look="columns">
-      {['Last prepared', 'Prepared', 'Release', 'Control plane server'].map((label) => (
-        <Fact key={label} label={label}>
-          <Bone className="my-1 h-4 w-40" />
-        </Fact>
-      ))}
-    </Facts>
-  );
-}
+/** In the place of the facts and the list. */
+const OUTLINE = (
+  <div className={PAGE_STACK}>
+    <div className="grid grid-cols-1 gap-x-12 lg:grid-cols-2">
+      <RowsOutline rows={2} row="h-[41px]" />
+      <RowsOutline rows={2} row="h-[41px]" />
+    </div>
+    <GroupOutline rows={3} row="h-[59px]" />
+  </div>
+);
 
-function KnownFacts({ setup }: { setup: ServerSetup }) {
+function SetupFacts({ setup }: { setup: ServerSetup }) {
   const { setups, prepared, status } = setup;
   const used = setups.filter(({ servers }) => servers.length > 0).length;
   const control = status.defaults?.control;
@@ -251,7 +247,22 @@ export default function ServerSetupPage() {
   const account = useSignedInAccount();
   const { left, keyless, ready: canPrepare } = nextRun(data, account);
   const [open, setOpen] = useState<'prepare' | ComputeSetup | null>(null);
-  const close = () => setOpen(null);
+  /** The field of the form that a link led to. */
+  const [addressed, setAddressed] = useState<string>();
+  const known = useRef(false);
+  useEffect(() => {
+    if (!data || known.current) return;
+    // Only as the page opens: one that cannot prepare yet says why, and opens nothing later.
+    known.current = true;
+    const field = addressedSetupField();
+    if (!field || !canPrepare) return;
+    setAddressed(field);
+    setOpen('prepare');
+  }, [data, canPrepare]);
+  const close = () => {
+    setOpen(null);
+    setAddressed(undefined);
+  };
   const title = useRef<HTMLHeadingElement>(null);
   const refocus = useRefocus(title, title);
   // An older control plane does not send them.
@@ -308,36 +319,46 @@ export default function ServerSetupPage() {
         </Button>
       }
     >
-      {data && <MissingParts setup={data} keyless={keyless} onChanged={retry} />}
-      <SetupFacts setup={data} loading={loading} />
-      <Section
-        title="Setups"
-        actions={
-          <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
-            <PlusIcon size={14} />
-            Add by hand
-          </Link>
-        }
+      {/* The reasons above take lines of their own, so what stands under them waits for them. */}
+      <Outlined
+        name="admin:server-setup"
+        loading={loading && !data}
+        label="Reading server setup…"
+        outline={OUTLINE}
+        className={PAGE_STACK}
       >
-        <div className={LIST_AREA}>
-          <ListTable
-            name="admin:server-setups"
-            what="setups"
-            label="Setups"
-            columns={columns}
-            rowKey={({ id }) => id}
-            rows={data?.setups ?? null}
-            loading={loading}
-            error={error}
-            onRetry={retry}
-            empty={<p>No setups yet. A new server needs one.</p>}
-          />
-        </div>
-      </Section>
+        {data && <MissingParts setup={data} keyless={keyless} onChanged={retry} />}
+        {data && <SetupFacts setup={data} />}
+        <Section
+          title="Setups"
+          actions={
+            <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
+              <PlusIcon size={14} />
+              Add by hand
+            </Link>
+          }
+        >
+          <div className={LIST_AREA}>
+            <ListTable
+              name="admin:server-setups"
+              what="setups"
+              label="Setups"
+              columns={columns}
+              rowKey={({ id }) => id}
+              rows={data?.setups ?? null}
+              loading={loading}
+              error={error}
+              onRetry={retry}
+              empty={<p>No setups yet. A new server needs one.</p>}
+            />
+          </div>
+        </Section>
+      </Outlined>
       {data && open === 'prepare' && (
         <PrepareDialog
           setup={data}
           again={again}
+          field={addressed}
           onDone={(prepared) => {
             close();
             toast.success(`${prepared} ${prepared === 1 ? 'setup' : 'setups'} prepared`);

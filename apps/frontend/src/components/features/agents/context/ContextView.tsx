@@ -35,7 +35,7 @@ import '@/lib/i18n/dictionaries/contextRequest';
  */
 export function settledRevision({ turns, requests }: ThreadContextApi): string {
   const last = turns.at(-1);
-  return [turns.length, last?.state, last?.requests, requests.at(-1)?.seq].join(':');
+  return [turns.length, last?.state, last?.requests, requests.at(-1)?.span_id].join(':');
 }
 
 export function ContextView({

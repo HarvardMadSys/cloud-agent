@@ -80,3 +80,37 @@ for (const width of [1100, 404])
     expect(card.y + card.height).toBeLessThanOrEqual(whole.y);
     await page.screenshot({ path: testInfo.outputPath('two-bars.png') });
   });
+
+test('a change of a setting that a form has leads to its control in that form', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  server.changeElsewhere({ 'cloudlab.ssh_username': 'operator' }, 'compute');
+  await page.goto('/admin/settings');
+  const recent = page.getByRole('region', { name: 'Recently changed' });
+  await recent.getByRole('link', { name: 'SSH user Servers' }).click();
+  const control = page.getByRole('textbox', { name: 'CloudLab SSH user' });
+  await expect(control).toBeFocused();
+  await expect(control).toBeEditable();
+  await expect(control).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('form.png') });
+});
+
+test('an address that a saved secret goes to leads to the secret', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  server = new SettingsServer({
+    'application/github_app_id': { value: '104233' },
+    'application/github_app_private_key': { configured: true },
+  });
+  await server.route(page);
+  await page.goto('/admin/settings/integrations#github_api_url');
+  await page
+    .getByRole('textbox', { name: 'GitHub API address' })
+    .fill('https://github.example.org/api');
+  const review = bar(page).getByRole('button', { name: 'Review' });
+  await review.hover();
+  await expect(page.getByRole('tooltip')).toContainText(/^Enter .* again, or remove it, to change/);
+  await page.screenshot({ path: testInfo.outputPath('address.png') });
+  await page.getByRole('button', { name: /^Enter .* again$/ }).click();
+  await expect(page.locator('#setting-github_app_private_key')).toBeFocused();
+});

@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
+import type { AgentThreadStatsApi, RecordedContentApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { threadStats } from '@/test/responses';
@@ -29,27 +29,25 @@ function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadSta
 
 const UNREPORTED = threadStats({ turns: 3 });
 
-const TOKENS = {
-  recorded: [
+const RECORDED: RecordedContentApi = {
+  shares: [
     { key: 'user', tokens: 9_907, items: 2 },
     { key: 'tool_results', tokens: 49_493, items: 3 },
   ],
-  recorded_total: 59_400,
+  total_tokens: 59_400,
   not_recorded: ['system_prompt'],
-  turns_read: 3,
   turns: 3,
   truncated: false,
-  provider: {},
-} as SessionTokensApi;
+};
 
 function show(
   stats: AgentThreadStatsApi | null,
-  tokens: SessionTokensApi | null = TOKENS,
+  recorded: RecordedContentApi = RECORDED,
   status: ThreadStatsStatus = 'ready',
 ) {
   render(
     <LocaleProvider>
-      <TokenStats tokens={tokens} stats={stats} status={status} />
+      <TokenStats recorded={recorded} stats={stats} status={status} />
     </LocaleProvider>,
   );
   return screen.getByRole('heading', { name: /Token stats|Token 统计/ }).closest('section')!;
@@ -150,7 +148,7 @@ describe('TokenStats, reported', () => {
   });
 
   it('says the totals are loading before they are read, not that nothing was recorded', () => {
-    const card = show(null, TOKENS, 'loading');
+    const card = show(null, RECORDED, 'loading');
     expect(within(card).getByText('Loading context…')).toBeInTheDocument();
     expect(within(card).queryByText('Nothing recorded yet.')).not.toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
@@ -158,7 +156,7 @@ describe('TokenStats, reported', () => {
   });
 
   it('says the totals could not be read when the read failed, not that nothing was recorded', () => {
-    const card = show(null, TOKENS, 'failed');
+    const card = show(null, RECORDED, 'failed');
     expect(
       within(card).getByText('Could not load the reported totals. Trying again shortly.'),
     ).toBeInTheDocument();
@@ -179,6 +177,13 @@ describe('TokenStats, estimated', () => {
     expect(within(card).getByText('59.4K')).toBeInTheDocument();
     expect(row(card, 'User messages')).toContain('9.9K');
     expect(within(card).getByText('estimated')).toBeInTheDocument();
+    expect(within(card).getByText('Estimated over 3 runs')).toBeInTheDocument();
+  });
+
+  it('says that the estimate is low where the platform cut a text', () => {
+    const card = show(makeStats(), { ...RECORDED, turns: 1, truncated: true });
+    fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
+    expect(within(card).getByText('Estimated over 1 run · estimate is low')).toBeInTheDocument();
   });
 });
 
@@ -189,7 +194,7 @@ describe('TokenStats, read late', () => {
 
   const card = (stats: AgentThreadStatsApi | null, status: ThreadStatsStatus) => (
     <LocaleProvider>
-      <TokenStats tokens={TOKENS} stats={stats} status={status} />
+      <TokenStats recorded={RECORDED} stats={stats} status={status} />
     </LocaleProvider>
   );
 
@@ -247,8 +252,10 @@ describe('TokenStats in Chinese', () => {
 });
 
 it('keeps the cache hit and the speed when nothing was recorded to estimate from', () => {
-  const card = show(makeStats({ cache_hit_ratio: 0.88 }), null);
+  const nothing = { ...RECORDED, shares: [], total_tokens: 0, turns: 0 };
+  const card = show(makeStats({ cache_hit_ratio: 0.88 }), nothing);
   fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
   expect(card).toHaveTextContent('Cache hit 88%');
   expect(card).toHaveTextContent('135 tok/s');
+  expect(card).toHaveTextContent('—');
 });

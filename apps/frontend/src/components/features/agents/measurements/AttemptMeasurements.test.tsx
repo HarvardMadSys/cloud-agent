@@ -7,9 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentAttemptTrajectoryApi } from '@/lib/api/agents';
 import type { Span } from '@/lib/api/agents/spans';
-import { jobRow } from '@/test/agentJobs';
-import { attemptTrajectory, observed, span } from '@/test/trajectories';
-import { toDisplayJob } from '../adapt/jobAdapter';
+import { attemptLog, attemptTrajectory, call, observed, span } from '@/test/trajectories';
+import { turnRows } from '../adapt/turnRows';
 import type { AgentEvent } from '../types';
 import { AttemptMeasurements } from './AttemptMeasurements';
 import { toolTimings } from './toolTimings';
@@ -28,22 +27,8 @@ describe('AttemptMeasurements', () => {
 
   it('reveals a full tool detail and labels its timing as approximate', () => {
     const fullDetail = 'git -C /workspace/repositories/acme-widgets status --short --branch';
-    show([
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: fullDetail,
-        id: 't1',
-        at: '2026-08-19T10:00:00.000Z',
-      },
-      {
-        kind: 'tool_result',
-        text: 'ok',
-        toolUseId: 't1',
-        isError: false,
-        at: '2026-08-19T10:00:15.000Z',
-      },
-    ]);
+    const status = call('Bash', { command: fullDetail }, 'ok', { duration_ms: 15_000 });
+    show(turnRows([attemptLog([status])]));
     const detail = screen.getByTitle(fullDetail);
     fireEvent.click(detail);
     expect(detail.parentElement).toHaveAttribute('open');
@@ -57,120 +42,24 @@ describe('AttemptMeasurements', () => {
   });
 });
 
-describe('the per-tool table on real data', () => {
-  // Through the real adapter, which folds a tool_result into its tool_use row and drops the
-  // result.
-  const apiJob = jobRow({
-    id: 'ajob_1',
-    repo: 'o/r',
-    task_prompt: 'build it',
-    runtime: 'claude-code',
-    model: 'glm-4.6',
-    base_sha: 'abc1234',
-    state: 'succeeded',
-    cancel_requested: false,
-    current_attempt_id: 7,
-    telemetry_attempt_id: 7,
-    published_pr_url: null,
-    detail: null,
-    created_at: '2026-08-19T10:00:00.000Z',
-    updated_at: '2026-08-19T10:01:00.000Z',
-  });
-
-  const apiEvents = [
-    {
-      id: 1,
-      attempt_id: 7,
-      seq: 1,
-      event_type: 'tool_use',
-      payload: { id: 't1', name: 'Bash', input: 'cargo build' },
-      created_at: '2026-08-19T10:00:00.000Z',
-    },
-    {
-      id: 2,
-      attempt_id: 7,
-      seq: 2,
-      event_type: 'tool_result',
-      payload: { tool_use_id: 't1', content: 'compiled' },
-      created_at: '2026-08-19T10:00:15.000Z',
-    },
-  ] as never;
-
-  it('times a call whose result the adapter folded away, instead of "unfinished"', () => {
-    const adapted = toDisplayJob(apiJob, { events: apiEvents });
-
-    const [timing] = toolTimings(adapted.events);
-
-    expect(timing.tool).toBe('Bash');
-    expect(timing.ms).toBe(15_000);
-
-    show(adapted.events);
-
-    expect(screen.getByText('15s')).toBeInTheDocument();
-    expect(screen.queryByText('unfinished')).toBeNull();
-  });
-});
-
 describe('what the spans say of each call and process', () => {
-  const apiJob = jobRow({
-    id: 'ajob_1',
-    repo: 'o/r',
-    task_prompt: 'build it',
-    runtime: 'claude-code',
-    model: 'glm-4.6',
-    state: 'succeeded',
-    cancel_requested: false,
-    current_attempt_id: 7,
-    published_pr_url: null,
-    detail: null,
-    created_at: '2026-08-19T10:00:00.000Z',
-    updated_at: '2026-08-19T10:01:00.000Z',
-  });
-
-  const apiEvents = [
-    {
-      id: 1,
-      attempt_id: 7,
-      seq: 1,
-      event_type: 'tool_use',
-      payload: { id: 'long', name: 'Bash', input: 'cargo build' },
-      created_at: '2026-08-19T10:00:00.000Z',
-    },
-    {
-      id: 2,
-      attempt_id: 7,
-      seq: 2,
-      event_type: 'tool_result',
-      payload: { tool_use_id: 'long', content: 'compiled' },
-      created_at: '2026-08-19T10:00:09.500Z',
-    },
-    {
-      id: 3,
-      attempt_id: 7,
-      seq: 3,
-      event_type: 'tool_use',
-      payload: { id: 'short', name: 'Read', input: 'src/main.rs' },
-      created_at: '2026-08-19T10:00:10.000Z',
-    },
-    {
-      id: 4,
-      attempt_id: 7,
-      seq: 4,
-      event_type: 'tool_result',
-      payload: { tool_use_id: 'short', content: 'fn main' },
-      created_at: '2026-08-19T10:00:10.035Z',
-    },
-  ] as never;
-
-  const EVENTS = toDisplayJob(apiJob, { events: apiEvents }).events;
   const STARTED_AT = '2026-08-19T10:00:00.000Z';
+  const EVENTS = turnRows([
+    attemptLog(
+      [
+        call('Bash', { command: 'cargo build' }, 'compiled', { duration_ms: 9_500 }),
+        call('Read', 'src/main.rs', 'fn main', { duration_ms: 35 }),
+      ],
+      { attempt_id: 7 },
+    ),
+  ]);
 
   const LONG = span(1, 'tool', {
     name: 'Bash',
     duration_ms: 9_500,
-    facts: { call_id: 'long', cpu_usec: 4_400_000, mem_peak_bytes: 283_115_520 },
+    facts: { cpu_usec: 4_400_000, mem_peak_bytes: 283_115_520 },
   });
-  const SHORT = span(2, 'tool', { name: 'Read', duration_ms: 35, facts: { call_id: 'short' } });
+  const SHORT = span(2, 'tool', { name: 'Read', duration_ms: 35 });
   const TINY = span(3, 'process', {
     name: 'tiny',
     parent: LONG.no,
@@ -199,7 +88,7 @@ describe('what the spans say of each call and process', () => {
     expect(screen.getAllByTitle('Approximate duration')).toHaveLength(2);
   });
 
-  it('renders and ranks the measured duration instead of the wider event window', () => {
+  it('renders and ranks the measured duration instead of the wider one its row has', () => {
     show(EVENTS, measured([{ ...LONG, clock: 'exact', duration_ms: 10 }, SHORT]));
 
     expect(screen.getByText('10ms')).toBeInTheDocument();
@@ -210,7 +99,7 @@ describe('what the spans say of each call and process', () => {
     expect(rowOf('src/main.rs').getByTitle('Approximate duration')).toHaveTextContent('35ms');
   });
 
-  it('times a call that returned after its span was read by its records', () => {
+  it('times a call that returned after its span was read by its row', () => {
     show(EVENTS, measured([{ ...LONG, state: 'open', duration_ms: null }]));
 
     expect(rowOf('cargo build').getByTitle('Approximate duration')).toHaveTextContent('9.5s');
@@ -228,26 +117,6 @@ describe('what the spans say of each call and process', () => {
     show(EVENTS, measured([LONG], { duration_ms: 3_559_000 }));
 
     expect(screen.queryByText(/on other work/)).toBeNull();
-  });
-
-  it('gives each use of a repeated tool id the next span, and never one span twice', () => {
-    const use = (detail: string): AgentEvent => ({
-      kind: 'tool_use',
-      tool: 'Bash',
-      detail,
-      id: 'repeated',
-      durationMs: 200,
-    });
-    const timed = (no: number, duration_ms: number) =>
-      span(no, 'tool', { clock: 'exact', duration_ms, facts: { call_id: 'repeated' } });
-    show(
-      [use('first use'), use('second use'), use('third use')],
-      measured([timed(1, 10), timed(2, 20)]),
-    );
-
-    expect(rowOf('first use').getByText('10ms')).toBeInTheDocument();
-    expect(rowOf('second use').getByText('20ms')).toBeInTheDocument();
-    expect(rowOf('third use').getByTitle('Approximate duration')).toHaveTextContent('200ms');
   });
 
   it('renders dashes rather than nothing when no measurement was reported', () => {

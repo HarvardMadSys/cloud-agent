@@ -65,6 +65,7 @@ PAGE = SettingsPage(
                     default=0,
                     minimum=0,
                     maximum=65_535,
+                    unit="port",
                     zero="Automatic",
                     env="AGENT_SMTP_PORT",
                     description="0 uses 465 for implicit TLS and 587 otherwise.",

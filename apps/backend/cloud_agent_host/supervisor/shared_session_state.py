@@ -13,7 +13,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
@@ -91,14 +91,6 @@ class SharedSessionLease:
     resident_slot_id: int
     #: What this activation did to the container (``SandboxActionFacts.container_action``).
     container_action: str = "unknown"
-    #: Sub-stage durations measured in this process, if it is part of an experiment.
-    stages: list[dict[str, Any]] = field(default_factory=list)
-    #: Which caller call this answers, echoed back.
-    profiling_call_id: str | None = None
-    #: Whether this process finished collecting for that call, even with nothing to time.
-    profiling_recorded: bool = False
-    #: Whether that collection was cut short by this process's own deadline.
-    profiling_truncated: bool = False
     #: Whether this call proved the group bridge, a proof the turn's commands rely on.
     network_verified: bool = False
     #: The installation snapshot the group's container was created from.
@@ -135,11 +127,6 @@ class SharedSessionDescriptor:
     context_status: ContextStatus
     #: What the resident call did to the member's CLI process: ``reuse``, ``resume`` or ``new``.
     resident_action: str = "unknown"
-    stages: list[dict[str, Any]] = field(default_factory=list)
-    #: See :class:`SharedSessionLease`.
-    profiling_call_id: str | None = None
-    profiling_recorded: bool = False
-    profiling_truncated: bool = False
     #: A lifecycle check or final archive is queued, running, or needs retry.
     lifecycle_pending: bool = False
     #: The archive or deletion request that holds the stopped group, and makes it busy.
@@ -592,10 +579,6 @@ class SharedSessionState:
         member: _Member,
         *,
         resident_action: str = "unknown",
-        stages: builtins.list[dict[str, Any]] | None = None,
-        call_id: str | None = None,
-        recorded: bool = False,
-        truncated: bool = False,
     ) -> SharedSessionDescriptor:
         """Describe one member with its group's Docker and lifecycle state."""
         return SharedSessionDescriptor(
@@ -633,8 +616,4 @@ class SharedSessionState:
             idle_deadline_monotonic=group.idle_deadline,
             context_status=member.context_status,
             resident_action=resident_action,
-            stages=list(stages) if stages else [],
-            profiling_call_id=call_id,
-            profiling_recorded=recorded,
-            profiling_truncated=truncated,
         )
