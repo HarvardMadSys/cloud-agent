@@ -80,14 +80,14 @@
       "rules": { "complexity": ["error", 27] }
     },
     {
-      "files": [
-        "src/components/features/agents/mcp/McpCatalogBrowser.tsx",
-        "src/lib/codeHighlight.ts"
-      ],
+      "files": ["src/components/features/agents/mcp/McpCatalogBrowser.tsx"],
       "rules": { "complexity": ["error", 30] }
     },
     {
-      "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
+      "files": [
+        "src/components/features/agents/job-detail/JobComposer.tsx",
+        "src/lib/codeHighlight.ts"
+      ],
       "rules": { "complexity": ["error", 29] }
     },
     {
