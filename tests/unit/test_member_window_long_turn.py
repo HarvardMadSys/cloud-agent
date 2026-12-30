@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -206,6 +207,26 @@ def test_a_turn_longer_than_one_read_is_reported_whole(manager, turn, checkpoint
     assert (report["cpu"]["status"], report["memory"]["status"]) == ("available", "available")
     assert report["window"]["duration_ms"] == 41_000
     assert manager.reads_after_release == 0
+
+
+def test_a_tail_read_whole_is_complete_however_long_its_last_read_took(manager, turn, monkeypatch):
+    while len(manager.journal) <= SMALL_READ_BYTES:
+        turn.run_to(turn.window.census_seq + 1)
+    seq = turn.window.census_seq + 1
+    monkeypatch.setattr(member_window_census, "JOURNAL_TAIL_BUDGET_S", 0.05)
+    read = manager.member_window_journal_delta
+
+    def slow(*args: Any) -> tuple[bytes, int]:
+        time.sleep(0.1)
+        return read(*args)
+
+    monkeypatch.setattr(manager, "member_window_journal_delta", slow)
+
+    report = turn.complete()
+
+    assert report["state"] == "final"
+    _assert_covers(report, seq)
+    assert report["cpu"]["status"] == "available"
 
 
 def test_a_long_turns_unreadable_tail_leaves_what_its_checkpoints_measured(manager, turn):

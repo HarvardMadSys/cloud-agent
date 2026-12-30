@@ -67,8 +67,8 @@ class MemberWindow:
     #: Whether a checkpoint is being built, on any thread. One at a time: two would both read from
     #: ``journal_offset``, and the slower could replace the newer ``pending_checkpoint``.
     checkpoint_running: bool = False
-    #: Held while a slice is folded, never while one is read: the turn's end waits for a checkpoint
-    #: that is folding, not for a guest that does not answer it.
+    #: Held while a slice is folded, and by the turn's end while it reads the tail. Never by a
+    #: checkpoint that reads: the turn's end does not wait for a guest that does not answer one.
     journal_lock: threading.Lock = field(default_factory=threading.Lock)
 
     @classmethod
@@ -197,10 +197,11 @@ class MemberWindow:
         if consumed < len(drained):
             self._fold(drained[consumed:], cursor.offset + len(drained))
         journal_end = observation.journal_end
-        while time.monotonic() < deadline:
+        # Asked before the deadline: a last read that was slow is complete all the same.
+        while journal_end is None or self.journal_offset < journal_end:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("the journal's end was not reached in time")
             before = self.journal_offset
-            if journal_end is not None and before >= journal_end:
-                return
             payload, _ = read(spec, replace(cursor, offset=before))
             if journal_end is not None:
                 payload = payload[: journal_end - before]
@@ -213,7 +214,6 @@ class MemberWindow:
                 and len(payload) < guest_observer.MAX_OBSERVATION_BYTES
             ):
                 return
-        raise TimeoutError("the journal's end was not reached in time")
 
     def checkpoint_seq(self) -> int | None:
         """The report sequence of a checkpoint due now, or None when none is.
