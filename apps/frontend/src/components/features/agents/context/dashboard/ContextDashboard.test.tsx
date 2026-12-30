@@ -918,7 +918,8 @@ describe('ContextDashboard', () => {
     expect(notesOf(selected)).not.toHaveTextContent('Next request.');
     expect(within(selected).queryByText(NEAR_FULL)).not.toBeInTheDocument();
     fireEvent.click(within(selected).getByRole('button', { name: 'Show the latest request' }));
-    expect(card('What the agent sees now')).toBeInTheDocument();
+    // The button has gone, and the title says what is shown now.
+    expect(screen.getByRole('heading', { name: 'What the agent sees now' })).toHaveFocus();
     expect(within(card('Context browser')).getByText('Request 4 · run 2')).toBeInTheDocument();
   });
 
