@@ -7,7 +7,7 @@ import { focusAfterToast } from './focusSetting';
 import type { Change, Replaced, Save, SavedDocument, SettingValue } from './types';
 import type { Unsaved } from './useValueEditor';
 import type { ValueWords } from './valueWords';
-import { followsAll, idOf, sameValue } from './words';
+import { followsAll, idOf, inOneDocument, sameValue } from './words';
 
 /** What the server recorded, or the editor's own `from` where that is the text it had to cut. */
 function recordedIn({ previous, final, cut }: Replaced, from: SettingValue) {
@@ -65,9 +65,7 @@ export function sayItIsSaved(
   const others: Unsaved[] = [];
   for (const one of sent) {
     const { change, after } = one;
-    const document = documents.find(
-      ({ document: name, host }) => name === change.document && host === change.host,
-    );
+    const document = documents.find((saved) => inOneDocument(saved, change));
     const was = document?.replaced?.find(({ key }) => key === change.key);
     const to = valueBefore(one, was);
     if (!document || (document.replaced && !was)) others.push(one);

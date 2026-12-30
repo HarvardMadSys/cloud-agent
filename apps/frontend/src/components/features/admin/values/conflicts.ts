@@ -1,8 +1,15 @@
 // What somebody else saved while a value was entered, and what the editor knows of it.
-import type { ChangedDestination, Conflict, SavedAt, SettingField, SettingValue } from './types';
+import type {
+  ChangedDestination,
+  Conflict,
+  SavedAt,
+  SettingField,
+  SettingValue,
+  ValueRef,
+} from './types';
 import { sameValue, valueWithout } from './words';
 
-export type Question = Omit<Conflict, 'document' | 'host' | 'key'>;
+export type Question = Omit<Conflict, keyof ValueRef>;
 
 /**
  * What is to be asked about a value that was entered over `from`: what the server `reported`, or

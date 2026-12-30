@@ -834,9 +834,9 @@ describe('the settings of one server', () => {
     ['its own value', 9, 9],
     ['the default', undefined, null],
   ])('without one for every server go back to %s', async (_, own, before) => {
-    const lease = { ...FIELDS[0], document: 'lease', host: 'elm' };
+    const lease = { ...FIELDS[0], document: 'lease', allocation: 'elm-1' };
     const revision = 2;
-    const saved = [{ document: 'lease', host: 'elm', revision }];
+    const saved = [{ document: 'lease', allocation: 'elm-1', revision }];
     const saves = saver([{ saved }, { saved }]);
     editor({ fields: [lease], initial: { turns: own }, server: saves });
     type('Running turns', '12');
