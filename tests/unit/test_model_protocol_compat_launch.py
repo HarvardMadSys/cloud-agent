@@ -273,6 +273,7 @@ def test_the_helper_archive_is_deterministic_and_runs_on_the_image_interpreter(t
     # Of the host package only the two services and the log of their requests.
     assert [n for n in names if n.startswith("cloud_agent_host/")] == [
         "cloud_agent_host/__init__.py",
+        "cloud_agent_host/loopback_service.py",
         "cloud_agent_host/model_passthrough.py",
         "cloud_agent_host/model_request_log.py",
         "cloud_agent_host/protocol_translator.py",

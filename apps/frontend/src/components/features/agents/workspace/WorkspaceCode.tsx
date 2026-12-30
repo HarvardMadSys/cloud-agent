@@ -54,13 +54,13 @@ export function CodeView({ path, content }: { path: string; content: string }) {
   return (
     <div className="py-2 font-mono text-[12px] leading-[1.7]">
       {shown.map(({ tokens, breakAnywhere }, index) => (
-        <div key={index} className="flex hover:bg-gray-50 dark:hover:bg-white/5">
+        <div key={index} className="flex hover:bg-surface-hover/60">
           <span aria-hidden="true" className="w-12 shrink-0 select-none pr-4 text-right text-muted">
             {index + 1}
           </span>
           {/* Wrapped continuations hang under the line, as an editor would. */}
           <span
-            className={`min-w-0 flex-1 whitespace-pre-wrap pl-6 pr-4 -indent-6 text-gray-700 dark:text-gray-300 ${
+            className={`min-w-0 flex-1 whitespace-pre-wrap pl-6 pr-4 -indent-6 text-secondary ${
               breakAnywhere ? 'break-all' : 'break-words'
             }`}
           >

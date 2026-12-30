@@ -27,13 +27,13 @@ from cloud_agent_host.drivers import (
     TurnResult,
 )
 from cloud_agent_host.observe.guest_observer import GuestObservation
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.claude import background as claude_background
 from cloud_agent_host.runtimes.claude.background import notified_tasks
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
-from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 
 if TYPE_CHECKING:

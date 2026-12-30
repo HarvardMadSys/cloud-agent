@@ -370,7 +370,7 @@ function ContainerFigures({ container }: { container: OwnerContainer }) {
   }
   return (
     <p
-      className={`text-[13px] leading-5 tabular-nums ${running ? 'text-foreground/80' : 'text-muted'}`}
+      className={`text-[13px] leading-5 tabular-nums ${running ? 'text-secondary' : 'text-muted'}`}
     >
       {text}
     </p>

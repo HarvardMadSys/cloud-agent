@@ -91,11 +91,9 @@ export function TrajectoryForkDivider({ inherited }: { inherited: InheritedSteps
     <div
       data-list-row
       data-fork-divider
-      className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-y border-dashed border-gray-300 bg-gray-50/70 px-3 py-1.5 text-[12px] dark:border-white/15 dark:bg-white/[0.03]"
+      className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-y border-dashed border-border-control bg-surface-hover/60 px-3 py-1.5 text-[12px]"
     >
-      <span className="font-medium text-gray-700 dark:text-gray-200">
-        {forkedFromText(t, parent)}
-      </span>
+      <span className="font-medium text-secondary">{forkedFromText(t, parent)}</span>
       {parent.turnNo > 0 ? (
         <span className="text-muted">{t('fork.atTurn', { turn: parent.turnNo })}</span>
       ) : null}

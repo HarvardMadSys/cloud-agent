@@ -18,9 +18,8 @@ from tests.unit.test_runner_host_service import (
     service,  # noqa: F401 - the pytest fixture
 )
 
-from cloud_agent_host import runtime_qualification
 from cloud_agent_host.network.network_guard import VERIFICATION_KEY
-from cloud_agent_host.service import host_service, runner_stop, turn_launch
+from cloud_agent_host.service import host_service, runner_stop, runtime_qualification, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 from cloud_agent_host.turn import turn_child
 from cloud_agent_shared.egress import network_from_env

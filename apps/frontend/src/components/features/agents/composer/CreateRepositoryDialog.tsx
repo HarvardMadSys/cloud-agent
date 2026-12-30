@@ -177,7 +177,7 @@ export function CreateRepositoryDialog({
               className="ui-input w-full"
             />
           </FormField>
-          <fieldset disabled={busy} className="space-y-2 text-sm text-gray-700 dark:text-gray-200">
+          <fieldset disabled={busy} className="space-y-2 text-sm text-secondary">
             <legend className="mb-2 font-medium">{t('repositoryCreate.visibility')}</legend>
             <label className="flex items-center gap-2">
               <input

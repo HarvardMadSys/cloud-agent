@@ -1,7 +1,7 @@
 import { clearComposerDrafts } from '@/components/features/agents/composer/useComposerDraft';
 import { clearReturnDraft } from '@/components/features/agents/githubReturn';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
-import { clearAnnouncementDraft } from '@/lib/announcementDraft';
+import { clearAdminDrafts } from '@/lib/adminDrafts';
 import { serverDrafts } from '@/lib/serverDrafts';
 
 /**
@@ -10,7 +10,7 @@ import { serverDrafts } from '@/lib/serverDrafts';
  * typed since it signed in again.
  */
 export function clearTabDrafts(userId?: string): void {
-  clearAnnouncementDraft(userId);
+  clearAdminDrafts(userId);
   clearSideChatDrafts(userId);
   clearReturnDraft(userId);
   serverDrafts.delete(userId);

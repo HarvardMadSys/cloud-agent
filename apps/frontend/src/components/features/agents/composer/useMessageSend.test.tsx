@@ -1,15 +1,23 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
+import toast from 'react-hot-toast';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
+import { readAnswered } from '@/lib/api/serverReach';
 import { useAction } from '@/lib/useAction';
+import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { useGoalCommand } from '../goal/useGoalCommand';
-import { useComposerDraftStore, useComposerDraftValue } from './useComposerDraft';
+import {
+  clearComposerDrafts,
+  useComposerDraftStore,
+  useComposerDraftValue,
+} from './useComposerDraft';
 import { useMessageSend } from './useMessageSend';
 
+vi.mock('react-hot-toast', () => ({ default: vi.fn() }));
 vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
   submitThreadMessage: vi.fn(),
@@ -31,7 +39,7 @@ function open(text?: string) {
   const view = renderHook(() => {
     const draft = useComposerDraftStore({ userId: 'owner', threadId: 'thread' });
     const action = useAction<'draft' | 'goal' | 'retry'>(describeFailure);
-    const { send, sendOwn } = useMessageSend<'goal' | 'retry'>({
+    const { send, sendOwn, waiting } = useMessageSend<'goal' | 'retry'>({
       action,
       threadId: 'thread',
       queue: { apply },
@@ -54,7 +62,7 @@ function open(text?: string) {
       goals: true,
       actions: { retry: { run: () => void retry() } },
     });
-    return { draft, action, send, retry, command };
+    return { draft, action, send, waiting, retry, command };
   });
   if (text) act(() => view.result.current.draft.setValue(text));
   const chat = () => view.result.current;
@@ -208,4 +216,87 @@ it('words a failure only by what failed last', async () => {
   await act(async () => void (await chat().send()));
   expect(chat().action.error).toBe('draft: refused');
   expect(describeFailure.mock.calls.every((call) => call.join() === 'refused,draft')).toBe(true);
+});
+
+const noAnswer = () => new APIError('NETWORK_ERROR', 'Failed to fetch');
+
+it('keeps a message while the server is out of reach, and sends it once it is back', async () => {
+  vi.mocked(submitThreadMessage).mockRejectedValueOnce(noAnswer());
+  const { chat, text } = open('Why keep the files?');
+  await act(async () => void chat().send());
+  expect(chat().waiting).not.toBeNull();
+  expect(chat().action.error).toBeNull();
+  expect(onSent).not.toHaveBeenCalled();
+  await act(async () => readAnswered());
+  expect(sent()).toEqual(['Why keep the files?', 'Why keep the files?']);
+  expect(chat().waiting).toBeNull();
+  expect(onSent).toHaveBeenCalledOnce();
+  expect(text()).toBe('');
+});
+
+it('puts a message that is taken back in the box, without an error', async () => {
+  vi.mocked(submitThreadMessage).mockRejectedValue(noAnswer());
+  const { chat, text } = open('Why keep the files?');
+  await act(async () => void chat().send());
+  await act(async () => chat().waiting?.takeBack());
+  expect(chat().waiting).toBeNull();
+  expect(chat().action.busy).toBe(false);
+  expect(chat().action.error).toBeNull();
+  expect(text()).toBe('Why keep the files?');
+  await act(async () => readAnswered());
+  expect(sent()).toHaveLength(1);
+});
+
+it('offers no way back while a try is out', async () => {
+  const second = deferred<ThreadMessageResultApi>();
+  vi.mocked(submitThreadMessage)
+    .mockRejectedValueOnce(noAnswer())
+    .mockReturnValueOnce(second.promise);
+  const { chat } = open('Why keep the files?');
+  await act(async () => void chat().send());
+  await act(async () => readAnswered());
+  expect(chat().waiting).toBeNull();
+  await act(async () => second.reject(noAnswer()));
+  expect(chat().waiting).not.toBeNull();
+});
+
+it('sends what was changed after a message is taken back', async () => {
+  vi.mocked(submitThreadMessage).mockRejectedValueOnce(noAnswer());
+  const { chat } = open('Why keep the files?');
+  await act(async () => void chat().send());
+  await act(async () => chat().waiting?.takeBack());
+  act(() => chat().draft.setValue('Why keep the folder?'));
+  await act(async () => void chat().send());
+  expect(sent()).toEqual(['Why keep the files?', 'Why keep the folder?']);
+});
+
+it.each([
+  [{}, 'Not sent. The message is saved as a draft.'],
+  [{ attachment_ids: ['a'] }, 'Not sent. The message is saved as a draft, without its files.'],
+])(
+  'sends nothing more once the reader has left, says so, and keeps the text',
+  async (rest, said) => {
+    compose.mockResolvedValue(rest);
+    vi.mocked(submitThreadMessage).mockRejectedValue(noAnswer());
+    const { chat, unmount } = open('Why keep the files?');
+    await act(async () => void chat().send());
+    expect(toast).not.toHaveBeenCalled();
+    unmount();
+    await act(async () => readAnswered());
+    expect(sent()).toHaveLength(1);
+    expect(vi.mocked(toast).mock.calls).toEqual([[said]]);
+    expect(open().text()).toBe('Why keep the files?');
+  },
+);
+
+it('sends nothing for an account that signed out while a message waited', async () => {
+  vi.mocked(submitThreadMessage).mockRejectedValue(noAnswer());
+  const { chat, unmount } = open('Why keep the files?');
+  await act(async () => void chat().send());
+  clearComposerDrafts('owner');
+  unmount();
+  await act(async () => readAnswered());
+  expect(sent()).toHaveLength(1);
+  expect(toast).not.toHaveBeenCalled();
+  expect(open().text()).toBe('');
 });

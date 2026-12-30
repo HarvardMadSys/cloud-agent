@@ -15,7 +15,7 @@ export function SkillDefault({
 }) {
   const t = useT();
   return (
-    <label className="mt-5 flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
+    <label className="mt-5 flex items-start gap-2 text-sm text-secondary">
       <input
         type="checkbox"
         checked={checked}

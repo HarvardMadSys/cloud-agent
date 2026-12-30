@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, Unpack
 
 from cloud_agent_host.control_plane_answers import is_own_refusal
+from cloud_agent_host.host_credential import credential_path
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.host_settings import admin_values
@@ -49,9 +50,6 @@ _T = TypeVar("_T")
 
 ENV_ENROLL_TOKEN = "AGENT_ENROLL_TOKEN"
 ENV_HOST_CREDENTIAL = "AGENT_HOST_CREDENTIAL"
-ENV_CREDENTIAL_FILE = "AGENT_HOST_CREDENTIAL_FILE"
-
-DEFAULT_CREDENTIAL_FILE = "/var/lib/hybridinference/agent-host-credential"
 
 #: Used until a heartbeat answers with the control plane's own interval.
 DEFAULT_HEARTBEAT_INTERVAL_S = 30.0
@@ -162,11 +160,6 @@ class HostIdentity:
     partial_beats_left: int = 0
     #: A different control-plane process makes the next beat full.
     control_plane_instance: str | None = None
-
-
-def credential_path() -> Path:
-    """Where this deployment keeps its host credential."""
-    return Path(os.environ.get(ENV_CREDENTIAL_FILE) or DEFAULT_CREDENTIAL_FILE)
 
 
 def load_credential() -> str:

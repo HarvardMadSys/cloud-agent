@@ -80,14 +80,12 @@ export function SentAttachments({ files }: { files: AttachedFile[] }) {
         <li
           key={chip.key}
           title={t('attach.sentAt', { path: chip.path })}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 dark:border-white/10 dark:bg-white/5"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-surface-hover/60 px-2 py-1"
         >
           <span className="text-muted">
             {chip.folder ? <FolderIcon size={14} /> : <FileIcon />}
           </span>
-          <span className="truncate font-mono text-[12px] text-gray-700 dark:text-gray-200">
-            {chip.label}
-          </span>
+          <span className="truncate font-mono text-[12px] text-secondary">{chip.label}</span>
           <span className="shrink-0 text-[12px] text-muted">
             {chip.folder ? fileCountText(t, chip.files) : formatFileSize(chip.bytes)}
           </span>

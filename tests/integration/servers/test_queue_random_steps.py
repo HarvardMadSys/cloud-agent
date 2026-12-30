@@ -22,6 +22,7 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 
 from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -523,6 +524,7 @@ async def test_random_steps_keep_what_the_owner_was_promised(
         if at_once == 1:
             while handing_over := [t for t in send_now_delivery._hand_overs if not t.done()]:
                 await asyncio.gather(*handing_over)
+            await finish_detached_work(30)
             await world.check_step(steps[0])
     await world.drain()
     await world.check_deliveries(in_order=at_once == 1)

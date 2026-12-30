@@ -154,6 +154,21 @@ class PostgresGoalRepository:
         async with caller_transaction(self._pool, conn) as own:
             return bool(await own.fetchval(sql, thread_id))
 
+    async def has_due_message(self, *, thread_id: str, conn: Any) -> bool:
+        """Whether the first message in line may become the next turn, as soon as it is checked."""
+        return bool(
+            await conn.fetchval(
+                """
+                SELECT t.queue_paused_reason IS NULL AND t.archived_at IS NULL AND (
+                    SELECT head.state FROM agent_pending_messages head
+                    WHERE head.thread_id = t.id ORDER BY head.position LIMIT 1
+                ) = 'queued'
+                FROM agent_threads t WHERE t.id = $1
+                """,
+                thread_id,
+            )
+        )
+
     async def set_goal(
         self,
         *,

@@ -69,6 +69,12 @@ const pendingMessage = (prompt: string): PendingMessageApi => ({
 
 const nextTurn = { id: 'job-2', turn_no: 2 } as NonNullable<ThreadMessageResultApi['job']>;
 const transcript = () => screen.getByRole('region', { name: 'Task progress' });
+/** What the conversation says to a screen reader about messages on their way. */
+const announced = () =>
+  within(transcript())
+    .getAllByRole('status')
+    .map((line) => line.textContent)
+    .join('');
 const savedDraft = () =>
   JSON.parse(localStorage.getItem(composerDraftStorageKey('alice', 'thread')) ?? 'null')?.value;
 
@@ -101,12 +107,12 @@ describe('a follow-up that starts the next turn', () => {
     const request = heldSend();
     const { rerender } = render(<JobDetail job={turn(1)} userId="alice" />);
     // Empty before the send, so a screen reader announces "Sending…" when it fills.
-    expect(within(transcript()).getByRole('status')).toBeEmptyDOMElement();
+    expect(announced()).toBe('');
 
     const box = await send(PROMPT);
     expect(box).toHaveValue('');
     expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
-    expect(within(transcript()).getByRole('status')).toHaveTextContent('Sending…');
+    expect(announced()).toBe('Sending…');
     // Storage keeps the text until the server has it, for a reload meanwhile.
     expect(savedDraft()).toBe(PROMPT);
 

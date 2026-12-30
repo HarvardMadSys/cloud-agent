@@ -8,11 +8,6 @@ locks, in order
   - agent_pending_messages #1: update
 
 locks, in order
-  - agent_threads chat-1: no key update
-  - agent_jobs turn-2: no key update
-  - agent_pending_messages #1: update
-
-locks, in order
   - agent_goal_wakeups new: update
 
 rows

@@ -17,12 +17,12 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
     CHAT_PROBE_LABEL,
     MEMBER_UID_BASE,
+    SandboxListing,
 )
 from cloud_agent_host.container.chat_sandbox_observation import (
     GUEST_OBSERVER_PROBE_ATTEMPTS,

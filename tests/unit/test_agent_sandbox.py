@@ -11,8 +11,7 @@ from types import SimpleNamespace
 import pytest
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host import runtime_images
-from cloud_agent_host.container import sandbox as sandbox_mod
+from cloud_agent_host.container import runtime_images, sandbox as sandbox_mod
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,

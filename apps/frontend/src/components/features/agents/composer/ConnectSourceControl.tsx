@@ -65,13 +65,13 @@ export function ConnectSourceControl({
   return (
     <div
       role="status"
-      className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3.5 sm:flex-row sm:items-center dark:border-white/10 dark:bg-gray-950"
+      className="flex flex-col gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3.5 sm:flex-row sm:items-center"
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-gray-200 dark:ring-white/10">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-secondary shadow-sm ring-1 ring-border">
         <GitHubMark />
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-50">{t(copy.title)}</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t(copy.title)}</h2>
         <p className="mt-0.5 text-[13px] leading-relaxed text-secondary">{t(copy.body)}</p>
       </div>
       {!('action' in copy) ? null : onAction ? (

@@ -20,7 +20,7 @@ from cloud_agent.domain.audit import actor_account_id, actor_token_id, attribute
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent.domain.audit import FinalOutcome
 
@@ -68,6 +68,68 @@ OPERATION_RESULT_SQL = """CASE o.state
            WHEN 'failed' THEN 'failed'
            WHEN 'cancelled' THEN 'cancelled'
        END"""
+
+#: A row ``l`` as it is read back: with its result, and with what became of its accounts since.
+AUDIT_ROW_SQL = f"""
+SELECT l.id, l.action, l.actor_id, l.actor_type, l.actor_label, l.admin_ip,
+       l.target_user_id, l.subject_label, l.target_type, l.target_id, l.target_label,
+       l.details, l.success, l.outcome, l.reason, l.correlation_id, l.created_at,
+       COALESCE(r.outcome, {OPERATION_RESULT_SQL},
+           CASE WHEN {COMPUTE_REQUEST_SQL} AND o.id IS NULL THEN 'unrecorded' END) AS result,
+       COALESCE(r.created_at, CASE WHEN o.state IN ('succeeded', 'failed', 'cancelled')
+           THEN o.completed_at END) AS result_at,
+       CASE WHEN r.outcome IS NULL AND o.state NOT IN ('succeeded', 'failed', 'cancelled')
+           THEN o.updated_at END AS progress_at,
+       COALESCE(actor.status = 'deleted', FALSE) AS actor_deleted,
+       COALESCE(actor.erased_at IS NOT NULL, FALSE) AS actor_erased,
+       COALESCE(subject.status = 'deleted', FALSE) AS subject_deleted,
+       COALESCE(subject.erased_at IS NOT NULL, FALSE) AS subject_erased,
+       tok.name AS actor_token_name, tok.owner_account_id AS actor_token_owner_id
+FROM agent_admin_audit_log l
+LEFT JOIN agent_admin_audit_outcomes r ON r.event_id = l.id
+LEFT JOIN agent_compute_operations o
+       ON {COMPUTE_REQUEST_SQL} AND o.id = l.correlation_id
+LEFT JOIN agent_admin_tokens tok
+       ON starts_with(l.actor_id, 'token:') AND tok.id = substr(l.actor_id, 7)
+LEFT JOIN agent_local_accounts actor ON actor.id = CASE
+       WHEN starts_with(l.actor_id, 'admin:') THEN substr(l.actor_id, 7)
+       WHEN starts_with(l.actor_id, 'self:') THEN substr(l.actor_id, 6)
+       WHEN starts_with(l.actor_id, 'token:') THEN tok.owner_account_id
+     END
+LEFT JOIN agent_local_accounts subject ON subject.id = l.target_user_id
+"""
+
+
+async def newest_audit_rows[T](
+    conn: Any,
+    conditions: Sequence[str],
+    args: Sequence[Any],
+    read: Callable[[Any], T | None],
+    *,
+    before_id: int | None,
+    limit: int,
+) -> list[T]:
+    """The rows ``l`` that meet every condition, newest first, each as ``read`` returns it.
+
+    Up to ``limit``, below ``before_id``. A row for which ``read`` returns ``None`` does not count:
+    older ones are read in its place.
+    """
+    statement = f"{AUDIT_ROW_SQL} WHERE {' AND '.join(conditions) or 'TRUE'}"
+    found: list[T] = []
+    while len(found) < limit:
+        older, page = "", [*args, limit]
+        if before_id is not None:
+            page.append(before_id)
+            older = f"AND l.id < ${len(page)}"
+        rows = await conn.fetch(
+            f"{statement} {older} ORDER BY l.id DESC LIMIT ${len(args) + 1}", *page
+        )
+        found += [one for row in rows if (one := read(row)) is not None]
+        if len(rows) < limit:
+            break
+        before_id = rows[-1]["id"]
+    return found[:limit]
+
 
 _KEEP_OPERATION_RESULTS_SQL = f"""
 INSERT INTO agent_admin_audit_outcomes (event_id, outcome, reported_by, details, created_at)

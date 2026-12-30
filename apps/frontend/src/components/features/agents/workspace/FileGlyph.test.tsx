@@ -86,7 +86,7 @@ describe('FileGlyph', () => {
     const { container } = render(<FileGlyph name="index.ts" />);
     const svg = container.querySelector('svg');
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
-    expect(svg?.getAttribute('class')).toBe('h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400');
+    expect(svg?.getAttribute('class')).toBe('h-4 w-4 shrink-0 text-muted');
     expect(
       Array.from(container.querySelectorAll('path'), (path) => path.getAttribute('d')),
     ).toEqual(['m9 8-4 4 4 4', 'm15 8 4 4-4 4']);

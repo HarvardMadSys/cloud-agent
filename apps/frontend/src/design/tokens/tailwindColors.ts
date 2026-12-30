@@ -19,6 +19,11 @@ export const COLORS = {
     muted: 'rgb(var(--ui-surface-muted) / <alpha-value>)',
     hover: 'rgb(var(--ui-surface-hover) / <alpha-value>)',
   },
+  // A tile that stays light in the dark theme, under a logo or a picture made for white.
+  tile: {
+    DEFAULT: 'rgb(var(--ui-tile) / <alpha-value>)',
+    ink: 'rgb(var(--ui-tile-ink) / <alpha-value>)',
+  },
   // The three text inks: primary, secondary, tertiary.
   foreground: 'rgb(var(--ui-foreground) / <alpha-value>)',
   secondary: 'rgb(var(--ui-ink-secondary) / <alpha-value>)',

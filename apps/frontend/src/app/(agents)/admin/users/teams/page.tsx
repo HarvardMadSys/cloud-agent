@@ -215,6 +215,7 @@ function Teams() {
   const [{ q, state }, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
   const [denied, setDenied] = useState(false);
   const list = useCursorPages({
+    name: 'admin:teams',
     first: useAdminView(teamsRead, q, state),
     next: async (before, last, signal) => {
       const next = await listAdminTeams({ q, state, before }, signal);
@@ -260,6 +261,7 @@ function Teams() {
           )}
           <ListTable
             name="admin:teams"
+            pages={list}
             label={t('adminAccounts.view.teams')}
             what={t(view.what)}
             columns={columns}

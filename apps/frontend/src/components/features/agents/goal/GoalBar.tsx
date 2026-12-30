@@ -105,10 +105,8 @@ export function GoalBar({
   return (
     <section
       aria-label={t('goal.region')}
-      className={`bg-gray-50/80 px-3 py-2 text-gray-600 dark:bg-gray-950/40 dark:text-gray-300 ${
-        attached
-          ? 'rounded-t-2xl border-b border-gray-200/80 dark:border-white/10'
-          : 'mb-2 rounded-xl border border-gray-200 dark:border-white/10'
+      className={`bg-surface-muted px-3 py-2 text-secondary ${
+        attached ? 'rounded-t-2xl border-b border-border' : 'mb-2 rounded-xl border border-border'
       }`}
     >
       <div className="flex items-start gap-2.5">
@@ -137,20 +135,18 @@ export function GoalBar({
                 <StatusIcon kind={kind} />
                 {status}
               </span>
-              <span className="text-gray-500 dark:text-gray-400">{rounds}</span>
+              <span className="text-muted">{rounds}</span>
             </div>
             {reason ? (
-              <p className="mt-2 break-words text-xs leading-relaxed text-gray-600 dark:text-gray-400">
-                {reason}
-              </p>
+              <p className="mt-2 break-words text-xs leading-relaxed text-secondary">{reason}</p>
             ) : null}
             {can.liftLimit ? (
-              <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
+              <p className="mt-2 text-xs leading-relaxed text-secondary">
                 {t('goal.limitResumeLifts', { max: goal.maxRounds ?? 0 })}
               </p>
             ) : null}
             {paused && state.live ? (
-              <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
+              <p className="mt-2 text-xs leading-relaxed text-secondary">
                 {t('goal.pausedRunning')}
               </p>
             ) : null}
@@ -203,10 +199,7 @@ export function GoalBar({
           }}
           className="mt-2 flex flex-wrap items-center justify-end gap-2 sm:ml-[26px]"
         >
-          <p
-            id={clearPrompt}
-            className="mr-auto text-xs leading-relaxed text-gray-600 dark:text-gray-300"
-          >
+          <p id={clearPrompt} className="mr-auto text-xs leading-relaxed text-secondary">
             {t('goal.clearConfirm')}
           </p>
           <Button look="ghost" size="sm" autoFocus disabled={busy} onClick={cancelClear}>

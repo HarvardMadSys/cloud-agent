@@ -124,9 +124,7 @@ export function TimeWithUtc({ value }: { value: string | null | undefined }) {
   return (
     <>
       <Time value={value} />
-      {utc === dateTime(value) ? null : (
-        <span className="block text-xs text-gray-500 dark:text-gray-400">{utc}</span>
-      )}
+      {utc === dateTime(value) ? null : <span className="block text-xs text-muted">{utc}</span>}
     </>
   );
 }

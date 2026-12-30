@@ -16,15 +16,13 @@ export function LeftOutChanges({ of: view }: { of: AgentGitWorkspaceApi | null }
   return (
     <section
       aria-label={t('gitPanel.leftOut')}
-      className="rounded-xl border border-gray-200 px-4 py-3 text-[12px] dark:border-white/10"
+      className="rounded-xl border border-border px-4 py-3 text-[12px]"
     >
-      <p className="font-medium text-gray-800 dark:text-gray-200">{t('gitPanel.leftOut')}</p>
+      <p className="font-medium text-foreground">{t('gitPanel.leftOut')}</p>
       <ul className="mt-1.5 space-y-1">
         {paths.slice(0, MAX_NAMED).map(({ path, reason }) => (
           <li key={path} className="flex flex-wrap gap-x-3">
-            <span className="min-w-0 break-all font-mono text-gray-600 dark:text-gray-400">
-              {path}
-            </span>
+            <span className="min-w-0 break-all font-mono text-secondary">{path}</span>
             <span className="text-secondary">{t(`gitPanel.leftOut.${reason}`)}</span>
           </li>
         ))}

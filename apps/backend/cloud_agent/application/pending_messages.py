@@ -1,6 +1,7 @@
 """Sending the owner's pending messages, in order, as the turns in front of them end.
 
-:func:`settle_queue` serves every place a queue can move. The settlement is one
+:func:`settle_queue` serves every place a queue can move. A request does not call it but
+`application.turns.advance`, which looks at the chat's goal too. The settlement is one
 transaction in the store. Checking the first message against the turn it would follow
 can reach the source-control provider, which a thread's lock must not be held across, so
 it happens here, and applies only if made for exactly the message and turn the
@@ -39,7 +40,7 @@ logger = get_logger(__name__)
 _SETTLE_ROUNDS = 3
 
 #: A configured GitHub App this process cannot load just now, unlike having no App.
-_APP_UNAVAILABLE = object()
+APP_UNAVAILABLE = object()
 
 
 def prepared_head(
@@ -152,7 +153,8 @@ async def settle_queue(
 ) -> SettleOutcome:
     """Act on the newest turn's ending, and send the first waiting message if it may go.
 
-    Idempotent under the thread's lock. ``prepared`` is a check the caller already made.
+    Idempotent under the thread's lock. ``prepared`` is a check the caller already made. A message
+    that is due but could not be checked, or changed at every look, is reported as ``unchecked``.
     """
     for _ in range(_SETTLE_ROUNDS):
         outcome = await store.pending_messages.settle_queue(
@@ -180,46 +182,41 @@ async def settle_queue(
             app_credentials=app_credentials,
         )
         if prepared is None:
-            return SettleOutcome()
-    return SettleOutcome()
+            break
+    return SettleOutcome(unchecked=True)
 
 
-def _app_credentials(github_app: GitHubAppSource | None) -> Any:
+def app_credentials_now(github_app: GitHubAppSource | None) -> Any:
     """The App's credentials now, ``None`` without an App, or the unavailable marker."""
     try:
         return github_app.get() if github_app is not None else None
     except SourceControlUnavailable:
-        return _APP_UNAVAILABLE
+        return APP_UNAVAILABLE
 
 
-async def _settle_with(
-    store: Storage, *, thread_id: str, owners: Any, app_credentials: Any
-) -> SettleOutcome:
-    if app_credentials is _APP_UNAVAILABLE:
-        # Unprepared, the store records the ending but sends nothing. Without the App the
-        # repository check would hold a message its owner may send.
-        return await store.pending_messages.settle_queue(thread_id=thread_id, prepared=None)
-    return await settle_queue(
-        store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
-    )
-
-
-async def settle_queue_when_possible(
+async def settle_queue_with(
     store: Storage,
     *,
     thread_id: str,
     owners: Any,
-    github_app: GitHubAppSource | None,
+    app_credentials: Any,
+    prepared: PreparedHead | None = None,
 ) -> SettleOutcome:
-    """Settle one queue for a caller that holds no App credentials of its own.
-
-    While the App cannot be loaded nothing is sent; the periodic sweep sends it later.
-    """
-    return await _settle_with(
+    """:func:`settle_queue` with what :func:`app_credentials_now` answered."""
+    if app_credentials is APP_UNAVAILABLE:
+        # Only a message that ``prepared`` is about can go, and the ending is recorded. Without the
+        # App the repository check would hold a message its owner may send.
+        return await store.pending_messages.settle_queue(
+            thread_id=thread_id,
+            prepared=prepared,
+            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
+        )
+    return await settle_queue(
         store,
         thread_id=thread_id,
         owners=owners,
-        app_credentials=_app_credentials(github_app),
+        app_credentials=app_credentials,
+        prepared=prepared,
     )
 
 
@@ -247,7 +244,7 @@ async def settle_waiting_queues(
     """
     if limit < 1:
         raise ValueError("limit must be at least 1")
-    app_credentials = _app_credentials(github_app)
+    app_credentials = app_credentials_now(github_app)
     settled = 0
     after = sweep.after if sweep is not None else None
     left = limit
@@ -262,7 +259,7 @@ async def settle_waiting_queues(
             over_limit = False
             with bind(thread_id=thread_id):
                 try:
-                    outcome = await _settle_with(
+                    outcome = await settle_queue_with(
                         store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
                     )
                     over_limit = outcome.over_limit

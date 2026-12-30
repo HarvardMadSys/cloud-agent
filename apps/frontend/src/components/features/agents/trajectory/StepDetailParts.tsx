@@ -217,13 +217,13 @@ function StoredRecordView({ title, event }: { title: string; event: unknown }) {
   const [open, setOpen] = useState(false);
   const text = JSON.stringify(event, null, 2) ?? '';
   return (
-    <div className="rounded border border-gray-200 dark:border-white/10">
+    <div className="rounded border border-border">
       <div className="flex items-center gap-2 px-2 py-1.5">
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
-          className="min-w-0 flex-1 truncate text-left font-mono text-[12px] text-gray-600 dark:text-gray-300"
+          className="min-w-0 flex-1 truncate text-left font-mono text-[12px] text-secondary"
         >
           {title}
         </button>
