@@ -10,7 +10,7 @@ import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { PhoneBarPlace } from '../phoneBar';
 import { taskList } from '../taskList';
-import { saveTaskLog } from '../trajectory/taskLog';
+import { saveTaskLog } from '@/components/features/agents/taskLog';
 import type { AgentJob } from '../types';
 import { header, job, type Lists } from './headerTestSupport';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -23,7 +23,7 @@ vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),
   useSignedInAccount: () => 'me',
 }));
-vi.mock('../trajectory/taskLog', () => ({ saveTaskLog: vi.fn() }));
+vi.mock('@/components/features/agents/taskLog', () => ({ saveTaskLog: vi.fn() }));
 
 const done: AgentJob = { ...job, state: 'done', conversationState: 'idle' };
 const running: AgentJob = { ...job, state: 'running' };

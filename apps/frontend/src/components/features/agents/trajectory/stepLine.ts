@@ -1,5 +1,5 @@
 import { cutText } from '@/lib/cutText';
-import { asText } from './payload';
+import { asText } from '@/lib/payload';
 
 /** How much of a text is read for its line, so that a long one is not read again as it grows. */
 const READ = 4_000;
