@@ -1220,6 +1220,30 @@ async def test_a_change_of_the_settings_lets_the_pool_try_again(admin):
     assert runtime["last_decision"]["failed_servers"]["count"] == 0
 
 
+async def test_values_that_change_nothing_leave_what_the_pool_gave_up_on_to_a_retry(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await _failed(admin)
+    before = (await admin.client.get(_FORM)).json()
+
+    saved = await admin.save(autoscaling=(1, _POOL))
+
+    assert saved.status_code == 200, saved.text
+    now = (await admin.client.get(_FORM)).json()
+    assert (now["policy"], now["runtime"]) == (before["policy"], before["runtime"])
+    assert (await admin.client.post(_RETRY)).status_code == 200
+
+
+async def test_turning_the_pool_off_loads_no_server_setups(admin):
+    """Nor the credentials in them, which may be unreadable when it has to stop."""
+    await admin.save(autoscaling=(0, _POOL))
+    admin.commands.deployment_profiles = AsyncMock(side_effect=AssertionError("they were loaded"))
+
+    saved = await admin.save(autoscaling=(1, {"enabled": False}))
+
+    assert saved.status_code == 200, saved.text
+    assert (await admin.client.get(_FORM)).json()["policy"]["enabled"] is False
+
+
 async def test_the_wait_after_a_failure_ends_too(admin):
     await admin.save(autoscaling=(0, _POOL))
     await _failed(admin, count=0, unplaced=4, failed_at="2026-12-29T10:00:00+00:00")

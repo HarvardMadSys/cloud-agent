@@ -83,6 +83,14 @@ def test_a_number_outside_its_limits_is_refused_alone(value) -> None:
     assert refusal.message.startswith("Invalid value for Lease length")
 
 
+def test_auto_scaling_has_no_setting_that_replaces_a_node() -> None:
+    left_out = {"rotation_enabled": True, "node_types": "r650", "max_node_age_seconds": 86400}
+    changes = {f"renewal_policy.{key}": value for key, value in left_out.items()}
+    [edit], refusals = checked_edits([Edit("autoscaling", changes)])
+    assert edit.changes == {}
+    assert {refusal.key for refusal in refusals} == changes.keys()
+
+
 def test_a_form_is_checked_and_written_by_its_model() -> None:
     form = COMPUTE_FORMS["server_setup"]
     written, refused = form.check(SETUP)

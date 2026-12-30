@@ -190,9 +190,7 @@ class AutoscalingDocument(Document):
         if pool is None:
             # A value of it was refused already, so nothing is saved.
             return
-        if pool.revision != self.revision:
-            raise PoolMoved
-        if pool.compute_revision not in (None, self._compute.revision):
+        if (pool.revision, pool.compute_revision) != (self.revision, self._compute.revision):
             raise PoolMoved
         self._policy = dict(pool.policy)
         self.after = flattened_pool(self._policy)

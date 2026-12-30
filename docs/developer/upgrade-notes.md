@@ -1590,6 +1590,12 @@ curl -fsS -X PATCH -H "$auth" -H "$json" "$account/values" -d '{
 - **Only what is named changes.** The old `PUT` of the defaults and of auto-scaling
   replaced every value. `null` returns a setting to its default, and one of a server to
   the value for every server.
+- **Names in auto-scaling:** `policy.configuration.<key>` is `cloudlab.<key>` or
+  `chameleon.<key>`, by the provider of the pool, and `policy.renewal_policy.<key>` is
+  `renewal_policy.<key>`. The other values of `policy` keep their names.
+- **A save that changes nothing does nothing.** With the old `PUT` of auto-scaling, the
+  same values sent again let a pool add servers again that had stopped, or waited,
+  because servers failed. Use `POST /admin/agent/compute-autoscaling/retry` for that.
 - **Lists and template parameters are texts:** node types and server setups are
   separated by commas, and `cloudlab.bindings` is JSON in a text.
 - **Refusals:** a save that is refused lists every setting at fault, with 422, also where

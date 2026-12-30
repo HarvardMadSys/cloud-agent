@@ -2975,6 +2975,28 @@ msgstr ""
 
 #: ../developer/upgrade-notes.md
 msgid ""
+"**Names in auto-scaling:** `policy.configuration.<key>` is "
+"`cloudlab.<key>` or `chameleon.<key>`, by the provider of the pool, and "
+"`policy.renewal_policy.<key>` is `renewal_policy.<key>`. The other values"
+" of `policy` keep their names."
+msgstr ""
+"**自动扩缩容中的名称**：`policy.configuration.<key>` 对应 `cloudlab.<key>` 或 "
+"`chameleon.<key>`（取决于服务器池的提供商），`policy.renewal_policy.<key>` 对应 "
+"`renewal_policy.<key>`。`policy` 的其他值名称不变。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**A save that changes nothing does nothing.** With the old `PUT` of auto-"
+"scaling, the same values sent again let a pool add servers again that had"
+" stopped, or waited, because servers failed. Use `POST /admin/agent"
+"/compute-autoscaling/retry` for that."
+msgstr ""
+"**没有更改的保存不起任何作用**。使用旧的自动扩缩容 `PUT` "
+"时，因服务器失败而停止或等待的服务器池，在再次收到相同的值后会重新添加服务器。现在请使用 `POST /admin/agent/compute-"
+"autoscaling/retry`。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
 "**Lists and template parameters are texts:** node types and server setups"
 " are separated by commas, and `cloudlab.bindings` is JSON in a text."
 msgstr "**列表和模板参数都是文本**：节点类型和服务器配置用逗号分隔，`cloudlab.bindings` 是写成文本的 JSON。"

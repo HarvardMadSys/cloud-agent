@@ -44,8 +44,8 @@ class PreparedPool:
     policy: Mapping[str, Any] = field(repr=False)
     #: The server setups the policy names, as each is now; without those that are not ready.
     setups: Mapping[str, Mapping[str, Any]] = field(repr=False)
-    #: The revision of the compute defaults it was filled in from, if it was.
-    compute_revision: int | None = None
+    #: The revision of the compute defaults, which fill in what a pool that is on lacks.
+    compute_revision: int
 
 
 @dataclass(frozen=True)
