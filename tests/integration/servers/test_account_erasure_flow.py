@@ -31,7 +31,7 @@ from cloud_agent.storage._sql.local_erasure import (
     _references,
     owner_tables,
 )
-from cloud_agent_host.environment_tests import environment_run_spec
+from cloud_agent_host.environment_run import environment_run_spec
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

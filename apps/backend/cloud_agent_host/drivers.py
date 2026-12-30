@@ -38,9 +38,16 @@ from cloud_agent_host.driver_errors import (
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.native_process_input import NativeProcessInput
+from cloud_agent_host.normalized_event import (
+    ERROR,
+    LIFECYCLE,
+    MESSAGE,
+    RAW,
+    NormalizedEvent,
+    one_of,
+)
 from cloud_agent_host.reply_preview import ReplyPreview
 from cloud_agent_host.request_meter import MeterRecord, TurnMeter
-from cloud_agent_host.runtimes import ERROR, LIFECYCLE, MESSAGE, RAW, NormalizedEvent, one_of
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_host.unreadable_fields import unreadable_text
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned

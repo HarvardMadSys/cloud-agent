@@ -18,11 +18,9 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from cloud_agent_host.harness_event import HarnessEvent
+from cloud_agent_host.normalized_event import LIFECYCLE
 from cloud_agent_shared.model_request import MODEL_REQUEST, REQUEST_MARKER, read_model_request
 from cloud_agent_shared.request_prefix import MAX_RECORD_BYTES, RECORD_MARKER, read_record
-
-#: ``runtimes.events.LIFECYCLE``, which would be a circular import.
-LIFECYCLE = "lifecycle"
 
 #: Prefix records waiting for the turn to read them. A repeated one says nothing new.
 MAX_PENDING_PREFIXES = 256

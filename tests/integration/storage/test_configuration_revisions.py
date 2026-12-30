@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.host_pool import enrol
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.host_pool_view import pool_snapshot
 from cloud_agent.domain.host_pool import hash_secret
@@ -74,7 +75,7 @@ async def test_settings_for_every_server_and_the_server_for_new_sandboxes_share_
         (3, {"agent_timeout_s": {"previous": 9000, "value": None}}),
         (4, {"active_host": {"previous": "runner-a", "value": None}}),
     ]
-    pool = await pool_snapshot(hosts)
+    pool = await pool_snapshot(partial_storage(host_pool=hosts))
     assert (pool.host_settings_revision, pool.host_settings, pool.active_host) == (4, {}, None)
 
 
@@ -100,7 +101,7 @@ async def test_a_servers_settings_and_its_turns_at_once_share_a_revision(
         (2, {"slots": {"previous": None, "value": 4}}),
         (3, {"slots": {"previous": 4, "value": None}}),
     ]
-    pool = await pool_snapshot(hosts)
+    pool = await pool_snapshot(partial_storage(host_pool=hosts))
     assert {host.host: host.settings_revision for host in pool.hosts} == {
         "runner-a": 3,
         "runner-b": 0,

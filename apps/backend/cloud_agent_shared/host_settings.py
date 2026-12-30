@@ -302,6 +302,9 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         minimum=60,
         maximum=86400,
         scope="sandbox_manager",
+        consequence=Consequence(
+            "Open terminals that have been idle for longer are closed.", when="lowered"
+        ),
     ),
     HostSetting(
         key="terminal_hard_ttl_s",
@@ -319,6 +322,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         # Bounds how long a terminal's credentials stay exposed.
         maximum=86400,
         scope="sandbox_manager",
+        consequence=Consequence("Open terminals that are older are closed.", when="lowered"),
     ),
     HostSetting(
         key="terminal_max_sessions",

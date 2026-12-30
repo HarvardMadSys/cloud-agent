@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 USAGE_METRICS: Final = ("tokens_in", "tokens_out", "cache_read", "cache_write", "reasoning")
 
@@ -86,3 +90,34 @@ class AdminUsageDay(BaseModel):
     since: datetime
     until: datetime
     usage: AdminUsageAggregate
+
+
+class UsageQueryUnavailable(Exception):
+    """The usage could not be read in time."""
+
+
+#: What usage can be summed by. ``bucket`` is the UTC day, week or month a turn was created in, and
+#: its first day names it.
+UsageKey = Literal["user_id", "model", "bucket", "thread_id"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UsageSelection:
+    """The turns created in ``[since, until)`` that match every filter given."""
+
+    since: datetime
+    until: datetime
+    user_id: str | None = None
+    model: str | None = None
+    runtime: str | None = None
+    repo: str | None = None
+    thread_ids: Sequence[str] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SummedUsage:
+    """The usage of a selection, every turn counted once in all and once by each key asked for."""
+
+    total: AdminUsageAggregate
+    #: A key without turns is absent. None is the key of turns that have none.
+    by: Mapping[UsageKey, Mapping[str | None, AdminUsageAggregate]]

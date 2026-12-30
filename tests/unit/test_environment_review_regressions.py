@@ -14,11 +14,11 @@ from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess, Ru
 from tests.unit.test_agent_sandbox_manager import _SlowSpawner, _Spawner, _wait_for
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
-from cloud_agent_host import environment_tests
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+from cloud_agent_host.service import environment_tests
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentAction,
@@ -359,7 +359,9 @@ def test_a_poll_claims_with_the_loops_proof_on_the_workers_client(monkeypatch):
     def second_proof(*_args, **_kwargs):
         raise AssertionError("the poll built a proof of its own")
 
-    monkeypatch.setattr("cloud_agent_host.environment_tests.claim_attestation", second_proof)
+    monkeypatch.setattr(
+        "cloud_agent_host.service.environment_tests.claim_attestation", second_proof
+    )
     with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://control") as client:
         claimed = environment_tests.claim_and_execute(
             backend=object(),

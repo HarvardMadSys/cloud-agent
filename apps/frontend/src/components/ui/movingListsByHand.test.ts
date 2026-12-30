@@ -61,10 +61,7 @@ describe('lists and sections that move', () => {
   it('ask a question in place inside Disclosing, or in the details of a SettingsRow', () => {
     const asks = (text: string) =>
       /<ConfirmInline\b/.test(text) && !/<Disclosing|\bdetails=\{/.test(text);
-    expect(filesWhere(asks)).toEqual([
-      // Asked in the place of the buttons that raised it.
-      'app/(agents)/admin/users/AccountActions.tsx',
-    ]);
+    expect(filesWhere(asks)).toEqual([]);
   });
 
   it('say which rows a group has, where they can come and go', () => {

@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 #: A longer text is recorded by this many of its first characters, its length and a hash.
 _AUDITED_CHARS = 4096
-_CUT = re.compile(r"… \([\d,]+ characters, SHA-256 [0-9a-f]{16}\)")
+_CUT = re.compile(r"… \(([\d,]+) characters, SHA-256 [0-9a-f]{16}\)")
 #: What an earlier release wrote in place of a secret.
 _REDACTED = "[redacted]"
 _MISSING = object()
@@ -29,18 +29,19 @@ def recorded_value(value: Any) -> Any:
 
     What is recorded already stays as it is.
     """
-    if not isinstance(value, str) or len(value) <= _AUDITED_CHARS or is_cut(value):
+    if not isinstance(value, str) or len(value) <= _AUDITED_CHARS or start_and_length(value):
         return value
     digest = hashlib.sha256(value.encode()).hexdigest()[:16]
     return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters, SHA-256 {digest})"
 
 
-def is_cut(recorded: Any) -> bool:
-    """Whether :func:`recorded_value` kept only the start of a text.
+def start_and_length(recorded: Any) -> tuple[str, int] | None:
+    """What :func:`recorded_value` kept of a text that it cut, and how long the text was.
 
     An earlier release recorded a longer text whole.
     """
-    return isinstance(recorded, str) and _CUT.fullmatch(recorded, _AUDITED_CHARS) is not None
+    found = _CUT.fullmatch(recorded, _AUDITED_CHARS) if isinstance(recorded, str) else None
+    return found and (recorded[:_AUDITED_CHARS], int(found[1].replace(",", "")))
 
 
 def _fields(

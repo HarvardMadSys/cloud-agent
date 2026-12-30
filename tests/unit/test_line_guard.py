@@ -20,7 +20,7 @@ from tests.support.runtime_lines import (
 )
 
 from cloud_agent_host.driver_errors import DriverError, StaleActivationWrite
-from cloud_agent_host.runtimes import MESSAGE, RAW
+from cloud_agent_host.normalized_event import MESSAGE, RAW
 
 
 class _Fault:

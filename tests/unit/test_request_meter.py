@@ -86,7 +86,7 @@ def test_a_turn_reports_each_prefix_once():
 
 
 def test_the_reported_event_type_is_the_runtimes_lifecycle():
-    from cloud_agent_host.runtimes.events import LIFECYCLE
+    from cloud_agent_host.normalized_event import LIFECYCLE
 
     assert request_meter.LIFECYCLE == LIFECYCLE
 

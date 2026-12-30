@@ -20,13 +20,13 @@ if TYPE_CHECKING:
     import httpx
 
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.ports.host_pool import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 def build_compute_runtime(
     *,
     repository: ComputeResourceRepository,
-    host_pool: HostPoolRepository,
+    store: Storage,
     http: httpx.AsyncClient,
 ) -> tuple[ComputeCommands, ComputeResourceWorker]:
     """Compose adapters outside the Host and HTTP layers."""
@@ -49,6 +49,6 @@ def build_compute_runtime(
         cloudlab_inventory=CloudLabNodeInventory(client=http),
         bootstrap=bootstrap,
     )
-    reconciler = ComputeReconciler(commands=commands, host_pool=host_pool, bootstrap=bootstrap)
-    autoscaler = CloudLabAutoscaler(repository=repository, host_pool=host_pool)
+    reconciler = ComputeReconciler(commands=commands, store=store, bootstrap=bootstrap)
+    autoscaler = CloudLabAutoscaler(repository=repository, store=store)
     return commands, ComputeResourceWorker(reconciler, autoscaler=autoscaler)

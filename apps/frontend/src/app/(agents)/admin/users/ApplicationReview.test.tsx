@@ -17,7 +17,7 @@ import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate
 import { LanguageMenu } from '@/test/locale';
 
 import AccountsPage from './page';
-import { AccountFacts } from './AccountFacts';
+import { AccountHistory } from './AccountHistory';
 import { timeWaited } from './accountStates';
 import { SameNameNotice } from './SameNameNotice';
 import { defaultRunningTurns } from '@/test/accounts';
@@ -281,7 +281,7 @@ describe('accounts with one name, and who reviewed them', () => {
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <AccountFacts account={named('bo', 'Bo', { reviewed_by: 'admin:01ADMIN' })} />
+        <AccountHistory account={named('bo', 'Bo', { reviewed_by: 'admin:01ADMIN' })} />
       </LocaleProvider>,
     );
 

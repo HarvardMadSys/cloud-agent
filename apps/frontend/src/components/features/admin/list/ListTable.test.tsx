@@ -180,6 +180,40 @@ describe('the rows', () => {
     expect(document.body).toHaveFocus();
   });
 
+  it('are returned to from a page that the menu of one led to', () => {
+    window.history.replaceState(null, '');
+    const items = (id: string) => [
+      { label: 'Rename', onSelect: vi.fn() },
+      { label: 'Open account', href: `#account-of-${id}` },
+    ];
+    const menus = [
+      {
+        key: 'id',
+        label: 'Server',
+        cell: ({ id }: Server) => (
+          <>
+            <RowName href={`#${id}`}>{id}</RowName>
+            <a href="#source">CloudLab</a>
+            <RowMenu label={`More for ${id}`} items={items(id)} />
+          </>
+        ),
+      },
+    ];
+    const choose = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'More for cedar' }));
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+    };
+    render(table({ columns: menus }));
+    choose('Rename');
+    fireEvent.click(within(row('cedar')).getByRole('link', { name: 'CloudLab' }));
+    expect(window.history.state?.openedRow).toBeUndefined();
+    choose('Open account');
+    cleanup();
+    render(table({ columns: menus }));
+    expect(screen.getByRole('link', { name: 'cedar' })).toHaveFocus();
+    window.history.replaceState(null, '');
+  });
+
   describe('on the way back, without the one that was opened', () => {
     const columns = [
       {

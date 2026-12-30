@@ -12,8 +12,8 @@ import { NO_SESSION } from './session';
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 322_595],
-  ['a task', '/(agents)/[jobId]/page', 528_942],
+  ['New task', '/(agents)/page', 320_597],
+  ['a task', '/(agents)/[jobId]/page', 527_247],
   ['the sign-in page', '/login/page', 172_392],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
@@ -69,20 +69,20 @@ async function routeNewcomer(page: Page, until: Promise<void> = Promise.resolve(
   return () => reads;
 }
 
-test('notifications come once the page is open, and the next step only for a newcomer', async ({
+test('notifications and the outline of Archived come once the page is open, and the next step only for a newcomer', async ({
   page,
 }) => {
-  const notifications = part('AgentNotifications');
+  const soon = [...part('AgentNotifications'), ...part('ArchiveOutline')];
   const row = part('GettingStarted');
   const requested = new Set<string>();
   page.on('request', (request) => {
-    const file = [...notifications, ...row].find((name) => request.url().endsWith(name));
+    const file = [...soon, ...row].find((name) => request.url().endsWith(name));
     if (file) requested.add(file);
   });
   const missing = (files: string[]) => files.filter((file) => !requested.has(file));
 
   await page.goto('/');
-  await expect.poll(() => missing(notifications)).toEqual([]);
+  await expect.poll(() => missing(soon)).toEqual([]);
   // Nor a little later, with what the page fetches ahead.
   await page.waitForTimeout(1_000);
   expect(missing(row)).toEqual(row);

@@ -293,7 +293,7 @@ test('Measurements keeps its place as the runs, their timings and their samples 
       await route.fulfill({ json: summary });
     },
   });
-  await page.goto('/admin/measurements');
+  await page.goto('/admin/measurements?view=samples');
   await expect(page.getByText('last run stopped')).toBeVisible();
   nameRuns();
   const samples = page.getByRole('heading', { name: 'Samples' });
@@ -312,8 +312,8 @@ const answerLast = (route: Route) =>
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
 
 /**
- * Opens Measurements, leaves it, and opens it again with the list of runs held, up to when the run
- * it showed last has been read again. The function returned lets the list of runs answer.
+ * Opens Measurements’ samples, leaves them, and returns to them with the list of runs held, up to
+ * when the run shown last has been read again. The function returned lets the list of runs answer.
  */
 async function secondVisit(
   page: Page,
@@ -340,10 +340,12 @@ async function secondVisit(
       await (typeof list === 'function' ? list(route) : route.fulfill({ json: list }));
     },
   });
-  await page.goto('/admin/measurements');
+  await page.goto('/admin/measurements?view=samples');
   await expect(sampleNames(page, 'File listing').first()).toBeVisible();
   await sections(page).getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
+  // The heading can be there before the address is, and Back would leave the site.
+  await expect(page).toHaveURL(/\/admin\/audit$/);
 
   hold = new Promise<void>((resolve) => {
     nameRuns = resolve;
@@ -352,7 +354,8 @@ async function secondVisit(
     page.waitForResponse((response) => response.url().includes('/profiling-runs/prun-1/summary')),
     page.waitForResponse((response) => response.url().includes('/measurements?run_id=prun-1')),
   ]);
-  await sections(page).getByRole('link', { name: 'Measurements' }).click();
+  // The section's own link opens the page's first view.
+  await page.goBack();
   await readAgain;
   await expect(page.getByRole('heading', { level: 1, name: 'Measurements' })).toBeVisible();
   return () => nameRuns();

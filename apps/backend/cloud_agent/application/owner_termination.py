@@ -222,7 +222,7 @@ async def _stop_work(
     generation = record[0]
     result = await storage.owner_work.end_owner_work(user_id)
     await close_released_residencies(
-        storage.host_pool,
+        storage,
         result.get("released_residencies") or [],
         result.get("stopping_turns") or [],
     )

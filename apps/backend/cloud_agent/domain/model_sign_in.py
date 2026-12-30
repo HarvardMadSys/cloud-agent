@@ -88,6 +88,7 @@ MODEL_SIGN_IN_GROUP = SettingGroup(
             KEY_AUTHORIZE_URL,
             "Authorization page",
             former_label="Authorization page URL",
+            search_words="code_challenge S256",
             default="",
             url=True,
             https_only=True,
@@ -103,6 +104,7 @@ MODEL_SIGN_IN_GROUP = SettingGroup(
             KEY_KEY_URL,
             "Key exchange address",
             former_label="Key exchange URL",
+            search_words="PKCE code_verifier",
             default="",
             url=True,
             https_only=True,
@@ -159,6 +161,7 @@ MODEL_SIGN_IN_GROUP = SettingGroup(
         Setting(
             KEY_SECRET,
             "Application secret",
+            search_words="X-Application-Secret",
             default="",
             secret=True,
             minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
