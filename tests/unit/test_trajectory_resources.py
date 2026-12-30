@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.domain.trajectory_resources import resource_records
+from cloud_agent_shared.trajectory.events.reader import EventReader
+from cloud_agent_shared.trajectory.events.resources import resource_records
 from cloud_agent_shared.trajectory.records import Note
 from cloud_agent_shared.trajectory.spans import fold
 

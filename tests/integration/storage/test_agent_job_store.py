@@ -2580,18 +2580,16 @@ async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
     )
     assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
 
-    assert await job_store.attempt_commands.append_event(
+    assert await job_store.attempt_commands.set_workspace_ready(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        event_type="lifecycle",
-        payload={"phase": "workspace_ready"},
+        ready=True,
     )
     assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is True
-    assert await job_store.attempt_commands.append_event(
+    assert await job_store.attempt_commands.set_workspace_ready(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        event_type="lifecycle",
-        payload={"phase": "workspace_preparing"},
+        ready=False,
     )
     assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
 

@@ -63,6 +63,7 @@ what has failed, then warnings.
 | Failed turns | Turns created in the last 24 hours ended failed; the server that had the most is named | Activity, filtered to them |
 | A lease | Its renewal was refused, or it ends within three days and is not renewed on its own. Red under 24 hours | The server |
 | A server operation | It stopped, may not have finished, or has not moved for six hours | The server |
+| Auto-scaling | It is stopped until an administrator acts: servers failed in a row, an operation on one of its servers needs a decision, or one server is chosen for new sandboxes. This line stands for the lines of the operations that stopped it. A line of its own, in red, says when it is not working: it is on, and nothing has looked at its servers for ten minutes | Auto-scaling on Servers |
 | Not set up | A group of settings that the deployment needs is not complete | Settings |
 | A security check | It failed. A missing alert webhook is named too | The setting that fixes it |
 | A sandbox deletion | It was requested over six hours ago and has not finished, or its automatic retries stopped | The sandbox |

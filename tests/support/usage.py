@@ -9,7 +9,6 @@ from tests.support.trajectories import attempt, totals
 
 from cloud_agent.domain.attempt_totals import TOKEN_COUNTS, TokenCounts, sum_tokens
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.domain.usage_sums import (
     USAGE_METRICS,
     AdminUsageAggregate,
@@ -20,6 +19,7 @@ from cloud_agent.domain.usage_sums import (
     UsageUnknownRows,
 )
 from cloud_agent.usage.admin_usage import merge_aggregates
+from cloud_agent_shared.trajectory.events.reader import EventReader
 from cloud_agent_shared.trajectory.records import ATTEMPT
 from cloud_agent_shared.trajectory.spans import fold
 
