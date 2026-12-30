@@ -6,6 +6,16 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+from cloud_agent_host.cli_connection import (
+    EMPTY_RUNTIME_MCP_CONFIG,
+    ExactBaseUrl,
+    ResponsesViaChatUrl,
+    RuntimeConnectionUnsupportedError,
+    RuntimeMCPConfig,
+    SubscriptionBaseUrl,
+    compat_launch,
+    openai_base_url,
+)
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_host.observe.tool_windows import HOOK_PHASES, HOOK_TIMEOUT_S, hook_command
 from cloud_agent_host.shortened_record import ShortenedRecord
@@ -17,18 +27,7 @@ from cloud_agent_shared.protocol_compat import (
 from cloud_agent_shared.runtime_catalog import CODEX
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME, SANDBOX_TOOLS_LIMIT_S
 
-from ..base import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    MCP_TOKEN_ENV,
-    AgentRuntime,
-    ExactBaseUrl,
-    ResponsesViaChatUrl,
-    RuntimeConnectionUnsupportedError,
-    RuntimeMCPConfig,
-    SubscriptionBaseUrl,
-    compat_launch,
-    openai_base_url,
-)
+from ..base import MCP_TOKEN_ENV, AgentRuntime
 
 
 @dataclass(frozen=True)

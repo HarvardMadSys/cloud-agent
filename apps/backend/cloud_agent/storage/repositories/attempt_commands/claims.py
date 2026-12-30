@@ -36,7 +36,6 @@ from cloud_agent.storage._sql.hosts import (
 )
 from cloud_agent.storage._sql.jobs import (
     QUALIFIED_JOB_COLUMNS,
-    fail_discontinuous_follow_ups,
     runnable_queued_turn,
 )
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
@@ -56,7 +55,12 @@ from cloud_agent.storage._sql.turn_caps import (
     owner_has_running_place,
     owners_at_running_cap,
 )
-from cloud_agent.storage._sql.turn_ledger import HandedBack, end_attempt
+from cloud_agent.storage._sql.turn_ledger import (
+    ContextFoundLost,
+    HandedBack,
+    end_attempt,
+    end_turns,
+)
 from cloud_agent.storage._sql.turn_tries import unserved_sql
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
@@ -859,7 +863,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
     @override
     async def sweep_queued_follow_ups(self) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
-            await fail_discontinuous_follow_ups(conn)
+            await end_turns(conn, ContextFoundLost())
 
     @override
     async def claim_job(

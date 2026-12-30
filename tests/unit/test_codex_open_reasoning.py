@@ -8,8 +8,9 @@ from dataclasses import replace
 import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
+from cloud_agent_host.cli_connection import ResponsesViaChatUrl
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import CodexRuntime, ResponsesViaChatUrl
+from cloud_agent_host.runtimes import CodexRuntime
 from cloud_agent_host.runtimes.live import driver_for
 
 

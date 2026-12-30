@@ -20,7 +20,7 @@ import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
 import { ShareBar } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
-import { TIMING_SWATCH } from './palette';
+import { TIMING_SWATCH } from '@/design/colors/context';
 import { TIMING_DOM_MAX, TIMING_ORDER, bandAt, stripBands, stripGradient } from './timingModel';
 
 const LABEL: Record<TimingKind, TranslationKey> = {

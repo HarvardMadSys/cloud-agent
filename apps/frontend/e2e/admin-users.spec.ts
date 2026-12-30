@@ -158,7 +158,9 @@ test('Users follows the Overview in the admin sections, and its filter survives 
     .click();
   await expect(page).toHaveURL(/\/admin\/users\?status=pending$/);
   await expect(page.getByText('lead@example.test')).toHaveCount(0);
-  expect(listed.at(-1)?.searchParams.get('status')).toBe('pending');
+  // Security's list of administrators is read ahead, from the same address.
+  const users = listed.filter((url) => !url.searchParams.has('admin'));
+  expect(users.at(-1)?.searchParams.get('status')).toBe('pending');
 
   await page.reload();
   await expect(

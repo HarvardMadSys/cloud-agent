@@ -1,5 +1,10 @@
-import { type Locator, type Page } from '@playwright/test';
-import { overviewAnswers, overviewUser, routeOverview } from './adminOverviewFixtures';
+import { type Page } from '@playwright/test';
+import {
+  captchaSettings,
+  overviewAnswers,
+  overviewUser,
+  routeOverview,
+} from './adminOverviewFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
@@ -55,15 +60,6 @@ async function betweenDays(page: Page) {
     }),
   );
   return Math.min(...words.slice(1).map(({ left }, index) => left - words[index].right));
-}
-
-/** Opens the checklist, which is folded under its count. */
-async function openChecklist(page: Page): Promise<Locator> {
-  const checklist = part(page, 'Security checklist');
-  await checklist.locator('summary').click();
-  const checks = checklist.getByRole('list', { name: 'Security checks' }).getByRole('listitem');
-  await expect(checks.first()).toBeVisible();
-  return checks;
 }
 
 test.beforeEach(({ page }) => routeOverview(page));
@@ -246,113 +242,28 @@ test.describe('beside the task list at 1,100px', () => {
     ).toHaveAttribute('href', `/admin/users/${overviewUser(0).id}`);
   });
 
-  test("each check's status, line and link sit on one row, on one baseline", async ({ page }) => {
-    const answers = overviewAnswers()[CHECKS];
-    const signup = { ...answers.checks[0], status: 'failed', approval: 'domains' };
+  test('a failed captcha check opens the empty field, focused', async ({ page }) => {
+    const checks = overviewAnswers()[CHECKS];
     await routeOverview(page, {
       [CHECKS]: {
-        ...answers,
-        checks: [{ ...signup, provider_approves: true }, ...answers.checks.slice(1)],
+        ...checks,
+        checks: checks.checks.map((check) =>
+          check.id === 'captcha'
+            ? { ...check, status: 'failed', configured: false, site_key_set: false }
+            : check,
+        ),
       },
+      '/admin/agent/settings': captchaSettings(false),
     });
     await page.goto('/admin');
-    const checks = await openChecklist(page);
-    await expect(checks).toHaveCount(6);
-    for (const check of await checks.all()) {
-      const [status, , line, link] = await check
-        .locator(':scope > *')
-        .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
-      // Baseline-aligned in one grid row: the tops differ by a few pixels at most.
-      expect(Math.abs(line - status)).toBeLessThan(6);
-      expect(Math.abs(link - status)).toBeLessThan(6);
-      // Every piece is 14px on a 20px line, so equal tops are equal baselines.
-      const tops = await check.evaluate((element) => {
-        const words = element.querySelector('[aria-hidden="true"]')!.nextSibling!;
-        return [words, element.querySelector('p')!].map((node) => {
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          return range.getClientRects()[0].top;
-        });
-      });
-      expect(Math.abs(tops[0] - tops[1])).toBeLessThan(0.5);
-    }
-    const [approval, provider] = await checks.first().getByRole('link').all();
-    await expect(approval).toHaveText('Approval settings');
-    await expect(provider).toHaveText('Provider approval setting');
-    const [first, second] = [(await approval.boundingBox())!, (await provider.boundingBox())!];
-    expect(second.x).toBe(first.x);
-    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+    await part(page, 'Needs attention')
+      .getByRole('link', { name: 'Set up: Security check failed: Captcha' })
+      .click();
+    const field = 'application-setting-accounts.turnstile_secret_key';
+    await expect(page).toHaveURL((url) => url.hash === `#${field}`);
+    await expect(page.locator(`[id="${field}"]`)).toBeFocused();
   });
-
-  for (const { missing, field, captcha, secretSaved } of [
-    {
-      missing: 'the secret key',
-      field: 'accounts.turnstile_secret_key',
-      captcha: { status: 'failed', configured: false, site_key_set: false },
-      secretSaved: false,
-    },
-    {
-      missing: 'only the site key',
-      field: 'accounts.turnstile_site_key',
-      captcha: { status: 'passed', configured: true, site_key_set: false },
-      secretSaved: true,
-    },
-  ]) {
-    test(`with ${missing} empty, the captcha check opens that field, focused`, async ({ page }) => {
-      const checks = overviewAnswers()[CHECKS];
-      await routeOverview(page, {
-        [CHECKS]: {
-          ...checks,
-          checks: checks.checks.map((check) =>
-            check.id === 'captcha' ? { ...check, ...captcha } : check,
-          ),
-        },
-        '/admin/agent/settings': captchaSettings(secretSaved),
-      });
-      await page.goto('/admin');
-      if (captcha.status === 'failed') {
-        await part(page, 'Needs attention')
-          .getByRole('link', { name: 'Set up: Security check failed: Captcha' })
-          .click();
-      } else {
-        await openChecklist(page);
-        await page.getByRole('link', { name: 'Captcha settings' }).click();
-      }
-      await expect(page).toHaveURL(
-        new RegExp(
-          `/admin/settings\\?tab=accounts#application-setting-${field.replaceAll('.', '\\.')}$`,
-        ),
-      );
-      await expect(page.locator(`[id="application-setting-${field}"]`)).toBeFocused();
-    });
-  }
 });
-
-function captchaSettings(secretSaved: boolean) {
-  const field = { category: 'Accounts', kind: 'string', default: '' };
-  return {
-    revision: 1,
-    definitions: [
-      {
-        ...field,
-        key: 'accounts.turnstile_site_key',
-        label: 'Turnstile site key',
-        secret: false,
-        description: 'Public; shown to the sign-up and phone-code forms.',
-      },
-      {
-        ...field,
-        key: 'accounts.turnstile_secret_key',
-        label: 'Turnstile secret key',
-        secret: true,
-        description: 'When empty, captcha is not checked.',
-      },
-    ],
-    values: { 'accounts.turnstile_site_key': '', 'accounts.turnstile_secret_key': null },
-    secret_configured: { 'accounts.turnstile_secret_key': secretSaved },
-    setup: { required: false, groups: [], bootstrap_missing: [] },
-  };
-}
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 }, isMobile: true, hasTouch: true });
@@ -361,7 +272,7 @@ test.describe('on a phone', () => {
     page,
   }) => {
     await page.goto('/admin');
-    const found = await boxes(page, ['Needs attention', ...LOWER, 'Security checklist']);
+    const found = await boxes(page, ['Needs attention', ...LOWER]);
     for (const [index, box] of found.entries()) {
       expect(box.x).toBe(found[0].x);
       if (index > 0) expect(box.y).toBeGreaterThan(found[index - 1].y);

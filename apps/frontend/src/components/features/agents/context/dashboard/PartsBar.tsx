@@ -4,7 +4,7 @@
 // its own stretch of it. A change of the numbers then slides every joint to its new place on one
 // spring, and nothing is stretched or laid out again.
 
-import { HATCH } from './palette';
+import { HATCH } from '@/design/colors/context';
 
 export interface BarPart {
   key: string;

@@ -6,6 +6,7 @@ import { bucketLabel, tickIndexes } from '@/lib/api/usagePresent';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import type { OperatorModelUsage } from '@/lib/api/adminOperatorModels';
 import { formatUsd } from '@/lib/money';
+import { dayBar } from '@/design/colors/charts';
 
 import { costByDay } from './connectionForm';
 
@@ -49,7 +50,7 @@ export function CostChart({
           >
             {cost > 0 ? (
               <span
-                className={`block w-full max-w-16 rounded-t transition-colors motion-reduce:transition-none ${index === shown ? 'bg-foreground' : 'bg-muted group-hover:bg-foreground'}`}
+                className={`block w-full max-w-16 rounded-t transition-colors motion-reduce:transition-none ${dayBar(index === shown, false, cost, 'cost')}`}
                 style={{ height: `${Math.max(2, (cost / peak) * 100)}%` }}
               />
             ) : null}

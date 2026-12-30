@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.github_relay_env import relay_configured
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch_record import LaunchRecord
 
 #: The REST equivalents of ``gh`` subcommands that use GraphQL, which the relay refuses.
 _REST = """\
@@ -47,7 +47,7 @@ _FILE_MODES = (
 )
 
 
-def _coauthor_lines(launch: ResidentLaunch, *, coauthor_trailer: bool) -> list[str]:
+def _coauthor_lines(launch: LaunchRecord, *, coauthor_trailer: bool) -> list[str]:
     if not launch.git_coauthor or not coauthor_trailer:
         return []
     return [
@@ -56,7 +56,7 @@ def _coauthor_lines(launch: ResidentLaunch, *, coauthor_trailer: bool) -> list[s
     ]
 
 
-def _instructions_without_relay(launch: ResidentLaunch, *, coauthor_trailer: bool) -> str:
+def _instructions_without_relay(launch: LaunchRecord, *, coauthor_trailer: bool) -> str:
     """What to say when this host does not send GitHub through the relay.
 
     The placeholder credential is then rejected, but the parent and base branch are local.
@@ -82,7 +82,7 @@ def _instructions_without_relay(launch: ResidentLaunch, *, coauthor_trailer: boo
     return "\n".join(lines) + "\n"
 
 
-def _multi_repo_instructions(launch: ResidentLaunch, *, coauthor_trailer: bool) -> str:
+def _multi_repo_instructions(launch: LaunchRecord, *, coauthor_trailer: bool) -> str:
     mount_lines = [
         f"- `/workspace/{mount}/` -> `{repo}` (`origin` is `https://github.com/{repo}.git`)"
         for mount, repo in launch.github_repositories
@@ -137,7 +137,7 @@ def _multi_repo_instructions(launch: ResidentLaunch, *, coauthor_trailer: bool) 
     return "\n".join(lines) + "\n"
 
 
-def platform_instructions(launch: ResidentLaunch, *, coauthor_trailer: bool) -> str:
+def platform_instructions(launch: LaunchRecord, *, coauthor_trailer: bool) -> str:
     """The instructions for one member. Without a repository to act on, they are about files alone.
 
     ``coauthor_trailer`` is false for a CLI that adds the trailer itself.

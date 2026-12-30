@@ -8,7 +8,7 @@ import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { CallGroup } from './callGroups';
 import { failedCount, sectionDuration } from './planSections';
-import { TOOL_INK } from './TrajectoryStepRow';
+import { TOOL_INK } from '@/design/colors/trajectory';
 import { stepLabel } from './trajectoryStepText';
 
 export function CallGroupHeader({

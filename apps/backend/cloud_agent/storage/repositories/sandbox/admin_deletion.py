@@ -26,10 +26,7 @@ from cloud_agent.storage._sql.hosts import (
     RECLAIMED_HOST_SQL,
     UNCONTAINED_GROUP_SQL,
 )
-from cloud_agent.storage._sql.jobs import (
-    fail_unrunnable_follow_ups,
-    try_lock_queued_turns,
-)
+from cloud_agent.storage._sql.jobs import try_lock_queued_turns
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLAIM_DUE_DELETION_SQL,
     COMPLETE_ADMIN_DELETION_SQL,
@@ -43,6 +40,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RESUME_ADMIN_DELETION_SQL,
     SET_ADMIN_ARCHIVED_GROUP_SQL,
 )
+from cloud_agent.storage._sql.turn_ledger import ContextLost, end_turns
 from cloud_agent.storage.repositories.sandbox._common import (
     _GROUP_WORK_PENDING_SQL,
     SandboxRepositoryBase,
@@ -959,9 +957,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 sandbox_id,
             )
             for member in members:
-                await fail_unrunnable_follow_ups(
-                    conn, thread_id=member["thread_id"], cause=_DELETED_CAUSE
-                )
+                await end_turns(conn, ContextLost(member["thread_id"], _DELETED_CAUSE))
             await self._report_deletion_result(
                 conn,
                 request_id=request_id,
@@ -1141,9 +1137,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             sandbox_id,
         )
         for member in members:
-            await fail_unrunnable_follow_ups(
-                conn, thread_id=member["thread_id"], cause=_DELETED_CAUSE
-            )
+            await end_turns(conn, ContextLost(member["thread_id"], _DELETED_CAUSE))
         await self._report_deletion_result(
             conn,
             request_id=request_id,
