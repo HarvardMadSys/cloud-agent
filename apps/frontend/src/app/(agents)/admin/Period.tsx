@@ -58,7 +58,8 @@ export function Period({
         if (next !== 'linked') onChange(Number(next));
       }}
       options={linked ? [{ value: 'linked', label: windowDays(window) }, ...PERIODS] : PERIODS}
-      className="ui-input w-[8.25rem] shrink-0 px-2.5 text-[13px]"
+      // Of one width whatever is chosen, but two days that have their years need more.
+      className={`ui-input ${linked ? 'w-auto min-w-[8.25rem]' : 'w-[8.25rem]'} shrink-0 px-2.5 text-[13px]`}
     />
   );
 }

@@ -1,5 +1,5 @@
 // The columns of Users › People. A row opens the account's own page.
-import { saysYear } from '@/components/features/admin/dates';
+import { timeWrap } from '@/components/features/admin/list/listFolds';
 import { RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Badge } from '@/components/ui/Badge';
@@ -101,13 +101,8 @@ function TeamsCell({ account: { teams } }: { account: AccountEntry }) {
 function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const t = useT();
   if (!value) return <span className="text-muted">{t(never)}</span>;
-  // One with its year is too wide for one line of a narrow list, so its clock may stand below.
   return (
-    <span
-      className={
-        saysYear(new Date(value)) ? 'break-keep [overflow-wrap:normal]' : 'whitespace-nowrap'
-      }
-    >
+    <span className={timeWrap(value)}>
       <ListedTime value={value} />
     </span>
   );

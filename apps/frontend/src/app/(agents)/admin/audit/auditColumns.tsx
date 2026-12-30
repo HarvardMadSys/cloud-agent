@@ -1,5 +1,5 @@
 import { listTime } from '@/components/features/admin/dates';
-import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { PHONE_LINE, timeWrap } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 
@@ -110,7 +110,7 @@ export function auditColumns({
       width: 'w-40 list-phone:w-32',
       bones: ['w-24'],
       cell: (entry) => (
-        <Time value={entry.created_at} className="whitespace-nowrap text-muted">
+        <Time value={entry.created_at} className={`${timeWrap(entry.created_at)} text-muted`}>
           {listTime(entry.created_at)}
         </Time>
       ),
