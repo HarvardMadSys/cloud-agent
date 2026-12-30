@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,9 +20,6 @@ from tests.unit.test_compute_autoscale import (
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_pool_failures import counted_failures, failure_pause
-
-if TYPE_CHECKING:
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
 
 pytestmark = pytest.mark.asyncio
 
@@ -60,8 +57,9 @@ async def _pass(repository: Repository, alert: AsyncMock, *, waiting: int = 0) -
         if item["state"] == "active"
     ]
     await CloudLabAutoscaler(
-        repository=cast("ComputeResourceRepository", repository),
-        store=partial_storage(host_pool=HostPool(hosts=hosts, runnable=waiting)),
+        store=partial_storage(
+            compute_resources=repository, host_pool=HostPool(hosts=hosts, runnable=waiting)
+        ),
         expected_deployment_sha="deployment-sha",
         alert=alert,
     ).reconcile()

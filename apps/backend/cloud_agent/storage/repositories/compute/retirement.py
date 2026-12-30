@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, override
+from typing import Any
 
 from cloud_agent.domain.compute import ReleaseBlock, provider_resource_absent
 from cloud_agent.domain.sandbox_group import DeletionState
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
@@ -21,10 +20,9 @@ from cloud_agent.storage.repositories.compute._common import (
 )
 
 
-class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class RetirementMixin(ComputeRepositoryBase):
     """Retirement, its impact, and the release that commits it."""
 
-    @override
     async def begin_retirement(
         self,
         *,
@@ -33,6 +31,7 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> dict[str, Any]:
+        """Close new dependencies before observing retirement blockers."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             if generation is not None:
@@ -142,18 +141,18 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
             "release_committed": allocation["release_committed_at"] is not None,
         }
 
-    @override
     async def retirement_impact(self, allocation_id: str) -> dict[str, Any]:
+        """Read the complete allocation scope and retained-state blockers."""
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             return await self._retirement_impact(conn, allocation_id)
 
-    @override
     async def commit_release(
         self, *, allocation_id: str, operation_id: str, generation: int, worker_id: str
     ) -> dict[str, Any]:
+        """Commit release after atomic dependency checks, or settle one already gone upstream."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
