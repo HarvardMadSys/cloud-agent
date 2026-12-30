@@ -22,6 +22,7 @@ from cloud_agent.api import admin_github_app as api
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.application import github_app_manifest as flow
+from cloud_agent.setting_definition import SettingsRevisionConflict
 
 START = "/admin/agent/source-control/github-app/manifest"
 FINISH = "/admin/agent/source-control/github-app/manifest/finish"
@@ -57,7 +58,12 @@ class FakeSettings:
         #: Who each update was recorded as.
         self.authors: list[tuple[str, str]] = []
 
+    async def read_settings(self):
+        return self.revision, deepcopy(self.values)
+
     async def update_settings(self, changes, *, actor_id, admin_ip, expected_revision=None):
+        if expected_revision is not None and expected_revision != self.revision:
+            raise SettingsRevisionConflict
         self.values.update(changes)
         self.writes.append(dict(changes))
         self.authors.append((actor_id, admin_ip))
@@ -299,6 +305,63 @@ async def test_finish_saves_every_credential_in_one_write_and_answers_none(githu
     assert audit["action"] == "agent.source_control.github_app_created"
     assert audit["details"]["app_id"] == 4436561
     assert _CLIENT_SECRET not in json.dumps(audit, default=str)
+
+
+def _configure(store: _Store, app_id: str) -> None:
+    """What another administrator, or another replica, saves."""
+    store.settings.values["github_app_id"] = app_id
+    store.settings.revision += 1
+
+
+@pytest.mark.parametrize("before", ["", "77"])
+async def test_an_app_configured_after_the_start_is_not_replaced(github, before):
+    store = _Store()
+    if before:
+        _configure(store, before)
+        settings.apply_settings(*await store.settings.read_settings())
+    started = await _start(store, replace=bool(before))
+    _configure(store, "88")
+
+    response = await _post(store, FINISH, {"code": "a1b2c3", "state": started["state"]})
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"]["type"] == "github_app_changed"
+    assert github.requests == [] and store.settings.writes == []
+    assert store.settings.values["github_app_id"] == "88"
+
+
+async def test_the_app_that_was_to_be_replaced_is(github):
+    store = _Store()
+    _configure(store, "77")
+    settings.apply_settings(*await store.settings.read_settings())
+    started = await _start(store, replace=True)
+
+    response = await _post(store, FINISH, {"code": "a1b2c3", "state": started["state"]})
+
+    assert response.status_code == 201, response.text
+    assert store.settings.values["github_app_id"] == "4436561"
+
+
+async def test_an_app_configured_during_the_exchange_is_kept_and_the_new_one_named(
+    github, monkeypatch
+):
+    store = _Store()
+    started = await _start(store)
+
+    def configured_meanwhile(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            _configure(store, "88")
+        return github.handler(request)
+
+    monkeypatch.setattr(flow, "github_transport", lambda: httpx.MockTransport(configured_meanwhile))
+    response = await _post(store, FINISH, {"code": "a1b2c3", "state": started["state"]})
+
+    assert response.status_code == 409
+    error = response.json()["detail"]["error"]
+    assert error["type"] == "github_app_changed"
+    assert "delete it at https://github.com/apps/example-agents" in error["message"]
+    assert _CLIENT_SECRET not in response.text
+    assert store.settings.values["github_app_id"] == "88" and store.audit.calls == []
 
 
 async def test_a_bot_github_does_not_name_yet_leaves_the_co_author_alone(github):
