@@ -11,6 +11,7 @@ import {
   describeResult,
   describeRow,
   describeStale,
+  recordedChanges,
 } from './describe';
 import { recordNames } from './recordNames';
 
@@ -761,6 +762,32 @@ describe('an entry in a list', () => {
       'Cloud account: conn-gone (removed) → Lab account',
     ]);
     expect(account('conn-lab', 'conn-new')).toEqual(['Cloud account: Lab account → conn-new']);
+  });
+
+  it('names a setting as the document has it that the action changes', () => {
+    const enabled = { previous: false, value: true };
+    const known = [
+      { document: 'sandbox-archive', key: 'enabled', label: 'Archive to S3' },
+      { document: 'autoscaling', key: 'enabled', label: 'Auto-scaling' },
+      { document: 'lease', key: 'enabled', label: 'Renew automatically' },
+      { document: 'lease', key: 'reason', label: 'Reason given' },
+      { document: 'server', key: 'slots', label: 'Turns at once' },
+    ];
+    const values = (action: string, changes: object) =>
+      describeRow(entry(action, { changes }), known).values;
+    expect(values('agent.compute.allocation.policy', { enabled })).toEqual([
+      'Renew automatically: Off → On',
+    ]);
+    expect(values('agent.compute.cloudlab_autoscaling.set', { enabled })).toEqual([
+      'Auto-scaling: Off → On',
+    ]);
+    // Of a lease alone.
+    const reason = { previous: null, value: 'Left' };
+    expect(values('agent.compute.defaults.set', { reason })).toEqual(['reason: Not set → Left']);
+    const slots = entry('agent.runner_host.set_slots', {
+      changes: { slots: { previous: 6, value: 8 } },
+    });
+    expect(recordedChanges(slots, known)[0].field).toBe('Turns at once');
   });
 
   it('writes a port as a port', () => {

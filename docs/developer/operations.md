@@ -166,7 +166,9 @@ The (i) also says when the setting was changed last and by whom. **History** the
 lists every value it has had, with who saved it, when and with which note. **Use
 again** puts an earlier value into the setting, where it waits for the review.
 Of a credential the history says only when it was set, replaced or removed, and of
-a text over 4,096 characters it has the start; neither can be used again.
+a text over 4,096 characters it has the start; neither can be used again. A
+server's **Settings** and **Lease** tabs have the same for the values of that
+server alone.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
@@ -2867,21 +2869,21 @@ session and CLI process, and members run turns concurrently.
 
 #### Execution slots
 
-Set a host's concurrency in its server's settings (**Turns at once**), or with
-`PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`; `null` returns
-it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
+Set a host's concurrency on its server's **Settings** tab (**Turns at once**), or
+with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
+field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
 task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
 
-Saving is not applying, and the page shows the difference. Claims admit against
-the lower of the saved number and the host's reported `slots_total`, so lowering
-takes effect at once (running turns finish as _finishing_), while raising waits
-for the host to confirm (_applying N_). An offline host shows _N not applied_.
-The page has no reset; only the API's `null` returns the host to its
-environment value.
+Saving is not applying, and the server's page shows the difference. Claims admit
+against the lower of the saved number and the host's reported `slots_total`, so
+lowering takes effect at once (running turns finish as _finishing_), while raising
+waits for the host to confirm (_applying N_). An offline host shows _N not
+applied_. The **Settings** tab names every value that is _Not in use yet_, and
+behind its (i) the one that is.
 
 #### Member process cleanup
 
@@ -3018,9 +3020,10 @@ kept_) and an ordinary removal finishes once that clears.
 **Admin → Settings → Sandboxes** holds the sandbox and workspace limits
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
-and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's settings overrides them for that server. A server's value wins over
-the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
+and terminal limits (the less common ones under Advanced). The **Settings** tab
+of a server gives that server values of its own, under **Only on this server**, and
+**Use here too** returns one to the value for every server. A server's value wins
+over the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
 §_Sandbox settings from the admin pages_ lists the keys, the precedence and the
 initial variables; once imported, `.env` edits have no effect.
 
