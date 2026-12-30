@@ -25,7 +25,7 @@ from cloud_agent.api import admin_operator_models, model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.model_connections import ModelStatusView
-from cloud_agent.application.model_connection_check import CHECK_MESSAGES, CHECKS_PER_HOUR
+from cloud_agent.application.models.model_connection_check import CHECK_MESSAGES, CHECKS_PER_HOUR
 from cloud_agent.domain.model_connections import FAILED, ModelConnectionConflict
 from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import MAX_MODELS, PROTOCOLS
@@ -330,7 +330,7 @@ def _over_the_limit(world: _World) -> Callable[[], None]:
 
 def _slow(world: _World) -> Callable[[], None]:
     """No check of a model ends in the time a save has."""
-    from cloud_agent.application import model_connection_save as save
+    from cloud_agent.application.models import model_connection_save as save
 
     limit = save.SAVE_TIMEOUT_S
     world.monkeypatch.setattr(save, "SAVE_TIMEOUT_S", 0.01)

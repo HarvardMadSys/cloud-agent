@@ -9,7 +9,7 @@ import asyncio
 import secrets
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
+from cloud_agent.application.models.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.residency import end_stale_residencies
 from cloud_agent.domain.operator_models import first_usable_model, model_notes, shown_prices
 from cloud_agent.logging_utils import get_logger
@@ -17,7 +17,7 @@ from cloud_agent.logging_utils import get_logger
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.operator_models")
 
 
 def new_operator_connection_id() -> str:

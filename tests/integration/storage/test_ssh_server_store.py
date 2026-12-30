@@ -10,7 +10,7 @@ import asyncpg
 import pytest
 from tests.support.ssh_keys import host_key
 
-from cloud_agent.application.ssh_servers import push_ssh_access
+from cloud_agent.application.integrations.ssh_servers import push_ssh_access
 from cloud_agent.domain.ssh_servers import SshServerConflict, SshServerUnavailable
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
