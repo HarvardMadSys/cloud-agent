@@ -15,6 +15,7 @@ from tests.support.local_accounts import (
     make_account,
 )
 from tests.support.saved_settings import save_settings
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
@@ -44,7 +45,7 @@ class _Flows:
             self.notices.append(record.id)
 
         self.flows = LocalAccountFlows(
-            storage.local_accounts,
+            storage,
             web_base_url=lambda: "https://agent.example.edu",
             send=self.mail.append,
             notify_admins=notify,
@@ -199,14 +200,14 @@ async def test_every_identity_records_what_verified_it(storage, pool):
 
     linked = await make_account(storage, "linked@example.edu")
     operator = await create_account(
-        storage.local_accounts,
+        storage,
         email="ops@example.edu",
         login_name=None,
         password=PASSWORD,
         admin=False,
     )
     named = await create_account(
-        storage.local_accounts, email=None, login_name="named", password=PASSWORD, admin=False
+        storage, email=None, login_name="named", password=PASSWORD, admin=False
     )
     phone = tokens.new_account_id()
     assert await storage.local_accounts.create_phone_account(
@@ -796,7 +797,7 @@ async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(stora
     assert claimed is not None
     dying = _CrashingMailer(crash_after=2)
     with pytest.raises(RuntimeError):
-        await send_broadcast(accounts, dying, claimed)
+        await send_broadcast(partial_storage(local_accounts=accounts), dying, claimed)
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_local_broadcasts SET claimed_at = NOW() - INTERVAL '1 hour' "
@@ -806,7 +807,9 @@ async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(stora
     resumed = await accounts.claim_due_broadcast()
     assert resumed is not None
     takeover = _CrashingMailer()
-    assert await send_broadcast(accounts, takeover, resumed) == "sent"
+    assert (
+        await send_broadcast(partial_storage(local_accounts=accounts), takeover, resumed) == "sent"
+    )
     # Every reader exactly once: what the first sender handed over was recorded.
     assert len(dying.sent) == 2 and len(takeover.sent) == 2
     assert sorted(dying.sent + takeover.sent) == [f"reader{i}@example.edu" for i in range(4)]
@@ -832,7 +835,10 @@ async def test_a_stalled_sender_stops_once_another_took_its_claim(storage, pool)
     current = await accounts.claim_due_broadcast()
     assert current is not None and current["claim_token"] != stalled["claim_token"]
     late = _CrashingMailer()
-    assert await send_broadcast(accounts, late, stalled) == "claim_lost"
+    assert (
+        await send_broadcast(partial_storage(local_accounts=accounts), late, stalled)
+        == "claim_lost"
+    )
     assert late.sent == []
     pending = await accounts.pending_broadcast_recipients(broadcast_id=broadcast_id, limit=5)
     assert not await accounts.record_broadcast_results(
@@ -847,7 +853,7 @@ async def test_a_stalled_sender_stops_once_another_took_its_claim(storage, pool)
         is None
     )
     holder = _CrashingMailer()
-    assert await send_broadcast(accounts, holder, current) == "sent"
+    assert await send_broadcast(partial_storage(local_accounts=accounts), holder, current) == "sent"
     assert sorted(holder.sent) == [f"stalled{i}@example.edu" for i in range(3)]
 
 
@@ -863,7 +869,9 @@ async def test_a_message_tencent_ses_cannot_take_is_recorded_with_why(storage, m
     claimed = await accounts.claim_due_broadcast()
     assert claimed is not None
     mailer = _CrashingMailer()
-    assert await send_broadcast(accounts, mailer, claimed) == "failed"
+    assert (
+        await send_broadcast(partial_storage(local_accounts=accounts), mailer, claimed) == "failed"
+    )
     assert mailer.sent == []
     found = await accounts.broadcast_detail(broadcast_id=claimed["id"], limit=5, offset=0)
     assert found is not None

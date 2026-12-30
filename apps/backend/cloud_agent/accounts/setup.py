@@ -9,17 +9,20 @@ already read everything beside it.
 from __future__ import annotations
 
 import secrets
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from cloud_agent.logging_utils import get_logger
-
-if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import LocalAccountRepository
 
 logger = get_logger(__name__)
 
 #: Read off a log and typed by hand, so no 0/O or 1/I.
 SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+class _SetupCodes(Protocol):
+    """Where the code is kept: ``Storage.local_accounts``."""
+
+    async def setup_code(self, new_code: str) -> str | None: ...
 
 
 def new_setup_code() -> str:
@@ -33,7 +36,7 @@ def normalize_setup_code(value: str) -> str:
     return value.strip().upper().replace(" ", "")
 
 
-async def announce_setup_code(accounts: LocalAccountRepository) -> None:
+async def announce_setup_code(accounts: _SetupCodes) -> None:
     """Log the pending setup code at startup; nothing once an administrator exists."""
     code = await accounts.setup_code(new_setup_code())
     if code is not None:

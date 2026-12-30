@@ -60,6 +60,7 @@ from cloud_agent.application.phone_accounts import (
     PhoneSendFailed,
     PhoneUnavailable,
 )
+from cloud_agent.domain.account_records import BrowserFull
 from cloud_agent.domain.accounts import (
     AccountNotFound,
     AccountTransitionRefused,
@@ -70,7 +71,6 @@ from cloud_agent.domain.accounts import (
     kept_admin_by_list,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import (
     AccountEntry,
     AccountIdentity,
@@ -93,7 +93,7 @@ if TYPE_CHECKING:
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.domain.agent_access import AgentAccess
-    from cloud_agent.ports.accounts import LocalAccountRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -280,9 +280,9 @@ def sms_sender(request: Request) -> SmsSender | None:
     return services_of(request.app, MainServices).sms_sender()
 
 
-def local_accounts(request: Request) -> LocalAccountRepository:
-    """The local-account repository, or 503 without a database."""
-    return require_store(app_storage(request)).local_accounts
+def required_storage(request: Request) -> Storage:
+    """The store, or 503 without a database."""
+    return require_store(app_storage(request))
 
 
 def _web_base_or_none() -> str | None:
@@ -307,13 +307,11 @@ def signup_enabled(request: Request) -> bool:
     return signup_flag_enabled() and (not require_email_verification() or mail_available(request))
 
 
-def _admin_notifier(
-    request: Request, accounts: LocalAccountRepository, send: Any, base: str
-) -> Any:
+def _admin_notifier(request: Request, store: Storage, send: Any, base: str) -> Any:
     async def notify(record: AccountRecord) -> None:
         if not (admin_notify_enabled() and base and account_mailer(request).configured):
             return
-        recipients = notify_recipients() or await accounts.admin_emails()
+        recipients = notify_recipients() or await store.local_accounts.admin_emails()
         for recipient in recipients:
             mail = AccountMail(
                 kind="new_application",
@@ -325,7 +323,7 @@ def _admin_notifier(
                     "purpose": record.purpose,
                 },
             )
-            send(while_due(accounts, mail, record.id))
+            send(while_due(store, mail, record.id))
 
     return notify
 
@@ -347,12 +345,12 @@ def local_flows(
         if background is not None and base is not None and mailer.configured:
             background.add_task(_mail_retries(request).send, mailer, mail)
 
-    accounts = local_accounts(request)
+    store = required_storage(request)
     return LocalAccountFlows(
-        accounts,
+        store,
         web_base_url=lambda: base or "",
         send=send,
-        notify_admins=_admin_notifier(request, accounts, send, base or ""),
+        notify_admins=_admin_notifier(request, store, send, base or ""),
     )
 
 
@@ -432,7 +430,7 @@ async def rate_limit_wait(request: Request, rules: Iterable[RateRule]) -> float:
 
     503 if it cannot count.
     """
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     wait = 0.0
     try:
         for bucket, key, window_s, limit in rules:

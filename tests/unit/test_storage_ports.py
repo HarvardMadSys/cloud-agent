@@ -46,7 +46,6 @@ PORTS_DIR = PRODUCTION / "ports"
 #: the class in the assembly, then delete the port and its name, here and in the
 #: table of docs/developer/code-structure.md. ``teams`` was the first.
 PORTS_TO_FOLD = {
-    "local_accounts",
     "subscription_logins",
 }
 
