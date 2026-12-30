@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/pendingMessages';
 import { sendOnceReached, TakenBack } from '@/lib/api/serverReach';
 import type { Action } from '@/lib/useAction';
+import { onPhone } from '@/lib/phoneScreen';
 import { onTouchScreen } from '@/lib/touchScreen';
 import { useMountedRef } from '@/lib/useMountedRef';
 import type { useAttachments } from '../attachments/useAttachments';
@@ -20,11 +21,12 @@ import type { PendingQueue } from './usePendingMessages';
 /**
  * Takes the focus from Send, which is disabled once it is pressed, to the message box, or to the
  * conversation the box stands in where the box would bring up a keyboard. It stays in the box if it
- * is there, unless a keyboard is to go.
+ * is there, but for a phone: its keyboard goes, and leaves its room to what the agent does.
  */
-export function focusAfterSend(box: HTMLElement | null, keyboardGoes = false) {
-  if (document.activeElement === box && !keyboardGoes) return;
-  const place = onTouchScreen() ? box?.closest<HTMLElement>('[role="region"]') : box;
+export function focusAfterSend(box: HTMLElement | null) {
+  const touch = onTouchScreen();
+  if (document.activeElement === box && !(touch && onPhone())) return;
+  const place = touch ? box?.closest<HTMLElement>('[role="region"]') : box;
   place?.focus({ preventScroll: true });
 }
 

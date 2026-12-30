@@ -357,8 +357,7 @@ export function JobComposer({
               <form
                 className="ui-message-form"
                 onSubmit={(event) => {
-                  // A phone's keyboard goes, and leaves its room to what the agent does.
-                  focusAfterSend(followUpBox.current, phone && touch);
+                  focusAfterSend(followUpBox.current);
                   submitFollowUp(event, goalCommand.submit);
                 }}
                 {...drop.handlers}

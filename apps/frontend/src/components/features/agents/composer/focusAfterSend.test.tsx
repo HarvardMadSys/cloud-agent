@@ -6,12 +6,14 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import { readAnswered } from '@/lib/api/serverReach';
+import { onPhone } from '@/lib/phoneScreen';
 import { onTouchScreen } from '@/lib/touchScreen';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { focusAfterSend, useMessageSend } from './useMessageSend';
 
+vi.mock('@/lib/phoneScreen', () => ({ onPhone: vi.fn() }));
 vi.mock('@/lib/touchScreen', () => ({ onTouchScreen: vi.fn() }));
 vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
@@ -89,6 +91,7 @@ async function press(name: string) {
 
 beforeEach(() => {
   vi.mocked(submitThreadMessage).mockReset().mockResolvedValue(ANSWER);
+  vi.mocked(onPhone).mockReturnValue(false);
   vi.mocked(onTouchScreen).mockReturnValue(false);
   render(<Chat />);
 });
@@ -104,6 +107,19 @@ it.each([
   act(() => title().focus());
   await act(async () => answer.resolve(ANSWER));
   expect(title()).toHaveFocus();
+});
+
+it.each([
+  ['a laptop', false, false, box],
+  ['a narrow window', true, false, box],
+  ['a tablet', false, true, box],
+  ['a phone', true, true, region],
+])('goes from the box with its keyboard only on a phone: %s', (_, phone, touch, place) => {
+  vi.mocked(onPhone).mockReturnValue(phone);
+  vi.mocked(onTouchScreen).mockReturnValue(touch);
+  box().focus();
+  focusAfterSend(box());
+  expect(place()).toHaveFocus();
 });
 
 it('stays on Retry while it is held, and moves to the box as its card goes', async () => {
