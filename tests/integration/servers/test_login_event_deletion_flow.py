@@ -298,6 +298,20 @@ async def test_a_page_opened_before_the_update_still_deletes_by_a_number_of_days
     assert now - 30 * _DAY <= named <= datetime.now(UTC) - 30 * _DAY
 
 
+async def test_a_day_of_23_hours_can_be_the_last_one_kept(env, pool):
+    """Where the clocks change, the start of yesterday is 23 hours before the start of today."""
+    now = datetime.now(UTC)
+    before = now - 23 * _DAY / 24
+    await _record(pool, before - _DAY / 24, before + _DAY / 24)
+    params = {"before": before.isoformat()}
+    async with _browser(env) as http:
+        counted = await http.get(_EVENTS, params=params, headers=_ADMIN)
+        assert counted.status_code == 200, counted.text
+        purged = await http.delete(_EVENTS, params=params, headers=_ADMIN)
+        assert purged.status_code == 200, purged.text
+    assert len(await _times(pool)) == 1
+
+
 async def test_a_purge_that_does_not_say_exactly_what_to_delete_is_refused(env, pool):
     now = datetime.now(UTC)
     await _record(pool, now - 400 * _DAY, now - _DAY / 2)
