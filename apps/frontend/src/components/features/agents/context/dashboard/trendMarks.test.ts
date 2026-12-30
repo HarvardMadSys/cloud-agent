@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PALETTE } from './palette';
+import { PALETTE } from '@/design/colors/context';
 import { runMarks } from './TrendMarks';
 import { axisTicks, gapRuns, windowRuns, withWindows, type TrendColumn } from './trendModel';
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import { About } from './About';
 
 /** The type of a section's heading, for a heading that stands without a `Section`. */
@@ -8,11 +8,13 @@ export const SECTION_HEADING = 'text-sm font-semibold leading-6 text-foreground'
 
 function SectionTitle({
   id,
+  titleRef,
   level,
   about,
   children,
 }: {
   id: string;
+  titleRef?: Ref<HTMLHeadingElement>;
   level: 2 | 3;
   about?: ReactNode;
   children: ReactNode;
@@ -20,7 +22,12 @@ function SectionTitle({
   const Heading = `h${level}` as const;
   return (
     <div className="flex items-center gap-1">
-      <Heading id={id} className={`min-w-0 ${SECTION_HEADING}`}>
+      <Heading
+        ref={titleRef}
+        id={id}
+        tabIndex={titleRef ? -1 : undefined}
+        className={`min-w-0 ${SECTION_HEADING} ${titleRef ? 'ui-focus-ring scroll-mt-4 rounded' : ''}`}
+      >
         {children}
       </Heading>
       {about ? <About name={children}>{about}</About> : null}
@@ -40,6 +47,7 @@ export function Section({
   id,
   frameId,
   title,
+  titleRef,
   label,
   level = 2,
   about,
@@ -55,6 +63,8 @@ export function Section({
   frameId?: string;
   /** Without one the content brings its own heading. */
   title?: ReactNode;
+  /** For a page that gives the heading focus, as when something above fills this section. */
+  titleRef?: Ref<HTMLHeadingElement>;
   /** The region's name, when it is not its heading. */
   label?: string;
   /** 3 inside a panel, whose title is the `h2`. */
@@ -76,7 +86,7 @@ export function Section({
         <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
           <div className="min-w-0 flex-[1_1_12rem]">
             {title ? (
-              <SectionTitle id={headingId} level={level} about={about}>
+              <SectionTitle id={headingId} titleRef={titleRef} level={level} about={about}>
                 {title}
               </SectionTitle>
             ) : null}

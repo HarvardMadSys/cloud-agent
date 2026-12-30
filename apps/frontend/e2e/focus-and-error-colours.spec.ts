@@ -90,7 +90,9 @@ for (const theme of ['light', 'dark'] as const) {
         'box-shadow': expect.stringContaining(`${focus} 0px 0px 0px 1px`),
       });
     const send = composer.locator('.ui-button-primary');
-    expect((await style(send, 'background-color'))['background-color']).toBe(accent);
+    expect((await style(send, 'background-color'))['background-color']).toBe(
+      await token(page, 'accent-fill'),
+    );
 
     const files = await page.evaluateHandle(() => {
       const transfer = new DataTransfer();

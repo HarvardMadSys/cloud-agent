@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_ARCHIVED
-from cloud_agent.storage._sql.goals import CANCEL_QUEUED_GOAL_ROUNDS_SQL, PAUSE_GOALS_SQL
+from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.jobs import SESSION_FORKING_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import end_residencies
 from cloud_agent.storage._sql.sandbox import lock_memberships
+from cloud_agent.storage._sql.turn_ledger import ChatsDeleted, RoundsWithdrawn, end_turns
 
 if TYPE_CHECKING:
     import asyncpg
@@ -87,7 +88,7 @@ async def set_archived(
             "archived",
             "the conversation was archived; resume the goal to continue it",
         )
-        await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, thread_ids)
+        await end_turns(conn, RoundsWithdrawn(thread_ids))
         await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
     return {str(row["thread_id"]): dict(row) for row in updated}
 
@@ -114,14 +115,8 @@ async def delete_conversations(
         thread_ids,
         user_id,
     )
-    # Claims read the tombstone only for an automatic round, so any other queued turn
-    # is cancelled here. A running one stops through its worker's fenced transition.
-    await conn.execute(
-        "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-        "terminal_resume_pending = TRUE, updated_at = NOW() "
-        "WHERE thread_id = ANY($1::text[]) AND state = 'queued'",
-        thread_ids,
-    )
+    await end_turns(conn, ChatsDeleted(thread_ids))
+    # A running turn stops through its worker's fenced transition.
     await conn.execute(
         "UPDATE agent_jobs SET cancel_requested = TRUE, updated_at = NOW() "
         "WHERE thread_id = ANY($1::text[]) AND state = 'running'",

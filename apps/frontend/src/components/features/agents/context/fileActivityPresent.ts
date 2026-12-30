@@ -7,7 +7,7 @@ import type {
   FileOperationStatus,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHIP } from '@/design/colors/chips';
 
 export const SORT_LABEL: Record<FileActivitySort, TranslationKey> = {
   active: 'files.sort.active',
@@ -94,13 +94,13 @@ export function operationChurn({ kind, added, removed }: FileOperationApi): Line
 }
 
 export const KIND_MARK: Record<string, string> = {
-  code: CHIP.sky,
-  data: CHIP.amber,
-  markup: CHIP.violet,
-  image: CHIP.pink,
-  shell: CHIP.emerald,
-  text: CHIP.slate,
-  other: CHIP.slate,
+  code: CHIP.blue,
+  data: CHIP.gold,
+  markup: CHIP.plum,
+  image: CHIP.rose,
+  shell: CHIP.green,
+  text: CHIP.graphite,
+  other: CHIP.graphite,
 };
 
 /** A patch can work on one file more than once. */

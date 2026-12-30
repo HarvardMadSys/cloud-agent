@@ -1,4 +1,4 @@
-"""Named admin tokens, as Admin → Settings → Admin tokens reads and creates them."""
+"""Named admin tokens, as Admin → Security reads and creates them."""
 
 from __future__ import annotations
 

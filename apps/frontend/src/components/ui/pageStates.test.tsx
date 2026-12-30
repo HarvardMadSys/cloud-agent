@@ -46,7 +46,7 @@ describe('Callout', () => {
     );
     const note = screen.getByRole('note');
     expect(note.tagName).toBe('P');
-    expect(note).toHaveClass('border-status-error/30', 'bg-status-error/10', 'text-foreground');
+    expect(note).toHaveClass('border-status-error/30', 'bg-status-error-tint', 'text-foreground');
   });
 });
 

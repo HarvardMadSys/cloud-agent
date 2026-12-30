@@ -377,12 +377,12 @@ function RequestSizes({ row, widest }: { row: ConversationContext; widest: numbe
         className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-surface-hover"
       >
         <span
-          className="absolute inset-y-0 left-0 rounded-full bg-accent/40"
+          className="absolute inset-y-0 left-0 rounded-full bg-data-turns"
           style={{ width: `${bar.peak * 100}%` }}
         />
         {bar.latest !== null ? (
           <span
-            className="absolute inset-y-0 w-0.5 bg-accent"
+            className="absolute inset-y-0 w-0.5 bg-ramp-6"
             style={{ left: `calc(${bar.latest * 100}% - 1px)` }}
           />
         ) : null}

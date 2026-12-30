@@ -241,7 +241,7 @@ export function JoinTeamView() {
         >
           <div className="px-6 pt-7 sm:px-8 sm:pt-8">
             <span
-              className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl ${kind === 'approved' ? 'bg-status-success/10 text-status-success' : kind === 'closed' ? 'bg-surface-muted text-muted' : 'bg-accent-subtle text-accent'}`}
+              className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl ${kind === 'approved' ? 'bg-status-success-tint text-status-success' : kind === 'closed' ? 'bg-surface-muted text-muted' : 'bg-accent-subtle text-accent'}`}
             >
               <TeamJoinIcon kind={kind} />
             </span>

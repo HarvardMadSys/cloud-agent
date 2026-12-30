@@ -21,10 +21,11 @@ from cloud_agent_host.runtimes.claude.plugins import install_claude_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch, append_system_prompt
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.drivers import DialectRuntime
+    from cloud_agent_host.launch_record import LaunchRecord
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -51,13 +52,16 @@ class ClaudeMember(MemberLaunch):
 
     reaps_before_preparation = True
     marks_tool_calls = True
+    # Its result can precede the asynchronous transcript write: the fork helper reads the turn's
+    # boundary only once the CLI has ended.
+    forks_closed_source = True
 
     @override
     def prepare_member(
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         batch: MemberPreparation,
     ) -> None:
         prepare_member_state(manager, spec, launch, batch)
@@ -67,7 +71,7 @@ class ClaudeMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         state_dir: str,
         env: dict[str, str],
@@ -83,7 +87,7 @@ class ClaudeMember(MemberLaunch):
         return {}
 
     @override
-    def platform_instructions(self, launch: ResidentLaunch) -> str:
+    def platform_instructions(self, launch: LaunchRecord) -> str:
         # Claude Code adds the trailer itself, from its ``attribution`` setting.
         return platform_instructions(launch, coauthor_trailer=False)
 
@@ -94,13 +98,13 @@ class ClaudeMember(MemberLaunch):
         return append_system_prompt(argv, env, instructions)
 
     @override
-    def tool_hook_settings(self, launch: ResidentLaunch) -> dict[str, dict[str, str]]:
+    def tool_hook_settings(self, launch: LaunchRecord) -> dict[str, dict[str, str]]:
         if not launch.git_coauthor:
             return {}
         return {"attribution": {"commit": f"Co-Authored-By: {launch.git_coauthor}", "pr": ""}}
 
     @override
-    def config_dir(self, launch: ResidentLaunch) -> str | None:
+    def config_dir(self, launch: LaunchRecord) -> str | None:
         return claude_member_config_dir(launch.slot_id, launch.thread_id)
 
     @override
@@ -113,27 +117,24 @@ class ClaudeMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        source: ResidentTransport[DialectRuntime],
+        launch: LaunchRecord,
+        ask_session: Callable[[], str],
         *,
-        operation_id: str,
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
         prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
-        # Claude's result can precede the asynchronous transcript write: EOF and reap the
-        # settled source before the helper reads its historical boundary.
-        source.close()
         return fork_session(
-            manager, spec, source_id, source.launch, source_native_turn_no, numbered, prompt
+            manager, spec, source_id, launch, source_native_turn_no, numbered, prompt
         )
 
 
 def prepare_member_state(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    launch: ResidentLaunch,
+    launch: LaunchRecord,
     batch: MemberPreparation | None = None,
 ) -> None:
     """Create the member's private config, sharing only the group's native history.
@@ -161,7 +162,7 @@ def fork_session(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
     source_id: str,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     source_native_turn_no: int,
     numbered: NumberedTurns | None = None,
     prompt: ForkPrompt | None = None,

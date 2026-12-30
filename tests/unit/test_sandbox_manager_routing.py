@@ -22,6 +22,8 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     sandbox_manager_for_job,
 )
 from cloud_agent.tokens import ENV_SIGNING_SECRET, sandbox_manager_token
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_files import DOWNLOAD_WORKSPACE
 
 
 class FakeRoutingStore(AllCapabilities):
@@ -440,12 +442,12 @@ async def test_a_stream_is_held_to_the_address_its_managers_name_resolves_to(mon
     assert manager is not None
     try:
         if allowed:
-            stream = await manager.workspace_archive("w1")
+            stream = await manager.open_stream(DOWNLOAD_WORKSPACE, NoFields(), workspace_id="w1")
             await stream.aclose()
             assert len(requests) == 1
         else:
             with pytest.raises(SandboxManagerError):
-                await manager.workspace_archive("w1")
+                await manager.open_stream(DOWNLOAD_WORKSPACE, NoFields(), workspace_id="w1")
             assert requests == []
     finally:
         await sandbox_manager_routing.close_sandbox_manager_clients()

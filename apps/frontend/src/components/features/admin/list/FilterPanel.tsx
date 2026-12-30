@@ -1,6 +1,14 @@
 'use client';
 
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   pageLanguage,
@@ -16,6 +24,7 @@ import { MODAL_POPUP } from '@/components/ui/useModalDialog';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { ListFilter } from './listFilters';
 import { FOLDS } from './listFolds';
+import { focusLost } from './listFocus';
 import { useListWords } from './listWords';
 
 /** The controls Tab stops at, without those of a menu that is open over them. */
@@ -31,11 +40,16 @@ function stops(panel: HTMLElement): HTMLElement[] {
 }
 
 /** Everything that narrows or orders the list besides its search and its views, behind a button. */
-export function FilterButton({ filters }: { filters: ListFilter[] }) {
+export function FilterButton({
+  filters,
+  buttonRef: trigger,
+}: {
+  filters: ListFilter[];
+  buttonRef: RefObject<HTMLButtonElement>;
+}) {
   const words = useListWords();
   const [open, setOpen] = useState(false);
   const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const style = useAnchoredPopover(open, trigger, panel, {
     width: 300,
@@ -110,35 +124,71 @@ export function FilterButton({ filters }: { filters: ListFilter[] }) {
   );
 }
 
-/** What the list is held to, each with the button that ends it. */
+/**
+ * What the list is held to, each with the button that ends it. That button goes with its filter:
+ * the focus goes on to the next one, else to the one before.
+ */
 export function AppliedFilters({
   filters,
   searching = false,
   onClear,
+  onEmptied,
 }: {
   filters: ListFilter[];
   /** The list is held to a search too, which `onClear` ends with the filters. */
   searching?: boolean;
   onClear?: () => void;
+  /** Takes the focus once a button here has ended the last of them. */
+  onEmptied: () => void;
 }) {
   const words = useListWords();
   const applied = filters.filter((filter) => filter.applied !== null);
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  /** Where the button stood that was pressed, until what it ends is gone. */
+  const pressed = useRef<number | null>(null);
+  const shown = applied.map(({ key }) => key).join('\n');
+  const emptied = useRef(onEmptied);
+  useEffect(() => {
+    emptied.current = onEmptied;
+  });
+  useEffect(() => {
+    const at = pressed.current;
+    pressed.current = null;
+    if (at === null || !focusLost()) return;
+    const left = buttons.current.filter((button) => button !== null);
+    if (left.length) left[Math.min(at, left.length - 1)].focus();
+    else emptied.current();
+  }, [shown]);
   if (!applied.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {applied.map((filter) => (
+      {applied.map((filter, at) => (
         <AppliedFilter
           key={filter.key}
+          ref={(button) => {
+            buttons.current[at] = button;
+          }}
           label={filter.label}
           title={typeof filter.applied === 'string' ? filter.applied : undefined}
           removeLabel={words.removeFilter(filter.label)}
-          onRemove={filter.clear}
+          onRemove={() => {
+            pressed.current = at;
+            filter.clear();
+          }}
         >
           {filter.applied}
         </AppliedFilter>
       ))}
       {onClear && applied.length + Number(searching) > 1 ? (
-        <Button look="ghost" size="sm" onClick={onClear} className="!px-2">
+        <Button
+          look="ghost"
+          size="sm"
+          onClick={() => {
+            pressed.current = 0;
+            onClear();
+          }}
+          className="!px-2"
+        >
           {words.clearFilters}
         </Button>
       ) : null}

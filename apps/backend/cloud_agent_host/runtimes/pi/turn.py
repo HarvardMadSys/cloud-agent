@@ -9,7 +9,7 @@ from cloud_agent_host.drivers import JsonResidentTurn
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
 from cloud_agent_host.runtimes.events import RAW, raw_payload
-from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, OPTIONAL_TEXT, require
+from cloud_agent_host.unreadable_fields import OPTIONAL_FLAG, OPTIONAL_TEXT, require
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxProcess

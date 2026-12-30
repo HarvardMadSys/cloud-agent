@@ -8,6 +8,7 @@ import { Fragment, memo, useId, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import { useNow } from '@/lib/useNow';
+import { SUBAGENT_INK, SUBAGENT_RULE } from '@/design/colors/trajectory';
 import type { LiveTool } from '../../trajectory/liveStatus';
 import { runClock } from '../../runState';
 import type { ToolUseEvent } from '../../types';
@@ -127,13 +128,8 @@ function rowTime(event: ToolUseEvent, duration: string | null): ReactNode {
 }
 
 function RowMark({ failed, running }: { failed: boolean; running: boolean }) {
-  if (running) return <RunningDot className="bg-violet-600 dark:bg-violet-400" />;
-  return (
-    <ToolIcon
-      kind="subagent"
-      className={failed ? FAILED_INK : 'text-violet-600 dark:text-violet-400'}
-    />
-  );
+  if (running) return <RunningDot />;
+  return <ToolIcon kind="subagent" className={failed ? FAILED_INK : SUBAGENT_INK} />;
 }
 
 /**
@@ -283,7 +279,7 @@ function SubagentEvidence({ row, openByDefault, onInspectCall, liveTool }: Subag
         <div
           role="group"
           aria-label={t('transcript.calls')}
-          className="ml-1 mt-2 min-w-0 border-l border-violet-200 pl-4 dark:border-violet-500/30"
+          className={`ml-1 mt-2 min-w-0 border-l pl-4 ${SUBAGENT_RULE}`}
         >
           {row.steps.map((step) => (
             <StepRow

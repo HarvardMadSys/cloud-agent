@@ -116,7 +116,7 @@ describe("an account's own page", () => {
     // the state of, then its teams and days, and what Last active counts
     // behind its (i).
     const states = within(screen.getByRole('banner')).getByText('Access').closest('dl')!;
-    expect(within(states).getByText('Access withdrawn')).toBeInTheDocument();
+    expect(within(states).getByText('Withdrawn')).toBeInTheDocument();
     expect(within(states).getByText('Active')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Former Member' })).toBeInTheDocument();
     const summary = screen.getByText('Last active').closest('dl')!;
@@ -203,7 +203,7 @@ describe("an account's own page", () => {
     expect(screen.getByText('最近活动')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关于最近活动' }));
     expect(screen.getByRole('dialog')).toHaveTextContent(/^该账号最近一次登录/);
-    expect(screen.getByText('已撤销权限')).toBeInTheDocument();
+    expect(screen.getByText('已撤销')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '返回用户列表' })).toBeInTheDocument();
     expect(screen.getByText('2026/12/19')).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: '已连接的凭据' })).toHaveTextContent(

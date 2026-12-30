@@ -1,4 +1,4 @@
-"""The admin Overview's security checklist, read-only.
+"""The security checks of Admin, read-only.
 
 Nothing returned is a secret, and no check says more about one than whether it is set, except
 that a credential shorter than the minimum is named.

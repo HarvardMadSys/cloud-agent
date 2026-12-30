@@ -2378,8 +2378,8 @@ msgstr ""
 "之间失联，这一轮会按这一列保存的主机决定结束；以前它会失败。数据库中已有的行，这一列都为空。主机和控制平面可以按任意顺序更新。上一个版本的主机不发送结果，上一个版本的控制平面不读取结果，所以只要其中一方是旧版本，这样的轮次仍会像以前一样失败。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0204_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
-msgstr "`0204_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
+msgid "`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
+msgstr "`0205_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
 
 #: ../developer/upgrade-notes.md
 msgid "Token counts and times come from the trajectories"
@@ -2406,8 +2406,8 @@ msgid "The web app reads the steps of a conversation, its commands and file acti
 msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤、命令、文件活动和 Context。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0205_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
-msgstr "`0205_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
+msgid "`0206_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
+msgstr "`0206_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
 
 #: ../developer/upgrade-notes.md
 msgid "A worker then makes the logs of all ended turns again, newest first, as in the entry on [their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:"
@@ -2491,6 +2491,26 @@ msgstr ""
 "下一个版本可以删除这个模块，以及 `unserved_attempts`、`unserved_seconds` 和 "
 "`retry_after_seconds`。在部署那个版本之前，每台主机都必须运行本版本。否则，只要较旧主机的 sandbox manager "
 "不可用，它就会一直把轮次放回队列，没有尽头。"
+
+#: ../developer/upgrade-notes.md
+msgid "Startups are read through indexes"
+msgstr "启动通过索引读取"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"`0204_startup_indexes` adds an index on `agent_attempts` and two partial "
+"ones on `agent_spans`, by which the admin routes find the startups of a "
+"period and their stages. It changes no row. Every index is built "
+"`CONCURRENTLY`: writes go on, and each build waits for the transactions "
+"already running to finish. The two on `agent_spans` read that table, "
+"which can take minutes. When the revision is interrupted, apply it again,"
+" which drops an invalid index and builds it anew. The control plane being"
+" replaced serves on this revision, and the downgrade drops the three."
+msgstr ""
+"`0204_startup_indexes` 在 `agent_attempts` 上新增一个索引，在 `agent_spans` "
+"上新增两个部分索引，管理路由用它们查找一段时间内的启动及其阶段。它不修改任何行。每个索引都以 `CONCURRENTLY` "
+"方式构建：期间写入照常进行，每次构建会等待已在运行的事务结束。`agent_spans` "
+"上的两个索引要读取整张表，可能需要几分钟。如果修订中断，重新应用即可，它会删除无效的索引并重新构建。即将被替换的控制平面可以在这个修订上继续提供服务，降级会删除这三个索引。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

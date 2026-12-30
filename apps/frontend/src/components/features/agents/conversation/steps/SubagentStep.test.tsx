@@ -117,7 +117,7 @@ describe("a Claude Code subagent's row", () => {
       'Review the backend code-reviewer 2 calls Completed 2m 5s',
     );
     expect(toggle()).toHaveAttribute('title', 'Agent: Review the backend · Result received');
-    expect(icon()!.getAttribute('class')).toContain('text-violet-600');
+    expect(icon()!.getAttribute('class')).toContain('text-hue-plum');
     expect(toggle().querySelector('[data-running]')).toBeNull();
     // Nothing of what it opens is drawn yet.
     expect(document.getElementById(toggle().getAttribute('aria-controls')!)).toBeEmptyDOMElement();

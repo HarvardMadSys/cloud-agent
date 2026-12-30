@@ -17,6 +17,7 @@ import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDet
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from '@/lib/metricFormat';
 import { useFollowEnd } from '@/lib/useFollowEnd';
+import { SUBAGENT_INK } from '@/design/colors/trajectory';
 import type { AgentEvent, AgentJob } from '../types';
 import { subagentNow } from './subagentNow';
 
@@ -86,8 +87,10 @@ export function SubagentConversation({
           {t('subagent.back')}
         </button>
         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex items-center gap-1 text-[12px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
-            <ToolIcon kind="subagent" className="text-violet-600 dark:text-violet-400" />
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] font-medium uppercase tracking-wide ${SUBAGENT_INK}`}
+          >
+            <ToolIcon kind="subagent" />
             {t('subagent.badge')}
           </span>
           <h2 className="min-w-0 break-words text-sm font-semibold text-foreground">{title}</h2>

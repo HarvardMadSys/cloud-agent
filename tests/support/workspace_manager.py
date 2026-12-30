@@ -26,14 +26,20 @@ from tests.support.sandbox_manager_stand_ins import (
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.manager_api import terminal_manager
 from cloud_agent_host.retained_workspace import ARTIFACTS_RELATIVE
+from cloud_agent_shared.contract.call import Bytes, NoFields
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
     import pytest
+    from pydantic import BaseModel
 
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
     from cloud_agent_host.manager_api.context import ManagerContext
+    from cloud_agent_shared.contract.call import Call
+
+    type Send = Callable[[SandboxManagerClient], Awaitable[Any]]
 
 CHAT = "athr_source"
 #: The first terminal that is opened.
@@ -50,9 +56,20 @@ def files(*paths: str) -> dict[str, Any]:
     return {"count": len(paths), "paths": list(paths)}
 
 
+#: What the history's program adds to each of its answers.
+_OF_EACH_RUN = {"finished_restore": None, "interrupted_restore": None, "restarted": False}
+
+
 def signs_in_as(runtime_id: str) -> dict[str, Any]:
     """The sign-in of the chat's one member, to its own CLI."""
     return {"runtime_id": runtime_id, "slot_id": 0, "thread_id": CHAT}
+
+
+def asks(call: Call[Any, Any], request: BaseModel | None = None, **options: Any) -> Send:
+    """The request of ``call`` about the chat."""
+    if call.answer is Bytes:
+        return lambda host: host.open_stream(call, NoFields(), workspace_id=CHAT)
+    return lambda host: host.send(call, request or NoFields(), workspace_id=CHAT, **options)
 
 
 class WorkspaceSupervisor(SharedSupervisor):
@@ -89,12 +106,26 @@ class WorkspaceSupervisor(SharedSupervisor):
     def _compare_with_point(self, thread_id: str, point: str) -> dict[str, Any]:
         self._may()
         self.calls.append(("compare_with_point", thread_id, point))
-        return {"returns": files(), "changes": files("Über.txt"), "goes": files()}
+        changes = {"returns": files(), "changes": files("Über.txt"), "goes": files()}
+        return {**changes, "left_alone": files(), **_OF_EACH_RUN}
 
     def _restore_point(self, thread_id: str, point: str, **asked: Any) -> dict[str, Any]:
         self._may()
         self.calls.append(("restore_point", thread_id, point, asked))
-        return {"before": "f" * 16, "returns": files(), "changes": files("Über.txt")}
+        changes = {"returns": files(), "changes": files("Über.txt"), "goes": files()}
+        earlier = {"id": "restore-0", "before": None, **changes, "left_alone": files()}
+        return {
+            "before": "f" * 16,
+            "now": "e" * 16,
+            "repeated": False,
+            "unequal": ["Über.txt"],
+            "unkept": [],
+            **changes,
+            "left_alone": files("link"),
+            "ended_restores": [{**earlier, "unequal": []}],
+            "heard": {"since": 1, "until": 5},
+            **_OF_EACH_RUN,
+        }
 
     def prepare_environment(
         self, thread_id: str, environment: Any, _preparation: Any, **asked: Any
@@ -141,11 +172,11 @@ class WorkspaceManager:
         context: ManagerContext = self.app.state.context
         return context
 
-    def git(self, *args: str) -> str:
-        """What Git prints for a command in the workspace."""
+    def git(self, *args: str, folder: str = "") -> str:
+        """What Git prints for a command in the workspace, or in one of its folders."""
         return subprocess.run(
             ["git", "-c", "user.name=Alice", "-c", "user.email=alice@example.com", *args],
-            cwd=self.folder,
+            cwd=self.folder / folder,
             check=True,
             capture_output=True,
             text=True,
@@ -170,6 +201,18 @@ class WorkspaceManager:
         text.write_text("one\ntwo “2”\n")
         (self.folder / "api").mkdir()
         assert self.git("rev-parse", "HEAD") == BASE
+
+    def add_repository(self, repo: str, folder: str) -> str:
+        """Give ``folder`` a commit of ``repo``, and change its text; the commit."""
+        self.git("init", "-q", "-b", "main", folder=folder)
+        # By which the host knows whose folder it is.
+        self.git("remote", "add", "origin", f"https://github.com/{repo}.git", folder=folder)
+        text = self.folder / folder / "README.md"
+        text.write_text("one\n")
+        self.git("add", "-A", folder=folder)
+        self.git("commit", "-q", "-m", "First", folder=folder)
+        text.write_text("two\n")
+        return self.git("rev-parse", "HEAD", folder=folder)
 
     async def shell_ends(self) -> None:
         """End the program of the first terminal, and wait until the terminal says so."""

@@ -2,7 +2,8 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
-import { LiveDot, TIME_SWATCH } from './OverviewStrip';
+import { TIME_SWATCH } from '@/design/colors/trajectory';
+import { LiveDot } from './OverviewStrip';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**

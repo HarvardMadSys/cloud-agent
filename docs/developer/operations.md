@@ -83,8 +83,7 @@ lists a Fork without any as well, unless a turn result is selected.
 
 Then come four parts: turns per day, the most active users, the five leases that
 end first, and the five latest changes from the Audit log, with the old and the
-new value where the record has them. **Security checklist** at the foot opens to
-the checks below.
+new value where the record has them.
 
 `GET /admin/agent/overview` returns the people waiting, the turns running and
 waiting, the failed turns and the unfinished sandbox deletions. The latest changes
@@ -98,7 +97,19 @@ A page that was open before an update still asks for what the former Overview
 showed: `sensitive_events`, and `GET /admin/agent/overview/top-users`. Both stay
 for now and will be removed.
 
-### The security checklist
+### Security checks
+
+**Admin → Security** shows these checks, and under them every administrator and
+the [named admin tokens](local-accounts.md#named-tokens). An administrator whose
+proven email is in `accounts.admin_emails` is marked **Always an administrator**;
+any other shows when it was made one, from the Audit log. An account at an address
+of that setting becomes an administrator when it signs in; until then the page
+lists it with what is missing, and counts the addresses no account has.
+
+**Sign-in records**, at the end of the page, deletes the records of every
+account that are older than a number of days. The question names how many there
+are and the day they are older than, and the deletion goes by that day. The
+Audit log keeps the day and how many were deleted.
 
 `GET /admin/agent/overview/security-checks` returns each check's id, status and
 the facts it is worded from. The checks and when each fails are listed once, in
@@ -319,7 +330,7 @@ administrator API and audit trail, and keeps the token only in page memory.
 
 `ADMIN_TOKEN` belongs to no person, so the Audit log can only say that the
 shared recovery token acted. Give automation a named admin token instead
-(**Admin → Settings → Admin tokens**), which has an owner, a scope and an
+(**Admin → Security**), which has an owner, a scope and an
 expiry ([Admin tokens](local-accounts.md#admin-tokens)). Every use of
 `ADMIN_TOKEN` is recorded, once per client per hour, and sent to the
 alert webhook when one is set. A client is its address, and behind a proxy or
@@ -1262,32 +1273,32 @@ can override who controls it. The page uses
 **Turn on** and **Turn off** under `measurements`.
 
 - **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
-  **File access**) and where (one online or draining host, or **All hosts**),
-  then collects until **Turn off**, whether or not the page stays open.
+  **File access**) and where (one online or draining server, or **All
+  servers**), then collects until **Turn off**, whether or not the page stays
+  open.
 - **Samples come only from real use.** Sandbox startup times each claimed turn
   from its claim to the prompt reaching the agent; the other two time opening a
   terminal and listing or opening files in a workspace. The switch starts no
   work of its own. One terminal interaction can store several samples.
 - **Turn off** stops selecting new operations. Measurements already under way
   finish, and stored samples stay.
-- **The status line is the stored configuration,** not what every process has
+- **On and Off are the stored configuration,** not what every process has
   applied. The control plane applies a change at once; each runner picks it up
-  at its next sync and passes it to its sandbox manager, so a host can take
+  at its next sync and passes it to its sandbox manager, so a server can take
   about 30 seconds to start collecting and about 5 seconds to stop. A runner
   that cannot reach the control plane keeps its last configuration until it
   can.
-- **No switch.** **Measurement set by deployment configuration** means the
-  control plane is in environment mode
-  (`AGENT_OPERATION_PROFILING_MODE=environment`): a static run descriptor
-  decides, and the deployment may still be collecting. **Measurement
-  unavailable** means profiling is disabled on the control plane
+- **No switch.** **Set by deployment configuration** means the control plane is
+  in environment mode (`AGENT_OPERATION_PROFILING_MODE=environment`): a static
+  run descriptor decides, and the deployment may still be collecting.
+  **Unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
 ### The stages of every startup
 
 Every turn records the stages of its startup, whether or not measurement is on.
-The page above does not read them. A runner reports them as events of the type
-`stage`, if the claim says that the control plane reads them:
+A runner reports them as events of the type `stage`, if the claim says that the
+control plane reads them:
 
 | Field | Meaning |
 |---|---|
@@ -1306,6 +1317,21 @@ turn's process died.
 These events bring no upload before the prompt, and nothing waits for them: they
 go with the turn's next event, or by themselves after five seconds. The names
 are in `cloud_agent_shared/trajectory/stages.py`.
+
+The page above does not show them yet. Three admin routes read them:
+
+| Route | Answer |
+|---|---|
+| `GET /admin/agent/startups/summary` | The startups of a period: how many there were and how each ended, and the median, 95th percentile, shortest and longest of those that are done, together and by agent, agent version, execution profile and path. Then each stage, with the part that ran it |
+| `GET /admin/agent/startups` | The startups themselves, newest first. With `job_id`, `thread_id` or `attempt_id` and no `since`, those from any time |
+| `GET /admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage` | One startup with its stages |
+
+A startup that was still open when its attempt ended is `lost`. An attempt whose
+process never started has no stages, and is counted as `never_started`. A
+summary counts nothing from before stages were first recorded, which is its
+`recorded_since`. Above 3,000 startups its stages are those of one startup in
+`stages_one_in`, and every other figure is still of them all. A period with too
+many startups to sum up within five seconds is refused.
 
 ## Reading a task's recorded events
 
@@ -3524,6 +3550,39 @@ the host twice. The queue is global FIFO: the oldest turn a host may take starts
 first, whoever owns it. [Running turns per user](#running-turns-per-user) can
 limit how many turns one user runs at once.
 
+The page of a turn that has not begun says why, and links to what causes it. The
+page of a task says it for its newest turn. The answer comes from what a claim
+reads, in the order a claim decides, and only the first cause that applies is
+shown:
+
+1. The server signing key is empty, so no turn starts.
+2. The user may not use agents any more, and the turn will be cancelled.
+3. A server gave the turn back before it began, for example because it had no
+   disk space, or the control plane did, for example because GitHub gave it no
+   credential.
+4. An earlier turn of the same task has not ended.
+5. The user is at their limit of running turns.
+6. The turn's sandbox is only in its S3 checkpoint, and
+   [archives](#sandbox-archives) are off or the last restore failed and the next
+   one is not due.
+7. Its server was removed, has no virtual machine isolation for a turn that needs
+   it, is offline, has to be updated, is held by its lease or an operation, is not
+   ready at its cloud provider, takes no new sandbox because its state there was
+   not read in the last five minutes or not in full, takes no new turns, is not
+   ready, is short of storage or memory, or is full. When several servers could run
+   the turn and the same thing keeps all of them from it, the page says so of every
+   server. Otherwise it names the one nearest to taking the turn.
+8. Its sandbox was moved away from its server, which cannot take it back, and no
+   other server could run the turn.
+9. Its sandbox is being stopped, deleted, copied or restored for another chat.
+
+A turn that a server has taken shows that it is starting, that its sandbox is
+being restored, or that its user has to sign in to the agent first. Two causes
+are not known to the page, which then shows only "Waiting": the limit on restores
+at once, and a server that ran short of storage after its last heartbeat. The
+answer is `wait` in `GET /v1/admin/agent/runs/<job>`, and in
+`GET /v1/admin/agent/conversations/<thread>` for the newest turn.
+
 #### Running turns per user
 
 **Admin → Settings → Operations → Running turns**
@@ -4131,7 +4190,9 @@ creation time alone: images with the same time may be of different releases.
 
 **Admin → Servers** lists every enrolled execution environment with
 authenticated heartbeats, grouped by the physical server it reported. Each server
-has a page of its own, with its load, settings, lease and history. The list draws
+has a page of its own, with its load, settings, lease and history. Over the list are
+the servers online, the turns running and the sandboxes of all servers together, and
+what auto-scaling does. The list draws
 a server as a dial: around it a segment for each turn it runs at once, lit where one
 runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
 machines adds up their turns and shows the highest CPU and memory among them, with each

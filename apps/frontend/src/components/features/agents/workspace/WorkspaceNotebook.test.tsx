@@ -41,7 +41,7 @@ describe('a notebook', () => {
       },
     ]);
     expect(screen.getByRole('group', { name: 'Code' })).toHaveTextContent('import os');
-    expect(screen.getByText('import')).toHaveClass('text-purple-700');
+    expect(screen.getByText('import')).toHaveClass('text-hue-plum');
     expect(container).toHaveTextContent('[4]');
     expect(screen.getByRole('group', { name: 'Output' })).toHaveTextContent('a b');
     expect(screen.getByRole('img', { name: 'Output image' })).toHaveAttribute(

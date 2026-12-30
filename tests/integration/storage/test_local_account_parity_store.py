@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -676,7 +676,13 @@ async def test_sign_in_events_are_recorded_and_purged_by_account_or_age(storage,
             "UPDATE agent_local_login_events SET created_at = NOW() - INTERVAL '40 days' "
             "WHERE account_id IS NULL"
         )
-    assert await storage.local_accounts.purge_login_events(older_than_days=30) == 1
+    month_ago = datetime.now(UTC) - timedelta(days=30)
+    assert (
+        await storage.local_accounts.purge_login_events_before(
+            month_ago, actor_id="admin-token", admin_ip="t"
+        )
+        == 1
+    )
     assert await storage.local_accounts.purge_login_events(account_id=account_id) == 2
 
 
@@ -1162,6 +1168,24 @@ async def test_accounts_sort_by_their_last_sign_in(storage):
         admission_status=None, limit=10, offset=0, sort="last_login"
     )
     assert [record.id for record in records] == [first, second, never]
+
+
+async def test_accounts_are_narrowed_to_administrators(storage, pool):
+    admin = await make_account(storage, "chief@example.edu")
+    other = await make_account(storage, "member@example.edu")
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE agent_local_accounts SET is_admin = TRUE WHERE id = $1", admin)
+
+    async def found(is_admin: bool | None) -> set[str]:
+        records, total = await storage.local_accounts.list_accounts(
+            admission_status=None, limit=10, offset=0, is_admin=is_admin
+        )
+        assert total == len(records)
+        return {record.id for record in records}
+
+    assert await found(True) == {admin}
+    assert await found(False) == {other}
+    assert await found(None) == {admin, other}
 
 
 class _Mailer:

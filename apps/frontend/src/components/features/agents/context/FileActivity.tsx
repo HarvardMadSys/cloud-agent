@@ -25,7 +25,7 @@ import { FileReadError, FileRow } from './FileActivityRows';
 import { DashCard } from './dashboard/DashCard';
 import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 import { SearchField } from '@/components/ui/SearchField';
 import { compactCount } from '@/lib/metricFormat';
 import { ShowMore } from '@/components/ui/ShowMore';

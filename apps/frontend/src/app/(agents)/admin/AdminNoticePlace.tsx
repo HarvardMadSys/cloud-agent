@@ -64,12 +64,12 @@ export function AtFoot({ children }: { children: ReactNode }) {
 
 const TONES = {
   alarm: {
-    box: 'border-red-200 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/30 dark:text-red-100',
-    dot: 'bg-red-500 dark:bg-red-300',
+    box: 'border-status-error/30 bg-status-error-tint text-foreground',
+    dot: 'bg-status-error-mark',
   },
   setup: {
-    box: 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100',
-    dot: 'bg-amber-500 dark:bg-amber-300',
+    box: 'border-status-warning/30 bg-status-warning-tint text-foreground',
+    dot: 'bg-status-warning-mark',
   },
 } as const;
 
@@ -95,11 +95,10 @@ export function ConsoleNotice({
   const [open, setOpen] = useState(false);
   const { box, dot } = TONES[tone];
   return (
-    // The tint is translucent in the dark theme, so the page's own surface lies under it.
     <div
       role={tone === 'alarm' ? 'alert' : 'status'}
       lang="en"
-      className="pointer-events-auto mt-2 rounded-xl bg-surface shadow-card"
+      className="pointer-events-auto mt-2 rounded-xl shadow-card"
     >
       <div
         className={`flex flex-wrap items-baseline gap-x-4 gap-y-0.5 rounded-xl border px-4 py-2 text-sm leading-6 ${box}`}

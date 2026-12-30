@@ -1,4 +1,4 @@
-"""What becomes of a turn whose attempt ends: every case of the rules, without a database."""
+"""What becomes of a turn that ends: every case of the rules, without a database."""
 
 from __future__ import annotations
 
@@ -20,18 +20,23 @@ from cloud_agent.domain.turn_endings import (
     CHAT_LOST,
     CHECKPOINT_LOST,
     CONTEXT_LOST,
+    SANDBOX_LOST,
     Ending,
     Goal,
     Reached,
     RunningTurn,
     SettledOutcome,
     Tries,
+    called_off,
+    context_found_lost,
+    context_lost,
     fails_instead,
     finished,
     handed_back,
     how_far,
     lease_expired,
     left_to_its_lease,
+    stopped_in_queue,
     wait_before_retry,
 )
 from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
@@ -342,3 +347,47 @@ def test_only_a_failure_for_want_of_its_manager_is_left_to_the_lease() -> None:
         if left_to_its_lease(state, reached, cancel_requested=stopped, manager_answers=answers)
     ]
     assert refused == [(FAILED, Reached.NOTHING, False, False)]
+
+
+# -- turns that wait in the queue ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("ending", "expected"),
+    [
+        (
+            stopped_in_queue(),
+            Ending(
+                CANCELLED,
+                None,
+                Goal.PAUSES,
+                "the automatic round was cancelled before it ran",
+                terminals_left=True,
+            ),
+        ),
+        (called_off(), Ending(CANCELLED, None, Goal.LEFT_TO_CALLER, terminals_left=True)),
+        (
+            context_lost(CONTEXT_LOST),
+            Ending(
+                FAILED,
+                "not run because an earlier turn lost the retained sandbox context",
+                Goal.PAUSES_WITH_CHAT,
+                "no round can run because an earlier turn lost the retained sandbox context",
+                chat_ends=CONTEXT_LOST,
+            ),
+        ),
+        (
+            context_found_lost(),
+            Ending(
+                FAILED,
+                "not run because the chat's sandbox was lost",
+                Goal.PAUSES_WITH_CHAT,
+                "the conversation's session is gone; it cannot be resumed from a transcript",
+                chat_ends=SANDBOX_LOST,
+            ),
+        ),
+    ],
+    ids=["stopped", "called-off", "context-lost", "context-found-lost"],
+)
+def test_a_turn_that_ends_in_the_queue(ending: Ending, expected: Ending) -> None:
+    assert ending == expected

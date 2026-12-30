@@ -320,7 +320,13 @@ def _kind(path: str) -> str:
 
 
 _FRAME = b'event: exit\ndata: {"seq":2,"exit_code":0}\n\n'
-_PICTURE = {"media_type": "image/png", "content_base64": "aGk="}
+_PICTURE = {
+    "path": "a.py",
+    "kind": "file",
+    "content_base64": "aGk=",
+    "media_type": "image/png",
+    "size": 2,
+}
 _CHANGED = {"available": True, "revision": "a" * 64, "branch": "main", "changes": []}
 
 

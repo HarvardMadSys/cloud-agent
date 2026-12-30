@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Stat, StatStrip } from './StatStrip';
 
 afterEach(cleanup);
@@ -54,4 +54,18 @@ it('is one link over all it says where it has a list behind it', () => {
     '24,900,000 tokens',
   );
   expect(screen.getAllByRole('link')).toHaveLength(2);
+});
+
+it('is one button over all it says where it opens a dialog', () => {
+  const open = vi.fn();
+  render(
+    <StatStrip>
+      <Stat label="Auto-scaling" value="On" note="3 added" title="All is well." onOpen={open} />
+    </StatStrip>,
+  );
+  const button = screen.getByRole('button', { name: 'Auto-scaling On' });
+  expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+  expect(button).toHaveAttribute('title', 'All is well.');
+  fireEvent.click(button);
+  expect(open).toHaveBeenCalledOnce();
 });

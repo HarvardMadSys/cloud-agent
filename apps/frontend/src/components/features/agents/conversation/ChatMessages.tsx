@@ -309,7 +309,7 @@ function EventRowView({
         className="my-1 rounded-lg border border-gray-200 dark:border-white/10 bg-surface"
       >
         <summary
-          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.resultState === 'failed' ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'}`}
+          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.resultState === 'failed' ? 'text-status-error' : 'text-secondary'}`}
         >
           <DisclosureChevron />
           {t('transcript.unmatchedResult')}

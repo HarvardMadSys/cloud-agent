@@ -6,7 +6,7 @@
 import { useT } from '@/components/providers';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { LANE_TONE } from './OverviewStrip';
+import { LANE_TONE } from '@/design/colors/trajectory';
 import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
 import type { TrajectoryLane } from './trajectorySteps';
 

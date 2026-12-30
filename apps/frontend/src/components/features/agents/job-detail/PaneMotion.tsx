@@ -14,7 +14,8 @@
 //
 // On a phone a pane is a page over the conversation (`PART_PAGE`): it slides in by its whole width,
 // without fading, and what it covers goes a part of the way with it. A page that takes another's
-// place fades in over it.
+// place fades in over it. The to-dos, the subagents and a step's details rise from the foot of the
+// screen there, and go back.
 //
 // With reduced motion nothing moves, and a pane still fades.
 
@@ -43,11 +44,16 @@ const GLIDING = 'data-gliding-x';
 
 /** Marks a pane that is a page over the others. */
 const PAGE = 'data-page';
+/** Marks one that rises from the foot of a phone's screen. */
+const FOOT = 'data-foot';
 /** How much of its width a page takes what it covers along. */
 const TAKEN_ALONG = 0.3;
 
-/** A pane beside the conversation, a sheet over the page, the whole window, or a phone's page. */
-type Place = 'beside' | 'sheet' | 'full' | 'page';
+/**
+ * A pane beside the conversation, a sheet over the page, the whole window, or on a phone a page or
+ * a sheet at the foot of the screen.
+ */
+type Place = 'beside' | 'sheet' | 'full' | 'page' | 'foot';
 
 interface SeenPane extends Drawn {
   place: Place;
@@ -85,6 +91,7 @@ function takesPlace(from: PanePage, to: PanePage): boolean {
 }
 
 function placeOf(pane: HTMLElement): Place {
+  if (pane.hasAttribute(FOOT)) return 'foot';
   if (pane.hasAttribute(PAGE)) return 'page';
   if (pane.dataset.fullScreen !== undefined) return 'full';
   return getComputedStyle(pane).position === 'fixed' ? 'sheet' : 'beside';
@@ -203,7 +210,8 @@ class PaneMotionController {
       // that back as it closes.
       pane.removeAttribute('inert');
       if (!was || returning) {
-        if (placeOf(pane) !== 'page') this.enter(pane, was);
+        if (placeOf(pane) === 'foot') this.rise(pane, was);
+        else if (placeOf(pane) !== 'page') this.enter(pane, was);
         else this.enterPage(pane, was, { over: this.under(name, shown), inPlace });
       } else if (was.place !== placeOf(pane)) this.crossfade(pane, was);
       else if (inPlace && was.place === 'page') this.fadeContent(pane);
@@ -309,8 +317,21 @@ class PaneMotionController {
     this.track(pane, [playFadeIn(pane, { from: was.moving ? was.opacity : 0 })]);
   }
 
+  private rise(pane: HTMLElement, was: SeenPane | undefined) {
+    this.cancelEntrance(pane);
+    const rising = motionAllowed(pane)
+      ? playSlide(pane, { y: was ? was.y : pane.offsetHeight })
+      : playFadeIn(pane, { from: was?.opacity });
+    this.track(pane, [rising]);
+  }
+
   private leave(name: string, was: SeenPane) {
     this.cancelEntrance(was.element);
+    if (was.place === 'foot') {
+      const opaque = motionAllowed(this.row);
+      this.leaveBy(name, was, { drop: was.height - was.y, opaque, zIndex: 40 });
+      return;
+    }
     const beside = was.place === 'beside';
     this.leaveBy(name, was, {
       // A pane as large as the window would bare the page along its edge.

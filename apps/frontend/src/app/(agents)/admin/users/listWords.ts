@@ -24,6 +24,7 @@ export function useUsersListWords(): ListWords {
       retry: t('adminAccounts.list.retry'),
       selected: (count) => t('adminAccounts.list.selected', { count }),
       clearSelection: t('adminAccounts.list.clearSelection'),
+      moreActions: t('adminAccounts.list.moreActions'),
       selectAll: t('adminAccounts.list.selectAll'),
       select: (row) => t('adminAccounts.list.select', { row }),
       loading: (what) => t('adminAccounts.list.loading', { what }),

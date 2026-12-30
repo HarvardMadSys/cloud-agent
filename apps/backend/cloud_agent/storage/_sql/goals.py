@@ -84,31 +84,6 @@ SELECT EXISTS (
 )
 """
 
-#: Cancel the queued automatic rounds of threads ``$1`` (a ``text[]``), whose
-#: goal just stopped, was replaced or was cleared.
-#:
-#: Withdrawing a round is not the owner's Stop. A settlement reads a newest turn
-#: that ended ``cancelled`` as one, and pauses a waiting queue for it, so the
-#: withdrawn round's ending is recorded here as already acted on. Every caller
-#: holds the conversations' locks already.
-CANCEL_QUEUED_GOAL_ROUNDS_SQL = """
-WITH withdrawn AS (
-    UPDATE agent_jobs
-    SET state = 'cancelled', cancel_requested = TRUE,
-        terminal_resume_pending = TRUE, updated_at = NOW()
-    WHERE thread_id = ANY($1::text[]) AND state = 'queued' AND turn_source = 'goal'
-    RETURNING id, thread_id, turn_no
-)
-UPDATE agent_threads t
-SET queue_settled_job_id = withdrawn.id
-FROM withdrawn
-WHERE t.id = withdrawn.thread_id
-  AND NOT EXISTS (
-        SELECT 1 FROM agent_jobs newer
-        WHERE newer.thread_id = withdrawn.thread_id AND newer.turn_no > withdrawn.turn_no
-  )
-"""
-
 #: Pause the active goals behind several threads, in the caller's transaction.
 #: ``$2`` reason, ``$3`` detail.
 PAUSE_GOALS_SQL = """

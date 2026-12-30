@@ -154,7 +154,7 @@ const SCREENS: Screen[] = [
       ['Open workspace', 'Terminal'],
       ['Open workspace', 'Environment'],
     ],
-    phone: [['Open workspace']],
+    phone: [['Task actions'], ['Task actions', 'Rename'], ['Task actions', 'Files']],
   },
   {
     name: 'task-running',
@@ -365,7 +365,11 @@ for (const look of LOOKS) {
           let shown = before;
           for (const [step, name] of names.entries()) {
             const named = { name, exact: true };
-            const control = page.getByRole(step ? 'menuitem' : 'button', named);
+            // A phone has some menus as a sheet, whose rows are buttons.
+            const row = page.getByRole('dialog').getByRole('button', named);
+            const control = step
+              ? page.getByRole('menuitem', named).or(row)
+              : page.getByRole('button', named);
             await control.or(page.getByRole('tab', named)).first().click();
             const now = unfocused(await settled(page, requests));
             expect(now !== shown, `"${name}" of "${names.join(', ')}" does something`).toBe(true);

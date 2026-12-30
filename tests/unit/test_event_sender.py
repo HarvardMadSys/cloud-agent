@@ -14,7 +14,8 @@ from tests.support.event_uploads import event_json
 from cloud_agent_host import control_plane_client, event_sender
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.runtimes import REPLY_PREVIEW, ClaudeCodeRuntime, NormalizedEvent
+from cloud_agent_host.reply_preview import REPLY_PREVIEW
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import (
     RESIDENCY_GITHUB_CREDENTIAL_PREFIX,

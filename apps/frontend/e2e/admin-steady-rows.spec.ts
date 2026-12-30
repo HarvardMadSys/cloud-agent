@@ -1,6 +1,7 @@
 // How Admin's Activity and Measurements fill: nothing on screen moves when an answer arrives, and a
 // long page of rows takes its full height with the first of them.
 import { type Page, type Route } from '@playwright/test';
+import { NOTHING_LOST } from './adminTabFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
@@ -261,6 +262,11 @@ for (const { level, path, width } of [
   });
 }
 
+/** The rows of the samples. The views over them have the same words. */
+const samplesTable = (page: Page) => page.getByRole('table', { name: 'Samples' });
+const sampleNames = (page: Page, name: string) =>
+  samplesTable(page).getByRole('button', { name, exact: true });
+
 test('Measurements keeps its place as the runs, their timings and their samples arrive', async ({
   page,
 }) => {
@@ -276,7 +282,7 @@ test('Measurements keeps its place as the runs, their timings and their samples 
   });
   await asAdministrator(page, {
     '**/api/admin/agent/profiling-control': control,
-    '**/api/admin/agent/measurement-writer': { counts: {} },
+    '**/api/admin/agent/measurement-writer': NOTHING_LOST,
     '**/api/admin/agent/measurements?*': measurements,
     '**/api/admin/agent/profiling-runs?*': async (route) => {
       await runsNamed;
@@ -291,18 +297,18 @@ test('Measurements keeps its place as the runs, their timings and their samples 
   await expect(page.getByText('last run stopped')).toBeVisible();
   nameRuns();
   const samples = page.getByRole('heading', { name: 'Samples' });
-  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+  await expect(sampleNames(page, 'File listing').first()).toBeVisible();
   const before = await samples.boundingBox();
   summarize();
-  await expect(page.getByRole('rowheader', { name: 'Sandbox startup' })).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: 'Timings' }).getByText('Sandbox startup'),
+  ).toBeVisible();
   expect(await samples.boundingBox()).toEqual(before);
   expect((await watched(page)).shift).toBeLessThan(0.01);
 });
 
 const answerLast = (route: Route) =>
   route.fulfill({ json: route.request().url().includes('/summary') ? summary : measurements });
-/** Found while it is hidden, too. */
-const samplesSection = (page: Page) => page.locator('section[aria-labelledby="samples-heading"]');
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
 
 /**
@@ -317,7 +323,7 @@ async function secondVisit(
   let nameRuns = () => {};
   await asAdministrator(page, {
     '**/api/admin/agent/profiling-control': control,
-    '**/api/admin/agent/measurement-writer': { counts: {} },
+    '**/api/admin/agent/measurement-writer': NOTHING_LOST,
     // Every run but the last visit's newest one has samples of another operation, and so does the
     // read across every run, whose address has no query.
     '**/api/admin/agent/measurements*': (route) =>
@@ -335,7 +341,7 @@ async function secondVisit(
     },
   });
   await page.goto('/admin/measurements');
-  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+  await expect(sampleNames(page, 'File listing').first()).toBeVisible();
   await sections(page).getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
 
@@ -357,7 +363,7 @@ test('Measurements shows the last run at once on a second visit, and it stays as
 }) => {
   await page.setViewportSize({ width: 1084, height: 685 });
   const nameRuns = await secondVisit(page, { list: runs, last: answerLast });
-  const sample = page.getByRole('button', { name: 'File listing' }).first();
+  const sample = sampleNames(page, 'File listing').first();
   await expect(sample).toBeVisible();
   const before = await sample.boundingBox();
   const named = page.waitForResponse((response) => response.url().includes('/profiling-runs?'));
@@ -386,7 +392,7 @@ for (const { when, list, last } of [
   test(`Measurements goes on to the newest run when ${when}`, async ({ page }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
     const nameRuns = await secondVisit(page, { list, last });
-    await expect(samplesSection(page)).toContainText('File listing');
+    await expect(samplesTable(page)).toContainText('File listing');
     await page.evaluate(() => {
       const seen: { text: string; top: number }[] = [];
       Object.assign(window, { seen });
@@ -404,8 +410,8 @@ for (const { when, list, last } of [
       });
     });
     nameRuns();
-    await expect(page.getByRole('button', { name: 'Terminal opening' }).first()).toBeVisible();
-    await expect(samplesSection(page)).not.toContainText('File listing');
+    await expect(sampleNames(page, 'Terminal opening').first()).toBeVisible();
+    await expect(samplesTable(page)).not.toContainText('File listing');
     const seen = await page.evaluate(
       () => (window as unknown as { seen: { text: string; top: number }[] }).seen,
     );
@@ -425,5 +431,5 @@ test('Measurements keeps the last run, and says so, when the list of runs cannot
   });
   nameRuns();
   await expect(page.getByText('The runs below are from the previous read.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+  await expect(sampleNames(page, 'File listing').first()).toBeVisible();
 });

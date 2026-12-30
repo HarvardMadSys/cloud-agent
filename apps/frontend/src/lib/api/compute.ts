@@ -348,6 +348,10 @@ export interface CloudLabAutoscalingMember {
   latest_acquire_operation_id: string | null;
   latest_acquire_state: CloudLabAutoscalingMember['latest_operation_state'];
   latest_acquire_message: string | null;
+  /** Why its provider or its setup failed. */
+  latest_acquire_failure?: string | null;
+  /** The pool stopped setting it up, and deletes it. */
+  given_up?: boolean;
   /** Its sandboxes are moving to other servers as its lease ends. */
   moving_out?: boolean;
 }
