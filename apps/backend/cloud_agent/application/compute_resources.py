@@ -29,27 +29,25 @@ from cloud_agent.application.compute_setup import (
     validate_host_bundle,
 )
 from cloud_agent.application.compute_source_files import source_holds_files
-from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.application.server_queries import ServerQueries, operation_projection
 from cloud_agent.domain.compute import (
+    CONNECTION_NEEDS_TOKEN,
     CONNECTION_REJECTED,
+    CONNECTION_UNUSABLE,
+    NOT_SET_UP_HERE_REASON,
     RECLAIMED_QUIET_SECONDS,
     SOURCE_SILENT_COPY_KEPT,
     SSH_KEY_REQUIRED,
     ComputeRefusal,
-    acquisition_absence_confirmable,
-    autoscaling_acquire_can_cancel,
-    autoscaling_operation_is_terminal,
-    autoscaling_retirement_needs_settlement,
     bootstrap_reasons,
     fingerprint,
     last_copy_reason,
+    needs_token_reason,
     normalize_host_keys,
     pool_checks,
     provisioned_storage_path,
     public_connection,
-    public_operation,
     replacement_refusal,
-    rotation_outlived_source,
     rotation_switching,
 )
 from cloud_agent.domain.compute_values import (
@@ -555,6 +553,7 @@ class ComputeCommands:
             secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
             status="unverified",
+            entered=True,
         )
         return public_connection(row)
 
@@ -603,10 +602,11 @@ class ComputeCommands:
             masked_summary=f"{entry.secret_label} configured",
             # Renaming the account must not make a refused credential usable again.
             status=(
-                CONNECTION_REJECTED
-                if request.secret is None and old.get("status") == CONNECTION_REJECTED
+                None
+                if request.secret is None and old.get("status") in CONNECTION_UNUSABLE
                 else "unverified"
             ),
+            entered=request.secret is not None,
             expected_revision=request.expected_revision,
         )
         # A saved credential does not inherit the health of the previous one.
@@ -1042,7 +1042,7 @@ class ComputeCommands:
         allocations = {row["id"]: row for row in await self.repository.list_allocations()}
         return {
             "operations": [
-                self._operation_view(row, allocations.get(row.get("allocation_id") or ""))
+                operation_projection(row, allocations.get(row.get("allocation_id") or ""))
                 for row in rows
             ]
         }
@@ -1058,44 +1058,7 @@ class ComputeCommands:
             if row.get("allocation_id")
             else None
         )
-        return self._operation_view(row, allocation)
-
-    @staticmethod
-    def _operation_view(row: dict[str, Any], allocation: dict[str, Any] | None) -> dict[str, Any]:
-        """Check the irreversible boundary before advertising cancellation."""
-        result = public_operation(
-            row, release_committed=bool(allocation and allocation.get("release_committed_at"))
-        )
-        if (
-            row["kind"] == "acquire"
-            and row["state"] == "unknown"
-            and allocation
-            and not allocation.get("external_id")
-            and not row.get("result", {}).get("resource_ref")
-        ):
-            result["allowed_actions"].append("resolve")
-        if acquisition_absence_confirmable(row, allocation):
-            result["allowed_actions"].append("confirm_absent")
-        if autoscaling_operation_is_terminal(row, allocation):
-            result["allowed_actions"] = [
-                action for action in result["allowed_actions"] if action not in {"retry", "cancel"}
-            ]
-        elif autoscaling_retirement_needs_settlement(row, allocation):
-            result["allowed_actions"] = [
-                action for action in result["allowed_actions"] if action != "cancel"
-            ]
-        if autoscaling_acquire_can_cancel(row, allocation):
-            result["allowed_actions"].append("cancel")
-        if (
-            allocation
-            and allocation.get("release_committed_at")
-            and row["kind"] not in {"retire", "inspect", "discard"}
-        ):
-            # The dispatcher claims no ordinary mutation after release.
-            result["allowed_actions"] = (
-                ["cancel"] if rotation_outlived_source(row, allocation) else []
-            )
-        return result
+        return operation_projection(row, allocation)
 
     async def cancel_operation(
         self, operation_id: str, *, acknowledged_reason: str | None = None
@@ -1334,6 +1297,7 @@ class ComputeCommands:
                 "one under Cloud accounts, then try again.",
                 status=422,
             )
+        self._require_present_address(account.get("status"), account.get("entered_for"))
         if not self.secrets.configured:
             raise ComputeRefusal(
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503
@@ -1377,6 +1341,16 @@ class ComputeCommands:
                 "working one under Cloud accounts, then try again.",
                 status=422,
             )
+        ComputeCommands._require_present_address(
+            row.get("connection_status"), row.get("connection_entered_for")
+        )
+
+    @staticmethod
+    def _require_present_address(status: str | None, entered_for: str | None) -> None:
+        """Refuse a provider call with a token that was entered for another address."""
+        if status == CONNECTION_NEEDS_TOKEN:
+            reason = needs_token_reason(entered_for)
+            raise ComputeRefusal(reason["code"], reason["message"], status=422)
 
     def _require_managed(self, row: dict[str, Any], capability: str) -> None:
         caps = self.registry.get(row["provider_id"]).provider.capabilities()
@@ -1395,10 +1369,7 @@ class ComputeCommands:
                 "release_committed", "The resource is already releasing or terminated."
             )
         if capability == "release" and not row.get("deployment_profile"):
-            raise ComputeRefusal(
-                "inventory_unavailable",
-                "Attach a deployment profile and configured SSH connection before releasing this resource.",
-            )
+            raise ComputeRefusal(NOT_SET_UP_HERE_REASON["code"], NOT_SET_UP_HERE_REASON["message"])
 
     @staticmethod
     def _require_manual_policy_control(row: dict[str, Any]) -> None:

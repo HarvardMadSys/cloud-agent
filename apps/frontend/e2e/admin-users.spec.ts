@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const lead = {
   id: '01LEAD',
@@ -85,17 +86,7 @@ async function asAdministrator(page: Page, listed: URL[]) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/v1/admin/accounts?*', (route) => {
     const url = new URL(route.request().url());
     listed.push(url);
@@ -546,7 +537,12 @@ test('what Last active counts is behind an icon that the keyboard reaches', asyn
   const icon = page
     .getByRole('columnheader', { name: 'Last active', exact: true })
     .getByRole('button', { name: 'About Last active' });
-  await page.getByRole('button', { name: 'Refresh' }).focus();
+  // With the rows, since the focus would go past an icon that is not drawn yet.
+  await expect(page.getByRole('rowheader')).toHaveCount(2);
+  await expect(icon).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await refresh.focus();
+  await expect(refresh).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(icon).toBeFocused();
   await page.keyboard.press('Enter');
@@ -593,17 +589,18 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     await page.goto('/admin/users?status=pending');
     await expect(page.getByRole('table')).toBeVisible();
-    // The label around a tick box is what a finger hits.
+    // The label around a tick box is what a finger hits. By its role, since the outline that fades
+    // over the list has the same head.
     for (const name of ['Select all', 'Select applicant@example.test']) {
-      const box = (await page.locator('label', { has: page.getByLabel(name) }).boundingBox())!;
+      const tick = page.getByRole('checkbox', { name });
+      const box = (await tick.locator('xpath=ancestor::label').boundingBox())!;
       expect(box.width, name).toBeGreaterThanOrEqual(44);
       expect(box.height, name).toBeGreaterThanOrEqual(44);
     }
     await page.getByRole('checkbox', { name: 'Select applicant@example.test' }).check();
     const bar = page.getByRole('group', { name: '1 selected' });
-    const inBar = await bar.getByRole('button').all();
-    expect(inBar).toHaveLength(3);
-    for (const target of inBar) {
+    await expect(bar.getByRole('button')).toHaveCount(3);
+    for (const target of await bar.getByRole('button').all()) {
       const box = (await target.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.x + box.width).toBeLessThanOrEqual(390);

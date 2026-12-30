@@ -13,6 +13,7 @@ import { AdminNoticePlace } from './AdminNoticePlace';
 import { AdminOutline } from './AdminOutline';
 import { AdminReads, forgetAdminReads } from './adminReads';
 import { DeferredAdminOutline } from './DeferredAdminOutline';
+import { AdminSearch } from './palette/AdminSearch';
 import { AdminRequired } from './shared';
 import { usePreloadedAdminPages } from './usePreloadedAdminPages';
 import '@/lib/i18n/dictionaries/accountAdmin';
@@ -54,6 +55,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <div lang={lang} className="admin-canvas flex min-h-full min-w-0 flex-col">
       <AdminReads />
       <PreloadedPages />
+      <AdminSearch />
       <AdminNoticePlace>{children}</AdminNoticePlace>
     </div>
   );

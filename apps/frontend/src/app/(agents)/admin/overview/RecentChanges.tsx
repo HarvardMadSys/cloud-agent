@@ -10,7 +10,7 @@ import type { AdminOverview } from '@/lib/api/adminOverview';
 import { describeActorByName } from '../audit/actors';
 import { ComingName } from '../audit/ComingName';
 import { auditOutcome } from '../audit/describe';
-import { isNamedByIt, waitsForName } from '../audit/recordNames';
+import { isNamedByIt, waitsForName } from '../audit/entryNames';
 import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';

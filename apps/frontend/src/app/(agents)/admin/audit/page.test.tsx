@@ -27,9 +27,6 @@ vi.mock('@/lib/api/compute', () => ({
     connections: [{ id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' }],
   }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
-}));
 vi.mock('@/lib/api/adminConfiguration', () => ({
   getConfiguration: async () => configurationOf(),
 }));

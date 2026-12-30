@@ -486,7 +486,7 @@
         "type": "object"
       },
       "AccountLookupResponse": {
-        "description": "The accounts that exist among the ids asked for, so a page can name them.",
+        "description": "The accounts that exist among the ids asked for, or that a search found.",
         "properties": {
           "accounts": {
             "items": {
@@ -15237,6 +15237,16 @@
             ],
             "title": "Created At"
           },
+          "creation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeCreation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "desired_state": {
             "enum": [
               "present",
@@ -15402,6 +15412,7 @@
           "created_at",
           "predecessor_id",
           "rotation",
+          "creation",
           "revision",
           "policy_revision",
           "management_mode",
@@ -15841,6 +15852,62 @@
           "connection"
         ],
         "title": "ComputeConnectionResponse",
+        "type": "object"
+      },
+      "ComputeCreation": {
+        "description": "The operation that adds a server, until it succeeds or the server's release is asked for.",
+        "properties": {
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "can_retry": {
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "acquire",
+              "import"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "blocked",
+              "succeeded",
+              "failed",
+              "unknown",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "message",
+          "blocked_reasons",
+          "can_retry"
+        ],
+        "title": "ComputeCreation",
         "type": "object"
       },
       "ComputeDeploymentProfileResponse": {
@@ -16712,7 +16779,7 @@
         "type": "object"
       },
       "ComputeServerHost": {
-        "description": "A runner Host, and whether it takes new work.",
+        "description": "A runner Host, and whether it takes new work.\n\n``running_sandboxes`` and ``stopped_sandboxes`` count what the Sandboxes page lists under each.\n``retained_groups`` counts every sandbox that a release has to settle, also one that never\nstarted.",
         "properties": {
           "allocation_id": {
             "anyOf": [
@@ -16783,6 +16850,10 @@
             "title": "Retained Groups",
             "type": "integer"
           },
+          "running_sandboxes": {
+            "title": "Running Sandboxes",
+            "type": "integer"
+          },
           "sandbox_manager_url": {
             "anyOf": [
               {
@@ -16823,6 +16894,10 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "stopped_sandboxes": {
+            "title": "Stopped Sandboxes",
+            "type": "integer"
           }
         },
         "required": [
@@ -16839,6 +16914,8 @@
           "physical_host",
           "sandbox_manager_url",
           "retained_groups",
+          "running_sandboxes",
+          "stopped_sandboxes",
           "allows_new_groups",
           "allows_claims"
         ],
@@ -19232,6 +19309,27 @@
           "action"
         ],
         "title": "DeleteArchiveObject",
+        "type": "object"
+      },
+      "DeploymentValue": {
+        "description": "What the deployment itself has for a setting, outside of the saved settings.",
+        "properties": {
+          "source": {
+            "description": "Where it is set, and how to use another one.",
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value, or of a secret where it is.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "DeploymentValue",
         "type": "object"
       },
       "DiscoverModelsRequest": {
@@ -31403,88 +31501,6 @@
         "title": "SameNameAccounts",
         "type": "object"
       },
-      "SandboxArchiveSettingsResponse": {
-        "description": "The revisioned archive policy stored for every sandbox host; the secret is write-only.",
-        "properties": {
-          "aws_access_key_id": {
-            "default": "",
-            "title": "Aws Access Key Id",
-            "type": "string"
-          },
-          "aws_secret_access_key_configured": {
-            "default": false,
-            "title": "Aws Secret Access Key Configured",
-            "type": "boolean"
-          },
-          "checkpoints_enabled": {
-            "default": false,
-            "description": "Whether clean stops also store a restorable checkpoint; needs archives enabled.",
-            "title": "Checkpoints Enabled",
-            "type": "boolean"
-          },
-          "enabled": {
-            "default": false,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "expected_bucket_owner": {
-            "default": "",
-            "title": "Expected Bucket Owner",
-            "type": "string"
-          },
-          "kms_key_arn": {
-            "default": "",
-            "title": "Kms Key Arn",
-            "type": "string"
-          },
-          "max_archive_bytes": {
-            "default": 2147483648,
-            "title": "Max Archive Bytes",
-            "type": "integer"
-          },
-          "multipart_part_bytes": {
-            "default": 8388608,
-            "title": "Multipart Part Bytes",
-            "type": "integer"
-          },
-          "multipart_threshold_bytes": {
-            "default": 8388608,
-            "title": "Multipart Threshold Bytes",
-            "type": "integer"
-          },
-          "region": {
-            "default": "",
-            "title": "Region",
-            "type": "string"
-          },
-          "revision": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Revision",
-            "type": "integer"
-          },
-          "s3_uri": {
-            "default": "s3://freeinference/cloud-agent/sandbox",
-            "description": "Where archives go: s3://<bucket>/cloud-agent/sandbox. Only the bucket is a setting.",
-            "title": "S3 Uri",
-            "type": "string"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          }
-        },
-        "title": "SandboxArchiveSettingsResponse",
-        "type": "object"
-      },
       "SandboxCheckpointBeat": {
         "description": "The latest restorable checkpoint a host stored for one retained group.",
         "properties": {
@@ -32698,7 +32714,7 @@
         "type": "object"
       },
       "SetHostSettingsRequest": {
-        "description": "Set or clear runtime settings, for every server or for one.",
+        "description": "Set or clear runtime settings for one server.",
         "properties": {
           "settings": {
             "additionalProperties": {
@@ -32773,99 +32789,6 @@
           "runtime"
         ],
         "title": "SetRuntimeVersionRequest",
-        "type": "object"
-      },
-      "SetSandboxArchiveSettingsRequest": {
-        "additionalProperties": false,
-        "description": "Replace the whole archive policy if the displayed revision is current.",
-        "properties": {
-          "aws_access_key_id": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Aws Access Key Id",
-            "type": "string"
-          },
-          "aws_secret_access_key": {
-            "default": "",
-            "maxLength": 256,
-            "title": "Aws Secret Access Key",
-            "type": "string"
-          },
-          "checkpoints_enabled": {
-            "default": true,
-            "description": "Clear to skip checkpoints while archives stay enabled.",
-            "title": "Checkpoints Enabled",
-            "type": "boolean"
-          },
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "expected_bucket_owner": {
-            "default": "",
-            "maxLength": 12,
-            "title": "Expected Bucket Owner",
-            "type": "string"
-          },
-          "kms_key_arn": {
-            "default": "",
-            "maxLength": 2048,
-            "title": "Kms Key Arn",
-            "type": "string"
-          },
-          "max_archive_bytes": {
-            "default": 2147483648,
-            "maximum": 4294967296.0,
-            "minimum": 1.0,
-            "title": "Max Archive Bytes",
-            "type": "integer"
-          },
-          "multipart_part_bytes": {
-            "default": 8388608,
-            "maximum": 67108864.0,
-            "minimum": 5242880.0,
-            "title": "Multipart Part Bytes",
-            "type": "integer"
-          },
-          "multipart_threshold_bytes": {
-            "default": 8388608,
-            "maximum": 67108864.0,
-            "minimum": 1.0,
-            "title": "Multipart Threshold Bytes",
-            "type": "integer"
-          },
-          "region": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Region",
-            "type": "string"
-          },
-          "revision": {
-            "description": "Revision returned by the last GET.",
-            "maximum": 9.223372036854776e+18,
-            "minimum": 0.0,
-            "title": "Revision",
-            "type": "integer"
-          },
-          "s3_uri": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "s3://<bucket>/cloud-agent/sandbox; omitted keeps it. The bucket is set once: a change is refused (409, archive_bucket_locked) while it holds anything still read.",
-            "title": "S3 Uri"
-          }
-        },
-        "required": [
-          "enabled",
-          "revision"
-        ],
-        "title": "SetSandboxArchiveSettingsRequest",
         "type": "object"
       },
       "SetTeamMemberRoleRequest": {
@@ -33169,7 +33092,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address.",
+            "description": "What the page counts to say how much a change affects: the accounts it unlinks, the CloudLab accounts that need their token again unless it was entered for the new address, or the saved credentials that go to the new address.",
             "title": "Count"
           },
           "text": {
@@ -33664,6 +33587,17 @@
             ],
             "description": "Of a secret, whether it is set.",
             "title": "Configured"
+          },
+          "deployment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeploymentValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is used while nothing is saved, where that is not value."
           },
           "problem": {
             "anyOf": [
@@ -44957,63 +44891,6 @@
         ]
       }
     },
-    "/admin/agent/host-settings": {
-      "put": {
-        "description": "Set or clear runtime settings for every server; each applies them from its next heartbeat.",
-        "operationId": "set_agent_host_settings_admin_agent_host_settings_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetHostSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAgentRunnerHostsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Agent Host Settings"
-      }
-    },
     "/admin/agent/measurement-writer": {
       "get": {
         "description": "Return this replica's bounded diagnostic-writer state and loss counts.",
@@ -47776,108 +47653,6 @@
           }
         },
         "summary": "Set Agent Runtime Version"
-      }
-    },
-    "/admin/agent/sandbox-archive-settings": {
-      "get": {
-        "description": "Read the one database-backed archive policy shared by every host.",
-        "operationId": "get_sandbox_archive_settings_admin_agent_sandbox_archive_settings_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SandboxArchiveSettingsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Sandbox Archive Settings"
-      },
-      "put": {
-        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nThe bucket is set once: a change is refused (409, ``archive_bucket_locked``) while it\nholds a checkpoint or snapshot that may still be read. An omitted ``s3_uri`` keeps it.",
-        "operationId": "set_sandbox_archive_settings_admin_agent_sandbox_archive_settings_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetSandboxArchiveSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SandboxArchiveSettingsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Sandbox Archive Settings"
       }
     },
     "/admin/agent/sandboxes": {
@@ -50820,21 +50595,57 @@
     },
     "/v1/admin/accounts/lookup": {
       "get": {
-        "description": "The accounts behind ids that other admin pages show, in the order asked.",
+        "description": "The accounts behind ids, in the order asked, or the newest ``limit`` that ``q`` finds.\n\n``q`` finds what it finds in the list of accounts. What the list adds to each account is\nleft out: teams, last activity, accounts of the same name and the counts.",
         "operationId": "lookup_accounts_v1_admin_accounts_lookup_get",
         "parameters": [
           {
             "in": "query",
             "name": "id",
-            "required": true,
+            "required": false,
             "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 200,
-              "minItems": 1,
-              "title": "Id",
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           },
           {

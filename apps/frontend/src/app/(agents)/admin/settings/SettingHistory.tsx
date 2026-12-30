@@ -32,6 +32,7 @@ import type { SettingChange } from '@/lib/api/adminConfiguration';
 import { useAdminView } from '../adminKept';
 import { AuditActor } from '../audit/AuditActor';
 import { describeActorByName } from '../audit/actors';
+import { ComingName } from '../audit/ComingName';
 import { auditHref } from '../audit/filters';
 import { DETAIL_LINK } from '../console';
 import { LoadMore } from '../CursorList';
@@ -41,7 +42,16 @@ import { settingHistory } from '../reads/settings';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { useCursorPages } from '../useCursorPages';
-import { changeInWords, placeOf, recordedInWords, recordedValue, UNTOLD } from './recorded';
+import type { ServerChoices } from './catalogue';
+import {
+  changeInWords,
+  isNameComing,
+  placeOf,
+  recordedInWords,
+  recordedValue,
+  UNTOLD,
+} from './recorded';
+import { useRecordedNames } from './useRecordedNames';
 
 /** `Yesterday, 18:20 by Ada Marsh`. */
 function Told({ change }: { change: SettingChange | undefined }) {
@@ -123,6 +133,7 @@ const REACH =
 /** One value that the setting had. */
 function Entry({
   value,
+  coming = false,
   tooLong = false,
   inUse = false,
   from,
@@ -132,6 +143,8 @@ function Entry({
   onUse,
 }: {
   value: string;
+  /** Whether a name in it is. */
+  coming?: boolean;
   /** Only its start was recorded. */
   tooLong?: boolean;
   inUse?: boolean;
@@ -149,7 +162,15 @@ function Entry({
     <li className={ENTRY}>
       <div className="min-w-0 text-xs leading-4 text-muted">
         <div className="flex flex-wrap items-center gap-x-2 text-sm leading-5 text-foreground">
-          <Value id={id}>{value}</Value>
+          {coming ? (
+            <span id={id}>
+              <ComingName coming className="w-32">
+                {value}
+              </ComingName>
+            </span>
+          ) : (
+            <Value id={id}>{value}</Value>
+          )}
           {inUse ? <Badge tone="accent">In use</Badge> : null}
         </div>
         {tooLong ? <p>Too long to keep</p> : null}
@@ -219,7 +240,9 @@ function useBothUpToDate(
   }: { place: SettingPlace } & Pick<SavedAt, 'revision'> & Pick<PageRead, 'readAgain'>,
 ) {
   const account = useSignedInAccount();
-  const recorded = changes.find((change) => change.revision !== null)?.revision ?? 0;
+  // What a lease had on an earlier node of its server counts the revisions of another document.
+  const ofThis = changes.filter((one) => (one.allocation_id ?? undefined) === place.allocation_id);
+  const recorded = ofThis.find((change) => change.revision !== null)?.revision ?? 0;
   /** The record since which the page has been read, whichever revision it then had. */
   const [readSince, setReadSince] = useState(0);
   const behind = recorded > Math.max(revision, readSince);
@@ -254,6 +277,7 @@ function useBothUpToDate(
 export function SettingHistory({
   field,
   saved,
+  servers,
   page: { failed, readAgain },
   onUse,
   onDenied,
@@ -261,6 +285,7 @@ export function SettingHistory({
 }: {
   field: SettingField;
   saved: SavedAt;
+  servers: ServerChoices;
   page: PageRead;
   /** Null for the default. */
   onUse: (value: SettingValue | null) => void;
@@ -275,6 +300,7 @@ export function SettingHistory({
     merge,
     onDenied,
   });
+  const { names, ...named } = useRecordedNames(list.page?.changes, servers);
   const changes = list.page?.changes ?? [];
   const { behind, readPage } = useBothUpToDate(
     { changes, retry: list.retry },
@@ -291,7 +317,8 @@ export function SettingHistory({
     return (
       <Entry
         key={id ?? origin}
-        value={changeInWords(field, change)[1]}
+        value={changeInWords(field, change, names)[1]}
+        coming={isNameComing(change, names)}
         tooLong={cut !== null}
         inUse={change.in_use === true && !(secret && !value)}
         from={
@@ -345,12 +372,20 @@ export function SettingHistory({
           onRetry={readPage}
           className="pb-3"
         />
+        <ReadNotice
+          error={
+            named.error && `Could not read the names of cloud accounts and SSH keys: ${named.error}`
+          }
+          label="Retry the names"
+          onRetry={named.retry}
+          className="pb-3"
+        />
         {list.page && !changes.length ? <EmptyState>Never changed.</EmptyState> : null}
         <ul aria-label="Values">
           {changes.map(entryOf)}
           {wasDefault ? (
             <Entry
-              value={recordedInWords(field, first.previous)}
+              value={recordedInWords(field, first.previous, { names })}
               from={first.previous === null ? 'Before the first change' : 'Default'}
               held={behind}
               onUse={takeBack(null)}

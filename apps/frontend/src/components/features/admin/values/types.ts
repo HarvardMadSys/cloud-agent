@@ -3,10 +3,15 @@
 
 export type SettingValue = string | number | boolean | string[];
 
-/** Names one value: its stored document, its key, and the server whose own value it is, if any. */
+/**
+ * Names one value: its stored document, its key, and the server or the lease whose own value it is,
+ * if any.
+ */
 export interface ValueRef {
   document: string;
   host?: string;
+  /** The allocation that a lease is of. It may have no server. */
+  allocation?: string;
   key: string;
 }
 
@@ -74,10 +79,11 @@ export type SaveOutcome =
   | { refused: Refusal[] }
   | { conflicts: Conflict[] }
   /**
-   * `look` where the save may have been made all the same, since its answer was lost: what it
-   * saved, if the settings that the page has read by now hold all of its changes.
+   * `lost` where the answer was: `failed` then says all that is known of the save. `look` where it
+   * may have been made all the same: what it saved, if the settings that the page has read by now
+   * hold all of its changes.
    */
-  | { failed: string; look?: () => Promise<SavedDocument[] | null> };
+  | { failed: string; lost?: boolean; look?: () => Promise<SavedDocument[] | null> };
 
 /**
  * Saves all of `changes` or none. It answers once the editor has the values that are saved now, its
@@ -111,11 +117,19 @@ export interface SettingField extends ValueRef {
    * Its default is `''` then, and so is its value while it has none.
    */
   unset?: string;
+  /**
+   * What the deployment has for it, which is used while nothing is saved: the value, or of a secret
+   * where it is, and a sentence that says where that is set and how to use another one.
+   */
+  given?: { value: string; source: string };
   description?: string;
   /** Its guide, as `page.md#section` under `docs/developer`. */
   guide?: string;
-  /** One that is `disabled` says in its label why it cannot be chosen. */
-  choices?: { value: string; label: string; disabled?: boolean }[];
+  /**
+   * One that is `disabled` says in its label why it cannot be chosen. `consequence` is what follows
+   * from choosing it.
+   */
+  choices?: { value: string; label: string; disabled?: boolean; consequence?: string | null }[];
   /** The unit a number is stored in (`lib/amounts.ts`). */
   unit?: string;
   integer?: boolean;
@@ -163,6 +177,8 @@ export interface Saved {
   everyServer?: SettingValue;
   /** Whether this server has a value of its own in place of `everyServer`. */
   own?: boolean;
+  /** What this server still uses, until it has taken up `value`. */
+  inUse?: SettingValue;
   /** Why the stored value cannot be used. `value` is what is used in its place. */
   problem?: string;
   /** The servers with a value of their own, by name. */

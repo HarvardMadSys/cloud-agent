@@ -51,27 +51,18 @@
     ],
     "design": ["design"]
   },
-  "exceptions": [
-    "components/features/agents/AgentNotifications.tsx -> components/features/agents/conversation/useNativeQuestions.ts",
-    "components/features/agents/AgentReadProvider.tsx -> components/features/agents/workspace/workspaceGitCache.ts",
-    "components/features/agents/adapt/jobAdapter.ts -> components/features/agents/trajectory/liveStatus.ts",
-    "components/features/agents/context/dashboard/TimingStats.tsx -> components/features/agents/job-detail/conversationMetrics.tsx",
-    "components/features/agents/conversation/ChatMessages.tsx -> components/features/agents/job-detail/conversationMetrics.tsx",
-    "components/features/agents/conversation/ChatMessages.tsx -> components/features/agents/trajectory/SteerBadge.tsx",
-    "components/features/agents/conversation/SideChat.tsx -> components/features/agents/sidebar/useConversationReadState.ts",
-    "components/features/agents/conversation/ThreadTurn.tsx -> components/features/agents/trajectory/SteerBadge.tsx",
-    "components/features/agents/environment/WorkspaceEnvironment.tsx -> components/features/agents/projects/DeferredProjectDialog.tsx",
-    "components/features/agents/fork/forkLineage.ts -> components/features/agents/trajectory/trajectorySteps.ts",
-    "components/features/agents/fork/useForkLineage.ts -> components/features/agents/trajectory/trajectorySteps.ts",
-    "components/features/agents/sidebar/AgentsSidebar.tsx -> components/features/admin/DeferredAdminSidebar.tsx",
-    "components/features/agents/trajectory/useTimeBreakdown.ts -> components/features/agents/job-detail/conversationMetrics.tsx",
-    "components/features/agents/workspace/RecordedDiffPanel.tsx -> components/features/agents/conversation/recordedTurnOutputs.ts",
-    "components/features/settings/SettingsSidebar.tsx -> components/features/agents/sidebar/SectionSidebar.tsx",
-    "components/providers/ToastProvider.tsx -> components/ui/CrossfadeLabel.tsx",
-    "config/auth.server.ts -> lib/api/accounts.ts",
-    "config/session.server.ts -> lib/api/session.ts",
-    "lib/auth/sessionUser.ts -> lib/api/session.ts",
-    "lib/i18n/translate.ts -> lib/utils/errors.ts",
-    "lib/subscriptionQuotaFormat.ts -> lib/api/subscriptionLogins.ts"
-  ]
+  "exceptions": {
+    "components/features/agents/AgentReadProvider.tsx -> components/features/agents/workspace/workspaceGitCache.ts": "The provider empties what the page has read when the account signs out, and this cache is one of those. Goes when the Git views are read with `useRead`, which sign-out empties by itself.",
+    "components/features/agents/adapt/jobAdapter.ts -> components/features/agents/trajectory/liveStatus.ts": "In `adapt/` it would need `conversation/toolSummary`, which is above it too, to tell a command from other calls. Goes when the kind of a call is read in the task layer.",
+    "components/features/agents/environment/WorkspaceEnvironment.tsx -> components/features/agents/projects/DeferredProjectDialog.tsx": "A project's dialog has the environment in it, and the environment opens that dialog, loaded on demand. Goes when the page that draws the environment opens it.",
+    "components/features/agents/fork/forkLineage.ts -> components/features/agents/trajectory/trajectorySteps.ts": "Fork makes the steps that a task inherits, and Trajectory draws them with Fork's divider. Goes when steps are made in the task layer, which today would bring many of Trajectory's readings along.",
+    "components/features/agents/fork/useForkLineage.ts -> components/features/agents/trajectory/trajectorySteps.ts": "The type of the steps that `forkLineage.ts` makes. Goes when that one goes.",
+    "components/features/agents/sidebar/AgentsSidebar.tsx -> components/features/admin/DeferredAdminSidebar.tsx": "The sidebar gives its place to the admin sections, which are drawn with its parts and loaded on demand. Goes when the layout in `app/` chooses the sidebar.",
+    "components/features/settings/SettingsSidebar.tsx -> components/features/agents/sidebar/SectionSidebar.tsx": "The settings sections are drawn in the sidebar's frame, and the sidebar reads the settings for its account menu and quota. Goes when the frame is in a folder below both and is given its account menu.",
+    "components/providers/ToastProvider.tsx -> components/ui/CrossfadeLabel.tsx": "A toast's mark fades with this control from progress to how it ended. Goes when the provider is in `components/ui`, which changes its address in `app/Providers.tsx` and in the tests of Admin.",
+    "config/auth.server.ts -> lib/api/accounts.ts": "The type of an answer, no code. Goes when the types of the API have a folder of their own below `config/`.",
+    "config/session.server.ts -> lib/api/session.ts": "The type of an answer, no code. Goes when the types of the API have a folder of their own below `config/`.",
+    "lib/auth/sessionUser.ts -> lib/api/session.ts": "The type of an answer, no code. Goes when the types of the API have a folder of their own below `lib/auth/`.",
+    "lib/i18n/translate.ts -> lib/utils/errors.ts": "`failure` chooses the words for an error, and errors are worded in the reader's language. Goes when `failure` is in `errors.ts`, which changes one import in some forty modules."
+  }
 }

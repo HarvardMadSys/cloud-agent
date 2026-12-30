@@ -37,6 +37,15 @@ class WebhookRefused(ValueError):
     """The webhook would reach an address the platform does not POST to."""
 
 
+def webhook_saved() -> bool:
+    """Whether an alert goes anywhere but to the log."""
+    return bool(_webhook_url())
+
+
+def _webhook_url() -> str:
+    return (setting_env(ENV_ALERT_WEBHOOK) or "").strip()
+
+
 async def guard_webhook(url: str) -> NormalizedEndpoint:
     """The webhook as it will be dialled, once every address of its host passed the policy.
 
@@ -149,7 +158,7 @@ async def _post(payload: dict[str, object]) -> httpx.Response | None:
 
     Only the status says so. The body is not read: a receiver may never end it.
     """
-    url = (setting_env(ENV_ALERT_WEBHOOK) or "").strip()
+    url = _webhook_url()
     if not url:
         return None
     async with asyncio.timeout(WEBHOOK_DELIVERY_TIMEOUT_S):

@@ -51,7 +51,8 @@ class SettingConsequence(BaseModel):
     count: Literal["provider_links", "cloudlab_accounts", "github_tokens"] | None = Field(
         None,
         description="What the page counts to say how much a change affects: the accounts it "
-        "unlinks, or the saved credentials that go to the new address.",
+        "unlinks, the CloudLab accounts that need their token again unless it was entered for the "
+        "new address, or the saved credentials that go to the new address.",
     )
 
 
@@ -166,6 +167,13 @@ class ServersUsing(BaseModel):
     )
 
 
+class DeploymentValue(BaseModel):
+    """What the deployment itself has for a setting, outside of the saved settings."""
+
+    value: str = Field(..., description="The value, or of a secret where it is.")
+    source: str = Field(..., description="Where it is set, and how to use another one.")
+
+
 class SettingState(BaseModel):
     """What a setting is now."""
 
@@ -173,6 +181,9 @@ class SettingState(BaseModel):
         default=None, description="The saved value or the default. Absent for a secret."
     )
     configured: bool | None = Field(default=None, description="Of a secret, whether it is set.")
+    deployment: DeploymentValue | None = Field(
+        default=None, description="What is used while nothing is saved, where that is not value."
+    )
     read_only: str | None = Field(default=None, description="Why it cannot be changed now.")
     problem: str | None = Field(
         default=None,

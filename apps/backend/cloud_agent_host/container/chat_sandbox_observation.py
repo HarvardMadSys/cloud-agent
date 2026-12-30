@@ -26,6 +26,7 @@ from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
 
 if TYPE_CHECKING:
     import builtins
+    from collections.abc import Callable
 
     from cloud_agent_host.container.census_channel import CensusChannels
     from cloud_agent_host.container.member_preparation import MemberPreparation
@@ -490,10 +491,19 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         self,
         spec: ChatSandboxSpec,
         cursor: guest_observer.GuestObserverCursor | None,
+        *,
+        before_release: Callable[[guest_observer.GuestObservation], None] | None = None,
     ) -> guest_observer.GuestObservation:
-        """Drain and read exactly one cursor's bounded member event slice."""
+        """Drain and read exactly one cursor's bounded member event slice.
+
+        ``before_release`` is given the slice while the cursor still keeps the journal from
+        rotating, for a caller that has more of it to read.
+        """
         try:
-            return self._guest_observer_controller(spec).finish(cursor)
+            observation = self._guest_observer_controller(spec).finish(cursor)
+            if before_release is not None:
+                before_release(observation)
+            return observation
         finally:
             if cursor is not None:
                 with self._guest_observers.container(spec.container_name) as observers:

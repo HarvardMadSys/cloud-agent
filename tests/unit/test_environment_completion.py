@@ -26,11 +26,16 @@ from cloud_agent_host.container import environment_process
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost, SandboxNotRunning
 from cloud_agent_host.container.environment_process import EnvironmentProcess
 from cloud_agent_host.container.sandbox import SandboxError, _PopenProcess
-from cloud_agent_host.environment_preparation import run_step
+from cloud_agent_host.environment.environment_preparation import run_step
 
 #: What a guest wait exits with when no receipt came (``environment_process._WAIT``).
 NOT_YET = 3
-from cloud_agent_host.setup import CHECK_INTERVAL_S, SCRIPT_OUTPUT_WAIT_S, _Output, run_setup
+from cloud_agent_host.environment.setup import (
+    CHECK_INTERVAL_S,
+    SCRIPT_OUTPUT_WAIT_S,
+    _Output,
+    run_setup,
+)
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 #: How long a script's last output takes to arrive once its receipt is read:
@@ -61,7 +66,7 @@ class _TurnedClock:
 def clock(monkeypatch):
     """The clock of the host's run. A run that waits on it for a limit does not end by itself."""
     turned = _TurnedClock()
-    monkeypatch.setattr("cloud_agent_host.setup.time", turned)
+    monkeypatch.setattr("cloud_agent_host.environment.setup.time", turned)
     return turned
 
 
@@ -307,7 +312,7 @@ def test_a_rest_cut_at_the_deadline_shows_nothing_held_back(scripts, clock, monk
     script = scripts(
         code=1, last="error: it failed\n", service="silent", escapes=True, after=b"token demo-se"
     )
-    monkeypatch.setattr("cloud_agent_host.setup.REST_OUTPUT_S", 3600)
+    monkeypatch.setattr("cloud_agent_host.environment.setup.REST_OUTPUT_S", 3600)
     output = []
 
     def report(text):
@@ -327,7 +332,7 @@ def test_the_rest_of_a_reaped_phase_is_read_no_longer_than_its_deadline(
 ):
     # A writer the reap did not reach keeps the stream flowing.
     script = scripts(code=1, last="error: it failed\n", service="chatty", escapes=True)
-    monkeypatch.setattr("cloud_agent_host.setup.REST_OUTPUT_S", 3600)
+    monkeypatch.setattr("cloud_agent_host.environment.setup.REST_OUTPUT_S", 3600)
     output = []
     run = _start(script, "setup", output, timeout_s=60)
     _eventually(lambda: "error: it failed\n" in "".join(output))
@@ -414,7 +419,7 @@ def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts, clock)
 def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, clock, monkeypatch, by):
     # The counted bytes take longer to arrive than the test runs, and the wait for them is
     # longer than the time limit.
-    monkeypatch.setattr("cloud_agent_host.setup.SCRIPT_OUTPUT_WAIT_S", 3600)
+    monkeypatch.setattr("cloud_agent_host.environment.setup.SCRIPT_OUTPUT_WAIT_S", 3600)
     ends, stopped = threading.Event(), threading.Event()
     script = scripts(code=0, last="listening\n", service="chatty", in_flight=60, runs_until=ends)
     output = []

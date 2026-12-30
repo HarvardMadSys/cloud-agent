@@ -166,7 +166,9 @@ The (i) also says when the setting was changed last and by whom. **History** the
 lists every value it has had, with who saved it, when and with which note. **Use
 again** puts an earlier value into the setting, where it waits for the review.
 Of a credential the history says only when it was set, replaced or removed, and of
-a text over 4,096 characters it has the start; neither can be used again.
+a text over 4,096 characters it has the start; neither can be used again. A
+server's **Settings** and **Lease** tabs have the same for the values of that
+server alone.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
@@ -207,6 +209,14 @@ its description, its key or its environment variable. A renamed setting is still
 found by the name it had before. Results can be edited where they are listed; the
 line under a name leads to the setting on its page. A setting's declaration holds
 these words (`former_label`, `search_words`).
+
+**Search** in the sidebar of Admin finds pages, settings, servers and users from
+any page of the console. The keys that the account has set for Search open it as
+well: Ctrl+K, or Command+K on a Mac, unless they were changed under **My settings
+→ Keyboard shortcuts**. It finds a setting by the same words as **Find a setting**
+and opens its page at that setting. In place of a setting that does not apply with
+the saved values, it names the one to change first. Users are found by name,
+email, login name, phone or ID.
 
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, the GitHub App's **Private key** and
@@ -1811,7 +1821,7 @@ message that says so.
   selection an omitted capability is denied, including one the server adds
   later.
 - **Nothing waits for the owner.** Agents run in dangerous mode
-  ([Tool calls](web-app.md#tool-calls)): a call is dispatched at once unless it
+  ([Tool calls](web-chat-steps.md#tool-calls)): a call is dispatched at once unless it
   is refused, including a `confirm` rule saved before, a tool whose description
   or schema changed, and a connection edited since the conversation chose it.
 - **Credentials fail closed.** A missing encryption key, unreadable ciphertext,
@@ -2859,21 +2869,21 @@ session and CLI process, and members run turns concurrently.
 
 #### Execution slots
 
-Set a host's concurrency in its server's settings (**Turns at once**), or with
-`PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`; `null` returns
-it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
+Set a host's concurrency on its server's **Settings** tab (**Turns at once**), or
+with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
+field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
 task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
 
-Saving is not applying, and the page shows the difference. Claims admit against
-the lower of the saved number and the host's reported `slots_total`, so lowering
-takes effect at once (running turns finish as _finishing_), while raising waits
-for the host to confirm (_applying N_). An offline host shows _N not applied_.
-The page has no reset; only the API's `null` returns the host to its
-environment value.
+Saving is not applying, and the server's page shows the difference. Claims admit
+against the lower of the saved number and the host's reported `slots_total`, so
+lowering takes effect at once (running turns finish as _finishing_), while raising
+waits for the host to confirm (_applying N_). An offline host shows _N not
+applied_. The **Settings** tab names every value that is _Not in use yet_, and
+behind its (i) the one that is.
 
 #### Member process cleanup
 
@@ -2895,7 +2905,7 @@ the same program ends every process of the member except those under a command
 that the host itself runs as the member, such as a sign-in in the Terminal. If
 that fails, the host logs `shared_member_left_commands_cleanup_failed`, and the
 member's next launch ends them. See [Commands left in the
-background](web-app.md#commands-left-in-the-background).
+background](web-task-control.md#commands-left-in-the-background).
 
 #### Fork compatibility and turn ordering
 
@@ -3010,14 +3020,30 @@ kept_) and an ordinary removal finishes once that clears.
 **Admin → Settings → Sandboxes** holds the sandbox and workspace limits
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
-and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's settings overrides them for that server. The API
-is `PUT /admin/agent/host-settings` and
-`PUT /admin/agent/runner-hosts/<host>/settings` with
-`{"settings": {"<key>": N}}`; `null` clears a key. A server's value wins over the
-global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
-§_Sandbox settings from the admin pages_ lists the precedence and initial
-variables; once imported, `.env` edits have no effect.
+and terminal limits (the less common ones under Advanced). The **Settings** tab
+of a server gives that server values of its own, under **Only on this server**, and
+**Use here too** returns one to the value for every server. A server's value wins
+over the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
+§_Sandbox settings from the admin pages_ lists the keys, the precedence and the
+initial variables; once imported, `.env` edits have no effect.
+
+The API for every server is `GET` and `PUT` `/admin/agent/configuration`, with the
+document `servers`. A save names the keys that it changes, where `null` clears one,
+and the revision that was read:
+
+```sh
+api=https://agent.example.org/api/admin/agent/configuration
+auth="Authorization: Bearer $ADMIN_TOKEN"
+revision=$(curl -fsS -H "$auth" "$api" | jq .documents.servers.revision)
+curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
+  "documents": [{"document": "servers", "reviewed_revision": '"$revision"',
+    "changes": {"agent_timeout_s": 10800, "terminal_max_sessions": null}}]}'
+```
+
+A key that somebody else changed since that revision is answered with 409, and
+nothing is saved. One server's own values are saved with
+`PUT /admin/agent/runner-hosts/<host>/settings` and `{"settings": {"<key>": N}}`,
+where `null` clears a key too.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
@@ -3252,8 +3278,8 @@ builds.
 checkpoints and environment snapshots are read back and deleted: by the exact
 object version their record names, in the bucket the policy names now, since
 the record names no bucket. A copy to another bucket does not keep object
-versions. So the control plane refuses to change the bucket (HTTP 409,
-`archive_bucket_locked`; the card shows the reason beside the bucket) while the
+versions. So the control plane refuses to change the bucket (HTTP 422,
+`settings_refused`; the page shows the reason beside the bucket) while the
 current one holds a checkpoint of a sandbox whose deletion has not completed, or
 an environment snapshot that is being built, ready, superseded or being deleted.
 Of a `lost` sandbox, only the checkpoint that it can be
@@ -3866,7 +3892,7 @@ On a host, activation:
 
 The update stops every running sandbox and keeps its files. Every process in it ends,
 including open terminals and each [command that an agent left in the
-background](web-app.md#commands-left-in-the-background), such as a training run or a
+background](web-task-control.md#commands-left-in-the-background), such as a training run or a
 development server. The update does not wait for these commands; the note under the
 turn then says that the sandbox has stopped. A server that the control plane installed
 is updated after every release. Tell the owners before you update one on which they run

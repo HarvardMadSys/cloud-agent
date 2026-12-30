@@ -3,16 +3,25 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { focusSetting } from '@/components/features/admin/values/focusSetting';
-import type { SettingField } from '@/components/features/admin/values/types';
+import type { SavedAt, SettingField } from '@/components/features/admin/values/types';
+import type { ValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { idOf } from '@/components/features/admin/values/words';
 import { Bone } from '@/components/ui/Bone';
 import { Drawer } from '@/components/ui/Drawer';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand } from '@/lib/onDemand';
 
+import type { ServerChoices } from './catalogue';
 import { placeOf } from './recorded';
 import { RowHistoryContext, type RowHistory } from './rowHistory';
-import type { ConfigurationState } from './useConfiguration';
+import type { PageRead } from './SettingHistory';
+
+/** The values that the rows in it show, and their editor. */
+interface Shown extends PageRead {
+  catalogue: { fields: SettingField[] };
+  savedOf: (field: SettingField) => SavedAt;
+  editor: Pick<ValueEditor, 'edit'>;
+}
 
 const SettingHistory = onDemand(
   () => import('./SettingHistory').then((module) => module.SettingHistory),
@@ -50,10 +59,12 @@ const READING = (
 /** Gives the rows in it their history, which opens over the page. */
 export function SettingHistoryProvider({
   settings: { catalogue, editor, savedOf, failed, readAgain },
+  servers,
   onDenied,
   children,
 }: {
-  settings: Pick<ConfigurationState, 'catalogue' | 'editor' | 'savedOf' | 'failed' | 'readAgain'>;
+  settings: Shown;
+  servers: ServerChoices;
   onDenied: (cause: unknown) => void;
   children: ReactNode;
 }) {
@@ -87,6 +98,7 @@ export function SettingHistoryProvider({
           key={idOf(field)}
           field={field}
           saved={savedOf(field)}
+          servers={servers}
           page={{ failed, readAgain }}
           onUse={(value) => {
             editor.edit(field, value);

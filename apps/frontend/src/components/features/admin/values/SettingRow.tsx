@@ -16,6 +16,7 @@ import {
   followsAll,
   idOf,
   isChange,
+  sourceOf,
   valueInLine,
   valueInWords,
   valueWithout,
@@ -135,6 +136,8 @@ function lineUnder({
     );
   }
   if (missing) return words.settings.notSetUp;
+  const source = sourceOf(field, saved.value);
+  if (source) return <span>{source}</span>;
   // Without an amount the field has a 0, which reads as none at all.
   const zero = saved.value === 0 ? field.zero : undefined;
   if (followsAll(saved)) {
@@ -151,10 +154,13 @@ function lineUnder({
   }
   if (saved.everyServer !== undefined) {
     return (
-      <LineWithLink key="reset" does={shared.useHereToo} onPress={onReset} className={link}>
-        {zero ? `${zero} · ` : null}
-        {shared.is(valueInLine(field, saved.everyServer, words))}
-      </LineWithLink>
+      // On a phone the link goes under the value beside a control with a unit, not over its end.
+      <span className="flex min-w-0 items-baseline gap-x-1 max-[899px]:flex-wrap">
+        <LineWithLink key="reset" does={shared.useHereToo} onPress={onReset} className={link}>
+          {zero ? `${zero} · ` : null}
+          {shared.is(valueInLine(field, saved.everyServer, words))}
+        </LineWithLink>
+      </span>
     );
   }
   const usual = defaultInLine(field, saved.value, words);
@@ -169,6 +175,8 @@ export interface SettingRowProps {
   everyServer?: SettingValue;
   /** Whether this server has a value of its own in place of `everyServer`. */
   own?: boolean;
+  /** What this server still uses, until it has taken up `value`. */
+  inUse?: SettingValue;
   /** Why the stored value cannot be used. */
   problem?: string;
   /** The servers with a value of their own. The same array while they are the same. */
@@ -203,9 +211,9 @@ export interface SettingRowProps {
 }
 
 function useRow(row: SettingRowProps) {
-  const { field, value, everyServer, own, problem, ownOn, rollout, draft } = row;
-  const { onChange, onUndo, onKeep } = row;
-  const saved: Saved = { value, everyServer, own, problem, ownOn, rollout };
+  const { field, value, everyServer, own, inUse, problem, ownOn, rollout } = row;
+  const { draft, onChange, onUndo, onKeep } = row;
+  const saved: Saved = { value, everyServer, own, inUse, problem, ownOn, rollout };
   const unsaved = draft !== undefined && isChange(field, saved, draft);
   const shown = draft === undefined ? value : (draft ?? valueWithout(field, saved));
   return {

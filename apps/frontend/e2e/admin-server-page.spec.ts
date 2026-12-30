@@ -35,7 +35,7 @@ test("a server's tabs open without reading the server again, and Back returns", 
 
   await tabs(page).getByRole('link', { name: 'Settings' }).click();
   await expect(page).toHaveURL(new RegExp(`${SERVER}/settings$`));
-  const turns = page.getByLabel(/^Turns at once for/);
+  const turns = page.getByLabel('Turns at once', { exact: true });
   await turns.fill('9');
   await tabs(page).getByRole('link', { name: 'History' }).click();
   await expect(page.getByText('Paused new work on runner-a').first()).toBeVisible();
@@ -48,7 +48,11 @@ test("a server's tabs open without reading the server again, and Back returns", 
   );
   await expect(turns).toHaveValue('9');
   await page.goBack();
-  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`${SERVER}$`));
+  // Another page would lose what is entered, so this step asks first.
+  await page.evaluate(() => window.history.back());
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await question.getByRole('button', { name: 'Leave' }).click();
   await expect(title(page, 'Servers')).toBeVisible();
 });
 
@@ -66,6 +70,8 @@ async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
           host: box.host,
           physical_host: box.labels.physical_host,
           retained_groups: 0,
+          running_sandboxes: 0,
+          stopped_sandboxes: 0,
           status: box.status,
           ...heard,
         })),

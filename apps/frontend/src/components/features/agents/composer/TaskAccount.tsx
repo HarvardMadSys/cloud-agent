@@ -9,7 +9,7 @@ import { MENU_DIVIDER, MENU_ROW } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { accountPlanName } from '@/lib/subscriptionQuotaFormat';
+import { accountPlanName } from '@/components/features/agents/subscriptionQuotaFormat';
 import { SubscriptionMark } from '../SubscriptionMark';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { COMPOSER_POPOVER_SURFACE } from './composerMenuStyles';

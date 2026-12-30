@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SettingField, SettingValue } from '@/components/features/admin/values/types';
-import { configurationOf, SETTING_IDS } from '@/test/settings';
+import type {
+  SettingField,
+  SettingValue,
+  ValueRef,
+} from '@/components/features/admin/values/types';
+import { idOf as valueId } from '@/components/features/admin/values/words';
+import { configurationOf, SERVER_SETTINGS, SETTING_IDS } from '@/test/settings';
 
 import {
   appliesIn,
@@ -9,11 +14,19 @@ import {
   governorOf,
   savedIn,
   secretsToEnterAgain,
+  toField,
+  valueFrom,
   type ServerChoices,
 } from './catalogue';
 
 const SERVERS: ServerChoices = { names: new Map([['runner-a', 'cedar']]), available: null };
 const idOf = (key: string) => `application//accounts.${key}`;
+
+/** A setting of one server or its lease, as the control plane publishes it. */
+const definitionOf = (wanted: string) =>
+  [...SERVER_SETTINGS.server, ...SERVER_SETTINGS.lease]
+    .flatMap(({ settings }) => settings)
+    .find(({ key }) => key === wanted)!;
 
 /** The account settings that apply with `values`, which are named without `accounts.`. */
 function applying(values: Record<string, SettingValue>) {
@@ -61,6 +74,29 @@ describe('the settings that apply', () => {
     expect(governor('tencent_sms_app_id')).toBe('accounts.sms_provider');
     expect(governor('sms_code_ttl_s')).toBe('accounts.sms_enabled');
     expect(governor('smtp_host')).toBeUndefined();
+  });
+
+  it('are those of the same server or lease', () => {
+    const lease = (allocation: string, key: string): SettingField => ({
+      ...toField(definitionOf(key), []),
+      allocation,
+    });
+    const replacing = lease('elm', 'rotation_enabled');
+    const catalogue = {
+      published: [replacing, lease('oak', 'rotation_enabled')],
+      when: new Map(
+        ['elm', 'oak'].map((name) => [
+          valueId(lease(name, 'max_node_age_seconds')),
+          [{ rotation_enabled: true }],
+        ]),
+      ),
+    };
+    const valueOf = ({ allocation, key }: ValueRef) =>
+      key === 'rotation_enabled' && allocation === 'oak';
+    const age = (name: string) => lease(name, 'max_node_age_seconds');
+    expect(appliesIn(catalogue, age('oak'), valueOf)).toBe(true);
+    expect(appliesIn(catalogue, age('elm'), valueOf)).toBe(false);
+    expect(governorOf(catalogue, age('elm'), valueOf)).toBe(replacing);
   });
 });
 
@@ -123,5 +159,46 @@ it('reads a value with the revision of its document and the servers it has reach
   expect(savedIn(configuration, catalogue, SERVERS, field)).toMatchObject({
     revision: 9,
     rollout: { using: 1, notYet: ['cedar'] },
+  });
+});
+
+it('lists the servers for new sandboxes by name, the saved one in its place in any state', () => {
+  const servers: ServerChoices = {
+    names: new Map([
+      ['runner-a', 'oak-10'],
+      ['runner-b', 'cedar'],
+      ['runner-c', 'oak-9'],
+    ]),
+    available: ['runner-a', 'runner-b'],
+  };
+  const { published } = catalogueOf(
+    configurationOf({ 'servers/active_host': { value: 'runner-c' } }),
+    servers,
+  );
+  const location = published.find(({ key }) => key === 'active_host')!;
+  expect(location.choices).toEqual([
+    { value: '', label: 'Any server' },
+    { value: 'runner-b', label: 'cedar' },
+    { value: 'runner-c', label: 'oak-9' },
+    { value: 'runner-a', label: 'oak-10' },
+  ]);
+});
+
+describe('a setting of one server', () => {
+  it('says what it is without a value, for which there is no default', () => {
+    const slots = definitionOf('slots');
+    expect(toField(slots, ['Server elm'])).toMatchObject({
+      path: ['Server elm'],
+      default: '',
+      unset: 'The number from its installation',
+    });
+    expect(valueFrom(slots, null)).toBe('');
+    expect(valueFrom(slots, 6)).toBe(6);
+  });
+
+  it('keeps the order of a list where it matters, and what follows from a choice', () => {
+    expect(toField(definitionOf('node_types'), []).ordered).toBe(true);
+    const { choices } = toField(definitionOf('management_mode'), []);
+    expect(choices?.map(({ consequence }) => Boolean(consequence))).toEqual([true, true]);
   });
 });

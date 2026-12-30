@@ -6,7 +6,7 @@ import {
   startupPage,
   startupSummary,
 } from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
-import { account, answerTo, settings } from './adminPages';
+import { account, answerTo } from './adminPages';
 import { usageAnswer } from './adminUsageFixtures';
 
 const HOUR = 3_600_000;
@@ -185,7 +185,6 @@ export const NOTHING_LOST = {
 
 /** Each read's answer, by its path under `/api`. */
 const ANSWERS: Record<string, unknown> = {
-  '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
   '/admin/agent/overview': answerTo('overview', 'many'),
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
@@ -337,7 +336,7 @@ export const ADMIN_DETAILS = [
   { name: 'Sandbox', path: '/admin/sandboxes/sandbox-1', answered: LONG },
   { name: 'Server', path: '/admin/servers/alloc-0', answered: 'exp-0' },
   { name: 'Server settings', path: '/admin/servers/alloc-0/settings', answered: 'Turns at once' },
-  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Save renewal policy' },
+  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Renew automatically' },
   {
     name: 'Server history',
     path: '/admin/servers/alloc-0/history',

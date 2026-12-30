@@ -18,9 +18,6 @@ vi.mock('next/navigation', async () =>
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
-}));
 vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeServers: async () => ({
@@ -63,6 +60,21 @@ describe('the Audit log of one setting', () => {
       'on one server',
       { document: 'server', key: 'sandbox_cpu_millicores', host: 'compute-1' },
       'CPU on hazel',
+    ],
+    [
+      'that only one server has',
+      { document: 'server', key: 'slots', host: 'compute-1' },
+      'Turns at once on hazel',
+    ],
+    [
+      'of its lease',
+      { document: 'lease', key: 'enabled', allocation_id: 'allocation-1' },
+      'Renew automatically on hazel',
+    ],
+    [
+      'of a lease that is gone',
+      { document: 'lease', key: 'enabled', allocation_id: 'allocation-9' },
+      'Renew automatically on allocation-9',
     ],
   ])('names a setting %s, and its cross ends it', async (_which, setting, name) => {
     const { key, ...place } = setting;

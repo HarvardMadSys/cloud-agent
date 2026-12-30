@@ -166,7 +166,7 @@ def compat_launch(
     """The CLI's launch behind the member's compatibility helper.
 
     The launcher consumes the upstream's URL and key and removes them from the
-    environment before it becomes the CLI (``cloud_agent_host.protocol_translator``).
+    environment before it becomes the CLI (``cloud_agent_host.loopback.protocol_translator``).
     ``model`` is the one the helper is locked to.
     """
     return [*COMPAT_LAUNCHER, *argv], {

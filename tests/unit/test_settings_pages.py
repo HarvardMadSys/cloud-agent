@@ -19,7 +19,7 @@ from tests.support.storage import partial_storage
 from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.domain.configuration import CurrentDocument
-from cloud_agent.schemas.configuration import settings_pages
+from cloud_agent.schemas.configuration import lease_groups, server_groups, settings_pages
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
@@ -79,8 +79,6 @@ FREE_TEXTS = {
 #: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
 #: that All settings says of each page.
 WEB_MODULES_NAMING_SETTINGS = {
-    "app/(agents)/admin/hosts/HostSettings.tsx",
-    "app/(agents)/admin/hosts/settings.ts",
     "app/(agents)/admin/overview/security.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
@@ -96,6 +94,8 @@ WEB_MODULES_NAMING_SETTINGS = {
 
 #: The published pages, which the web app's tests draw every setting from.
 WEB_PAGES = WEB / "test/settingsPages.json"
+#: The same for what the page of one server shows.
+WEB_SERVER_SETTINGS = WEB / "test/serverSettings.json"
 
 
 @cache
@@ -111,6 +111,16 @@ def test_the_web_app_tests_the_published_pages() -> None:
     published = [page.model_dump(mode="json", exclude_none=True) for page in settings_pages()]
     assert json.loads(WEB_PAGES.read_text(encoding="utf-8")) == published, (
         f"Write settings_pages() to {WEB_PAGES.relative_to(REPO)} again"
+    )
+
+
+def test_the_web_app_tests_the_published_settings_of_a_server() -> None:
+    published = {
+        document: [group.model_dump(mode="json", exclude_none=True) for group in groups]
+        for document, groups in (("server", server_groups()), ("lease", lease_groups()))
+    }
+    assert json.loads(WEB_SERVER_SETTINGS.read_text(encoding="utf-8")) == published, (
+        f"Write server_groups() and lease_groups() to {WEB_SERVER_SETTINGS.relative_to(REPO)} again"
     )
 
 
@@ -225,6 +235,11 @@ def test_an_address_that_saved_credentials_go_to_says_how_many() -> None:
         "compute.cloudlab_api_url": "cloudlab_accounts",
         "github_api_url": "github_tokens",
     }
+
+
+def test_the_archive_bucket_says_that_it_is_set_once() -> None:
+    [bucket] = [one for one in PLACED if (one.document, one.key) == ("sandbox-archive", "bucket")]
+    assert "Cannot be changed once one is stored there." in bucket.description
 
 
 def test_a_name_says_no_unit_and_an_old_one_finds_its_setting() -> None:

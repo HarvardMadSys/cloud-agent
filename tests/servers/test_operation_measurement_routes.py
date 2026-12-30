@@ -46,7 +46,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
     SandboxManagerStream,
 )
-from cloud_agent_host import operation_call
+from cloud_agent_host.manager_api import operation_call
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 

@@ -40,6 +40,6 @@ refusal for a full context or for images), `namespaces.py` and
 messages, since a tool message holds text only, or left out for a model that
 reads none). The
 member-private launcher and loopback service, which do the I/O, are the host's
-`cloud_agent_host/protocol_translator.py`; the helper zipapp carries it with
+`cloud_agent_host/loopback/protocol_translator.py`; the helper zipapp carries it with
 this package. See
 "Owner model connections" in `docs/developer/operations.md`.

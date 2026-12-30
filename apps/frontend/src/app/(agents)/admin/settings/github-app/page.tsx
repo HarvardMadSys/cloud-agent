@@ -62,8 +62,9 @@ function CreateForm() {
     const controller = new AbortController();
     // Read again, not taken as another page read them: they say whether an App is replaced.
     readAdminSettings(appQueryClient, account, controller.signal)
-      .then((snapshot) => {
-        const text = (key: string) => String(snapshot.values[key] ?? '').trim();
+      .then(({ documents }) => {
+        const saved = documents.application?.settings;
+        const text = (key: string) => String(saved?.[key]?.value ?? '').trim();
         const next = {
           appId: text('github_app_id'),
           installUrl: text('github_app_install_url'),

@@ -4,7 +4,6 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import type { Trajectory } from '@/lib/api/agents/spans';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OpenPoint } from '../context/ContextSections';
-import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import {
   normalizeStepTab,
   type InspectorSelection,
@@ -12,7 +11,7 @@ import {
   type StepTab,
 } from '../trajectory/trajectoryInspectorTabs';
 import { createStepsReader, type TrajectoryStep } from '../trajectory/trajectorySteps';
-import type { AgentJob, ToolUseEvent } from '../types';
+import type { AgentJob, RecordedFileSelection, ToolUseEvent } from '../types';
 import { useResizablePane } from '../useResizablePane';
 import { useSidePane } from './useSidePane';
 import { useStepLink } from './useStepLink';
@@ -475,7 +474,6 @@ export function useJobDetailPanels({
     setTrajectoryQuery,
     stepFilter,
     setStepFilter,
-    getTrajectorySteps,
     trajectorySteps,
     /** Whether `trajectorySteps` holds the built steps. */
     trajectoryBuilt,

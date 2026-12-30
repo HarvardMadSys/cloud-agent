@@ -30,7 +30,7 @@ import { AdminPage } from '../../../AdminPage';
 import { useAdminView } from '../../../adminKept';
 import { DETAIL_COLUMN, DetailLines, Notice } from '../../../console';
 import { ReadNotice } from '../../../ReadNotice';
-import { mailMessage } from '../../../reads/users';
+import { accountMail, mailMessage } from '../../../reads/users';
 import { GroupOutline, Outlined } from '../../../outlines';
 import { AdminRequired, Time } from '../../../shared';
 import { useAdminRead } from '../../../useAdminRead';
@@ -307,6 +307,11 @@ function Announcement({ id }: { id: string }) {
     useCallback(() => setDenied(true), []),
   );
   const entry = detail?.broadcast;
+  // A long subject takes two lines on a phone: the list it was opened from has it already.
+  const listed = useAdminView(accountMail, 0)
+    .last()
+    ?.broadcasts.find((one) => one.id === id);
+  const subject = detail === undefined ? listed?.subject : entry?.subject;
   const again = () => setReload((value) => value + 1);
   const { busy, error: refusal, clear, cancel, confirmation } = useCancel(entry, again);
   if (denied) return <AdminRequired />;
@@ -316,7 +321,7 @@ function Announcement({ id }: { id: string }) {
         back={
           <BackLink href="/admin/users/announcements">{t('adminAccounts.mail.title')}</BackLink>
         }
-        title={entry?.subject ?? t('adminAccounts.mail.one')}
+        title={subject ?? t('adminAccounts.mail.one')}
         actions={
           <>
             {entry?.status === 'scheduled' && (
@@ -340,7 +345,10 @@ function Announcement({ id }: { id: string }) {
           </>
         }
       >
-        {entry && <DetailLines states={<MailState entry={entry} />} />}
+        {detail !== null && (
+          // Its line is there before it is read, so that nothing moves for it.
+          <DetailLines states={entry ? <MailState entry={entry} /> : <>&nbsp;</>} />
+        )}
       </PageHeader>
       {refusal && <Notice error>{refusal}</Notice>}
       {/* A page of its people that cannot be read is said in their list. */}

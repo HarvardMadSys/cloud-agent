@@ -4,12 +4,10 @@ import '@testing-library/jest-dom/vitest';
 // Setup notices have their own tests; this page uses a configured deployment.
 // These read the table; ServerDials.test.tsx reads the dials.
 vi.mock('../hosts/serversView', () => ({ useServersAsTable: () => [true, () => undefined] }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -79,10 +77,12 @@ describe('AdminServersPage', () => {
     const servers = screen.getByRole('region', { name: 'Servers' });
     const location = within(servers).getByLabelText('New sandbox location');
     expect(screen.queryByRole('heading', { name: 'Global settings' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'sandbox defaults' })).toHaveAttribute(
+    const actions = screen.getByRole('group', { name: 'Server inventory actions' });
+    expect(within(actions).getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
-      '/admin/settings/sandboxes',
+      '/admin/settings/servers',
     );
+    expect(screen.queryByText(/settings for every server/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByText('Harness version')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();

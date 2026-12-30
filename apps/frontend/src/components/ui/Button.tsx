@@ -10,6 +10,8 @@ const LOOKS = {
   quiet: 'ui-button ui-button-ghost ui-button-quiet',
   /** Confirms what cannot be undone. */
   danger: 'ui-button ui-button-danger',
+  /** Words alone, at the end of a line or under a text. */
+  text: 'ui-focus-ring ui-press-wide inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-secondary ready:hover:text-foreground [@media(pointer:coarse)]:min-h-11',
 };
 
 /** `compact` is for a list row or a panel's toolbar. */
@@ -22,7 +24,9 @@ export type ButtonSize = keyof typeof SIZES;
 export const buttonClass = (look: ButtonLook, size: ButtonSize = 'md') => LOOKS[look] + SIZES[size];
 
 /** `link` is for words in a text, which have their size from it. */
-type Look = { look?: ButtonLook; size?: ButtonSize } | { look: 'link'; size?: never };
+type Look =
+  | { look?: Exclude<ButtonLook, 'link' | 'text'>; size?: ButtonSize }
+  | { look: 'link' | 'text'; size?: never };
 
 export type ButtonProps = Omit<ComponentPropsWithoutRef<'button'>, 'aria-disabled' | 'aria-busy'> &
   Look & {

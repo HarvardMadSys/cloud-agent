@@ -194,7 +194,7 @@ export default function CapacityPanel({
 
       <div hidden={!showSandboxDiagnostics} className="mt-6">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-border pb-2">
-          <h3 className={SECTION_HEADING}>Retained sandboxes</h3>
+          <h3 className={SECTION_HEADING}>Sandbox containers</h3>
           {/* Next to the heading, not at the far end of the row: the total is
               what the heading is about, and a figure 900 pixels away reads as
               the next column's. Its own element, so the sentence it holds

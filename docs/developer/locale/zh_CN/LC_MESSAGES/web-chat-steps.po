@@ -1,0 +1,555 @@
+# Simplified Chinese translation of the Cloud Agent developer documentation.
+# See docs/developer/translations.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: HybridInference Cloud Agent \n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 17:11+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: The HybridInference contributors\n"
+"Language: zh_CN\n"
+"Language-Team: zh_CN\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: ../developer/web-chat-steps.md:1
+msgid "Steps in Chat"
+msgstr "Chat 中的步骤"
+
+#: ../developer/web-chat-steps.md:3
+msgid "The three levels of Chat"
+msgstr "Chat 的三个级别"
+
+#: ../developer/web-chat-steps.md:5
+msgid ""
+"The activity control in the header opens the menu **Show in chat**, with "
+"three levels. **Standard** is the level of an account that has chosen "
+"none. Choosing a level in a task makes it the account's default, for "
+"every task, unless **This task only** is on, which keeps the choice to "
+"that task. Both are kept in the browser (`transcriptPresentation.tsx`). A"
+" level changes what Chat draws, not how the agent runs."
+msgstr ""
+"页头的执行过程控件打开 **Show in chat** 菜单，其中有三个级别。没有选过级别的账号使用 "
+"**Standard**。在一个任务中选择级别，会把它设为账号在所有任务中的默认级别；打开 **This task only** "
+"后，选择只用于这个任务。两者都保存在浏览器中（`transcriptPresentation.tsx`）。级别只改变 Chat 显示的内容，不影响"
+" agent 的运行。"
+
+#: ../developer/web-chat-steps.md
+msgid "In Chat"
+msgstr "在 Chat 中"
+
+#: ../developer/web-chat-steps.md
+msgid "Compact"
+msgstr "Compact"
+
+#: ../developer/web-chat-steps.md
+msgid "Standard"
+msgstr "Standard"
+
+#: ../developer/web-chat-steps.md
+msgid "Detailed"
+msgstr "Detailed"
+
+#: ../developer/web-chat-steps.md
+msgid "Messages the user sent, the final answer, changed files"
+msgstr "用户发送的消息、最终回答、改动的文件"
+
+#: ../developer/web-chat-steps.md
+msgid "Shown"
+msgstr "显示"
+
+#: ../developer/web-chat-steps.md
+msgid "Questions, an error that ended the run, commands left in the background"
+msgstr "提问、结束了运行的错误、留在后台的命令"
+
+#: ../developer/web-chat-steps.md
+msgid "Steps"
+msgstr "步骤"
+
+#: ../developer/web-chat-steps.md
+msgid "One line for each stretch of work"
+msgstr "每段工作一行"
+
+#: ../developer/web-chat-steps.md
+msgid "One row each, with its result; a long group folds after five"
+msgstr "每个步骤一行，带结果；一组步骤较多时，只显示前五行，其余折叠"
+
+#: ../developer/web-chat-steps.md
+msgid "Every row, open"
+msgstr "每个步骤一行，全部展开"
+
+#: ../developer/web-chat-steps.md
+msgid "Steps that failed"
+msgstr "失败的步骤"
+
+#: ../developer/web-chat-steps.md
+msgid "Counted in the line"
+msgstr "计入那一行的数量"
+
+#: ../developer/web-chat-steps.md
+msgid "A red row with the reason, or counted in the line that folds it"
+msgstr "一行红色的步骤，写明原因；如果被折叠，就计入折叠它的那一行"
+
+#: ../developer/web-chat-steps.md
+msgid "The end of the output too"
+msgstr "还有输出的末尾"
+
+#: ../developer/web-chat-steps.md
+msgid "What the agent says as it works"
+msgstr "agent 工作时说的话"
+
+#: ../developer/web-chat-steps.md
+msgid "In the line"
+msgstr "收在那一行里"
+
+#: ../developer/web-chat-steps.md
+msgid "Sandbox setup"
+msgstr "沙箱准备"
+
+#: ../developer/web-chat-steps.md
+msgid "In the line once ready, else a row"
+msgstr "就绪后收在那一行里，否则自成一行"
+
+#: ../developer/web-chat-steps.md
+msgid "One row"
+msgstr "一行"
+
+#: ../developer/web-chat-steps.md
+msgid "Reasoning"
+msgstr "推理"
+
+#: ../developer/web-chat-steps.md
+msgid "Not shown"
+msgstr "不显示"
+
+#: ../developer/web-chat-steps.md
+msgid "Its first line, which opens in full"
+msgstr "第一行，可展开全文"
+
+#: ../developer/web-chat-steps.md
+msgid "A link to the run's measurements"
+msgstr "指向这次运行测量数据的链接"
+
+#: ../developer/web-chat-steps.md:23
+msgid ""
+"Going up a level only adds: what one level draws is at every level above "
+"it, in the same order. The rows are made once from the turn's spans "
+"(`adapt/turnRows.ts`), the same for every level, and the level then "
+"decides how they are drawn (`steps/chatRows.ts`). Request payloads, "
+"process figures, IDs, diagnostics and each update of the to-do list are "
+"in the Trajectory instead."
+msgstr ""
+"级别升高只会增加内容：一个级别显示的内容，在比它高的每个级别中都按同样的顺序显示。各行由这一轮的 span "
+"一次生成（`adapt/turnRows.ts`），所有级别都相同，之后再由级别决定怎样显示它们（`steps/chatRows.ts`）。请求的"
+" payload、进程数据、各种 ID、诊断信息和待办列表的每次更新都在 Trajectory 中。"
+
+#: ../developer/web-chat-steps.md:29
+msgid ""
+"**Compact** folds each stretch of work into one line that counts its "
+"steps, such as \"15 steps, 2 failed and recovered\" "
+"(`steps/WorkStretch.tsx`). What the agent says along the way is in the "
+"line too. Only a turn that completed says **recovered**; in any other the"
+" line reads \"15 steps, 2 failed\". While the agent works, the line of "
+"the current stretch says what it is doing, and after how many steps. A "
+"stretch that has only the agent's words and no step reads **Agent "
+"notes**. Work folds the same way in running, completed, failed and "
+"stopped turns. The line opens to the rows **Standard** draws, with no "
+"group folded. The final answer is what the agent says after its last "
+"step, so an answer shows as it is written. While a question or a plan of "
+"the agent's waits for the owner, what it said just before stays in view "
+"too."
+msgstr ""
+"**Compact** 把每段工作折叠成一行，写出其中的步骤数，例如“15 steps, 2 failed and "
+"recovered”（`steps/WorkStretch.tsx`）。agent 在过程中说的话也收在这一行里。只有正常完成的轮次才写 "
+"**recovered**，其他情况写作“15 steps, 2 failed”。agent "
+"工作期间，当前这段工作的那一行写出它正在做什么，以及此前完成了多少步。只有 agent 的话而没有步骤的一段显示 **Agent "
+"notes**。无论轮次是在运行、已完成、失败还是被停止，工作都以同样的方式折叠。展开这一行，看到的是 **Standard** "
+"显示的各行，各组步骤都不折叠。最终回答是 agent 在最后一个步骤之后说的话，所以回答在书写过程中就会显示。agent "
+"的提问或计划等待所有者答复时，它在此之前刚说的话也保持显示。"
+
+#: ../developer/web-chat-steps.md:41
+msgid ""
+"Steps with no message between them are one group, on a ground of their "
+"own (`steps/StepGroup.tsx`). In **Standard**, a group of more than six "
+"rows draws the first five, and its last line says how many steps follow "
+"and how many of them failed, such as \"4 more steps · 1 failed\". "
+"Pressed, the line opens them above itself: the first of them takes its "
+"place on screen (`data-opens-above` in `heldDisclosure.ts`), and the "
+"line, now **Show fewer steps**, ends the group. A row the reader pressed "
+"or moved the focus to is not folded as more steps come. After a group, "
+"the line that says what the agent does is the last row on the group's "
+"ground, where the next step will stand. It names a running call whose own"
+" row is folded, too. **Detailed** folds no steps, and has the reasoning "
+"between two of them in their group."
+msgstr ""
+"连续的步骤之间没有消息时，它们合为一组，放在同一块底色上（`steps/StepGroup.tsx`）。在 **Standard** "
+"中，超过六行的一组只显示前五行，最后一行写出后面还有几个步骤、其中几个失败，例如“4 more steps · 1 "
+"failed”。点按这一行，其余步骤在它上方展开：第一个展开的步骤出现在这一行原来的位置（`heldDisclosure.ts` 中的 "
+"`data-opens-above`），这一行则变为 **Show fewer "
+"steps**，移到这一组的末尾。读者点按过或移入焦点的行，不会因为后面又有新步骤而被折叠。一组步骤之后，写出 agent "
+"正在做什么的那一行放在同一块底色的最后，也就是下一个步骤将出现的位置；正在运行的调用如果在折叠的行里，也由它写出。**Detailed** "
+"不折叠步骤；两个步骤之间的推理也放在它们所在的组里。"
+
+#: ../developer/web-chat-steps.md:53
+msgid ""
+"A step is one row (`steps/StepRow.tsx`): an icon for the kind of call, a "
+"title, its result and how long it took. The title is the description the "
+"agent wrote for a command, and otherwise words made from the call, such "
+"as \"Edit wordstats.py\"; the command itself is in the open row. The "
+"result is a few plain words, such as \"5 failed, 1 passed\", an exit "
+"code, or the lines an edit adds and removes (`steps/stepReading.ts`). A "
+"row says nothing of a result that was only received, since receiving one "
+"does not mean the call worked. A question to the owner reads as what was "
+"asked and the recorded answer, and opens to its options "
+"(`steps/questionReading.ts`)."
+msgstr ""
+"一个步骤是一行（`steps/StepRow.tsx`）：表示调用类别的图标、标题、结果和耗时。标题是 agent "
+"为命令写的说明；没有说明时，用这次调用的内容组成，例如“Edit "
+"wordstats.py”。命令本身在展开的行里。结果用几个简单的词写出，例如“5 failed, 1 "
+"passed”、退出码，或者一次编辑增加和删除的行数（`steps/stepReading.ts`）。如果只是收到了结果，这一行不作说明，因为收到结果并不代表调用成功。向所有者提问的步骤写出所问的问题和记录下来的回答，展开后列出各个选项（`steps/questionReading.ts`）。"
+
+#: ../developer/web-chat-steps.md:63
+msgid ""
+"Two or more neighbouring edits of one file are one row with their count. "
+"Reasoning or a to-do call between two edits does not separate them, but a"
+" message or another step does. A call that writes a whole file has a row "
+"of its own. A step count is the number of calls its rows stand for, so a "
+"row of six edits counts as six. To-do calls draw no row and are not "
+"counted, since the to-do list opens from the line above the message box. "
+"A subagent's own calls are not counted in the main agent's line."
+msgstr ""
+"对同一个文件的两次或更多次相邻编辑合为一行，并写出次数。两次编辑之间的推理或待办调用不会把它们分开，消息或其他步骤会。写入整个文件的调用单独占一行。步骤数是各行所代表的调用数，所以包含六次编辑的一行算作六步。待办调用不显示为行，也不计数，因为待办列表可以从输入框上方的状态行打开。子"
+" agent 自己的调用不计入主 agent 的那一行。"
+
+#: ../developer/web-chat-steps.md:71
+msgid ""
+"Only a failed call is red, with the reason as its result. A call the "
+"owner's Stop ended reads **Stopped by you** in grey: the owner asked to "
+"stop the turn (`cancel_requested`), the call belongs to the turn's last "
+"attempt, and the call was cancelled or had no result when that attempt "
+"ended. A call stopped any other way, such as when a turn runs out of "
+"time, reads **Cancelled**, also grey. A call whose runtime answered that "
+"it had nothing to do reads **Skipped**, also grey ([Reading a tool "
+"call](#reading-a-tool-call))."
+msgstr ""
+"只有失败的调用是红色的，它的结果写明原因。被所有者的 Stop 结束的调用以灰色显示 **Stopped by "
+"you**：所有者要求停止这一轮（`cancel_requested`），调用属于这一轮的最后一次尝试，并且这次调用被取消，或者在这次尝试结束时还没有结果。以其他方式停止的调用（例如一轮超时）显示"
+" **Cancelled**，同样是灰色。运行时回答说无事可做的调用显示 "
+"**Skipped**，同样是灰色（见[解读工具调用](#reading-a-tool-call)）。"
+
+#: ../developer/web-chat-steps.md:79
+msgid ""
+"What a step did opens under its row: a command with the last 10 lines of "
+"its output, or 20 when it failed, and an edit with the first 12 lines of "
+"its diff. A button there shows the rest, and **Open in Trajectory** opens"
+" the call's own step in the inspector. **Detailed** starts with every "
+"step open, and the other levels with every step closed. Any row opens at "
+"any level, and one the reader opened or closed stays so when the level "
+"changes or new steps arrive (`steps/rowDisclosure.tsx`)."
+msgstr ""
+"一个步骤做了什么，在它的行下面展开：命令显示命令本身和输出的最后 10 行，失败时显示 20 行；编辑显示 diff 的前 12 "
+"行。那里的按钮显示其余内容，**Open in Trajectory** 在检查器中打开这次调用自己的步骤。**Detailed** "
+"一开始展开所有步骤，其他级别一开始全部收起。在任何级别都可以展开任何一行；读者展开或收起过的行，在级别改变或新步骤到来时保持原样（`steps/rowDisclosure.tsx`）。"
+
+#: ../developer/web-chat-steps.md:87
+msgid ""
+"Reasoning is one line in **Detailed**, which opens in full "
+"(`steps/ReasoningLine.tsx`). The [mark of reasoning](#the-mark-of-"
+"reasoning) stands where a step has its icon. A row carries the reading "
+"anchor of each span it stands for, so a change of level keeps the "
+"reader's place."
+msgstr ""
+"在 **Detailed** "
+"中，推理显示为一行，可以展开全文（`steps/ReasoningLine.tsx`）。步骤显示图标的位置，在这里是[推理标记](#the-"
+"mark-of-reasoning)。每一行都带有它所代表的每个 span 的阅读锚点，所以改变级别时，读者的阅读位置不变。"
+
+#: ../developer/web-chat-steps.md:92
+msgid ""
+"Sources: "
+"[`transcriptPresentation.tsx`](../../apps/frontend/src/components/features/agents/conversation/transcriptPresentation.tsx),"
+" "
+"[`chatRows.ts`](../../apps/frontend/src/components/features/agents/conversation/steps/chatRows.ts),"
+" "
+"[`StepRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/StepRow.tsx)"
+" and "
+"[`WorkStretch.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/WorkStretch.tsx)."
+msgstr ""
+"源码：[`transcriptPresentation.tsx`](../../apps/frontend/src/components/features/agents/conversation/transcriptPresentation.tsx)、[`chatRows.ts`](../../apps/frontend/src/components/features/agents/conversation/steps/chatRows.ts)、[`StepRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/StepRow.tsx)"
+" 和 "
+"[`WorkStretch.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/WorkStretch.tsx)。"
+
+#: ../developer/web-chat-steps.md:97
+msgid "The mark of reasoning"
+msgstr "推理标记"
+
+#: ../developer/web-chat-steps.md:99
+msgid ""
+"An open book, from Harvard's arms, which carry three "
+"(`ReasoningMark.tsx`). It stands before recorded reasoning, in the ink of"
+" its words, and before **Thinking…** in Chat, Side chat and the line "
+"above the composer, in the accent colour. The Trajectory keeps its dot "
+"there."
+msgstr ""
+"标记是一本打开的书，取自哈佛的纹章，纹章上有三本书（`ReasoningMark.tsx`）。它显示在已记录的推理之前，颜色与推理文字相同；在 "
+"Chat、Side chat 和输入框上方的那一行中，它显示在 **Thinking…** 之前，使用强调色。Trajectory "
+"在那里仍然显示圆点。"
+
+#: ../developer/web-chat-steps.md:104
+msgid ""
+"While the agent thinks, the mark plays one loop of 3 seconds. Three "
+"leaves turn close behind one another over a faint book, and open as a "
+"fan. The book then fills, which is the mark at rest, and holds before the"
+" next loop. Only opacity and transforms change, so nothing around it "
+"moves. With reduced motion the mark at rest is drawn instead."
+msgstr ""
+"agent 思考时，标记循环播放一段 3 "
+"秒的动画。三张书页在一本浅色的书上紧跟着翻过，像扇子一样展开，随后整本书变为实色，这就是标记静止时的样子，停留片刻后进入下一次循环。动画只改变不透明度和变换，所以周围的内容不会移动。启用减弱动态效果时，只显示静止的标记。"
+
+#: ../developer/web-chat-steps.md:110
+msgid "Reading a tool call"
+msgstr "解读工具调用"
+
+#: ../developer/web-chat-steps.md:112
+msgid ""
+"The inspector's **Hierarchy** leads from a call's step up to the message "
+"that made it (`useJobDetailPanels.ts`). Trajectory's rows and the "
+"inspector read a common call by what it asked for. A command shows its "
+"description, if it has one, and `$ command`; a file read shows the file "
+"and the lines it asked for; a write or an edit shows the file and how "
+"many lines it adds and removes. This covers Claude Code's, OpenCode's, "
+"Kilo's and pi's command, read, write and edit tools, Codex's commands, "
+"and an ACP agent's call whose recorded `kind` is `execute`, `read` or "
+"`edit`. An MCP call and any other tool show their arguments as JSON. A "
+"trajectory row stays one line. A command's row ends with the last line of"
+" its output that has a letter or a digit, and a file call's row shows its"
+" result only when the call failed. A message or a to-do shows its inline "
+"code in the code font, without the backticks (`inlineCode.tsx`). The "
+"inspector shows a write or an edit as a diff of up to 200 lines, and a "
+"command's exit code when the host recorded one, as for Codex and pi, or "
+"the `Exit code N` line that starts a failed Claude Code result. A "
+"command's output shows its last 12 lines in the inspector's summary, "
+"whose **Result** tab has the rest. For a failed command whose result "
+"recorded its stderr apart, the inspector shows the end of the stderr "
+"instead (`toolCallReading.ts`, `ToolCallReadingView.tsx`, "
+"`toolStepReading.ts`)."
+msgstr ""
+"检查器的 **Hierarchy** "
+"可以从一次调用的步骤向上找到发出这次调用的消息（`useJobDetailPanels.ts`）。Trajectory "
+"的行和检查器按调用要做的事来显示常见的调用。命令显示它的说明（如果有）和 `$ "
+"command`；读取文件显示文件和要读的行；写入或编辑显示文件以及增加和删除的行数。这适用于 Claude Code、OpenCode、Kilo"
+" 和 pi 的命令、读取、写入和编辑工具，Codex 的命令，以及记录的 `kind` 为 `execute`、`read` 或 `edit` 的"
+" ACP agent 调用。MCP 调用和其他工具以 JSON 显示参数。Trajectory "
+"中的一行始终只占一行。命令的行以它输出中最后一个含有字母或数字的行结尾，文件调用只在失败时才在行中显示结果。消息或待办用代码字体显示其中的行内代码，不带反引号（`inlineCode.tsx`）。检查器把写入或编辑显示为最多"
+" 200 行的 diff，并在主机记录了退出码时显示退出码（如 Codex 和 pi），或者显示 Claude Code 失败结果开头的 "
+"`Exit code N` 一行。命令的输出在检查器的摘要中显示最后 12 行，其余内容在 **Result** 标签页中。对于结果中单独记录了 "
+"stderr 的失败命令，检查器改为显示 stderr "
+"的末尾（`toolCallReading.ts`、`ToolCallReadingView.tsx`、`toolStepReading.ts`）。"
+
+#: ../developer/web-chat-steps.md:132
+msgid ""
+"Claude Code reports a call it stopped as a failed result whose text tells"
+" the model so, such as \"[Request interrupted by user for tool use]\", "
+"or, for a call stopped while it ran, \"The user doesn't want to proceed "
+"with this tool use…\" followed by a note that corrects it. The host's "
+"Claude adapter records such a result with `native_tool_status: "
+"cancelled`, and the host does not count it among a turn's failed tool "
+"calls. That text is written for the model and is not the call's output. A"
+" call's details say no output was recorded before it stopped; the text "
+"itself is in the inspector's **Result** tab. A subagent's reply leaves it"
+" out too, and Trajectory's timeline does not draw a cancelled call as an "
+"error. A cancelled result that is not an error, as Codex records an "
+"interrupted call, is the call's own output and shows as output "
+"(`stopNotice.ts`). Results stored before the host recorded them as "
+"cancelled still read as failed."
+msgstr ""
+"Claude Code 把它停止的调用报告为一个失败结果，并在文本中告诉模型，例如“[Request interrupted by user "
+"for tool use]”；对于运行中被停止的调用，文本是“The user doesn't want to proceed with this"
+" tool use…”，后面跟一段更正说明。host 的 Claude 适配器给这种结果记上 `native_tool_status: "
+"cancelled`，host "
+"也不把它计入一轮中失败的工具调用。这段文本是写给模型的，不是调用的输出。调用详情会说明停止之前没有记录到输出，这段文本本身在检查器的 "
+"**Result** 标签页中。子 agent 的回复也不包含它，Trajectory "
+"的时间线也不把已取消的调用画成错误。不是错误的已取消结果（Codex "
+"记录被中断的调用时就是这样）是调用自己的输出，按输出显示（`stopNotice.ts`）。在 host "
+"把它们记为已取消之前存储的结果仍显示为失败。"
+
+#: ../developer/web-chat-steps.md:146
+msgid ""
+"Claude Code also answers an edit that would change nothing, such as an "
+"**Edit** whose old and new text are the same, with an error result: "
+"`<tool_use_error>No changes to make: …`. The file is already as the agent"
+" wanted it, so the call did not fail. The host's Claude adapter records "
+"an error result whose text, leading whitespace aside, starts with "
+"`<tool_use_error>No changes to make:` with `native_tool_status: skipped`,"
+" and the host does not count it among a turn's failed tool calls. The web"
+" app reads that recorded status, never the result's words: the call's row"
+" in Chat reads **Skipped** in grey, the Trajectory's row says **Skipped**"
+" in grey with no red edge, and the **Errors** chip, the `e` key and the "
+"overview's red marks pass over it (`turnSteps.ts`, `adapt/turnRows.ts`). "
+"In the Context tab's **File activity** such an edit reads **skipped** in "
+"grey, and a cancelled call **cancelled**; neither counts as a write or as"
+" failed (`file_activity/operations.py`). Claude Code checks for identical"
+" strings before it looks for the file, so an edit whose two strings are "
+"the same reads as skipped even when its path was wrong. Results stored "
+"before the host recorded them as skipped still read as failed."
+msgstr ""
+"Claude Code 对不会做任何改动的编辑（例如新旧文本相同的 **Edit**）也返回一个错误结果：`<tool_use_error>No "
+"changes to make: …`。文件已经是 agent 想要的样子，所以这次调用并没有失败。host 的 Claude "
+"适配器把文本（忽略开头的空白）以 `<tool_use_error>No changes to make:` 开头的错误结果记上 "
+"`native_tool_status: skipped`，host 也不把它计入一轮中失败的工具调用。Web "
+"应用读取这个记录下来的状态，从不读取结果的文字：调用在 Chat 中的行以灰色显示 **Skipped**，Trajectory "
+"中它的行以灰色写着 **Skipped**，没有红色边线；**Errors** 筛选按钮、`e` "
+"键和概览中的红色标记都会跳过它（`turnSteps.ts`、`adapt/turnRows.ts`）。在 Context 标签页的 **File"
+" activity** 中，这样的编辑以灰色显示 **skipped**，被取消的调用显示 "
+"**cancelled**；两者都不算作写入，也不算失败（`file_activity/operations.py`）。Claude Code "
+"在查找文件之前先检查两个字符串是否相同，所以两个字符串相同的编辑即使路径有误也显示为 skipped。在 host 把它们记为 skipped "
+"之前存储的结果仍显示为失败。"
+
+#: ../developer/web-chat-steps.md:164
+msgid "To-dos and subagents"
+msgstr "待办和子代理"
+
+#: ../developer/web-chat-steps.md:166
+msgid ""
+"The **To-dos and subagents** pane shows the selected turn and attempt's "
+"latest to-do list and delegated agents, when either has recorded data. "
+"Every task loads with it closed, and it opens only from the header's "
+"toggle or the status line's to-dos, never on its own when a task records "
+"to-dos. From 1024px it sits beside the conversation, which narrows to "
+"make room; its width is resizable, from 300 to 640px, and kept in the "
+"browser (`agents.activity.width`). Below 1024px it is a sheet over the "
+"page. Leaving Chat closes it. It shares the right-hand region with the "
+"workspace, the inspector and the subagent pane: opening it closes the "
+"workspace and the inspector, and the subagent pane gives way to it."
+msgstr ""
+"**To-dos and subagents** 面板显示所选轮次和 attempt 最新的待办列表和委派的 "
+"agent（两者之一有记录数据时才显示）。每个任务加载时它都是关闭的，只能从页头的切换按钮或状态行的待办打开，任务记录待办时也不会自己打开。宽度达到"
+" 1024px 时，它位于对话旁边，对话变窄为它让出位置；它的宽度可以在 300 到 640px "
+"之间调整，并保存在浏览器中（`agents.activity.width`）。宽度不足 1024px 时，它是盖在页面上的浮层。离开 Chat "
+"会关闭它。它与工作区、检查器和子 agent 面板共用右侧区域：打开它会关闭工作区和检查器，子 agent 面板会让位给它。"
+
+#: ../developer/web-chat-steps.md:177
+msgid ""
+"The to-do list has one heading, the name of the call that recorded it, "
+"with its progress (**6 of 6**), and each to-do has one mark: a check once"
+" done, a dot while in progress and an empty ring while pending. Any other"
+" recorded state, such as **Blocked**, keeps a chip, and a to-do with no "
+"recorded state shows none. A disclosure in the list turns the app's "
+"chevron in place of the browser's triangle, as every disclosure does "
+"([Shared components](web-parts.md#shared-components)). Sources: "
+"[`JobActivityPane.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-detail/JobActivityPane.tsx) and "
+"[`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agents/conversation/ToolActivityDetails.tsx)."
+msgstr ""
+"待办列表只有一个标题，即记录它的那次调用的名称，旁边是进度（**6 of "
+"6**）；每条待办只有一个标记：完成后是对勾，进行中是圆点，待处理是空心圆环。其他记录的状态（例如 "
+"**Blocked**）保留标签，没有记录状态的待办不显示标签。列表里的展开项用应用自己的箭头代替浏览器自带的三角形，所有展开项都是如此（见[共用组件"
+"](web-parts.md#shared-"
+"components)）。源码：[`JobActivityPane.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-detail/JobActivityPane.tsx) 和 "
+"[`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agents/conversation/ToolActivityDetails.tsx)。"
+
+#: ../developer/web-chat-steps.md:187
+msgid "A subagent's reply, under **Returned to the main agent**, comes from:"
+msgstr "子 agent 的回复显示在 **Returned to the main agent** 下，来源如下："
+
+#: ../developer/web-chat-steps.md:189
+msgid ""
+"Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's "
+"own result, without the text the agent's program wraps it in (Claude also"
+" records the agent's status);"
+msgstr ""
+"Claude Code 的 Agent 或 Task，以及 OpenCode 和 Kilo 的 task：调用本身的结果，不含 agent "
+"程序在其外层添加的文字（Claude 还会记录该 agent 的状态）；"
+
+#: ../developer/web-chat-steps.md:192
+msgid "Codex: the message of the agent state its `wait` call reports;"
+msgstr "Codex：其 `wait` 调用报告的 agent 状态中的消息；"
+
+#: ../developer/web-chat-steps.md:193
+msgid "pi: nothing, since it has no subagents."
+msgstr "pi：无，因为它没有子 agent。"
+
+#: ../developer/web-chat-steps.md:195
+msgid ""
+"A tool from an MCP server is never shown as a task list or subagent, "
+"whatever its name. Trajectory links a child step to its delegating step "
+"through runtime ownership records: Claude Code records the delegating "
+"call, and Codex the subagent's thread."
+msgstr ""
+"来自 MCP 服务器的工具，不管叫什么名字，都不会显示为任务列表或子 agent。Trajectory "
+"通过运行时的归属记录把子步骤链接到委派它的步骤：Claude Code 记录委派调用，Codex 记录子 agent 的线程。"
+
+#: ../developer/web-chat-steps.md:200
+msgid ""
+"In Chat, a call that started a subagent is a row like any step's, with a "
+"plum mark (`steps/SubagentStep.tsx`). It names the subagent's task, its "
+"type, how many calls it made and its recorded status, or how the starting"
+" call ended when no status is recorded, and how long the starting call "
+"took. The instructions the subagent was given and what it returned open "
+"under the row. When Chat shows the subagent's own calls, they are rows "
+"there too rather than among the main agent's steps."
+msgstr ""
+"在 Chat 中，启动子 agent 的调用和其他步骤一样是一行，带有梅红色标记（`steps/SubagentStep.tsx`）。它写出子 "
+"agent 的任务、类型、它发起的调用次数和记录下来的状态（没有记录状态时，写出启动调用是怎样结束的），以及启动它的调用耗时多久。子 agent "
+"收到的指示和它返回的内容在这一行下面展开。Chat 显示子 agent 自己的调用时，它们也是那里的行，而不是混在主 agent 的步骤中间。"
+
+#: ../developer/web-chat-steps.md:208
+msgid "The subagent pane"
+msgstr "子 agent 面板"
+
+#: ../developer/web-chat-steps.md:210
+msgid ""
+"From 1024px wide, a turn with subagents opens the **Subagents** pane "
+"beside Chat, with one box for each subagent of the shown turn and "
+"attempt; the header's toggle counts them. A box shows the subagent's "
+"title, status, duration, number of calls, type and model, the "
+"instructions it was given, and its own transcript, drawn at the level "
+"Chat shows. Each box scrolls on its own and follows its newest record "
+"while the reader is at its end. While the pane shows, Chat leaves the "
+"subagents' own calls to it, keeping the calls that started them. A box's "
+"arrow opens the subagent's conversation in Chat, and the box shows "
+"**Current** while it is open."
+msgstr ""
+"视口宽度达到 1024px 及以上时，有子 agent 的轮次会在 Chat 旁边打开 **Subagents** 面板，所显示轮次和 "
+"attempt 的每个子 agent 各占一个方框；页头的切换按钮显示方框的数量。方框显示子 agent "
+"的标题、状态、耗时、调用次数、类型和模型，它收到的指示，以及它自己的对话记录，按 Chat "
+"所用的级别显示。每个方框单独滚动，读者停在方框末尾时，它会跟随最新的记录。面板显示期间，Chat 把子 agent "
+"自己的调用交给面板，只保留启动它们的调用。点击方框的箭头会在 Chat 中打开该子 agent 的对话，打开期间方框显示 **Current**。"
+
+#: ../developer/web-chat-steps.md:220
+msgid ""
+"The workspace, the inspector and the **To-dos and subagents** pane take "
+"the right-hand region while they are open; opening the subagent pane "
+"closes them. Closing the pane lasts while the conversation stays open; "
+"the next conversation, or a reload, opens it again. Its width is "
+"resizable and kept in the browser (`agents.subagents.width`). On a "
+"narrower screen the **To-dos and subagents** pane lists the subagents "
+"instead (`SubagentPane.tsx`, `JobSubagentPane.tsx`)."
+msgstr ""
+"工作区、检查器和 **To-dos and subagents** 面板打开时会占用右侧区域；打开子 agent "
+"面板会关闭它们。关闭面板后，只要对话还开着，面板就保持关闭；切换到下一个对话或重新加载页面时会再次打开。面板宽度可以调整，并保存在浏览器中（`agents.subagents.width`）。屏幕较窄时，改由"
+" **To-dos and subagents** 面板列出子 "
+"agent（`SubagentPane.tsx`、`JobSubagentPane.tsx`）。"
+
+#: ../developer/web-chat-steps.md:228
+msgid "Tool calls"
+msgstr "工具调用"
+
+#: ../developer/web-chat-steps.md:230
+msgid ""
+"Agents run in dangerous mode. Every agent CLI runs without its own "
+"permission prompts, and an MCP call runs without asking the owner: there "
+"is no Approvals inbox and nothing waits for a decision. **Tool "
+"permissions**, in the composer's MCP servers menu, offers **Allow** or "
+"**Deny** for each capability in that conversation; a rule saved as "
+"`confirm` before this change runs like **Allow**. The relay side is in "
+"[MCP servers](operations.md#authorization-and-routing)."
+msgstr ""
+"智能体以危险模式运行。每个智能体 CLI 都不弹出自己的权限确认，MCP 调用也不询问所有者：没有 Approvals "
+"收件箱，也没有任何调用等待决定。编辑器 MCP 服务器菜单中的 **Tool permissions** 为该对话的每项能力提供 "
+"**Allow** 或 **Deny**；此次变更之前保存为 `confirm` 的规则按 **Allow** 运行。中继一侧见 [MCP "
+"servers](operations.md#authorization-and-routing)。"
+

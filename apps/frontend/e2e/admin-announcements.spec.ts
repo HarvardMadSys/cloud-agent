@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { account } from './adminPages';
+import { account, step, watchShifts } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
 
@@ -207,6 +207,30 @@ for (const width of [390, 1440]) {
     answer();
     await expect(rows.last().getByRole('link', { name: 'Researcher 3' })).toBeVisible();
     expect(await places()).toEqual(before);
+  });
+
+  test(`at ${width} px nothing moves as a message from the list is read`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await announcements(page);
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/\/account-mail\/mail-/, async (route) => {
+      await asked;
+      await route.fallback();
+    });
+    await watchShifts(page);
+    await page.goto('/admin/users/announcements');
+    await page.getByRole('link', { name: LIST[1].subject }).click();
+    // On a phone it takes two lines.
+    await expect(page.getByRole('heading', { level: 1, name: LIST[1].subject })).toBeVisible();
+    await expect(page.locator('[data-outline]')).toBeVisible();
+    await step(page, 'read');
+    answer();
+    await expect(page.getByRole('table', { name: 'People' }).getByRole('row')).toHaveCount(5);
+    await expect(page.locator('[data-outline]')).toHaveCount(0);
+    await step(page, 'end');
+    const shifts = await page.evaluate(() => window.layoutShifts);
+    expect(shifts.filter(({ after }) => after === 'read')).toEqual([]);
   });
 
   /** The mail of a new announcement before its first preview, and then with that answer. */

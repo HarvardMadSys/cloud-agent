@@ -37,7 +37,7 @@ const STATES: Record<ComputeOperation['state'], string> = {
 export const operationState = ({ state }: ComputeOperation) => STATES[state] ?? words(state);
 
 /** Whether it ended without success, or waits for an administrator to go on. */
-export const hasStopped = ({ state }: ComputeOperation) =>
+export const hasStopped = ({ state }: Pick<ComputeOperation, 'state'>) =>
   state === 'failed' || state === 'blocked';
 
 /**

@@ -149,17 +149,6 @@ for (const variant of variants) {
   }, testInfo) => {
     await page.setViewportSize({ width: variant.width, height: variant.height });
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
-    await page.route('**/api/admin/agent/settings', (route) =>
-      route.fulfill({
-        json: {
-          revision: 1,
-          definitions: [],
-          values: {},
-          secret_configured: {},
-          setup: { required: false, groups: [], bootstrap_missing: [] },
-        },
-      }),
-    );
     await new SettingsServer().route(page);
     await page.route('**/api/admin/agent/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),

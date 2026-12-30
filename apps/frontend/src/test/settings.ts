@@ -8,12 +8,17 @@ import type {
   SettingChange,
   SettingsPageView,
   SettingState,
+  SetupState,
 } from '@/lib/api/adminConfiguration';
 
+import serverSettings from './serverSettings.json';
 import pages from './settingsPages.json';
 
 /** What the control plane publishes. A test of the control plane keeps the file as it is. */
 export const SETTINGS_PAGES = pages as unknown as SettingsPageView[];
+
+/** What it publishes for the page of one server: its own settings, and those of its lease. */
+export const SERVER_SETTINGS = serverSettings as unknown as Pick<Configuration, 'server' | 'lease'>;
 
 type States = Record<string, Partial<SettingState>>;
 
@@ -24,10 +29,14 @@ const DEFINITIONS = SETTINGS_PAGES.flatMap(({ groups }) =>
 /** `document/key` of every setting. */
 export const SETTING_IDS = DEFINITIONS.map(({ document, key }) => `${document}/${key}`);
 
+/** Of a deployment that needs nothing more. */
+export const SET_UP: SetupState = { required: false, groups: [], bootstrap_missing: [] };
+
 /** Everything at its default but `states`, which are named `document/key`. */
 export function configurationOf(
   states: States = {},
   documents: Record<string, object> = {},
+  setup: SetupState = SET_UP,
 ): Configuration {
   const found: Record<string, { revision: number; settings: Record<string, SettingState> }> = {};
   for (const definition of DEFINITIONS) {
@@ -38,7 +47,7 @@ export function configurationOf(
       ...states[`${document}/${key}`],
     };
   }
-  return { pages: SETTINGS_PAGES, documents: found } as Configuration;
+  return { pages: SETTINGS_PAGES, ...SERVER_SETTINGS, documents: found, setup } as Configuration;
 }
 
 /** Who saves elsewhere, as the audit trail tells it. */
@@ -69,12 +78,17 @@ function recorded(value: unknown) {
 }
 
 /** Reads and saves as the control plane does, one revision for every document. */
-export function settingsServer(states: States = {}, documents: Record<string, object> = {}) {
+export function settingsServer(
+  states: States = {},
+  documents: Record<string, object> = {},
+  setup: SetupState = SET_UP,
+) {
   const saved = structuredClone(states);
   /** Of each document, newest first. */
   const records = new Map<string, SettingChange[]>();
   const revisions = new Map<string, number>();
   let saves = 0;
+  const left = { setup };
   const read = () =>
     configurationOf(
       saved,
@@ -84,6 +98,7 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
           { ...documents[document], revision: revisions.get(document) ?? 1 },
         ]),
       ),
+      left.setup,
     );
   const definitionOf = (document: string, key: string) =>
     DEFINITIONS.find((one) => one.document === document && one.key === key)!;
@@ -219,5 +234,7 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
       });
     return { changes, next_before: left.length > limit ? left[limit - 1].id : null };
   };
-  return { read, save, savesOf, changedSince, history, historyOf };
+  /** Something has been set up, or is needed now. */
+  const needs = (now: SetupState) => void (left.setup = now);
+  return { read, save, savesOf, changedSince, history, historyOf, needs };
 }

@@ -7,12 +7,19 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_SECONDS
 from cloud_agent.domain.compute import (
-    CONNECTION_REJECTED,
-    CREDENTIAL_REJECTED_REASON,
+    CONNECTION_UNUSABLE,
+    NOT_SET_UP_HERE_REASON,
     OBSERVATION_FRESH_SECONDS,
+    acquisition_absence_confirmable,
+    autoscaling_acquire_can_cancel,
+    autoscaling_operation_is_terminal,
+    autoscaling_retirement_needs_settlement,
+    credential_reason,
     observation_error_blocks,
+    public_operation,
     rejected_recheck_seconds,
     rotation_needs_source,
+    rotation_outlived_source,
     rotation_stuck,
 )
 from cloud_agent.domain.compute_values import RenewalPolicy
@@ -67,6 +74,59 @@ def _extendable_from(row: dict[str, Any], caps: ProviderCapabilities | None) -> 
     return {"extendable_from": expires - timedelta(seconds=caps.extends_within_seconds)}
 
 
+def operation_projection(row: dict[str, Any], allocation: dict[str, Any] | None) -> dict[str, Any]:
+    """Check the irreversible boundary before advertising cancellation."""
+    result = public_operation(
+        row, release_committed=bool(allocation and allocation.get("release_committed_at"))
+    )
+    if (
+        row["kind"] == "acquire"
+        and row["state"] == "unknown"
+        and allocation
+        and not allocation.get("external_id")
+        and not row.get("result", {}).get("resource_ref")
+    ):
+        result["allowed_actions"].append("resolve")
+    if acquisition_absence_confirmable(row, allocation):
+        result["allowed_actions"].append("confirm_absent")
+    if autoscaling_operation_is_terminal(row, allocation):
+        result["allowed_actions"] = [
+            action for action in result["allowed_actions"] if action not in {"retry", "cancel"}
+        ]
+    elif autoscaling_retirement_needs_settlement(row, allocation):
+        result["allowed_actions"] = [
+            action for action in result["allowed_actions"] if action != "cancel"
+        ]
+    if autoscaling_acquire_can_cancel(row, allocation):
+        result["allowed_actions"].append("cancel")
+    if (
+        allocation
+        and allocation.get("release_committed_at")
+        and row["kind"] not in {"retire", "inspect", "discard"}
+    ):
+        # The dispatcher claims no ordinary mutation after release.
+        result["allowed_actions"] = ["cancel"] if rotation_outlived_source(row, allocation) else []
+    return result
+
+
+def _creation_view(row: dict[str, Any], *, terminal: bool) -> dict[str, Any] | None:
+    """How the server's creation stands, for as long as somebody may still have to act on it."""
+    creation: dict[str, Any] | None = row.get("creation")
+    if creation is None or terminal or creation["state"] == "succeeded":
+        return None
+    if row.get("desired_state") == "absent":
+        # Its release is asked for, and nothing is created meanwhile.
+        return None
+    if creation["kind"] == "import" and row.get("observed_state") == "ready":
+        # An import only reads the server, and a later read has done it.
+        return None
+    shown = operation_projection(creation, row)
+    return {
+        **{key: shown[key] for key in ("id", "kind", "state", "message", "blocked_reasons")},
+        "can_retry": "retry" in shown["allowed_actions"],
+    }
+
+
 class ServerQueries:
     """Compose resource and Host observations without contacting any provider."""
 
@@ -115,18 +175,13 @@ class ServerQueries:
             if (
                 row.get("external_id")
                 and caps.can_extend
-                and row.get("connection_status") != CONNECTION_REJECTED
+                and row.get("connection_status") not in CONNECTION_UNUSABLE
             ):
                 actions.append("extend")
             if caps.can_release and row.get("deployment_profile"):
                 actions.append("retire")
-            elif caps.can_release:
-                reasons.append(
-                    {
-                        "code": "inventory_unavailable",
-                        "message": "Attach a deployment profile and configured SSH connection before release.",
-                    }
-                )
+            elif caps.can_release and row.get("external_id"):
+                reasons.append(dict(NOT_SET_UP_HERE_REASON))
         else:
             reasons.append(
                 {"code": "unmanaged_scope", "message": "Resource lifecycle is not managed."}
@@ -150,9 +205,9 @@ class ServerQueries:
                 {"code": "provider_unavailable", "message": "Provider is not configured."}
             )
         # Before the stale observation it leads to: a server's card shows its first reason.
-        rejected = row.get("connection_status") == CONNECTION_REJECTED
-        if rejected and not terminal:
-            reasons.append(dict(CREDENTIAL_REJECTED_REASON))
+        unused = credential_reason(row.get("connection_status"), row.get("connection_entered_for"))
+        if unused and not terminal:
+            reasons.append(unused)
         stale = _failed_read_reason(row, entry.label if entry else row["provider_id"], now)
         if stale is not None:
             reasons.append(stale)
@@ -186,7 +241,7 @@ class ServerQueries:
             and row.get("desired_state", "present") == "present"
             and not moving
             and not autoscaling_owned
-            and not rejected
+            and not unused
         ):
             actions.append("rotate")
         nodes = [
@@ -231,7 +286,7 @@ class ServerQueries:
                         row.get("expires_at") if row.get("expiration_known") else None,
                         datetime.now(UTC),
                     )
-                    if rejected
+                    if unused
                     else self.observation_seconds()
                 )
                 if not terminal and row.get("external_id") and entry and self.secrets.configured
@@ -243,6 +298,7 @@ class ServerQueries:
             "rotation": self._rotation_view(
                 row, policy, rotation, autoscaling_owned=autoscaling_owned
             ),
+            "creation": _creation_view(row, terminal=terminal),
             "revision": row["revision"],
             "policy_revision": row.get("policy_revision", 0),
             "management_mode": row.get("management_mode", "observe"),

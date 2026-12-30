@@ -5,7 +5,7 @@
 import { isRecord } from '@/lib/record';
 
 import { formatSettingValue } from '../hosts/settings';
-import type { RecordNames } from './recordNames';
+import { holdsConnection, textValue, type RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
@@ -31,6 +31,25 @@ export const SETTING_SAVES: Record<string, { cleared: string; where: (host: stri
     where: (host) => ` on ${host}`,
   },
 };
+
+/** The documents that an action changes, where a key alone would name a setting of another one. */
+const DOCUMENTS: Record<string, string[]> = {
+  'agent.compute.allocation.policy': ['lease'],
+  'agent.compute.cloudlab_autoscaling.set': ['autoscaling'],
+  'agent.runner_host.set_settings': ['server', 'servers'],
+  'agent.runner_host.set_slots': ['server'],
+};
+/** What only a server's own page sets. */
+const OF_ONE_SERVER = ['server', 'lease'];
+
+/** The definitions to read the changes of `action` with. */
+export function definitionsFor(action: string, definitions: NamedSetting[]): NamedSetting[] {
+  const own = DOCUMENTS[action];
+  return definitions.filter(
+    ({ document }) =>
+      document === undefined || (own ? own.includes(document) : !OF_ONE_SERVER.includes(document)),
+  );
+}
 
 export interface AuditChange {
   field: string;
@@ -102,9 +121,6 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-/** Whether a field holds the ID of a cloud account (`connection_id`) or of an SSH key. */
-export const holdsConnection = (field: string) => field.endsWith('connection_id');
-
 /** The name the setting has now, with its key where another setting has the same name. */
 export function changeField(field: string, definitions: NamedSetting[]): string {
   const label = definitions.find((item) => item.key === field)?.label;
@@ -123,13 +139,6 @@ function settingValue(value: unknown, setting: NamedSetting): string | undefined
   }
   if (value === '' && setting.refers_to === 'server') return 'Any server';
   return setting.choices?.find((choice) => choice.value === value)?.label;
-}
-
-/** A recorded text, which may be the ID of something that has a name. */
-function textValue(value: string, field: string, names?: RecordNames): string {
-  const name = names?.known.get(value)?.name;
-  if (name !== undefined) return name;
-  return holdsConnection(field) && names?.gone.has(value) ? `${value} (removed)` : value;
 }
 
 export function changeValue(

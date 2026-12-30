@@ -78,7 +78,8 @@ function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsa
   const before = `${inWords(change.from)}${followed ? words.shared.after : ''}`;
   const entered = `${inWords(after)}${follows ? words.shared.after : ''}`;
   const { newValue, removed } = says.settings;
-  const next = !secret ? entered : change.to !== null ? newValue : removed;
+  const without = field.given?.value ?? removed;
+  const next = !secret ? entered : change.to !== null ? newValue : without;
   useLayoutEffect(() => {
     if (open) return;
     const parts = [...(values.current?.querySelectorAll('[data-value]') ?? [])];
@@ -242,6 +243,39 @@ function ConflictQuestion({
   );
 }
 
+/** What a change brings with it that its two values do not say. */
+function Warnings({
+  unsaved,
+  counts,
+  onCounted,
+}: {
+  unsaved: Unsaved;
+  counts: ConsequenceCounts;
+  onCounted: (unsaved: Unsaved) => void;
+}) {
+  const { field, change, after } = unsaved;
+  const { settings } = useReviewWords();
+  const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
+  const Count = follows?.count ? counts[follows.count] : undefined;
+  const chosen = field.choices?.find(({ value }) => value === after)?.consequence;
+  const warning = change.to === null ? null : (field.warn?.(after) ?? null);
+  return (
+    <>
+      {Count ? (
+        <Warned>
+          <Count change={change} after={after} onCounted={() => onCounted(unsaved)} />
+        </Warned>
+      ) : null}
+      {follows?.text ? <Warned>{follows.text}</Warned> : null}
+      {chosen && !sameValue(change.from, after) ? <Warned>{chosen}</Warned> : null}
+      {field.kind === 'secret' && change.to === null && !field.given ? (
+        <Warned>{settings.removedWarning}</Warned>
+      ) : null}
+      {warning ? <Warned>{warning}</Warned> : null}
+    </>
+  );
+}
+
 function ReviewedChange({
   unsaved,
   editor,
@@ -257,12 +291,9 @@ function ReviewedChange({
   onAnswer: () => void;
   onLeaveOut: () => void;
 }) {
-  const { field, change, after, refusal, conflict } = unsaved;
+  const { field, refusal, conflict } = unsaved;
   const says = useReviewWords();
   const applies = appliesInLine(field);
-  const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
-  const Count = follows?.count ? counts[follows.count] : undefined;
-  const warning = change.to === null ? null : (field.warn?.(after) ?? null);
   return (
     <li className="border-b border-border/60 py-3 text-sm leading-5 last:border-b-0">
       <p className="text-xs leading-4 text-muted">{field.path.join(' › ')}</p>
@@ -285,16 +316,7 @@ function ReviewedChange({
       </div>
       <OldAndNew unsaved={unsaved} />
       <Destinations of={unsaved.destinations} />
-      {Count ? (
-        <Warned>
-          <Count change={change} after={after} onCounted={() => onCounted(unsaved)} />
-        </Warned>
-      ) : null}
-      {follows?.text ? <Warned>{follows.text}</Warned> : null}
-      {field.kind === 'secret' && change.to === null ? (
-        <Warned>{says.settings.removedWarning}</Warned>
-      ) : null}
-      {warning ? <Warned>{warning}</Warned> : null}
+      <Warnings unsaved={unsaved} counts={counts} onCounted={onCounted} />
       {refusal ? (
         <ErrorText role="alert" className="mt-1 break-words text-[13px]">
           {refusal}
@@ -372,11 +394,14 @@ export function ValueReview({
   editor,
   counts = {},
   takesNote,
+  remark,
 }: {
   editor: ValueEditor;
   counts?: ConsequenceCounts;
   /** Whether the save keeps a note with the change, for the audit log. */
   takesNote: boolean;
+  /** What the page says of the changes together. */
+  remark?: string | null;
 }) {
   const { unsaved, saving, failure } = editor;
   const words = useValueWords();
@@ -465,6 +490,7 @@ export function ValueReview({
           />
         ))}
       </ul>
+      {remark ? <p className="mb-3 mt-1 text-sm leading-5">{remark}</p> : null}
       {takesNote ? (
         <FormField label={says.note} className="mt-1">
           <input

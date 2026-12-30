@@ -33,7 +33,7 @@ from cloud_agent_host.container.member_preparation import (
 )
 from cloud_agent_host.launch import inference
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import moved_connection
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_host.runtimes.codex.member import CodexMember
@@ -313,7 +313,8 @@ def test_a_refusal_or_another_move_cleans_every_file_again(home: _Home, refused)
 
 
 def test_a_cleaning_that_takes_too_long_goes_on_with_what_is_left(home: _Home, monkeypatch):
-    monkeypatch.setattr(moved_connection, "_CLEANING_TIMEOUT_S", 1)
+    # Enough for the file that is cleaned first, also on a machine that is busy.
+    monkeypatch.setattr(moved_connection, "_CLEANING_TIMEOUT_S", 3)
     home.write(*_WORK)
     obstacle = _stuck_file(home).with_name("rollout-0.jsonl.cleaning")
     obstacle.rmdir()

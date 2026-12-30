@@ -46,8 +46,7 @@ class _Connection:
     """Answer the observation's queries: one queued turn and one fresh Host."""
 
     def __init__(self, policy: SandboxArchivePolicy, *, applied_revision: int) -> None:
-        # The row set_sandbox_archive_settings writes: the secret sealed, the
-        # revision in a column of its own.
+        # The row that a save writes: the secret sealed, the revision in a column of its own.
         self.policy_row = {
             "active_host": None,
             "sandbox_archive_settings": json.dumps(seal_archive_storage(policy.as_storage_dict())),

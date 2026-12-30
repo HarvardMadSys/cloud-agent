@@ -4,13 +4,15 @@ import { valueInWords } from '@/components/features/admin/values/words';
 import type { SettingPlace } from '@/lib/api/admin';
 import type { SettingChange } from '@/lib/api/adminConfiguration';
 
+import { holdsConnection, textValue, unnamed, type RecordNames } from '../audit/recordNames';
 import { entriesOf, type Catalogue } from './catalogue';
 
 /** What the records of a setting are asked for by. */
-export const placeOf = ({ document, host, key }: SettingField): SettingPlace => ({
+export const placeOf = ({ document, host, allocation, key }: SettingField): SettingPlace => ({
   document,
   key,
   ...(host ? { host } : {}),
+  ...(allocation ? { allocation_id: allocation } : {}),
 });
 
 /** What is said of a value for which no record names anybody. */
@@ -25,11 +27,11 @@ export const UNTOLD: Record<SettingChange['origin'], string> = {
  * of its own for are those of every server.
  */
 export function recordedField(
-  { published }: Catalogue,
+  { published, ofOneServer }: Catalogue,
   { document, key }: Pick<SettingPlace, 'document' | 'key'>,
 ): SettingField | undefined {
   const among = (one: string) =>
-    published.find((field) => field.document === one && field.key === key);
+    [...published, ...ofOneServer].find((field) => field.document === one && field.key === key);
   return among(document) ?? (document === 'server' ? among('servers') : undefined);
 }
 
@@ -39,23 +41,44 @@ export const recordedValue = (
   value: SettingChange['value'],
 ): SettingValue | null => (value !== null && kind === 'list' ? entriesOf(String(value)) : value);
 
+/** The IDs of the cloud accounts and SSH keys that `changes` were from and to. */
+export const connectionsIn = (changes: SettingChange[]): string[] =>
+  changes
+    .filter(({ key }) => holdsConnection(key))
+    .flatMap(({ previous, value }) => [previous, value])
+    .filter((id): id is string => typeof id === 'string' && id !== '');
+
+/** Whether the name of one of them is still on its way. */
+export const isNameComing = (change: SettingChange, names: RecordNames) =>
+  names.reading && unnamed(connectionsIn([change]), names).length > 0;
+
 export function recordedInWords(
   field: SettingField | undefined,
   value: SettingChange['value'],
-  document = field?.document,
+  { document = field?.document, names }: { document?: string; names?: RecordNames } = {},
 ): string {
   if (!field) return value === null ? 'Not set' : String(value);
-  const given = recordedValue(field, value);
-  if (given !== null) return valueInWords(field, given);
+  // The value that the deployment has now was not saved, so it is not the one of a record.
+  const saved = { ...field, given: undefined };
+  const recorded = recordedValue(field, value);
+  if (recorded !== null) {
+    const words = valueInWords(saved, recorded);
+    // One that is no choice now, of a setting that names something.
+    const isId = field.kind === 'choice' && words !== '' && words === recorded;
+    return isId ? textValue(words, field.key, names) : words;
+  }
   // Having none has words of its own, such as "Any server".
-  if (field.default === '') return valueInWords(field, '');
+  if (field.default === '') return valueInWords(saved, '');
   // The record does not say which value that was, and the default may have been another one then.
   return document === 'server' ? 'As every server' : 'Default';
 }
 
-/** A secret is not recorded, only whether there was one before and after. */
+/**
+ * A secret is not recorded, only whether one was saved before and after. The words are those of the
+ * audit log.
+ */
 export function secretInWords({ previous, value }: Pick<SettingChange, 'previous' | 'value'>) {
-  if (!value) return 'Removed';
+  if (!value) return 'Cleared';
   return previous ? 'Replaced' : 'Set';
 }
 
@@ -63,6 +86,7 @@ export function secretInWords({ previous, value }: Pick<SettingChange, 'previous
 export function changeInWords(
   field: SettingField | undefined,
   change: SettingChange,
+  names?: RecordNames,
 ): [before: string, after: string] {
   const { document, previous, value, secret } = change;
   if (secret) return [previous ? 'Set' : 'Not set', secretInWords(change)];
@@ -72,7 +96,9 @@ export function changeInWords(
     final: unknown,
   ) => {
     if (cut) return `${cut.start}…`;
-    return recorded === null && final ? 'Not recorded' : recordedInWords(field, recorded, document);
+    return recorded === null && final
+      ? 'Not recorded'
+      : recordedInWords(field, recorded, { document, names });
   };
   return [
     say(previous, change.previous_cut, change.final),

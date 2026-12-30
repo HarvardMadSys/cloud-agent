@@ -100,7 +100,7 @@ export interface ApiSchemas {
     /** Messages waiting in a conversation's queue. */
     waiting_messages: number;
   };
-  /** The accounts that exist among the ids asked for, so a page can name them. */
+  /** The accounts that exist among the ids asked for, or that a search found. */
   AccountLookupResponse: {
     accounts: ApiSchemas['AccountEntry'][];
   };
@@ -2578,6 +2578,7 @@ export interface ApiSchemas {
     check_interval_seconds: number | null;
     connection_id: string | null;
     created_at: string | null;
+    creation: ApiSchemas['ComputeCreation'] | null;
     desired_state: 'present' | 'absent';
     expiration_known: boolean;
     expires_at: string | null;
@@ -2692,6 +2693,15 @@ export interface ApiSchemas {
   /** One account or SSH key, as saved or checked. */
   ComputeConnectionResponse: {
     connection: ApiSchemas['ComputeConnection'];
+  };
+  /** The operation that adds a server, until it succeeds or the server's release is asked for. */
+  ComputeCreation: {
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    can_retry: boolean;
+    id: string;
+    kind: 'acquire' | 'import';
+    message: string;
+    state: 'pending' | 'running' | 'waiting' | 'blocked' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
   };
   /** The server setup saved by hand. */
   ComputeDeploymentProfileResponse: {
@@ -2850,7 +2860,13 @@ export interface ApiSchemas {
   ComputeServerCheckResponse: {
     check: ApiSchemas['ComputeServerCheck'];
   };
-  /** A runner Host, and whether it takes new work. */
+  /**
+   * A runner Host, and whether it takes new work.
+   *
+   * ``running_sandboxes`` and ``stopped_sandboxes`` count what the Sandboxes page lists under each.
+   * ``retained_groups`` counts every sandbox that a release has to settle, also one that never
+   * started.
+   */
   ComputeServerHost: {
     allocation_id: string | null;
     allows_claims: boolean;
@@ -2862,11 +2878,13 @@ export interface ApiSchemas {
     physical_host: string | null;
     removal_pending: boolean;
     retained_groups: number;
+    running_sandboxes: number;
     sandbox_manager_url: string | null;
     slots_desired: number | null;
     slots_total: number | null;
     slots_used: number;
     status: string;
+    stopped_sandboxes: number;
   };
   /** Every server and Host, read from one database snapshot. */
   ComputeServerSnapshot: {
@@ -3270,6 +3288,13 @@ export interface ApiSchemas {
     /** The object's key, under the archive prefix. */
     key: string;
     version_id?: string | null;
+  };
+  /** What the deployment itself has for a setting, outside of the saved settings. */
+  DeploymentValue: {
+    /** Where it is set, and how to use another one. */
+    source: string;
+    /** The value, or of a secret where it is. */
+    value: string;
   };
   /**
    * Where to list model ids, with which key: the form's, before anything is saved.
@@ -5562,24 +5587,6 @@ export interface ApiSchemas {
     /** How many other accounts have the name. */
     total: number;
   };
-  /** The revisioned archive policy stored for every sandbox host; the secret is write-only. */
-  SandboxArchiveSettingsResponse: {
-    aws_access_key_id?: string;
-    aws_secret_access_key_configured?: boolean;
-    /** Whether clean stops also store a restorable checkpoint; needs archives enabled. */
-    checkpoints_enabled?: boolean;
-    enabled?: boolean;
-    expected_bucket_owner?: string;
-    kms_key_arn?: string;
-    max_archive_bytes?: number;
-    multipart_part_bytes?: number;
-    multipart_threshold_bytes?: number;
-    region?: string;
-    revision?: number;
-    /** Where archives go: s3://<bucket>/cloud-agent/sandbox. Only the bucket is a setting. */
-    s3_uri?: string;
-    updated_at?: string | null;
-  };
   /** The latest restorable checkpoint a host stored for one retained group. */
   SandboxCheckpointBeat: {
     base_image: string;
@@ -5772,7 +5779,7 @@ export interface ApiSchemas {
     /** A host in the pool, or null to unpin. */
     host?: string | null;
   };
-  /** Set or clear runtime settings, for every server or for one. */
+  /** Set or clear runtime settings for one server. */
   SetHostSettingsRequest: {
     /** The settings to change, by key; null clears one. Settings not named are kept. */
     settings: Record<string, number | null>;
@@ -5788,24 +5795,6 @@ export interface ApiSchemas {
     runtime: string;
     /** A version some host offers, or null for the image default. Applies to new threads. */
     version?: string | null;
-  };
-  /** Replace the whole archive policy if the displayed revision is current. */
-  SetSandboxArchiveSettingsRequest: {
-    aws_access_key_id?: string;
-    aws_secret_access_key?: string;
-    /** Clear to skip checkpoints while archives stay enabled. */
-    checkpoints_enabled?: boolean;
-    enabled: boolean;
-    expected_bucket_owner?: string;
-    kms_key_arn?: string;
-    max_archive_bytes?: number;
-    multipart_part_bytes?: number;
-    multipart_threshold_bytes?: number;
-    region?: string;
-    /** Revision returned by the last GET. */
-    revision: number;
-    /** s3://<bucket>/cloud-agent/sandbox; omitted keeps it. The bucket is set once: a change is refused (409, archive_bucket_locked) while it holds anything still read. */
-    s3_uri?: string | null;
   };
   /** An owner may grant or revoke admin at the team's read revision. */
   SetTeamMemberRoleRequest: {
@@ -5854,7 +5843,7 @@ export interface ApiSchemas {
   };
   /** What follows from a change, said before it is saved. It has one trigger: to or when. */
   SettingConsequence: {
-    /** What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address. */
+    /** What the page counts to say how much a change affects: the accounts it unlinks, the CloudLab accounts that need their token again unless it was entered for the new address, or the saved credentials that go to the new address. */
     count?: 'provider_links' | 'cloudlab_accounts' | 'github_tokens' | null;
     /** Absent where the page writes it from count. */
     text?: string | null;
@@ -5933,6 +5922,8 @@ export interface ApiSchemas {
   SettingState: {
     /** Of a secret, whether it is set. */
     configured?: boolean | null;
+    /** What is used while nothing is saved, where that is not value. */
+    deployment?: ApiSchemas['DeploymentValue'] | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */

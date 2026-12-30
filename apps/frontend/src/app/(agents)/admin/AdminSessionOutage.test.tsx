@@ -10,7 +10,7 @@ import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { getSessionUser } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
@@ -18,7 +18,7 @@ import { APIError } from '@/lib/utils/errors';
 import { AdminSessionOutage, RETRY_DELAYS_S, unreachable } from './AdminSessionOutage';
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -149,7 +149,7 @@ describe('a service the console cannot reach', () => {
     renderAdminPage();
     await pass(0);
     expect(screen.getByRole('alert').closest('[lang]')).toHaveAttribute('lang', 'en');
-    expect(getAgentAdminSettings).not.toHaveBeenCalled();
+    expect(getConfiguration).not.toHaveBeenCalled();
     expect(getAdminQueueStatus).not.toHaveBeenCalled();
   });
 });
