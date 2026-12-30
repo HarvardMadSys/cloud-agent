@@ -290,9 +290,12 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         expected_revision: int | None = None,
     ) -> int:
         values = flattened(defaults, f"{provider_id}.")
-        return await self._save_defaults(
-            values, reviewed_revision=expected_revision, actor_id=actor_id, admin_ip=admin_ip
-        )
+        try:
+            return await self._save_defaults(
+                values, reviewed_revision=expected_revision, actor_id=actor_id, admin_ip=admin_ip
+            )
+        except ConfigurationChanged:
+            raise StorageConflict(ConflictCode.REVISION_CONFLICT) from None
 
     async def _save_defaults(
         self,
@@ -355,8 +358,6 @@ async def _save(conn: Any, edit: Edit, *, actor_id: str, admin_ip: str) -> int:
         [saved] = await save_documents(
             conn, [ComputeDocument(edit)], actor_id=actor_id, admin_ip=admin_ip
         )
-    except ConfigurationChanged:
-        raise StorageConflict(ConflictCode.REVISION_CONFLICT) from None
     except SettingsRefused as exc:
         code = _CONFLICTS.get(exc.refusals[0].reason)
         if code is None:

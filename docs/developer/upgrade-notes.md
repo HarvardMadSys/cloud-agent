@@ -1493,15 +1493,6 @@ records still open, with less detail:
   release and is upgraded again, a Fork of a pi chat with plugins that ran on it
   in between can end at the wrong turn.
 
-### The archive settings have no routes of their own
-
-`GET` and `PUT /admin/agent/sandbox-archive-settings` are gone.
-`/admin/agent/configuration` holds these settings with all the others, and
-**Admin → Settings** already saves them there. A script must follow: `bucket`
-replaces `s3_uri`, and a change of a bucket that stored archives still need
-answers 422 `settings_refused`, not 409 `archive_bucket_locked`. Reload an Admin
-page that was open since before the upgrade.
-
 ## When a change needs a note here
 
 Describe it here in the same pull request:

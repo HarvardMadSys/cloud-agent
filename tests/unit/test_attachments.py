@@ -21,12 +21,12 @@ from cloud_agent.domain.attachments import (
     MAX_THREAD_ATTACHMENT_FILES,
     SANDBOX_UPLOAD_DIR,
     AttachmentError,
-    attachment_max_files,
     check_paths,
     check_thread_total,
     current_uploads,
     safe_attachment_path,
 )
+from cloud_agent.settings import attachment_max_files
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_shared.errors import SandboxError

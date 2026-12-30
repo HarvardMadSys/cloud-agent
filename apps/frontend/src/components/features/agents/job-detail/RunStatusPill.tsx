@@ -35,7 +35,7 @@ export function RunStatusPill({
     >
       <span
         aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-gentle ${TONE_FILL[RUN_STATE_TONES[run]]} ${
+        className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-gentle forced-colors:bg-[CanvasText] ${TONE_FILL[RUN_STATE_TONES[run]]} ${
           live ? 'ui-pulse motion-reduce:animate-none' : ''
         }`}
       />

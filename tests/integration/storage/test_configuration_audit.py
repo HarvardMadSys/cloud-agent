@@ -16,7 +16,7 @@ from tests.support.host_pool import archive_settings as _archive, enrol as _enro
 from tests.support.services import use_services
 
 from cloud_agent import settings
-from cloud_agent.api import admin_compute, admin_configuration, admin_hosts, admin_settings
+from cloud_agent.api import admin_compute, admin_hosts, admin_settings
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy
@@ -29,16 +29,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _ACTOR = "admin:lead"
 _AUTOSCALING = {"expected_revision": 0, "policy": {"scale_down_idle_seconds": 7200}}
-
-
-def _archive_save(reviewed: int, **changes: Any) -> dict[str, Any]:
-    """A save of the sandbox archive settings alone."""
-    return {
-        "documents": [
-            {"document": "sandbox-archive", "reviewed_revision": reviewed, "changes": changes}
-        ]
-    }
-
 
 #: Each configuration route with a change to it, and what the change is recorded as.
 _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
@@ -68,8 +58,12 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "sandbox archive": (
-        "/admin/agent/configuration",
-        _archive_save(1, bucket="example-archives", enabled=False, max_archive_bytes=4 * 1024**3),
+        "/admin/agent/sandbox-archive-settings",
+        {
+            **_archive(enabled=False, max_archive_bytes=4 * 1024**3),
+            "s3_uri": "s3://example-archives/cloud-agent/sandbox",
+            "revision": 1,
+        },
         "agent.sandbox_archive_settings.set",
         {
             "revision": 2,
@@ -200,7 +194,7 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     settings.apply_settings(revision, encoded)
 
     app = FastAPI()
-    for module in (admin_settings, admin_hosts, admin_compute, admin_configuration):
+    for module in (admin_settings, admin_hosts, admin_compute):
         app.include_router(module.router)
     secrets = ComputeSecretStore(store.compute_resources, key="compute-key-for-audit-tests" * 2)
     commands = ComputeCommands(
@@ -398,12 +392,12 @@ async def test_a_secret_is_recorded_as_set_replaced_or_cleared(admin) -> None:
 
 async def test_an_archive_key_is_recorded_without_its_secret(admin) -> None:
     first, second = "archiveSecret1".ljust(40, "x"), "archiveSecret2".ljust(40, "x")
-    keyed = {"aws_access_key_id": "AKIAIOSFODNN7EXAMPLE", "aws_secret_access_key": first}
-    for revision, changes in enumerate(
-        (keyed, {"aws_secret_access_key": second}, dict.fromkeys(keyed)), start=1
+    keyed = _archive(aws_access_key_id="AKIAIOSFODNN7EXAMPLE", aws_secret_access_key=first)
+    for revision, body in enumerate(
+        (keyed, {**keyed, "aws_secret_access_key": second}, _archive()), start=1
     ):
         response = await admin.client.put(
-            "/admin/agent/configuration", json=_archive_save(revision, **changes)
+            "/admin/agent/sandbox-archive-settings", json={**body, "revision": revision}
         )
         assert response.status_code == 200, response.text
 
@@ -491,10 +485,8 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
     assert "canary" not in json.dumps(records)
 
 
-async def test_the_settings_route_refuses_what_somebody_changed_and_what_does_not_fit(
-    admin,
-) -> None:
-    settings_route = "/admin/agent/settings"
+async def test_the_single_routes_refuse_what_somebody_changed_and_what_does_not_fit(admin) -> None:
+    settings_route, archive_route = "/admin/agent/settings", "/admin/agent/sandbox-archive-settings"
     theirs = {"settings": {"site.org_name": "Theirs"}, "expected_revision": 1}
     assert (await admin.client.put(settings_route, json=theirs)).status_code == 200
     same = {"settings": {"site.org_name": "Mine"}, "expected_revision": 1}
@@ -505,4 +497,11 @@ async def test_the_settings_route_refuses_what_somebody_changed_and_what_does_no
     refused = await admin.client.put(settings_route, json={"settings": crossed})
     assert refused.status_code == 422
     assert refused.json()["detail"]["error"]["setting"] in crossed
-    assert len(await _records(admin)) == 2
+
+    body = {**_archive(max_archive_bytes=1024**3), "revision": 1}
+    assert (await admin.client.put(archive_route, json=body)).status_code == 200
+    stale = {**_archive(max_archive_bytes=3 * 1024**3), "revision": 1}
+    assert (await admin.client.put(archive_route, json=stale)).status_code == 409
+    unfit = {**_archive(region="us-west-2"), "revision": 2}
+    assert (await admin.client.put(archive_route, json=unfit)).status_code == 422
+    assert len(await _records(admin)) == 3
