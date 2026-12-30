@@ -283,7 +283,7 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
           onRetry={deletionPending ? undefined : retry}
         />
         {loadError === null ? (
-          <ReadNotice error={now.error} stale={now.stale} what="the readings" onRetry={now.retry} />
+          <ReadNotice error={now.error} stale={now.stale} what="readings" onRetry={now.retry} />
         ) : null}
         {(loading && !history) || (history && !shown) ? (
           <LoadingLine>Loading the sandbox…</LoadingLine>

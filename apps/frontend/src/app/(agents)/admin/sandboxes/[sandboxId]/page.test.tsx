@@ -367,6 +367,17 @@ describe('the page of a sandbox', () => {
     expect(screen.getByRole('region', { name: 'Now' })).toHaveTextContent('0.25 of 2 cores');
   });
 
+  it('says that readings which fail to be read again are the previous ones', async () => {
+    fakePollTimers();
+    serve({ state: 'running' });
+    await open();
+    vi.mocked(getAdminSandbox).mockRejectedValue(new Error('Not reachable'));
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(
+      screen.getByText('Not reachable. The readings below are from the previous read.'),
+    ).toBeInTheDocument();
+  });
+
   it('keeps its history and facts when only the readings cannot be read', async () => {
     serve({ state: 'running' });
     vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));

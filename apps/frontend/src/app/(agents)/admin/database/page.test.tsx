@@ -532,7 +532,7 @@ describe('Admin Database', () => {
     render(<AdminDatabasePage />);
     const status = await screen.findByText(/pgAdmin was set up for this deployment/);
     expect(status).toHaveTextContent(
-      'Set it to http://pgadmin:5050 under Database tools in Settings',
+      'Set it to http://pgadmin:5050 under Database access in Settings',
     );
     expect(screen.queryByText(/pgAdmin has not been enabled/)).not.toBeInTheDocument();
   });
