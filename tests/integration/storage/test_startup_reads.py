@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from cloud_agent.domain.trajectory_events import EventReader
 from tests.support.agent_jobs import create_job
 from tests.support.attempt_ledger import seed_attempt
 
@@ -23,6 +22,7 @@ from cloud_agent.schemas.admin_startups import (
 )
 from cloud_agent.storage._sql.trajectory import append_records
 from cloud_agent.storage.repositories.admin import startups
+from cloud_agent_shared.trajectory.events.reader import EventReader
 
 if TYPE_CHECKING:
     from cloud_agent.schemas.admin_startups import (
