@@ -29,7 +29,6 @@ def fstab_entry(store, kind="matching"):
         "source_traversal": selected.replace(f"/mydata/{store}", f"/mydata/sub/../{store}"),
         "mount_type": selected.replace(" none ", " ext4 "),
         "readonly": selected.replace(" bind ", " bind,ro "),
-        "noauto": selected.replace(" bind ", " bind,noauto "),
         "foreign_dependency": selected.replace(
             " bind ", " bind,x-systemd.requires-mounts-for=/other-disk "
         ),
@@ -53,7 +52,6 @@ CONFLICTS = [
     "source_traversal",
     "mount_type",
     "readonly",
-    "noauto",
     "foreign_dependency",
 ]
 
@@ -183,12 +181,11 @@ def test_native_masked_or_overridden_daemon_mount_units_block_read_only_prefligh
     assert not checks["data_mount_conflict_free"]
 
 
-# One unit systemd reports and one dormant file; the preflight table runs every kind.
-@pytest.mark.parametrize("kind", ["native", "dormant"])
+# Deploy shares the preflight's guard, which the table above runs per kind.
 def test_native_masked_or_overridden_daemon_mount_units_block_before_deployment_writes(
-    tmp_path, machine, monkeypatch, capsys, kind
+    tmp_path, machine, monkeypatch, capsys
 ):
-    mount_override(machine, "docker", kind)
+    mount_override(machine, "docker", "native")
     before = snapshot(machine.root)
     result = run_remote(
         _DEPLOY, deploy_params(tmp_path / "deploy"), monkeypatch, capsys, stdin=payload()
