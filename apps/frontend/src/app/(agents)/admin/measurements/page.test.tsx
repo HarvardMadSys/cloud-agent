@@ -820,9 +820,9 @@ describe('measurement collection control', () => {
     expect(hosts).toEqual([
       'Choose a server…',
       'All servers',
+      'draining-runner',
       'host-a',
       'host-b',
-      'draining-runner',
     ]);
     expect(hosts).not.toContain('old-runner');
     expect(hosts).not.toContain('not-enrolled');

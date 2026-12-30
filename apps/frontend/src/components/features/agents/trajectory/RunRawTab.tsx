@@ -7,7 +7,7 @@ import type { AttemptLog } from '@/lib/api/agents/spans';
 import { useAction } from '@/lib/useAction';
 
 import { DetailSection, NoneRecorded, StoredRecords, type Reading } from './StepDetailParts';
-import { saveLog } from './taskLog';
+import { saveLog } from '@/components/features/agents/taskLog';
 
 export function RunRawTab({
   turnNo,

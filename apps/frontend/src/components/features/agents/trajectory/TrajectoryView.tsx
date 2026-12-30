@@ -39,7 +39,7 @@ import {
 } from './trajectoryTimeline';
 import type { InheritedSteps } from '../fork/forkLineage';
 import { TrajectoryForkDivider } from '../fork/ForkParent';
-import { saveTaskLog } from './taskLog';
+import { saveTaskLog } from '@/components/features/agents/taskLog';
 import {
   runningRow,
   TrajectoryLiveRow,

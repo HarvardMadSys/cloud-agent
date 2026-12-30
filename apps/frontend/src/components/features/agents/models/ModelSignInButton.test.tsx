@@ -87,7 +87,7 @@ describe('ModelSignInCard', () => {
     );
     expect(container).toHaveTextContent('Example Inference');
     expect(
-      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+      screen.getByRole('button', { name: 'Create or link an account at Example Inference' }),
     ).toBeInTheDocument();
   });
 

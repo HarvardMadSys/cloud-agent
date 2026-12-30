@@ -98,6 +98,7 @@ export function serverInventory<Host extends AgentRunnerHost>(hosts: Host[], pro
       (a, b) =>
         Number(b.status === 'online') - Number(a.status === 'online') ||
         Number(isPaused(b)) - Number(isPaused(a)) ||
+        Number(isReporting(b)) - Number(isReporting(a)) ||
         Number(b.active) - Number(a.active) ||
         a.host.localeCompare(b.host),
     );
@@ -123,10 +124,10 @@ const REPORTING_STATUSES = new Set(['online', 'draining']);
  *
  * The one definition of it on this page. `draining` counts: it is an operator's
  * instruction to stop taking work, not silence — the machine is still there and
- * still sending its load.
+ * still sending its load. One that went silent keeps that status, and does not.
  */
-export function isReporting(host: AgentRunnerHost): boolean {
-  return REPORTING_STATUSES.has(host.status);
+export function isReporting(host: StatedHost): boolean {
+  return REPORTING_STATUSES.has(host.status) && !host.silentMs;
 }
 
 /**

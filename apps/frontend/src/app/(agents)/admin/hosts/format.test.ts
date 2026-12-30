@@ -14,7 +14,9 @@ import {
   curveSourceHosts,
   everyInterval,
   hostStatusLabel,
+  isReporting,
   runtimeMenu,
+  serverInventory,
 } from './format';
 
 function host(name: string, status = 'online'): AgentRunnerHost {
@@ -60,6 +62,17 @@ describe('host status label', () => {
   });
 });
 
+describe('the enrollment that stands for a server', () => {
+  it('is one that reports, of two that are held from new turns', () => {
+    const box = { labels: { physical_host: 'box' } };
+    const members = [
+      { ...host('a', 'draining'), ...box, silentMs: 300_000 },
+      { ...host('b', 'draining'), ...box, silentMs: null },
+    ];
+    expect(serverInventory(members, 'trusted-v1')[0].host?.host).toBe('b');
+  });
+});
+
 describe('curve sources', () => {
   it('never offers an enrollment that has been removed', () => {
     // `Remove` disables the row and revokes its credential. The row survives
@@ -96,6 +109,13 @@ describe('curve sources', () => {
     const members = [host('a', 'offline'), host('b', 'enrolling')];
 
     expect(curveSourceHosts(members).map((member) => member.host)).toEqual(['a', 'b']);
+  });
+
+  it('counts one held from new turns as reporting until it goes silent', () => {
+    const held = host('a', 'draining');
+    const silent = { ...held, silentMs: 300_000 };
+    expect([held, silent].map(isReporting)).toEqual([true, false]);
+    expect(curveSourceHosts([silent, host('b')]).map((member) => member.host)).toEqual(['b']);
   });
 
   it('opens on the enrollment the row is already showing', () => {

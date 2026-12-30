@@ -212,7 +212,7 @@ function listEnableBlockers(
   if (policy.max_hosts < 1) enableBlockers.push('Set Maximum hosts to at least 1.');
   if (activeHost) {
     enableBlockers.push(
-      'Placement is pinned to one Host. Select Automatic placement before enabling auto-scaling.',
+      'New sandboxes go to one server. Set New sandbox location to Any server before enabling auto-scaling.',
     );
   }
   if (!configurationStarted && account?.status !== 'verified') {

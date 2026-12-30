@@ -30,6 +30,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/features/agents/job-detail/ComposerMorph.tsx':
         'the edge of the box ends off its place',
       'components/features/agents/context/dashboard/trendCamera.ts': 'a camera, which also scales',
+      'components/features/agents/composer/nimbo/peek.ts': 'Nimbo goes to a panel and back',
       'components/features/agents/composer/nimbo/play.ts': 'Nimbo drifts back at its own pace',
       'components/features/agents/composer/nimbo/tricks.ts': 'what Nimbo does',
     },

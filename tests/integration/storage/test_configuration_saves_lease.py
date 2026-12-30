@@ -361,7 +361,7 @@ async def test_the_revisions_start_above_every_record(admin):
     await admin.save(_RENEWED)
     first = (await admin.shown())["policy_revision"]
     assert first % 1_000_000 == 1
-    downgrade_to(db_config(), "0208_context_totals")
+    downgrade_to(db_config(), "0209_chosen_companion")
     apply_migrations(db_config())
     assert await admin.db.fetchval(
         "SELECT min(policy_revision) > $1 FROM agent_compute_allocations", first

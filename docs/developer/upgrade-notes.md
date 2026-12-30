@@ -1167,7 +1167,7 @@ earlier name never repeats that server's revisions. It writes each row of
 The downgrade restores the default 0 and keeps the revisions, and a later upgrade
 starts above every number in the rows and the audit records.
 
-`0209_lease_revision` adds `policy_revision` to `agent_compute_allocations` and
+`0211_lease_revision` adds `policy_revision` to `agent_compute_allocations` and
 starts it in the same way. It writes each row of the table once and waits at most
 five seconds for its lock. On each database connection of the control plane being
 replaced, one read of the servers after the migration can fail with
@@ -1400,6 +1400,15 @@ stored stay in the list of **Terminals and files**.
   control plane keeps none of them. An updated host sends none.
 - **An Admin page from before the upgrade** that asks to measure startup is
   refused with 422, until it has been reloaded.
+
+### Owners choose their companion
+
+`0209_chosen_companion` adds the empty column `companion` to
+`agent_user_profiles`. An account whose owner has not chosen keeps the companion
+it had. Adding the column changes no row and takes the table's lock for a moment;
+a revision that cannot have it within five seconds fails with nothing changed, and
+can be applied again. The control plane being replaced serves on this revision.
+The downgrade drops the column and every choice in it.
 
 ### Records stored by earlier builds
 

@@ -143,7 +143,7 @@ export function SectionSidebar({
         <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground phone:text-[16px] [@media(pointer:coarse)]:min-h-11"
           >
             <BackIcon />
             <span className="truncate">{t('settings.backToChats')}</span>
@@ -200,7 +200,7 @@ export function SectionRow({
     <SectionLink
       href={href}
       aria-current={current ? 'page' : undefined}
-      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
+      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors phone:text-[16px] [@media(pointer:coarse)]:min-h-11 ${
         current
           ? 'relative bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border'
           : 'text-secondary hover:bg-surface-hover hover:text-foreground'

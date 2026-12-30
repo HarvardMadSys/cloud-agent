@@ -13,6 +13,7 @@ from tests.support.agent_jobs import (
     expire_attempt as _expire_attempt,
     shared_claim_attestation as _shared_claim_attestation,
 )
+from tests.support.due_chats import advance_due
 from tests.support.follow_ups import append_follow_up
 from tests.support.goal_wakeups import (
     arm_finish as _arm_finish,
@@ -448,7 +449,6 @@ async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """A Resume racing the chat's deletion cannot restart its goal."""
-    from cloud_agent.application.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, goal = await _live_goal_job(job_store)
@@ -473,7 +473,7 @@ async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
     assert resumed is None
     assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "paused"
     assert await _pending_wakeup(job_pool, job["thread_id"]) is None
-    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 0
+    assert await advance_due(job_store, owners=_GATEWAY) == 0
     turns = await _thread_turns(job_store, job_pool, job["thread_id"])
     assert [row for row in turns if row["turn_source"] == "goal"] == []
 
@@ -711,13 +711,13 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
     job = await _create_job(job_store)
     wakeup_id = await _arm_test_wakeup(job_pool, job=job)
 
-    claimed = await job_store.goal_wakeups.claim_wakeups()
+    claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"])
 
     assert [row["id"] for row in claimed] == [wakeup_id]
     assert claimed[0]["attempts"] == 1
     assert claimed[0]["lease_expires_at"] is not None
     # A second consumer finds nothing while the lease stands.
-    assert await job_store.goal_wakeups.claim_wakeups() == []
+    assert await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]) == []
 
     async with job_pool.acquire() as conn:
         await conn.execute(
@@ -725,28 +725,29 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
             "WHERE id = $1",
             wakeup_id,
         )
-    reclaimed = await job_store.goal_wakeups.claim_wakeups()
+    reclaimed = await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"])
     assert [row["id"] for row in reclaimed] == [wakeup_id]
     assert reclaimed[0]["attempts"] == 2
 
 
 async def test_a_claim_takes_no_more_than_its_limit_whatever_the_plan(job_pool, job_store):
     """With the statistics of a one-row table, PostgreSQL can run a subquery once per row."""
-    armed = [await _arm_test_wakeup(job_pool, job=await _create_job(job_store))]
+    job = await _create_job(job_store)
+    armed = [await _arm_test_wakeup(job_pool, job=job)]
     async with job_pool.acquire() as conn:
         await conn.execute("ANALYZE agent_goal_wakeups")
-    for _ in range(2):
-        armed.append(await _arm_test_wakeup(job_pool, job=await _create_job(job_store)))
+    for number in range(2):
+        armed.append(await _arm_test_wakeup(job_pool, job=job, trigger_ref=f"later:{number}"))
 
     for wakeup_id in armed:
-        claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+        claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"], limit=1)
         assert [row["id"] for row in claimed] == [wakeup_id]
 
 
 async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, job_store):
     job = await _create_job(job_store)
     wakeup_id = await _arm_test_wakeup(job_pool, job=job)
-    await job_store.goal_wakeups.claim_wakeups()
+    await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"])
 
     await job_store.goal_wakeups.release_wakeup(
         wakeup_id=wakeup_id, waiting_job_id=job["id"], detail="a person's turn arrived first"
@@ -755,28 +756,31 @@ async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, j
     parked = await _pending_wakeup(job_pool, job["thread_id"])
     assert parked["waiting_job_id"] == job["id"]
     # Parked is not due: a consumer would only park it again.
-    assert await job_store.goal_wakeups.claim_wakeups() == []
+    assert await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]) == []
 
 
 async def test_a_backoff_defers_a_wakeup_without_holding_its_lease(job_pool, job_store):
     """Retrying later and "a worker may have died" are different facts."""
     job = await _create_job(job_store)
     wakeup_id = await _arm_test_wakeup(job_pool, job=job)
-    await job_store.goal_wakeups.claim_wakeups()
+    await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"])
 
     await job_store.goal_wakeups.release_wakeup(wakeup_id=wakeup_id, retry_in_seconds=60)
 
     row = await _pending_wakeup(job_pool, job["thread_id"])
     assert row["lease_expires_at"] is None and row["lease_owner"] is None
     assert row["not_before"] > row["created_at"]
-    assert await job_store.goal_wakeups.claim_wakeups() == []
+    assert await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]) == []
 
 
-@pytest.mark.parametrize("per_user", [0, 5])
-async def test_goals_put_back_in_every_pass_leave_one_its_place(job_pool, job_store, per_user):
-    """As many as a pass takes are due again each time, and were armed before the last one."""
-    armed = [await _arm_test_wakeup(job_pool, job=await _create_job(job_store)) for _ in range(3)]
-    options = {"limit": 2, "max_queued_turns_per_user": per_user}
+async def test_wakeups_put_back_every_time_leave_another_its_place(job_pool, job_store):
+    """As many as a claim takes are due again each time, and were armed before the last one."""
+    job = await _create_job(job_store)
+    armed = [
+        await _arm_test_wakeup(job_pool, job=job, trigger_ref=f"event:{number}")
+        for number in range(3)
+    ]
+    options = {"thread_id": job["thread_id"], "limit": 2}
 
     first = await job_store.goal_wakeups.claim_wakeups(**options)
     assert {row["id"] for row in first} == set(armed[:2])
@@ -790,7 +794,7 @@ async def test_goals_put_back_in_every_pass_leave_one_its_place(job_pool, job_st
 
 
 async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_store):
-    """A finish claims its own conversation's wakeups; the reaper's claim takes any."""
+    """Each chat's messages and goal are looked at together, so no claim takes another chat's."""
     elsewhere = await _create_job(job_store)
     older = await _arm_test_wakeup(job_pool, job=elsewhere)
     here = await _create_job(job_store)
@@ -801,34 +805,34 @@ async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_
     assert [row["id"] for row in claimed] == [own]
     untouched = await _pending_wakeup(job_pool, elsewhere["thread_id"])
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (older, 0, None)
-    # Named for no conversation, the claim takes the longest due wherever it is.
-    assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups()] == [older]
 
 
-@pytest.mark.parametrize("per_user", [0, 5])
 async def test_claims_of_one_pass_take_one_each_and_only_what_was_due_when_it_began(
-    job_pool, job_store, per_user
+    job_pool, job_store
 ):
     """Neither a wakeup the pass put back nor one armed meanwhile joins the pass."""
     wakeups = job_store.goal_wakeups
-    armed = []
-    for _ in range(2):
-        armed.append(await _arm_test_wakeup(job_pool, job=await _create_job(job_store)))
-    options = {"limit": 1, "max_queued_turns_per_user": per_user}
+    job = await _create_job(job_store)
+    armed = [
+        await _arm_test_wakeup(job_pool, job=job, trigger_ref=f"event:{number}")
+        for number in range(2)
+    ]
+    options = {"thread_id": job["thread_id"], "limit": 1}
 
     [first] = await wakeups.claim_wakeups(**options)
     assert first["id"] == armed[0]
     await wakeups.release_wakeup(wakeup_id=first["id"], lease_owner=first["lease_owner"])
-    later = await _arm_test_wakeup(job_pool, job=await _create_job(job_store))
+    later = await _arm_test_wakeup(job_pool, job=job, trigger_ref="event:later")
 
     began = first["updated_at"]
     [second] = await wakeups.claim_wakeups(**options, unchanged_since=began)
     assert second["id"] == armed[1]
     assert await wakeups.claim_wakeups(**options, unchanged_since=began) == []
     # The next pass takes them.
-    assert {
-        row["id"] for row in await wakeups.claim_wakeups(max_queued_turns_per_user=per_user)
-    } == {armed[0], later}
+    assert {row["id"] for row in await wakeups.claim_wakeups(thread_id=job["thread_id"])} == {
+        armed[0],
+        later,
+    }
 
 
 async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(job_store, job_pool):
@@ -839,7 +843,7 @@ async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(j
     thread_id = str(job["thread_id"])
     persons_turn = {"thread_id": thread_id, "turn_source": "human", "goal_id": None}
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
-        parked = (await job_store.goal_wakeups.claim_wakeups())[0]
+        parked = (await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id))[0]
         await job_store.goal_wakeups.release_wakeup(
             wakeup_id=parked["id"],
             lease_owner=parked["lease_owner"],
@@ -849,14 +853,14 @@ async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(j
         # The person's turn ends, and its finish releases what waited on it.
         async with job_pool.acquire() as conn:
             await arm_finish_wakeup(conn, persons_turn, job_id=job["id"])
-        handed_back = (await job_store.goal_wakeups.claim_wakeups())[0]
+        handed_back = (await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id))[0]
         await job_store.goal_wakeups.release_wakeup(
             wakeup_id=handed_back["id"],
             lease_owner=handed_back["lease_owner"],
             detail="the turn it was waiting for had already ended",
         )
 
-    failing = (await job_store.goal_wakeups.claim_wakeups())[0]
+    failing = (await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id))[0]
     assert failing["attempts"] == 1
     await _retry_or_pause(job_store, failing)
 
@@ -869,7 +873,7 @@ async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(j
         "scheduling failed; retrying",
     )
     # The failure itself is still counted, and its backoff is real.
-    assert await job_store.goal_wakeups.claim_wakeups() == []
+    assert await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id) == []
 
 
 async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job_pool):
@@ -1006,7 +1010,6 @@ async def test_a_round_stopped_while_its_claim_was_handed_back_pauses_the_goal(
     job_store, job_pool, monkeypatch
 ):
     """A round the owner stopped before it began ends as one cancelled in the queue does."""
-    from cloud_agent.application.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, goal = await _live_goal_job(job_store)
@@ -1038,7 +1041,7 @@ async def test_a_round_stopped_while_its_claim_was_handed_back_pauses_the_goal(
     after = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (after["state"], after["pause_reason"]) == ("paused", "cancelled")
     assert job["thread_id"] not in (await job_store.goals.sweep_goal_scheduling(**SWEEP))["rearmed"]
-    await run_goal_wakeups(store=job_store, owners=_GATEWAY)
+    await advance_due(job_store, owners=_GATEWAY)
     rounds = [
         (turn["turn_no"], turn["state"])
         for turn in await _thread_turns(job_store, job_pool, job["thread_id"])
@@ -1223,7 +1226,7 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     # than queueing a second turn on top of it.
     claim = await _claim_round(job_store)
     assert claim["id"] == job["id"]
-    claimed = await job_store.goal_wakeups.claim_wakeups()
+    claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id)
     assert claimed and claimed[0]["id"] == armed["id"]
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
 
@@ -1255,7 +1258,7 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """Issue #47 on real rows: an outage spends nothing and pauses nothing."""
-    from cloud_agent.application.goals.controller import consume_wakeup, run_goal_wakeups
+    from cloud_agent.application.goals.controller import consume_wakeup
     from cloud_agent.application.turns.advance import advance
     from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 
@@ -1272,7 +1275,7 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     thread_id = str(job["thread_id"])
     armed = await _pending_wakeup(job_pool, thread_id)
     claim = await _claim_round(job_store)
-    claimed = await job_store.goal_wakeups.claim_wakeups()
+    claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id)
     assert claimed and claimed[0]["id"] == armed["id"]
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
     assert await job_store.attempt_commands.transition(
@@ -1290,7 +1293,7 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     )
     assert await _pending_wakeup(job_pool, thread_id) == due
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
-        assert await run_goal_wakeups(store=job_store, owners=_GATEWAY, github_app=app) == 0
+        await advance_due(job_store, owners=_GATEWAY, github_app=app)
     # Old enough to be stalled, were it not for the obligation still pending.
     async with job_pool.acquire() as conn:
         await conn.execute(
@@ -1313,7 +1316,7 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     ] == []
 
     app.loaded = True
-    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY, github_app=app) == 1
+    assert await advance_due(job_store, owners=_GATEWAY, github_app=app) == 1
     assert await _pending_wakeup(job_pool, thread_id) is None
     rounds = [
         row
@@ -1387,7 +1390,7 @@ async def test_a_resume_on_a_conversation_with_no_repository_access_pauses(
     )
     assert resumed is not None and resumed["state"] == "active"
 
-    claimed = await job_store.goal_wakeups.claim_wakeups()
+    claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"])
     assert claimed, "resume did not record its obligation"
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
 
@@ -1437,7 +1440,7 @@ async def test_latest_turn_reports_the_conversations_real_state(
         thread_id=thread_id, user_id=job["user_id"], revision=goal["revision"] + 1
     )
     assert resumed is not None and resumed["state"] == "active"
-    claimed = await job_store.goal_wakeups.claim_wakeups()
+    claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id)
     assert claimed, "resume did not record its obligation"
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
     after = await job_store.goals.get_goal(thread_id=thread_id)
@@ -1468,7 +1471,7 @@ async def test_a_resume_on_a_lost_session_pauses(
         thread_id=thread_id, user_id=job["user_id"], revision=goal["revision"] + 1
     )
     assert resumed is not None and resumed["state"] == "active"
-    claimed = await job_store.goal_wakeups.claim_wakeups()
+    claimed = await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id)
     assert claimed, "resume did not record its obligation"
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
     after = await job_store.goals.get_goal(thread_id=thread_id)
@@ -1505,7 +1508,9 @@ async def test_a_goal_at_its_own_bound_pauses_until_its_owner_resumes_it(
     assert armed is not None and armed["id"] == wakeup_id
 
     armed = next(
-        row for row in await job_store.goal_wakeups.claim_wakeups() if row["id"] == wakeup_id
+        row
+        for row in await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id)
+        if row["id"] == wakeup_id
     )
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=armed) == "pause"
 
@@ -1530,7 +1535,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
 ):
     """A message accepted while a completion is decided is still followed by the goal."""
     from cloud_agent.application import conversation_access
-    from cloud_agent.application.goals.controller import consume_wakeup, run_goal_wakeups
+    from cloud_agent.application.goals.controller import consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, goal = await _live_goal_job(job_store)
@@ -1553,7 +1558,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
             round_job["id"],
         )
     finish_id = await _arm_finish(job_pool, round_job["id"])
-    wakeup = (await job_store.goal_wakeups.claim_wakeups())[0]
+    wakeup = (await job_store.goal_wakeups.claim_wakeups(thread_id=thread_id))[0]
     assert wakeup["id"] == finish_id
 
     messages: list[dict[str, Any]] = []
@@ -1593,7 +1598,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
     if not message_turn_ended:
         await _end_persons_turn(job_store, job_pool, message)
 
-    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
+    assert await advance_due(job_store, owners=_GATEWAY) == 1
 
     rounds = [
         row
@@ -1636,14 +1641,14 @@ async def test_stale_exhausted_wakeup_cannot_pause_a_successfully_recovered_goal
             job["thread_id"],
             MAX_WAKEUP_ATTEMPTS - 1,
         )
-    old = (await job_store.goal_wakeups.claim_wakeups())[0]
+    old = (await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]))[0]
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET lease_expires_at = NOW() - interval '1 second' "
             "WHERE id = $1",
             old["id"],
         )
-    current = (await job_store.goal_wakeups.claim_wakeups())[0]
+    current = (await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]))[0]
     assert old["lease_owner"] != current["lease_owner"]
     assert (
         await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=current) == "queue_work_round"
@@ -1660,7 +1665,7 @@ async def test_stale_exhausted_wakeup_cannot_pause_a_successfully_recovered_goal
 async def test_expired_wakeup_writes_cannot_release_or_finish_a_new_lease(job_store, job_pool):
     """Fenced backoff, completion and goal locks all reject a previous owner."""
     job, _ = await _goal_job(job_store)
-    old = (await job_store.goal_wakeups.claim_wakeups())[0]
+    old = (await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]))[0]
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET lease_expires_at = NOW() - interval '1 second' "
@@ -1674,7 +1679,7 @@ async def test_expired_wakeup_writes_cannot_release_or_finish_a_new_lease(job_st
             lease_owner=old["lease_owner"],
             conn=conn,
         )
-    current = (await job_store.goal_wakeups.claim_wakeups())[0]
+    current = (await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]))[0]
     await job_store.goal_wakeups.release_wakeup(
         wakeup_id=old["id"],
         lease_owner=old["lease_owner"],
@@ -1706,7 +1711,6 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
     """Temporary access-service failures stay pending until the provider recovers."""
     from unittest.mock import AsyncMock
 
-    from cloud_agent.application.goals.controller import run_goal_wakeups
     from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 
     job, first, _ = await _live_goal_job(job_store)
@@ -1714,11 +1718,11 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
     lookup = AsyncMock(side_effect=RepoAccessUnavailable("provider unavailable"))
     monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", lookup)
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
-        assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
+        assert await advance_due(job_store, owners=_GATEWAY) == 1
         row = await _pending_wakeup(job_pool, job["thread_id"])
         assert row["attempts"] == 0 and row["state"] == "pending"
         assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
-        assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 0
+        assert await advance_due(job_store, owners=_GATEWAY) == 0
         async with job_pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_goal_wakeups SET not_before = NOW() - interval '1 second' "
@@ -1726,7 +1730,7 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
                 row["id"],
             )
     lookup.side_effect = None
-    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
+    assert await advance_due(job_store, owners=_GATEWAY) == 1
     turns = await _thread_turns(job_store, job_pool, job["thread_id"])
     assert (
         len([row for row in turns if row["turn_source"] == "goal" and row["state"] == "queued"])
@@ -1737,7 +1741,7 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
 async def test_goal_lease_expiry_uses_current_time_in_an_open_transaction(job_store, job_pool):
     """An older transaction timestamp must not extend a consumer's authority."""
     job, _ = await _goal_job(job_store)
-    claimed = (await job_store.goal_wakeups.claim_wakeups())[0]
+    claimed = (await job_store.goal_wakeups.claim_wakeups(thread_id=job["thread_id"]))[0]
     async with job_store.goal_wakeups.transaction() as conn:
         await job_store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
         # Put expiry strictly between the transaction start and current time,

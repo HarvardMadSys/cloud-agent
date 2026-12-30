@@ -2268,7 +2268,7 @@ msgstr ""
 
 #: ../developer/upgrade-notes.md:1151
 msgid ""
-"`0209_lease_revision` adds `policy_revision` to "
+"`0211_lease_revision` adds `policy_revision` to "
 "`agent_compute_allocations` and starts it in the same way. It writes each"
 " row of the table once and waits at most five seconds for its lock. On "
 "each database connection of the control plane being replaced, one read of"
@@ -2279,7 +2279,7 @@ msgid ""
 "`policy_revision`, so a save reviewed before it can replace that change "
 "without a conflict."
 msgstr ""
-"`0209_lease_revision` 为 `agent_compute_allocations` 添加 `policy_revision"
+"`0211_lease_revision` 为 `agent_compute_allocations` 添加 `policy_revision"
 "`，并以同样的方式设定起始值。它会把该表的每一行写入一次，等待表锁最多五秒。"
 "在被替换的控制平面的每个数据库连接上，迁移后读取服务器可能有一次以 `Invali"
 "dCachedStatementError` 失败，工作进程和服务器页面会重新读取。降级会删除该列"
@@ -2644,6 +2644,23 @@ msgid ""
 "**An Admin page from before the upgrade** that asks to measure startup is"
 " refused with 422, until it has been reloaded."
 msgstr "**升级前打开的 Admin 页面**如果要求测量启动，会以 422 被拒绝，重新加载页面后即恢复正常。"
+
+#: ../developer/upgrade-notes.md:1286
+msgid "Owners choose their companion"
+msgstr "所有者可以选择宝可梦伙伴"
+
+#: ../developer/upgrade-notes.md:1288
+msgid ""
+"`0209_chosen_companion` adds the empty column `companion` to "
+"`agent_user_profiles`. An account whose owner has not chosen keeps the "
+"companion it had. Adding the column changes no row and takes the table's "
+"lock for a moment; a revision that cannot have it within five seconds "
+"fails with nothing changed, and can be applied again. The control plane "
+"being replaced serves on this revision. The downgrade drops the column "
+"and every choice in it."
+msgstr ""
+"`0209_chosen_companion` 在 `agent_user_profiles` 中添加空列 "
+"`companion`。所有者没有选择的账号保留原来的宝可梦伙伴。添加该列不更改任何行，只短暂持有该表的锁；五秒内拿不到锁时，迁移失败且不作任何更改，可以重新执行。被替换的控制平面可以在此修订版上运行。降级会删除该列及其中的所有选择。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

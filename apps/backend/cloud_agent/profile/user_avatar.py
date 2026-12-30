@@ -1,12 +1,14 @@
-"""Deterministic Pokémon companions built from local, layered SVG artwork."""
+"""Pokémon companions built from local, layered SVG artwork, the same on every read."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from pydantic import BaseModel
+
+from cloud_agent.schemas.user_profile import CompanionSpecies
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -16,6 +18,7 @@ class UserAvatar(BaseModel):
     """An illustrated companion displayed directly by an image element."""
 
     data_url: str
+    species: CompanionSpecies
     style: Literal["illustrated"] = "illustrated"
 
 
@@ -216,7 +219,7 @@ _FACE_LAYOUTS = {
     "eevee": (104, 151, 121, 9, 12, "#573F35", 143),
     "jigglypuff": (101, 156, 139, 13, 16, "#43899E", 168),
 }
-_SPECIES = tuple(_CREATURE_ARTWORK)
+_SPECIES: tuple[CompanionSpecies, ...] = get_args(CompanionSpecies)
 
 
 def _face(species: str, expression: int, seed: bytes) -> str:
@@ -297,15 +300,29 @@ def _work_badge(area: str, *, x: int, y: int, radius: int, scale: float) -> str:
     )
 
 
-def generate_user_avatar(user_id: str, *, focus_areas: Sequence[str] = ()) -> UserAvatar:
+def _seed(user_id: str) -> bytes:
+    return hashlib.sha256(b"cloud-agent-avatar-v2\0" + user_id.encode("utf-8")).digest()
+
+
+def account_companion(user_id: str, chosen: CompanionSpecies | None = None) -> CompanionSpecies:
+    """The companion the owner chose, else the one the account's id gives it."""
+    return chosen or _SPECIES[_seed(user_id)[0] % len(_SPECIES)]
+
+
+def generate_user_avatar(
+    user_id: str,
+    *,
+    companion: CompanionSpecies | None = None,
+    focus_areas: Sequence[str] = (),
+) -> UserAvatar:
     """Build a stable companion inside a habitat reflecting ranked recent work.
 
-    A versioned account hash selects species, expression and pose; work changes only the
-
-    habitat palette and badges. No account data enters the SVG.
+    A versioned account hash selects expression and pose, and the species until the owner chooses
+    one (``companion``); work changes only the habitat palette and badges. No account data enters
+    the SVG.
     """
-    seed = hashlib.sha256(b"cloud-agent-avatar-v2\0" + user_id.encode("utf-8")).digest()
-    species = _SPECIES[seed[0] % len(_SPECIES)]
+    seed = _seed(user_id)
+    species = account_companion(user_id, companion)
     expression = seed[1] % 3
     rotation = (-2, 0, 2)[seed[2] % 3]
     sparkle_x, sparkle_y = 186 + seed[7] % 12, 92 + seed[8] % 12
@@ -354,4 +371,4 @@ def generate_user_avatar(user_id: str, *, focus_areas: Sequence[str] = ()) -> Us
         f"</g>{badges}</g></svg>"
     )
     encoded = base64.b64encode(svg.encode("utf-8")).decode("ascii")
-    return UserAvatar(data_url=f"data:image/svg+xml;base64,{encoded}")
+    return UserAvatar(data_url=f"data:image/svg+xml;base64,{encoded}", species=species)

@@ -13,16 +13,16 @@ added, under its ``ACCESS EXCLUSIVE`` lock. The revision waits for the lock at m
 ``lock_timeout`` (five seconds) and otherwise fails with nothing changed. The control plane this
 release replaces neither writes nor reads the column. The downgrade drops it with its sequence.
 
-Revision ID: 0209_lease_revision
-Revises: 0208_context_totals
+Revision ID: 0211_lease_revision
+Revises: 0209_chosen_companion
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0209_lease_revision"
-down_revision = "0208_context_totals"
+revision = "0211_lease_revision"
+down_revision = "0209_chosen_companion"
 branch_labels = None
 depends_on = None
 

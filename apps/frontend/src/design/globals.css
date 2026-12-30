@@ -73,5 +73,8 @@
 /* Strips and cells of headline figures. */
 @import './styles/stats.css';
 
+/* A page of settings on a phone. */
+@import './styles/settings.css';
+
 /* The Context tab: the category pointed at. */
 @import './styles/context.css';

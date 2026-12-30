@@ -24,6 +24,7 @@
 
 import type { AgentHostCapacity, AgentRunnerHost, CapacityRange } from '@/lib/api/admin';
 
+import type { HostState } from './hostState';
 import { type SandboxSummary, observedAtMs, summarizeSandboxes } from './sandboxCapacity';
 
 // ── Numbers ────────────────────────────────────────────────────────────
@@ -152,6 +153,12 @@ type ConcurrencyState =
   | 'pending' // saved; the host has not confirmed it yet
   | 'offline'; // saved; nothing will confirm it until the host comes back
 
+type SlotsHost = Pick<
+  AgentRunnerHost,
+  'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error' | 'new_sandbox_error'
+> &
+  Partial<Pick<HostState, 'silentMs'>>;
+
 /**
  * What an operator needs to read off one host's concurrency, as facts.
  *
@@ -177,19 +184,15 @@ interface ConcurrencyFacts {
   explanation: string | null;
 }
 
-export function concurrencyFacts(
-  host: Pick<
-    AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error' | 'new_sandbox_error'
-  >,
-): ConcurrencyFacts {
+export function concurrencyFacts(host: SlotsHost): ConcurrencyFacts {
   const requested = host.slots_desired;
   const reported = host.slots_total;
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;
   const launchError = (host.launch_error ?? '').trim() || null;
   const newSandboxError = (host.new_sandbox_error ?? '').trim() || null;
-  const offline = host.status === 'offline' || host.status === 'enrolling';
+  const silent = Boolean(host.silentMs) && host.status === 'draining';
+  const offline = silent || host.status === 'offline' || host.status === 'enrolling';
 
   let state: ConcurrencyState = 'default';
   let explanation: string | null = null;
@@ -198,7 +201,7 @@ export function concurrencyFacts(
       state = 'applied';
     } else if (offline) {
       state = 'offline';
-      explanation = `Saved, but this host is ${host.status} and cannot take it up until it reports in.`;
+      explanation = `Saved, but this host is ${silent ? 'silent' : host.status} and cannot take it up until it reports in.`;
     } else {
       state = 'pending';
       explanation = `Saved. This host still reports ${reported === null ? 'no limit' : reported} and takes the new one up on its next heartbeat.`;
@@ -232,12 +235,7 @@ export function concurrencyFacts(
  * slots, not zero and not every number: it says `Limit not set` and the
  * running count, and no free count is invented from it.
  */
-export function executionSlotsCell(
-  host: Pick<
-    AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error' | 'new_sandbox_error'
-  >,
-): CapacityCell {
+export function executionSlotsCell(host: SlotsHost): CapacityCell {
   const facts = concurrencyFacts(host);
   if (facts.enforced === null) {
     return { text: 'Limit not set', note: `${facts.running} in use`, title: null };

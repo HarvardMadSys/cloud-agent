@@ -363,6 +363,19 @@ describe('visible send modes', () => {
     expect(within(waiting).getByText('Run this after the turn')).toBeInTheDocument();
   });
 
+  it('moves the focus from Steer now to the box while the message is on its way', async () => {
+    const answer = deferred<ThreadMessageResultApi>();
+    vi.mocked(submitThreadMessage).mockReturnValue(answer.promise);
+    render(<JobDetail job={job()} userId="alice" />);
+    const steer = await screen.findByRole('button', { name: 'Steer now' });
+    const box = screen.getByLabelText('Add a follow-up');
+    fireEvent.change(box, { target: { value: 'Change direction now' } });
+    steer.focus();
+    fireEvent.click(steer);
+    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledOnce());
+    expect(box).toHaveFocus();
+  });
+
   it("says a refused Steer now in the page's language, not in the server's words", async () => {
     const drafted = pending('Change direction now');
     vi.mocked(submitThreadMessage).mockResolvedValue({ pending: drafted, job: null });

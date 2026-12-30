@@ -11,11 +11,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 from tests.support.agent_jobs import create_job
+from tests.support.due_chats import advance_due
 from tests.support.owners import FakeOwners
 
 from cloud_agent import settings
-from cloud_agent.application.goals.controller import run_goal_wakeups
-from cloud_agent.application.pending_messages import QueueSweep, settle_waiting_queues
 from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage.repositories import conversation_commands
@@ -225,7 +224,7 @@ async def test_blocked_goals_do_not_delay_another_owners_goal(
     [newer] = await _goal_chats(job_pool, job_store, 1, "other")
     limit_queued_turns(1 + room)
 
-    await run_goal_wakeups(store=job_store, owners=FakeOwners())
+    await advance_due(job_store, owners=FakeOwners())
 
     assert await _with_round(job_pool, "other") == [newer]
     # The owner's own goals use the room there is, the longest waiting first.
@@ -239,7 +238,7 @@ async def test_goals_continue_oldest_first_as_their_owners_turns_start(
     limit_queued_turns(1)
 
     for _ in waiting:
-        await run_goal_wakeups(store=job_store, owners=FakeOwners())
+        await advance_due(job_store, owners=FakeOwners())
         await job_pool.execute("UPDATE agent_jobs SET state = 'running' WHERE state = 'queued'")
 
     assert await _with_round(job_pool, "blocked") == waiting
@@ -268,7 +267,7 @@ async def test_queues_at_the_limit_do_not_delay_another_owners_queue(
     limit_queued_turns(1)
     owners = FakeOwners()
 
-    await settle_waiting_queues(job_store, owners=owners, github_app=None, sweep=QueueSweep())
+    await advance_due(job_store, owners=owners)
 
     # Checking a message starts with its owner's access.
     assert owners.asked == ["other"]

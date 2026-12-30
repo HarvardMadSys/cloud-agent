@@ -14,7 +14,7 @@ import { useJobConversation } from './useJobConversation';
 import { useJobDetailPanels } from './useJobDetailPanels';
 import { useJobRunActions } from './useJobRunActions';
 import { useJobCommandActions } from './useJobCommandActions';
-import { runRecovery } from './runRecovery';
+import { runRecovery, sendsOwn } from './runRecovery';
 import { useSignInAgain } from './useSignInAgain';
 import { useSingleKeys } from './singleKeys';
 import { terminalWorkspaceReady } from './terminalWorkspaceReady';
@@ -314,6 +314,7 @@ export function JobDetail({
                     laterTurn={parentTurn !== undefined}
                     recovery={recovery}
                     outgoing={outgoing}
+                    sending={sendsOwn(submitting)}
                     run={run}
                     atEnd={scroll.mode === 'following'}
                   />

@@ -88,7 +88,11 @@ beforeEach(() => {
   vi.mocked(getAgentIntegrations).mockResolvedValue({ providers: [] });
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [connection], templates: [] });
   vi.mocked(getInsights).mockResolvedValue({
-    avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', style: 'illustrated' },
+    avatar: {
+      data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      species: 'pikachu',
+      style: 'illustrated',
+    },
     suggestions: [],
   });
   vi.mocked(getMemories).mockResolvedValue(agentMemoryScope());

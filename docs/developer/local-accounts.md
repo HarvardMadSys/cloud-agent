@@ -416,12 +416,12 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 
 - **The first time**, no account here is linked to that subject, so one is
   created, linked and signed in. Continuing accepts the Terms. The account has
-  no email, phone or password until its owner adds one. With **Approve new
-  accounts** on, it is approved at once, audited as `sign-in-provider`;
+  no email, phone or password until its owner adds one. With **Approve sign-ups
+  from this provider automatically** on, it is approved at once, audited as `sign-in-provider`;
   otherwise the approval policy applies as to any verified account, and under
   `manual` the person applies from the waiting-list page. While public sign-up
   is off (`accounts.signup_enabled`) no account is created, and none while
-  **Create accounts** is off: Continue then signs in only to linked accounts,
+  **Allow sign-up with this provider** is off: Continue then signs in only to linked accounts,
   answers 403 `provider_not_linked_here` to anyone else, and the sign-up page
   does not offer it. Whether a mail
   transport is set does not matter: nothing is mailed, so where email sign-up
@@ -474,16 +474,16 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   its id, in Admin and where deleting it asks for its identifier.
 
 Configure it under **Admin → Settings → Sign-in → Single sign-on**: the name
-the button shows, the authorization page, the token address, the keys address, the
-issuer, and the client id (`cloud-agent` by default), whether to **Create
-accounts** (on by default), and whether to **Approve
-new accounts**. Each URL must be HTTPS, without a
-query or fragment. Register `<web address>/sign-in/provider` with the provider
-as an allowed redirect, exactly. The web address must be set too, to the
-address people use: the browser always comes back to it, so a sign-in started
-at another address the deployment answers on first moves the browser to the
-same page there. With any of
-these empty or unusable nothing is offered, and the routes answer 404
+the button shows, the authorization page, the token address, the keys address,
+the issuer, and the client id (`cloud-agent` by default). Two switches decide
+about new people: **Allow sign-up with this provider** (on by default) and
+**Approve sign-ups from this provider automatically** (off by default). Each
+URL must be HTTPS, without a query or fragment. Register `<web
+address>/sign-in/provider` with the provider as an allowed redirect, exactly.
+The web address must be set too, to the address people use: the browser always
+comes back to it, so a sign-in started at another address the deployment
+answers on first moves the browser to the same page there. With any of these
+empty or unusable nothing is offered, and the routes answer 404
 `sign_in_provider_unavailable`. None of these settings has an environment
 variable. Each sign-in's PKCE verifier is kept encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` until the browser comes back.

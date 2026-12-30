@@ -2,7 +2,7 @@ import { cutText } from '@/lib/cutText';
 import type { ToolUseEvent } from '../types';
 import { parseToolActivity, toolKey } from './toolActivity';
 import { callKindOf } from './toolCallReading';
-import { asParsedRecord as record, firstText as text } from '../trajectory/payload';
+import { asParsedRecord as record, firstText as text } from '@/lib/payload';
 
 const SUMMARY_LIMIT = 180;
 
