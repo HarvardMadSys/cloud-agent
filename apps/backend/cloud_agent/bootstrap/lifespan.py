@@ -187,7 +187,7 @@ async def _shutdown_lifespan(
     reset_settings: Any,
 ) -> list[BaseException]:
     """Release everything opened after the pool, and return every step that failed."""
-    from cloud_agent.application.send_now import (
+    from cloud_agent.application.messages.send_now import (
         close_send_now_handovers,
         stop_waiting_handovers,
     )

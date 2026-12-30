@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cloud_agent.api.errors import as_http_exception
-from cloud_agent.application.chat_workspace import host_failure
+from cloud_agent.application.workspace.chat_workspace import host_failure
 
 if TYPE_CHECKING:
     from fastapi import HTTPException

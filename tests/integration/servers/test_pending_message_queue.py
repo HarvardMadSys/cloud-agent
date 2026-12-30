@@ -32,7 +32,7 @@ from cloud_agent import settings
 from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
-from cloud_agent.application.pending_messages import settle_queue
+from cloud_agent.application.messages.pending_messages import settle_queue
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.conversation_refusals import ConversationChanged

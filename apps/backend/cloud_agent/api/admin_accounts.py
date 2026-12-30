@@ -29,10 +29,10 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application import account_erasure
-from cloud_agent.application.account_credentials import connected_credentials
+from cloud_agent.application.accounts import account_erasure
+from cloud_agent.application.accounts.account_credentials import connected_credentials
+from cloud_agent.application.accounts.owner_termination import terminate_owner_access
 from cloud_agent.application.configuration import use_saved_settings
-from cloud_agent.application.owner_termination import terminate_owner_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
 from cloud_agent.domain.accounts import AccountNotFound
 from cloud_agent.domain.sign_in_provider import MAX_ISSUER_CHARS

@@ -21,8 +21,8 @@ from tests.support.services import use_services
 from tests.unit.test_model_connection_anthropic_check import _KEY as ROTATED_PROVIDER_KEY
 
 from cloud_agent.app import create_app
-from cloud_agent.application import model_connection_check
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models import model_connection_check
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     new_connection_id,
 )

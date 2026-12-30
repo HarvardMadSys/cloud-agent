@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cloud_agent.application.sandbox_incidents import incident_line
+from cloud_agent.application.workspace.sandbox_incidents import incident_line
 
 _AT = "2026-12-27T21:16:00+00:00"
 

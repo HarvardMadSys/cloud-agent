@@ -23,7 +23,7 @@ from tests.support.services import use_services
 from cloud_agent.api import worker
 from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.api.hosts import authenticate_host
-from cloud_agent.application import model_connection_check
+from cloud_agent.application.models import model_connection_check
 from cloud_agent.bootstrap.identity import bind_identity_source
 from cloud_agent.settings import reset_settings
 from cloud_agent.storage.assembly import Storage

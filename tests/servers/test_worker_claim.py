@@ -23,7 +23,8 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application import conversation_access, turn_claim
+from cloud_agent.application import conversation_access
+from cloud_agent.application.turns import turn_claim
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 
@@ -214,7 +215,7 @@ async def test_a_deployment_that_cannot_read_the_key_hands_the_claim_back(claim,
         raise CredentialCipherError("no key")
 
     monkeypatch.setattr(
-        "cloud_agent.application.model_connections.model_connection_cipher", unreadable
+        "cloud_agent.application.models.model_connections.model_connection_cipher", unreadable
     )
     response = await claim(store)
 
@@ -620,7 +621,7 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
 
     from tests.support.ssh_keys import host_key as fresh_host_key
 
-    from cloud_agent.application.ssh_servers import generate_key_pair, ssh_key_cipher
+    from cloud_agent.application.integrations.ssh_servers import generate_key_pair, ssh_key_cipher
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "ssh-claim-encryption-key")
     _public, private = generate_key_pair("cloud-agent:gpu-3f9c2a1e")

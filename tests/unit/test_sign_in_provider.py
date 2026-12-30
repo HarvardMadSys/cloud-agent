@@ -19,8 +19,8 @@ from tests.support.owners import account_record
 from tests.support.storage import partial_storage
 
 from cloud_agent import settings
-from cloud_agent.application import account_security, sign_in_provider as flow
-from cloud_agent.application.model_sign_in import NoAnswer
+from cloud_agent.application.accounts import account_security, sign_in_provider as flow
+from cloud_agent.application.models.model_sign_in import NoAnswer
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (
     IdentityProvider,

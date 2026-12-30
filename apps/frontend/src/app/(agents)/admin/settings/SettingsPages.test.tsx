@@ -80,7 +80,8 @@ async function open(address: string, server = settingsServer(), page = <Settings
     </>,
   );
   await waitFor(() => expect(read).toHaveBeenCalled());
-  await act(async () => {});
+  // The rows of Servers and Auto-scaling have a file of their own.
+  await act(() => vi.dynamicImportSettled());
   return view;
 }
 

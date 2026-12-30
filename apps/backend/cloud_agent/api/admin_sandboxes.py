@@ -91,9 +91,14 @@ async def _refresh_terminal_activity(detail: AdminSandboxDetail, storage: Storag
         or row.get("container_id") != sandbox.container_id
         or row.get("generation") != sandbox.generation
         or row.get("origin_thread_id") != sandbox.origin_thread_id
-        or row.get("running") is not True
+        or row.get("running") is None
     ):
         return "The host's container changed. Refresh details before stopping it."
+    if not row["running"]:
+        return (
+            "The container has already stopped on its host, so there is nothing to stop. The "
+            "sandbox is shown as stopped once the host's next reports confirm it."
+        )
     count = row["terminal_count"]
     if count is None or not 0 <= count <= 4096:
         return "The host's sandbox manager reported no usable terminal count. Refresh details."
