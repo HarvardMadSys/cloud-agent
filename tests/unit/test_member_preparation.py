@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 from tests.support.owners import launch_connection
 
-from cloud_agent_host import resident_transport
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
 from cloud_agent_host.container.chat_sandbox_members import (
@@ -50,7 +49,8 @@ from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.member_setup import mcp_helpers
 from cloud_agent_host.member_setup.compat_helper import helper_key
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_HOME_PROLOGUE
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.base import MERGED_MCP_SERVER_NAME, AgentRuntime
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member

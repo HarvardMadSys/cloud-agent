@@ -22,12 +22,15 @@ from test_shared_session_supervisor import (
     _spec,
 )
 
-from cloud_agent_host import resident_transport
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup import member_homes
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import FORK_JOURNAL_MAX_BYTES, ResidentTransportFactory
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import (
+    FORK_JOURNAL_MAX_BYTES,
+    ResidentTransportFactory,
+)
 from cloud_agent_host.runtimes.codex import member as codex_member
 
 

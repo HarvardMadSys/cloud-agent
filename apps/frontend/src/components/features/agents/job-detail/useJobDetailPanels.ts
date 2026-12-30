@@ -26,7 +26,7 @@ import { opensContext } from '../context/contextPresent';
 import { useBackCloses } from '@/lib/backCloses';
 import { usePhone } from '@/lib/phoneScreen';
 import { useEscape } from '@/components/ui/escapeLayers';
-import { isEmptyMessageBoxEscape } from './escapeStopsRun';
+import { isEmptyMessageBoxEscape } from '@/components/features/agents/composer/escapeStopsRun';
 import { OTHER_DIALOG } from '../pageKeys';
 import { useWideLayout } from './narrowSheet';
 import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
@@ -475,7 +475,6 @@ export function useJobDetailPanels({
     setTrajectoryQuery,
     stepFilter,
     setStepFilter,
-    getTrajectorySteps,
     trajectorySteps,
     /** Whether `trajectorySteps` holds the built steps. */
     trajectoryBuilt,

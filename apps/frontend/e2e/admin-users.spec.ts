@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const lead = {
@@ -545,7 +546,12 @@ test('what Last active counts is behind an icon that the keyboard reaches', asyn
   const icon = page
     .getByRole('columnheader', { name: 'Last active', exact: true })
     .getByRole('button', { name: 'About Last active' });
-  await page.getByRole('button', { name: 'Refresh' }).focus();
+  // With the rows, since the focus would go past an icon that is not drawn yet.
+  await expect(page.getByRole('rowheader')).toHaveCount(2);
+  await expect(icon).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await refresh.focus();
+  await expect(refresh).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(icon).toBeFocused();
   await page.keyboard.press('Enter');
@@ -600,9 +606,8 @@ test.describe('on a phone', () => {
     }
     await page.getByRole('checkbox', { name: 'Select applicant@example.test' }).check();
     const bar = page.getByRole('group', { name: '1 selected' });
-    const inBar = await bar.getByRole('button').all();
-    expect(inBar).toHaveLength(3);
-    for (const target of inBar) {
+    await expect(bar.getByRole('button')).toHaveCount(3);
+    for (const target of await bar.getByRole('button').all()) {
       const box = (await target.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.x + box.width).toBeLessThanOrEqual(390);
@@ -948,7 +953,7 @@ test('what is not saved outlives a decision, and leaving it asks first', async (
   await page.goto('/admin/users?status=pending');
   await page.getByRole('link', { name: 'Person u001', exact: true }).click();
   await expect(page.getByText('1 of 3 waiting')).toBeVisible();
-  const note = page.getByLabel('Administrator note (never shown to the account)');
+  const note = page.getByRole('textbox', { name: 'Note for administrators' });
   await note.fill('Met at the workshop');
   await page.getByRole('button', { name: 'Approve access' }).click();
   await page
@@ -965,7 +970,7 @@ test('what is not saved outlives a decision, and leaving it asks first', async (
   const question = page.getByRole('dialog', { name: 'Leave without saving?' });
   const next = page.getByRole('link', { name: 'Next person waiting' });
   await next.click();
-  await expect(question).toContainText('Not saved: Notes.');
+  await expect(question).toContainText('Not saved: Note for administrators.');
   // Enter presses Stay, which has the focus.
   await page.keyboard.press('Enter');
   await expect(question).toHaveCount(0);
@@ -1021,3 +1026,107 @@ test('an erasure says how it ended after its page was left', async ({ page }) =>
   await page.getByRole('link', { name: 'Details in the Audit log' }).click();
   await expect(page).toHaveURL('/admin/audit?user=closed');
 });
+
+for (const width of [1100, 390])
+  test(`a limit and a note are reviewed and saved together at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 800 });
+    await asAdministrator(page, []);
+    let account: Record<string, unknown> = { ...lead, admin_note: 'Met at the workshop' };
+    const sent: unknown[] = [];
+    const now = (version: number, changes: object) =>
+      (account = { ...account, ...changes, waitlist: { ...lead.waitlist, version } });
+    await page.route('**/api/v1/admin/accounts/01LEAD', (route) =>
+      route.fulfill({ json: account }),
+    );
+    await page.route('**/api/v1/admin/accounts/01LEAD/values', async (route) => {
+      const asked = route.request().postDataJSON();
+      sent.push(asked);
+      if (asked.expected_version !== (account.waitlist as { version: number }).version)
+        return route.fulfill({
+          status: 409,
+          json: { detail: { code: 'version_conflict', message: 'The account changed.' } },
+        });
+      const { running_turns: cap } = asked;
+      now(asked.expected_version + 1, {
+        running_turns: { ...lead.running_turns, ...(cap ?? { mode: 'default', limit: null }) },
+        admin_note: asked.admin_note,
+      });
+      return route.fulfill({ json: account });
+    });
+    await page.goto('/admin/users/01LEAD');
+    const limit = page.getByRole('textbox', { name: 'Running turns' });
+    const note = page.getByRole('textbox', { name: 'Note for administrators' });
+    await expect(limit).toHaveValue('6');
+    await expect(limit).toHaveAccessibleDescription('Same as every user');
+    await limit.fill('12');
+    await note.fill('Course staff');
+    const bar = page.getByRole('region', { name: 'Unsaved changes' });
+    await expect(bar).toContainText('2 unsaved changes');
+    await expect(bar.getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });
+    await settled(bar);
+    await page.screenshot({ path: testInfo.outputPath('unsaved.png') });
+
+    // Somebody writes the suspension message meanwhile, which holds up neither change.
+    now(4, { suspension_message: 'Write to the lab.' });
+    await bar.getByRole('button', { name: 'Review' }).click();
+    const review = page.getByRole('dialog', { name: 'Review 2 changes' });
+    await settled(review);
+    await page.screenshot({ path: testInfo.outputPath('review.png') });
+    await review.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('2 changes saved')).toBeVisible();
+    await expect(review).toBeHidden();
+    const values = {
+      running_turns: { mode: 'limited', limit: 12 },
+      admin_note: 'Course staff',
+    };
+    expect(sent).toEqual([3, 4].map((expected_version) => ({ ...values, expected_version })));
+    await expect(limit).toHaveAccessibleDescription(/^Every user: 6/);
+    await expect(page.getByRole('textbox', { name: 'Suspension message' })).toHaveValue(
+      'Write to the lab.',
+    );
+    await expect(bar).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByText('Changed back')).toBeVisible();
+    await expect(limit).toHaveValue('6');
+    await expect(note).toHaveValue('Met at the workshop');
+    expect(sent[2]).toEqual({
+      running_turns: null,
+      admin_note: 'Met at the workshop',
+      expected_version: 5,
+    });
+  });
+
+for (const width of [1440, 390])
+  test(`what is read after the account moves no field at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await asAdministrator(page, []);
+    let answer = () => {};
+    const late = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/admin/accounts/01LEAD', (route) =>
+      route.fulfill({ json: { ...lead, status: 'deleted' } }),
+    );
+    await page.route('**/api/v1/admin/accounts/01LEAD/teams', async (route) => {
+      await late;
+      const team = { id: 'lab', name: 'Lab', members: [], ineligible_members: 0, revision: 1 };
+      await route.fulfill({ json: { teams: [team] } });
+    });
+    for (const path of ['v1/admin/accounts/01LEAD/credentials', 'admin/agent/usage?*'])
+      await page.route(`**/api/${path}`, async (route) => {
+        await late;
+        await route.fallback();
+      });
+    await page.goto('/admin/users/01LEAD');
+    const fields = page.getByRole('textbox', { name: /^(Running|Note|Suspension)/ });
+    await expect(fields).toHaveCount(3);
+    const places = () =>
+      fields.evaluateAll((all) => all.map((field) => field.getBoundingClientRect().top));
+    const before = await places();
+    answer();
+    await expect(page.getByRole('region', { name: 'Teams it owns' })).toBeVisible();
+    await expect(page.getByText('Model API keys')).toBeVisible();
+    await expect(fact(page, 'Usage, last 7 days', 'Turns')).toHaveText('214');
+    expect(await places()).toEqual(before);
+  });

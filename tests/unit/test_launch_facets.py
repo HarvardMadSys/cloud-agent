@@ -14,7 +14,7 @@ from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.mcp_relay import McpRelayFacet
 from cloud_agent_host.launch.runtime import RuntimeFacet
 from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.kept_logins import KeptLogin
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer

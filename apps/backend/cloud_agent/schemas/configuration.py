@@ -4,17 +4,28 @@ from __future__ import annotations
 
 from collections.abc import Mapping  # noqa: TC003 — as below.
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Annotated, Any, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cloud_agent.domain.configuration import DocumentName, Edit
+from cloud_agent.domain.configuration import WHAT_NAMES_ONE, DocumentName, Edit, names_one
 from cloud_agent.schemas.audit import AdminAuditActor  # noqa: TC001 — resolved at runtime.
 from cloud_agent.schemas.hosts import HOST_NAME_PATTERN
-from cloud_agent.setting_definition import Setting, SettingKind, SettingUnit, SettingValue
+from cloud_agent.setting_definition import (
+    Setting,
+    SettingGroup,
+    SettingKind,
+    SettingUnit,
+    SettingValue,
+)
 from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent.settings_pages.lease import LEASE_GROUPS
+from cloud_agent.settings_pages.server import SERVER_GROUPS
 from cloud_agent_shared.host_settings import AppliesTo, Consequence, HostSetting
 from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint, StorableName
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class SettingChoice(BaseModel):
@@ -22,6 +33,9 @@ class SettingChoice(BaseModel):
 
     value: str
     label: str
+    consequence: str | None = Field(
+        None, description="What follows from choosing it, said before it is saved."
+    )
 
 
 class SettingConsequence(BaseModel):
@@ -44,9 +58,9 @@ class SettingConsequence(BaseModel):
 class SettingDefinition(BaseModel):
     """One setting: its rules, and the words the admin pages show for it. Never a saved value."""
 
-    document: Literal["application", "servers", "sandbox-archive", "compute", "autoscaling"] = (
-        Field(..., description="The settings that are stored and saved together with it.")
-    )
+    document: Literal[
+        "application", "servers", "server", "sandbox-archive", "compute", "autoscaling", "lease"
+    ] = Field(..., description="The settings that are stored and saved together with it.")
     key: str = Field(..., description="Unique in its document.")
     label: str
     former_label: str | None = Field(
@@ -60,13 +74,20 @@ class SettingDefinition(BaseModel):
         None, description="The guide section that explains the setting, as page.md#section."
     )
     kind: SettingKind
-    default: SettingValue = Field(
-        ..., description="What it is now, where default_from has a value."
+    default: SettingValue | None = Field(
+        None,
+        description="What it is now, where default_from has a value. Absent where unset says what "
+        "no value means.",
     )
     default_from: Literal["compute"] | None = Field(
         None,
         description="The document whose setting of the same key the default is. A save that changes "
         "both takes the new value. The default is stored when a save uses it, and stays then.",
+    )
+    unset: str | None = Field(
+        None,
+        description="What no value means where the service does not know the value, such as the "
+        "number from the installation of a server.",
     )
     minimum: int | float | None = None
     maximum: int | float | None = None
@@ -101,7 +122,12 @@ class DocumentPlace(BaseModel):
     """A document of the configuration."""
 
     document: DocumentName
-    host: str | None = Field(None, description="The server, for the document server.")
+    host: str | None = Field(
+        None,
+        description="The server, for the document server. In a history also that of a lease, where "
+        "the record names one.",
+    )
+    allocation_id: str | None = Field(None, description="The allocation, for the document lease.")
 
 
 class SettingGroupView(BaseModel):
@@ -140,6 +166,13 @@ class ServersUsing(BaseModel):
     )
 
 
+class DeploymentValue(BaseModel):
+    """What the deployment itself has for a setting, outside of the saved settings."""
+
+    value: str = Field(..., description="The value, or of a secret where it is.")
+    source: str = Field(..., description="Where it is set, and how to use another one.")
+
+
 class SettingState(BaseModel):
     """What a setting is now."""
 
@@ -147,6 +180,9 @@ class SettingState(BaseModel):
         default=None, description="The saved value or the default. Absent for a secret."
     )
     configured: bool | None = Field(default=None, description="Of a secret, whether it is set.")
+    deployment: DeploymentValue | None = Field(
+        default=None, description="What is used while nothing is saved, where that is not value."
+    )
     read_only: str | None = Field(default=None, description="Why it cannot be changed now.")
     problem: str | None = Field(
         default=None,
@@ -199,8 +235,18 @@ class ConfigurationResponse(BaseModel):
     """What administrators can configure, in the order the admin pages show it, and its values."""
 
     pages: list[SettingsPageView]
+    server: list[SettingGroupView] = Field(
+        ...,
+        description="What the document server has besides a value of its own for each setting of "
+        "every server, for the page of the server.",
+    )
+    lease: list[SettingGroupView] = Field(
+        ..., description="What the document lease has, for the page of its server."
+    )
     documents: dict[DocumentName, DocumentState] = Field(
-        ..., description="All but server: one server's values are in the answer of the pool."
+        ...,
+        description="All but server and lease: one server's values are in the answer of its pool, "
+        "and those of its lease in the answer of the compute servers.",
     )
     setup: SetupState
 
@@ -223,8 +269,9 @@ class RecordedSetting(BaseModel):
     )
     previous: SettingValue | None = Field(
         ...,
-        description="null is the default, on one server the value for every server, or a value that "
-        "was not recorded, as final says.",
+        description="null is no value: the default, or on one server the value for every server and "
+        "for its turns at once what unset of their definition says. It is also a value that was not "
+        "recorded, as final says.",
     )
     value: SettingValue | None
     final: str | None = Field(
@@ -289,6 +336,13 @@ class DocumentChanges(BaseModel):
         pattern=HOST_NAME_PATTERN,
         description="The server, for the document server and no other.",
     )
+    allocation_id: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        pattern=NO_NUL_PATTERN,
+        description="The allocation, for the document lease and no other. It may have no server.",
+    )
     reviewed_revision: DbBigint = Field(
         ..., ge=0, strict=True, description="The revision the changes were reviewed against."
     )
@@ -311,13 +365,13 @@ class DocumentChanges(BaseModel):
         min_length=1,
         max_length=1000,
         description="The new value of each changed setting. null returns one to its default, or on "
-        "one server to the value for every server.",
+        "one server to the value for every server, and its turns at once to what unset says.",
     )
 
     @model_validator(mode="after")
-    def _names_a_server(self) -> Self:
-        if (self.host is None) == (self.document == "server"):
-            raise ValueError("host names the server of the document server, and goes with no other")
+    def _names_its_document(self) -> Self:
+        if not names_one(self.document, host=self.host, allocation_id=self.allocation_id):
+            raise ValueError(WHAT_NAMES_ONE)
         return self
 
     @model_validator(mode="after")
@@ -331,7 +385,7 @@ class DocumentChanges(BaseModel):
         return Edit(
             self.document,
             self.changes,
-            self.host,
+            self.host or self.allocation_id,
             self.reviewed_revision,
             self.reviewed,
             self.defaults_revision,
@@ -350,8 +404,8 @@ class SaveConfigurationRequest(BaseModel):
 
     @model_validator(mode="after")
     def _names_each_document_once(self) -> Self:
-        if len({(one.document, one.host) for one in self.documents}) < len(self.documents):
-            raise ValueError("each document, and each server, goes into a save once")
+        if len({one.edit().place for one in self.documents}) < len(self.documents):
+            raise ValueError("each document, server and lease goes into a save once")
         return self
 
 
@@ -494,7 +548,10 @@ def _consequence(consequence: Consequence | None) -> SettingConsequence | None:
 
 def _application_rules(setting: Setting) -> dict[str, Any]:
     """What only an application setting has; the servers' settings are all numbers."""
-    choices = [SettingChoice(value=value, label=name) for value, name in setting.choices.items()]
+    choices = [
+        SettingChoice(value=value, label=name, consequence=setting.on_choice.get(value))
+        for value, name in setting.choices.items()
+    ]
     return {
         "default_from": setting.default_from,
         "maximum_length": setting.length_limit if setting.kind == "string" else None,
@@ -528,6 +585,7 @@ def default_now(
 def _definition(
     setting: Setting | HostSetting, documents: Mapping[DocumentName, DocumentState]
 ) -> SettingDefinition:
+    unset = setting.unset or None if isinstance(setting, Setting) else None
     return SettingDefinition(
         document=setting.document,
         key=setting.key,
@@ -537,7 +595,8 @@ def _definition(
         description=setting.description or None,
         guide=setting.guide or None,
         kind="integer" if isinstance(setting, HostSetting) else setting.kind,
-        default=default_now(setting, documents),
+        default=None if unset else default_now(setting, documents),
+        unset=unset,
         minimum=setting.minimum,
         maximum=setting.maximum,
         unit=None if setting.unit == "count" else setting.unit,
@@ -546,6 +605,30 @@ def _definition(
         consequence=_consequence(setting.consequence),
         **(_application_rules(setting) if isinstance(setting, Setting) else {}),
     )
+
+
+def _groups(
+    groups: Iterable[SettingGroup], documents: Mapping[DocumentName, DocumentState]
+) -> list[SettingGroupView]:
+    return [
+        SettingGroupView(
+            title=group.title,
+            advanced=group.advanced,
+            when=[dict(alternative) for alternative in group.when],
+            settings=[_definition(setting, documents) for setting in group.settings],
+        )
+        for group in groups
+    ]
+
+
+def server_groups() -> list[SettingGroupView]:
+    """What one server has besides its own values of the settings of every server."""
+    return _groups(SERVER_GROUPS, {})
+
+
+def lease_groups() -> list[SettingGroupView]:
+    """The settings of a lease, as the page of its server shows them."""
+    return _groups(LEASE_GROUPS, {})
 
 
 def settings_pages(
@@ -560,15 +643,7 @@ def settings_pages(
             key=page.key,
             title=page.title,
             section=page.section,
-            groups=[
-                SettingGroupView(
-                    title=group.title,
-                    advanced=group.advanced,
-                    when=[dict(alternative) for alternative in group.when],
-                    settings=[_definition(setting, documents or {}) for setting in group.settings],
-                )
-                for group in page.groups
-            ],
+            groups=_groups(page.groups, documents or {}),
         )
         for page in SETTINGS_PAGES
     ]

@@ -1,7 +1,7 @@
 // For a change that must not be sent twice unseen: how long its answer may take, and what is known
 // when none came.
 import type { AccountEntry } from '@/lib/api/accounts';
-import { APIError, noAnswer } from '@/lib/utils/errors';
+import { isUnanswered } from '@/lib/api/serverReach';
 
 import { account } from '../reads/users';
 
@@ -15,10 +15,6 @@ export class AnswerLost extends Error {
     super('No answer');
   }
 }
-
-/** What stands before the service gave up on it, or could not reach it. */
-const atTheGateway = (cause: unknown) =>
-  cause instanceof APIError && (cause.statusCode === 502 || cause.statusCode === 504);
 
 /** Sends one request with a limit on its time, and throws `AnswerLost` where no answer came. */
 export async function answered<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -34,7 +30,7 @@ export async function answered<T>(send: (signal: AbortSignal) => Promise<T>): Pr
     return await Promise.race([send(limit.signal), over]);
   } catch (cause) {
     if (limit.signal.aborted) throw new AnswerLost(true);
-    if (noAnswer(cause) || atTheGateway(cause)) throw new AnswerLost(false);
+    if (isUnanswered(cause)) throw new AnswerLost(false);
     throw cause;
   } finally {
     clearTimeout(timer);

@@ -35,7 +35,7 @@ export function AccountUsage({ accountId, onDenied }: { accountId: string; onDen
       title={t('adminAccounts.usage.title', { days: DAYS })}
       actions={
         <Link
-          href={`/admin/activity?${new URLSearchParams({ user_id: accountId })}`}
+          href={`/admin/activity?${new URLSearchParams({ days: String(DAYS), user_id: accountId })}`}
           className={SECTION_LINK}
         >
           {t('adminAccounts.usage.activity')}

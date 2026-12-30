@@ -83,16 +83,11 @@ export function sayItIsSaved(
   // Not without a secret that is lost: a server that was changed with its password goes back only
   // with the password.
   if (!back.length || texts.length < lost.length) {
-    const said = texts.length
-      ? `${words.sentence(saved)} ${words.cannotGoBack(names(texts))}`
-      : saved;
-    toast.success(said, { id });
+    toast.success(texts.length ? words.cannotGoBack(saved, names(texts)) : saved, { id });
     return;
   }
   const kept = sent.filter((one) => others.includes(one) || lost.includes(one));
-  const message = kept.length
-    ? `${words.sentence(saved)} ${words.undoLeavesOut(names(kept))}`
-    : saved;
+  const message = kept.length ? words.undoLeavesOut(saved, names(kept)) : saved;
   const undo = async () => {
     const focusBack = focusAfterToast(sent[0].id);
     try {
@@ -100,7 +95,9 @@ export function sayItIsSaved(
       if ('saved' in outcome) {
         if (outcome.warning === undefined) toast.success(words.changedBack, { id });
         else sayWithWarning(outcome.warning);
-      } else toast.error(words.notChangedBack(failureOf(outcome, sent, words)), { id });
+      } else if ('failed' in outcome && outcome.lost)
+        toast.error(words.undoLost(outcome.failed), { id });
+      else toast.error(words.notChangedBack(failureOf(outcome, sent, words)), { id });
     } catch (cause) {
       toast.error(words.notChangedBack(getErrorMessage(cause)), { id });
     }

@@ -1167,6 +1167,15 @@ earlier name never repeats that server's revisions. It writes each row of
 The downgrade restores the default 0 and keeps the revisions, and a later upgrade
 starts above every number in the rows and the audit records.
 
+`0211_lease_revision` adds `policy_revision` to `agent_compute_allocations` and
+starts it in the same way. It writes each row of the table once and waits at most
+five seconds for its lock. On each database connection of the control plane being
+replaced, one read of the servers after the migration can fail with
+`InvalidCachedStatementError`. The worker and the Servers page read again. The
+downgrade drops the column. While the release before runs beside this one, or
+after a rollback, a lease saved there does not raise `policy_revision`, so a
+save reviewed before it can replace that change without a conflict.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP
@@ -1333,6 +1342,21 @@ Some figures of earlier turns change:
 `agent_attempt_context_profiles` is no longer read or written, and a later revision
 drops it.
 
+### The control plane takes logs that hosts write
+
+A host can upload the records of its turn's log to `POST
+/v1/agent/worker/jobs/<job>/records`. The hosts of this release do not do so yet: they
+upload events and resource reports as before, and the control plane makes the records
+of them. The hosts of a later release write their logs themselves, so update the
+control plane to this release before you update a host past it.
+
+`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
+`source_span` with an index to `agent_thread_messages`. It rewrites no row and
+waits at most five seconds for the lock of each table. The index is built
+`CONCURRENTLY`, so that messages can be added meanwhile. If the build is
+interrupted, run the migration again. The control plane being replaced serves on
+it. The downgrade drops the columns.
+
 ### The control plane decides whether a turn is tried again
 
 A host that could not start a turn now asks the control plane whether the turn
@@ -1414,6 +1438,31 @@ of them.
   `agent_conversation_advance_timeout` replace those that began with
   `agent_goal_wakeup_maintenance` and `agent_pending_message_maintenance`. The events
   that begin with `agent_goal_scheduling_maintenance` keep their names.
+
+### Three admin routes for settings are gone
+
+The admin pages stopped using them. A script of yours that calls one with
+`ADMIN_TOKEN` or a named token uses `/admin/agent/configuration` instead:
+
+- **`PUT /admin/agent/host-settings`:** `PUT` with the document `servers`, as in
+  [the example](operations.md#sandbox-settings).
+- **`GET /admin/agent/sandbox-archive-settings`:** `GET`, where a value is at
+  `documents["sandbox-archive"].settings.<key>.value`. `s3_uri` is `bucket` now, the
+  secret shows only `configured`, and there is no `updated_at`.
+- **`PUT /admin/agent/sandbox-archive-settings`:** `PUT` with the document
+  `sandbox-archive`. It changes only the settings that it names, where the old route
+  replaced all of them. `bucket` takes the name of the bucket, in place of the address
+  in `s3_uri`. A bucket that cannot be changed is refused with 422, no longer 409.
+- **The revision:** both saves need the revision that you read, as `reviewed_revision`.
+  The archive's was `revision`.
+- **The secret access key:** leave `aws_secret_access_key` out to keep the stored one. An
+  empty one beside the same key ID kept it before. Now it means no secret and is refused
+  with 422.
+
+An admin page that was loaded before the Settings pages were replaced cannot save these
+settings any more. Reload it.
+
+`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays.
 
 ### Records stored by earlier builds
 

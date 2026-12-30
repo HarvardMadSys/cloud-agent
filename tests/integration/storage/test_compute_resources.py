@@ -20,7 +20,13 @@ from tests.support.compute_resources import (
     operation,
     resource,
 )
-from tests.support.host_pool import claim_job as _claim, create_job as _create_job, enrol as _enrol
+from tests.support.configuration import save_settings
+from tests.support.host_pool import (
+    archive_settings,
+    claim_job as _claim,
+    create_job as _create_job,
+    enrol as _enrol,
+)
 from tests.support.session_forks import refused_fork
 
 from cloud_agent.domain.host_pool import hash_secret
@@ -1121,7 +1127,7 @@ async def test_retirement_revision_check_is_atomic(host_pool_store):
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store)
     await repo.update_policy(
-        allocation_id=allocation_id, expected_revision=1, policy={"enabled": False}
+        allocation_id=allocation_id, expected_revision=1, policy={"enabled": False}, **BY_ADMIN
     )
     with pytest.raises(ValueError, match="revision_conflict"):
         await repo.create_operation(
@@ -3507,25 +3513,13 @@ async def test_host_release_moves_reserved_routes_with_their_stored_profiles(
     assert (profile["deployment_sha"], profile["source_sha256"]) == (NEW_SHA, NEW_DIGEST)
 
 
-_MOVE_OUT_ARCHIVES = {
-    "enabled": True,
-    "region": "us-east-1",
-    "kms_key_arn": "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000",
-    "expected_bucket_owner": "123456789012",
-    "max_archive_bytes": 2 * 1024**3,
-    "multipart_threshold_bytes": 8 * 1024**2,
-    "multipart_part_bytes": 8 * 1024**2,
-}
 #: What a leaving host and a restore target declare: a target must be shared-live.
 _CAPTURES: list[str] = []
 _RESTORES = ["shared-sandbox-v1"]
 
 
-async def _archives_on(hosts) -> None:
-    configured = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_MOVE_OUT_ARCHIVES, **BY_ADMIN
-    )
-    assert configured is not None and configured["revision"] == 1
+async def _archives_on(store) -> None:
+    assert await save_settings(store, "sandbox-archive", archive_settings(), reviewed=0) == 1
 
 
 async def _applies(hosts, host: str, capabilities: list[str], *, register: bool = False) -> None:
@@ -3554,7 +3548,7 @@ async def test_a_host_moves_out_only_where_another_host_would_restore_its_groups
 ):
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="leaving")
-    await _archives_on(hosts)
+    await _archives_on(host_pool_store)
     await _applies(hosts, "leaving", _CAPTURES)
 
     assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
@@ -3584,7 +3578,7 @@ async def test_a_host_without_working_checkpoints_never_stops_serving(host_pool_
     assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
 
     # Archives on, which is what checkpoints need.
-    await _archives_on(hosts)
+    await _archives_on(host_pool_store)
     await _applies(hosts, "target", _RESTORES)
     await _applies(hosts, "leaving", _CAPTURES)
     assert await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
@@ -3594,7 +3588,7 @@ async def test_a_target_that_takes_no_new_groups_is_no_target(host_pool_store, h
     """Restoring creates the group's container, which a new-groups hold forbids."""
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="leaving")
-    await _archives_on(hosts)
+    await _archives_on(host_pool_store)
     await _applies(hosts, "leaving", _CAPTURES)
     await _applies(hosts, "target", _RESTORES, register=True)
     async with host_pool_db.acquire() as conn:
@@ -3614,7 +3608,7 @@ async def test_two_hosts_entering_their_windows_together_never_both_stop(
     repo = host_pool_store.compute_resources
     first, _, _ = await resource(host_pool_store, hosts, name="first")
     second, _, _ = await resource(host_pool_store, hosts, name="second")
-    await _archives_on(hosts)
+    await _archives_on(host_pool_store)
     for name in ("first", "second"):
         await _applies(hosts, name, _RESTORES)
 

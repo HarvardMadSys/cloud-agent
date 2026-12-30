@@ -1,28 +1,18 @@
 'use client';
-// What an administrator keeps about an account beside its decisions: a private
-// note, the message a suspended account is shown at sign-in, and its recent
-// sign-in attempts (which can be purged, once typed confirmation is given), as
-// HybridInference's user detail.
-import { useId, useRef, useState } from 'react';
+// An account's recent sign-in attempts, which can be purged once typed confirmation is given, as
+// in HybridInference's user detail.
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { FormField } from '@/components/ui/FormField';
-import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { useLocale } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
-import {
-  listLoginEvents,
-  purgeLoginEvents,
-  saveAccountNotes,
-  type LoginEvent,
-} from '@/lib/api/accountAdmin';
+import { listLoginEvents, purgeLoginEvents, type LoginEvent } from '@/lib/api/accountAdmin';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
-import { Section } from '@/components/ui/Section';
-import { FORM_ACTIONS, Notice } from '../console';
+import { Notice } from '../console';
 import { Time } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import { FLAT_CONFIRMATION, HISTORY_ROW } from './detail';
 import { accountLabel, signInLabel } from './naming';
-import { useTellUnsaved, type TellUnsaved } from './unsaved';
 
 // What the control plane records of a sign-in attempt, as codes.
 const SIGN_IN_METHODS: Record<string, TranslationKey> = {
@@ -60,77 +50,6 @@ function attemptLine(t: Translator, event: LoginEvent): string {
     outcome = t('adminAccounts.history.withReason', { outcome, reason });
   }
   return [outcome, codeLabel(t, SIGN_IN_METHODS, event.method), event.ip].join(' · ');
-}
-
-const notesOf = (account: AccountEntry) => ({
-  note: account.admin_note ?? '',
-  message: account.suspension_message ?? '',
-});
-
-export function AccountNotes({
-  account,
-  onSaved,
-  tellUnsaved,
-}: {
-  account: AccountEntry;
-  onSaved: () => void;
-  tellUnsaved: TellUnsaved;
-}) {
-  const t = useT();
-  /**
-   * The account that the notes were edited from. Save names its version, so the server refuses one
-   * that would replace what somebody else has written since.
-   */
-  const [from, setFrom] = useState(account);
-  const [{ note, message }, setNotes] = useState(() => notesOf(account));
-  const before = notesOf(from);
-  const edited = note !== before.note || message !== before.message;
-  useTellUnsaved(tellUnsaved, 'adminAccounts.heading.notes', edited);
-  if (account.waitlist.version > from.waitlist.version) {
-    const now = notesOf(account);
-    if (!edited) setNotes(now);
-    if (!edited || (before.note === now.note && before.message === now.message)) setFrom(account);
-  }
-  const { busy, error, run } = useAction();
-  const id = useId();
-  async function save() {
-    setFrom(await saveAccountNotes(from, { admin_note: note, suspension_message: message }));
-    onSaved();
-  }
-  return (
-    <Section id={`${id}-notes`} title={t('adminAccounts.heading.notes')}>
-      <FormField layout="divided" label={t('adminAccounts.notes.note')}>
-        <textarea
-          id="admin-note"
-          className="ui-input w-full"
-          rows={2}
-          maxLength={2000}
-          value={note}
-          onChange={(e) => setNotes({ note: e.target.value, message })}
-        />
-      </FormField>
-      <FormField layout="divided" label={t('adminAccounts.notes.message')}>
-        <textarea
-          id="suspension-message"
-          className="ui-input w-full"
-          rows={2}
-          maxLength={2000}
-          value={message}
-          onChange={(e) => setNotes({ note, message: e.target.value })}
-        />
-      </FormField>
-      {error && <Notice error>{error}</Notice>}
-      <div className={FORM_ACTIONS}>
-        <button
-          className="ui-button ui-button-secondary ui-button-held"
-          aria-disabled={busy}
-          onClick={() => void run(save)}
-        >
-          {t('adminAccounts.notes.save')}
-        </button>
-      </div>
-    </Section>
-  );
 }
 
 export function SignInHistory({ account }: { account: AccountEntry }) {

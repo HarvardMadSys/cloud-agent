@@ -1,0 +1,43 @@
+'use client';
+
+// What `/context` opens before a conversation exists. Nothing is sent and the draft stays.
+
+import Link from 'next/link';
+import { useCallback, useState } from 'react';
+import { useT } from '@/components/providers';
+import { USAGE_PATH } from '@/lib/appPaths';
+import { buttonClass } from '@/components/ui/Button';
+import { DialogFrame } from '@/components/ui/DialogFrame';
+
+const CONTEXT_INSIGHTS_HREF = `${USAGE_PATH}#usage-context-insights`;
+
+function ContextCommandDialog({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  return (
+    <DialogFrame
+      size="md"
+      title={t('context.command.title')}
+      closeLabel={t('context.command.close')}
+      onClose={onClose}
+      bodyDescribes
+      footer={
+        <Link href={CONTEXT_INSIGHTS_HREF} className={buttonClass('secondary')} onClick={onClose}>
+          {t('context.command.openInsights')}
+        </Link>
+      }
+    >
+      <p className="text-sm text-secondary">{t('context.command.noConversation')}</p>
+    </DialogFrame>
+  );
+}
+
+/** `/context` for a composer with no conversation yet; closing hands focus back to the box. */
+export function useContextCommandDialog(refocus: () => void) {
+  const [shown, setShown] = useState(false);
+  const open = useCallback(() => setShown(true), []);
+  const close = useCallback(() => {
+    setShown(false);
+    refocus();
+  }, [refocus]);
+  return { open, dialog: shown ? <ContextCommandDialog onClose={close} /> : null };
+}

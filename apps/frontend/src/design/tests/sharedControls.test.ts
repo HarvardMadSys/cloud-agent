@@ -35,6 +35,18 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     },
   },
   {
+    name: 'a dot that pulses',
+    use: 'components/ui/LiveDot',
+    pattern: /(?<![\w-])ui-pulse\b/,
+    allowed: {
+      'components/ui/LiveDot.tsx': 'the dot',
+      'components/features/agents/job-detail/ComposerStatusLine.tsx': 'the ring of a new to-do',
+      'components/features/agents/job-detail/RunStatusPill.tsx': 'in the colour of the run’s state',
+      'components/features/agents/sidebar/SidebarRows.tsx':
+        'the words of a row that is being saved',
+    },
+  },
+  {
     name: 'a <details>',
     use: 'components/ui/Disclosure',
     pattern: /<details\b(?!>`)/,
@@ -71,8 +83,6 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       // Not converted yet.
       'app/(agents)/admin/': 'its pages',
       'components/features/admin/': 'its pages',
-      'components/features/agents/context/': 'its views',
-      'components/features/agents/trajectory/': 'its views',
       // The shared parts themselves.
       'components/ui/Button.tsx': 'the button',
       'components/ui/IconButton.tsx': 'an icon alone',
@@ -110,9 +120,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     name: 'the look of a control that can be used',
     use: 'the `ready:` variant (design/tokens/ready.ts)',
     pattern: /[\s"'`:]enabled:(?!not\()[a-z[!]/,
-    allowed: {
-      'components/features/agents/context/commands/CommandExecutionsRail.tsx': 'not converted yet',
-    },
+    allowed: {},
   },
   {
     name: 'the hover of a button that can be held',
@@ -270,7 +278,7 @@ const code = (file: string) =>
 
 /**
  * The code with its class lists written out: the constants of the same file, and `ui-button*` where
- * `Button` or `buttonClass` adds `ui-button`.
+ * `Button` or `buttonClass` adds `ui-button`, which a link in a text does not have.
  */
 function inFull(text: string) {
   let full = text;
@@ -283,7 +291,10 @@ function inFull(text: string) {
   }
   return full
     .replace(/\$\{buttonClass\([^)]*\)\}/g, 'ui-button*')
-    .replace(/<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g, '$&ui-button* ');
+    .replace(
+      /<Button\b(?!(?:(?!<\/?[A-Za-z])[\s\S])*?look="link")(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g,
+      '$&ui-button* ',
+    );
 }
 
 const files = sources();

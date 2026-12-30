@@ -16,7 +16,7 @@ from cloud_agent_host.container.chat_sandbox_models import CHAT_PROBE_LABEL
 from cloud_agent_host.container.docker_engine import DockerTimedOut
 from cloud_agent_host.container.exact_container import INSPECT_TIMEOUT_S
 from cloud_agent_host.container.sandbox_files import ARCHIVE_TIMEOUT_PER_GIB_S
-from cloud_agent_host.environment_run import environment_run_spec
+from cloud_agent_host.environment.environment_run import environment_run_spec
 from cloud_agent_host.supervisor import guarded_workloads
 from cloud_agent_host.supervisor.guarded_workloads import (
     IDENTIFIED_INSPECT_S,

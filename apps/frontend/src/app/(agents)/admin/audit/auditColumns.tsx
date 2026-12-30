@@ -9,7 +9,8 @@ import { AuditResult, plainlyDone } from './AuditResult';
 import type { NamedSetting } from './changes';
 import { ComingName } from './ComingName';
 import { describeRow } from './describe';
-import { isAboutConnection, waitsForName, type RecordNames } from './recordNames';
+import { isAboutConnection, isNamedByIt, waitsForName } from './entryNames';
+import type { RecordNames } from './recordNames';
 
 /**
  * What an account's name takes on to be 44px high under a finger, out of the room its row has
@@ -50,10 +51,14 @@ export function auditColumns({
               {isAboutConnection(entry) ? (
                 // One line, as its outline is.
                 <span title={waits ? undefined : what} className="block truncate">
-                  {waits ? <ComingName className="w-44">{what}</ComingName> : what}
+                  <ComingName coming={waits} className="w-44">
+                    {what}
+                  </ComingName>
                 </span>
               ) : (
-                what
+                <ComingName coming={waits && isNamedByIt(entry)} className="w-44">
+                  {what}
+                </ComingName>
               )}
             </RowName>
             {plainlyDone(entry) ? null : (
@@ -63,11 +68,11 @@ export function auditColumns({
             )}
             {detail ? (
               <RowLine className="truncate">
-                {waits ? (
-                  <ComingName className="w-24">{detail}</ComingName>
-                ) : (
-                  <span title={detail}>{detail}</span>
-                )}
+                <span title={waits ? undefined : detail}>
+                  <ComingName coming={waits} className="w-24">
+                    {detail}
+                  </ComingName>
+                </span>
               </RowLine>
             ) : null}
             <RowLine className={PHONE_LINE}>

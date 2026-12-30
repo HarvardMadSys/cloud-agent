@@ -60,12 +60,18 @@ export interface Catalogue {
 const stateOf = ({ documents }: Configuration, document: string, key: string) =>
   documents[document as keyof Configuration['documents']]?.settings[key];
 
+/** The entries of a list, which is stored as one text. */
+export const entriesOf = (text: string) =>
+  text
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
 /** `value` as the server sends it, as the control of `definition` takes it. */
 export function valueFrom(definition: SettingDefinition, value: unknown): SettingValue {
   if (definition.secret) return Boolean(value);
   if (!definition.comma_separated) return (value ?? definition.default) as SettingValue;
-  const entries = String(value ?? definition.default).split(',');
-  return entries.map((entry) => entry.trim()).filter(Boolean);
+  return entriesOf(String(value ?? definition.default));
 }
 
 /** A list goes back as the text it is stored as. */
@@ -143,6 +149,7 @@ function toField(
     sentTo: given(definition.sent_to),
     appliesTo: given(definition.applies_to),
     consequence: consequenceOf(definition),
+    given: given(state?.deployment),
     readOnly: given(state?.read_only),
     creates: subject.key === KEYS_SUBJECT && definition.secret === true,
     warn: warningOf(definition, servers),
@@ -179,7 +186,7 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
 }
 
 /** The address of a setting. */
-export function hrefIn({ subjects }: Catalogue, field: SettingField): string {
+export function hrefIn({ subjects }: Pick<Catalogue, 'subjects'>, field: SettingField): string {
   const subject = subjects.find(({ title }) => title === field.path[0]);
   if (!subject) return SETTINGS;
   const href = IN_FORMS.has(field.document) ? hrefInForms : subjectHref;
@@ -247,7 +254,7 @@ export function governorOf(catalogue: Catalogue, field: SettingField, valueOf: V
   const unmet = governorsOf(catalogue, field)
     .flat()
     .find((governor) => valueOf(governor) !== governor.value);
-  return catalogue.fields.find((one) => unmet && idOf(one) === idOf(unmet)) ?? null;
+  return catalogue.published.find((one) => unmet && idOf(one) === idOf(unmet)) ?? null;
 }
 
 /** `a`, `a and b`, `a, b and c`. */

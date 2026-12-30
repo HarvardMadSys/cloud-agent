@@ -19,7 +19,9 @@ from cloud_agent.domain.audit import (
     audit_action,
 )
 from cloud_agent.domain.configuration import (
-    DocumentName,  # noqa: TC001 — FastAPI resolves this at runtime.
+    WHAT_NAMES_ONE,
+    DocumentName,
+    names_one,
 )
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
@@ -59,16 +61,16 @@ def _actions(category: AuditCategory | None, kind: AuditKind | None) -> tuple[st
 
 
 def _setting(
-    document: DocumentName | None, host: str | None, key: str | None
+    document: DocumentName | None, host: str | None, allocation_id: str | None, key: str | None
 ) -> tuple[DocumentName, str | None, str] | None:
     """The setting to keep to, or ``None`` when none is asked for."""
-    if document is None and host is None and key is None:
+    if not names_one(document, host=host, allocation_id=allocation_id):
+        raise HTTPException(422, WHAT_NAMES_ONE)
+    if document is None and key is None:
         return None
-    if document is None or key is None or (host is None) == (document == "server"):
-        raise HTTPException(
-            422, "Pass document and setting together, and host with the document server."
-        )
-    return document, host, key
+    if document is None or key is None:
+        raise HTTPException(422, "Pass document and setting together.")
+    return document, host or allocation_id, key
 
 
 def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
@@ -141,6 +143,13 @@ async def list_admin_audit_log(
         pattern=HOST_NAME_PATTERN,
         description="The server whose own ``setting`` it is, with the document ``server``.",
     ),
+    allocation_id: str | None = Query(
+        None,
+        min_length=1,
+        max_length=128,
+        pattern=NO_NUL_PATTERN,
+        description="The allocation whose ``setting`` it is, with the document ``lease``.",
+    ),
     action: str | None = Query(
         None,
         max_length=MAX_TEXT,
@@ -189,7 +198,7 @@ async def list_admin_audit_log(
         actor_types=PEOPLE if actors == "people" else (),
         subject_user_id=user,
         target=(target_type, target_id) if target_type and target_id else None,
-        setting=_setting(document, host, setting),
+        setting=_setting(document, host, allocation_id, setting),
         action=_text(action),
         actor=_text(actor),
         target_text=_text(target),

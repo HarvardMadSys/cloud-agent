@@ -8,7 +8,6 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { FINE_PRINT } from '../console';
 import { number } from '../shared';
-import type { NamedSetting } from './changes';
 import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
 import { auditFiltersFromQuery, auditQuery } from './filters';
 import { readRecordNames } from './useRecordNames';
@@ -18,6 +17,7 @@ type Format = 'csv' | 'json';
 type ExportState =
   | { kind: 'idle' }
   | { kind: 'reading'; read: number }
+  | { kind: 'naming'; read: number }
   | { kind: 'saved'; count: number; truncated: boolean; filename: string }
   | { kind: 'failed'; message: string };
 
@@ -32,6 +32,7 @@ function rows(count: number): string {
 
 function ExportStatus({ state }: { state: ExportState }) {
   if (state.kind === 'reading') return <>Reading rows… {number(state.read)} so far.</>;
+  if (state.kind === 'naming') return <>Read {rows(state.read)}. Waiting for the names…</>;
   if (state.kind === 'failed') {
     return <span className="text-status-error">Export failed: {state.message}</span>;
   }
@@ -56,13 +57,11 @@ function ExportStatus({ state }: { state: ExportState }) {
 export function AuditHead({
   query,
   since,
-  definitions,
 }: {
   /** The filters, as the address has them. Another query ends what an export has to say. */
   query: string;
   /** Where the period of the rows on screen begins, once there are any. */
   since: string | null | undefined;
-  definitions: NamedSetting[];
 }) {
   const account = useSignedInAccount();
   const [state, setState] = useState<ExportState>({ kind: 'idle' });
@@ -85,17 +84,19 @@ export function AuditHead({
         if (!controller.signal.aborted) setState({ kind: 'reading', read });
       });
       if (controller.signal.aborted) return;
-      const names = await readRecordNames(account, collected.entries);
+      const { entries } = collected;
+      setState({ kind: 'naming', read: entries.length });
+      const { names, definitions } = await readRecordNames(account, entries, controller.signal);
       if (controller.signal.aborted) return;
       const filename = exportFilename(format);
       const text =
         format === 'csv'
-          ? auditCsv(collected.entries, definitions, names)
+          ? auditCsv(entries, definitions, names)
           : auditJson(collected, rowsAsked, definitions, names);
       saveFile(new Blob([text], { type: TYPES[format] }), filename);
       setState({
         kind: 'saved',
-        count: collected.entries.length,
+        count: entries.length,
         truncated: collected.truncated,
         filename,
       });
@@ -105,7 +106,7 @@ export function AuditHead({
     }
   }
 
-  const reading = state.kind === 'reading';
+  const reading = state.kind === 'reading' || state.kind === 'naming';
   return (
     <div className="relative flex flex-col gap-1">
       <ListHead

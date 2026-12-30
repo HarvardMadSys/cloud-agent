@@ -89,15 +89,20 @@ def _same_name(column: str) -> str:
     return f"lower(btrim(regexp_replace({column}, '\\s+', ' ', 'g')))"
 
 
-#: The administration page's search. A display name is compared as :data:`_SAME_NAME_SQL`
-#: compares two names, so both find the same accounts.
-_SEARCH_SQL = f"""
-($3::text IS NULL OR a.id LIKE upper($3) || '%' ESCAPE '\\'
- OR e.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
- OR n.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
- OR p.value_normalized LIKE '%' || $3 || '%' ESCAPE '\\'
- OR {_same_name("a.user_name")} LIKE '%' || {_same_name("$3")} || '%' ESCAPE '\\')
+def _search_sql(term: str) -> str:
+    """The administration page's search for the parameter ``term``, a :func:`_like_term` or null.
+
+    A display name is compared as :data:`_SAME_NAME_SQL` compares two names, so both find the
+    same accounts.
+    """
+    return f"""
+({term}::text IS NULL OR a.id LIKE upper({term}) || '%' ESCAPE '\\'
+ OR e.value_normalized LIKE '%' || lower({term}) || '%' ESCAPE '\\'
+ OR n.value_normalized LIKE '%' || lower({term}) || '%' ESCAPE '\\'
+ OR p.value_normalized LIKE '%' || {term} || '%' ESCAPE '\\'
+ OR {_same_name("a.user_name")} LIKE '%' || {_same_name(term)} || '%' ESCAPE '\\')
 """
+
 
 #: Narrowed by the administration page to one team's active members.
 _TEAM_SQL = """
@@ -538,7 +543,8 @@ class PostgresLocalAccountRepository(
         )
         where = (
             "WHERE ($1::text IS NULL OR m.status = $1) AND ($2::text IS NULL OR a.status = $2) "
-            f"AND {_SEARCH_SQL} AND {_TEAM_SQL} AND ($5::boolean IS NULL OR a.is_admin = $5)"
+            f"AND {_search_sql('$3')} AND {_TEAM_SQL} "
+            "AND ($5::boolean IS NULL OR a.is_admin = $5)"
         )
         filters = (admission_status, account_status, term, team_id, is_admin)
         async with self._pool.acquire() as conn:
@@ -551,6 +557,17 @@ class PostgresLocalAccountRepository(
             )
             total = await conn.fetchval(f"SELECT count(*) {ACCOUNT_FROM} {where}", *filters)
         return [record(row) for row in rows], int(total)
+
+    @override
+    async def find_accounts(self, *, query: str, limit: int) -> list[AccountRecord]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE {_search_sql('$1')} "
+                "ORDER BY a.created_at DESC, a.id DESC LIMIT $2",
+                _like_term(query),
+                limit,
+            )
+        return [record(row) for row in rows]
 
     @override
     async def account_counts(self) -> dict[str, int]:

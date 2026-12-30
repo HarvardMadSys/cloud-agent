@@ -195,11 +195,14 @@ def _side_sql(side: str) -> str:
     return f"CASE {side} WHEN 'input' THEN opening.value->>'input' ELSE {OUTPUT_SQL} END"
 
 
+#: ``OFFSET 0`` as in ``JOIN_LOG_SQL``.
 _PREVIEWS_SQL: Final = f"""
     SELECT asked.key, LEFT({_side_sql("asked.side")}, {_PREVIEW_CHARS}) AS preview
     FROM UNNEST($1::text[], $2::bigint[], $3::integer[], $4::text[])
              AS asked(key, attempt_id, no, side)
-    JOIN agent_spans s ON s.attempt_id = asked.attempt_id AND s.no = asked.no
+    JOIN LATERAL (
+        SELECT * FROM agent_spans WHERE attempt_id = asked.attempt_id AND no = asked.no OFFSET 0
+    ) AS s ON TRUE
     {JOIN_LOG_SQL}
     UNION ALL
     SELECT id, LEFT(task_prompt, {_PREVIEW_CHARS}) FROM agent_jobs WHERE id = ANY($5::text[])

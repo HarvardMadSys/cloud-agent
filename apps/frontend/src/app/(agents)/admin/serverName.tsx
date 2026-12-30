@@ -3,11 +3,16 @@ import Link from 'next/link';
 export const SERVERS_HREF = '/admin/servers';
 export const ADD_SERVER_HREF = `${SERVERS_HREF}/add`;
 const OPERATIONS = 'operations';
+const AUTO_SCALING = 'auto-scaling';
 /** The list of servers with Operations open over it. */
 export const OPERATIONS_HREF = `${SERVERS_HREF}?${OPERATIONS}`;
+/** The list of servers with what auto-scaling does open over it. */
+export const AUTO_SCALING_HREF = `${SERVERS_HREF}?${AUTO_SCALING}`;
+type Query = { has: (name: string) => boolean } | null;
 /** Whether an address asks for {@link OPERATIONS_HREF}. */
-export const asksForOperations = (query: { has: (name: string) => boolean } | null) =>
-  query?.has(OPERATIONS) ?? false;
+export const asksForOperations = (query: Query) => query?.has(OPERATIONS) ?? false;
+/** Whether an address asks for {@link AUTO_SCALING_HREF}. */
+export const asksForAutoScaling = (query: Query) => query?.has(AUTO_SCALING) ?? false;
 
 /** The tabs of a server's page, by the last part of its address; the first has none. */
 export type ServerTab = 'overview' | 'settings' | 'lease' | 'history';

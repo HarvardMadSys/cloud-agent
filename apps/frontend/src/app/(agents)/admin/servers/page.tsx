@@ -14,14 +14,13 @@ import { AdminPage } from '../AdminPage';
 import ComputeResources from '../hosts/ComputeResources';
 import { placementHosts } from '../hosts/format';
 import HostsBanners from '../hosts/HostsBanners';
-import { ServerDefaultsNote } from '../hosts/HostSettings';
 import PlacementControl from '../hosts/PlacementControl';
 import { serverLoad } from '../hosts/serverLoad';
 import { ServersFigures } from '../hosts/ServersFigures';
 import { StaleReadNote } from '../hosts/StaleReadNote';
 import { useHostActions } from '../hosts/useHostActions';
 import { useRunnerPool } from '../hosts/useRunnerPool';
-import { asksForOperations, SERVERS_HREF } from '../serverName';
+import { asksForAutoScaling, asksForOperations, SERVERS_HREF } from '../serverName';
 import { AdminRequired } from '../shared';
 import { useServerMenus } from './serverMenus';
 
@@ -38,7 +37,13 @@ export default function AdminServersPage() {
 }
 
 function ServersView() {
-  const showOperations = asksForOperations(useSearchParams());
+  const query = useSearchParams();
+  const showOperations = asksForOperations(query);
+  const showPool = asksForAutoScaling(query);
+  // A reload after what the address asked for is closed does not open it again.
+  const onClosed = () => {
+    if (showOperations || showPool) window.history.replaceState(null, '', SERVERS_HREF);
+  };
   const runners = useRunnerPool();
   const actions = useHostActions(runners);
   const title = useRef<HTMLHeadingElement>(null);
@@ -65,15 +70,9 @@ function ServersView() {
     <AdminPage section="servers">
       <ComputeResources
         showOperations={showOperations}
-        // A reload after they are closed does not open them again.
-        onOperationsClosed={() => {
-          if (showOperations) window.history.replaceState(null, '', SERVERS_HREF);
-        }}
+        onOperationsClosed={onClosed}
         header={(headActions) => (
-          <>
-            <PageHeader titleRef={title} title="Servers" actions={headActions} />
-            <ServerDefaultsNote />
-          </>
+          <PageHeader titleRef={title} title="Servers" actions={headActions} />
         )}
         banners={
           <>
@@ -97,6 +96,8 @@ function ServersView() {
             servers={runners.refreshFailed ? { ...shown, error: 'The hosts were not read' } : shown}
             hosts={pool && !runners.refreshFailed ? hosts : null}
             allocations={inventory?.allocations ?? []}
+            showPool={showPool}
+            onPoolClosed={onClosed}
             onDenied={runners.deny}
           />
         )}

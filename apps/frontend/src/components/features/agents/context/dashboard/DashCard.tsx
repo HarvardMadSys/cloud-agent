@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import { CardInfo, type CardNote } from '../CardInfo';
 
 /** The line under a card's title, one height in every card so that a pair lines up below it. */
@@ -13,6 +13,7 @@ export function DashCard({
   aside,
   first = false,
   region = false,
+  titleRef,
   children,
 }: {
   title: string;
@@ -23,6 +24,8 @@ export function DashCard({
   first?: boolean;
   /** A landmark of its own, by its title. */
   region?: boolean;
+  /** For a card that takes the focus when a button of its own goes away. */
+  titleRef?: Ref<HTMLHeadingElement>;
   children: ReactNode;
 }) {
   const id = useId();
@@ -34,7 +37,12 @@ export function DashCard({
     >
       <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-1">
-          <h3 id={id} className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+          <h3
+            ref={titleRef}
+            id={id}
+            tabIndex={titleRef ? -1 : undefined}
+            className="ui-focus-ring rounded-sm text-[15px] font-semibold tracking-[-0.01em] text-foreground"
+          >
             {title}
           </h3>
           <CardInfo card={title} notes={notes ?? []} />

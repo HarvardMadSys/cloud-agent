@@ -42,7 +42,7 @@ from cloud_agent_host.archive.sandbox_archive_runtime import (
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import terminal_manager
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

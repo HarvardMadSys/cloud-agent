@@ -4,7 +4,7 @@
 
 import { useLocale } from '@/components/providers';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
-import { formatDuration } from '@/lib/metricFormat';
+import { durationTip, formatDuration, wholeDuration } from '@/lib/metricFormat';
 import { formatShare } from '@/lib/api/usagePresent';
 import { CHIP_INK } from '@/design/colors/chips';
 import { SearchField } from '@/components/ui/SearchField';
@@ -20,7 +20,7 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
       ? null
       : `${(summary.failure_rate * 100).toFixed(1).replace(/\.0$/, '')}%`;
   // No measured duration is unknown, not a zero sum.
-  const cumulative = summary.durations_known === 0 ? null : formatDuration(summary.cumulative_ms);
+  const cumulative = summary.durations_known === 0 ? null : wholeDuration(summary.cumulative_ms);
   return (
     <div className="min-w-0 shrink-0">
       <h4
@@ -78,7 +78,7 @@ function CountTile({
 }) {
   return (
     <div className="min-w-0 rounded-md bg-surface-muted px-1.5 py-1" title={title}>
-      <dd className={`truncate text-sm font-bold leading-tight tabular-nums ${tone}`}>{value}</dd>
+      <dd className={`text-sm font-bold leading-tight tabular-nums ${tone}`}>{value}</dd>
       <dt className="mt-0.5 truncate text-[12px] text-secondary">{label}</dt>
     </div>
   );
@@ -177,14 +177,21 @@ export function Attention({
 }) {
   const { t, locale } = useLocale();
   const attention = page.attention;
-  const rows: { key: string; label: string; value: string; count: string; onClick?: () => void }[] =
-    [];
+  const rows: {
+    key: string;
+    label: string;
+    value: string;
+    count: string;
+    tip?: string;
+    onClick?: () => void;
+  }[] = [];
   if (attention.slowest) {
     rows.push({
       key: 'slowest',
       label: t('executions.rail.slowest'),
       value: clip(attention.slowest.command, 34),
       count: formatDuration(attention.slowest.duration_ms) ?? '',
+      tip: durationTip(attention.slowest.duration_ms),
     });
   }
   if (attention.failing) {
@@ -226,11 +233,13 @@ export function Attention({
               type="button"
               onClick={row.onClick}
               disabled={!row.onClick}
-              className="ui-focus-ring flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[12px] enabled:hover:bg-surface-hover disabled:cursor-default"
+              className="ui-focus-ring flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[12px] ready:hover:bg-surface-hover disabled:cursor-default"
             >
               <span className="w-20 shrink-0 text-[12px] text-secondary">{row.label}</span>
               <span className="min-w-0 flex-1 truncate font-mono text-foreground">{row.value}</span>
-              <span className="shrink-0 tabular-nums text-foreground">{row.count}</span>
+              <span title={row.tip} className="shrink-0 tabular-nums text-foreground">
+                {row.count}
+              </span>
             </button>
           </li>
         ))}

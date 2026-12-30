@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   listAgentProjects: vi.fn(),
   pinAgentJob: vi.fn(),
   unpinAgentJob: vi.fn(),
+  params: '',
 }));
 
 // The account menu loads the profile and has its own tests.
@@ -22,7 +23,7 @@ vi.mock('./AccountMenu', () => ({ AccountMenu: () => <div data-testid="account-m
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mocks.params),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }),
 }));
 
@@ -80,6 +81,7 @@ function apiProject(overrides: Partial<AgentProjectApi> = {}): AgentProjectApi {
 
 describe('AgentsSidebar layout', () => {
   beforeEach(() => {
+    mocks.params = '';
     localStorage.clear();
     mocks.listAgentConversations.mockImplementation(
       async (options: { repo?: string; pinned?: boolean } = {}) => {
@@ -197,10 +199,36 @@ describe('AgentsSidebar layout', () => {
     expect(field).toHaveFocus();
   });
 
+  it('starts each search over all projects and without archived tasks, and closes to its button', async () => {
+    mocks.params = 'repo=murphy%2FhybridInference';
+    const { rerender } = render(<AgentsSidebar />);
+    const search = screen.getByRole('button', { name: 'Search and filter tasks' });
+    const filter = (name: string) => screen.getByRole('button', { name });
+    const choose = () => {
+      fireEvent.click(search);
+      fireEvent.click(filter('Search scope'));
+      fireEvent.click(filter('Include archived'));
+      expect(filter('Search scope')).toHaveTextContent('Current project');
+    };
+    choose();
+    fireEvent.keyDown(filter('Include archived'), { key: 'Escape' });
+    expect(search).toHaveFocus();
+    fireEvent.click(search);
+    expect(filter('Search scope')).toHaveTextContent('All projects');
+    expect(filter('Include archived')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(search);
+
+    choose();
+    mocks.params = '';
+    rerender(<AgentsSidebar />);
+    await waitFor(() => expect(filter('Search scope')).toHaveTextContent('All projects'));
+    expect(filter('Include archived')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('labels its sections in sentence case and puts the view menu beside the search field', async () => {
     const view = render(<AgentsSidebar />);
     const label = screen.getByText('Projects');
-    expect(label).toHaveClass('text-[12px]', 'font-medium', 'text-muted');
+    expect(label).toHaveClass('text-[12px]', 'font-medium', 'text-accent');
     expect(label).not.toHaveClass('uppercase');
 
     const header = label.parentElement!;
