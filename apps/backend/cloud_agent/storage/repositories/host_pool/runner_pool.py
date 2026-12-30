@@ -11,10 +11,11 @@ from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     HOST_CAPACITY_COLUMNS,
     HOST_COLUMNS,
+    HOST_REMOVED_SQL,
     JOB_HOST_SQL,
     QUALIFIED_HOST_COLUMNS,
-    REMOVED_HOST_SQL,
     TAKES_NEW_SANDBOXES_SQL,
+    TIED_TO_HOST_SQL,
     UNDELETED_GROUP_SQL,
 )
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
@@ -60,25 +61,12 @@ _RESTORE_DUE_SQL = restore_claim_due(
     "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
 )
 
-#: Whether only the host of group ``g`` can run its turns: no checkpoint of it can be restored
-#: elsewhere.
-_TIED_TO_HOST_SQL = (
-    f"(g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING, GroupState.LOST)} "
-    f"AND {UNDELETED_GROUP_SQL})"
-)
-
 #: The one host that can run a queued turn, or NULL where another may restore its sandbox or any
 #: may take a new chat.
 _ONLY_HOST_SQL = f"""CASE
            WHEN g.id IS NULL THEN (SELECT active_host FROM agent_runner_policy WHERE id)
-           WHEN {_TIED_TO_HOST_SQL} THEN g.host
+           WHEN {TIED_TO_HOST_SQL} THEN g.host
        END"""
-
-#: Whether a queued turn waits for the host of its chat, which was removed from the pool. No other
-#: turn waits for that host, so it says nothing about the pool.
-_HOST_REMOVED_SQL = (
-    f"COALESCE({_TIED_TO_HOST_SQL} AND {REMOVED_HOST_SQL.format(host='g.host')}, FALSE)"
-)
 
 #: What decides which hosts could run a queued turn, and where it is read.
 _WAITING_COLUMNS_SQL = f"""g.host AS owner, t.execution_profile, {_ONLY_HOST_SQL} AS only_host,
@@ -401,7 +389,7 @@ class RunnerPoolMixin(HostPoolBase):
         async with self._pool.acquire() as conn:
             return bool(
                 await conn.fetchval(
-                    f"SELECT {_HOST_REMOVED_SQL} {_WAITING_TABLES_SQL} "
+                    f"SELECT {HOST_REMOVED_SQL} {_WAITING_TABLES_SQL} "
                     "WHERE j.id = $1 AND j.user_id = $2 AND j.state = 'queued' "
                     "AND NOT j.cancel_requested",
                     job_id,
@@ -415,7 +403,7 @@ class RunnerPoolMixin(HostPoolBase):
             rows = await conn.fetch(
                 f"""
                 SELECT DISTINCT g.host {_WAITING_TABLES_SQL}
-                WHERE {_long_queued("$1")} AND {_HOST_REMOVED_SQL}
+                WHERE {_long_queued("$1")} AND {HOST_REMOVED_SQL}
                 ORDER BY g.host
                 """,
                 queue_alert_after_s,
@@ -497,7 +485,7 @@ class RunnerPoolMixin(HostPoolBase):
             row = await conn.fetchrow(
                 f"""
                 WITH queued AS (
-                    SELECT {_WAITING_COLUMNS_SQL}, {_HOST_REMOVED_SQL} AS host_removed{capped}
+                    SELECT {_WAITING_COLUMNS_SQL}, {HOST_REMOVED_SQL} AS host_removed{capped}
                     {_WAITING_TABLES_SQL}
                     WHERE {_long_queued("$3")}
                 ), waiting AS (SELECT * FROM queued WHERE NOT host_removed), {_SERVING_SQL}
