@@ -1,6 +1,6 @@
 import type { AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
-import { latestJob } from '../conversationJob';
+import { latestJob } from '@/components/features/agents/conversationJob';
 
 type HistoryReads = Pick<AgentReadScope, 'getAgentJob' | 'getAgentJobThread'>;
 

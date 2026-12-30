@@ -6,18 +6,14 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { Change, SettingField } from '@/components/features/admin/values/types';
 import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { idOf } from '@/components/features/admin/values/words';
-import {
-  getRecentSaves,
-  saveConfiguration,
-  type Configuration,
-} from '@/lib/api/adminConfiguration';
+import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { usePoll } from '@/lib/usePoll';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange, useAdminView, type AdminView } from '../adminKept';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
-import { configuration as configurationRead } from '../reads/settings';
+import { configuration as configurationRead, recentSaves } from '../reads/settings';
 import { accessDenied } from '../shared';
 import {
   appliesIn,
@@ -110,7 +106,7 @@ function useConfigurationRead(
   const readAgain = useCallback(() => take(view.reread), [take, view]);
   const recorded = useCallback(
     async (document: string) =>
-      (await getRecentSaves(LOOKED_THROUGH, document)).changes.map((change) => ({
+      (await recentSaves.reread(account, LOOKED_THROUGH, document)).changes.map((change) => ({
         ...change,
         mine: account !== undefined && change.by?.actor_account_id === account,
       })),

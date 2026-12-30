@@ -35,7 +35,7 @@ import { modelOverride, type ModelChoice } from '../composer/modelSource';
 import { TaskModelConnectionNotice } from '../composer/TaskModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
 import { takesGoals } from '../goal/takesGoals';
-import { hasLiveWork } from '../goal/liveWork';
+import { hasLiveWork } from '@/components/features/agents/liveWork';
 import { useOpenThreadContext } from '../context/threadContextData';
 import {
   useGoalCommand,

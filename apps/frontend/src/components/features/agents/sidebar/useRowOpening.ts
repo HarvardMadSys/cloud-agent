@@ -1,7 +1,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 import { useAgentReads } from '../AgentReadProvider';
-import { onTaskPage } from '../conversation/turnAddress';
+import { onTaskPage } from '@/components/features/agents/turnAddress';
 import { opensHere, useTaskMove } from '../taskMove';
 import type { SidebarConversation } from './useConversationList';
 

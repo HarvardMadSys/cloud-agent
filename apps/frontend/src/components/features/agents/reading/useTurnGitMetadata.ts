@@ -4,10 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { getAgentJobGitMetadata, type AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
 import { reconnectDelay } from '@/lib/api/reconnect';
 import { pollWhileVisible } from '@/lib/visiblePolling';
-import { isActiveJobState } from '../conversationJob';
-import { mayPass } from '../readFailures';
-import { onceRested } from '../taskOpening';
-import { nextWorkspaceRead, onWorkspaceGitNews } from './workspaceGitNews';
+import { isActiveJobState } from '@/components/features/agents/conversationJob';
+import { mayPass } from '@/components/features/agents/readFailures';
+import { onceRested } from '@/components/features/agents/taskOpening';
+import {
+  nextWorkspaceRead,
+  onWorkspaceGitNews,
+} from '@/components/features/agents/workspaceGitNews';
 
 /**
  * Until one answers, a task's failed reads are made again this many times, the ceiling of the pause

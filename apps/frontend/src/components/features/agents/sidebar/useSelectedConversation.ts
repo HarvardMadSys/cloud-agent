@@ -1,6 +1,6 @@
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
-import { readConversationSelection } from '../conversation/threadHistory';
+import { readConversationSelection } from '@/components/features/agents/reading/threadHistory';
 import type { SidebarPreferences } from './sidebarPreferences';
 import { reconcileSidebarPins, type SidebarPinUpdate } from './SidebarRows';
 import { conversationRow, type SidebarConversation } from './useConversationList';
