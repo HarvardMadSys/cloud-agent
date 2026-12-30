@@ -131,6 +131,8 @@ function useDecisions(view: string, waiting: boolean, list: CursorPages<PeoplePa
   };
 }
 
+const NAME = 'admin:users';
+
 function People() {
   const t = useT();
   const words = useUsersListWords();
@@ -141,6 +143,7 @@ function People() {
   const view = queryFromFilters(filters);
   const reader = useSignedInAccount();
   const list = useCursorPages({
+    name: NAME,
     first: useAdminView(people, view, 0),
     next: (offset) => people.read(reader, view, Number(offset)),
     merge,
@@ -200,7 +203,7 @@ function People() {
             <ListStale readAt={page.read_at} reason={error} onRetry={retry} />
           )}
           <ListTable
-            name="admin:users"
+            name={NAME}
             label={t('adminAccounts.view.people')}
             what={t('adminAccounts.what')}
             columns={columns}
@@ -212,6 +215,7 @@ function People() {
             filtered={bar.filtered}
             onClearFilters={bar.clear}
             empty={<p>{t('adminAccounts.empty')}</p>}
+            pages={list}
             ticks={ticks}
             more={page && <End list={list} page={page} />}
           />
