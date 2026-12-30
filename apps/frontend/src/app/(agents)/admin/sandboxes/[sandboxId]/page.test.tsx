@@ -253,42 +253,97 @@ describe('the page of a sandbox', () => {
     expect(fact('Stops when idle')).toHaveTextContent('No time set');
   });
 
-  it('has the place of its state and its menu until it is read, and none once it cannot be', async () => {
-    const readings = deferred<AdminSandboxDetail>();
-    const past = deferred<AdminSandboxHistory>();
-    vi.mocked(getAdminSandbox).mockReturnValue(readings.promise);
-    vi.mocked(getAdminSandboxHistory).mockReturnValue(past.promise);
-    render(<AdminSandboxPage />);
-    const head = screen.getByRole('heading', { level: 1 }).closest('header')!;
-    expect(screen.getByRole('button', { name: 'More actions' })).toBeDisabled();
-    expect(head.querySelectorAll('[aria-hidden] > .bg-surface-hover')).toHaveLength(1);
-    await act(async () => {
-      readings.reject(new Error('No readings'));
-      past.reject(new Error('No history'));
+  describe('before it is read', () => {
+    /** The list of a state, read so many minutes ago, with the sandbox as it was then. */
+    const listed = (state: 'running' | 'all', minutesAgo: number, row: Partial<AdminSandbox>) => {
+      const at = performance.now() - minutesAgo * 60_000;
+      const sandboxes = [{ sandbox: sandbox(row), observedAtMs: at }];
+      sandboxInventory.keep('admin-1', { sandboxes, observedAt, appliedAtMs: at }, state, false);
+    };
+    let answer: () => Promise<void>;
+    let fail: () => Promise<void>;
+    beforeEach(() => {
+      const readings = deferred<AdminSandboxDetail>();
+      const past = deferred<AdminSandboxHistory>();
+      vi.mocked(getAdminSandbox).mockReturnValue(readings.promise);
+      vi.mocked(getAdminSandboxHistory).mockReturnValue(past.promise);
+      answer = () =>
+        act(async () => {
+          readings.resolve({ ...adminSandboxDetail('sandbox/one'), sandbox: sandbox() });
+          past.resolve(history());
+        });
+      fail = () =>
+        act(async () => {
+          readings.reject(new Error('Sandbox not found'));
+          past.reject(new Error('Sandbox not found'));
+        });
     });
-    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
-    expect(head.querySelectorAll('[aria-hidden] > .bg-surface-hover')).toHaveLength(0);
-  });
+    afterEach(() => sandboxInventory.empty());
 
-  it('has its whole head at once where a list has just shown it', async () => {
-    sandboxInventory.keep(
-      'admin-1',
-      {
-        sandboxes: [{ sandbox: sandbox({ state: 'running' }), observedAtMs: performance.now() }],
-        observedAt,
-        appliedAtMs: performance.now(),
-      },
-      'running',
-      false,
-    );
-    vi.mocked(getAdminSandbox).mockReturnValue(deferred<AdminSandboxDetail>().promise);
-    vi.mocked(getAdminSandboxHistory).mockReturnValue(deferred<AdminSandboxHistory>().promise);
-    render(<AdminSandboxPage />);
-    expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'More actions' })).toBeEnabled();
-    expect(screen.getByText('Loading the sandbox…')).toBeInTheDocument();
-    sandboxInventory.empty();
+    const head = () => screen.getByRole('heading', { level: 1 }).closest('header')!;
+    const buttons = () =>
+      within(head())
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+    const outlines = () => head().querySelectorAll('[aria-hidden] > .ui-bone').length;
+
+    it('has the parts of its head together with its name', async () => {
+      render(<AdminSandboxPage />);
+      expect(screen.getByRole('heading', { name: 'Sandbox', level: 1 })).toBeInTheDocument();
+      expect(outlines()).toBe(1);
+      expect(head()).not.toHaveTextContent('sandbox/one');
+      expect(within(head()).queryByRole('button')).toBeNull();
+      await answer();
+      expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
+      expect(outlines()).toBe(0);
+      expect(head()).toHaveTextContent('sandbox/one');
+      expect(buttons()).toEqual(['Copy sandbox ID', 'Refresh', 'More actions']);
+    });
+
+    it('is called as the newest list calls it, and its state and actions wait', async () => {
+      listed('running', 10, { title: 'Old name', state: 'running', host_last_heartbeat_at: null });
+      listed('all', 0, { title: 'Fix login', state: 'running' });
+      render(<AdminSandboxPage />);
+      expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
+      expect(head()).toHaveTextContent('sandbox/one');
+      expect(outlines()).toBe(1);
+      expect(head()).not.toHaveTextContent(/Idle|Running|Server/);
+      for (const name of ['Stop', 'More actions'])
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      await answer();
+      expect(head()).toHaveTextContent('Stopped');
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeEnabled();
+    });
+
+    it('keeps no place for Stop where the newest list had it as stopped', () => {
+      listed('all', 0, { state: 'stopped' });
+      listed('running', 10, { state: 'running' });
+      render(<AdminSandboxPage />);
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    });
+
+    it('has nothing of a list any more once it cannot be read', async () => {
+      listed('running', 0, { state: 'running' });
+      render(<AdminSandboxPage />);
+      await fail();
+      const unread = () => {
+        expect(screen.getByRole('heading', { name: 'Sandbox', level: 1 })).toBeInTheDocument();
+        expect(head()).toHaveTextContent('sandbox/one');
+        expect(outlines()).toBe(0);
+        expect(buttons()).toEqual(['Copy sandbox ID', 'Refresh']);
+      };
+      unread();
+      const again = deferred<AdminSandboxDetail>();
+      vi.mocked(getAdminSandbox).mockReturnValue(again.promise);
+      vi.mocked(getAdminSandboxHistory).mockReturnValue(deferred<AdminSandboxHistory>().promise);
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+      unread();
+      await act(async () =>
+        again.resolve({ ...adminSandboxDetail('sandbox/one'), sandbox: sandbox() }),
+      );
+      expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
+    });
   });
 
   it('says its ID once where its first task has no title', async () => {

@@ -119,26 +119,26 @@ function HeadState({ observation }: { observation: SandboxObservation }) {
 
 function HeadActions({
   sandbox,
-  failed,
+  listed,
   busy,
   onAsk,
   onRefresh,
 }: {
-  /** Not there until it is read, nor where that `failed`. */
+  /** Not there until it is read. */
   sandbox: AdminSandbox | undefined;
-  failed: boolean;
+  /** What a list said of it, for the buttons to have their places until then. */
+  listed: AdminSandbox | null;
   busy: boolean;
   onAsk: (ask: SandboxAsk) => void;
   onRefresh: () => void;
 }) {
+  const likely = sandbox ?? listed;
+  const stop = ({ id, title }: AdminSandbox) =>
+    onAsk({ kind: 'stop', targets: [{ id, title: title ?? null }] });
   return (
     <>
-      {sandbox && canStop(sandbox) ? (
-        <Button
-          onClick={() =>
-            onAsk({ kind: 'stop', targets: [{ id: sandbox.id, title: sandbox.title ?? null }] })
-          }
-        >
+      {likely && canStop(likely) ? (
+        <Button disabled={!sandbox} onClick={() => sandbox && stop(sandbox)}>
           Stop
         </Button>
       ) : null}
@@ -149,27 +149,35 @@ function HeadActions({
           items={sandboxMenu(sandbox, onAsk, { withStop: false })}
           width={208}
         />
-      ) : failed ? null : (
-        // There from the start: on a phone it brings the actions under the title.
+      ) : listed ? (
+        // On a phone it brings the actions under the title.
         <IconButton label="More actions" disabled className="ui-ghost-end">
           <MoreIcon />
         </IconButton>
-      )}
+      ) : null}
     </>
   );
 }
 
-/** The sandbox's name, state and ID. Until it is read each has the place that it will have. */
+/**
+ * The sandbox's name, state and ID. A name takes one line or several, so the ID and the actions
+ * come with it, and nothing moves. The name may be a list's; the state is what the page has read.
+ */
 function SandboxHead({
   sandboxId,
   observation,
+  listed,
   failed,
   ...actions
 }: {
   sandboxId: string;
   observation: SandboxObservation | null;
+  /** Whether it could not be read. */
+  failed: boolean;
 } & Omit<Parameters<typeof HeadActions>[0], 'sandbox'>) {
   const sandbox = observation?.sandbox;
+  const named = sandbox ?? listed;
+  const whole = named !== null || failed;
   let states: ReactNode = null;
   if (observation) states = <HeadState observation={observation} />;
   else if (!failed)
@@ -181,12 +189,22 @@ function SandboxHead({
   return (
     <PageHeader
       back={<BackLink href="/admin/sandboxes">Sandboxes</BackLink>}
-      title={sandbox ? (sandbox.title ?? UNTITLED) : 'Sandbox'}
-      actions={<HeadActions {...{ sandbox, failed }} {...actions} />}
+      title={named ? (named.title ?? UNTITLED) : 'Sandbox'}
+      actions={whole ? <HeadActions {...{ sandbox, listed }} {...actions} /> : null}
     >
-      <DetailLines states={states} id={sandbox?.id ?? sandboxId} idName="sandbox ID" />
+      <DetailLines states={states} id={whole ? sandboxId : undefined} idName="sandbox ID" />
     </PageHeader>
   );
+}
+
+/** What a list said of the sandbox. It stands until the page has read it, or could not. */
+function useListed(sandboxId: string, unread: boolean) {
+  const account = useSignedInAccount();
+  const [listed] = useState(() => listedSandbox(account, sandboxId)?.sandbox ?? null);
+  // For good: a later read that is under way does not bring it back.
+  const [failed, setFailed] = useState(false);
+  if (unread && !failed) setFailed(true);
+  return { listed: failed ? null : listed, failed };
 }
 
 /** What has to be known about the state, and about a deletion of it. */
@@ -284,12 +302,9 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
   const now = useSandboxNow(sandboxId, onDenied);
   const servers = useServerNames();
   const [ask, setAsk] = useState<SandboxAsk | null>(null);
-  const account = useSignedInAccount();
-  // The head is whole from the start for a sandbox that a list has just shown.
-  const [listed] = useState(() => listedSandbox(account, sandboxId));
-  const read = useMemo(() => newest(history, now.data), [history, now.data]);
-  const observation = read ?? listed;
-  const deletionPending = isDeletionPending(read?.sandbox);
+  const known = useListed(sandboxId, loadError !== null && now.error !== null);
+  const observation = useMemo(() => newest(history, now.data), [history, now.data]);
+  const deletionPending = isDeletionPending(observation?.sandbox);
   useDeletionPoll(sandboxId, deletionPending, page);
 
   if (denied) return <AdminRequired />;
@@ -301,7 +316,7 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
       <SandboxHead
         sandboxId={sandboxId}
         observation={observation}
-        failed={loadError !== null || now.error !== null}
+        {...known}
         busy={loading || now.loading}
         onAsk={setAsk}
         onRefresh={() => {

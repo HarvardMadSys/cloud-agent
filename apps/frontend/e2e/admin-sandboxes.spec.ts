@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { answerTo } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { settled } from './motion';
@@ -96,13 +96,22 @@ test.describe('the head of a sandbox', () => {
   // As long as a real one, so that it is on two lines of a phone where Copy stands beside it.
   const ID = `asbx_${'0123456789abcdef'.repeat(2)}`;
   const LONG = 'Find out why the nightly export of the results leaves out the last day';
-  const place = async (page: Page) => {
-    const box = async (part: Locator) => (await part.boundingBox())!.y;
-    return {
-      id: await box(page.getByText(ID, { exact: true })),
-      refresh: await box(page.getByRole('button', { name: 'Refresh', exact: true })),
-    };
-  };
+  /** Where the ID and what can be pressed in the head are. */
+  const places = (page: Page) =>
+    page
+      .getByRole('heading', { level: 1 })
+      .locator('xpath=ancestor::header')
+      .evaluate((head, id) => {
+        const text = [...head.querySelectorAll('*')].filter(
+          (it) => it.children.length === 0 && it.textContent === id,
+        );
+        return Object.fromEntries(
+          [...head.querySelectorAll('a, button'), ...text].map((it) => {
+            const { x, y } = it.getBoundingClientRect();
+            return [it.getAttribute('aria-label') ?? it.textContent, [x, y].map(Math.round)];
+          }),
+        );
+      }, ID);
   /** The reads of the sandbox's own page wait until this is called. */
   async function hold(page: Page) {
     let answer = () => {};
@@ -124,15 +133,16 @@ test.describe('the head of a sandbox', () => {
     test.describe(where, () => {
       test.use(options);
 
-      test('stays where it is as the sandbox is read', async ({ page }) => {
-        await serve(page, { rows: [row(ID, { title: 'Port the notebook' })] });
+      test('has nothing that moves as the sandbox is read', async ({ page }) => {
+        await serve(page, { rows: [row(ID, { title: LONG })] });
         const answer = await hold(page);
         await page.goto(`/admin/sandboxes/${ID}`);
         await expect(page.getByRole('heading', { name: 'Sandbox', level: 1 })).toBeVisible();
-        const before = await place(page);
+        const before = await places(page);
         answer();
         await expect(page.getByRole('region', { name: 'History' })).toBeVisible();
-        expect(await place(page)).toEqual(before);
+        expect(await places(page)).toMatchObject(before);
+        await expect(page.getByText(ID, { exact: true })).toBeVisible();
       });
 
       test('is whole at once for one opened from the list', async ({ page }) => {
@@ -141,10 +151,13 @@ test.describe('the head of a sandbox', () => {
         await page.goto('/admin/sandboxes');
         await page.getByRole('link', { name: LONG }).click();
         await expect(page.getByRole('heading', { name: LONG, level: 1 })).toBeVisible();
-        const before = await place(page);
+        const stop = page.getByRole('button', { name: 'Stop', exact: true });
+        await expect(stop).toBeDisabled();
+        const before = await places(page);
         answer();
         await expect(page.getByRole('region', { name: 'History' })).toBeVisible();
-        expect(await place(page)).toEqual(before);
+        await expect(stop).toBeEnabled();
+        expect(await places(page)).toEqual(before);
       });
     });
   }

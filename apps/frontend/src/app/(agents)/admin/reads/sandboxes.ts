@@ -29,15 +29,16 @@ export function inventoryFilters(state: AdminSandboxState | 'all', archived: boo
   };
 }
 
-/** A sandbox as the lists of this visit last had it. Null where none did. */
+/** A sandbox as the newest list of this visit that has it told. Null where none does. */
 export function listedSandbox(account: string | undefined, id: string): SandboxObservation | null {
+  let newest: SandboxObservation | null = null;
   for (const removed of [false, true])
     for (const state of ['running', 'stopped', 'all'] as const) {
       const list = sandboxInventory.last(account, state, removed);
       const row = list?.sandboxes.find(({ sandbox }) => sandbox.id === id);
-      if (row) return row;
+      if (row && !(newest && newest.observedAtMs >= row.observedAtMs)) newest = row;
     }
-  return null;
+  return newest;
 }
 
 /** How many sandboxes a list has, without reading them. */
