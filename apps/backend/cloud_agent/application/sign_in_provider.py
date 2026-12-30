@@ -69,8 +69,6 @@ Flow = Literal["sign_in", "link"]
 
 #: The ``agent_oauth_states.provider`` of each flow, apart from every other flow's.
 STATE_PROVIDERS: dict[Flow, str] = {"sign_in": "provider-sign-in", "link": "provider-link"}
-#: The audit actor of an approval that ``approve_new_accounts`` gives.
-PROVIDER_ACTOR = "sign-in-provider"
 #: How many links one account may start in an hour, so that it cannot spend the
 #: provider's patience with this address for everyone.
 LINKS_PER_HOUR = 5
@@ -134,7 +132,10 @@ def ready_provider() -> tuple[IdentityProvider, str]:
 
 
 def approves_new_accounts() -> bool:
-    """Whether an account the provider's sign-in creates is approved at once."""
+    """Whether an account the provider's sign-in creates is approved at once.
+
+    As this process has read it: for display alone. The creation reads what is saved.
+    """
     return boolean_setting(KEY_APPROVE)
 
 
@@ -611,17 +612,10 @@ async def create_linked_account(
     ``None`` when another request linked the provider account first.
     """
     account_id = tokens.new_account_id()
-    if not await flows.accounts.create_provider_account(
+    created = await flows.accounts.create_provider_account(
         account_id=account_id, subject=subject, identity_key=provider.identity_key(subject)
-    ):
-        return None
-    if approves_new_accounts():
-        approved = await flows.accounts.approve_by_policy(
-            account_id=account_id, actor_id=PROVIDER_ACTOR
-        )
-        if approved is not None:
-            return approved
-    return (await flows.after_verified_identity(account_id, applied=False)).account
+    )
+    return await flows.accounts.get_account(account_id) if created else None
 
 
 #: Why another account keeps the link: the refusal code, and how the person gets it free. They have
