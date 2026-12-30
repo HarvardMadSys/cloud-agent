@@ -13,7 +13,7 @@ import { TabPanel } from './StepDetailParts';
 import { useGoToTask } from '../taskMove';
 import { untilNamed } from '../taskOpening';
 import type { AgentJob } from '../types';
-import { onAgentRecordsChanged } from '../agentPush';
+import { onAgentRecordsChanged } from '../pushedRecords';
 import { runFacts } from './runFacts';
 import { RunMeasurementsTab } from './RunMeasurementsTab';
 import { RunOverviewTab } from './RunOverviewTab';

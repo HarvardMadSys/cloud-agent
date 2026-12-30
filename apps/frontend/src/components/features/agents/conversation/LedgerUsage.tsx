@@ -20,7 +20,7 @@ import {
   onAgentRecordsChanged,
   PUSH_FALLBACK_POLL_MS,
   useAgentPushLive,
-} from '../agentPush';
+} from '../pushedRecords';
 
 const POLL_INTERVAL_MS = 15_000;
 const MAX_RETRY_INTERVAL_MS = 60_000;
