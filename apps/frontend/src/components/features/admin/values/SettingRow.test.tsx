@@ -223,6 +223,17 @@ describe('the line under a name', () => {
     expect(said.onChange).toHaveBeenCalledWith(turns, null);
   });
 
+  it('says what an own 0 means, which the control does not', () => {
+    const limit = { ...turns, zero: 'No limit' };
+    row(limit, { value: 0, everyServer: 5, own: true });
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveAccessibleDescription(
+      /^No limit · Every server: 5/,
+    );
+    cleanup();
+    row(limit, { value: 6, everyServer: 0, own: true });
+    expect(screen.getByText('Every server: no limit')).toBeVisible();
+  });
+
   it('says nothing where a server has what every server has, not even the default', () => {
     row(turns, { value: 5, everyServer: 5 });
     expect(
