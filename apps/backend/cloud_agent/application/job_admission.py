@@ -17,12 +17,12 @@ from cloud_agent.domain.execution_profiles import (
     RESERVED_EXECUTION_METADATA_KEYS,
     default_execution_profile,
 )
+from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
-from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFORT
 from cloud_agent.settings import integer_setting

@@ -588,7 +588,7 @@
       },
       "AccountRunningTurnsRequest": {
         "additionalProperties": false,
-        "description": "The account's cap on running turns: the deployment's, none, or a number of its own.",
+        "description": "A new cap on running turns, at the version the administrator read.",
         "properties": {
           "expected_version": {
             "maximum": 4.611686018427388e+18,
@@ -653,6 +653,71 @@
           "role"
         ],
         "title": "AccountTeam",
+        "type": "object"
+      },
+      "AccountValuesRequest": {
+        "additionalProperties": false,
+        "description": "An account's limit and notes, saved together or not at all.\n\nOne left out stays. ``null`` clears it, which for the limit is the deployment's.",
+        "properties": {
+          "admin_note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Note"
+          },
+          "expected_version": {
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, for the audit record",
+            "title": "Note"
+          },
+          "running_turns": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningTurnsCap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspension_message": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspension Message"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "AccountValuesRequest",
         "type": "object"
       },
       "AcquireHostDrainFenceRequest": {
@@ -1152,6 +1217,10 @@
             ],
             "title": "Started At"
           },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
           "tool_time_ms": {
             "anyOf": [
               {
@@ -1167,11 +1236,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
+          "status",
+          "whole",
           "spans"
         ],
         "title": "AdminAttemptTrajectory",
@@ -5850,6 +5925,177 @@
         "title": "AgentAccess",
         "type": "object"
       },
+      "AgentAttemptLog": {
+        "description": "An attempt and its spans as they were when its log ended at ``seq``.",
+        "properties": {
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "attempt_no": {
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "context_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "live",
+                  "restored",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Status"
+          },
+          "continuity_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continuity Mode"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/ToldSpanView"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tool_time_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Time Ms"
+          },
+          "tool_timing_exact": {
+            "default": false,
+            "title": "Tool Timing Exact",
+            "type": "boolean"
+          },
+          "turn_no": {
+            "title": "Turn No",
+            "type": "integer"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "attempt_no",
+          "status",
+          "whole",
+          "job_id",
+          "turn_no",
+          "seq",
+          "spans"
+        ],
+        "title": "AgentAttemptLog",
+        "type": "object"
+      },
+      "AgentAttemptRecords": {
+        "description": "A page of an attempt's log, oldest first.",
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "records": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "end": "#/components/schemas/EndedView",
+                  "grow": "#/components/schemas/GrownView",
+                  "note": "#/components/schemas/NotedView",
+                  "open": "#/components/schemas/OpenedView"
+                },
+                "propertyName": "record"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/OpenedView"
+                },
+                {
+                  "$ref": "#/components/schemas/GrownView"
+                },
+                {
+                  "$ref": "#/components/schemas/NotedView"
+                },
+                {
+                  "$ref": "#/components/schemas/EndedView"
+                }
+              ]
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "records",
+          "has_more",
+          "whole"
+        ],
+        "title": "AgentAttemptRecords",
+        "type": "object"
+      },
       "AgentAttemptSummary": {
         "description": "Identity, continuity and duration without unselected resource details.",
         "properties": {
@@ -6000,6 +6246,10 @@
             ],
             "title": "Started At"
           },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
           "tool_time_ms": {
             "anyOf": [
               {
@@ -6015,11 +6265,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
+          "status",
+          "whole",
           "spans"
         ],
         "title": "AgentAttemptTrajectory",
@@ -11863,6 +12119,35 @@
         "title": "AgentThreadResponse",
         "type": "object"
       },
+      "AgentThreadTrajectory": {
+        "description": "A page of a conversation's attempts, the newest first.",
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAttemptLog"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "attempts",
+          "next"
+        ],
+        "title": "AgentThreadTrajectory",
+        "type": "object"
+      },
       "AgentTrajectoryAttemptTiming": {
         "description": "When an attempt ran, and how long at least one of its tool calls did.",
         "properties": {
@@ -11928,6 +12213,10 @@
             ],
             "title": "Started At"
           },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
           "tool_time_ms": {
             "anyOf": [
               {
@@ -11943,11 +12232,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
-          "attempt_no"
+          "attempt_no",
+          "status",
+          "whole"
         ],
         "title": "AgentTrajectoryAttemptTiming",
         "type": "object"
@@ -14040,6 +14335,14 @@
         },
         "title": "ClaimTestInput",
         "type": "object"
+      },
+      "Clock": {
+        "enum": [
+          "exact",
+          "read",
+          "stored"
+        ],
+        "type": "string"
       },
       "CloudLabAutoscalingPolicy": {
         "additionalProperties": false,
@@ -19628,6 +19931,83 @@
         "title": "EndedFileRestore",
         "type": "object"
       },
+      "EndedView": {
+        "description": "A span ended.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SpanFacts"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "output": {
+            "title": "Output"
+          },
+          "record": {
+            "const": "end",
+            "title": "Record",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Ending",
+            "default": "done"
+          },
+          "stored_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored At"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "seq",
+          "no",
+          "record"
+        ],
+        "title": "EndedView",
+        "type": "object"
+      },
+      "Ending": {
+        "enum": [
+          "done",
+          "failed",
+          "stopped"
+        ],
+        "type": "string"
+      },
       "EnvironmentAction": {
         "additionalProperties": false,
         "description": "A stable named command executed through the owner terminal surface.",
@@ -22096,6 +22476,70 @@
           "rounds_used"
         ],
         "title": "GoalView",
+        "type": "object"
+      },
+      "GrownView": {
+        "description": "A piece of a span's text.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "record": {
+            "const": "grow",
+            "title": "Record",
+            "type": "string"
+          },
+          "reset": {
+            "default": false,
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "stored_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "seq",
+          "no",
+          "record",
+          "text"
+        ],
+        "title": "GrownView",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -26537,6 +26981,78 @@
         "title": "NodeRegistrationRequest",
         "type": "object"
       },
+      "NotedView": {
+        "description": "Something that was learned of a span.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SpanFacts"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "record": {
+            "const": "note",
+            "title": "Record",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "stored_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored At"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "attempt_id",
+          "seq",
+          "no",
+          "record"
+        ],
+        "title": "NotedView",
+        "type": "object"
+      },
       "OAuthConnectRequest": {
         "description": "Authorization callback values supplied by GitHub or GitLab.",
         "properties": {
@@ -26571,6 +27087,124 @@
           }
         },
         "title": "OkResponse",
+        "type": "object"
+      },
+      "OpenedView": {
+        "description": "A span began. One that was over by then has its end too.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "clock": {
+            "$ref": "#/components/schemas/Clock",
+            "default": "read"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SpanFacts"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "output": {
+            "title": "Output"
+          },
+          "parent": {
+            "default": 0,
+            "title": "Parent",
+            "type": "integer"
+          },
+          "record": {
+            "const": "open",
+            "title": "Record",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State",
+            "default": "open"
+          },
+          "stored_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored At"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "seq",
+          "no",
+          "record",
+          "kind"
+        ],
+        "title": "OpenedView",
         "type": "object"
       },
       "OperatorModelConnectionCreate": {
@@ -30478,6 +31112,39 @@
         "title": "RunResourceSummary",
         "type": "object"
       },
+      "RunningTurnsCap": {
+        "additionalProperties": false,
+        "description": "An account's cap on running turns: the deployment's, none, or a number of its own.",
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "mode": {
+            "enum": [
+              "default",
+              "unlimited",
+              "limited"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "RunningTurnsCap",
+        "type": "object"
+      },
       "RuntimeRefreshInput": {
         "additionalProperties": false,
         "description": "Compare-and-swap the current runtime selection.",
@@ -34197,13 +34864,7 @@
             "title": "Agent"
           },
           "clock": {
-            "enum": [
-              "exact",
-              "read",
-              "stored"
-            ],
-            "title": "Clock",
-            "type": "string"
+            "$ref": "#/components/schemas/Clock"
           },
           "duration_ms": {
             "anyOf": [
@@ -34255,16 +34916,7 @@
             "title": "Started At"
           },
           "state": {
-            "enum": [
-              "open",
-              "done",
-              "failed",
-              "stopped",
-              "left",
-              "lost"
-            ],
-            "title": "State",
-            "type": "string"
+            "$ref": "#/components/schemas/State"
           }
         },
         "required": [
@@ -34862,6 +35514,15 @@
         ],
         "title": "StartSkipped",
         "type": "object"
+      },
+      "State": {
+        "enum": [
+          "open",
+          "done",
+          "failed",
+          "stopped"
+        ],
+        "type": "string"
       },
       "SubscriptionModelSource": {
         "description": "An agent this deployment lets an owner run on their own vendor subscription.\n\n``id`` is ``sub_<runtime>``. Whether the owner is signed in is known only inside a\nchat's sandbox.",
@@ -35955,6 +36616,98 @@
           "token"
         ],
         "title": "TokenRequest",
+        "type": "object"
+      },
+      "ToldSpanView": {
+        "description": "A span with what went into it and what came out of it.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "clock": {
+            "$ref": "#/components/schemas/Clock"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SpanFacts"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "output": {
+            "title": "Output"
+          },
+          "parent": {
+            "default": 0,
+            "title": "Parent",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "no",
+          "kind",
+          "state",
+          "clock",
+          "facts",
+          "data"
+        ],
+        "title": "ToldSpanView",
         "type": "object"
       },
       "ToolPolicy": {
@@ -37307,6 +38060,35 @@
           "weather"
         ],
         "title": "WeatherResponse",
+        "type": "object"
+      },
+      "WindowView": {
+        "description": "A start and a length known better than the times of the records.",
+        "properties": {
+          "clock": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "read"
+            ],
+            "title": "Clock",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at",
+          "duration_ms"
+        ],
+        "title": "WindowView",
         "type": "object"
       },
       "WithheldRepositories": {
@@ -50383,6 +51165,75 @@
         ]
       }
     },
+    "/v1/admin/accounts/{account_id}/values": {
+      "patch": {
+        "description": "Set the limit on running turns, the administrator note and the suspension message.\n\nAll of them or none, at the version the administrator read. A lower limit stops no\nrunning turn.",
+        "operationId": "change_account_values_v1_admin_accounts__account_id__values_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountValuesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Account Values",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
     "/v1/agent/branches": {
       "get": {
         "description": "List a repository's branches, for the composer's branch picker.\n\nEntitlement first: this reads through the platform's own installation, so without the check\nit would enumerate any covered repository.",
@@ -53446,6 +54297,126 @@
           }
         },
         "summary": "List Agent Job Artifact Images"
+      }
+    },
+    "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/records": {
+      "get": {
+        "description": "The log of one attempt of the caller's turn, as it is stored.",
+        "operationId": "read_attempt_records_v1_agent_jobs__job_id__attempts__attempt_id__records_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Attempt Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return only the records of these spans.",
+            "in": "query",
+            "name": "span",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maximum": 2147483647,
+                    "minimum": -2147483647,
+                    "type": "integer"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return only the records of these spans.",
+              "title": "Span"
+            }
+          },
+          {
+            "description": "Return records with a higher `seq` than this.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Return records with a higher `seq` than this.",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAttemptRecords"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Attempt Records",
+        "tags": [
+          "trajectory"
+        ]
       }
     },
     "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/trajectory": {
@@ -56605,6 +57576,110 @@
         "summary": "Get Agent Thread Stats"
       }
     },
+    "/v1/agent/jobs/{job_id}/thread/trajectory": {
+      "get": {
+        "description": "What was done in the conversation that a turn is in, the newest attempts first.\n\nEach attempt comes with its spans and their texts, up to ``limit`` spans in a page. Processes\nand the requests to a model's provider are left out; an attempt's own read has them.",
+        "operationId": "read_thread_trajectory_v1_agent_jobs__job_id__thread_trajectory_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return only attempts with a higher id than this.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Return only attempts with a higher id than this.",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next` of the page before this one.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{1,19}\\.[0-9]{1,10}\\.[0-9]{1,10}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the page before this one.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentThreadTrajectory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Thread Trajectory",
+        "tags": [
+          "trajectory"
+        ]
+      }
+    },
     "/v1/agent/jobs/{job_id}/title": {
       "patch": {
         "description": "Rename the entire conversation containing an owned job.",
@@ -56669,6 +57744,92 @@
           }
         },
         "summary": "Rename Agent Thread"
+      }
+    },
+    "/v1/agent/jobs/{job_id}/trajectory/stream": {
+      "get": {
+        "description": "Stream what a turn's log gains as SSE, resumable via ``Last-Event-ID`` or ``after``.\n\n``record`` is one record of the log and has its place as the event's id. ``attempt`` says how\nan attempt stands (``AgentTrajectoryAttemptTiming``), before the first record of a new one and\nwhenever its state changes. No record comes of one that is not ``whole``. ``turn`` says how\nthe turn stands once every record so far was sent, and the stream closes after the one that\nsays the turn has ended.\n\nA stream ends after at most ``OWNER_STREAM_MAX_S`` all the same; the client goes on from its\nlast record. 429 when the account holds too many streams.",
+        "operationId": "stream_turn_trajectory_v1_agent_jobs__job_id__trajectory_stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The place of the last record held.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": "0.0",
+              "description": "The place of the last record held.",
+              "pattern": "^[0-9]{1,19}\\.[0-9]{1,10}$",
+              "title": "After",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Turn Trajectory",
+        "tags": [
+          "trajectory"
+        ]
       }
     },
     "/v1/agent/jobs/{job_id}/usage": {

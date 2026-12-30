@@ -67,7 +67,7 @@ address. The same file lists the modules that still open their own, and
 CONTROL PLANE  cloud_agent/
   programs      app  bootstrap
   routes        api  metrics  relays  workers
-  application   application  deployment  goals
+  application   application  deployment
   adapters      providers  sandbox_manager  storage
   capabilities  accounts  attachments  context  environments  file_activity  insights  mcp
                 measurement  memory  profile  profiling  sandbox_archive  skills
@@ -178,7 +178,7 @@ a field of their listener's class in `workers/process_services.py`,
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
-| `goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
+| `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes

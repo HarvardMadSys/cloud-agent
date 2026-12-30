@@ -57,11 +57,11 @@ from cloud_agent.api import _owner_auth, environments, teams, workspace
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 from cloud_agent.app import install_environment_errors
 from cloud_agent.application import chat_terminals
+from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
 from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.domain.execution import SUCCEEDED
 from cloud_agent.environments.environments import EnvironmentEncryptionError
-from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.sandbox_manager import sandbox_manager_client, sandbox_manager_routing
 from cloud_agent.source_control.github_app import GitHubAppCredentials
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable

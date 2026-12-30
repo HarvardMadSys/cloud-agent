@@ -118,6 +118,7 @@ def test_account_administration_is_among_the_served_routes_refused(admin_routes)
         ("POST", "/v1/admin/accounts/{account_id}/erase"),
         ("POST", "/v1/admin/accounts/{account_id}/teams/{team_id}/transfer"),
         ("PATCH", "/v1/admin/accounts/{account_id}/notes"),
+        ("PATCH", "/v1/admin/accounts/{account_id}/values"),
         ("GET", "/v1/admin/accounts"),
         ("GET", "/v1/admin/accounts/{account_id}/impact"),
         ("GET", "/v1/admin/accounts/provider-links"),

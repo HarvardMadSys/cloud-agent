@@ -235,46 +235,53 @@ the new repository, and repository-access checks still apply.
 
 ### Getting started
 
-An account with no conversations, archived ones included, is shown four steps:
-**Connect a model**, **Connect GitHub**, **Grant a repository** and **Run your
-first task**. On the new-task page they are a checklist under the composer,
-each step ticked once it is done. On other pages the sidebar shows a row with
-the next step; the row is hidden while the checklist is in view, and shows in
-a phone's task list opened over the new-task page. The ticks come from
-`/config`, which is read again on each page change and when a model connection
-is saved, in this tab or another. The composer's own reads of `/config`, after
-**Create repository**, the **Project** picker's **Refresh** or a return to the
-tab, update the ticks too.
+An account's first steps are **Connect a model**, **Run your first task**,
+**Connect GitHub** and **Choose repositories**, in that order: a first task
+needs no repository, because it can run in Scratch. They are shown until the
+account has two conversations, archived ones included, or nothing is left to do.
+Only the next step is asked for, and in one place at a time:
 
-The model step appears while `model_connections_enabled` is true. It is done
-once `model_connection_required` is false, or once the owner's newest task ran
-on their own subscription (`default_model_connection_id` starts with `sub_`).
-Until then, while a disabled connection of the owner's could run
-(`disabled_model_connections` is above zero), it reads **Enable your model
-connection** instead. The GitHub steps are left out while the deployment has
-no usable GitHub App, and the checklist and the row are hidden when nothing is
-left to offer.
+- On the new-task page of an account with no conversation, three example tasks
+  stand under the box, with **Connect GitHub to use your code** below them
+  ([New task](#new-task)). While no model can run, the model set-up notice
+  stands over the box in their place.
+- When the first task has ended, a card under its reply says what can be done
+  with the result, and offers GitHub if it is not connected.
+- On every other page the sidebar shows a row with the next step. It is hidden
+  while the page itself shows one, and shows in a phone's task list opened over
+  that page.
 
-**Connect GitHub** and **Grant a repository** do not leave for GitHub when
-pressed, in the checklist, the row or the settings page. The step opens under
-itself with one sentence on what GitHub will be asked, and its **Continue to
-GitHub** button makes the trip. Connecting authorizes the deployment's GitHub
-App, with which agents push branches and open pull requests as the owner, only
-in the repository each task works on (the GitHub relay's policy); granting
-chooses on GitHub which repositories the App may use. The sentences name the
-deployment by its configured name (`AGENT_WEB_APP_NAME`). One step is open at
-a time. **Connect a model** and **Run your first task** stay links to the
-Models settings and the new-task box.
+The model step is left out for an account that only uses a model the deployment
+provides. Otherwise it is done once `model_connection_required` is false, or
+once the owner's newest task ran on their own subscription
+(`default_model_connection_id` starts with `sub_`). Until then, while a disabled
+connection of the owner's could run (`disabled_model_connections` is above
+zero), it reads **Enable your model connection** instead. The GitHub steps are
+left out while the deployment has no usable GitHub App. While GitHub is
+unavailable no task can start, and no step is offered.
+
+The steps come from `/config`, which is read again on each page change and when
+a model connection is saved, in this tab or another. The composer's own reads of
+`/config`, after **Create repository**, the **Project** picker's **Refresh** or a
+return to the tab, update them too.
+
+**Connect GitHub** and **Choose repositories** do not leave for GitHub when
+pressed. The step opens under itself with one sentence on what GitHub will be
+asked, and its **Continue to GitHub** button makes the trip. Connecting
+authorizes the deployment's GitHub App, with which agents push branches and open
+pull requests as the owner, only in the repository each task works on (the
+GitHub relay's policy); choosing repositories selects on GitHub which ones the
+App may use. The sentences name the deployment by its configured name
+(`AGENT_WEB_APP_NAME`). **Connect a model** and **Run your first task** are links
+to the Models settings and the new-task box.
 
 **Settings → Getting started**, at the top of the settings navigation, lists
-the same steps with the same ticks for every account, newcomer or not, and
-links to Environments for an optional repository environment. There the first
-task is done once the account has a conversation. The sidebar, the new-task
-page, the settings page and the conversation explanations share one first-run
-check, `GET /v1/agent/conversations?include_archived=true&limit=2`, and the
-row, the checklist and the settings page share one copy of `/config`.
-**Skip**, on the checklist or the row, hides both for that account in that
-browser; the settings page brings them back.
+the same steps for every account, new or not, each ticked once it is done, and
+links to Environments for an optional repository environment. Repositories can be
+chosen there once GitHub is connected. All of these share one first-run check,
+`GET /v1/agent/conversations?include_archived=true&limit=2`, and one copy of
+`/config`. **Skip**, beside the examples or on the row, hides both for that
+account in that browser; **Undo** and the settings page bring them back.
 
 ### Conversations API
 
@@ -372,8 +379,17 @@ starts in the top third, with its controls and **Run** above the fold, and a
 414px phone shows the whole box on its first screen. Above the box are only
 the heading, with the avatar beside it, and what must be dealt with before a
 task can run: the model set-up notice and GitHub's unavailable or
-no-repository steps. The Getting started checklist and the suggestions are below
-it.
+no-repository steps. The suggestions are below it.
+
+On a first visit three example tasks take the place of the suggestions
+([`StarterTasks.tsx`](../../apps/frontend/src/components/features/agents/composer/StarterTasks.tsx)).
+Those for Scratch need only what the sandbox image has, and leave a file to look
+at; those for a repository change nothing, or add one test. Pressing one writes
+the whole task in the box, where it can be read and changed before **Run**, and
+takes the place of another example but never of the reader's own words. With one
+repository the examples name it and pressing one selects it; with several,
+pressing one opens the **Project** picker. A task the reader types still has no
+project until they choose one. A line under the heading says what an agent does.
 
 A signed-in reader's page arrives with the app's frame in its HTML: the
 sidebar with its links, the heading and the task box (`OpeningShell.tsx`). The
@@ -437,8 +453,8 @@ caret moves from it all the same. When GitHub is unavailable as the page loads,
 the box is locked and gives up the caret, and does not take it back when GitHub
 comes back.
 Before GitHub is connected, **Connect GitHub to use a repository** is offered
-in the repository menu and nowhere else on the page; for a newcomer, the
-**Getting started** checklist under the box is the other way in.
+in the repository menu and nowhere else on the page; on a first visit,
+**Connect GitHub to use your code** under the examples is the other way in.
 
 At the foot of the box, one row holds the **+** menu, **Prompt options**, one
 chip for the run settings and **Run**. A row under the box holds the project and

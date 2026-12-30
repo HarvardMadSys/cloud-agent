@@ -9,6 +9,7 @@ import { read, sources } from './colorTestSupport';
 
 const TRANSCRIPT = 'components/features/agents/conversation';
 
+/** `allowed` names files, or a folder by its `/`. */
 const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<string, string> }[] = [
   {
     name: 'a switch',
@@ -56,6 +57,46 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     allowed: {
       'components/ui/DisclosureChevron.tsx': 'the chevron',
       'components/ui/PopupChevron.tsx': 'the chevron',
+    },
+  },
+  {
+    // One that writes out a look, or greys itself while it waits. What has none of these classes is
+    // not seen, such as a tab, a disclosure or a row of a menu (`menuStyles.ts`).
+    name: 'a button of words',
+    use: 'components/ui/Button, or its buttonClass',
+    pattern: /\bui-button-(?:primary|secondary|ghost|danger|quiet|compact|held)(?![\w-])/,
+    allowed: {
+      // Not converted yet.
+      'app/(agents)/admin/': 'its pages',
+      'components/features/admin/': 'its pages',
+      'components/features/agents/context/': 'its views',
+      'components/features/agents/trajectory/': 'its views',
+      // The shared parts themselves.
+      'components/ui/Button.tsx': 'the button',
+      'components/ui/IconButton.tsx': 'an icon alone',
+      'components/ui/RetryNotice.tsx': 'its button, or a word in the ink of the message',
+      'components/ui/ShowMore.tsx': 'its four looks',
+      // A look that `Button` does not have.
+      'components/features/agents/composer/ContextBar.tsx': 'takes away a chip, inside it',
+      'components/features/agents/composer/ConversationComposer.tsx':
+        'Send, filled around its icon',
+      'components/features/agents/composer/PendingMessageQueue.tsx': 'the small actions in a line',
+      'components/features/agents/composer/PhoneMessageActions.tsx': 'round, under a thumb',
+      'components/features/agents/composer/PromptRewrite.tsx': 'three faces in one place',
+      'components/features/agents/composer/RepositoryPanel.tsx': 'in the foot of a menu',
+      [`${TRANSCRIPT}/SideChatComposer.tsx`]: 'Stop, outlined around its icon',
+      'components/features/agents/job-detail/GitPanel.tsx': 'a small word at the end of a heading',
+      'components/features/agents/mcp/McpSessionPanel.tsx': 'words that look like the links beside',
+      'components/features/agents/sidebar/ArchiveMessages.tsx': 'a word in a notice',
+      'components/features/settings/ModelSuggestions.tsx': 'underlined, under a field',
+      // The look is from `buttonClass`; how it waits is its own.
+      'components/features/agents/composer/GettingStartedSteps.tsx': 'classes for StepAction',
+      'components/features/settings/GettingStartedSettings.tsx': 'classes for StepAction',
+      'components/features/agents/fork/ForkActionButton.tsx': 'is pressed no more, and says why',
+      'components/features/settings/ProfileSettings.tsx': 'Save, disabled only without the focus',
+      // No button.
+      'components/features/agents/composer/nimbo/sources/promptText.ts': 'finds Run',
+      'components/features/agents/skills/SkillDefault.tsx': 'a tick box',
     },
   },
   {
@@ -225,8 +266,9 @@ const files = sources();
 describe('shared controls', () => {
   it.each(RULES)('$name comes from $use', ({ pattern, allowed }) => {
     const found = files.filter((file) => pattern.test(code(file)));
-    expect(found.filter((file) => !(file in allowed))).toEqual([]);
+    const places = Object.keys(allowed);
+    expect(found.filter((file) => !places.some((place) => file.startsWith(place)))).toEqual([]);
     // An exception that no longer needs to be one is taken off the list.
-    expect(Object.keys(allowed).filter((file) => !found.includes(file))).toEqual([]);
+    expect(places.filter((place) => !found.some((file) => file.startsWith(place)))).toEqual([]);
   });
 });

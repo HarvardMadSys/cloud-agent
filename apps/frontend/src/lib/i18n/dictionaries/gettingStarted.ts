@@ -9,7 +9,8 @@ export const gettingStartedEn = {
   'gettingStarted.undo': 'Undo',
   'gettingStarted.model': 'Connect a model',
   'gettingStarted.connect': 'Connect GitHub',
-  'gettingStarted.repository': 'Grant a repository',
+  'gettingStarted.connectOffer': 'Connect GitHub to use your code',
+  'gettingStarted.repository': 'Choose repositories',
   'gettingStarted.firstTask': 'Run your first task',
   'gettingStarted.stepDone': '{step}, done',
   'gettingStarted.connectAbout':

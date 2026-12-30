@@ -21,7 +21,7 @@ from cloud_agent.application import (
     session_fork,
     ssh_servers,
 )
-from cloud_agent.goals import controller
+from cloud_agent.application.goals import controller
 from cloud_agent.mcp.host import McpHost, SessionKey
 from cloud_agent.measurement.measurement_writer import MeasurementWriter
 from cloud_agent.sandbox_manager import sandbox_manager_routing

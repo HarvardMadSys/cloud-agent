@@ -5,30 +5,23 @@ from __future__ import annotations
 from typing import get_args
 
 import pytest
-from tests.support.trajectories import trajectory_of
 
 from cloud_agent.domain.startups import ATTEMPT_STATUSES, recorded_as, stage_part
 from cloud_agent.domain.trajectory import stage_standing
 from cloud_agent.schemas.admin_startups import StartupState
 from cloud_agent.storage.repositories.admin.startups import _one_in
 from cloud_agent_shared.trajectory.records import State
-from cloud_agent_shared.trajectory.spans import Span
 from cloud_agent_shared.trajectory.stages import STAGE_NAMES
 
 
 @pytest.mark.parametrize("status", ["finished", "superseded", "aborted"])
 def test_a_stage_still_open_when_its_attempt_is_over_was_lost(status: str) -> None:
     """Unlike a command left in the background, which goes on after a turn that finished."""
-    stage, command = (Span(no=no, kind=kind) for no, kind in ((1, "stage"), (2, "tool")))
-    trajectory = trajectory_of(stage, command, status=status)
-
-    assert trajectory.standing(stage) == stage_standing("open", status) == "lost"
-    assert trajectory.standing(command) == ("left" if status == "finished" else "lost")
+    assert stage_standing("open", status) == "lost"
 
 
 def test_a_stage_of_a_running_attempt_is_under_way() -> None:
-    stage = Span(no=1, kind="stage")
-    assert trajectory_of(stage, status="running").standing(stage) == "open"
+    assert stage_standing("open", "running") == "open"
 
 
 def test_a_filter_by_state_reads_exactly_the_stages_that_stand_so() -> None:

@@ -6,6 +6,7 @@ import * as api from '@/lib/api/accounts';
 import * as self from '@/lib/api/accountSelf';
 import * as adminSettings from '@/lib/api/adminSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import { announceSignOut } from '@/lib/auth/sessionSync';
 import { APIError } from '@/lib/utils/errors';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
@@ -30,6 +31,7 @@ const sync = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/auth/sessionSync', () => ({
   announceSession: vi.fn(),
+  announceSignOut: vi.fn(),
   listenForSession: (handler: (message: { userId: string | null }) => void) => {
     sync.handlers.push(handler);
     return () => undefined;
@@ -325,17 +327,21 @@ describe('the accounts on this browser', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: 'Sign out' }))[0]);
     await screen.findByText('Try again shortly.');
     expect(composerDraft('a')).toBe('unsent');
+    expect(announceSignOut).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0]);
     await waitFor(() => expect(composerDraft('a')).toBeNull());
     expect(sideChatDraft('a')).toBeNull();
     expect(composerDraft('b')).toBe('unsent');
     expect(sideChatDraft('b')).toBe('unsent');
+    // For this browser's other tabs, which keep some of the drafts by themselves.
+    expect(announceSignOut).toHaveBeenLastCalledWith(['a']);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out of all accounts' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
     expect(composerDraft('b')).toBeNull();
     expect(sideChatDraft('b')).toBeNull();
+    expect(announceSignOut).toHaveBeenLastCalledWith(['a', 'b']);
   });
   it('marks the account in use as signed out once its session has ended', async () => {
     // Its session ended elsewhere (a password change, an expiry) while it was
@@ -571,6 +577,7 @@ describe('account security', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
     expect(composerDraft('me')).toBeNull();
     expect(sideChatDraft('me')).toBeNull();
+    expect(announceSignOut).toHaveBeenCalledWith(['me']);
     expect(composerDraft('other')).toBe('unsent');
     unmount();
     render(<AccountSecurity isAdmin />);
