@@ -135,6 +135,15 @@ interface LostSave {
 /** A save that has not appeared by then is not coming. */
 const LOST_MS = 120_000;
 
+/**
+ * The new values are read before a save has ended: until then the review shows what was `sent`, and
+ * the bar has none of it.
+ */
+const shownWhile = (sent: Unsaved[] | null | false, waiting: Unsaved[], leftOut: LeftOut[]) =>
+  sent
+    ? { unsaved: sent, leftOut: leftOut.filter(({ id }) => !sent.some((one) => one.id === id)) }
+    : { unsaved: waiting, leftOut };
+
 /** Whether this is the field of a secret that is open and still empty. */
 const isOpened = (field: SettingField, draft: SettingValue | null) =>
   field.kind === 'secret' && draft === '';
@@ -157,10 +166,7 @@ export function useValueEditor(options: ValueEditorOptions) {
   const [lost, setLost] = useState<LostSave | null>(null);
   const sending = useAction();
   const sentNow = useRef<Unsaved[] | null>(null);
-  const latest = useRef<{ options: ValueEditorOptions; unsaved: Unsaved[] }>({
-    options,
-    unsaved: [],
-  });
+  const latest = useRef({ options, unsaved: [] as Unsaved[], onlyLeftOut: false });
 
   // A draft that is saved has done its work, whoever saved it. Kept, it would come back as a change
   // once somebody saves another value, with a revision at which the server sees no conflict.
@@ -230,7 +236,6 @@ export function useValueEditor(options: ValueEditorOptions) {
     const now = by && words.isNow(by.label, valueInWords(by, valueOf(by) ?? by.default, words));
     return [{ id, field, why: field.readOnly ?? now ?? words.noLongerApplies }];
   });
-  const leftOut = [...idle, ...gone];
   const crossed = check?.(entered.map(({ change }) => change)) ?? {};
   const waiting = entered.map((one): Unsaved => {
     const own = refusalOf(one.field, one.change.to, words) ?? crossed[one.id];
@@ -243,9 +248,10 @@ export function useValueEditor(options: ValueEditorOptions) {
     const at = otherHalf(refusal, waiting, fields);
     if (at) at.refusal ??= refusal.message;
   }
-  // The new values are read before the save has ended: until then the review shows what was sent.
-  const unsaved = sending.busy && sentNow.current ? sentNow.current : waiting;
-  latest.current = { options, unsaved };
+  const notSaved = [...idle, ...gone];
+  const { unsaved, leftOut } = shownWhile(sending.busy && sentNow.current, waiting, notSaved);
+  const onlyLeftOut = !waiting.length && notSaved.length > 0;
+  latest.current = { options, unsaved, onlyLeftOut };
 
   /** Every setting a rule refuses, one that is not changed itself included. */
   const refusalAt = (field: SettingField): string | undefined => {
@@ -458,6 +464,8 @@ export function useValueEditor(options: ValueEditorOptions) {
       );
       if ('failed' in outcome) {
         if (outcome.look) setLost({ sent, look: outcome.look, until: Date.now() + LOST_MS });
+        // The review closes with the last change that can be saved.
+        if (latest.current.onlyLeftOut) sayWithWarning(outcome.failed);
         throw new Error(outcome.failed);
       }
       if ('conflicts' in outcome) setConflicts(byId(outcome.conflicts));

@@ -128,6 +128,52 @@ describe('the values of several servers and a lease in one editor', () => {
     );
   });
 
+  /** A save that is out until it is answered. */
+  function held() {
+    let answer: (outcome: SaveOutcome) => void = () => {};
+    const server = editor();
+    server.save.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    return { ...server, answer: (outcome: SaveOutcome) => act(async () => answer(outcome)) };
+  }
+  const refused = { failed: 'The provider cannot be reached.' };
+
+  it('are counted once while a save is out, though their setting goes', async () => {
+    const { hold, answer } = held();
+    type('Turns on elm', '6');
+    choose('Manages the lease');
+    const dialog = await openReview();
+    saveIn(dialog);
+    hold(FIELDS.slice(0, 2));
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByText(/will not be saved/)).toBeNull();
+    await answer(refused);
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(dialog).getByText(refused.failed)).toBeVisible();
+    expect(screen.getByText(/^This deployment will not be saved/)).toBeInTheDocument();
+  });
+
+  it('say why the save failed where nothing of it is left to review', async () => {
+    const { hold, answer } = held();
+    choose('Manages the lease');
+    saveIn(await openReview());
+    hold(FIELDS.slice(0, 2));
+    await answer(refused);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(refused.failed)).toBeVisible();
+    expect(screen.getByText(/^This deployment will not be saved/)).toBeVisible();
+  });
+
+  it('do not say so of values that are there after all, while the save is looked for', async () => {
+    const { answer, store } = held();
+    type('Turns on elm', '6');
+    saveIn(await openReview());
+    act(() => void store.set!([{ ...FIELDS[0], from: 4, to: 6, revision: 1 }]));
+    await answer({ ...refused, look: () => new Promise(() => {}) });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(saveBar()).toHaveClass('invisible');
+    expect(screen.queryByText(refused.failed)).toBeNull();
+  });
+
   it('are discarded with their setting gone, and offered back', async () => {
     const { hold } = editor();
     type('Turns on elm', '6');
