@@ -4,27 +4,13 @@ import { attemptsOf } from '@/lib/trajectory/trajectory';
 import { toDiffFileDetails } from '../adapt/diff';
 import { isActiveJobState } from '../conversationJob';
 import { recordedResultUrl } from '../recordedResultUrl';
-import type { AgentJobState, DiffLine } from '../types';
-
-/** A file from a recorded native diff, never the shared workspace's live Git view. */
-interface RecordedTurnFile {
-  path: string;
-  lines: DiffLine[];
-  /** Absent for binary and metadata-only changes. */
-  add?: number;
-  del?: number;
-}
+import type { AgentJobState, DiffLine, RecordedTurnFile } from '../types';
 
 export interface RecordedTurnOutputs {
   /** The producing turn, retained when opening a historical file. */
   jobId: string;
   files: RecordedTurnFile[];
   prUrl?: string;
-}
-
-export interface RecordedFileSelection {
-  jobId: string;
-  file: RecordedTurnFile;
 }
 
 type RecordedTurnJob = Pick<

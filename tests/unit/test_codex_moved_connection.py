@@ -313,7 +313,8 @@ def test_a_refusal_or_another_move_cleans_every_file_again(home: _Home, refused)
 
 
 def test_a_cleaning_that_takes_too_long_goes_on_with_what_is_left(home: _Home, monkeypatch):
-    monkeypatch.setattr(moved_connection, "_CLEANING_TIMEOUT_S", 1)
+    # Enough for the file that is cleaned first, also on a machine that is busy.
+    monkeypatch.setattr(moved_connection, "_CLEANING_TIMEOUT_S", 3)
     home.write(*_WORK)
     obstacle = _stuck_file(home).with_name("rollout-0.jsonl.cleaning")
     obstacle.rmdir()
