@@ -7,13 +7,20 @@ import { serverNames, type ServerName } from '@/lib/api/serverNames';
 import { serverInventory } from '../hosts/format';
 import { knownHosts, withPool } from '../hosts/hostState';
 import { turnsAtOnce } from '../hosts/serverLoad';
-import { allocationHosts, currentServers, type ServerSummary } from '../hosts/serverStatus';
+import {
+  allocationHosts,
+  currentServers,
+  stoppedCreation,
+  type ServerSummary,
+} from '../hosts/serverStatus';
 import type { RunnerPoolRead } from '../reads/servers';
 import { serverHref } from '../serverName';
 
 export interface OverviewServer extends ServerSummary {
   /** Null for a server added by hand. */
   allocation: ComputeAllocation | null;
+  /** Its creation, where that stopped and nothing there takes sandboxes. */
+  creation: ComputeAllocation['creation'];
   /** When any of its agents last reported in. */
   lastSeen: string | null;
   href: string;
@@ -52,6 +59,7 @@ export function overviewServers(
       return {
         ...server,
         allocation,
+        creation: allocation && stoppedCreation(allocation, hosts),
         lastSeen: latest(hosts.map((host) => host.last_heartbeat_at)),
         href: serverHref(server.key),
       };

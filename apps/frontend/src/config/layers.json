@@ -52,21 +52,17 @@
     "design": ["design"]
   },
   "exceptions": [
-    "components/features/agents/AgentNotifications.tsx -> components/features/agents/conversation/useNativeQuestions.ts",
     "components/features/agents/AgentReadProvider.tsx -> components/features/agents/workspace/workspaceGitCache.ts",
     "components/features/agents/adapt/jobAdapter.ts -> components/features/agents/trajectory/liveStatus.ts",
-    "components/features/agents/conversation/SideChat.tsx -> components/features/agents/sidebar/useConversationReadState.ts",
     "components/features/agents/environment/WorkspaceEnvironment.tsx -> components/features/agents/projects/DeferredProjectDialog.tsx",
     "components/features/agents/fork/forkLineage.ts -> components/features/agents/trajectory/trajectorySteps.ts",
     "components/features/agents/fork/useForkLineage.ts -> components/features/agents/trajectory/trajectorySteps.ts",
     "components/features/agents/sidebar/AgentsSidebar.tsx -> components/features/admin/DeferredAdminSidebar.tsx",
-    "components/features/agents/workspace/RecordedDiffPanel.tsx -> components/features/agents/conversation/recordedTurnOutputs.ts",
     "components/features/settings/SettingsSidebar.tsx -> components/features/agents/sidebar/SectionSidebar.tsx",
     "components/providers/ToastProvider.tsx -> components/ui/CrossfadeLabel.tsx",
     "config/auth.server.ts -> lib/api/accounts.ts",
     "config/session.server.ts -> lib/api/session.ts",
     "lib/auth/sessionUser.ts -> lib/api/session.ts",
-    "lib/i18n/translate.ts -> lib/utils/errors.ts",
-    "lib/subscriptionQuotaFormat.ts -> lib/api/subscriptionLogins.ts"
+    "lib/i18n/translate.ts -> lib/utils/errors.ts"
   ]
 }
