@@ -1,13 +1,17 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { clockTime } from '@/components/features/admin/list/listTime';
 import { useAuth } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { BackLink } from '@/components/ui/BackLink';
+import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { IconButton } from '@/components/ui/IconButton';
+import { MoreIcon } from '@/components/ui/icons';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -20,7 +24,7 @@ import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN, DetailLines } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
-import { sandboxDetail } from '../../reads/sandboxes';
+import { listedSandbox, sandboxDetail, sandboxHistory } from '../../reads/sandboxes';
 import { useServerNames } from '../../serverNames';
 import { AdminRequired, Time } from '../../shared';
 import { UNTITLED } from '../../taskTitle';
@@ -60,7 +64,22 @@ function useSandboxNow(sandboxId: string, onDenied: () => void) {
   return { ...read, retry: useReadPoll(read, REFRESH_MS) };
 }
 
-type Detail = ReturnType<typeof useSandboxNow>['data'];
+type Now = ReturnType<typeof useSandboxNow>;
+type Detail = Now['data'];
+
+/** Whether the server no longer has it. Nothing kept of it is shown then, now or later. */
+function useGone(sandboxId: string, page: ReturnType<typeof useSandboxHistory>, now: Now) {
+  const account = useSignedInAccount();
+  const gone = page.gone || now.gone;
+  // To forget a read that is under way would send it again.
+  const over = gone && !page.loading && !now.loading;
+  useEffect(() => {
+    if (!over) return;
+    sandboxHistory.forget(account, sandboxId);
+    sandboxDetail.forget(account, sandboxId);
+  }, [over, account, sandboxId]);
+  return gone;
+}
 
 /** The newer of the two reads. The history's has no age by this page's clock, so no readings. */
 function newest(history: AdminSandboxHistory | null, detail: Detail): SandboxObservation | null {
@@ -86,7 +105,7 @@ function newest(history: AdminSandboxHistory | null, detail: Detail): SandboxObs
  * Whether the page can be drawn without anything moving later: the attempts of a deletion, which
  * only the second read has, stand over the history.
  */
-const settled = ({ data, error }: ReturnType<typeof useSandboxNow>, sandbox: AdminSandbox) =>
+const settled = ({ data, error }: Now, sandbox: AdminSandbox) =>
   sandbox.deletion_state === 'none' || data !== null || error !== null;
 
 /** The last state that is known, and beside it since when the server has said nothing new. */
@@ -115,23 +134,26 @@ function HeadState({ observation }: { observation: SandboxObservation }) {
 
 function HeadActions({
   sandbox,
+  listed,
   busy,
   onAsk,
   onRefresh,
 }: {
+  /** Not there until it is read. */
   sandbox: AdminSandbox | undefined;
+  /** What a list said of it, for the buttons to have their places until then. */
+  listed: AdminSandbox | null;
   busy: boolean;
   onAsk: (ask: SandboxAsk) => void;
   onRefresh: () => void;
 }) {
+  const likely = sandbox ?? listed;
+  const stop = ({ id, title }: AdminSandbox) =>
+    onAsk({ kind: 'stop', targets: [{ id, title: title ?? null }] });
   return (
     <>
-      {sandbox && canStop(sandbox) ? (
-        <Button
-          onClick={() =>
-            onAsk({ kind: 'stop', targets: [{ id: sandbox.id, title: sandbox.title ?? null }] })
-          }
-        >
+      {likely && canStop(likely) ? (
+        <Button disabled={!sandbox} onClick={() => sandbox && stop(sandbox)}>
           Stop
         </Button>
       ) : null}
@@ -142,21 +164,99 @@ function HeadActions({
           items={sandboxMenu(sandbox, onAsk, { withStop: false })}
           width={208}
         />
+      ) : listed ? (
+        // On a phone it brings the actions under the title.
+        <IconButton label="More actions" disabled className="ui-ghost-end">
+          <MoreIcon />
+        </IconButton>
       ) : null}
     </>
   );
+}
+
+/**
+ * The sandbox's name, state and ID. A name takes one line or several, so the ID and the actions
+ * come with it, and nothing moves. The name may be a list's; the state is what the page has read.
+ */
+function SandboxHead({
+  sandboxId,
+  observation,
+  listed,
+  failed,
+  ...actions
+}: {
+  sandboxId: string;
+  observation: SandboxObservation | null;
+  /** Whether it could not be read. */
+  failed: boolean;
+} & Omit<Parameters<typeof HeadActions>[0], 'sandbox'>) {
+  const sandbox = observation?.sandbox;
+  const named = sandbox ?? listed;
+  const whole = named !== null || failed;
+  let states: ReactNode = null;
+  if (observation) states = <HeadState observation={observation} />;
+  else if (!failed)
+    states = (
+      <span aria-hidden="true" className="flex h-5 items-center">
+        <Bone className="h-2.5 w-20" />
+      </span>
+    );
+  return (
+    <PageHeader
+      back={<BackLink href="/admin/sandboxes">Sandboxes</BackLink>}
+      title={named ? (named.title ?? UNTITLED) : 'Sandbox'}
+      actions={whole ? <HeadActions {...{ sandbox, listed }} {...actions} /> : null}
+    >
+      <DetailLines states={states} id={whole ? sandboxId : undefined} idName="sandbox ID" />
+    </PageHeader>
+  );
+}
+
+/** What a list said of the sandbox. It stands until the page has read it, or could not. */
+function useListed(sandboxId: string, unread: boolean) {
+  const account = useSignedInAccount();
+  const [listed] = useState(() => listedSandbox(account, sandboxId)?.sandbox ?? null);
+  // For good: a later read that is under way does not bring it back.
+  const [failed, setFailed] = useState(false);
+  if (unread && !failed) setFailed(true);
+  return { listed: failed ? null : listed, failed };
+}
+
+/** What could not be read, and the way to read it again. */
+function Unread({
+  gone,
+  following,
+  page: { loadError, stale, retry },
+  now,
+}: {
+  gone: boolean;
+  /** A deletion under way is read again by itself. */
+  following: boolean;
+  page: ReturnType<typeof useSandboxHistory>;
+  now: Now;
+}) {
+  if (gone) {
+    const both = () => {
+      retry();
+      now.retry();
+    };
+    return <ReadNotice error="Sandbox not found." onRetry={both} />;
+  }
+  if (loadError !== null)
+    return <ReadNotice error={loadError} stale={stale} onRetry={following ? undefined : retry} />;
+  return <ReadNotice error={now.error} stale={now.stale} what="readings" onRetry={now.retry} />;
 }
 
 /** What has to be known about the state, and about a deletion of it. */
 function StateNotes({
   observation,
   servers,
-  checkpoint,
+  history,
   onAsk,
 }: {
   observation: SandboxObservation;
   servers: ReturnType<typeof useServerNames>;
-  checkpoint: AdminSandboxHistory['latest_checkpoint'];
+  history: AdminSandboxHistory;
   onAsk: (ask: SandboxAsk) => void;
 }) {
   const { sandbox } = observation;
@@ -165,7 +265,7 @@ function StateNotes({
       <SandboxNotes
         observation={observation}
         server={servers.get(sandbox.host)?.name ?? sandbox.host}
-        checkpoint={checkpoint}
+        checkpoint={history.latest_checkpoint ?? null}
         onAsk={onAsk}
       />
       <SandboxDeletionNotes
@@ -237,67 +337,52 @@ function UnreadHistory({ sandboxId, unread }: { sandboxId: string; unread: boole
 
 function SandboxView({ sandboxId }: { sandboxId: string }) {
   const page = useSandboxHistory(sandboxId);
-  const { history, loading, loadError, stale, retry, denied, setDenied, setRevision } = page;
+  const { history, loading, loadError, retry, denied, setDenied, setRevision } = page;
   const onDenied = useCallback(() => setDenied(true), [setDenied]);
   const now = useSandboxNow(sandboxId, onDenied);
   const servers = useServerNames();
   const [ask, setAsk] = useState<SandboxAsk | null>(null);
-  const observation = useMemo(() => newest(history, now.data), [history, now.data]);
-  const sandbox = observation?.sandbox;
-  const deletionPending = isDeletionPending(sandbox);
+  const gone = useGone(sandboxId, page, now);
+  const known = useListed(sandboxId, gone || (loadError !== null && now.error !== null));
+  const observation = useMemo(
+    () => (gone ? null : newest(history, now.data)),
+    [gone, history, now.data],
+  );
+  const deletionPending = isDeletionPending(observation?.sandbox);
   useDeletionPoll(sandboxId, deletionPending, page);
 
   if (denied) return <AdminRequired />;
 
   const shown = observation && settled(now, observation.sandbox) ? history : null;
-  const checkpoint = history?.latest_checkpoint ?? null;
   return (
     <AdminPage section="sandboxes">
-      <PageHeader
-        back={<BackLink href="/admin/sandboxes">Sandboxes</BackLink>}
-        title={sandbox ? (sandbox.title ?? UNTITLED) : 'Sandbox'}
-        actions={
-          <HeadActions
-            sandbox={sandbox}
-            busy={loading || now.loading}
-            onAsk={setAsk}
-            onRefresh={() => {
-              setRevision((value) => value + 1);
-              now.retry();
-            }}
-          />
-        }
-      >
-        <DetailLines
-          states={observation && <HeadState observation={observation} />}
-          id={sandbox?.id ?? sandboxId}
-          idName="sandbox ID"
-        />
-      </PageHeader>
+      <SandboxHead
+        sandboxId={sandboxId}
+        observation={observation}
+        {...known}
+        busy={loading || now.loading}
+        onAsk={setAsk}
+        onRefresh={() => {
+          setRevision((value) => value + 1);
+          now.retry();
+        }}
+      />
 
       <div className="flex flex-col gap-3 empty:hidden">
-        <ReadNotice
-          error={loadError}
-          stale={stale}
-          // A deletion under way is read again by itself.
-          onRetry={deletionPending ? undefined : retry}
-        />
-        {loadError === null ? (
-          <ReadNotice error={now.error} stale={now.stale} what="readings" onRetry={now.retry} />
-        ) : null}
-        {(loading && !history) || (history && !shown) ? (
+        <Unread {...{ gone, page, now }} following={deletionPending} />
+        {!gone && (loading || history) && !shown ? (
           <LoadingLine>Loading the sandbox…</LoadingLine>
         ) : null}
         {shown && observation ? (
-          <StateNotes {...{ observation, servers, checkpoint }} onAsk={setAsk} />
+          <StateNotes {...{ observation, servers }} history={shown} onAsk={setAsk} />
         ) : null}
       </div>
 
       {shown && observation ? (
         <Sections {...{ observation, servers }} history={shown} detail={now.data} list={page} />
       ) : null}
-      <UnreadHistory sandboxId={sandboxId} unread={page.unread} />
-      {ask ? (
+      <UnreadHistory sandboxId={sandboxId} unread={gone || page.unread} />
+      {ask && !gone ? (
         <SandboxActionDialog
           ask={ask}
           onDenied={onDenied}

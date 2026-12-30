@@ -13,6 +13,9 @@ import { Button } from '@/components/ui/Button';
 import { ModalLayer } from '@/components/ui/DialogFrame';
 import { SearchIcon } from '@/components/ui/icons';
 
+/** The longest search that the control plane takes. */
+const LONGEST = 320;
+
 export interface PaletteFrameProps {
   query: string;
   onQuery: (query: string) => void;
@@ -27,11 +30,14 @@ export function PaletteFrame({
   onClose,
   returnFocus,
   standIn,
+  isWaiting,
   input,
   children,
 }: PaletteFrameProps & {
   /** While the code of the search is downloading. */
   standIn?: boolean;
+  /** An Enter is kept until the words are answered. */
+  isWaiting?: boolean;
   input?: ComponentPropsWithoutRef<'input'>;
   children: ReactNode;
 }) {
@@ -65,6 +71,7 @@ export function PaletteFrame({
             ref={field}
             type="text"
             value={query}
+            maxLength={LONGEST}
             onChange={(event) => onQuery(event.target.value)}
             aria-label="Search"
             placeholder="Pages, settings, users, servers"
@@ -75,6 +82,11 @@ export function PaletteFrame({
             className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted"
           />
         </label>
+        {isWaiting ? (
+          <span aria-hidden="true" className="shrink-0 px-2 text-[13px] text-muted">
+            Searching…
+          </span>
+        ) : null}
         {/* For a screen reader without an Escape key, and in view while it has focus. */}
         <Button look="ghost" onClick={onClose} className="sr-only focus:not-sr-only">
           Close

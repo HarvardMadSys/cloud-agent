@@ -10,8 +10,6 @@ export const GROUP_HEAD =
 /** A small heading where nothing stands close above it, or with an (i) beside it. */
 export const SUBGROUP_LABEL = 'text-xs font-semibold text-secondary';
 
-export const SUBGROUP_HEADING = `pt-4 ${SUBGROUP_LABEL}`;
-
 // A `setting` FormField's parts, for a row that is not one: a tick box, or a value shown as text.
 export const SETTING_ROW = FIELD_LAYOUT.setting;
 export const SETTING_LABEL = FIELD_LABEL;
