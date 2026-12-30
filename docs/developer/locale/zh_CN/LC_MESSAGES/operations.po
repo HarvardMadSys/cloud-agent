@@ -3216,12 +3216,9 @@ msgstr ""
 msgid "The stages of every startup"
 msgstr "每次启动的各个阶段"
 
-#: ../developer/operations.md:1144
-msgid ""
-"Every turn records the stages of its startup, whether or not measurement "
-"is on. A runner reports them as events of the type `stage`, if the claim "
-"says that the control plane reads them:"
-msgstr "无论测量是否开启，每一轮都会记录其启动的各个阶段。如果认领的应答说明控制平面会读取这些阶段，runner 就以 `stage` 类型的事件上报它们："
+#: ../developer/operations.md
+msgid "Every turn records the stages of its startup, whether or not measurement is on. In its log they are spans of the kind `stage`. The runner makes these of events of the type `stage`, which a runner of an earlier release uploads as they are:"
+msgstr "无论测量是否开启，每一轮都会记录其启动的各个阶段。在它的日志中，它们是 `stage` 类型的 span。runner 由 `stage` 类型的事件生成这些 span，较早版本的 runner 则直接上传这些事件："
 
 #: ../developer/operations.md
 msgid "Field"
@@ -3286,14 +3283,9 @@ msgstr ""
 "与它们同时进行。`supervisor_acquire` 和 `resident_start` 之内的阶段属于 sandbox "
 "manager，失败的调用也会给出它的阶段。阶段不含任何输出、错误文本或容器 ID。只有开始而没有结束的阶段，就是这一轮的进程终止时所在的阶段。"
 
-#: ../developer/operations.md:1144
-msgid ""
-"These events bring no upload before the prompt, and nothing waits for "
-"them: they go with the turn's next event, or by themselves after five "
-"seconds. The names are in `cloud_agent_shared/trajectory/stages.py`."
-msgstr ""
-"这些事件不会在提示词之前增加上传，也没有任何步骤等待它们：它们随这一轮的下一个事件一起发送，或在五秒后单独发送。各阶段的名称在 "
-"`cloud_agent_shared/trajectory/stages.py` 中。"
+#: ../developer/operations.md
+msgid "The stages bring no upload before the prompt, and nothing waits for them: they go with the turn's next upload, or by themselves after five seconds. The names are in `cloud_agent_shared/trajectory/stages.py`."
+msgstr "这些阶段不会在提示词之前增加上传，也没有任何步骤等待它们：它们随这一轮的下一次上传一起发送，或在五秒后单独发送。各阶段的名称在 `cloud_agent_shared/trajectory/stages.py` 中。"
 
 #: ../developer/operations.md:1317
 msgid ""
@@ -4438,29 +4430,9 @@ msgstr ""
 "会先停掉所有要替换的服务，再启动新的，所以在它们全部停止之前，模型中继都不可用。控制平面和 MCP 中继如果还有工作要完成，最多可能用 90 "
 "秒，这段时间里需要模型的 Codex 轮次可能失败。"
 
-#: ../developer/operations.md:1625
-#, python-brace-format
-msgid ""
-"The owner's Stop reaches the turn without waiting for the runner. The "
-"cancel request records it, then asks the sandbox manager of the attempt's"
-" host to interrupt that attempt's turn (`POST /shared-"
-"sandboxes/{thread_id}/stop-turn` with owner `attempt:<id>`, so a later "
-"attempt's turn is never stopped). The runner, which learns of the Stop "
-"from its next event upload or heartbeat, also sends its own interrupt, "
-"and sends it again every 5 seconds while the sandbox manager does not "
-"take it. Either request is best effort: a host that cannot be reached "
-"does not fail the Stop. The pinned Claude Code ends an interrupted turn "
-"within a second, during a retry's backoff too, and writes its `result`, "
-"so the chat continues from that turn (see [context recall](context-"
-"recall.md))."
-msgstr ""
-"所有者的停止不用等 runner 就能送到轮次。取消请求先记下停止，再请该尝试所在主机的 Sandbox Manager "
-"中断这次尝试的轮次（`POST /shared-sandboxes/{thread_id}/stop-turn`，owner 为 "
-"`attempt:<id>`，所以之后的尝试的轮次不会被停掉）。runner "
-"从下一次事件上传或心跳的应答中得知停止后，也会发出自己的中断；Sandbox Manager 没有接受时，每 5 "
-"秒重发一次。两个请求都是尽力而为：主机连不上不会让停止失败。固定版本的 Claude Code "
-"在一秒内结束被中断的轮次，重试退避期间也一样，并写出它的 `result`，所以对话可以从这一轮接着进行（见[原生对话回忆](context-"
-"recall.md)）。"
+#: ../developer/operations.md
+msgid "The owner's Stop reaches the turn without waiting for the runner. The cancel request records it, then asks the sandbox manager of the attempt's host to interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn` with owner `attempt:<id>`, so a later attempt's turn is never stopped). The runner, which learns of the Stop from its next upload or heartbeat, also sends its own interrupt, and sends it again every 5 seconds while the sandbox manager does not take it. Either request is best effort: a host that cannot be reached does not fail the Stop. The pinned Claude Code ends an interrupted turn within a second, during a retry's backoff too, and writes its `result`, so the chat continues from that turn (see [context recall](context-recall.md))."
+msgstr "所有者的停止不用等 runner 就能送到轮次。取消请求先记下停止，再请该尝试所在主机的 Sandbox Manager 中断这次尝试的轮次（`POST /shared-sandboxes/{thread_id}/stop-turn`，owner 为 `attempt:<id>`，所以之后的尝试的轮次不会被停掉）。runner 从下一次上传或心跳的应答中得知停止后，也会发出自己的中断；Sandbox Manager 没有接受时，每 5 秒重发一次。两个请求都是尽力而为：主机连不上不会让停止失败。固定版本的 Claude Code 在一秒内结束被中断的轮次，重试退避期间也一样，并写出它的 `result`，所以对话可以从这一轮接着进行（见[原生对话回忆](context-recall.md)）。"
 
 #: ../developer/operations.md:1636
 msgid ""

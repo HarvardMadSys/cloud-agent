@@ -1436,6 +1436,27 @@ background. They then have some values that were left out, such as the model tha
 Codex subagent was started with. Until that is done, the command counts these logs as
 still to be made.
 
+### Hosts write the logs of their turns
+
+A host now writes the records of its turns' logs itself and uploads them to `POST
+/v1/agent/worker/jobs/<job>/records`. Before, it uploaded events and resource
+reports, and the control plane made the records of them. It still does for a host of
+the release before.
+
+**Update the control plane first** to a release that [takes these
+logs](#the-control-plane-takes-logs-that-hosts-write). An older one answers the claim
+of an updated host with 422, so that host runs no turn until the control plane is
+updated. Before you take the control plane back past that release, take the hosts back.
+
+`agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and
+`agent_process_observations` get no rows for a turn whose host writes its log. A
+query of your own on them reads `agent_records` and `agent_spans` instead ([what
+attempts record](database-schema.md#what-attempts-record)).
+
+In a runner's log, uploads that were refused or could not be drained have the
+operations `record_retry` and `record_drain`, which were `event_retry` and
+`event_drain`.
+
 ### The control plane decides whether a turn is tried again
 
 A host that could not start a turn now asks the control plane whether the turn
