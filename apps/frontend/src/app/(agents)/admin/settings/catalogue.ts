@@ -42,7 +42,10 @@ export interface ServerChoices {
   names: ReadonlyMap<string, string>;
   /** Those that can take a new sandbox now. Null until they are read. */
   available: readonly string[] | null;
-  /** How many there are, as their page counts them. Null until they are read. */
+  /**
+   * How many there are, as their page counts them, or how many report in where what the console
+   * has created cannot be read. Null until that is read, and left out where nothing can be.
+   */
   count?: number | null;
 }
 

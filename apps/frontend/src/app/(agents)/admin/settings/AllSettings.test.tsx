@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { ToastProvider } from '@/components/providers/ToastProvider';
@@ -24,6 +24,7 @@ import { runnerPool } from '@/test/runnerPool';
 import { ADA, settingsServer } from '@/test/settings';
 
 import { openAbout } from '../aboutTestFixtures';
+import { Summary } from './AllSettings';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -45,11 +46,11 @@ vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getCloudLabAutoscaling: vi.fn(),
   getComputeConnections: vi.fn(),
-  getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeServers: vi.fn(),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
-  getAgentRunnerHosts: vi.fn(async () => runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] })),
+  getAgentRunnerHosts: vi.fn(),
 }));
 vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
@@ -108,9 +109,15 @@ const subject = (name: string) =>
 const drawn = () =>
   vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
 
+// It loads after the settings: here before the first test, so that none waits for it.
+beforeAll(() => Summary.load());
 beforeEach(() => {
   appQueryClient.clear();
   vi.mocked(getAgentAdminSettings).mockRejectedValue(new Error('not part of this test'));
+  vi.mocked(getComputeServers).mockRejectedValue(new Error('not part of this test'));
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] }),
+  );
   vi.mocked(getCloudLabAutoscaling).mockResolvedValue({
     policy: { enabled: true, min_hosts: 2, max_hosts: 6, provider_id: 'cloudlab' },
   } as CloudLabAutoscalingSnapshot);
@@ -185,6 +192,24 @@ describe('All settings', () => {
     });
     await open();
     await waitFor(() => expect(subject('Servers')).toHaveTextContent('3 servers'));
+  });
+
+  it('holds the place of the servers until they are read, and counts what is known then', async () => {
+    let fail = (_: Error) => {};
+    vi.mocked(getComputeServers).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await open();
+    expect(subject('Tasks')).toHaveTextContent('queued turns per user');
+    expect(subject('Servers')).toHaveTextContent(/^Servers$/);
+    expect(subject('Servers').querySelector('.ui-bone')).toBeInTheDocument();
+    await act(async () => fail(new Error('not read')));
+    expect(subject('Servers')).toHaveTextContent('Servers1 server');
+  });
+
+  it('leaves the line of the servers empty where none can be read', async () => {
+    vi.mocked(getAgentRunnerHosts).mockRejectedValue(new Error('not read'));
+    await open();
+    expect(subject('Servers')).toHaveTextContent(/^Servers$/);
+    expect(subject('Servers').querySelector('.ui-bone')).toBeNull();
   });
 
   it('lists what was changed, and follows a value that goes back to its default', async () => {

@@ -128,6 +128,7 @@ export function AllSettings({
   const summary = (key: string, of: typeof summaryOf) => {
     if (!configuration) return failed ? '' : null;
     if (key === 'auto-scaling' && !answered) return null;
+    if (key === 'servers' && servers.count === null) return null;
     return of(key, catalogue, savedOf, beside);
   };
   const documents = Object.values(configuration?.documents ?? {});
