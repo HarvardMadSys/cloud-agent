@@ -25,12 +25,12 @@ from cloud_agent.application.accounts import (
     normalize_email,
     normalize_login_name,
 )
-from cloud_agent.ports.accounts import ImportedIdentity
+from cloud_agent.domain.account_records import ImportedIdentity
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from cloud_agent.ports.accounts import LocalAccountRepository
+    from cloud_agent.storage.assembly import Storage
 
 #: Break-glass in the audit trail: whoever runs this holds the database credential.
 ACTOR = "operator:account-import"
@@ -161,7 +161,7 @@ def read_rows(lines: Iterable[str]) -> Iterable[tuple[int, dict[str, Any] | None
 
 
 async def import_accounts(
-    accounts: LocalAccountRepository,
+    store: Storage,
     lines: Iterable[str],
     *,
     apply: bool,
@@ -184,7 +184,7 @@ async def import_accounts(
             continue
         seen |= keys
         if apply:
-            created = await accounts.import_account(
+            created = await store.local_accounts.import_account(
                 account_id=tokens.new_account_id(),
                 identities=prepared.identities,
                 password_hash=prepared.password_hash,
@@ -193,7 +193,10 @@ async def import_accounts(
             )
         else:
             created = not any(
-                [await accounts.identifier_owner(kind, value) for kind, value in sorted(keys)]
+                [
+                    await store.local_accounts.identifier_owner(kind, value)
+                    for kind, value in sorted(keys)
+                ]
             )
         if created:
             report.imported += 1
@@ -219,7 +222,7 @@ async def _run(args: argparse.Namespace) -> ImportReport:
         raise ImportRefused(f"Cannot read {args.file}: {exc.strerror}") from None
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
     try:
-        return await import_accounts(Storage(pool).local_accounts, handle, apply=args.apply)
+        return await import_accounts(Storage(pool), handle, apply=args.apply)
     finally:
         handle.close()
         await pool.close()

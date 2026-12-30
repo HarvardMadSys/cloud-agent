@@ -40,9 +40,9 @@ if TYPE_CHECKING:
     import httpx
 
     from cloud_agent.accounts.directory import LocalOwnerDirectory
+    from cloud_agent.domain.account_records import BrowserState, SessionOwner
     from cloud_agent.domain.agent_access import AgentAccess
     from cloud_agent.domain.source_control import LoadStatus
-    from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
@@ -379,8 +379,8 @@ async def _read_local_session(
 ) -> SessionOwner | None:
     from cloud_agent.accounts.config import LocalAuthNotConfigured
     from cloud_agent.accounts.tokens import browser_hash, looks_like_session_token
+    from cloud_agent.domain.account_records import SessionOwner
     from cloud_agent.domain.accounts import may_sign_in
-    from cloud_agent.ports.accounts import SessionOwner
 
     if not looks_like_session_token(token):
         return None

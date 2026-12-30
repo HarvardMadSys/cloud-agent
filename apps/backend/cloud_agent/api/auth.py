@@ -29,13 +29,13 @@ from cloud_agent.api._local_auth import (
     client_bucket,
     email_codes_available,
     enforce_rate_limits,
-    local_accounts,
     local_flows,
     local_session_user,
     mail_available,
     rate_limit_wait,
     refusal_response,
     require_json,
+    required_storage,
     signup_enabled,
     sms_sender,
     unresolved_windows,
@@ -63,8 +63,8 @@ from cloud_agent.application.accounts import (
 )
 from cloud_agent.application.sign_in_provider import creates_accounts, offered_provider
 from cloud_agent.deployment.site_content import site_content
+from cloud_agent.domain.account_records import BrowserFull
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import (
     AuthConfigResponse,
     AuthOptionsResponse,
@@ -172,7 +172,7 @@ async def record_sign_in(
     so only the first of its kind from an address in fifteen minutes is recorded.
     """
     try:
-        if not limited and await local_accounts(request).hit_rate_limit(
+        if not limited and await required_storage(request).local_accounts.hit_rate_limit(
             bucket="login_event",
             key_hash=rate_limit_key(
                 "login_event", f"{method}\x00{failure}\x00{client_bucket(request) or ''}"
@@ -181,7 +181,7 @@ async def record_sign_in(
             limit=1,
         ):
             return
-        await local_accounts(request).record_login_event(
+        await required_storage(request).local_accounts.record_login_event(
             account_id=account_id,
             method=method,
             identifier=identifier,
@@ -212,7 +212,7 @@ async def signed_in_response(
 
 async def _setup_pending(request: Request) -> bool:
     try:
-        return await local_accounts(request).setup_pending()
+        return await required_storage(request).local_accounts.setup_pending()
     except Exception:
         return False
 
@@ -365,7 +365,7 @@ async def sign_up(
         created = outcome.account.id if outcome.account is not None else None
         remember_signup(response, created, request.cookies)
     if outcome.account is not None:
-        await local_accounts(request).record_account_audit(
+        await required_storage(request).local_accounts.record_account_audit(
             action="agent.local_account.signup",
             actor_id="anonymous",
             admin_ip=get_client_ip(request),
@@ -616,7 +616,7 @@ async def create_setup_admin(
     Only a wrong code counts against the per-address limit, so junk from a shared address
     cannot lock the operator out; the code's 60 random bits make guessing hopeless.
     """
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     login_name = normalize_login_name(body.login_name)
     require_strong_password(body.password)
     pending = await accounts.setup_code(new_setup_code())

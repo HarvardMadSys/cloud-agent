@@ -115,7 +115,7 @@ async def _admin(http: AsyncClient, app, account_id: str, action: str, **extra: 
 
 async def test_a_login_name_account_signs_in_without_any_email(env):
     account_id = await create_account(
-        env.state.services.storage.local_accounts,
+        env.state.services.storage,
         email=None,
         login_name="ops",
         password=PASSWORD,
@@ -1040,7 +1040,7 @@ async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
         assert tested.status_code == 200 and mailer.last("broadcast").to == "sender@example.edu"
         created = await http.post("/v1/admin/account-mail", json=message, headers=_ADMIN)
         assert created.status_code == 201 and created.json()["recipient_count"] == 2
-        assert await send_due_broadcasts(storage.local_accounts, mailer) == 1
+        assert await send_due_broadcasts(storage, mailer) == 1
         delivered = {mail.to for mail in mailer.sent if mail.kind == "broadcast"}
         assert delivered == {"reader@example.edu", "sender@example.edu"}
         detail = await http.get(f"/v1/admin/account-mail/{created.json()['id']}", headers=_ADMIN)
