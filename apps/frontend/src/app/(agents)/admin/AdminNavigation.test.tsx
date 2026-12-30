@@ -6,7 +6,7 @@ import { adminSectionAt } from '@/components/features/admin/adminSections';
 import { AdminNavigation } from './AdminNavigation';
 
 const settings = vi.hoisted(() => vi.fn((): Promise<unknown> => new Promise(() => {})));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: settings }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: settings }));
 const queue = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: queue }));
 

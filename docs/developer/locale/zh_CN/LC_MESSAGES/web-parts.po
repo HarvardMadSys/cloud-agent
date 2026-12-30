@@ -1,0 +1,1039 @@
+# Simplified Chinese translation of the Cloud Agent developer documentation.
+# See docs/developer/translations.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: HybridInference Cloud Agent \n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 17:11+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: The HybridInference contributors\n"
+"Language: zh_CN\n"
+"Language-Team: zh_CN\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: ../developer/web-parts.md:1
+msgid "Colours, buttons and shared parts"
+msgstr "颜色、按钮和共用组件"
+
+#: ../developer/web-parts.md:3
+msgid "Colours and other shared values"
+msgstr "颜色和其他共用的值"
+
+#: ../developer/web-parts.md:5
+msgid ""
+"Colours, shadows, durations and typefaces are in "
+"[`src/design`](../../apps/frontend/src/design), and `oneHome.test.ts` "
+"refuses a colour written elsewhere. Its "
+"[`README.md`](../../apps/frontend/src/design/README.md) says which file "
+"holds what, what each colour means and how to change one."
+msgstr ""
+"颜色、阴影、时长和字体都放在 [`src/design`](../../apps/frontend/src/design)，写在别处的颜色会被 "
+"`oneHome.test.ts` 拒绝。其中的 "
+"[`README.md`](../../apps/frontend/src/design/README.md) "
+"说明每个文件放什么、每种颜色表示什么，以及怎样修改。"
+
+#: ../developer/web-parts.md:11
+msgid "Buttons"
+msgstr "按钮"
+
+#: ../developer/web-parts.md:13
+msgid ""
+"A button of words is a "
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx), and a link "
+"that looks like one takes `buttonClass(look, size)` from the same file. "
+"Each look is a set of classes in "
+"[`controls.css`](../../apps/frontend/src/design/styles/controls.css), "
+"never fills, borders and corners written by hand:"
+msgstr ""
+"带文字的按钮都用 "
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx)；外观像按钮的链接，用同一文件里的"
+" `buttonClass(look, size)`。每种外观都是 "
+"[`controls.css`](../../apps/frontend/src/design/styles/controls.css) "
+"中的一组类，不手写填充、边框和圆角："
+
+#: ../developer/web-parts.md
+msgid "`look`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Classes"
+msgstr "类"
+
+#: ../developer/web-parts.md
+msgid "Use"
+msgstr "用途"
+
+#: ../developer/web-parts.md
+msgid "`primary`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`ui-button ui-button-primary`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"The one action that sends, saves or confirms: Run, Send, Save, Connect, "
+"Approve, Sign in"
+msgstr "发送、保存或确认的那一个操作：Run、Send、Save、Connect、Approve、Sign in"
+
+#: ../developer/web-parts.md
+msgid "`secondary`, unless told otherwise"
+msgstr "`secondary`（默认）"
+
+#: ../developer/web-parts.md
+msgid "`ui-button ui-button-secondary`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"Any other action, and a link that opens another page, such as **Open PR**"
+" or **Continue in a new task**"
+msgstr "其他操作，以及打开另一个页面的链接，例如 **Open PR** 或 **Continue in a new task**"
+
+#: ../developer/web-parts.md
+msgid "`ghost`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`ui-button ui-button-ghost`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Cancel, and quiet actions in a row or a toolbar"
+msgstr "Cancel，以及一行或工具栏里不显眼的操作"
+
+#: ../developer/web-parts.md
+msgid "`danger`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`ui-button ui-button-danger`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Confirming something that can't be undone"
+msgstr "确认无法撤销的操作"
+
+#: ../developer/web-parts.md
+msgid "`quiet`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`ui-button ui-button-ghost ui-button-quiet`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "In the row a turn ends with. An icon alone adds `ui-button-quiet-icon`"
+msgstr "轮次结尾的那一行里。只有图标时再加 `ui-button-quiet-icon`"
+
+#: ../developer/web-parts.md
+msgid "`link`, which has no `size`"
+msgstr "`link`，没有 `size`"
+
+#: ../developer/web-parts.md
+msgid "`ui-link`"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "An action among words, which looks like a link"
+msgstr "文字中间的操作，看起来像链接"
+
+#: ../developer/web-parts.md:29
+msgid ""
+"A button that only starts something destructive, such as one that opens a"
+" confirmation, is secondary or ghost with `text-status-error`. "
+"`size=\"compact\"` is for a list row or a panel's toolbar, and "
+"`size=\"sm\"` for 13px text."
+msgstr ""
+"只是开始一项破坏性操作的按钮（例如打开确认框的按钮）用 secondary 或 ghost，再加 `text-status-"
+"error`。`size=\"compact\"` 用于列表行或面板的工具栏，`size=\"sm\"` 用于 13px 的文字。"
+
+#: ../developer/web-parts.md:33
+msgid ""
+"`busy` says that what the button sent is on its way: `primary` and "
+"`danger` keep their colour, and the other looks grey. `held` says that "
+"something else has to end first: every look greys. Either way the button "
+"keeps the focus and a press does nothing. `disabled` is for a button that"
+" may not be pressed, such as Save on an empty form."
+msgstr ""
+"`busy` 表示这个按钮发出的请求还没有结束：`primary` 和 `danger` 按钮保持原来的颜色，其他外观的按钮变灰。`held` "
+"表示要先等别的事情结束：所有外观的按钮都变灰。两种情况下按钮都保留焦点，按下不起作用。`disabled` 用于不能按的按钮，例如空表单上的 "
+"Save。"
+
+#: ../developer/web-parts.md:39
+msgid ""
+"Many older buttons still write these classes out. `buttonStyles.test.ts` "
+"fails on a solid fill with light text written by hand."
+msgstr "许多较早的按钮仍然直接写出这些类。手写实色填充加浅色文字会使 `buttonStyles.test.ts` 失败。"
+
+#: ../developer/web-parts.md:42
+msgid "Shared components"
+msgstr "共用组件"
+
+#: ../developer/web-parts.md:44
+msgid ""
+"A style rule for every page goes in the file of "
+"[`src/design/styles`](../../apps/frontend/src/design/styles) for what it "
+"styles, and inside that file's `@layer` where it has one, so that a "
+"utility class still overrides it. A rule in a file without `@layer` beats"
+" a utility class. "
+"[`globals.css`](../../apps/frontend/src/design/globals.css) lists the "
+"files and what each holds."
+msgstr ""
+"适用于所有页面的样式规则，放在 "
+"[`src/design/styles`](../../apps/frontend/src/design/styles) "
+"中与它所修饰的内容对应的文件里；文件有 `@layer` 时，规则写在其中，这样工具类仍能覆盖它。没有 `@layer` "
+"的文件里的规则会盖过工具类。[`globals.css`](../../apps/frontend/src/design/globals.css)"
+" 列出了这些文件以及每个文件的内容。"
+
+#: ../developer/web-parts.md:51
+msgid ""
+"A page is put together from the parts in "
+"[`components/ui`](../../apps/frontend/src/components/ui), so that a "
+"control looks, moves and answers the keyboard the same way everywhere. "
+"Look here before drawing one by hand:"
+msgstr ""
+"页面由 [`components/ui`](../../apps/frontend/src/components/ui) "
+"中的部件组成，因此同一种控件在各处的外观、动效和键盘操作都相同。自己动手画之前，先在这里查找："
+
+#: ../developer/web-parts.md
+msgid "For"
+msgstr "用途"
+
+#: ../developer/web-parts.md
+msgid "Note"
+msgstr "说明"
+
+#: ../developer/web-parts.md
+msgid "Two to five choices, or views of one panel"
+msgstr "二到五个选项，或同一面板的几种视图"
+
+#: ../developer/web-parts.md
+msgid "[`SegmentedControl`](../../apps/frontend/src/components/ui/SegmentedControl.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"`kind` says what is chosen: `radio` for a setting, `tab` for panels, "
+"`pressed` for a view"
+msgstr "`kind` 说明选的是什么：设置用 `radio`，面板用 `tab`，视图用 `pressed`"
+
+#: ../developer/web-parts.md
+msgid "The tabs of a page"
+msgstr "页面的标签页"
+
+#: ../developer/web-parts.md
+msgid "[`TabStrip`](../../apps/frontend/src/components/ui/TabStrip.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "The rule under the current tab slides to the next one"
+msgstr "当前标签下的横线会滑到下一个标签"
+
+#: ../developer/web-parts.md
+msgid "The sections of a long page"
+msgstr "长页面的各个分区"
+
+#: ../developer/web-parts.md
+msgid "[`SectionList`](../../apps/frontend/src/components/ui/SectionList.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "On or off"
+msgstr "开或关"
+
+#: ../developer/web-parts.md
+msgid "[`Switch`](../../apps/frontend/src/components/ui/Switch.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Details that open in place"
+msgstr "原地展开的详情"
+
+#: ../developer/web-parts.md
+msgid "[`Disclosure`](../../apps/frontend/src/components/ui/Disclosure.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`PopupChevron` marks a button that opens a menu or list"
+msgstr "`PopupChevron` 表示按钮会打开菜单或列表"
+
+#: ../developer/web-parts.md
+msgid "A section that a row or a button opens"
+msgstr "由一行或一个按钮打开的内容"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`Disclosing`, "
+"`DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"What is below slides to its new place. `DisclosedChange` does the same "
+"for a section that reads its content once it is open"
+msgstr "下方的内容会滑动到新位置。`DisclosedChange` 用于打开后才读取内容的部分，效果相同"
+
+#: ../developer/web-parts.md
+msgid "A list whose rows come and go"
+msgstr "行会增减的列表"
+
+#: ../developer/web-parts.md
+msgid "[`MovingRows`](../../apps/frontend/src/components/ui/MovingRows.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`SettingsGroup` takes the same `rows`"
+msgstr "`SettingsGroup` 也接受同样的 `rows`"
+
+#: ../developer/web-parts.md
+msgid "A labelled field"
+msgstr "带标签的字段"
+
+#: ../developer/web-parts.md
+msgid "[`FormField`](../../apps/frontend/src/components/ui/FormField.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Ties the label, hint and error to the control"
+msgstr "把标签、提示和错误与控件关联起来"
+
+#: ../developer/web-parts.md
+msgid "A number with its unit"
+msgstr "带单位的数字"
+
+#: ../developer/web-parts.md
+msgid "[`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"Its value stays in the stored unit. The reader picks the unit it is shown"
+" in, and the arrow keys change it by one"
+msgstr "值始终以存储时的单位保存。读者可以选择显示用的单位，方向键每次增减一"
+
+#: ../developer/web-parts.md
+msgid "A list of short entries"
+msgstr "由短条目组成的列表"
+
+#: ../developer/web-parts.md
+msgid "[`ListField`](../../apps/frontend/src/components/ui/ListField.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"Enter or a comma adds an entry, and pasted text adds each of its parts. "
+"`ordered` lets an entry be moved"
+msgstr "按 Enter 或逗号添加一个条目，粘贴的文本会逐段添加。加上 `ordered` 后可以移动条目"
+
+#: ../developer/web-parts.md
+msgid "A search box"
+msgstr "搜索框"
+
+#: ../developer/web-parts.md
+msgid "[`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"[`useSearchText`](../../apps/frontend/src/lib/useSearchText.ts) sends "
+"what is typed: after a pause, without the spaces around it, and at once "
+"when the box is emptied"
+msgstr ""
+"[`useSearchText`](../../apps/frontend/src/lib/useSearchText.ts) "
+"负责发出输入的内容：停顿之后发出，去掉首尾空格；清空搜索框时立即发出"
+
+#: ../developer/web-parts.md
+msgid "A dialog"
+msgstr "对话框"
+
+#: ../developer/web-parts.md
+msgid "[`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+#, python-brace-format
+msgid ""
+"A press outside closes it until something is typed; "
+"`closeOnScrim={false}` never lets it"
+msgstr "输入内容之前，点击外部会关闭它；`closeOnScrim={false}` 则始终不允许"
+
+#: ../developer/web-parts.md
+msgid "One entry of a list, over its page"
+msgstr "在页面上方显示列表中的一个条目"
+
+#: ../developer/web-parts.md
+msgid "[`Drawer`](../../apps/frontend/src/components/ui/Drawer.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "A dialog at the window's right edge, which covers a phone"
+msgstr "位于窗口右侧边缘的对话框，在手机上会盖住整个页面"
+
+#: ../developer/web-parts.md
+msgid "A question before an action"
+msgstr "操作前的确认"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`useConfirm`](../../apps/frontend/src/components/ui/useConfirm.tsx), "
+"[`ConfirmInline`](../../apps/frontend/src/components/ui/ConfirmInline.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"The first asks in a dialog, the second in the row it is about. Focus "
+"starts on Cancel"
+msgstr "前者在对话框中询问，后者在相关的那一行里询问。焦点起始于 Cancel"
+
+#: ../developer/web-parts.md
+msgid "What Escape closes"
+msgstr "按 Escape 关闭什么"
+
+#: ../developer/web-parts.md
+msgid "[`useEscape`](../../apps/frontend/src/components/ui/escapeLayers.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"One press closes one layer. Popups are asked first, then panes, then the "
+"page, which stops the run. `DialogFrame` and the menus are layers already"
+msgstr "每按一次只关闭一层：先是弹出层，然后是侧边面板，最后由页面处理，停止运行。`DialogFrame` 和各种菜单已经接入"
+
+#: ../developer/web-parts.md
+msgid "The top of a page"
+msgstr "页面顶部"
+
+#: ../developer/web-parts.md
+msgid "[`PageHeader`](../../apps/frontend/src/components/ui/PageHeader.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "The title, what the page is for, `BackLink` and the actions"
+msgstr "标题、页面用途、`BackLink` 和操作"
+
+#: ../developer/web-parts.md
+msgid "A group on a page, and its values"
+msgstr "页面上的一组内容及其数值"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`Section`](../../apps/frontend/src/components/ui/Section.tsx), "
+"[`Facts`](../../apps/frontend/src/components/ui/Facts.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`look` sets the values in rows, in columns, as tiles or in one line"
+msgstr "`look` 决定这些值按行、分栏、成块还是在一行里排列"
+
+#: ../developer/web-parts.md
+msgid "A page that only says something"
+msgstr "只显示一条消息的页面"
+
+#: ../developer/web-parts.md
+msgid "[`ScreenMessage`](../../apps/frontend/src/components/ui/ScreenMessage.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Not found, no access, an error"
+msgstr "未找到、无权访问、出错"
+
+#: ../developer/web-parts.md
+msgid "A read or a request that failed"
+msgstr "读取或请求失败"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`RetryNotice`](../../apps/frontend/src/components/ui/RetryNotice.tsx), "
+"[`ErrorText`](../../apps/frontend/src/components/ui/ErrorText.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"The button says **Retry** unless given a `label`. `layout=\"inline\"` is "
+"for a narrow place: the button is a word at the end of the message. "
+"`tone` marks a warning or a quiet remark"
+msgstr ""
+"按钮显示 **Retry**，除非给了 `label`。`layout=\"inline\"` "
+"用于较窄的位置：按钮是消息末尾的一个词。`tone` 表示这是警告还是普通说明"
+
+#: ../developer/web-parts.md
+msgid "What most readers do not need at once"
+msgstr "多数读者一时用不到的说明"
+
+#: ../developer/web-parts.md
+msgid "[`About`](../../apps/frontend/src/components/ui/About.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"An info icon after the heading or label, outside it, so that it is no "
+"part of its name"
+msgstr "标题或标签后面的信息图标，放在标题或标签之外，不算作它名称的一部分"
+
+#: ../developer/web-parts.md
+msgid "Something to notice"
+msgstr "需要注意的内容"
+
+#: ../developer/web-parts.md
+msgid "[`Callout`](../../apps/frontend/src/components/ui/Callout.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`tone` is warning or error"
+msgstr "`tone` 为 warning 或 error"
+
+#: ../developer/web-parts.md
+msgid "Waiting"
+msgstr "等待"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`Bone`](../../apps/frontend/src/components/ui/Bone.tsx), "
+"[`LoadingLine`](../../apps/frontend/src/components/ui/LoadingLine.tsx), "
+"[`Spinner`](../../apps/frontend/src/components/ui/Spinner.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "An outline has the height of what replaces it"
+msgstr "占位轮廓与替换它的内容高度相同"
+
+#: ../developer/web-parts.md
+msgid "A list with nothing in it"
+msgstr "空列表"
+
+#: ../developer/web-parts.md
+msgid "[`EmptyState`](../../apps/frontend/src/components/ui/EmptyState.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`boxed` where the rows would be in a box"
+msgstr "列表的行本来在方框里时，使用 `boxed`"
+
+#: ../developer/web-parts.md
+msgid "More of a list or a text"
+msgstr "显示列表或文字的更多内容"
+
+#: ../developer/web-parts.md
+msgid "[`ShowMore`](../../apps/frontend/src/components/ui/ShowMore.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"Once nothing more is left and the button goes, the focus moves to the "
+"first new row"
+msgstr "没有更多内容、按钮消失时，焦点移到第一个新行"
+
+#: ../developer/web-parts.md
+msgid "A filter of a list"
+msgstr "列表的筛选条件"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`FilterChip`, "
+"`AppliedFilter`](../../apps/frontend/src/components/ui/FilterChip.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"The first is pressed while it applies; the second names what the list is "
+"held to, with a button that removes it"
+msgstr "前者在生效期间处于按下状态；后者写明列表限定在什么范围，并带一个移除按钮"
+
+#: ../developer/web-parts.md
+msgid "A state, a tag, a row of figures"
+msgstr "状态、标记、一行数字"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`StatusText`](../../apps/frontend/src/components/ui/StatusText.tsx), "
+"[`Badge`](../../apps/frontend/src/components/ui/Badge.tsx), "
+"[`StatStrip`](../../apps/frontend/src/components/ui/StatStrip.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "A dot carries the colour; the words say the same"
+msgstr "圆点带颜色，文字说明同样的状态"
+
+#: ../developer/web-parts.md
+msgid "A data table"
+msgstr "数据表格"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), "
+"[`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts), "
+"[`SortMark`](../../apps/frontend/src/components/ui/SortMark.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"The box scrolls sideways, and a button beside the headings goes on to the"
+" columns out of view"
+msgstr "容器可横向滚动，列标题旁的按钮会滚动到尚未显示的列"
+
+#: ../developer/web-parts.md
+msgid "The menu of a section, such as Settings and Admin"
+msgstr "分区的菜单，例如 Settings 和 Admin"
+
+#: ../developer/web-parts.md
+msgid "[`SectionSidebar`](../../apps/frontend/src/components/features/agents/sidebar/SectionSidebar.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "The bar beside the current row slides to the next one"
+msgstr "当前行旁的竖条会滑到下一行"
+
+#: ../developer/web-parts.md
+msgid "A button that is only an icon"
+msgstr "只有图标的按钮"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`IconButton`](../../apps/frontend/src/components/ui/IconButton.tsx), "
+"[`RefreshButton`](../../apps/frontend/src/components/ui/RefreshButton.tsx),"
+" [`RowMenu`](../../apps/frontend/src/components/ui/RowMenu.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"32px, or 44px under a finger. `RowMenu` holds a row's less frequent "
+"actions"
+msgstr "32px，触摸屏上为 44px。`RowMenu` 放一行中不常用的操作"
+
+#: ../developer/web-parts.md
+msgid "A button with words that opens a menu"
+msgstr "打开菜单的文字按钮"
+
+#: ../developer/web-parts.md
+msgid "[`MenuButton`](../../apps/frontend/src/components/ui/MenuButton.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"For the ways to do one thing, such as Export. `note` is a line that holds"
+" for all of them"
+msgstr "用于同一件事的几种做法，例如 Export。`note` 是一行对所有选项都适用的说明"
+
+#: ../developer/web-parts.md
+msgid "Copying"
+msgstr "复制"
+
+#: ../developer/web-parts.md
+msgid "[`CopyButton`](../../apps/frontend/src/components/ui/CopyButton.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "`useCopy` in `CopyFeedback.tsx` for a button of its own"
+msgstr "按钮样式不同时，使用 `CopyFeedback.tsx` 中的 `useCopy`"
+
+#: ../developer/web-parts.md
+msgid "A script, an output or a record"
+msgstr "脚本、输出或记录"
+
+#: ../developer/web-parts.md
+msgid "[`CodeBox`](../../apps/frontend/src/components/ui/CodeBox.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Scrolls once it is too long, and Tab then stops at it"
+msgstr "内容过长时可以滚动，这时 Tab 键会停在它上面"
+
+#: ../developer/web-parts.md
+msgid "The head of a side pane"
+msgstr "侧边面板的顶部"
+
+#: ../developer/web-parts.md
+msgid "[`PaneHeader`](../../apps/frontend/src/components/ui/PaneHeader.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "What scrolls on its own"
+msgstr "自行滚动的区域"
+
+#: ../developer/web-parts.md
+msgid "[`ScrollArea`](../../apps/frontend/src/components/ui/ScrollArea.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"Its ends stretch and spring back where the system does that. A box with a"
+" `max-h-*` inside a page does not use it"
+msgstr "在系统支持的地方，滚动到两端时会拉伸并回弹。页面里带 `max-h-*` 的方框不使用它"
+
+#: ../developer/web-parts.md
+msgid "An icon"
+msgstr "图标"
+
+#: ../developer/web-parts.md
+msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md:94
+msgid ""
+"Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
+"and every part keeps still for a reader who asked for less of it. A part "
+"that lacks something gets a new property; it is not copied."
+msgstr ""
+"动效来自 "
+"[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
+
+#: ../developer/web-parts.md:98
+msgid ""
+"An admin page is an "
+"[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
+"A read of it that failed is a `ReadNotice`, which says so when the page "
+"still shows the answer from before. A list read page by page is read by "
+"`useCursorPages` and ends with `LoadMore`, or has an `OffsetPager` where "
+"the page is an offset into it. Its filters are kept in the address by "
+"`useQueryFilters`. Where a row opens in a drawer, its third argument "
+"names the open row, and Back then closes the drawer."
+msgstr ""
+"管理后台的页面是一个 "
+"[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx)。读取失败时显示"
+" `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表由 `useCursorPages` "
+"读取，末尾是 `LoadMore`；按偏移量分页的列表使用 `OffsetPager`。列表的筛选条件由 `useQueryFilters` "
+"保存在地址中。如果一行在抽屉中打开，它的第三个参数给出打开的行，浏览器的后退按钮会关闭抽屉。"
+
+#: ../developer/web-parts.md:105
+msgid ""
+"A list that is a page of its own is put together from "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)."
+" `ListHead` is the title with its actions and tabs. Under it a `ListArea`"
+" holds the `ListToolbar` and the `ListTable`:"
+msgstr ""
+"自成一页的列表由 "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)"
+" 中的部件拼成。`ListHead` 是标题以及它的操作和标签页。它下面的 `ListArea` 包含 `ListToolbar` 和 "
+"`ListTable`："
+
+#: ../developer/web-parts.md:110
+msgid ""
+"The toolbar is one line: the search, the views, and at the far end Filter"
+" and Refresh. Whatever else narrows or orders the list is a `ListFilter`,"
+" made by `choiceFilter`, `textFilter` or `linkFilter`. It stands in the "
+"panel behind Filter, applies at once, and is named under the bar while it"
+" applies."
+msgstr ""
+"工具栏只有一行：搜索框、视图，以及最右侧的 Filter 和 Refresh。其他用来缩小列表范围或改变顺序的条件都是 "
+"`ListFilter`，由 `choiceFilter`、`textFilter` 或 `linkFilter` 生成。它们位于 Filter "
+"打开的面板中，选择后立即生效，生效期间显示在工具栏下方。"
+
+#: ../developer/web-parts.md:114
+msgid ""
+"The table has the outline, the failure and the empty list too. While "
+"other rows are read, the ones on screen stay, dimmed. A row opens where "
+"its `RowName` leads, wherever it is pressed: a page, or a `Drawer` whose "
+"entry is in the address."
+msgstr ""
+"表格还负责加载轮廓、读取失败和空列表的显示。读取其他行时，屏幕上的行会变暗但保留在原处。按下一行的任意位置，都会打开该行 `RowName` "
+"指向的内容：一个页面，或者一个 `Drawer`，后者打开的条目会记录在地址中。"
+
+#: ../developer/web-parts.md:118
+msgid ""
+"A column with `folds` goes in a narrower list. The Tailwind variants "
+"`list-narrow` and `list-phone` follow the width of the `ListArea`, not of"
+" the window, because the sidebar can be open, closed or dragged."
+msgstr ""
+"带有 `folds` 的列在较窄的列表中会隐藏。Tailwind 变体 `list-narrow` 和 `list-phone` 依据的是 "
+"`ListArea` 的宽度，而不是窗口的宽度，因为侧边栏可以打开、关闭或拖动。"
+
+#: ../developer/web-parts.md:121
+msgid "`ListStale` stands over rows from an earlier read once a later one failed."
+msgstr "如果后来的一次读取失败，`ListStale` 会显示在先前读取的行上方。"
+
+#: ../developer/web-parts.md:122
+msgid ""
+"`ListWordsProvider` gives the parts their words on a page in the "
+"administrator's language."
+msgstr "在使用管理员语言的页面上，`ListWordsProvider` 为这些部件提供文字。"
+
+#: ../developer/web-parts.md:125
+msgid ""
+"Values that an administrator changes use the parts in "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)."
+" "
+"[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" holds the unsaved changes of one editor. It knows a setting by its "
+"document and key, and saves through one function of the type `Save` "
+"([`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)),"
+" so it does not know where a value is stored. `SettingRow` is one "
+"setting, whose control can always be edited. `ValueEditing` adds the bar "
+"of unsaved changes, the review before a save, Undo after it, and the "
+"question before the page is left. What a setting needs beside its value, "
+"such as a unit, the names of its choices or what follows from a change, "
+"is a field of `SettingField`."
+msgstr ""
+"管理员修改的值使用 "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)"
+" "
+"中的部件。[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" 保存一个编辑器中尚未保存的修改。它用文档和键来识别一项设置，并通过一个类型为 `Save` "
+"的函数（[`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)）保存，因此不知道值存放在哪里。`SettingRow`"
+" 是一项设置，它的控件随时可以编辑。`ValueEditing` "
+"加上未保存修改的浮条、保存前的核对、保存后的撤销，以及离开页面前的询问。一项设置除了值以外需要的内容，例如单位、选项的名称或修改的后果，都是 "
+"`SettingField` 的字段。"
+
+#: ../developer/web-parts.md:137
+msgid ""
+"The pages of Admin → Settings are drawn from what `GET "
+"/admin/agent/configuration` publishes, so a new setting is declared on "
+"the server "
+"([`settings_pages`](../../apps/backend/cloud_agent/settings_pages)) and "
+"needs nothing here. One layout draws every subject, with one editor, so a"
+" change that is not saved stays while the administrator goes from one "
+"subject to another."
+msgstr ""
+"Admin → Settings 的页面根据 `GET /admin/agent/configuration` "
+"发布的内容绘制，所以新设置在服务器上声明（[`settings_pages`](../../apps/backend/cloud_agent/settings_pages)），这里不需要改动。所有主题由同一个布局绘制，共用一个编辑器，所以管理员在主题之间切换时，未保存的修改会保留。"
+
+#: ../developer/web-parts.md:143
+msgid "What parts and pages do is shared too:"
+msgstr "组件和页面的行为也是共用的："
+
+#: ../developer/web-parts.md
+msgid "What a page reads from the server"
+msgstr "页面从服务器读取的内容"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), "
+"[`useRead`](../../apps/frontend/src/components/providers/useRead.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"The first declares a read once. The second shows it: the last answer at "
+"once, a new one behind it, and both the old answer and the error where "
+"that fails. [`reads.json`](../../apps/frontend/src/config/reads.json) "
+"lists the modules that still read in their own way. Do not add to it"
+msgstr ""
+"前者只声明一次读取。后者负责显示：先显示上次的结果，同时在后台重新读取；读取失败时，原来的结果和错误都会显示。[`reads.json`](../../apps/frontend/src/config/reads.json)"
+" 列出仍用自己的方式读取的模块，不要再往里添加"
+
+#: ../developer/web-parts.md
+msgid "A button that sends a request"
+msgstr "发送请求的按钮"
+
+#: ../developer/web-parts.md
+msgid "[`useAction`](../../apps/frontend/src/lib/useAction.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"One request at a time, whether it is out, and why it failed. In a list, "
+"`busy === row.id` marks the row. `leaving()` keeps the button busy while "
+"the browser goes to another page"
+msgstr ""
+"同一时间只发一个请求，并给出请求是否在进行、为什么失败。在列表中，用 `busy === row.id` "
+"标出对应的行。浏览器转到另一个页面期间，`leaving()` 让按钮保持忙碌"
+
+#: ../developer/web-parts.md
+msgid "A button whose request is out"
+msgstr "请求正在进行的按钮"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx) with `busy`,"
+" and with `held` while another is out"
+msgstr ""
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx) 加 "
+"`busy`；等待另一个请求时加 `held`"
+
+#: ../developer/web-parts.md
+msgid ""
+"In a list, `busy={busy === row.id} held={busy !== false}`. "
+"`SegmentedControl` takes `held` for the same. A button that still writes "
+"its classes out has `ui-button-held` with `aria-disabled`, and its "
+"handler checks `busy` first"
+msgstr ""
+"在列表中写 `busy={busy === row.id} held={busy !== false}`。`SegmentedControl` "
+"也用 `held` 表示同样的状态。仍然直接写类的按钮用 `ui-button-held` 加 `aria-disabled`，它的处理函数先检查"
+" `busy`"
+
+#: ../developer/web-parts.md
+msgid "Focus after a row or a button has gone"
+msgstr "一行或一个按钮消失之后的焦点"
+
+#: ../developer/web-parts.md
+msgid "[`useRefocus`](../../apps/frontend/src/lib/useRefocus.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "It takes the `data-focus` of the controls to try, in order"
+msgstr "传入要依次尝试的控件的 `data-focus`"
+
+#: ../developer/web-parts.md
+msgid "Reading again every few seconds"
+msgstr "每隔几秒重新读取"
+
+#: ../developer/web-parts.md
+msgid "[`usePoll`](../../apps/frontend/src/lib/usePoll.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"Stops while the page is hidden, and has one read out at a time. "
+"`pollWhileVisible` is for a pace that each answer sets"
+msgstr "页面隐藏时停止，同一时间只有一次读取。间隔由每次应答决定时，使用 `pollWhileVisible`"
+
+#: ../developer/web-parts.md
+msgid "A time that runs"
+msgstr "持续变化的时间"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`useLiveClock`, `LiveText`](../../apps/frontend/src/lib/liveClock.ts), "
+"[`useNow`](../../apps/frontend/src/lib/useNow.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"One timer for the page, so times side by side change together. `useNow` "
+"is for a time to compare with a date"
+msgstr "整个页面共用一个定时器，所以并排的时间会同时变化。`useNow` 给出用来和日期比较的当前时间"
+
+#: ../developer/web-parts.md
+msgid "A value once it stands still"
+msgstr "停止变化之后的值"
+
+#: ../developer/web-parts.md
+msgid "[`useSettledValue`](../../apps/frontend/src/lib/useSettledValue.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "A choice the browser keeps"
+msgstr "由浏览器保存的选择"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`accountSetting`, "
+"`browserSetting`](../../apps/frontend/src/lib/storedSetting.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"The first is each account's own; the second is for everyone in this "
+"browser. `accountFlag` and `browserFlag` are for on and off"
+msgstr "前者按账号分别保存；后者由使用这个浏览器的所有人共用。`accountFlag` 和 `browserFlag` 用于开关"
+
+#: ../developer/web-parts.md
+msgid "The width of the window, or a finger"
+msgstr "窗口宽度，或是否为触摸操作"
+
+#: ../developer/web-parts.md
+msgid "[`useMediaQuery`](../../apps/frontend/src/lib/useMediaQuery.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Keeping the newest row in view"
+msgstr "让最新的一行保持可见"
+
+#: ../developer/web-parts.md
+msgid "[`useFollowEnd`](../../apps/frontend/src/lib/useFollowEnd.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"A reader who scrolled up stays where they are. Chat and the Trajectory "
+"have hooks of their own on the same parts, in "
+"[`scroll.ts`](../../apps/frontend/src/lib/scroll.ts)"
+msgstr ""
+"向上滚动过的读者会停在原处。聊天和 Trajectory 各有自己的 hook，都基于 "
+"[`scroll.ts`](../../apps/frontend/src/lib/scroll.ts) 中的同一套代码"
+
+#: ../developer/web-parts.md
+msgid "Something placed below a read"
+msgstr "位于待读取内容下方的部分"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`BelowRead`, "
+"`useDrawn`](../../apps/frontend/src/components/ui/BelowRead.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "It waits up to three seconds, so an answer does not push it down"
+msgstr "最多等待三秒，这样后到的应答不会把它往下推"
+
+#: ../developer/web-parts.md
+msgid "Closing a popup"
+msgstr "关闭弹出层"
+
+#: ../developer/web-parts.md
+msgid ""
+"[`useDismissOutside`](../../apps/frontend/src/components/ui/useDismissOutside.ts),"
+" [`usePopupMenu`](../../apps/frontend/src/components/ui/usePopupMenu.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"`usePopupMenu` is everything a menu needs: its keys, its place and how it"
+" closes"
+msgstr "`usePopupMenu` 包含菜单需要的一切：按键、位置和关闭方式"
+
+#: ../developer/web-parts.md
+msgid "A press while the page moves"
+msgstr "页面移动时的点击"
+
+#: ../developer/web-parts.md
+msgid "[`holdPresses`](../../apps/frontend/src/lib/heldPress.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"A click goes to what was pressed, though it moved before the release. The"
+" task list and Chat use it"
+msgstr "即使目标在松开之前移动了，点击仍然作用于按下时的目标。任务列表和聊天使用它"
+
+#: ../developer/web-parts.md
+msgid "Moving through a list with the keyboard"
+msgstr "用键盘在列表中移动"
+
+#: ../developer/web-parts.md
+msgid "[`listKeys`](../../apps/frontend/src/components/ui/listKeys.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"`isComposingText` in `keyboardShortcuts.ts` tells a key that belongs to "
+"an input method"
+msgstr "`keyboardShortcuts.ts` 中的 `isComposingText` 判断按键是否属于输入法"
+
+#: ../developer/web-parts.md
+msgid "Files dropped on a box"
+msgstr "拖放到输入框的文件"
+
+#: ../developer/web-parts.md
+msgid "[`useFileDrop`](../../apps/frontend/src/components/features/agents/attachments/useFileDrop.ts)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid "Drawing a change as a movement"
+msgstr "把变化画成移动"
+
+#: ../developer/web-parts.md
+msgid "[`AroundChange`](../../apps/frontend/src/lib/aroundChange.tsx)"
+msgstr ""
+
+#: ../developer/web-parts.md
+msgid ""
+"With `glide.ts` for what moves, `fade.ts` for what comes and goes, and "
+"`exitGhost.tsx` for what has left the page"
+msgstr "`glide.ts` 用于移动的内容，`fade.ts` 用于出现和消失的内容，`exitGhost.tsx` 用于已经离开页面的内容"
+
+#: ../developer/web-parts.md:164
+msgid ""
+"Tests beside the parts and in `src/design/tests` read the source and fail"
+" on a copy made by hand. Each lists the few places that differ on "
+"purpose, with the reason. Add to such a list only for a control that is "
+"something else."
+msgstr ""
+"部件旁边和 `src/design/tests` "
+"中的测试会读取源码，发现手写的副本就会失败。每个测试都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加入列表。"
+
