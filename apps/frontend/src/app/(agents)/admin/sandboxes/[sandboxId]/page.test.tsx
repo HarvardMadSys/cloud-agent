@@ -357,6 +357,7 @@ describe('the page of a sandbox', () => {
   it('shows what it uses of its limits, with every reading behind a fold', async () => {
     serve({
       state: 'running',
+      created_at: '2026-10-08T06:56:00Z',
       disk_limit_mib: 20_480,
       terminal_count: 0,
       terminal_count_observed_at: '2026-10-10T09:57:00Z',
@@ -377,7 +378,7 @@ describe('the page of a sandbox', () => {
     expect(fact('CPU measured over')).toHaveTextContent('30 s');
     expect(fact('Sampled')).toHaveTextContent('Oct 10, 2026, 5:59:55 AM EDT');
     expect(fact('Limits set')).toHaveTextContent('2 CPU, 4g memory, 20 GiB disk');
-    expect(fact('Sandbox’s age')).toHaveTextContent('1h 0m');
+    expect(fact('Sandbox’s age')).toHaveTextContent(/^2d 3h 4m \ds$/);
     expect(fact('Container ID')).toHaveTextContent('container-sandbox/one');
   });
 
@@ -990,6 +991,63 @@ describe('a page kept from the last visit', () => {
     expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show more events' }));
     expect(await screen.findByText('Out of reach')).toBeInTheDocument();
+  });
+
+  describe('of a sandbox that the server no longer has', () => {
+    const notFound = new APIError('NOT_FOUND', 'Sandbox not found.', 404);
+    const nothingLeft = () => {
+      const head = screen.getByRole('heading', { name: 'Sandbox', level: 1 }).closest('header')!;
+      expect(head).not.toHaveTextContent(/Fix login|Idle/);
+      const buttons = within(head).getAllByRole('button');
+      expect(buttons.map((it) => it.getAttribute('aria-label') ?? it.textContent)).toEqual([
+        'Copy sandbox ID',
+        'Refresh',
+      ]);
+      expect(screen.getByText('Sandbox not found.')).toBeInTheDocument();
+      expect(screen.queryByText(/previous read|Loading the sandbox/)).toBeNull();
+      expect(screen.queryByText('Main task')).toBeNull();
+      expect(screen.getByRole('region', { name: 'History' })).toHaveTextContent('Audit log');
+    };
+
+    it('has nothing of it, on the visits after that either', async () => {
+      serve({ state: 'running' });
+      const visit = await open();
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      visit.unmount();
+      vi.mocked(getAdminSandboxHistory).mockRejectedValue(notFound);
+      vi.mocked(getAdminSandbox).mockRejectedValue(notFound);
+      const again = render(<AdminSandboxPage />);
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+      await act(async () => {});
+      nothingLeft();
+      again.unmount();
+      render(<AdminSandboxPage />);
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+      expect(screen.queryByText('Main task')).toBeNull();
+      await act(async () => {});
+      nothingLeft();
+    });
+
+    it('says so as soon as one read does, and until one has it again', async () => {
+      fakePollTimers();
+      serve({ state: 'running' });
+      render(<AdminSandboxPage />);
+      await act(async () => {});
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      vi.mocked(getAdminSandbox).mockRejectedValue(notFound);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      nothingLeft();
+      const next = deferred<AdminSandboxDetail>();
+      vi.mocked(getAdminSandbox).mockReturnValueOnce(next.promise);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      nothingLeft();
+      await act(async () => next.reject(new Error('Out of reach')));
+      nothingLeft();
+      serve({ state: 'running' });
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      expect(screen.queryByText('Sandbox not found.')).toBeNull();
+    });
   });
 
   it('clears history data when the server rejects current admin access', async () => {

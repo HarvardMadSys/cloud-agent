@@ -5,7 +5,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { SANDBOX_EVENTS } from '../../reads/sandboxes';
-import { accessDenied } from '../../shared';
+import { accessDenied, notFound } from '../../shared';
 
 import { mergeRefresh } from './historyEvents';
 import type { SandboxHistoryState } from './useSandboxHistory';
@@ -25,10 +25,11 @@ export function useDeletionPoll(
     setHistory,
     setLoadError,
     setOutdated,
+    setGone,
     setDenied,
   }: Pick<
     SandboxHistoryState,
-    'denied' | 'setHistory' | 'setLoadError' | 'setOutdated' | 'setDenied'
+    'denied' | 'setHistory' | 'setLoadError' | 'setOutdated' | 'setGone' | 'setDenied'
   >,
 ): void {
   useEffect(() => {
@@ -47,9 +48,19 @@ export function useDeletionPoll(
           setDenied(true);
         } else {
           setLoadError(`Deletion status refresh failed. ${getErrorMessage(cause)}`);
+          if (notFound(cause)) setGone(true);
         }
       }
       return DELETE_POLL_MS;
     }, DELETE_POLL_MS);
-  }, [deletionPending, denied, sandboxId, setHistory, setLoadError, setOutdated, setDenied]);
+  }, [
+    deletionPending,
+    denied,
+    sandboxId,
+    setHistory,
+    setLoadError,
+    setOutdated,
+    setGone,
+    setDenied,
+  ]);
 }

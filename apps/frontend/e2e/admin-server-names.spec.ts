@@ -130,47 +130,94 @@ test('the list of turns has what a turn used on a line each', async ({ page }) =
     expect(await linesOf(page, text), text).toBe(1);
 });
 
+/**
+ * The rows are of these people, whom no other read of the console has. They are read once what
+ * this returns is called.
+ */
+async function servePeople(page: Page, people: { user_name: string | null; label?: string }[]) {
+  const ids = people.map((_, index) => `usr_listed_${index}`);
+  await serve(page, ids);
+  const [someone] = (answerTo('accounts', 'few') as { accounts: Rows }).accounts;
+  const accounts = people.map((person, index) => ({
+    ...someone,
+    id: ids[index],
+    identity: { ...(someone.identity as object), label: `person-${index}@example.org`, ...person },
+  }));
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/v1\/admin\/accounts\/lookup\?/, async (route) => {
+    await held;
+    await route.fulfill({ json: { accounts } });
+  });
+  return answer;
+}
+
+/** How high each row of the list is, once it has rows. */
+async function heights(page: Page) {
+  const table = page.getByRole('table');
+  await expect(table.getByRole('rowheader')).not.toHaveCount(0);
+  return table
+    .getByRole('row')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+}
+
 const PEOPLE = ['Ben Carter', 'Deniz Aydın', 'Christopher Whitfield'];
+const LONG_NAMES = [
+  'a.very.long.address.of.a.researcher.in.the.laboratory@computation.example.org',
+  'Wolfeschlegelsteinhausenbergerdorff',
+];
 
 for (const [list, path] of [
   ['sandboxes', '/admin/sandboxes'],
   ['turns', '/admin/activity?level=turns'],
   ['tasks', '/admin/activity'],
-] as const)
+] as const) {
   test(`a narrow list of ${list} has every person by the whole name, and no row grows for it`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1024, height: 900 });
-    const ids = PEOPLE.map((_, index) => `usr_listed_${index}`);
-    await serve(page, ids);
-    const [someone] = (answerTo('accounts', 'few') as { accounts: Rows }).accounts;
-    const accounts = ids.map((id, index) => ({
-      ...someone,
-      id,
-      identity: { ...(someone.identity as object), user_name: PEOPLE[index] },
-    }));
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route(/\/v1\/admin\/accounts\/lookup\?/, async (route) => {
-      await held;
-      await route.fulfill({ json: { accounts } });
-    });
+    const answer = await servePeople(
+      page,
+      PEOPLE.map((user_name) => ({ user_name })),
+    );
     await page.goto(path);
-    const table = page.getByRole('table');
-    const heights = () =>
-      table
-        .getByRole('row')
-        .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-    await expect(table.getByRole('rowheader')).not.toHaveCount(0);
-    const before = await heights();
+    const before = await heights(page);
     answer();
     for (const name of PEOPLE) {
-      const words = table.getByText(name, { exact: true }).first();
+      const words = page.getByRole('table').getByText(name, { exact: true }).first();
       await expect(words).toBeVisible();
       expect(await words.evaluate((it) => it.scrollWidth <= it.clientWidth), name).toBe(true);
     }
-    expect(await heights()).toEqual(before);
+    expect(await heights(page)).toEqual(before);
   });
+
+  test(`a very long name in a narrow list of ${list} ends after two lines, and its card has the whole`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    const [email, user_name] = LONG_NAMES;
+    const people = [{ user_name: null, label: email }, { user_name }, { user_name: PEOPLE[0] }];
+    const answer = await servePeople(page, people);
+    await page.goto(path);
+    const before = await heights(page);
+    answer();
+    for (const name of LONG_NAMES) {
+      const words = page.getByRole('table').getByText(name, { exact: true }).first();
+      await expect(words).toBeVisible();
+      expect(await words.evaluate((it) => it.scrollHeight > it.clientHeight), name).toBe(true);
+      const card = page.locator('[data-account-card]');
+      await words.hover();
+      await expect(card).toContainText(name);
+      await page.mouse.move(0, 0);
+      await expect(card).toBeHidden();
+      await words.locator('xpath=ancestor::a').focus();
+      await expect(card).toContainText(name);
+      await page.keyboard.press('Escape');
+      await expect(card).toBeHidden();
+    }
+    expect(await heights(page)).toEqual(before);
+  });
+}
 
 test('a narrow list of sandboxes has the share of the memory without its bar', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -299,8 +299,11 @@ function stateOf(
   return null;
 }
 
-/** Two are as high as a row's name and the line under it, so that no row grows as they arrive. */
-const TWO_LINES = 'leading-[1.1875rem] [overflow-wrap:anywhere]';
+/**
+ * Two are as high as a row's name and the line under it, so that no row grows as they arrive. The
+ * card has the whole of a longer one.
+ */
+const TWO_LINES = 'line-clamp-2 leading-[1.1875rem] [overflow-wrap:anywhere]';
 
 /**
  * Where the two do not fit on one line, the second gives way first, and goes once only a few
@@ -392,7 +395,7 @@ export function AccountName({
   withContact?: boolean;
   /** The email or ID whole, on lines of its own: for a fact that is this account alone. */
   stacked?: boolean;
-  /** In a column of a list: a name too long for one line goes on to the next, and is not cut. */
+  /** In a column of a list: a name too long for one line takes two, and is cut after them. */
   wraps?: boolean;
   /** Classes that make the name and its initial larger to press, where the place has the room. */
   reach?: string;
