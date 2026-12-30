@@ -94,6 +94,9 @@ export default function CloudLabAutoscaling({
   const [snapshot, setSnapshot] = useState<CloudLabAutoscalingSnapshot | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
+  /** Why the last read failed, which the next one clears. */
+  const [readError, setReadError] = useState<string | null>(null);
+  /** Why the draft cannot be saved, which stands until the draft changes. */
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -147,7 +150,8 @@ export default function CloudLabAutoscaling({
         const next = await getCloudLabAutoscaling(controller.signal);
         if (!mounted.current || generation !== loadGeneration.current) return;
         acceptSnapshot(next, replaceDraft);
-        setError(null);
+        setReadError(null);
+        if (replaceDraft) setError(null);
       } catch (nextError) {
         if (
           !mounted.current ||
@@ -155,7 +159,7 @@ export default function CloudLabAutoscaling({
           (nextError instanceof DOMException && nextError.name === 'AbortError')
         )
           return;
-        setError(getErrorMessage(nextError));
+        setReadError(getErrorMessage(nextError));
       } finally {
         if (reading.current === controller) reading.current = null;
         if (mounted.current && generation === loadGeneration.current) setLoading(false);
@@ -273,7 +277,7 @@ export default function CloudLabAutoscaling({
         {header(false)}
         <RetryNotice
           className="text-sm"
-          message={error ?? 'Auto-scaling settings are unavailable.'}
+          message={readError ?? 'Auto-scaling settings are unavailable.'}
           label="Retry"
           onRetry={() => void load(true)}
         />
@@ -344,6 +348,7 @@ export default function CloudLabAutoscaling({
       const next = await updateCloudLabAutoscaling(request);
       if (!mounted.current) return { saved: false };
       acceptSnapshot(next, true);
+      setReadError(null);
       setSaved(true);
       return { saved: true };
     } catch (nextError) {
@@ -422,6 +427,7 @@ export default function CloudLabAutoscaling({
             />
           ) : (
             <CloudLabExperimentSettings
+              catalog={catalog}
               configuration={policy.configuration}
               required={configurationStarted && !isPausing}
               nodeTypes={nodeTypesDraft}
@@ -445,6 +451,7 @@ export default function CloudLabAutoscaling({
 
           <AutoscalingSaveControls
             revision={policy.revision}
+            readError={readError}
             error={error}
             conflict={conflict}
             saved={saved}

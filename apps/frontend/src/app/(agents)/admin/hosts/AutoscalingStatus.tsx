@@ -5,6 +5,7 @@ import { SECTION_HEADING } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 
 import { Time } from '../shared';
+import { Cooldown, SERVER_TURNS } from './autoscaling-ui';
 import { formatDecision, memberSlots } from './autoscalingPolicy';
 import { FINE_PRINT, HeadingAbout } from '../console';
 import { Reasons } from './compute-ui';
@@ -17,9 +18,7 @@ const MEMBER_TONES = {
   released: 'neutral',
 } as const;
 
-/** The formula the controller sizes each member's slots with: `desired_slots_v1`. */
-const SLOT_FORMULA =
-  'A server’s slots come from its latest capacity report: min(floor(0.75 × logical cores ÷ 2), floor((RAM GiB − 8) ÷ 4), 128), and at least 2.';
+const SLOTS = `A server’s slots, the turns it runs at once, come from its latest capacity report. ${SERVER_TURNS}`;
 
 /** The pool as the control plane last observed it: counts, queue, last decision and members. */
 export default function AutoscalingStatus({
@@ -36,7 +35,7 @@ export default function AutoscalingStatus({
   return (
     <section aria-label="Auto-scaling status" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
-        <HeadingAbout name="Current status" about={SLOT_FORMULA}>
+        <HeadingAbout name="Current status" about={SLOTS}>
           <h3 className={SECTION_HEADING}>Current status</h3>
         </HeadingAbout>
         <span className="text-xs text-muted">
@@ -73,15 +72,7 @@ export default function AutoscalingStatus({
           </>
         </Fact>
         <Fact label="Cooldown">
-          <>
-            {snapshot.runtime.cooldown_until ? (
-              <>
-                Until <Time value={snapshot.runtime.cooldown_until} />
-              </>
-            ) : (
-              'Inactive'
-            )}
-          </>
+          <Cooldown until={snapshot.runtime.cooldown_until} />
         </Fact>
       </Facts>
       <Reasons reasons={blockedReasons} />

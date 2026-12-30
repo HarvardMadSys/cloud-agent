@@ -1,7 +1,9 @@
 import { FormField } from '@/components/ui/FormField';
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
+import { useLiveClock } from '@/lib/liveClock';
 
 import { useFieldsLocked } from '../settings/fieldsLocked';
+import { Time } from '../shared';
 import { FORM_ROW, inputClass } from './compute-ui';
 
 /** Providers that can grow the auto-scaling pool, in the order offered. */
@@ -40,6 +42,21 @@ export function connectionOptions(connections: ComputeConnection[]) {
       disabled: connection.status !== 'verified',
     })),
   ];
+}
+
+/** How the controller sizes a server: `desired_slots_v1`. */
+export const SERVER_TURNS =
+  'Each runs 3 turns for every 8 logical cores, or 1 for every 4 GiB of memory after the first 8, whichever is fewer, and at most 128. One too small for 2 turns gets no limit.';
+
+/** The controller keeps the time after it has passed. */
+export function Cooldown({ until, form }: { until: string | null; form?: 'short' }) {
+  const waits = useLiveClock(() => Date.parse(until ?? '') > Date.now());
+  if (until === null || !waits) return <>None</>;
+  return (
+    <>
+      Until <Time value={until} form={form} />
+    </>
+  );
 }
 
 export function NumericField({

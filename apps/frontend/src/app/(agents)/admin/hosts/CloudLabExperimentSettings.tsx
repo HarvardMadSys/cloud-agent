@@ -5,6 +5,7 @@ import {
   getCloudLabPreferredNodes,
   type CloudLabAutoscalingConfiguration,
   type CloudLabPreferredNodesSnapshot,
+  type ComputeCatalog,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { usePoll } from '@/lib/usePoll';
@@ -12,7 +13,7 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
-import { NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-ui';
+import { fieldDefault, NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-ui';
 import { Time } from '../shared';
 import { HeadingAbout } from '../console';
 import { useFieldsLocked } from '../settings/fieldsLocked';
@@ -173,6 +174,7 @@ function PreferredNodeInventory({
 
 /** The CloudLab experiment each auto-scaled Host is created from. */
 export default function CloudLabExperimentSettings({
+  catalog,
   configuration,
   required,
   nodeTypes,
@@ -183,6 +185,7 @@ export default function CloudLabExperimentSettings({
   onBindings,
   onError,
 }: {
+  catalog: ComputeCatalog;
   configuration: CloudLabAutoscalingConfiguration;
   required: boolean;
   nodeTypes: string;
@@ -197,6 +200,7 @@ export default function CloudLabExperimentSettings({
 }) {
   const locked = useFieldsLocked();
   const selectedType = selectedNodeType(bindings, nodeTypeBinding);
+  const durationDefault = fieldDefault(catalog, 'cloudlab', 'duration');
 
   function choosePreferredNode(nodeType: string) {
     try {
@@ -275,7 +279,9 @@ export default function CloudLabExperimentSettings({
         </FormField>
         <NumericField
           label="Initial duration (hours)"
-          value={configuration.duration ?? 4}
+          value={
+            configuration.duration ?? (typeof durationDefault === 'number' ? durationDefault : 4)
+          }
           min={1}
           max={168}
           onChange={(value) => onConfiguration((current) => ({ ...current, duration: value }))}

@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 // Every test runs in a browser set to Chinese, whose own dates read 2026/12/10, and in New York,
 // five hours behind UTC in December.
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -43,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function chooseChinese() {
@@ -99,6 +100,8 @@ describe('an English page', () => {
   });
 
   it("says the autoscaling pool's times in the viewer's zone, as every other page does", () => {
+    // A cooldown is said until it ends.
+    vi.useFakeTimers({ now: Date.parse(NOON) - 60_000 });
     const snapshot = {
       runtime: {
         observed_at: NOON,
@@ -124,6 +127,9 @@ describe('an English page', () => {
     for (const time of times) {
       expect(time).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
     }
+    // The controller keeps the time after it has passed.
+    act(() => vi.advanceTimersByTime(2 * 60_000));
+    expect(within(status).getByText('Cooldown').closest('div')).toHaveTextContent('CooldownNone');
   });
 });
 

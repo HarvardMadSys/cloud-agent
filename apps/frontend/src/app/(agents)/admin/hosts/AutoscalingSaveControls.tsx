@@ -4,11 +4,12 @@ import { Notice } from '../console';
 import { useFieldsLocked } from '../settings/fieldsLocked';
 
 /**
- * The form's error, conflict and saved notices, the revision, and while
- * editing, Cancel and Review changes.
+ * The errors of the last read and of the form, the conflict and saved notices, the revision, and
+ * while editing, Cancel and Review changes.
  */
 export default function AutoscalingSaveControls({
   revision,
+  readError,
   error,
   conflict,
   saved,
@@ -23,6 +24,7 @@ export default function AutoscalingSaveControls({
   load,
 }: {
   revision: number;
+  readError: string | null;
   error: string | null;
   conflict: boolean;
   saved: boolean;
@@ -41,6 +43,9 @@ export default function AutoscalingSaveControls({
   const locked = useFieldsLocked();
   return (
     <>
+      <Notice error className="my-3">
+        {readError}
+      </Notice>
       <Notice error className="my-3">
         {error}
       </Notice>

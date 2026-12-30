@@ -299,7 +299,7 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByText(/6 applied \/ 6 desired/)).toBeInTheDocument();
     expect(screen.getByText(/Registered by each node at first boot/)).toBeInTheDocument();
     expect(openAbout('Current status')).toHaveTextContent(
-      /latest capacity report: .*0\.75 × logical cores/,
+      /latest capacity report\. Each runs 3 turns for every 8 logical cores.* One too small for 2 turns gets no limit\./,
     );
     expect(openAbout('Request renewal automatically')).toHaveTextContent(
       'is not moved to a new node when its renewal is refused',
@@ -916,6 +916,56 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
     startEditing(CARD);
     expect(project).toBeEnabled();
+  });
+
+  it('keeps why a draft is refused while later reads fail and succeed again', async () => {
+    fakePollTimers();
+    vi.mocked(api.updateCloudLabAutoscaling).mockRejectedValue(
+      new APIError('invalid', 'The project is unknown.', 422),
+    );
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
+    const project = screen.getByLabelText('CloudLab project');
+    fireEvent.change(project, { target: { value: 'MY-DRAFT' } });
+    save();
+    const review = screen.getByRole('dialog', { name: 'Review changes' });
+    await within(review).findByRole('alert');
+    fireEvent.click(within(review).getByRole('button', { name: 'Back to editing' }));
+    const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
+    expect(alerts()).toEqual(['The project is unknown.']);
+
+    vi.mocked(api.getCloudLabAutoscaling).mockRejectedValueOnce(new Error('Not reachable'));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(alerts()).toEqual(['Not reachable', 'The project is unknown.']);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(alerts()).toEqual(['The project is unknown.']);
+
+    fireEvent.change(project, { target: { value: 'ANOTHER' } });
+    expect(alerts()).toEqual([]);
+  });
+
+  it.each([
+    ['the saved CloudLab default', 16, 16],
+    ['4 hours where the catalog has no default', undefined, 4],
+  ])('shows %s for a policy without a duration', async (_, saved, shown) => {
+    const current = autoscaling();
+    const { duration: _duration, ...configuration } = current.policy.configuration;
+    vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue({
+      ...current,
+      policy: { ...current.policy, configuration },
+    });
+    const [cloudlab] = catalog.providers;
+    const field = { key: 'duration', label: 'Initial duration (hours)', type: 'number' } as const;
+    const fields = [...cloudlab.fields, { ...field, default: saved }];
+    render(
+      <CloudLabAutoscaling
+        catalog={{ ...catalog, providers: [{ ...cloudlab, fields }] }}
+        connections={connections}
+        activeHost={null}
+      />,
+    );
+    expect(await screen.findByLabelText('Initial duration (hours)')).toHaveValue(shown);
   });
 
   it('waits for a poll slower than its tick, and cancels it when it is closed', async () => {
