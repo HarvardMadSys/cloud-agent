@@ -15,13 +15,20 @@ from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.error_pages import without_page, without_page_in
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
+from cloud_agent_host.runtimes import (
+    LIFECYCLE,
+    SERVER_FAILED_PREFIX,
+    NormalizedEvent,
+    cut_once_masked,
+)
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.event_payloads import SESSION_TITLE
+from cloud_agent_shared.subscription_models import MODELS_LISTED
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 from cloud_agent_shared.trajectory.stages import STAGE
 
@@ -45,10 +52,6 @@ _SHARED_TURN_INTERRUPT_DRAIN_S = 180.0
 #: How soon a failed interrupt is asked again. A CLI answers one it receives
 #: within a second, during an API retry's backoff too.
 _SHARED_TURN_INTERRUPT_RETRY_S = 5.0
-
-#: The relay waits while a running turn's checkpoint is posted: a slow control plane costs that
-#: checkpoint, not the turn's output.
-_CHECKPOINT_TIMEOUT_S = 2.0
 
 logger = get_logger("cloud_agent_host.runner")
 
@@ -183,6 +186,18 @@ def _event_as_read(
     return NormalizedEvent(event_type, payload, occurred_at if occurred_at.tzinfo else None)
 
 
+def _agents_news(event: NormalizedEvent) -> dict[str, Any] | None:
+    """What an agent says that the control plane acts on: its session's name, and its models."""
+    said = event.payload if event.event_type == LIFECYCLE else {}
+    title, runtime, models = (said.get(name) for name in ("title", "runtime", "models"))
+    if said.get("phase") == SESSION_TITLE and isinstance(title, str):
+        return {"session_title": title}
+    listed = isinstance(runtime, str) and isinstance(models, list)
+    if said.get("phase") == MODELS_LISTED and listed:
+        return {"listed_models": {"runtime": runtime, "models": models}}
+    return None
+
+
 def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:
     """The snapshot to post; ``None`` for a turn nobody measured, never an empty one."""
     if (
@@ -287,7 +302,7 @@ class _TurnRelay:
             checkpoint = _reportable_turn_resources(frame.get("turn_resources"))
             if checkpoint is not None:
                 with contextlib.suppress(Exception):
-                    self._control.report_turn_resources(checkpoint, timeout=_CHECKPOINT_TIMEOUT_S)
+                    self._control.report_turn_resources(checkpoint)
             return None
         if kind == "result":
             self._result_frame = frame
@@ -347,7 +362,8 @@ class _TurnRelay:
             if text:
                 self._agent_error = text
         if event_type:
-            self._control.append_event(_event_as_read(event_type, payload, frame))
+            event = _event_as_read(event_type, payload, frame)
+            self._control.append_event(event, news=_agents_news(event))
 
     def _outcome_of_result(self) -> _TurnOutcome:
         """The outcome of a stream that is over, by its result frame."""
@@ -459,7 +475,10 @@ def _stream_shared_agent_turn(
         hint_relay = question_change_signals.QuestionHintRelay(control)
         # The prompt was dispatched before this response opened, and a resident
         # follow-up need not emit a native init event.
-        control.append_event(NormalizedEvent("lifecycle", {"phase": "turn_started"}))
+        control.append_event(
+            NormalizedEvent("lifecycle", {"phase": "turn_started"}),
+            news={"prompt_delivered": True},
+        )
         control.flush()
         frames = OutputPump(stream.frames(), name="shared-agent-stream")
         return relay.run(frames, hint_relay)

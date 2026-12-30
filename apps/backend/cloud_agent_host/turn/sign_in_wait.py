@@ -54,7 +54,12 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
     expires_at = (datetime.now(UTC) + timedelta(seconds=SIGN_IN_WAIT_S)).isoformat()
     runtime = attempt.job.runtime
     while True:
-        attempt._lifecycle(SIGN_IN_WAITING, runtime=runtime, expires_at=expires_at)
+        attempt._lifecycle(
+            SIGN_IN_WAITING,
+            news={"waiting_for_sign_in": True},
+            runtime=runtime,
+            expires_at=expires_at,
+        )
         attempt.begin_stage("sign_in_wait")
         outcome = _wait(attempt, first, finished=finished, ends_at=ends_at)
         logger.info(
@@ -71,7 +76,7 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
         attempt.begin_stage("resident_start")
         if outcome == "timed_out":
             raise first
-        attempt._lifecycle(SIGNED_IN, runtime=runtime)
+        attempt._lifecycle(SIGNED_IN, news={"waiting_for_sign_in": False}, runtime=runtime)
         try:
             # The kept sign-in the claim brought is older than the one just made, which it
             # would replace or remove.

@@ -78,10 +78,12 @@ def run_turn(
             "host": host,
         },
     )
-    control = ControlPlane(base_url, job.worker_token, secrets=_claim_secret_values(job))
+    control = ControlPlane(
+        base_url, job.worker_token, secrets=_claim_secret_values(job), runtime=job.runtime
+    )
     control.job_id = job.job_id
     startup = startup or StartupStages(measurement)
-    startup.send_with(control, job)
+    startup.send_with(control)
     # As the parent claimed it, so renewals ask for the same length.
     lease_ttl = host_setting("lease_ttl_s", host_settings)
     heart = Heartbeater(control, ttl=lease_ttl, interval=HEARTBEAT_INTERVAL_S)

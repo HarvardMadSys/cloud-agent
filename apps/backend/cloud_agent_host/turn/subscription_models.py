@@ -25,13 +25,8 @@ def report_refused_start_models(
     subscription = job.model_connection is not None and job.model_connection.subscription
     listed = error.facts.listed_models if isinstance(error.facts, ModelsListed) else ()
     if subscription and listed:
+        models = {"runtime": job.runtime, "models": list(listed)}
         control.append_event(
-            NormalizedEvent(
-                LIFECYCLE,
-                {
-                    "phase": MODELS_LISTED,
-                    "runtime": job.runtime,
-                    "models": list(listed),
-                },
-            )
+            NormalizedEvent(LIFECYCLE, {"phase": MODELS_LISTED, **models}),
+            news={"listed_models": models},
         )

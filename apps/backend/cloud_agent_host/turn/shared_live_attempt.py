@@ -387,13 +387,15 @@ class _SharedLiveAttempt:
         assert self.supervisor is not None and self.lease_token is not None
         return self.supervisor, self.lease_token
 
-    def _lifecycle(self, phase: str, **fields: Any) -> None:
+    def _lifecycle(
+        self, phase: str, *, news: Mapping[str, Any] | None = None, **fields: Any
+    ) -> None:
         event = NormalizedEvent("lifecycle", {"phase": phase, **fields})
         if self.turn_admitted:
-            self.control.append_event(event)
+            self.control.append_event(event, news=news)
             return
         with unanswered_goes_back(UNEXPECTED):
-            self.control.append_event(event)
+            self.control.append_event(event, news=news)
 
     def _ask[Answer](self, operation: str, call: Callable[[], Answer]) -> Answer:
         """Make a control-plane request before the prompt: repeated, or the turn goes back."""
@@ -751,14 +753,16 @@ class _SharedLiveAttempt:
             self._lifecycle("initial_archive", enabled=True, stored=True, recovered=True)
         elif not self.has_context:
             self._capture_initial_archive()
+        # Nothing was cloned, so the owner is not told "repository ready".
+        cloned = self.job.repo is not None or self.job.repositories
+        kind: dict[str, Any] = {} if cloned else {"temporary": True}
         self._lifecycle(
             "checked_out",
             base_sha=self.base_sha,
             reused=self.reused_workspace,
             storage="docker_writable_layer",
             workspace_shared=True,
-            # Nothing was cloned, so the owner is not told "repository ready".
-            **({"temporary": True} if self.job.repo is None and not self.job.repositories else {}),
+            **kind,
         )
 
     def _capture_initial_archive(self) -> None:
@@ -850,7 +854,7 @@ class _SharedLiveAttempt:
             if self._stopped_before_admission(self.base_sha):
                 return 0
             raise
-        self._lifecycle("environment_prepared", **prepared)
+        self._lifecycle("environment_prepared", news={"environment": prepared}, **prepared)
         return None
 
     def _start_resident(self) -> int | None:

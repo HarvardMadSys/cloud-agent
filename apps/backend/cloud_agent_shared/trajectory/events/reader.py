@@ -27,6 +27,7 @@ from cloud_agent_shared.trajectory.events.codex_notifications import (
     notification_of,
     words_of,
 )
+from cloud_agent_shared.trajectory.events.resources import TURN_STARTED, resource_records
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
 from cloud_agent_shared.trajectory.records import (
     ATTEMPT,
@@ -226,6 +227,17 @@ class EventReader:
             logger.exception("An event of type %s cannot be read", event.event_type)
             said = {"event_type": event.event_type, "payload": event.payload}
             self._open("event", name="unread", state="failed", data=said)
+
+    def report(self, resources: Mapping[str, Any]) -> None:
+        """Add the records of the turn's resource report, which comes once, at the end."""
+        told = [
+            span
+            for span in self._spans.values()
+            if span.kind == "tool" or (span.kind == "event" and span.name == TURN_STARTED)
+        ]
+        for record in resource_records(resources, told, last_no=self._last_no):
+            self._last_no = max(self._last_no, record.no)
+            self._write(record)
 
     def _read(self, event_type: str, payload: Mapping[str, Any]) -> None:
         _READERS.get(event_type, EventReader._other)(self, event_type, payload)
