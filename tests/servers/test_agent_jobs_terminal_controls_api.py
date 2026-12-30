@@ -40,11 +40,14 @@ def _registering(sandbox_manager: _TerminalSessionSandboxManager) -> list[str]:
     """Record each manifest registration among the manager's calls."""
     registered: list[str] = []
 
-    async def register_shared_sandbox(sandbox: dict[str, Any]) -> None:
-        registered.append(sandbox["thread_id"])
-        sandbox_manager.calls.append(("register", sandbox["thread_id"]))
+    known = sandbox_manager.register
 
-    sandbox_manager.register_shared_sandbox = register_shared_sandbox  # type: ignore[method-assign]
+    async def register(asked: Asked) -> dict[str, Any]:
+        registered.append(asked.path["thread_id"])
+        sandbox_manager.calls.append(("register", asked.path["thread_id"]))
+        return await known(asked)
+
+    sandbox_manager.register = register  # type: ignore[method-assign]
     return registered
 
 

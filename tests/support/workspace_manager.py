@@ -21,6 +21,7 @@ from tests.support.sandbox_manager_stand_ins import (
     RunningTerminalProcess,
     manager_app,
 )
+from tests.support.session_requests import SessionSupervisor
 from tests.support.sign_ins import (
     SignInRunner,
     SignInSupervisor,
@@ -92,16 +93,16 @@ def signs_in_as(runtime_id: str) -> TerminalSignIn:
 
 def asks(call: Call[Any, Any], request: BaseModel | None = None, **options: Any) -> Send:
     """The request of ``call``, about the chat unless its path names something else."""
-    chat = {"workspace_id": CHAT} if "{workspace_id}" in call.path else {}
+    chat = {name: CHAT for name in ("workspace_id", "thread_id") if f"{{{name}}}" in call.path}
 
     def send(host: SandboxManagerClient) -> Awaitable[Any]:
         sending = host.open_stream if call.answer is Bytes else host.send
-        return sending(call, request or NoFields(), **chat, **options)
+        return sending(call, request or NoFields(), **{**chat, **options})
 
     return send
 
 
-class WorkspaceSupervisor(SignInSupervisor):
+class WorkspaceSupervisor(SignInSupervisor, SessionSupervisor):
     """A supervisor whose chat can be used until it is given a ``failure``."""
 
     def __init__(self) -> None:

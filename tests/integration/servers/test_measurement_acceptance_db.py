@@ -29,6 +29,7 @@ from tests.support.process_state import (
     forget_measured_interactions,
     forget_profiling,
 )
+from tests.support.session_requests import REGISTERED
 from tests.support.start_fences import fenced
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
@@ -46,6 +47,7 @@ from cloud_agent.storage.assembly import Storage
 from cloud_agent_host import operation_call
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_files import OPEN_PATH
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 from cloud_agent_shared.contract.manager_terminals import (
     FOLLOW_TERMINAL,
     LIST_TERMINALS,
@@ -131,7 +133,7 @@ class _SandboxManager(AnswersCalls):
         #: When set, the next call raises it, as an unreachable workspace does.
         self.fail: SandboxManagerError | None = None
         self.calls: list[dict[str, Any]] = []
-        self.registered: list[dict[str, Any]] = []
+        self.registered: list[Any] = []
         self._descriptor = {
             "id": TERMINAL_ID,
             "shell": "/bin/bash",
@@ -152,9 +154,11 @@ class _SandboxManager(AnswersCalls):
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
+    @answers(REGISTER_GROUP)
+    async def registers(self, asked: Asked) -> dict[str, Any]:
         """Accept the manifest re-registration a workspace request performs."""
-        self.registered.append(dict(_sandbox))
+        self.registered.append(asked.request)
+        return REGISTERED
 
     @staticmethod
     def _file_operation(path: str) -> str:

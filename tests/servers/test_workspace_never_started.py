@@ -157,7 +157,7 @@ async def test_looking_at_the_files_makes_no_sandbox(
         store.jobs[job_id]["thread_sandbox"].update(state=state, container_id=None)
         answers = await _workspace_answers(client, job_id)
 
-    manager.register_shared_sandbox.assert_not_called()
+    manager.send.assert_not_called()
     expected = "workspace_not_started" if stopped else "workspace_not_ready"
     assert {name: error["type"] for name, (_, error) in answers.items()} == dict.fromkeys(
         answers, expected

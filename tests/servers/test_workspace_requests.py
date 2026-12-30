@@ -373,7 +373,8 @@ def _served(method: str, path: str) -> httpx.Response:
         )
     if what.startswith("terminals/term_"):
         return httpx.Response(200, json=answers.get(what, _terminal_session_descriptor()))
-    settled = {"ok": True, "suspended": 0, "resumed": 0}
+    known = {"sandbox_id": "asbx_shop", "member_count": 1}
+    settled = {"ok": True, "suspended": 0, "resumed": 0, **known}
     return httpx.Response(200, json=answers.get(what, settled))
 
 

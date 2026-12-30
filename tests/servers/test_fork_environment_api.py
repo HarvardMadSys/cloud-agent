@@ -16,6 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     client,
     store,
 )
+from tests.support.session_requests import fork_receipt
 
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
@@ -63,7 +64,8 @@ class _Host:
             return httpx.Response(200, json={"ok": True})
         if action == "register":
             self.registering()
-            return self.refusals.get(action, httpx.Response(200, json={"ok": True}))
+            known = {"ok": True, "sandbox_id": "asbx_shared", "member_count": 1}
+            return self.refusals.get(action, httpx.Response(200, json=known))
         self.requests.append((action, request.headers.get(START_FENCE_HEADER)))
         if action == "prepare":
             self.preparing.set()
@@ -71,13 +73,8 @@ class _Host:
         if action in self.refusals:
             return self.refusals[action]
         if action == "fork":
-            receipt = {
-                "operation_id": json.loads(request.content)["operation_id"],
-                "target_native_session_id": "native-session-child",
-                "source_process_generation": 2,
-                "target_process_generation": 1,
-            }
-            return httpx.Response(200, json=receipt)
+            source = request.url.path.split("/")[2]
+            return httpx.Response(200, json=fork_receipt(source, json.loads(request.content)))
         prepared = {"binding_id": "aebd_one", "container_id": "c1", "boot_id": "b1", "steps": []}
         return httpx.Response(200, json=prepared)
 

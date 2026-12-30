@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock
 
 import httpcore
 import pytest
+from tests.support.host_calls import HostOf
+from tests.support.session_requests import GROUP, IDENTITY, REGISTERED
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.sandbox_manager import manager_address, sandbox_manager_routing
@@ -24,6 +26,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
 from cloud_agent.tokens import ENV_SIGNING_SECRET, sandbox_manager_token
 from cloud_agent_shared.contract.call import NoFields
 from cloud_agent_shared.contract.manager_files import DOWNLOAD_WORKSPACE
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 
 
 class FakeRoutingStore(AllCapabilities):
@@ -124,21 +127,16 @@ async def test_the_job_lookup_routes_by_the_current_attempts_host():
 
 
 async def test_shared_child_workspace_hydrates_its_db_owned_alias_before_use():
-    class SandboxManager:
-        def __init__(self) -> None:
-            self.registered: list[dict[str, Any]] = []
-
-        async def register_shared_sandbox(self, sandbox: dict[str, Any]):
-            self.registered.append(sandbox)
-
-    sandbox_manager = SandboxManager()
-    sandbox = {"sandbox_id": "asbx_shared"}
+    registered = AsyncMock(return_value=REGISTERED)
+    sandbox_manager = HostOf({REGISTER_GROUP: registered})
 
     assert (
-        await hydrate_shared_sandbox_manager({"thread_sandbox": sandbox}, sandbox_manager)
+        await hydrate_shared_sandbox_manager({"thread_sandbox": GROUP}, sandbox_manager)
         is sandbox_manager
     )
-    assert sandbox_manager.registered == [sandbox]
+    ((asked,), _) = registered.await_args
+    assert asked.path == {"thread_id": "athr_source"}
+    assert REGISTER_GROUP.body(asked.request) == IDENTITY
 
 
 @pytest.mark.parametrize(
@@ -154,22 +152,21 @@ async def test_a_group_whose_container_no_host_has_made_is_not_registered(
     state: str, container: str | None, registered: bool
 ):
     """The registration makes a container that is missing, and no turn would know of it."""
-    manager = AsyncMock()
-    sandbox = {"sandbox_id": "asbx_shared", "state": state, "container_id": container}
+    told = AsyncMock(return_value=REGISTERED)
+    manager = HostOf({REGISTER_GROUP: told})
+    sandbox = {**GROUP, "state": state, "container_id": container}
 
     assert await hydrate_shared_sandbox_manager({"thread_sandbox": sandbox}, manager) is manager
 
-    assert manager.register_shared_sandbox.called is registered
+    assert told.called is registered
 
 
 async def test_missing_shared_membership_has_no_sandbox_manager_route():
-    class SandboxManager:
-        async def register_shared_sandbox(self, sandbox):  # pragma: no cover - must stay unused
-            raise AssertionError(sandbox)
-
-    sandbox_manager = SandboxManager()
+    registered = AsyncMock()
+    sandbox_manager = HostOf({REGISTER_GROUP: registered})
 
     assert await hydrate_shared_sandbox_manager({"thread_sandbox": None}, sandbox_manager) is None
+    registered.assert_not_awaited()
 
 
 async def test_a_job_without_enrolled_host_ownership_has_no_sandbox_manager():

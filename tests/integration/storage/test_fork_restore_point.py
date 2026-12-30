@@ -26,6 +26,7 @@ from tests.support.sandbox_restores import (
     receipt,
     state,
 )
+from tests.support.session_requests import REGISTERED, fork_receipt
 
 from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
 from cloud_agent.domain.errors import Refused
@@ -81,27 +82,8 @@ async def _expire_coordinator(pool: Any) -> None:
 
 def _forked(request: httpx.Request) -> httpx.Response:
     """The receipt of a host that made the child it was asked for."""
-    asked = json.loads(request.content)
-    return httpx.Response(
-        200,
-        json={
-            "operation_id": asked["operation_id"],
-            "sandbox_id": asked["sandbox_id"],
-            "sandbox_generation": asked["generation"],
-            "container_id": asked["expected_container_id"],
-            "runtime_id": asked["runtime_id"],
-            "runtime_version": asked["runtime_version"],
-            "source_thread_id": request.url.path.split("/")[-2],
-            "source_native_session_id": asked["source_native_session_id"],
-            "target_thread_id": asked["target_thread_id"],
-            "target_native_session_id": "native-child",
-            "target_resident_slot_id": asked["target_slot_id"],
-            "source_residency_generation": asked["source_launch"]["residency_generation"],
-            "target_residency_generation": asked["target_launch"]["residency_generation"],
-            "source_process_generation": 2,
-            "target_process_generation": 1,
-        },
-    )
+    source = request.url.path.split("/")[-2]
+    return httpx.Response(200, json=fork_receipt(source, json.loads(request.content)))
 
 
 async def test_a_chat_forked_while_its_host_is_down_still_moves_to_another(
@@ -145,7 +127,7 @@ async def test_only_the_run_a_fork_started_covers_its_chat_again(
         if request.url.path.endswith("/fork"):
             named.append(json.loads(request.content)["start_seq"])
             return httpx.Response(502, json={"detail": "the CLI did not answer"})
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=REGISTERED)
 
     _route_to(monkeypatch, fails_to_fork)
     for _request in range(2):
@@ -174,7 +156,7 @@ async def test_a_repeated_fork_outdates_the_checkpoint_of_the_first_requests_run
     def fails_once(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/fork"):
             return answers.pop(0) or _forked(request)
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=REGISTERED)
 
     _route_to(monkeypatch, fails_once)
     with pytest.raises(ForkHostFailed):
