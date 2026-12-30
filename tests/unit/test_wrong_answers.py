@@ -50,7 +50,6 @@ from cloud_agent.application.terminal_coordination import resume_settled_termina
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_commands import prepare_environment
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    SandboxManagerClient,
     SandboxManagerError,
 )
 from cloud_agent_shared.contract.manager_environment import (
@@ -388,7 +387,7 @@ async def _prepare_a_fork(host: Host, patched: pytest.MonkeyPatch) -> Any:
     patched.setattr(session_fork, "_coordinate", AsyncMock())
     patched.setattr(session_fork, "_count_start", AsyncMock(return_value=7))
     patched.setattr(session_fork, "_recorded_group", lambda _operation: {})
-    patched.setattr(SandboxManagerClient, "register_shared_sandbox", AsyncMock())
+    patched.setattr(session_fork, "register_group", AsyncMock())
     bound = BoundEnvironment(binding_id="bound", start_script="make serve")
     operation = {"id": "fork", "source_thread_id": _CHAT}
     released = AsyncMock()

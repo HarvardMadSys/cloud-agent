@@ -24,9 +24,11 @@ from tests.integration.servers.test_pending_message_queue import (
     Api,
     api as api,
 )
+from tests.support.host_calls import AnswersCalls, Asked, answers
 
 from cloud_agent.application import send_now as send_now_delivery
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_sessions import GIVE_INPUT
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     mid_turn_input_capability,
@@ -35,7 +37,7 @@ from cloud_agent_shared.shared_protocol import (
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     """The host's answer to one hand-over, and a record of what it was asked."""
 
     def __init__(self, answer: Any = None, *, during: Any = None) -> None:
@@ -44,10 +46,10 @@ class _SandboxManager:
         self.during = during
         self.calls: list[tuple[str, str, str, str]] = []
 
-    async def inject_shared_input(
-        self, thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> Any:
-        self.calls.append((thread_id, owner, message_id, text))
+    @answers(GIVE_INPUT)
+    async def take(self, asked: Asked) -> Any:
+        said = asked.request
+        self.calls.append((asked.path["thread_id"], said.owner, said.message_id, said.text))
         if self.during is not None:
             await self.during()
         if isinstance(self.answer, Exception):
@@ -55,7 +57,7 @@ class _SandboxManager:
         return self.answer
 
 
-class _ResponseLossSandboxManager:
+class _ResponseLossSandboxManager(AnswersCalls):
     """A host receipt survives the control plane losing its first response."""
 
     def __init__(self) -> None:
@@ -63,13 +65,13 @@ class _ResponseLossSandboxManager:
         self.native_steers: list[str] = []
         self._accepted: set[str] = set()
 
-    async def inject_shared_input(
-        self, _thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> dict[str, Any]:
-        self.calls.append(message_id)
-        if message_id not in self._accepted:
-            self._accepted.add(message_id)
-            self.native_steers.append(f"{owner}:{message_id}:{text}")
+    @answers(GIVE_INPUT)
+    async def take(self, asked: Asked) -> dict[str, Any]:
+        said = asked.request
+        self.calls.append(said.message_id)
+        if said.message_id not in self._accepted:
+            self._accepted.add(said.message_id)
+            self.native_steers.append(f"{said.owner}:{said.message_id}:{said.text}")
             raise SandboxManagerError(503, "response lost after acceptance")
         return {"accepted": True, "reason": None}
 

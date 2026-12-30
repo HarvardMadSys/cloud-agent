@@ -18,6 +18,7 @@ import httpx
 from cloud_agent.domain.errors import Refused
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.manager_address import manager_transport, never_sandbox_manager
+from cloud_agent.sandbox_manager.sandbox_commands import register_group
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -340,7 +341,7 @@ async def hydrate_shared_sandbox_manager(
         # The registration would make the container, and only a turn's own request may.
         return sandbox_manager
     if sandbox_manager is not None:
-        await sandbox_manager.register_shared_sandbox(sandbox)
+        await register_group(sandbox_manager, sandbox)
     return sandbox_manager
 
 
