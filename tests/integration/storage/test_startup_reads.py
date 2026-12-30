@@ -15,7 +15,6 @@ from tests.support.attempt_ledger import seed_attempt
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.startups import StartupWindowTooWide
-from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.schemas.admin_startups import (
     StartupCursor,
     StartupFilters,
@@ -23,6 +22,7 @@ from cloud_agent.schemas.admin_startups import (
 )
 from cloud_agent.storage._sql.trajectory import append_records
 from cloud_agent.storage.repositories.admin import startups
+from cloud_agent_shared.trajectory.events.reader import EventReader
 
 if TYPE_CHECKING:
     from cloud_agent.schemas.admin_startups import (

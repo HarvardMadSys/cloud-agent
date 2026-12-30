@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { jobRow } from '@/test/agentJobs';
 import type { SidebarPinUpdate } from './SidebarRows';
 import { conversationRow, type SidebarConversation } from './useConversationList';
-import { currentConversation, type SelectedConversation } from './useSelectedConversation';
+import { currentConversation, type SelectedConversation } from './knownConversations';
 
 function row(thread: string, jobIds: string[], pinnedAt: string | null = null) {
   const item = conversationRow({

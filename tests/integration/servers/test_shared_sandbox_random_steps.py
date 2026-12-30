@@ -31,6 +31,8 @@ from tests.integration.servers.test_pending_message_queue import (
     api as api,
 )
 from tests.support.due_chats import advance_due
+from tests.support.host_calls import AnswersCalls, Asked, answers, member_state
+from tests.support.session_requests import REGISTERED, fork_receipt
 
 from cloud_agent import settings
 from cloud_agent.api import worker
@@ -44,6 +46,14 @@ from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.ports.errors import StorageConflict
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
+from cloud_agent_shared.contract.manager_sessions import (
+    END_FORK,
+    FORK_SESSION,
+    GIVE_INPUT,
+    REGISTER_GROUP,
+    STOP_TURN,
+)
 from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED_GUIDANCE
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
@@ -189,7 +199,7 @@ class _Run:
         return {"Authorization": f"Bearer {self.claim['worker_token']}", "X-Host": self.host}
 
 
-class _Manager:
+class _Manager(AnswersCalls):
     """Both hosts' sandbox managers, which refuse some requests and lose some answers."""
 
     def __init__(self, world: _World) -> None:
@@ -203,34 +213,40 @@ class _Manager:
     def with_start_seq(self, _start_seq: int) -> _Manager:
         return self
 
-    async def inject_shared_input(
-        self, _thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> dict[str, Any]:
+    @answers(GIVE_INPUT)
+    async def takes_input(self, asked: Asked) -> dict[str, Any]:
+        said = asked.request
         await self._work()
-        run = self._world.runs.get(int(owner.removeprefix("attempt:")))
+        run = self._world.runs.get(int(said.owner.removeprefix("attempt:")))
         if run is None or run.phase != "admitted":
             return {"accepted": False, "reason": INPUT_TURN_ENDED}
-        if message_id not in [held for held, _ in run.inbox]:
-            run.inbox.append((message_id, text))
+        if said.message_id not in [held for held, _ in run.inbox]:
+            run.inbox.append((said.message_id, said.text))
         if self._rng.random() < 0.1:
             raise SandboxManagerError(503, "lost after acceptance")
         return {"accepted": True, "reason": None}
 
-    async def stop_shared_turn(self, _thread_id: str, *, owner: str) -> None:
+    @answers(STOP_TURN)
+    async def stops(self, _asked: Asked) -> dict[str, Any]:
         await self._work()
+        return {"interrupted": True}
 
-    async def shared_residency_lost(self, _thread_id: str, *, generation: int) -> dict[str, Any]:
+    @answers(RESIDENCY_LOST)
+    async def closes(self, _asked: Asked) -> dict[str, Any]:
         await self._work()
-        return {"residency_generation": 0, "busy": False, "terminal_count": 0}
+        return member_state(residency_generation=0, busy=False, terminal_count=0)
 
-    async def register_shared_sandbox(self, _group: Any) -> None:
+    @answers(REGISTER_GROUP)
+    async def registers(self, _asked: Asked) -> dict[str, Any]:
         await self._work()
         if self._rng.random() < 0.15:
             raise SandboxManagerError(502, "no route", answered=False)
+        return REGISTERED
 
-    async def fork_shared_session(
-        self, source_thread_id: str, *, operation_id: str, **request: Any
-    ) -> dict[str, Any]:
+    @answers(FORK_SESSION)
+    async def forks(self, asked: Asked) -> dict[str, Any]:
+        request = FORK_SESSION.body(asked.request)
+        operation_id = request["operation_id"]
         await self._work(0.03)
         if operation_id in self._ended:
             raise SandboxManagerError(409, "this Fork has ended", answered=True)
@@ -256,42 +272,29 @@ class _Manager:
             operation_id,
             {
                 **{name: row[name] for name in recorded},
-                "operation_id": operation_id,
-                "source_native_session_id": request["source_native_session_id"],
                 "target_native_session_id": f"native-{target}",
-                "target_resident_slot_id": request["target_slot_id"],
                 "source_process_generation": 1 + len(self._receipts),
-                "target_process_generation": 1,
             },
         )
-        receipt = {
-            **made,
-            "source_residency_generation": request["source_launch"]["residency_generation"],
-            "target_residency_generation": request["target_launch"]["residency_generation"],
-        }
-        if (copy := request["copy_to"]) is not None:
+        receipt = fork_receipt(asked.path["thread_id"], request, **made)
+        if (copy := receipt["copy"]) is not None:
             own = copy["sandbox_id"]
-            receipt["copy"] = {
-                "sandbox_id": own,
-                "container_id": f"container-{own}",
-                "files": "now",
-            }
+            copy.update(container_id=f"container-{own}", files="now")
             self._world.containers[own] = _container(row["host"], own, target)
         if self._rng.random() < 0.1:
             raise SandboxManagerError(504, "the answer was lost", answered=False)
         return receipt
 
-    async def end_shared_fork(
-        self, _source_thread_id: str, *, operation_id: str, target_thread_id: str
-    ) -> bool:
+    @answers(END_FORK)
+    async def ends_fork(self, asked: Asked) -> dict[str, Any]:
         await self._work()
         if self._rng.random() < 0.3:
             raise SandboxManagerError(504, "no answer", answered=False)
-        self._ended.add(operation_id)
+        self._ended.add(asked.request.operation_id)
         for sandbox_id, container in list(self._world.containers.items()):
-            if container["thread_id"] == target_thread_id:
+            if container["thread_id"] == asked.request.target_thread_id:
                 del self._world.containers[sandbox_id]
-        return True
+        return {"ended": True}
 
 
 async def _all(requests: Iterable[Awaitable[Any]]) -> list[Any]:

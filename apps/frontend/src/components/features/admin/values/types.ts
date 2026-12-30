@@ -135,6 +135,8 @@ export interface SettingField extends ValueRef {
   consequence?: Consequence;
   /** Why it cannot be changed here. */
   readOnly?: string;
+  /** It is a value of one user, and none of the settings: its (i) has no key and no default. */
+  ownOnly?: boolean;
   /** A secret this service makes up itself, so Create can. */
   creates?: boolean;
   /** What to know about a value that is allowed all the same. */

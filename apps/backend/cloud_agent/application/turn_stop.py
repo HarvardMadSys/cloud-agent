@@ -12,6 +12,11 @@ from cloud_agent.domain.execution import RUNNING
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_attempt
+from cloud_agent_shared.contract.manager_sessions import (
+    STOP_TURN,
+    Interrupted,
+    SharedStopTurnRequest,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
@@ -33,8 +38,9 @@ async def interrupt_stopped_turn(store: Storage, job: JobRow) -> bool:
         sandbox_manager = await sandbox_manager_for_attempt(store.host_pool, attempt_id)
         if sandbox_manager is None:
             return False
-        answer = await sandbox_manager.stop_shared_turn(
-            job["thread_id"], owner=f"attempt:{attempt_id}"
+        stop = SharedStopTurnRequest.model_construct(owner=f"attempt:{attempt_id}")
+        stopped = await sandbox_manager.send(
+            STOP_TURN, stop, reading=Interrupted, thread_id=job["thread_id"]
         )
     except Exception as exc:  # the Stop has committed; it must still be answered
         logger.warning(
@@ -47,4 +53,4 @@ async def interrupt_stopped_turn(store: Storage, job: JobRow) -> bool:
             },
         )
         return False
-    return answer.get("interrupted") is True
+    return stopped.interrupted is True
