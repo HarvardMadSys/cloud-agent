@@ -44,6 +44,10 @@ export const skillLibraryZhCN: Record<keyof typeof skillLibraryEn, string> = {
   'skillLibrary.instructionsTooLarge': 'Skill 指令不能超过 {size}。',
   'skillLibrary.saving': '正在保存…',
   'skillLibrary.saveChanges': '保存更改',
+  'skillLibrary.discardTitle': '放弃未保存的修改？',
+  'skillLibrary.discardText': '你在这里修改的内容将会丢失。',
+  'skillLibrary.discard': '放弃修改',
+  'skillLibrary.keepEditing': '继续编辑',
 
   'skillLibrary.importSource': '导入来源',
   'skillLibrary.upload': '上传 SKILL.md',

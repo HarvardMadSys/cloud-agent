@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import { FormField } from '@/components/ui/FormField';
+import { useConfirm } from '@/components/ui/useConfirm';
 import { formatFileSize } from '@/lib/metricFormat';
 
 import { useId, useState } from 'react';
@@ -32,6 +33,24 @@ export function SkillEditor({
   const [instructions, setInstructions] = useState(skill?.instructions ?? '');
   const [defaultEnabled, setDefaultEnabled] = useState(skill?.default_enabled ?? false);
   const { busy, error, run } = useAction();
+  const { confirm, confirmation } = useConfirm({ cancelLabel: t('skillLibrary.keepEditing') });
+  const changed =
+    name !== (skill?.name ?? '') ||
+    description !== (skill?.description ?? '') ||
+    instructions !== (skill?.instructions ?? '') ||
+    defaultEnabled !== (skill?.default_enabled ?? false);
+
+  async function requestClose() {
+    const leaves =
+      !changed ||
+      (await confirm({
+        title: t('skillLibrary.discardTitle'),
+        children: t('skillLibrary.discardText'),
+        confirmLabel: t('skillLibrary.discard'),
+        danger: true,
+      }));
+    if (leaves) onClose();
+  }
 
   async function save() {
     if (limits && new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
@@ -56,10 +75,12 @@ export function SkillEditor({
     <SkillDialog
       title={t(editing ? 'skillLibrary.edit' : 'skillLibrary.create')}
       busy={busy}
-      onClose={onClose}
+      // It asks before it drops a change.
+      closeOnScrim
+      onClose={() => void requestClose()}
       footer={
         <>
-          <Button disabled={busy} onClick={onClose}>
+          <Button disabled={busy} onClick={() => void requestClose()}>
             {t('skills.cancel')}
           </Button>
           <Button type="submit" look="primary" form={formId} busy={busy}>
@@ -126,6 +147,7 @@ export function SkillEditor({
         <SkillDefault checked={defaultEnabled} onChange={setDefaultEnabled} disabled={busy} />
         <SkillErrorMessage message={error} />
       </form>
+      {confirmation}
     </SkillDialog>
   );
 }

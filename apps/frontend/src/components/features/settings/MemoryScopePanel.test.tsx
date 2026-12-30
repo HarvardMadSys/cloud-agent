@@ -315,6 +315,58 @@ describe('one scope of durable memories', () => {
     await waitFor(() => expect(restoreMemory).toHaveBeenCalledWith(old, expect.any(AbortSignal)));
   });
 
+  // 240 characters as the service counts them: an emoji is one, and it collapses whitespace.
+  const longest = `${'😀'.repeat(120)}  \n ${'x'.repeat(119)}`;
+
+  it('keeps all of a new memory over the limit, and adds it once it fits', async () => {
+    vi.mocked(addMemory).mockResolvedValue(written);
+    render(panel());
+    await screen.findByText(saved.content);
+    const input = screen.getByRole('textbox', { name: 'New memory' });
+    const add = screen.getByRole('button', { name: 'Add' });
+    // The browser cuts a paste to `maxLength`; jsdom does not.
+    expect(input).not.toHaveAttribute('maxlength');
+    const over = 'x'.repeat(292);
+    fireEvent.change(input, { target: { value: over } });
+    expect(input).toHaveValue(over);
+    expect(screen.getByRole('alert')).toHaveTextContent('at most 240 characters');
+    expect(input).toHaveAccessibleDescription(/at most 240 characters.*292\/240/);
+    expect(add).toBeDisabled();
+    fireEvent.submit(input.closest('form')!);
+    expect(addMemory).not.toHaveBeenCalled();
+
+    const fits = longest.replace('\n', '');
+    fireEvent.change(input, { target: { value: fits } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(add);
+    await waitFor(() =>
+      expect(addMemory).toHaveBeenCalledWith('alice/api', fits, expect.any(AbortSignal)),
+    );
+  });
+
+  it('keeps all of an edit over the limit, and saves it once it fits', async () => {
+    vi.mocked(updateMemory).mockResolvedValue(saved);
+    render(panel());
+    const row = (await screen.findByText(saved.content)).closest('li')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    const editor = within(row).getByRole('textbox', { name: 'Memory text' });
+    const save = within(row).getByRole('button', { name: 'Save' });
+    expect(editor).not.toHaveAttribute('maxlength');
+    fireEvent.change(editor, { target: { value: `${longest}y` } });
+    expect(editor).toHaveValue(`${longest}y`);
+    expect(within(row).getByRole('alert')).toHaveTextContent('at most 240 characters');
+    expect(within(row).getByText('241/240')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.submit(editor.closest('form')!);
+    expect(updateMemory).not.toHaveBeenCalled();
+
+    fireEvent.change(editor, { target: { value: longest } });
+    expect(within(row).getByText('240/240')).toBeInTheDocument();
+    expect(within(row).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(save);
+    await waitFor(() => expect(updateMemory).toHaveBeenCalled());
+  });
+
   it('says that an edit would repeat a saved memory', async () => {
     vi.mocked(updateMemory).mockRejectedValueOnce(new APIError('memory_exists', 'No.', 409));
     render(panel());
