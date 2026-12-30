@@ -384,6 +384,23 @@ msgid "It stopped, may not have finished, or has not moved for six hours"
 msgstr "已中止、可能没有完成，或六小时没有进展"
 
 #: ../developer/operations.md
+msgid "Auto-scaling"
+msgstr "自动扩缩容"
+
+#: ../developer/operations.md
+msgid ""
+"It is stopped until an administrator acts: servers failed in a row, an "
+"operation on one of its servers needs a decision, or one server is chosen "
+"for new sandboxes. This line stands for the lines of the operations that "
+"stopped it. A line of its own, in red, says when it is not working: it is "
+"on, and nothing has looked at its servers for ten minutes"
+msgstr "已停止，直到管理员处理：服务器连续失败、它的某台服务器上的操作需要管理员决定，或者新沙箱被固定到某一台服务器。造成停止的操作不再单独成行，由这一行代表。它没有在工作时另有红色的一行：它已开启，但十分钟内没有检查过它的服务器"
+
+#: ../developer/operations.md
+msgid "Auto-scaling on Servers"
+msgstr "Servers 页面的 Auto-scaling"
+
+#: ../developer/operations.md
 msgid "Not set up"
 msgstr "未完成的设置"
 
