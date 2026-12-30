@@ -420,9 +420,11 @@ closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
 pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
 `/api/v1/agent/jobs/<job>/trajectory/stream`,
-`/api/v1/agent/jobs/<job>/terminals/open` and
-`/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
-archive pass through unbuffered and uncompressed, because buffering and
+`/api/v1/agent/jobs/<job>/terminals/open`,
+`/api/v1/agent/jobs/<job>/terminals/<terminal>/stream` and
+`/api/v1/agent/subscription-logins/<runtime>/sign-in/<session>/stream`), the
+workspace archive and the database backup
+(`/api/admin/agent/database-backup`) pass through unbuffered and uncompressed, because buffering and
 compression can hold a stream's events back. A proxy that takes the edge's place
 must treat those paths the same way. Every event stream also sends
 `X-Accel-Buffering: no`, which nginx obeys on any path.
@@ -688,8 +690,8 @@ version. Convert it to SQL with the control plane's, then load the SQL with any
 `psql`, into an isolated database first:
 
 ```bash
-docker compose -p "${COMPOSE_PROJECT:?}" --env-file .env -f "${COMPOSE_FILE:?}" \
-  exec -T control-plane pg_restore --no-owner --file=- < backup.dump > backup.sql
+docker compose -p "${COMPOSE_PROJECT:?}" $([ -f .env ] && echo --env-file .env) \
+  -f "${COMPOSE_FILE:?}" exec -T control-plane pg_restore --no-owner --file=- < backup.dump > backup.sql
 ```
 
 On a PostgreSQL 16 server, `psql` reports `unrecognized configuration parameter
@@ -716,7 +718,8 @@ On an existing stack, this starts the service and applies the new control-plane
 environment (for an artifact deployment, use the release-generated Compose file):
 
 ```bash
-docker compose --env-file .env -f <selected-compose-file> up -d pgadmin control-plane
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+  -f <selected-compose-file> up -d pgadmin control-plane
 ```
 
 Then open **Admin → Database**, choose an administrator email and a password of
@@ -4035,9 +4038,10 @@ in the bundled Postgres container against its `POSTGRES_DB`, the database
    ```bash
    export AGENT_DEPLOYMENT_SHA="$(git rev-parse HEAD)"
    # `keys` builds the control-plane image that `migrate` runs.
-   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml build keys
-   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml \
-     run --rm --no-deps migrate
+   docker compose -p cloudagent $([ -f .env ] && echo --env-file .env) \
+     -f deploy/control-plane/docker-compose.yml build keys
+   docker compose -p cloudagent $([ -f .env ] && echo --env-file .env) \
+     -f deploy/control-plane/docker-compose.yml run --rm --no-deps migrate
    ```
 
 4. Undrain each host drained in step 1, then deploy the target commit as usual.
@@ -4047,8 +4051,8 @@ in the bundled Postgres container against its `POSTGRES_DB`, the database
    may claim:
 
    ```bash
-   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml \
-     run --rm --no-deps -T control-plane \
+   docker compose -p cloudagent $([ -f .env ] && echo --env-file .env) \
+     -f deploy/control-plane/docker-compose.yml run --rm --no-deps -T control-plane \
      python -m cloud_agent.deployment.host_fence undrain <host> < release.json
    deploy/control-plane/deploy.sh "${AGENT_DEPLOYMENT_SHA}"
    ```

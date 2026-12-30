@@ -364,7 +364,8 @@ you keep yourself, put its credential there before you activate the host. After
 machine, in the deployment's directory:
 
 ```bash
-AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -m cloud_agent.deployment.host_manager_token <host>
 ```
@@ -905,7 +906,8 @@ deployment's directory. The command works on an earlier release too, and changes
 nothing:
 
 ```bash
-AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -c 'import ipaddress, os, re
 for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
