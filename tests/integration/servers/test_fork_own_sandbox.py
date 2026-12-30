@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
     from tests.integration.servers.test_pending_message_queue import Api
 
+    from cloud_agent_shared.contract.manager_sessions import SharedForkRequest
+
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _POINT = "0123456789abcdef"
@@ -353,17 +355,19 @@ async def test_a_report_during_the_copy_does_not_stop_the_new_sandbox(
     api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     job = await _chat(api)
-    fork = SandboxManagerClient.fork_shared_session
+    fork = session_fork.fork_session
     states: list[str] = []
 
-    async def reported(self: SandboxManagerClient, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        receipt = await fork(self, *args, **kwargs)
+    async def reported(
+        manager: SandboxManagerClient, source: str, asked: SharedForkRequest, *, plugins: bool
+    ) -> dict[str, Any]:
+        receipt = await fork(manager, source, asked, plugins=plugins)
         await api.store.sandbox.reconcile_thread_sandbox_observations(
             host="runner-a",
             observations=[
                 {
                     "sandbox_id": receipt["copy"]["sandbox_id"],
-                    "thread_id": kwargs["target_thread_id"],
+                    "thread_id": asked.target_thread_id,
                     # An earlier container, from a request that was cut off.
                     "container_id": "container-earlier",
                     "sandbox_generation": 1,
@@ -372,10 +376,10 @@ async def test_a_report_during_the_copy_does_not_stop_the_new_sandbox(
                 }
             ],
         )
-        states.append((await _sandboxes(api))[kwargs["target_thread_id"]]["state"])
+        states.append((await _sandboxes(api))[asked.target_thread_id]["state"])
         return receipt
 
-    monkeypatch.setattr(SandboxManagerClient, "fork_shared_session", reported)
+    monkeypatch.setattr(session_fork, "fork_session", reported)
 
     child = (await _forked(api, job))["thread_id"]
 

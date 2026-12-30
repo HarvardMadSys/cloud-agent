@@ -7,6 +7,7 @@ import contextlib
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.residency import close_residency
 from cloud_agent.application.send_now import recover_handoffs
 from cloud_agent.application.session_fork import end_given_up_forks
 from cloud_agent.domain.execution import TERMINAL_STATES
@@ -19,6 +20,7 @@ from cloud_agent.workers.terminal_replay import (
     ReplayCursor,
     _reconcile_settled_terminals,
 )
+from cloud_agent_shared.contract.call import Unread
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
@@ -107,10 +109,7 @@ async def _cleanup_reaped_shared_residencies(store: Storage, actions: list[dict[
                             store.host_pool, str(action["job_id"])
                         )
                         if sandbox_manager is not None:
-                            await sandbox_manager.shared_residency_lost(
-                                str(cleanup["thread_id"]),
-                                generation=int(cleanup["generation"]),
-                            )
+                            await close_residency(sandbox_manager, cleanup, Unread)
                 except Exception:
                     # The residency generation is already closed, so the host's next
                     # heartbeat retries this.
@@ -152,10 +151,7 @@ async def _cleanup_failed_session_fork(store: Storage, operation: dict[str, Any]
     for residency in operation.get("cleanup_residencies") or []:
         with contextlib.suppress(Exception):
             async with asyncio.timeout(RESIDENCY_CLEANUP_TIMEOUT_S):
-                await sandbox_manager.shared_residency_lost(
-                    str(residency["thread_id"]),
-                    generation=int(residency["generation"]),
-                )
+                await close_residency(sandbox_manager, residency, Unread)
 
 
 async def _run_attempt_reaper(

@@ -10,14 +10,12 @@ from datetime import (
     datetime,
     timedelta,
 )
-from types import SimpleNamespace
 from typing import (
     TYPE_CHECKING,
     Any,
 )
 from unittest.mock import (
     AsyncMock,
-    call,
 )
 
 # Imported pytest fixtures are intentionally named by test parameters.
@@ -32,6 +30,7 @@ from tests.support.fake_storage import (
     _OWNER,
     FakeStorage,
 )
+from tests.support.host_calls import Asked, HostOf, member_state
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -59,6 +58,7 @@ from cloud_agent.domain.turn_endings import Tries
 from cloud_agent.memory import memory_tool
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
 
 if TYPE_CHECKING:
     from httpx import Response
@@ -637,11 +637,11 @@ async def test_session_delete_closes_released_residencies(
     monkeypatch.setattr(
         store, "get_host", AsyncMock(return_value={"host": "runner-a"}), raising=False
     )
-    manager = SimpleNamespace(
-        shared_residency_lost=AsyncMock(
-            side_effect=RuntimeError("unreachable") if manager_fails else None
-        )
+    closed = AsyncMock(
+        return_value=member_state(),
+        side_effect=RuntimeError("unreachable") if manager_fails else None,
     )
+    manager = HostOf({RESIDENCY_LOST: closed})
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", lambda host: manager)
 
     app = _build_app(store)
@@ -655,10 +655,10 @@ async def test_session_delete_closes_released_residencies(
     assert response.status_code == 200
     assert response.json() == {"thread_ids": ["athr_1", "athr_2"]}
     # Rows are closed concurrently, so only the set of calls is fixed.
-    assert sorted(manager.shared_residency_lost.await_args_list, key=lambda made: made.args[0]) == [
-        call("athr_1", generation=4),
-        call("athr_2", generation=2),
-    ]
+    assert sorted(
+        (asked.path["thread_id"], asked.request.generation)
+        for (asked,), _ in closed.await_args_list
+    ) == [("athr_1", 4), ("athr_2", 2)]
 
 
 async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
@@ -683,11 +683,12 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     )
     never = asyncio.Event()
 
-    async def silent(thread_id: str, *, generation: int) -> dict:
+    async def silent(_asked: Asked) -> dict[str, Any]:
         await never.wait()
-        return {}
+        return member_state()
 
-    manager = SimpleNamespace(shared_residency_lost=AsyncMock(side_effect=silent))
+    closed = AsyncMock(side_effect=silent)
+    manager = HostOf({RESIDENCY_LOST: closed})
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", lambda host: manager)
 
     app = _build_app(store)
@@ -704,9 +705,7 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     # One deadline for the whole batch, not one per silent host.
     assert loop.time() - started < 2
     # At most the bounded number of hosts was being waited on.
-    assert (
-        manager.shared_residency_lost.await_count == residency.RELEASED_RESIDENCY_CLOSE_CONCURRENCY
-    )
+    assert closed.await_count == residency.RELEASED_RESIDENCY_CLOSE_CONCURRENCY
 
 
 @pytest.mark.parametrize("thread_ids", [[], [""], ["a", "a"]])

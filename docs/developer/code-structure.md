@@ -368,18 +368,14 @@ chat's sandbox, and which places it waits for. The route's handler names that
 it, so the two sides cannot differ in any of them. A turn is answered with a
 stream: its `Call` answers with `Lines`, and its handler names it with
 `streams`. So do the download of a workspace and a terminal's output, with
-`Bytes`. The runner's routes for installation snapshots, for a member's start,
-its steps and its turn, and for the host's settings and policies are declared
-this way. So are the control plane's for files, Git, terminals, sign-ins and the
-deletion of a sandbox, and those that both use, for the preparation of an
-environment, SSH access and the inventory. The others still name their path on
-each side, with `route`. The runner calls three of those: the initial archive,
-its status, and the health check. The control plane asks an error which refusal
-it is with `refused_with`, which also knows what a host says that is not updated
-yet. It sends a chat's requests about files and Git through `ChatWorkspace.ask`.
-What takes more than one request, such as the start of a terminal whose
-environment is prepared first, is in `sandbox_manager/sandbox_commands.py`. The
-client counts a start of the container for exactly the calls that may start it.
+`Bytes`. Three routes still name their path on each side, with `route`: the
+initial archive, its status, and the health check. The control plane asks an
+error which refusal it is with `refused_with`, which also knows what a host says
+that is not updated yet. It sends a chat's requests about files and Git through
+`ChatWorkspace.ask`. What takes more than one request, such as the start of a
+terminal whose environment is prepared first, is in
+`sandbox_manager/sandbox_commands.py`. The client counts a start of the
+container for exactly the calls that may start it.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
