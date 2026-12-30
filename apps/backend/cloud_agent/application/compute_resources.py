@@ -44,6 +44,7 @@ from cloud_agent.domain.compute import (
     pool_checks,
     provisioned_storage_path,
     public_connection,
+    replacement_refusal,
     rotation_switching,
 )
 from cloud_agent.domain.compute_values import (
@@ -53,6 +54,7 @@ from cloud_agent.domain.compute_values import (
     CloudLabDefaults,
     RenewalPolicy,
 )
+from cloud_agent.domain.configuration import LeaseSupport
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -113,6 +115,12 @@ _CHECK_FAILURES = {
         "user's shell startup files print nothing when a command runs over SSH."
     ),
 }
+
+
+def _replaces(entry: ComputeProviderRegistration) -> bool:
+    """Whether the provider can put a new node in the place of one."""
+    caps = entry.provider.capabilities()
+    return "provision" in caps.acquisition_modes and caps.can_extend and caps.can_release
 
 
 def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
@@ -824,7 +832,7 @@ class ComputeCommands:
         return await self.operation_view(operation)
 
     async def update_policy(
-        self, allocation_id: str, request: UpdateComputePolicy
+        self, allocation_id: str, request: UpdateComputePolicy, *, actor_id: str, admin_ip: str
     ) -> dict[str, Any]:
         """Save policy independently from the result of a future renewal."""
         row = await self._allocation(allocation_id)
@@ -852,6 +860,8 @@ class ComputeCommands:
             expected_revision=request.expected_revision,
             policy=request.policy.model_dump(mode="json"),
             management_mode=request.management_mode,
+            actor_id=actor_id,
+            admin_ip=admin_ip,
         )
         return self.allocation_view({**row, **updated})
 
@@ -915,24 +925,21 @@ class ComputeCommands:
     @staticmethod
     def _require_movable(row: dict[str, Any], entry: ComputeProviderRegistration) -> None:
         """A Host moves only between nodes this control plane creates and can trust unseen."""
-        caps = entry.provider.capabilities()
-        if (
-            row.get("mode") != "provision"
-            or "provision" not in caps.acquisition_modes
-            or not caps.can_extend
-            or not caps.can_release
-            or not row.get("deployment_profile")
-        ):
-            raise ComputeRefusal(
-                "rotation_unsupported",
-                "Only a server this control plane provisioned, with a deployment profile, can move.",
-            )
-        if (row.get("configuration") or {}).get("host_key_source") != "registration":
-            raise ComputeRefusal(
-                "rotation_needs_registration",
-                "Replacement nodes must register their own host keys; "
-                "set SSH host-key checking to registration for this server.",
-            )
+        refused = replacement_refusal(row, provider_replaces=_replaces(entry))
+        if refused is not None:
+            raise ComputeRefusal(*refused)
+
+    def lease_support(self) -> LeaseSupport:
+        """What the configured providers can do with a lease."""
+        entries = self.registry.entries
+        return LeaseSupport(
+            renews=frozenset(
+                name
+                for name, entry in entries.items()
+                if self.secrets.configured and entry.provider.capabilities().can_extend
+            ),
+            replaces=frozenset(name for name, entry in entries.items() if _replaces(entry)),
+        )
 
     async def retire(
         self, allocation_id: str, request: RetireComputeRequest, *, actor: str

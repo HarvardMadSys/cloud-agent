@@ -6,13 +6,14 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent import settings
 from cloud_agent.application.audit_view import audit_actor
-from cloud_agent.application.configuration import PLACED, is_setting
+from cloud_agent.application.configuration import PLACED, setting_of
 from cloud_agent.domain.audited_changes import (
     RecordedChange,
     recorded_value,
     start_and_length,
 )
 from cloud_agent.domain.compute_forms import POOL_PARAMETERS, as_text
+from cloud_agent.domain.configuration import NAMED_BY, names
 from cloud_agent.schemas.audit import AdminAuditActor
 from cloud_agent.schemas.configuration import (
     CutText,
@@ -110,8 +111,8 @@ def _confirmed(revision: int, servers: Sequence[ServerReport]) -> ServersUsing:
 
 def value_now(current: CurrentDocument, key: str) -> Any:
     """What a setting is now: of a secret whether it is set, on one server its own value if any."""
-    if current.document == "server":
-        return current.values.get(key)
+    if current.document in NAMED_BY:
+        return as_text(current.values.get(key))
     if key == POOL_PARAMETERS:
         # They can hold a credential, so they are recorded like one.
         return bool(current.values.get(key))
@@ -145,9 +146,10 @@ def setting_history(
     ``saves`` is a page of its records. ``newest`` is the first, where the value in use is, and
     ``oldest`` the last, which ends with the value that was there before.
     """
-    setting = PLACED.get((place[0], key))
+    setting = setting_of(place[0], key)
     secret = key == POOL_PARAMETERS or (isinstance(setting, Setting) and setting.secret)
-    default = False if secret else setting and setting.default
+    # Without a value of its own a server has that of every server, or its installation's.
+    default = False if secret else None if place[0] == "server" else setting and setting.default
 
     def told(recorded: Any) -> Any:
         return default if recorded is None else recorded
@@ -155,7 +157,11 @@ def setting_history(
     def without_record(value: Any, origin: Literal["earlier", "unrecorded"]) -> SettingChange:
         change = RecordedChange(key, False, None, value, secret=secret)
         return SettingChange(
-            document=place[0], host=place[1], origin=origin, in_use=False, **_told(place[0], change)
+            document=place[0],
+            **names(*place),
+            origin=origin,
+            in_use=False,
+            **_told(place[0], change),
         )
 
     changes = recorded_changes(saves)
@@ -180,6 +186,7 @@ def _change(save: RecordedSave, change: RecordedChange) -> SettingChange:
     return SettingChange(
         document=save.document,
         host=save.host,
+        allocation_id=save.allocation_id,
         id=save.id,
         revision=save.revision,
         by=AdminAuditActor(**audit_actor(save.actor)),
@@ -220,6 +227,6 @@ def _final(document: DocumentName, change: RecordedChange, cut: CutText | None) 
     """Why a recorded value cannot be saved again."""
     if change.secret:
         return "A secret is not recorded. Enter it again."
-    if not is_setting(document, change.key):
+    if setting_of(document, change.key) is None:
         return "This release has no such setting."
     return "Only the start of this text was recorded." if cut else None

@@ -988,6 +988,38 @@ def validate_sandbox_storage_path(value: str) -> str:
     return value
 
 
+#: Why the lease settings of a node that is being prepared, or was left, are not changed.
+LEASE_IS_ON_THE_OTHER_NODE = (
+    "This node belongs to a server that is on its other node. Change the lease there: it goes "
+    "along when the server moves."
+)
+
+
+def replacement_refusal(
+    allocation: Mapping[str, Any], *, provider_replaces: bool
+) -> tuple[str, str] | None:
+    """Why a server's node cannot be replaced, as a code and its words.
+
+    A Host moves only between nodes this control plane creates and can trust unseen.
+    """
+    if (
+        allocation.get("mode") != "provision"
+        or not provider_replaces
+        or not allocation.get("deployment_profile")
+    ):
+        return (
+            "rotation_unsupported",
+            "Only a server this control plane provisioned, with a deployment profile, can move.",
+        )
+    if (allocation.get("configuration") or {}).get("host_key_source") != "registration":
+        return (
+            "rotation_needs_registration",
+            "Replacement nodes must register their own host keys; "
+            "set SSH host-key checking to registration for this server.",
+        )
+    return None
+
+
 def pool_checks(
     current: Mapping[str, Any], policy: Mapping[str, Any]
 ) -> tuple[bool, frozenset[str]]:

@@ -111,7 +111,7 @@ function periodFilter(filters: AuditFilters, change: Change): ListFilter {
   };
 }
 
-type LinkedName = ReturnType<typeof useLinkedName>;
+export type LinkedName = ReturnType<typeof useLinkedName>;
 
 /** The name of the account that a link opened: the newest row about it has the trail's own. */
 export function useLinkedAccount(
@@ -127,33 +127,46 @@ export function useLinkedAccount(
   });
 }
 
-/** The one account or thing whose history a link opened. */
-function scopeFilter(
-  { user, object }: AuditFilters,
-  account: LinkedName,
+/** The account whose history a link opened. */
+function accountFilter(
+  { user }: AuditFilters,
+  { name, pending }: LinkedName,
   change: Change,
 ): ListFilter[] {
-  const onRemove = () => change({ user: null, object: null });
-  if (user !== null) {
-    const { name, pending } = account;
-    const applied = name ?? shortId(user);
-    return [linkFilter({ key: 'scope', label: 'Only about', applied, pending, onRemove })];
-  }
+  if (user === null) return [];
+  const applied = name ?? shortId(user);
+  const onRemove = () => change({ user: null });
+  return [linkFilter({ key: 'user', label: 'Only about', applied, pending, onRemove })];
+}
+
+/** The thing whose history a link opened. No link has an account too, but an address may. */
+function objectFilter({ user, object }: AuditFilters, change: Change): ListFilter[] {
   if (object === null) return [];
+  const label = user === null ? 'Only about' : 'And about';
   const applied = `${object.type} ${object.id}`;
-  return [linkFilter({ key: 'scope', label: 'Only about', applied, onRemove })];
+  return [linkFilter({ key: 'object', label, applied, onRemove: () => change({ object: null }) })];
+}
+
+/** The setting whose changes a link opened. */
+function settingFilter({ name, pending }: LinkedName, change: Change): ListFilter[] {
+  if (name === null) return [];
+  const onRemove = () => change({ setting: null });
+  return [linkFilter({ key: 'setting', label: 'Setting', applied: name, pending, onRemove })];
 }
 
 /** What the log can be held to besides its search and its views, in the order of the panel. */
 export function auditListFilters(
   filters: AuditFilters,
-  account: LinkedName,
+  /** What a link holds the log to, by the names of the rest of the console. */
+  { account, setting }: { account: LinkedName; setting: LinkedName },
   change: Change,
 ): ListFilter[] {
   const { category, action } = filters;
   const other = OTHER_KINDS.find((kind) => kind.key === category);
   return [
-    ...scopeFilter(filters, account, change),
+    ...accountFilter(filters, account, change),
+    ...objectFilter(filters, change),
+    ...settingFilter(setting, change),
     choiceFilter({
       key: 'kind',
       label: 'Kind',

@@ -1,27 +1,24 @@
 import type {
-  AutomaticComputeSetupRequest,
   AutomaticComputeSetupStatus,
+  AutomaticSetupParameters,
   ComputeConnection,
+  SavedSetupValues,
 } from '@/lib/api/compute';
 import { clearSetupDraft, readSetupDraft } from '@/lib/serverSetupDraft';
 
 import { coversHost } from '../../../hosts/SshKeyFacts';
 
-export type AutomaticSetupParameters = Omit<AutomaticComputeSetupRequest, 'request_id'>;
-/** What is saved in Settings: before the first run some of it may be absent. */
-export type SavedSetupValues =
-  | AutomaticSetupParameters
-  | NonNullable<AutomaticComputeSetupStatus['machine_defaults']>;
 export type SavedAutomaticSetup = {
   deployment_sha: string;
   request_id: string;
   parameters: AutomaticSetupParameters;
-  /** The `setupSignature` of the saved settings that it was made from; null where none were. */
+  /** The signature of the saved settings that it was made from; null where none were. */
   made_from?: string | null;
 };
 
+/** Tells one run from another: with the same of it, it is the same request. */
 export function setupSignature(parameters: SavedSetupValues) {
-  const target = (machine: Partial<AutomaticSetupParameters['control']>) => [
+  const target = (machine: SavedSetupValues['control']) => [
     machine.connection_id,
     machine.address,
     machine.port,
@@ -36,7 +33,7 @@ export function setupSignature(parameters: SavedSetupValues) {
   ]);
 }
 
-function isSetupParameters(value: unknown): value is AutomaticSetupParameters {
+export function isSetupParameters(value: unknown): value is AutomaticSetupParameters {
   if (!value || typeof value !== 'object') return false;
   const parameters = value as Record<string, unknown>;
   const isMachine = (machine: unknown) => {

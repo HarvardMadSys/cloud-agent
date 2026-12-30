@@ -22,6 +22,7 @@ export const allocationFields = {
   predecessor_id: null,
   creation: null,
   rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
+  policy_revision: 0,
   management_mode: 'observe',
   desired_state: 'present',
 } satisfies Partial<ComputeAllocation>;

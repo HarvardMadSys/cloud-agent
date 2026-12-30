@@ -43,20 +43,20 @@ def changes_of(action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
 
 
 def _filed(
-    document: DocumentName, host: str | None, key: str | None, bind: Callable[[Any], str]
+    document: DocumentName, target: str | None, key: str | None, bind: Callable[[Any], str]
 ) -> str:
     """Where the records of a document or a setting are, as the indexes find them."""
     stored, places = DOCUMENTS[document], []
-    of_host = "" if host is None else f" AND {stored.of_host_sql.format(host=bind(host))}"
+    of_it = "" if target is None else f" AND {stored.of_target_sql.format(target=bind(target))}"
     for action in stored.actions:
         if key is not None and stored.alone.get(action, key) != key:
             continue
         declared = ACTIONS[action]
         place = f"l.target_type = {bind(declared.target_type)} AND {_is(action)}"
         # The choice of a server for new sandboxes is filed under the chosen one.
-        if host is None and not declared.target_key:
+        if target is None and not declared.target_key:
             place += f" AND l.target_id = {bind(declared.fixed_target)}"
-        places.append(f"({place}{of_host})")
+        places.append(f"({place}{of_it})")
     return f"({' OR '.join(places)})"
 
 
@@ -74,8 +74,8 @@ def records_of_setting(
 
     Among them are records of earlier releases that changed another one: :func:`changes_of` tells.
     """
-    document, host = place
-    return ["l.success", _filed(document, host, key, bind), _names(document, key, bind)]
+    document, target = place
+    return ["l.success", _filed(document, target, key, bind), _names(document, key, bind)]
 
 
 def _saved(row: Any, key: str | None) -> RecordedSave | None:
@@ -88,6 +88,7 @@ def _saved(row: Any, key: str | None) -> RecordedSave | None:
         id=row["id"],
         document=document,
         host=DOCUMENTS[document].recorded_host(row["target_id"], details),
+        allocation_id=row["target_id"] if document == "lease" else None,
         revision=details.get("revision", details.get("new_revision")),
         actor=row,
         at=row["created_at"],

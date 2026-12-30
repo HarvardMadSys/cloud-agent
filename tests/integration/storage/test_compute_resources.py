@@ -1143,7 +1143,7 @@ async def test_retirement_revision_check_is_atomic(host_pool_store):
     repo = host_pool_store.compute_resources
     allocation_id, _, _ = await resource(host_pool_store)
     await repo.update_policy(
-        allocation_id=allocation_id, expected_revision=1, policy={"enabled": False}
+        allocation_id=allocation_id, expected_revision=1, policy={"enabled": False}, **BY_ADMIN
     )
     with pytest.raises(ValueError, match="revision_conflict"):
         await repo.create_operation(

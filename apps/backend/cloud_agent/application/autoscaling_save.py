@@ -55,6 +55,10 @@ async def save_with_pool(
     **who: Any,
 ) -> list[SavedDocument]:
     """Save, with the auto-scaling policy prepared again when somebody saved it meanwhile."""
+    edits = [
+        replace(one, support=commands.lease_support()) if one.document == "lease" else one
+        for one in edits
+    ]
     for _ in range(_PREPARATIONS):
         prepared, unfit = await with_prepared_pool(edits, refused, commands)
         try:

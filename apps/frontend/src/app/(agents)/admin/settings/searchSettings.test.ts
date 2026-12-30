@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { idOf } from '@/components/features/admin/values/words';
 import { configurationOf } from '@/test/settings';
 
-import { catalogueOf } from './catalogue';
+import { catalogueOf, hrefIn } from './catalogue';
 import { findSettings, type Found } from './searchSettings';
 import { SEARCH_PLACES, WORDS_OF_TITLES } from './searchWords';
 
@@ -59,6 +59,24 @@ describe('Find a setting', () => {
       field.key.startsWith('accounts.smtp_') ? provider : field,
     );
     expect(hits.map(name)).toEqual(['accounts.email_provider']);
+  });
+
+  it('leads to the form of a setting that has no row', () => {
+    const rows = new Set(catalogue.fields);
+    const inForms = catalogue.published.filter((field) => !rows.has(field));
+    expect(inForms).not.toHaveLength(0);
+    for (const field of inForms) {
+      const { key, label, path } = field;
+      const place = { label, path: path.join(' › '), href: hrefIn(catalogue, field) };
+      for (const asked of [label, key, `${path.at(-1)} ${label}`])
+        expect(find(asked), asked).toContainEqual({ place });
+    }
+    expect(keys('Lease length').slice(0, 2)).toEqual(['Lease length', 'Lease length']);
+    expect(keys('CloudLab')).toEqual(
+      expect.arrayContaining(['CloudLab defaults', 'Template name']),
+    );
+    // Found by its own words and by those of its form, it is one result.
+    expect(find('SSH key').filter((hit) => name(hit) === 'SSH key')).toHaveLength(1);
   });
 
   it('finds nothing for nothing', () => {
