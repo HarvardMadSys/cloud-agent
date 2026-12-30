@@ -162,6 +162,28 @@ it('reads a value with the revision of its document and the servers it has reach
   });
 });
 
+it('lists the servers for new sandboxes by name, the saved one in its place in any state', () => {
+  const servers: ServerChoices = {
+    names: new Map([
+      ['runner-a', 'oak-10'],
+      ['runner-b', 'cedar'],
+      ['runner-c', 'oak-9'],
+    ]),
+    available: ['runner-a', 'runner-b'],
+  };
+  const { published } = catalogueOf(
+    configurationOf({ 'servers/active_host': { value: 'runner-c' } }),
+    servers,
+  );
+  const location = published.find(({ key }) => key === 'active_host')!;
+  expect(location.choices).toEqual([
+    { value: '', label: 'Any server' },
+    { value: 'runner-b', label: 'cedar' },
+    { value: 'runner-c', label: 'oak-9' },
+    { value: 'runner-a', label: 'oak-10' },
+  ]);
+});
+
 describe('a setting of one server', () => {
   it('says what it is without a value, for which there is no default', () => {
     const slots = definitionOf('slots');
