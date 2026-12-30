@@ -306,16 +306,18 @@ def move(state: str, **result) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("expires", "extended"),
+    ("minutes_left", "extended"),
     [
         # The drain deadline (a turn, the switch and a margin before expiry)
         # is still ahead: the move is on time and replaces the extension.
-        (NOW + timedelta(minutes=170), False),
+        (170, False),
         # Past it, the replacement is late; the old node must outlive the move.
-        (NOW + timedelta(minutes=90), True),
+        (90, True),
     ],
 )
-async def test_an_old_node_is_extended_once_its_move_runs_late(expires, extended):
+async def test_an_old_node_is_extended_once_its_move_runs_late(minutes_left, extended):
+    # Not from NOW, which a slow run leaves long behind.
+    expires = datetime.now(UTC) + timedelta(minutes=minutes_left)
     reconciler, commands = old_node_scheduler([move("waiting", hold_set=True)], expires=expires)
     await reconciler.schedule()
     assert commands.extend.await_count == (1 if extended else 0)
