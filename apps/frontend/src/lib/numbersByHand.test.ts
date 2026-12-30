@@ -70,6 +70,8 @@ describe('numbers written for a reader', () => {
       .filter(({ name, source }) => name.includes('admin/') && ADDRESS.test(source))
       .map(({ name }) => name);
     expect(writers).toEqual([
+      // Drops the word that opened the drawer of auto-scaling, once it is closed.
+      'app/(agents)/admin/hosts/ServersFigures.tsx',
       // The old address of Servers, which only leads to the new one.
       'app/(agents)/admin/hosts/page.tsx',
       // Leaves the page of a server that is off the list.
