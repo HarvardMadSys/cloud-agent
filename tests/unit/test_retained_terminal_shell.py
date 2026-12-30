@@ -29,11 +29,14 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
     ChatSandboxSpec,
 )
-from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.container.sandbox_terminals import (
     _RetainedTerminalProcess,
     _terminal_bashrc,
 )
+from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_host.terminal_session import _TerminalSession
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or shutil.which("bash") is None or not os.path.exists("/bin/sh"),
@@ -262,3 +265,142 @@ def test_without_bash_the_sh_wrapper_survives_ctrl_c(terminal, tmp_path):
     assert shell.wait() == 4
     assert not shell.pidfile.exists()
     assert not shell.rcfile.exists()
+
+
+class _LateSignals:
+    """The registry with one terminal, whose signals can fail and still arrive later."""
+
+    def __init__(self, tmp_path) -> None:
+        ours, theirs = pty.openpty()
+        self.program = subprocess.Popen(
+            ["sleep", "60"], stdin=theirs, stdout=theirs, start_new_session=True
+        )
+        os.close(theirs)
+        pidfile = tmp_path / "terminal-late.pid"
+        pidfile.write_text(f"{self.program.pid}\n")
+        self.fails = False
+        self.late: list[list[str]] = []
+        process = _RetainedTerminalProcess(
+            self.program,
+            commands=SimpleNamespace(exec_capture=self._exec_capture),
+            spec=None,
+            pidfile=str(pidfile),
+            input_fd=ours,
+        )
+        self.registry = _TerminalManager(idle_ttl_s=30, hard_ttl_s=60, max_sessions=8)
+        self.session = _TerminalSession(
+            terminal_id="term_late", process=process, rows=24, cols=80, now=time.monotonic()
+        )
+        self.registry._sessions["athr_source"] = {"term_late": self.session}
+
+    def _exec_capture(self, _spec, argv, **_kwargs):
+        if self.fails:
+            self.late.append(argv)
+            raise SandboxError("chat sandbox exec failed: timed out")
+        return subprocess.run(argv, capture_output=True, timeout=10, check=False)
+
+    def they_arrive(self) -> None:
+        for argv in self.late:
+            subprocess.run(argv, capture_output=True, timeout=10, check=True)
+        self.late.clear()
+
+    def is_stopped(self, expected: bool) -> bool:
+        """Whether the program is stopped, once it had time to become what is ``expected``."""
+        deadline = time.monotonic() + 5
+        while True:
+            with open(f"/proc/{self.program.pid}/stat") as stat:
+                stopped = stat.read().rsplit(") ", 1)[1][0] == "T"
+            if stopped is expected or time.monotonic() > deadline:
+                return stopped
+            time.sleep(0.01)
+
+
+@pytest.fixture
+def late_signals(tmp_path):
+    signals = _LateSignals(tmp_path)
+    yield signals
+    signals.fails = False
+    signals.session._process.kill()
+
+
+@pytest.mark.parametrize("go_on", [None, lambda: True], ids=["asked for", "later"])
+def test_the_next_turn_stops_a_shell_that_a_failed_resume_let_go_late(late_signals, go_on):
+    registry = late_signals.registry
+    registry.suspend("athr_source", job_id="job-1")
+    assert late_signals.is_stopped(True)
+    late_signals.fails = True
+    with pytest.raises(Refused):
+        registry.resume("athr_source", job_id="job-1", go_on=go_on)
+    late_signals.fails = False
+    if go_on is not None:
+        # A holder may be waiting: one command, and so one time limit, for a shell that fails.
+        assert len(late_signals.late) == 1
+    late_signals.late = [argv for argv in late_signals.late if "kill -CONT" in argv[2]]
+    late_signals.they_arrive()
+    assert not late_signals.is_stopped(False)
+
+    registry.suspend("athr_source", job_id="job-2")
+    assert late_signals.is_stopped(True)
+
+    registry.resume("athr_source", job_id="job-1")
+    registry.resume("athr_source", job_id="job-2")
+    assert not late_signals.is_stopped(False)
+
+
+def test_a_resume_lets_a_shell_go_on_that_a_failed_suspension_stopped_late(late_signals):
+    registry = late_signals.registry
+    late_signals.fails = True
+    with pytest.raises(Refused):
+        registry.suspend("athr_source", job_id="job-1")
+    late_signals.fails = False
+    late_signals.they_arrive()
+    assert late_signals.is_stopped(True)
+
+    registry.resume("athr_source", job_id="job-1")
+    assert not late_signals.is_stopped(False)
+
+
+def test_a_shell_that_is_gone_after_a_failed_resume_fails_no_later_request(late_signals):
+    registry = late_signals.registry
+    registry.suspend("athr_source", job_id="job-1")
+    late_signals.fails = True
+    with pytest.raises(Refused):
+        registry.resume("athr_source", job_id="job-1")
+    late_signals.program.kill()
+    late_signals.program.wait()
+
+    registry.suspend("athr_source", job_id="job-2")
+    registry.resume("athr_source", job_id="job-1")
+    registry.resume("athr_source", job_id="job-2")
+    assert "athr_source" not in registry._suspended_workspaces
+
+
+@pytest.mark.parametrize("ends_by", ["a failing shell", "a holder that waits"])
+def test_a_shell_that_an_unfinished_resume_let_go_takes_input(late_signals, tmp_path, ends_by):
+    registry = late_signals.registry
+    (tmp_path / "second").mkdir()
+    second = _LateSignals(tmp_path / "second")
+    registry._sessions["athr_source"]["term_second"] = second.session
+    try:
+        registry.suspend("athr_source", job_id="job-1")
+        answers = iter([True, ends_by == "a failing shell"])
+        second.fails = True
+        with contextlib.suppress(Refused):
+            assert not registry.resume("athr_source", job_id="job-1", go_on=lambda: next(answers))[
+                "ok"
+            ]
+        second.fails = False
+
+        registry.get_for_control("athr_source", "term_late").write(b"x", now=time.monotonic())
+        with pytest.raises(Refused, match="not ready"):
+            registry.get_for_control("athr_source", "term_second")
+
+        # The next suspension closes every terminal again, before it has stopped the first.
+        late_signals.fails = True
+        with pytest.raises(Refused):
+            registry.suspend("athr_source", job_id="job-2")
+        with pytest.raises(Refused, match="not ready"):
+            registry.get_for_control("athr_source", "term_late")
+    finally:
+        late_signals.fails = second.fails = False
+        second.session._process.kill()

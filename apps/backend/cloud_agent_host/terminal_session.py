@@ -125,6 +125,9 @@ class _TerminalSession:
         self._close_lock = threading.Lock()
         self._closed = False
         self._suspended = False
+        #: A signal failed since the last confirmed resume. Its command may still run in the sandbox
+        #: and take effect late, so the next request is sent whatever ``_suspended`` says.
+        self._signal_in_doubt = False
         self._total_output_bytes = 0
         self._active_streams = 0
         self._async_waiters: set[asyncio.Future[None]] = set()
@@ -158,6 +161,11 @@ class _TerminalSession:
         """Read an already masked bounded summary, separate from owner PTY replay."""
         with self._condition:
             return {**self.descriptor(), "output": self._safe_output, "exit_code": self._exit_code}
+
+    @property
+    def suspended(self) -> bool:
+        """Whether it was suspended, and no resume since is confirmed."""
+        return self._suspended
 
     @property
     def is_closed(self) -> bool:
@@ -255,32 +263,40 @@ class _TerminalSession:
             self._close_lock.release()
         with self._control_lock:
             with self._condition:
-                if self.state != "running" or self._closed or self._suspended:
+                if self.state != "running" or self._closed:
+                    return
+                before = self._suspended
+                if before and not self._signal_in_doubt:
                     return
                 self._suspended = True
             try:
                 self._process.suspend()
             except (SandboxError, OSError):
                 with self._condition:
-                    self._suspended = False
+                    self._suspended = before
+                    self._signal_in_doubt = True
                 raise
 
     def resume(self) -> None:
-        """Resume a process tree frozen for workspace preparation or capture."""
+        """Resume a process tree frozen for workspace preparation or capture.
+
+        One whose resume fails counts as suspended, but may run: the caller suspends it again if
+        something is still to be protected.
+        """
         with self._control_lock:
             with self._condition:
-                if self.state != "running" or self._closed or not self._suspended:
+                if self.state != "running" or self._closed:
+                    return
+                if not self._suspended and not self._signal_in_doubt:
                     return
             try:
                 self._process.resume()
             except (SandboxError, OSError):
-                # CONT may have partly worked: STOP again, because an uncertain resume must
-                # never be treated as an open preparation barrier.
-                with contextlib.suppress(SandboxError, OSError):
-                    self._process.suspend()
+                with self._condition:
+                    self._signal_in_doubt = True
                 raise
             with self._condition:
-                self._suspended = False
+                self._suspended = self._signal_in_doubt = False
 
     def resize(self, *, rows: int, cols: int, now: float) -> dict[str, Any]:
         """Resize a running terminal and persist the accepted dimensions."""
