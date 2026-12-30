@@ -197,14 +197,11 @@ describe('the page of one user', () => {
     const [filters] = vi.mocked(usage.getAdminUsage).mock.calls[0];
     expect(filters.user_id).toBe('01WITHDRAWN');
     expect(Date.parse(filters.until!) - Date.parse(filters.since!)).toBe(7 * 86_400_000);
-    const activity = screen.getByRole('link', { name: 'Activity' }).getAttribute('href')!;
-    expect(activity).toBe('/admin/activity?days=7&user_id=01WITHDRAWN');
-    // Activity refuses a filter without its window.
-    expect(selectionFromQuery(activity.split('?')[1])).toMatchObject({
-      days: 7,
-      filters: { user_id: '01WITHDRAWN' },
-      error: null,
-    });
+    const activity = screen.getByRole<HTMLAnchorElement>('link', { name: 'Activity' });
+    expect(activity).toHaveAttribute('href', '/admin/activity?days=7&user_id=01WITHDRAWN');
+    // Activity refuses a filter without its period.
+    const opened = selectionFromQuery(new URL(activity.href).search);
+    expect([opened.error, opened.days, opened.filters.user_id]).toEqual([null, 7, '01WITHDRAWN']);
   });
 
   it('says that usage could not be read, and has the rest of the page', async () => {

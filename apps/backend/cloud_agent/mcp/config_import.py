@@ -707,7 +707,13 @@ def _is_key(name: str, value: str) -> bool:
 def _lacks_secret(name: str, text: str, warnings: list[str], *, kept_prefix: str = "") -> bool:
     """Whether a secret's name has no secret, as in a template: nothing, or only its scheme."""
     pasted = text.strip()
-    if not _SECRET_NAME.search(name) or (pasted and pasted.lower() not in _AUTH_SCHEMES):
+    if pasted and pasted.lower() not in _AUTH_SCHEMES:
+        return False
+    words = [word.lower() for word in _NAME_WORDS.findall(name)]
+    # ``KEYCLOAK_URL`` or ``MAX_TOKENS`` may be left empty: asking would hold up the whole paste.
+    if not pasted and not _COUNT_WORDS.isdisjoint(words):
+        return False
+    if not _SECRET_NAME.search("_".join(w for w in words if w not in _ORDINARY_WORDS)):
         return False
     if pasted and not kept_prefix:
         # What the user enters is stored as the whole value, without this scheme.
