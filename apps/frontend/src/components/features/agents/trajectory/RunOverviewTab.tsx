@@ -12,6 +12,7 @@ import { DetailSection, recordedAt } from './StepDetailParts';
 import { elapsedLabel, type RunFacts } from './runFacts';
 import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { Button } from '@/components/ui/Button';
 
 const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   queued: 'turnNavigation.state.queued',
@@ -29,7 +30,7 @@ type RestartProps = {
 
 /**
  * The turn's state and elapsed time, why it failed or stopped, what to do next, and the restart
- * button, which is aria-disabled rather than disabled so focus stays on it.
+ * button.
  */
 function RunSummary({
   turnNo,
@@ -77,14 +78,9 @@ function RunSummary({
           {restartError ? (
             <ErrorText className="text-[12px]">{say(t, restartError)}</ErrorText>
           ) : null}
-          <button
-            type="button"
-            onClick={onRestart}
-            aria-disabled={restarting || undefined}
-            className="ui-button ui-button-secondary text-[13px] ui-button-held"
-          >
+          <Button size="sm" busy={restarting || undefined} onClick={onRestart}>
             {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
-          </button>
+          </Button>
         </div>
       ) : null}
     </section>
@@ -166,13 +162,9 @@ export function RunOverviewTab({
       <DetailSection title={t('stepDetails.tab.measurements')} onOpen={onOpenMeasurements} />
 
       <DetailSection title={t('runDetails.workspace')} about={t('runDetails.diffNote')}>
-        <button
-          type="button"
-          onClick={onOpenGitDiff}
-          className="ui-button ui-button-secondary text-[13px]"
-        >
+        <Button size="sm" onClick={onOpenGitDiff}>
           {t('runDetails.openDiff')}
-        </button>
+        </Button>
         {openUrl ? (
           <a
             href={openUrl}

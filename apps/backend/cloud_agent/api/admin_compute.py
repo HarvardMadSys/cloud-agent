@@ -233,7 +233,11 @@ async def create_automatic_setup(
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Generate recoverable encrypted setups through explicitly selected SSH access."""
+    """Generate recoverable encrypted setups through explicitly selected SSH access.
+
+    Answers 409 ``configuration_changed``, as a save of the configuration does, where somebody else
+    changed one of the saved values since ``reviewed_revision``.
+    """
     result = await commands.create_automatic_setup(
         payload, actor_id=actor, admin_ip=get_client_ip(request)
     )

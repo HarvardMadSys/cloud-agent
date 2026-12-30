@@ -109,9 +109,9 @@ describe('the address of the two views', () => {
     expect(openRow(linkFromQuery('startup=12'))).toBe('12');
     expect(openRow(linkFromQuery('measurement=msm_1'))).toBe('msm_1');
     expect(openRow(linkFromQuery('days=30'))).toBeNull();
-    expect(linkedTo(linkFromQuery('turn=ajob_1'))).toBe('ajob_1');
-    expect(linkedTo(linkFromQuery('interaction_id=aint_7'))).toBe('aint_7');
-    expect(linkedTo(linkFromQuery('agent=codex'))).toBeNull();
+    expect(linkedTo(linkFromQuery('turn=ajob_1'))).toEqual(['ajob_1']);
+    expect(linkedTo(linkFromQuery('interaction_id=aint_7'))).toEqual(['aint_7']);
+    expect(linkedTo(linkFromQuery('agent=codex'))).toEqual([]);
   });
 
   it('links to one startup among those of its turn', () => {

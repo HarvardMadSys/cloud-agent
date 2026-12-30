@@ -1,5 +1,6 @@
+import { fetchWithAuth } from './client';
 import type { ApiSchemas } from './generated';
-import { getJson, jsonRequest, requestJson, withQuery } from './request';
+import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, withQuery } from './request';
 
 const ROOT = '/admin/agent';
 
@@ -57,15 +58,28 @@ export type ServerRequest = Omit<
 
 type DeploymentProfileRequest = ApiSchemas['AddDeploymentProfile'];
 
-/** The inputs of a setup already asked for are the request's, without its id. */
+export type AutomaticComputeSetupRequest = ApiSchemas['AutomaticDeploymentSetup'];
+
+/** What a prepare run is given. */
+export type AutomaticSetupParameters = Omit<
+  AutomaticComputeSetupRequest,
+  'request_id' | 'reviewed_revision'
+>;
+
+/** The values saved for the next run. One that nobody saved, or that was cleared, is absent. */
+export type SavedSetupValues = Partial<Omit<AutomaticSetupParameters, 'control'>> & {
+  control: Partial<AutomaticSetupParameters['control']>;
+};
+
 export type AutomaticComputeSetupStatus = Omit<
   ApiSchemas['ComputeAutomaticSetupStatus'],
   'defaults'
 > & {
-  defaults?: Omit<AutomaticComputeSetupRequest, 'request_id'> | null;
+  defaults?: SavedSetupValues | null;
 };
 
-export type AutomaticComputeSetupRequest = ApiSchemas['AutomaticDeploymentSetup'];
+/** A setting that somebody else changed since it was reviewed. */
+export type ChangedSetting = ApiSchemas['ChangedSetting'];
 
 export type RetirementImpact = ApiSchemas['ComputeRetirementImpact'];
 
@@ -117,11 +131,17 @@ export const removeComputeSetup = (id: string, expectedRevision: number) =>
   );
 export const getComputeAutomaticSetup = (signal?: AbortSignal) =>
   get<AutomaticComputeSetupStatus>('/compute-automatic-setup', signal);
-export const createAutomaticComputeSetup = (body: AutomaticComputeSetupRequest) =>
-  write<ApiSchemas['ComputeAutomaticSetupResponse']>(
-    '/compute-deployment-profiles/automatic',
-    body,
-  );
+/** Where somebody else changed a saved value, the error's `details.settings` says which. */
+export async function createAutomaticComputeSetup(body: AutomaticComputeSetupRequest) {
+  const path = `${ROOT}/compute-deployment-profiles/automatic`;
+  return jsonOrThrowKeeping<
+    ApiSchemas['ComputeAutomaticSetupResponse'],
+    { detail?: { error?: { settings?: unknown } } }
+  >(await fetchWithAuth(path, jsonRequest('POST', body)), (answer) => {
+    const settings = answer?.detail?.error?.settings;
+    return Array.isArray(settings) ? { settings } : undefined;
+  });
+}
 export const setComputeSshKey = (sshConnectionId: string) =>
   write<ApiSchemas['ComputeSignInKey']>(
     '/compute-ssh-key',
@@ -382,6 +402,8 @@ export interface CloudLabAutoscalingSnapshot {
   runtime: CloudLabAutoscalingRuntime;
   members: CloudLabAutoscalingMember[];
   profile_reservations: CloudLabProfileReservation[];
+  /** When this was read, by the clock that `runtime.observed_at` is from. */
+  observed_at: string;
 }
 
 export type CloudLabPreferredNodesSnapshot = ApiSchemas['CloudLabPreferredNodes'];
@@ -397,6 +419,9 @@ type UpdateCloudLabAutoscalingRequest = Omit<ApiSchemas['UpdateCloudLabAutoscali
 };
 export const getCloudLabAutoscaling = (signal?: AbortSignal) =>
   get<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', signal);
+/** Lets the pool add servers again after so many failed that it stopped. */
+export const retryAutoscaling = () =>
+  requestJson<CloudLabAutoscalingSnapshot>(`${ROOT}/compute-autoscaling/retry`, { method: 'POST' });
 export const getCloudLabPreferredNodes = (signal?: AbortSignal) =>
   get<CloudLabPreferredNodesSnapshot>('/compute-availability/cloudlab', signal);
 export const updateCloudLabAutoscaling = (body: UpdateCloudLabAutoscalingRequest) =>

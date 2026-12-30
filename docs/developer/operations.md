@@ -63,6 +63,7 @@ what has failed, then warnings.
 | Failed turns | Turns created in the last 24 hours ended failed; the server that had the most is named | Activity, filtered to them |
 | A lease | Its renewal was refused, or it ends within three days and is not renewed on its own. Red under 24 hours | The server |
 | A server operation | It stopped, may not have finished, or has not moved for six hours | The server |
+| Auto-scaling | It is stopped until an administrator acts: servers failed in a row, an operation on one of its servers needs a decision, or one server is chosen for new sandboxes. This line stands for the lines of the operations that stopped it. A line of its own, in red, says when it is not working: it is on, and nothing has looked at its servers for ten minutes | Auto-scaling on Servers |
 | Not set up | A group of settings that the deployment needs is not complete | Settings |
 | A security check | It failed. A missing alert webhook is named too | The setting that fixes it |
 | A sandbox deletion | It was requested over six hours ago and has not finished, or its automatic retries stopped | The sandbox |
@@ -144,8 +145,8 @@ address that GitHub credentials are sent to. Saved credentials stay write-only.
 
 **All settings** says in a line what each page is set to and how many of its
 settings differ from their defaults. **Changed** lists those, and **To set up**
-the settings that a part of the service waits for. **Recently changed** names the
-newest changes with who made them; **Audit log** has all of them.
+the settings that a part of the service waits for. **Recently changed** has the
+newest saves with who made them; **Audit log** has all of them.
 
 Change an application setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
@@ -160,6 +161,12 @@ enters a new one, and an empty replacement keeps the saved value. The (i) beside
 a setting's name has **Use default**, or **Remove** for a credential. Both wait
 for the review like any other change. The **Administrator setup required**
 notice opens the list of required or partly configured fields.
+
+The (i) also says when the setting was changed last and by whom. **History** there
+lists every value it has had, with who saved it, when and with which note. **Use
+again** puts an earlier value into the setting, where it waits for the review.
+Of a credential the history says only when it was set, replaced or removed, and of
+a text over 4,096 characters it has the start; neither can be used again.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
