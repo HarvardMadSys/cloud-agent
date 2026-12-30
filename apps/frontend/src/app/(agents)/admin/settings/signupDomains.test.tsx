@@ -43,7 +43,7 @@ vi.mock('@/lib/api/admin', async (original) => ({
 vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const SIGNUP_DOMAINS = 'accounts.signup_domains';
-const EMPTY = 'This list is empty, so every verified account is approved automatically.';
+const EMPTY = 'The list is empty, so everyone who signs up gets access at once.';
 const refusal = (entry: string) =>
   `“${entry}” is not a domain. Enter a domain such as example.edu or *.example.edu.`;
 
@@ -228,15 +228,54 @@ describe('the list on its page', () => {
     await waitFor(() => expect(sent()).toEqual({ [SIGNUP_DOMAINS]: 'a.edu,b.edu,*.lab.edu' }));
   });
 
-  it('warns in the review of a save that empties it', async () => {
+  /** One change in the review. */
+  const reviewed = (label: string) =>
+    within(screen.getByRole('dialog')).getByRole('heading', { name: label }).closest('li')!;
+  const APPROVAL = 'Approval';
+  const DOMAINS = 'Domains that need no approval';
+
+  it('warns at the policy that starts to read an empty list, and no more once it has a domain', async () => {
+    await open({});
+    chooseOption(screen.getByRole('combobox', { name: APPROVAL }), 'Listed domains need none');
+    fireEvent.click(within(await openReview()).getByRole('button', { name: 'Cancel' }));
+    await openReview();
+    expect(reviewed(APPROVAL)).toHaveTextContent(EMPTY);
+    fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
+
+    add('lab.edu');
+    const review = await openReview();
+    expect(review).toHaveAccessibleName('Review 2 changes');
+    expect(review).not.toHaveTextContent(EMPTY);
+    // Without the domain it is as before.
+    fireEvent.click(within(review).getByRole('button', { name: `Leave out ${DOMAINS}` }));
+    expect(reviewed(APPROVAL)).toHaveTextContent(EMPTY);
+    saveIn(review);
+    await waitFor(() => expect(sent()).toEqual({ 'accounts.approval_policy': 'domains' }));
+  });
+
+  it.each([
+    ['', 'Remove a.edu'],
+    [null, 'Use default'],
+  ])('warns in the review of a save that empties it with %j', async (value, button) => {
+    await open({
+      'application/accounts.approval_policy': { value: 'domains' },
+      [`application/${SIGNUP_DOMAINS}`]: { value: 'a.edu' },
+    });
+    if (value === null) fireEvent.click(screen.getByRole('button', { name: `About ${DOMAINS}` }));
+    fireEvent.click(await screen.findByRole('button', { name: button }));
+    const review = await openReview();
+    expect(within(review).getAllByText(EMPTY)).toHaveLength(1);
+    saveIn(review);
+    await waitFor(() => expect(sent()).toEqual({ [SIGNUP_DOMAINS]: value }));
+  });
+
+  it('does not warn while an administrator approves', async () => {
     await open({
       'application/accounts.approval_policy': { value: 'domains' },
       [`application/${SIGNUP_DOMAINS}`]: { value: 'a.edu' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Remove a.edu' }));
-    const review = await openReview();
-    expect(review).toHaveTextContent(EMPTY);
-    saveIn(review);
-    await waitFor(() => expect(sent()).toEqual({ [SIGNUP_DOMAINS]: '' }));
+    chooseOption(screen.getByRole('combobox', { name: APPROVAL }), 'An administrator approves');
+    expect(await openReview()).not.toHaveTextContent(EMPTY);
   });
 });

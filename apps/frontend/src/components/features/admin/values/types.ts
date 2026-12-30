@@ -147,6 +147,11 @@ export interface SettingField extends ValueRef {
   creates?: boolean;
   /** What to know about a value that is allowed all the same. */
   warn?: (value: SettingValue) => string | null;
+  /**
+   * What to know about its change together with the other settings, as they will be. Said in the
+   * review, in the place of `warn`.
+   */
+  warnInReview?: (valueOf: (setting: ValueRef) => SettingValue | undefined) => string | null;
 }
 
 /** The servers that use a value, and the names of those that should and do not yet. */

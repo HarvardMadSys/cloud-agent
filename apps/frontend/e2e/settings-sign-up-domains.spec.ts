@@ -8,7 +8,7 @@ import { SettingsServer } from './settingsServer';
 // beside the approval policy that reads them.
 
 const NAME = 'Domains that need no approval';
-const EMPTY = 'This list is empty, so every verified account is approved automatically.';
+const EMPTY = 'The list is empty, so everyone who signs up gets access at once.';
 
 async function administrator(page: Page, states: ConstructorParameters<typeof SettingsServer>[0]) {
   const { answer } = await heldAdministrator(page, 'few');

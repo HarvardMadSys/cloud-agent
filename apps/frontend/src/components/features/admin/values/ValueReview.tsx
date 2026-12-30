@@ -263,7 +263,8 @@ function ReviewedChange({
   const applies = appliesInLine(field);
   const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
   const Count = follows?.count ? counts[follows.count] : undefined;
-  const warning = change.to === null ? null : (field.warn?.(after) ?? null);
+  const alone = change.to === null ? undefined : field.warn?.(after);
+  const warning = field.warnInReview?.(editor.valueOf) ?? alone;
   return (
     <li className="border-b border-border/60 py-3 text-sm leading-5 last:border-b-0">
       <p className="text-xs leading-4 text-muted">{field.path.join(' › ')}</p>
