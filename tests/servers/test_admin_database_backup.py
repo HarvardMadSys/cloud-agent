@@ -180,6 +180,15 @@ async def test_without_pg_dump_or_a_database_url_nothing_runs(backup_api, monkey
             "postgresql://u@db/agent?host=/run/pg",
             "a/b",
         ),
+        (
+            "postgresql://u@db/agent?sslmode=prefer&password=a%2Fb+c&options=-c%20x%3D1",
+            "postgresql://u@db/agent?sslmode=prefer&options=-c%20x%3D1",
+            "a/b c",
+        ),
+        ("postgresql://u@db/agent?p%61ssword=pw", "postgresql://u@db/agent", "pw"),
+        ("postgresql://u:@db/agent?password=pw", "postgresql://u@db/agent", "pw"),
+        # asyncpg takes the user part's first.
+        ("postgresql://u:pw@db/agent?password=other", "postgresql://u@db/agent", "pw"),
     ],
 )
 def test_the_connection_drops_only_the_password(dsn, uri, password):
@@ -191,3 +200,16 @@ def test_a_url_that_is_not_postgres_is_refused_without_repeating_it(dsn):
     with pytest.raises(ValueError, match="not a postgresql:// URL") as refused:
         dump_connection(dsn)
     assert "pw" not in str(refused.value)
+
+
+@pytest.mark.parametrize("key", ["sslpassword", "sslp%61ssword"])
+async def test_a_passphrase_that_pg_dump_takes_only_on_its_command_line_is_refused(
+    backup_api, monkeypatch, key
+):
+    client, _, _ = backup_api
+    _allow()
+    monkeypatch.setenv("AGENT_DATABASE_URL", f"postgresql://u:pw@db/agent?{key}=phrase")
+    response = await client.post(ROUTE, headers=ADMIN)
+    assert response.status_code == 503
+    assert "sslpassword" in response.json()["detail"]
+    assert "phrase" not in response.text.replace("passphrase", "")

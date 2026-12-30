@@ -18,6 +18,7 @@ from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, error_detail, typed_error
 from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.addresses import look_up_for
 from cloud_agent.settings import boolean_setting, number_setting
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppSource,
@@ -259,6 +260,7 @@ async def get_current_user(
     """Verify the account session a request presents."""
     owner = await local_session_owner(request, authorization, storage)
     if owner is not None:
+        look_up_for(owner.account.id)
         return {"user_id": owner.account.id, "authenticated": True}
     from cloud_agent.accounts.session_cookie import presented_local_token
 

@@ -137,3 +137,30 @@ async def test_a_claim_names_its_servers_without_reading_their_lists(monkeypatch
     # Any other caller still gets them.
     [(resolved, _binding_row)] = await resolve_for_thread(store, thread_id=_THREAD)
     assert resolved.snapshot is not None and store.snapshot_reads == 1
+
+
+async def test_a_merged_list_is_bounded_and_leaves_out_whole_servers(upstream, caplog):
+    """Six servers' lists of 3.5 MiB: four fit, the fifth does not, and the sixth is not read."""
+    store = CountingStore()
+    aliases = [f"server{number}" for number in range(6)]
+    store.connections = {
+        number: _connection(number, alias) for number, alias in enumerate(aliases, 1)
+    }
+    rules = {name: {"policy": "allow"} for name in ("large", "small")}
+    store.bindings = [
+        _binding(number, alias, rules=rules) for number, alias in enumerate(aliases, 1)
+    ]
+    store.snapshots = {number: _snapshot(number, "small", "large") for number in store.connections}
+    for snapshot in store.snapshots.values():
+        snapshot["tools"][1]["description"] = "d" * (7 << 19)
+
+    listed = await _post(store, _rpc("tools/list"))
+    names = {tool["name"] for tool in listed["result"]["tools"]}
+    offered = {f"{alias}__{size}" for alias in aliases[:4] for size in ("large", "small")}
+    assert {name for name in names if name.startswith("server")} == offered
+    assert store.snapshot_reads == 5
+    [said] = [r for r in caplog.records if r.message == "agent_mcp_host_catalogue_full"]
+    assert said.left_out == aliases[4:]
+
+    # A call to a server left out still finds its tool.
+    assert "result" in await _post(store, _rpc("tools/call", name="server5__small"))

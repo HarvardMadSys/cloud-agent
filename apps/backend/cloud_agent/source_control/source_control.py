@@ -152,6 +152,15 @@ def _state_hash(state: str) -> str:
     return hashlib.sha256(state.encode()).hexdigest()
 
 
+#: Before a state's note; ``token_urlsafe`` never contains it.
+_NOTE_MARK = "."
+
+
+def oauth_state_note(state: str) -> str:
+    """The note that a state was issued with; to be trusted once the state was consumed."""
+    return state.partition(_NOTE_MARK)[2]
+
+
 async def issue_oauth_state(
     store: _OAuthStates,
     *,
@@ -159,11 +168,16 @@ async def issue_oauth_state(
     provider: str,
     cipher: SourceControlCipher | None = None,
     code_verifier: str | None = None,
+    note: str = "",
 ) -> str:
-    """Persist a short-lived, single-use state bound to user and provider."""
+    """Persist a short-lived, single-use state bound to user and provider.
+
+    ``note`` is readable in the state (:func:`oauth_state_note`), and cannot be changed in it: only
+    the whole state's hash is stored.
+    """
     if code_verifier is not None and cipher is None:
         raise SourceControlError("an encryption key is required to store a PKCE verifier")
-    state = secrets.token_urlsafe(32)
+    state = secrets.token_urlsafe(32) + (f"{_NOTE_MARK}{note}" if note else "")
     await store.create_oauth_state(
         state_hash=_state_hash(state),
         user_id=user_id,

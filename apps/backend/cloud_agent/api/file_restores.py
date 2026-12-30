@@ -24,12 +24,16 @@ from cloud_agent.application.workspace.chat_workspace import (
     require_workspace_sandbox,
 )
 from cloud_agent.application.workspace.file_restores import record_ended_restore
-from cloud_agent.application.workspace.workspace_repositories import require_every_repository
+from cloud_agent.application.workspace.workspace_repositories import (
+    every_repository_open,
+    require_every_repository,
+)
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.file_restores import (
+    ChangedFiles,
     FileChanges,
     FileRestore,
     FileRestoreList,
@@ -173,6 +177,10 @@ def _view(row: FileRestoreRow) -> FileRestore:
     )
 
 
+def _parts(changes: FileChanges) -> tuple[ChangedFiles, ...]:
+    return changes.returns, changes.changes, changes.goes, changes.left_alone
+
+
 @router.get("/jobs/{job_id}/files/restore", response_model=FileChanges)
 async def preview_file_restore(
     job_id: str,
@@ -284,12 +292,24 @@ async def list_file_restores(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
+    app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> FileRestoreList:
-    """The restores of the files in this chat's workspace."""
+    """The restores of the files in this chat's workspace.
+
+    They name no file, only how many, while a repository of the chat is closed to the owner.
+    """
     job_store: Storage = require_store(store)
     job = await _owned_job(job_store, job_id, user)
     sandbox_id = _sandbox_id(job)
     if sandbox_id is None:
         return FileRestoreList(restores=[])
     rows = await job_store.file_restores.newest(sandbox_id=sandbox_id, limit=MOST_LISTED)
-    return FileRestoreList(restores=[_view(row) for row in rows])
+    restores = [_view(row) for row in rows]
+    named = [part for one in restores for part in _parts(one.changes) if part.paths]
+    # GitHub is asked only where there is a file name to withhold: a page reads this on a clock.
+    if named and not await every_repository_open(
+        job=job, user=user, store=job_store, app_credentials=app_credentials
+    ):
+        for part in named:
+            part.paths = []
+    return FileRestoreList(restores=restores)

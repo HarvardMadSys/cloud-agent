@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from tests.integration.servers.test_local_account_parity_flow import _Mailer
 from tests.integration.servers.test_provider_sign_in_flow import (
     _browser,
     _configure,
@@ -22,6 +24,8 @@ from tests.integration.servers.test_provider_sign_in_flow import (
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
+    act,
+    finish_termination,
     make_account,
 )
 from tests.support.services import use_services
@@ -239,3 +243,98 @@ async def test_without_a_password_a_code_to_the_number_confirms_its_removal(env,
     assert removed.status_code == 200, removed.text
     assert removed.json()["phone"] is None
     assert removed.json()["provider_linked"] is True
+
+
+async def _phone_added(app, http, pool, **proof: str) -> None:
+    code = await _code(app, http, _PHONE, "bind", pool)
+    added = await http.post("/v1/auth/account/phone", json={"phone": _PHONE, "code": code, **proof})
+    assert added.status_code == 200, added.text
+
+
+@pytest.mark.parametrize("ending", ["revoke", "reject", "reapplied"])
+async def test_an_account_not_accepted_keeps_its_ways_in(env, pool, provider, ending):
+    """Freed, the provider account or the number could open a new account, approved at once."""
+    storage = env.state.services.storage
+    async with _browser(env) as http:
+        account_id = await _signed_in(env, http, "dee@example.org")
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        code, state = provider.authorize(started.json()["authorization_url"], "gateway-ended")
+        linked = await http.post("/v1/auth/provider/finish", json={"code": code, "state": state})
+        assert linked.json() == {"outcome": "linked"}
+        await _phone_added(env, http, pool, password=PASSWORD)
+        if ending == "revoke":
+            await act(storage, account_id, "approve")
+            await act(storage, account_id, "revoke")
+            await finish_termination(storage, account_id)
+        else:
+            await storage.local_accounts.submit_application(account_id=account_id, purpose="p")
+            await act(storage, account_id, "reject")
+        if ending == "reapplied":
+            await storage.local_accounts.submit_application(account_id=account_id, purpose="p")
+        await http.post(
+            "/v1/auth/login", json={"identifier": "dee@example.org", "password": PASSWORD}
+        )
+
+        # Refused before the owner is asked to confirm, and again under the account's lock.
+        assert _refusal(await _unlink(http)) == (409, "sign_in_method_kept")
+        assert _refusal(await _remove_phone(http)) == (409, "sign_in_method_kept")
+        accounts = storage.local_accounts
+        change = {"account_id": account_id, "keep_session_id": None}
+        assert await accounts.unlink_provider(**change) == "not_accepted"
+        assert await accounts.remove_phone(**change) == "not_accepted"
+
+        await act(storage, account_id, "approve")
+        await http.post(
+            "/v1/auth/login", json={"identifier": "dee@example.org", "password": PASSWORD}
+        )
+        assert (await _unlink(http, password=PASSWORD)).status_code == 200
+        assert (await _remove_phone(http, password=PASSWORD)).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("issuer", "advice"),
+    [("", "a password first"), ("https://new.example", "or link another service, first")],
+)
+async def test_a_link_this_deployment_no_longer_offers_is_no_way_in(
+    env, pool, provider, issuer, advice
+):
+    async with _browser(env) as http:
+        await _continue_with(http, provider, "gateway-moved")
+        await _phone_added(env, http, pool)
+        _configure(**{"accounts.sms_enabled": True, "sign_in_provider.issuer": issuer})
+        refused = await _remove_phone(http, phone_code="123456")
+    assert _refusal(refused) == (409, "last_sign_in_method")
+    assert advice in refused.json()["detail"]["error"]["message"]
+
+
+async def test_a_number_is_no_way_in_while_phone_sign_in_is_off(env, pool, provider):
+    async with _browser(env) as http:
+        await _continue_with(http, provider, "gateway-no-texts")
+        await _phone_added(env, http, pool)
+        _configure(**{"accounts.sms_enabled": False})
+        refused = await _unlink(http, phone_code="123456")
+    assert _refusal(refused) == (409, "last_sign_in_method")
+    assert "phone" not in refused.json()["detail"]["error"]["message"]
+
+
+async def test_asking_for_a_new_email_counts_against_the_mail_limits(env, provider):
+    """An account with no password to count has only these between it and any mailbox."""
+    services, mailer = env.state.services, _Mailer()
+    use_services(
+        env, storage=services.storage, sms_sender=services.sms_sender, account_mailer=mailer
+    )
+    await make_account(services.storage, "taken@example.edu")
+    # A public address: a loopback one shares the wider window of every proxy.
+    transport = ASGITransport(app=env, client=("198.51.100.7", 40001))
+    async with AsyncClient(transport=transport, base_url="https://test") as http:
+        await _continue_with(http, provider, "gateway-mails")
+
+        async def ask(email: str) -> int:
+            return (await http.post("/v1/auth/account/email", json={"email": email})).status_code
+
+        assert [await ask("same@example.edu") for _ in range(4)] == [200, 200, 200, 429]
+        assert await ask("taken@example.edu") == 409
+        # Ten an hour from one address, whatever mailboxes they name.
+        assert [await ask(f"other{n}@example.edu") for n in range(6)] == [200] * 5 + [429]
+        assert await ask("taken@example.edu") == 429
+    assert sum(mail.to == "same@example.edu" for mail in mailer.sent) == 3
