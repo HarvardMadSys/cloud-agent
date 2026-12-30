@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.prompt_rewrite")
 
 #: How many rewrites one owner may start in an hour, in one process.
 REWRITES_PER_HOUR = 30

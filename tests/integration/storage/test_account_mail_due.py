@@ -9,7 +9,7 @@ from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, 
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.mail import AccountMail, MailKind
-from cloud_agent.application.accounts import LocalAccountFlows
+from cloud_agent.application.accounts.accounts import LocalAccountFlows
 from cloud_agent.domain.account_records import EmailTokenPurpose
 from cloud_agent.storage.assembly import Storage
 

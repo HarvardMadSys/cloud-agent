@@ -6,7 +6,7 @@ so nobody can sign a victim's browser in to an account of their own; a link's is
 to the account that asked. :func:`identify` exchanges the code for the provider's
 identity token, checks it with the keys the provider publishes and answers the subject.
 The token is never stored or logged; a link hands it back to the provider once, to allow
-the owner's models there (:mod:`~cloud_agent.application.model_account_link`).
+the owner's models there (:mod:`~cloud_agent.application.accounts.model_account_link`).
 
 A link is made only by signing in with the provider account it names, never by matching
 an email or any other attribute.
@@ -31,7 +31,7 @@ from cloud_agent.accounts.config import (
     mail_web_base_url,
     session_cookie_is_secure,
 )
-from cloud_agent.application.accounts import SignedIn, refuse_unusable_account
+from cloud_agent.application.accounts.accounts import SignedIn, refuse_unusable_account
 from cloud_agent.application.models.model_sign_in import NoAnswer, bounded_request, pkce_pair
 from cloud_agent.domain.accounts import IdentifierTaken, ProviderLinkKept, ProviderLinkTaken
 from cloud_agent.domain.errors import Refused, Unavailable
@@ -59,11 +59,11 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from cloud_agent.application.accounts import LocalAccountFlows
+    from cloud_agent.application.accounts.accounts import LocalAccountFlows
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.sign_in_provider")
 
 Flow = Literal["sign_in", "link"]
 

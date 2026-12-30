@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
-from cloud_agent.application.account_broadcasts import (
+from cloud_agent.application.accounts.account_broadcasts import (
     BROADCAST_INTERVAL_S,
     send_due_broadcasts,
 )

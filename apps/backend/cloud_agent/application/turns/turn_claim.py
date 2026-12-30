@@ -16,10 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from cloud_agent.application.claim_credentials import (
-    mint_clone_token,
-    mint_repository_clone_tokens,
-)
 from cloud_agent.application.conversation_access import (
     AGENT_ACCESS_WITHDRAWN,
     Denied,
@@ -35,7 +31,11 @@ from cloud_agent.application.integrations.ssh_servers import (
 )
 from cloud_agent.application.models.kept_logins import claim_kept_login
 from cloud_agent.application.models.model_connections import claim_model_connection
-from cloud_agent.application.prompt_injections import claim_prompt
+from cloud_agent.application.turns.claim_credentials import (
+    mint_clone_token,
+    mint_repository_clone_tokens,
+)
+from cloud_agent.application.turns.prompt_injections import claim_prompt
 from cloud_agent.application.workspace.sandbox_incidents import sandbox_notes
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable

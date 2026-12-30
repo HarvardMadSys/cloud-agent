@@ -133,6 +133,9 @@ class ArchiveRoutes:
                     base_sha=body.base_sha,
                     marker_payload=marker,
                 ),
+                # A marker counts even while archives are off, so only a container that can hold
+                # none is spared the read of it, and the freeze around that.
+                unneeded=controller.initial_off if body.new_container else None,
             ),
             SandboxError,
             ValueError,

@@ -614,6 +614,7 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
                         "key": "host_key_source",
                         "label": "Host-key source",
                         "type": "select",
+                        "default": "registration",
                     },
                 ),
             )
@@ -654,7 +655,6 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
             "profile_name": "worker",
             "duration": 8,
             "ssh_username": "ubuntu",
-            "host_key_source": "registration",
         },
         "deployment_profiles": ["kata"],
         "sandbox_storage_path": "/mnt/cloud-agent",
