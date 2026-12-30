@@ -1,3 +1,4 @@
+import { getGitHubTokens } from '@/lib/api/accountAdmin';
 import { getConfiguration, getRecentSaves, type Configuration } from '@/lib/api/adminConfiguration';
 
 import { adminKept } from '../adminKept';
@@ -17,3 +18,5 @@ export const recentSaves = adminKept(
   (signal, limit: number, document: string | null) =>
     getRecentSaves(limit, document ?? undefined, signal),
 );
+/** How many users have a GitHub token saved. */
+export const gitHubTokens = adminKept('github-tokens', (signal) => getGitHubTokens(signal));

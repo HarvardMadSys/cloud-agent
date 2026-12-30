@@ -37,6 +37,7 @@ import { AdminRequired, dateTime } from '../shared';
 import { AllSettings } from './AllSettings';
 import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
 import type { ComputeSettingsProps } from './ComputeSettings';
+import { GitHubAddressConsequence } from './GitHubAddressImpact';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
@@ -73,7 +74,7 @@ const LastSaved = onDemand(
   (_props, { failed }) => <p>{failed ? 'Could not read when it was saved last.' : 'Loading…'}</p>,
 );
 
-const COUNTS = { provider_links: IssuerConsequence };
+const COUNTS = { provider_links: IssuerConsequence, github_tokens: GitHubAddressConsequence };
 
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
 

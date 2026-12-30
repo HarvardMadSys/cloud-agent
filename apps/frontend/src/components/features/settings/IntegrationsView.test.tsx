@@ -155,6 +155,7 @@ const integrations: AgentIntegrationsApi = {
       ],
       error: null,
       error_code: null,
+      reconnect_reason: null,
       repositories_reading: false,
       withheld: [],
       load_status: 'ready',
@@ -170,6 +171,7 @@ const integrations: AgentIntegrationsApi = {
       repositories: [],
       error: null,
       error_code: null,
+      reconnect_reason: null,
       repositories_reading: false,
       withheld: [],
       load_status: 'ready',
@@ -191,6 +193,7 @@ function unloadedGithub(
     repositories: [],
     error: null,
     error_code: null,
+    reconnect_reason: null,
     repositories_reading: false,
     withheld: [],
     load_status: 'unavailable',
@@ -943,6 +946,44 @@ describe('IntegrationsView', () => {
     expect(screen.getByRole('link', { name: 'Reauthorize GitLab' })).toHaveAttribute(
       'href',
       'https://gitlab.com/oauth/authorize?state=again',
+    );
+  });
+
+  it('says why GitHub has to be reauthorized once this site uses another address for it', async () => {
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [
+        {
+          ...integrations.providers[0],
+          connected: true,
+          connect_url: 'https://github.com/login/oauth/authorize?state=again',
+          accounts: [{ id: '7', label: 'murphy' }],
+          error: 'The address of GitHub changed on this site. Reauthorize GitHub.',
+          error_code: 'reconnect',
+          reconnect_reason: 'address_changed',
+        },
+      ],
+    });
+    render(<IntegrationsView />);
+    expect(
+      await screen.findByText('This site uses another address for GitHub now.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reauthorize GitHub' })).toBeInTheDocument();
+  });
+
+  it('says that GitHub keeps the authorization that was made at another address', async () => {
+    const github = { ...integrations.providers[0], connected: true };
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [{ ...github, error_code: 'reconnect', reconnect_reason: 'address_changed' }],
+    });
+    vi.mocked(disconnectGitHubAccount).mockResolvedValue({
+      providers: [{ ...github, connected: false, accounts: [], repositories: [] }],
+    });
+    render(<IntegrationsView />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage GitHub' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'GitHub disconnected here. GitHub still lists the authorization: remove it in your settings there.',
     );
   });
 

@@ -40,6 +40,7 @@ from cloud_agent.schemas.config import (
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.settings import boolean_setting, text_setting
 from cloud_agent.source_control.entitlement import ListedRepositories, list_repositories
+from cloud_agent.source_control.github_user_token import connected_elsewhere
 from cloud_agent.source_control.source_control import github_connect_configured
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,  # noqa: TC001 — FastAPI resolves it.
@@ -132,10 +133,13 @@ async def get_agent_config(
         # The create endpoint answers 503 until the App is back.
         github_connected = False
     elif github_connect_configured(github.credentials):
-        # Where users can connect their own GitHub, connecting comes first. A connection whose
-        # token GitHub has refused, or this deployment cannot read, has to be made again.
+        # Where users can connect their own GitHub, connecting comes first. A connection has to be
+        # made again if GitHub has refused its token, this deployment cannot read it, or it is
+        # for another address.
         github_connected = not listed_repos.reconnect and bool(
-            github_account and github_account.get("access_token_ciphertext")
+            github_account
+            and github_account.get("access_token_ciphertext")
+            and not connected_elsewhere(github_account, github.credentials)
         )
     else:
         # Nothing to connect to: the allowlist is the whole entitlement.
