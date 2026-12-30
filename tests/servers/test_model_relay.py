@@ -27,6 +27,7 @@ from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.domain.model_usage import (
     IMAGE_TOKEN_ESTIMATE,
     TokenUsage,
+    UsageReader,
     estimated_prompt_tokens,
 )
 from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, ModelPrices, relay_route
@@ -1394,6 +1395,33 @@ async def test_the_request_goes_out_with_the_owners_key_and_the_secret() -> None
     for held_outside in (_OWNER_KEY, _SECRET, "amd."):
         assert held_outside not in response.text
         assert held_outside not in str(dict(response.headers))
+
+
+@pytest.fixture
+def _readers(monkeypatch) -> list[UsageReader]:
+    """The usage readers the relay builds."""
+    built: list[UsageReader] = []
+
+    def building(*args: Any, **kwargs: Any) -> UsageReader:
+        built.append(UsageReader(*args, **kwargs))
+        return built[-1]
+
+    monkeypatch.setattr(model_relay, "UsageReader", building)
+    return built
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_an_answer_on_the_owners_connection_is_not_read_for_its_usage(_readers) -> None:
+    response = await _send(_OwnerStore(), _Provider())
+    assert response.status_code == 200 and response.json() == _ANSWER
+    assert _readers == []
+
+
+async def test_an_answer_on_a_provided_connection_is_read_and_charged_once(_readers) -> None:
+    store = _Store()
+    response = await _send(store, _Provider())
+    assert response.status_code == 200 and response.json() == _ANSWER
+    assert len(_readers) == 1 and len(store.charges) == 1
 
 
 @pytest.mark.usefixtures("_owner_keys")
