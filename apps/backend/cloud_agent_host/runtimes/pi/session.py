@@ -8,7 +8,7 @@ import queue
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump, pump_process
+from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_host.driver_errors import place_in_history, session_gone
 from cloud_agent_host.drivers import (
     DriverError,
@@ -34,6 +34,7 @@ from cloud_agent_host.unreadable_fields import require, unreadable
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from cloud_agent_host.bounded_output import OutputPump
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 #: The host's own line in a turn's stream: pi let the turn's deadline pass.

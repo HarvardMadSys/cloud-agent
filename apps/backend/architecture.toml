@@ -81,7 +81,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 5
+max_exceptions = 4
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -132,19 +132,10 @@ programs = [
     "service.host_service -> environment_tests",
 ]
 sessions = [
-    # What these use of the programs, such as the path of a credential, moves down.
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
-    # Step 4, the facts of a CLI in the catalog.
-]
-sandbox = [
-    # Step 1, the splits of `ChatSandboxManager`.
 ]
 engine = [
     # Step 1, the splits on the host.
     "container.sandbox -> container.chat_sandbox",
-]
-foundation = [
-    # Data declared beside the code that uses it moves down.
-    "bounded_output -> container.sandbox (types)",
 ]

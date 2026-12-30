@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, BinaryIO, TypeGuard
 from urllib.parse import urlparse
 
-from cloud_agent_host.bounded_output import pump_process
 from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
+from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
 from cloud_agent_host.project_repositories import (
     missing_commits_script,
