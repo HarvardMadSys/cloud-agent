@@ -130,6 +130,30 @@ async def test_a_log_of_an_earlier_release_is_made_again_and_stays_until_then(
     assert (await _settle(job_store)).attempts == 0
 
 
+async def test_times_that_an_earlier_release_summed_with_the_startup_are_summed_again(
+    job_store, job_pool
+) -> None:
+    fence = await _fence(job_store)
+    told = [
+        ("lifecycle", {"phase": "started"}, 0),
+        ("lifecycle", {"phase": "turn_started"}, 20),
+        ("message", {"text": "Hello."}, 23),
+        ("lifecycle", {"phase": "result"}, 24),
+    ]
+    events = [
+        ReportedEvent(kind, payload, n, NOON + timedelta(seconds=after))
+        for n, (kind, payload, after) in enumerate(told, 1)
+    ]
+    await job_store.attempt_commands.append_events(**fence, events=events)
+    await _end(job_pool)
+    await job_pool.execute("UPDATE agent_attempts SET log_version = 3")
+    await job_pool.execute("UPDATE agent_attempt_totals SET recorded_ms = 24000")
+
+    assert (await _settle(job_store)).attempts == 1
+
+    assert await job_pool.fetchval("SELECT recorded_ms FROM agent_attempt_totals") == 4000
+
+
 async def test_a_log_that_a_host_wrote_is_never_made_again(job_store, job_pool) -> None:
     """It is the only copy, whatever else is stored of the turn."""
     await create_job(job_store)

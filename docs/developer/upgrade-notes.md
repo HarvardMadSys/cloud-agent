@@ -1543,6 +1543,21 @@ settings any more. Reload it.
 
 `PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays.
 
+### Model time and output speed leave out the sandbox's start
+
+**Model time** and **Output speed** of a turn in Admin, and the output speed and Timing
+stats in Context, count from the agent getting the prompt to its last result. Before,
+they counted the start of the sandbox too, so a chat's first turn looked slower than it
+was. No migration is needed.
+
+Timing stats are right at once. The other figures of earlier turns are stored, so a worker
+makes the logs of all ended turns again, newest first, at the pace in the entry on
+[their tables](#tables-for-the-trajectories-of-turns). A turn shows its old figures until
+the worker has come to it, and `check_trajectories` counts its log as still to be made. A
+run from before hosts recorded when they handed the prompt over counts from the agent's
+first sign of work. The wait for that is not in its model time, so its speed can read too
+high.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

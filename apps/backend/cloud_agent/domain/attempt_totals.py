@@ -47,7 +47,7 @@ class AttemptTotals:
     tools_ms: int
     #: Whether the sandbox measured every one of the calls that this time is made of.
     tools_exact: bool
-    #: From the first thing that was recorded to the last.
+    #: From the prompt's handover to the agent's last result, without the start of the sandbox.
     recorded_ms: int
     #: When the agent had written its first text or reasoning, or called its first tool.
     first_output_at: datetime | None

@@ -66,7 +66,7 @@ export const contextDashboardEn = english({
   'dashboard.timing.unsplit': 'Model + harness',
   'dashboard.timing.overhead': 'Start-up and wrap-up',
   'dashboard.timing.overheadTip':
-    'Each run’s time before the first thing it recorded and after the last. Elapsed counts it; the other slices do not.',
+    'Each run’s time before the agent got the prompt and after it finished. Elapsed counts it; the other slices do not.',
   'dashboard.timing.unsplitTip':
     'Model + harness: time outside tool runs, while the model worked on a request or the agent program around it (the harness) did its own work. No record splits the two.',
   'dashboard.timing.noBlocks': 'The records of these runs do not say how long the model wrote.',
