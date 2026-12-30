@@ -13,7 +13,7 @@ from tests.unit.test_chat_group_network import _NAMESPACE, _config, _spec
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL, CHAT_PROBE_LABEL
 from cloud_agent_host.container.sandbox import ContainerBackend
-from cloud_agent_host.environment_run import environment_run_spec
+from cloud_agent_host.environment.environment_run import environment_run_spec
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S
 from cloud_agent_host.supervisor.idle_host_rules import (
     IdleHostRules,

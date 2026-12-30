@@ -37,8 +37,8 @@ from cloud_agent_host.container.sandbox import (
     ContainerBackend,
     SandboxError,
 )
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
-from cloud_agent_host.environment_run import environment_run_spec
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_run import environment_run_spec
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
 from cloud_agent_host.service.environment_tests import _remove_orphans
 from cloud_agent_host.source_preparation import SANDBOX_GIT_ENV

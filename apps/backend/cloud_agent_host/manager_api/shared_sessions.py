@@ -27,7 +27,7 @@ from cloud_agent_host.manager_api.context import (
 from cloud_agent_host.manager_api.routing import serves
 from cloud_agent_host.manager_api.turn_suspensions import TurnSuspension
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_host.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_WAIT_S,
     SessionBusy,

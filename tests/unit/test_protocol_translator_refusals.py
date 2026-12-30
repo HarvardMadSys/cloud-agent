@@ -22,7 +22,7 @@ from tests.unit.test_protocol_translator import (
     upstream,  # noqa: F401
 )
 
-from cloud_agent_host import protocol_translator
+from cloud_agent_host.loopback import protocol_translator
 
 _FULL = {
     "error": {

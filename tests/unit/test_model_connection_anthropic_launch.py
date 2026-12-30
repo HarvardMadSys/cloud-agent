@@ -14,8 +14,8 @@ from cloud_agent_host.cli_connection import (
     SubscriptionBaseUrl,
 )
 from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
+from cloud_agent_host.loopback.protocol_translator import MAX_QUIET_TRY_S
 from cloud_agent_host.native_memories import NATIVE_MEMORY_DIRS
-from cloud_agent_host.protocol_translator import MAX_QUIET_TRY_S
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, PiRuntime
 from cloud_agent_host.runtimes.base import MCP_TOKEN_ENV
 from cloud_agent_shared.model_connections import anthropic_base_url
