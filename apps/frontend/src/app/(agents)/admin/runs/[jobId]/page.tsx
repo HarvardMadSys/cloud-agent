@@ -1,11 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useState, type ReactNode } from 'react';
 
 import { useAuth } from '@/components/providers';
-import type { MeasurementSummary } from '@/lib/api/adminMeasurements';
 import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { conversationHref } from '@/lib/api/adminConversations';
 import { ReadNotice } from '../../ReadNotice';
@@ -19,18 +17,16 @@ import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { turn } from '../../reads/activity';
-import { samples } from '../../reads/measurements';
 import { Resources } from '../Resources';
 import { serverName } from '../../serverName';
 import { TurnFacts } from '../TurnFacts';
 import { TurnFailure } from '../TurnFailure';
 import { TurnFigures } from '../TurnFigures';
+import { TurnStartup } from '../TurnStartup';
 import { TurnSteps } from '../TurnSteps';
 import { TurnWaiting } from '../TurnWaiting';
-import { duration, sampleResult } from '../../measurements/present';
-import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { AdminRequired, dateTime } from '../../shared';
-import { DETAIL_COLUMN, DETAIL_LINK, WARNING_TEXT, DetailLines } from '../../console';
+import { DETAIL_COLUMN, WARNING_TEXT, DetailLines } from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
 import { useAdminRead } from '../../useAdminRead';
@@ -50,7 +46,7 @@ function earlierRun(attempt: AdminAttempt): string {
 
 /** Which sections describe the latest run and which the whole turn. */
 const RESTART_SCOPE =
-  'Tool calls, their resources and startup show the latest run; the other figures and tokens cover every run.';
+  'Tool calls and their resources show the latest run; the other figures and tokens cover every run.';
 
 /**
  * Said only when the turn ran more than once.
@@ -65,56 +61,6 @@ function restartNote(attempts: AdminAttempt[]): string | null {
   if (!earlier.length) return null;
   const times = earlier.length === 1 ? 'once' : `${earlier.length} times`;
   return `Restarted ${times}: ${earlier.map(earlierRun).join('; ')}.`;
-}
-
-/**
- * The latest run's startup sample, when measurement recorded one.
- *
- * Only on while measurement is collecting, so its absence says nothing and the
- * page shows nothing for it; the breakdown lives on the Measurements page.
- */
-function useStartupSample(
-  jobId: string,
-  attemptId: number | null,
-  revision: number,
-  onDenied: () => void,
-) {
-  const view = useAdminView(samples, {
-    job_id: jobId,
-    attempt_id: attemptId ?? undefined,
-    operation: ['attempt.startup'],
-    limit: 1,
-  });
-  // A line the header can do without: when the read fails no sample is shown, and no error.
-  const { data } = useAdminRead(view, revision, onDenied, attemptId !== null);
-  return data?.measurements[0] ?? null;
-}
-
-/** "3.73 s", linked to the sample's breakdown, and its result when it did not succeed. */
-function startupValue(sample: MeasurementSummary): ReactNode {
-  const result = sampleResult(sample);
-  return (
-    <>
-      <Link
-        className={DETAIL_LINK}
-        href={selectionHref(MEASUREMENTS_PATH, {
-          ...EMPTY_SELECTION,
-          measurement: sample.measurement_id,
-        })}
-        title="From the runner claiming the turn to the prompt reaching the agent. Opens where the time went."
-      >
-        {duration(sample.duration_us).display}
-      </Link>
-      {result.tone !== 'ok' && (
-        <span
-          className={`ml-2 ${result.tone === 'bad' ? 'text-status-error' : 'text-status-warning'}`}
-          title={result.title}
-        >
-          {result.label}
-        </span>
-      )}
-    </>
-  );
 }
 
 export default function AdminRunPage() {
@@ -235,7 +181,6 @@ function TurnBody({
   const latest = attempts[0];
   const first = attempts[attempts.length - 1];
   const restarted = restartNote(attempts);
-  const startup = useStartupSample(id, latest?.attempt_id ?? null, revision, onDenied);
   const tokens = <UsageSnapshot usage={detail.usage} />;
   return (
     <div className={DETAIL_COLUMN}>
@@ -257,7 +202,17 @@ function TurnBody({
         detail={detail}
         latest={latest}
         first={first}
-        startup={startup ? startupValue(startup) : null}
+        startup={
+          latest ? (
+            <TurnStartup
+              jobId={id}
+              attempts={attempts}
+              live={!TERMINAL.has(state)}
+              refreshKey={revision}
+              onDenied={onDenied}
+            />
+          ) : null
+        }
         taskHref={taskHref}
       />
       {latest ? (

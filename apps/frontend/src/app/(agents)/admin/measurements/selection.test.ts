@@ -3,12 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_SELECTION,
-  MEASUREMENTS_PATH,
   linkedFilters,
   namesRecords,
   parseAttemptId,
   selectionFromQuery,
-  selectionHref,
   selectionQuery,
 } from './selection';
 
@@ -62,10 +60,6 @@ describe('selection and links', () => {
         run: 'run-1',
       }),
     ).toBe('run=run-1&collection_complete=false&operation=files.list&operation=files.open');
-    expect(selectionHref(MEASUREMENTS_PATH, EMPTY_SELECTION)).toBe(MEASUREMENTS_PATH);
-    expect(selectionHref('/agents/admin/measurements', { ...EMPTY_SELECTION, job_id: 'j' })).toBe(
-      '/agents/admin/measurements?job_id=j',
-    );
   });
 
   it('knows a link that names records from one that names a run', () => {

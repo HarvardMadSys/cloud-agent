@@ -45,32 +45,23 @@ vi.mock('@/lib/api/adminRuns', () => ({
   getAdminRun: vi.fn(),
   getAdminAttemptTrajectory: vi.fn(),
 }));
-// The Startup line reads the measurement surface, a different client. Mocked
-// for the same reason the run client is: jsdom has no control plane to answer,
-// and a real fetch would fail these tests for a reason unrelated to what they
-// assert.
-const measurements = vi.hoisted(() => ({
-  listMeasurements: vi.fn(),
-  getMeasurement: vi.fn(),
-}));
 vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminConversations')>()),
   getAdminConversation: vi.fn(),
 }));
-vi.mock('@/lib/api/adminMeasurements', () => ({
-  listMeasurements: measurements.listMeasurements,
-  getMeasurement: measurements.getMeasurement,
-}));
+// The Startup fact has a client of its own.
+vi.mock('@/lib/api/adminStartups', () => ({ getAdminStartups: vi.fn() }));
 
 import { getAdminRun, getAdminAttemptTrajectory } from '@/lib/api/adminRuns';
 import { getAdminConversation, type AdminConversationDetail } from '@/lib/api/adminConversations';
-import { listMeasurements } from '@/lib/api/adminMeasurements';
+import { getAdminStartups, type AdminStartup } from '@/lib/api/adminStartups';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { deferred } from '@/test/deferred';
 import { jobUsage } from '@/test/responses';
 import { attemptTrajectory, observed, span } from '@/test/trajectories';
 import { openAbout } from '../aboutTestFixtures';
+import { startupOf, startupPage } from '../measurements/startups/startupTestFixtures';
 import AdminRunPage from './[jobId]/page';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
@@ -236,8 +227,7 @@ beforeEach(() => {
     getAdminRun,
     getAdminAttemptTrajectory,
     getAdminConversation,
-    listMeasurements,
-    measurements.getMeasurement,
+    getAdminStartups,
   ]) {
     vi.mocked(read).mockReset();
   }
@@ -247,71 +237,92 @@ beforeEach(() => {
   vi.mocked(getAdminRun).mockResolvedValue(detail());
   vi.mocked(getAdminAttemptTrajectory).mockResolvedValue(trajectory());
   vi.mocked(getAdminConversation).mockResolvedValue(taskOf(['job-1']));
-  // The header's Startup line reads the latest run's startup sample. Its default
-  // answer here is "nothing stored", which is what a turn has while measurement
-  // is off.
-  vi.mocked(listMeasurements).mockResolvedValue({
-    measurements: [],
-    count: 0,
-    limit: 5,
-    next_cursor: null,
-    empty_reason: 'no stored samples match this selection',
-  });
+  // A turn from before startups were recorded has none.
+  vi.mocked(getAdminStartups).mockResolvedValue(startupPage({ startups: [] }));
 });
 afterEach(cleanup);
 
 // The page says local times, with the zone named; these tests view it from New York.
 inTimeZone('America/New_York');
 
+const startupFact = () =>
+  screen.getByText('Startup', { selector: 'dt' }).nextElementSibling as HTMLElement;
+
 describe('admin run observation', () => {
-  it('shows the startup as one line that opens its breakdown', async () => {
-    vi.mocked(listMeasurements).mockResolvedValue({
-      measurements: [
-        {
-          measurement_id: 'msm_1',
-          operation: 'attempt.startup',
-          duration_us: 3_730_750,
-          outcome: 'dispatched',
-          collection_complete: true,
-        } as never,
-      ],
-      count: 1,
-      limit: 1,
-      next_cursor: null,
-    });
+  it('shows how long the turn took to start, linked to the stages', async () => {
+    const own = { attempt_id: 10, job_id: 'job-1' };
+    vi.mocked(getAdminStartups).mockResolvedValue(
+      startupPage({ startups: [startupOf(10, { ...own, duration_ms: 3_731 })] }),
+    );
     render(<AdminRunPage />);
     const link = await screen.findByRole('link', { name: '3.73 s' });
-    expect(link).toHaveAttribute('href', '/admin/measurements?measurement=msm_1');
-    expect(screen.getByText('Startup', { selector: 'dt' })).toBeInTheDocument();
-    expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({
-      job_id: 'job-1',
-      operation: ['attempt.startup'],
-    });
-    // A successful startup needs no word beside its duration.
-    expect(screen.queryByText('OK')).not.toBeInTheDocument();
+    expect(link).toHaveAttribute('href', '/admin/measurements?turn=job-1&startup=10');
+    // One that ended well needs no word beside its duration, and the only one no number.
+    expect(startupFact()).toHaveTextContent(/^3\.73 s$/);
   });
 
-  it('says a failed startup failed', async () => {
-    vi.mocked(listMeasurements).mockResolvedValue({
-      measurements: [
-        {
-          measurement_id: 'msm_2',
-          operation: 'attempt.startup',
-          duration_us: 60_403_510,
-          outcome: 'failed',
-          collection_complete: true,
-        } as never,
-      ],
-      count: 1,
-      limit: 1,
-      next_cursor: null,
-    });
+  it('shows the startup of every run from one read', async () => {
+    vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
+    const startup = (attempt_id: number, over: Partial<AdminStartup>) =>
+      startupOf(attempt_id, { job_id: 'job-1', ...over });
+    vi.mocked(getAdminStartups).mockResolvedValue(
+      startupPage({
+        startups: [
+          startup(20, { attempt_no: 2, duration_ms: 412 }),
+          startup(10, { state: 'lost', duration_ms: null }),
+        ],
+      }),
+    );
     render(<AdminRunPage />);
-    const link = await screen.findByRole('link', { name: '1 min 0 s' });
-    expect(link.parentElement).toHaveTextContent('Failed');
+    await screen.findByRole('link', { name: '412 ms' });
+    expect(startupFact().textContent).toBe('Run 1StagesCut offRun 2412 ms');
+    expect(
+      within(startupFact())
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual([
+      '/admin/measurements?turn=job-1&startup=10',
+      '/admin/measurements?turn=job-1&startup=20',
+    ]);
+    expect(getAdminStartups).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(getAdminStartups).mock.calls[0][0]).toMatchObject({ job_id: 'job-1' });
   });
 
-  it('shows where and when a single-run turn ran, its resource summary and tool-call evidence, and no startup line while measurement recorded nothing', async () => {
+  it('keeps the startup’s line while it is read, and says what it could not read', async () => {
+    const answer = deferred<Awaited<ReturnType<typeof getAdminStartups>>>();
+    vi.mocked(getAdminStartups).mockReturnValue(answer.promise);
+    render(<AdminRunPage />);
+    await screen.findByText('Startup', { selector: 'dt' });
+    expect(startupFact()).toHaveTextContent('');
+    await act(async () => answer.reject(new APIError('INTERNAL', 'No startups today', 500)));
+    expect(startupFact()).toHaveTextContent('Unavailable');
+    expect(within(startupFact()).getByText('Unavailable')).toHaveAttribute(
+      'title',
+      'No startups today',
+    );
+  });
+
+  it('reads the startup of a turn that is starting again until it is there', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(getAdminRun).mockResolvedValue(detail({ run: run({ state: 'running' }) }));
+      render(<AdminRunPage />);
+      await screen.findByText('Not recorded yet');
+      const own = { attempt_id: 10, job_id: 'job-1' };
+      vi.mocked(getAdminStartups).mockResolvedValue(
+        startupPage({ startups: [startupOf(10, { ...own, duration_ms: 3_731 })] }),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(startupFact()).toHaveTextContent('3.73 s');
+      const asked = vi.mocked(getAdminStartups).mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+      expect(getAdminStartups).toHaveBeenCalledTimes(asked);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows where and when a single-run turn ran, its resource summary and tool-call evidence, and that no startup was recorded', async () => {
     render(<AdminRunPage />);
     const facts = (await screen.findByText('Server', { selector: 'dt' })).closest('dl')!;
     const value = (label: string) =>
@@ -359,10 +370,7 @@ describe('admin run observation', () => {
     expect(screen.queryByText('Method and reasons')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Refresh resources' })).not.toBeInTheDocument();
 
-    // No startup line while measurement recorded nothing.
-    await waitFor(() => expect(listMeasurements).toHaveBeenCalled());
-    expect(screen.queryByText('Startup', { selector: 'dt' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Startup measurement/)).not.toBeInTheDocument();
+    await waitFor(() => expect(startupFact()).toHaveTextContent(/^Not recorded$/));
   });
 
   it('lists the processes with the calls they started during and how they exited', async () => {
@@ -560,7 +568,7 @@ describe('admin run observation', () => {
     // Which sections cover which runs is on hover, not another paragraph.
     expect(note).toHaveAttribute(
       'title',
-      'Tool calls, their resources and startup show the latest run; the other figures and tokens cover every run.',
+      'Tool calls and their resources show the latest run; the other figures and tokens cover every run.',
     );
     expect(screen.queryByRole('button', { name: /Previous attempts/ })).not.toBeInTheDocument();
     // Both summary sections describe the entire turn, every run included.

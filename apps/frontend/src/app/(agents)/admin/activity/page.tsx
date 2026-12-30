@@ -14,6 +14,7 @@ import { useAccounts } from '../accountNames';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { LoadMore } from '../CursorList';
+import { Period } from '../Period';
 import { sessions, turns } from '../reads/activity';
 import { AdminRequired } from '../shared';
 import { useCursorPages, type CursorPage, type CursorPages } from '../useCursorPages';
@@ -27,12 +28,12 @@ import {
   rowsOf,
   selectionFromQuery,
   unfiltered,
+  withDays,
   withFilters,
   withPicked,
   type ActivityLevel,
   type ActivitySelection,
 } from './filters';
-import { Period } from './Period';
 import { TurnsByTime } from './TurnsByTime';
 import { stepName } from './turnSteps';
 import { UserSearch } from './UserSearch';
@@ -237,7 +238,14 @@ function Listing<Row>({
           }}
           filters={listFilters}
           onClearFilters={clear}
-          end={<Period view={view} select={select} />}
+          end={
+            <Period
+              days={view.days}
+              window={view.filters}
+              title="When the turns were created"
+              onChange={(days) => select((current) => withDays(current, days))}
+            />
+          }
           onRefresh={() => {
             select(refreshedWindow);
             onRefresh();
