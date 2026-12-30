@@ -10,6 +10,7 @@ import {
   setAgentRuntimeVersion,
   undrainAgentRunnerHost,
 } from './admin';
+import { getSettingHistory } from './adminConfiguration';
 import { fetchWithAuth } from './client';
 import { lastCall } from './responseTestSupport';
 
@@ -117,6 +118,27 @@ describe('admin runner host API client', () => {
     await listAdminAuditLog({ target: { type: 'host', id: 'rtx6000b' } });
     expect(lastCall().path).toBe('/admin/agent/audit-log?target_type=host&target_id=rtx6000b');
   });
+
+  it.each([
+    ['server', { host: 'runner-a' }, 'host=runner-a'],
+    ['lease', { allocation_id: 'allocation-1' }, 'allocation_id=allocation-1'],
+  ])(
+    'asks for one setting by the %s it is of, as the history does',
+    async (document, of, asked) => {
+      vi.mocked(fetchWithAuth).mockImplementation(
+        async () => new Response(JSON.stringify({ entries: [], changes: [], next_before: null })),
+      );
+      const setting = { document, key: 'enabled', ...of };
+      await listAdminAuditLog({ setting });
+      expect(lastCall().path).toBe(
+        `/admin/agent/audit-log?document=${document}&setting=enabled&${asked}`,
+      );
+      await getSettingHistory(setting, { limit: 1 });
+      expect(lastCall().path).toBe(
+        `/admin/agent/configuration/history?document=${document}&key=enabled&${asked}&limit=1`,
+      );
+    },
+  );
 
   it('sends text, an action and a time range as their own parameters', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(
