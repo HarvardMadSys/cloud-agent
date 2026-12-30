@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from cloud_agent.application.model_connection_anthropic import messages_url, models_url
+from cloud_agent.application.models.model_connection_anthropic import messages_url, models_url
 from cloud_agent_host.cli_connection import (
     MessagesBaseUrl,
     RuntimeConnectionUnsupportedError,
