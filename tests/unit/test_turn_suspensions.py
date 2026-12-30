@@ -7,12 +7,16 @@ with real shells and a real control plane.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from anyio.from_thread import start_blocking_portal
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.manager_wire import ManagerWire
 from tests.support.sandbox_manager_stand_ins import manager_app
@@ -21,6 +25,7 @@ from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
+from cloud_agent_host.supervisor.workspace_history import held_still
 from cloud_agent_shared.contract.manager_members import (
     ACTIVATION_UNKNOWN,
     BUSY,
@@ -32,9 +37,14 @@ from cloud_agent_shared.contract.manager_members import (
     SharedSuspensionRequest,
 )
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from concurrent.futures import Future
+    from contextlib import AbstractContextManager
+
+    from anyio.abc import BlockingPortal
 
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
@@ -46,6 +56,8 @@ class _Shell:
 
     frozen = False
     broken = False
+    #: Done while the shell is being resumed.
+    meanwhile: Callable[[], None] | None = None
 
     def hurry_input(self, _by: float | None) -> None:
         pass
@@ -54,6 +66,8 @@ class _Shell:
         self._set(True)
 
     def resume(self) -> None:
+        if self.meanwhile is not None:
+            self.meanwhile()
         self._set(False)
 
     def _set(self, frozen: bool) -> None:
@@ -65,15 +79,17 @@ class _Shell:
 class _Host:
     """A sandbox of two chats with one open terminal, and the turns that its runner sends."""
 
-    def __init__(self) -> None:
+    def __init__(self, portal: BlockingPortal) -> None:
+        self.manager = StandInManager()
         self.supervisor: SharedChatSessionSupervisor = hooked_supervisor(
-            StandInManager(),  # type: ignore[arg-type]
+            self.manager,  # type: ignore[arg-type]
             idle_timeout_s=600,
             transport_factory=StandInTransportFactory(),
         )
         app = manager_app(self.supervisor)  # type: ignore[arg-type]
         self._context = app.state.context
-        self.client = ManagerWire(app).client
+        self._portal = portal
+        self.client = ManagerWire(app, portal=portal).client
         self.shell = _Shell()
         self.terminals = self._context.terminals
         self.terminals._sessions = {_spec().thread_id: {"terminal": self.shell}}
@@ -123,6 +139,7 @@ class _Host:
                 self.client.prepare_environment(_CHAT, environment, activation_owner=token)
             else:
                 self.client.forget_installation(_CHAT, token=token)
+        self.later_resumes_end()
 
     @contextlib.contextmanager
     def forgetting_setup(self, token: str) -> Iterator[None]:
@@ -134,23 +151,38 @@ class _Host:
         finally:
             del group.operation_tokens[token]
 
-    @contextlib.contextmanager
-    def setup_running(self, _token: str = "") -> Iterator[None]:
+    def setup_running(self, _token: str = "") -> AbstractContextManager[None]:
         """The setup script of a turn, which this host runs whatever becomes of its caller."""
+        return self.workspace_held(ExclusiveHolder.ENVIRONMENT)
+
+    @contextlib.contextmanager
+    def workspace_held(self, holder: ExclusiveHolder) -> Iterator[None]:
+        """A step of any kind that holds the workspace, and what its end starts."""
         state = self.supervisor._state
         group, _ = state.member(_CHAT)
         with state.lock:
-            hold = group.life.begin_exclusive_locked(ExclusiveHolder.ENVIRONMENT)
+            hold = group.life.begin_exclusive_locked(holder)
         try:
             yield
         finally:
             with state.lock:
                 group.life.end_exclusive_locked(hold)
+            self.later_resumes_end()
+
+    def later_resumes_end(self) -> None:
+        """Wait for what the last releases of the workspace started."""
+
+        async def end() -> None:
+            while self._context.later_resumes:
+                await asyncio.sleep(0.001)
+
+        self._portal.call(end)
 
 
 @pytest.fixture
-def host() -> _Host:
-    return _Host()
+def host() -> Iterator[_Host]:
+    with start_blocking_portal() as portal:
+        yield _Host(portal)
 
 
 def test_a_turn_freezes_the_terminals_until_it_resumes_them(host):
@@ -242,6 +274,138 @@ def test_the_last_step_of_a_turn_that_gave_up_ends_its_suspension(host, step: st
     host.run_step(step, token, gives_up)
 
     assert frozen == [True]
+    assert not host.shell.frozen
+
+
+def test_a_setup_that_fails_after_its_turn_gave_up_ends_the_suspension_too(host):
+    token = host.acquire(1)
+    host.suspend(token)
+
+    def gives_up() -> None:
+        host.abandon(token)
+        raise SandboxError("the script was ended")
+
+    host.run_step("setup", token, gives_up)
+
+    assert not host.shell.frozen
+
+
+@pytest.mark.parametrize("holder", list(ExclusiveHolder))
+def test_any_holder_of_the_workspace_ends_the_suspension_as_it_lets_go(host, holder):
+    """Also one that belongs to no turn, such as a restore of the files."""
+    token = host.acquire(1)
+    host.suspend(token)
+
+    with host.workspace_held(holder):
+        host.abandon(token)
+        assert host.shell.frozen
+
+    assert not host.shell.frozen
+
+
+@pytest.mark.parametrize("by_a_stop", [False, True])
+def test_an_archive_that_is_released_late_ends_the_suspension(host, by_a_stop: bool):
+    """It keeps the workspace after a failure, until its own release or the container's stop."""
+    token = host.acquire(1)
+    host.suspend(token)
+    state = host.supervisor._state
+    group, _ = state.member(_CHAT)
+    with state.lock:
+        hold = group.life.begin_exclusive_locked(ExclusiveHolder.INITIAL_ARCHIVE)
+        group.life.preserve_initial_locked(hold)
+    host.abandon(token)
+    assert host.shell.frozen
+
+    with state.lock:
+        if by_a_stop:
+            group.life.accepted_stopped_locked()
+        else:
+            group.life.release_initial_locked(hold)
+    host.later_resumes_end()
+
+    assert not host.shell.frozen
+
+
+def test_a_second_holder_that_follows_at_once_keeps_the_terminals_frozen(host):
+    token = host.acquire(1)
+    host.suspend(token)
+    state = host.supervisor._state
+    group, _ = state.member(_CHAT)
+    with state.lock:
+        first = group.life.begin_exclusive_locked(ExclusiveHolder.ENVIRONMENT)
+    host.abandon(token)
+
+    with state.lock:
+        group.life.end_exclusive_locked(first)
+        second = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
+    host.later_resumes_end()
+    assert host.shell.frozen
+
+    with state.lock:
+        group.life.end_exclusive_locked(second)
+    host.later_resumes_end()
+    assert not host.shell.frozen
+
+
+def test_a_newer_turn_that_came_before_the_release_keeps_its_suspension(host):
+    """It waits for the workspace, and may work on the same job."""
+    older = host.acquire(1)
+    host.suspend(older)
+    state = host.supervisor._state
+    group, _ = state.member(_CHAT)
+    with state.lock:
+        hold = group.life.begin_exclusive_locked(ExclusiveHolder.ENVIRONMENT)
+    host.abandon(older)
+    with ThreadPoolExecutor(1) as waiting:
+        acquired = waiting.submit(host.acquire, 2)
+        with state.lock:
+            group.life.end_exclusive_locked(hold)
+        newer = acquired.result(timeout=10)
+    host.suspend(newer)
+    host.later_resumes_end()
+    assert host.shell.frozen
+
+    host.resume(newer)
+    assert not host.shell.frozen
+
+
+def test_whoever_stops_the_writers_waits_for_a_resume_that_has_begun(host):
+    """The resume reaches every process of the shell, also those that a restore has just stopped."""
+    token = host.acquire(1)
+    host.suspend(token)
+    state = host.supervisor._state
+    order: list[str] = []
+    freeze = host.manager.freeze_shared_writers
+
+    def stops(*asked: Any, **more: Any) -> str:
+        order.append("a restore stops the writers")
+        return str(freeze(*asked, **more))
+
+    host.manager.freeze_shared_writers = stops
+
+    def restore() -> None:
+        with held_still(state, host.supervisor._lifecycle, _CHAT, start_seq=None):
+            pass
+
+    with ThreadPoolExecutor(1) as beside:
+        restores: list[Future[None]] = []
+
+        def begins_a_restore() -> None:
+            # From a thread of its own, so it also needs the lock that a resume must not hold.
+            restores.append(beside.submit(restore))
+            group, _ = state.member(_CHAT)
+            ends_at = time.monotonic() + 10
+            while group.life.exclusive is None:
+                assert time.monotonic() < ends_at, "the restore did not take the workspace"
+                time.sleep(0.005)
+            time.sleep(0.1)
+            order.append("the shell goes on")
+
+        host.shell.meanwhile = begins_a_restore
+        host.abandon(token)
+        restores[0].result(timeout=10)
+
+    assert order == ["the shell goes on", "a restore stops the writers"]
     assert not host.shell.frozen
 
 
