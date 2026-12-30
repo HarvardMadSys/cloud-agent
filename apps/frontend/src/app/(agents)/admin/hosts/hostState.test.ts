@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
@@ -57,7 +58,38 @@ describe('the state of a host, of which two reads tell', () => {
     expect(says('enrolling', 91)).toBe('offline');
   });
 
-  it('counts the silence from the last word that either read knows of', () => {
+  it('is that of a host which has just registered again, whose report from before is over', () => {
+    const before = { status: 'offline', last_heartbeat_at: at(-3600), seconds_since_seen: 3600 };
+    const again = { status: 'enrolling', last_heartbeat_at: null, seconds_since_seen: 2 };
+    const read = (pool: typeof before | typeof again, poolAt: number, listed: typeof pool) => {
+      const { status, last_heartbeat_at } = listed;
+      const servers = inventory(10, serverHost('elm', status, { last_heartbeat_at }));
+      const hosts = knownHosts(
+        { hosts: [runnerHost({ host: 'elm', ...pool })], observedAt: at(poolAt) },
+        servers,
+      );
+      return [hosts[0], withPool(servers, hosts).hosts[0]].map((host) => host.status);
+    };
+    expect(read(before, 0, again)).toEqual(['enrolling', 'enrolling']);
+    expect(read(again, 20, before)).toEqual(['enrolling', 'enrolling']);
+  });
+
+  it('comes with the age of the last word from the same read', () => {
+    const heard = (pool: Partial<AgentRunnerHost>, last_heartbeat_at: string | null, read = 130) =>
+      knownHosts(
+        { hosts: [runnerHost({ host: 'elm', ...pool })], observedAt: at(100) },
+        inventory(read, serverHost('elm', 'online', { last_heartbeat_at })),
+      )[0].heardSecondsAgo;
+    const silent = { last_heartbeat_at: at(-500), seconds_since_seen: 600 };
+    expect(heard(silent, at(125))).toBe(5);
+    expect(heard(silent, at(-500))).toBe(630);
+    expect(heard(silent, at(-500), 90)).toBe(600);
+    // It has registered since the pool was read, and before that it had: neither has a report.
+    expect(heard(silent, null)).toBe(30);
+    expect(heard({ last_heartbeat_at: null, seconds_since_seen: 40 }, null)).toBe(70);
+  });
+
+  it('counts the silence by the read that gives the state', () => {
     expect(
       states({ status: 'online', heard: 0, read: 5 }, { status: 'online', heard: 80, read: 100 }),
     ).toEqual(['online', 'online']);

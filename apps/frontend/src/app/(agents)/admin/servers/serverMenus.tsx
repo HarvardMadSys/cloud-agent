@@ -72,16 +72,16 @@ function OpenedServer({
   pool,
   inventory,
   onOpen,
-  onLeaves,
-}: Known & Opened & { onOpen: (opened: Opened | null) => void; onLeaves: () => void }) {
+  onLeaving,
+}: Known & Opened & { onOpen: (opened: Opened | null) => void; onLeaving: () => void }) {
   const router = useRouter();
   const server = useServer(id, pool, inventory);
   const gone = server === null;
   useEffect(() => {
     if (!gone) return;
-    onLeaves();
+    onLeaving();
     onOpen(null);
-  }, [gone, onLeaves, onOpen]);
+  }, [gone, onLeaving, onOpen]);
   if (!server) return null;
   return (
     <ServerDialogs
@@ -103,10 +103,8 @@ function OpenedServer({
         onOpen(null);
         toast.success(`${name} removed`);
       }}
-      onGone={() => {
-        onLeaves();
-        void Promise.all([pool.load(true), inventory.refresh()]);
-      }}
+      onGone={() => void Promise.all([pool.load(true), inventory.refresh()])}
+      onLeaving={onLeaving}
     />
   );
 }
@@ -128,10 +126,14 @@ function ListDialogs({
   useEffect(() => {
     if (acted > 0) void refresh();
   }, [acted, refresh]);
-  /** The button of a server that its dialog has removed, until the list no longer has it. */
+  /**
+   * The button of a server that was released or removed from here, or that went while its dialog
+   * was open. It is kept until the list no longer has the server, however long that takes, and
+   * until nothing is open over the list, such as the operation of its release.
+   */
   const leaving = useRef<HTMLElement | null>(null);
   const from = opened?.from ?? null;
-  const onLeaves = useCallback(() => {
+  const onLeaving = useCallback(() => {
     leaving.current = from;
   }, [from]);
   useEffect(() => {
@@ -146,7 +148,7 @@ function ListDialogs({
         pool={pool}
         inventory={inventory}
         onOpen={onOpen}
-        onLeaves={onLeaves}
+        onLeaving={onLeaving}
       />
     )
   );

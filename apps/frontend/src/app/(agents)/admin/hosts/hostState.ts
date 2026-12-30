@@ -15,14 +15,18 @@ export interface HostState {
   status: string;
   drain_fence_active: boolean;
   removal_pending: boolean;
-  /** When it last reported, as far as either read knows. */
+  /** When it last reported. A host that registers again starts without a report. */
   last_heartbeat_at: string | null;
   /** How long it had said nothing when it was read; null while it reports. */
   silentMs: number | null;
 }
 
 /** A host of the pool, in the state that both reads together give it. */
-export type KnownHost = AgentRunnerHost & HostState;
+export type KnownHost = AgentRunnerHost &
+  HostState & {
+    /** How long before the read that gives its state it reported or registered. */
+    heardSecondsAgo: number;
+  };
 
 /** The inventory, with its hosts in the state that both reads together give them. */
 interface KnownServers extends ComputeServerSnapshot {
@@ -35,20 +39,9 @@ interface Told {
   at: number;
 }
 
-function heardAt(told: Told[]): string | null {
-  return told
-    .map(({ host }) => host.last_heartbeat_at)
-    .reduce(
-      (last, next) => (Date.parse(next ?? '') > (Date.parse(last ?? '') || 0) ? next : last),
-      null,
-    );
-}
-
-/** The state that the newest of these reads gives, and with no time known the first. */
-function stateOf(told: [Told, ...Told[]]): HostState {
-  const { host, at } = told.reduce((newest, next) => (next.at > newest.at ? next : newest));
-  const { status, drain_fence_active, removal_pending } = host;
-  const last_heartbeat_at = heardAt(told);
+/** The state that one read gives, by the last report that the same read knows of. */
+function stateOf({ host, at }: Told): HostState {
+  const { status, drain_fence_active, removal_pending, last_heartbeat_at } = host;
   const silent = at - Date.parse(last_heartbeat_at ?? '');
   const silentMs = silent > SILENT_AFTER_MS ? silent : null;
   return {
@@ -60,7 +53,18 @@ function stateOf(told: [Told, ...Told[]]): HostState {
   };
 }
 
-/** The hosts of the pool, each in the state that the newer of the two reads gives it. */
+/** How long ago a host of the pool was heard of when the inventory, read after it, was read. */
+function heardBefore(host: AgentRunnerHost, poolAt: number, { host: listed, at }: Told): number {
+  if (listed.last_heartbeat_at !== null) return (at - Date.parse(listed.last_heartbeat_at)) / 1000;
+  const since = (at - poolAt) / 1000;
+  // Without a report now, and with one before, it has registered again between the reads.
+  return host.last_heartbeat_at === null ? host.seconds_since_seen + since : since;
+}
+
+/**
+ * The hosts of the pool, each in the state that the newer of the two reads gives it, and the pool
+ * with no time known.
+ */
 export function knownHosts(
   pool: { hosts: AgentRunnerHost[]; observedAt: string | null },
   inventory: ComputeServerSnapshot | null,
@@ -70,9 +74,14 @@ export function knownHosts(
   const inventoryAt = Date.parse(inventory?.observed_at ?? '');
   return pool.hosts.map((host) => {
     const other = listed.get(host.host);
-    const told: [Told, ...Told[]] = [{ host, at: poolAt }];
-    if (other) told.push({ host: other, at: inventoryAt });
-    return { ...host, ...stateOf(told) };
+    if (!other || !(inventoryAt > poolAt))
+      return {
+        ...host,
+        ...stateOf({ host, at: poolAt }),
+        heardSecondsAgo: host.seconds_since_seen,
+      };
+    const told = { host: other, at: inventoryAt };
+    return { ...host, ...stateOf(told), heardSecondsAgo: heardBefore(host, poolAt, told) };
   });
 }
 
@@ -84,7 +93,7 @@ export function withPool(inventory: ComputeServerSnapshot, hosts: KnownHost[]): 
     ...inventory,
     hosts: inventory.hosts.map((host) => {
       const { status, drain_fence_active, removal_pending, last_heartbeat_at, silentMs } =
-        known.get(host.host) ?? stateOf([{ host, at }]);
+        known.get(host.host) ?? stateOf({ host, at });
       return {
         ...host,
         status,

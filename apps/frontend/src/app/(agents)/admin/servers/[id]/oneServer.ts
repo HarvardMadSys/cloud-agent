@@ -1,7 +1,7 @@
-import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { serverInventory } from '../../hosts/format';
+import type { KnownHost } from '../../hosts/hostState';
 import {
   allocationHosts,
   existingServers,
@@ -82,7 +82,7 @@ export function findServer(
  * What to find a server by: its address, or once it was `before` on the page, what else it is known
  * by. The host that the address names may be forgotten while the server has others.
  */
-export function namesOf(id: string, before: OneServer | null, hosts: AgentRunnerHost[]): string[] {
+export function namesOf(id: string, before: OneServer | null, hosts: { host: string }[]): string[] {
   if (before === null) return [id];
   if (before.allocation) return [id, before.id];
   const left = before.hosts.filter((name) => hosts.some(({ host }) => host === name));
@@ -90,17 +90,15 @@ export function namesOf(id: string, before: OneServer | null, hosts: AgentRunner
   return left.includes(id) ? [id, ...left, before.name] : [...left, id, before.name];
 }
 
-export type ServerNode = ReturnType<typeof serverInventory>[number] & { host: AgentRunnerHost };
+export type ServerNode = ReturnType<typeof serverInventory<KnownHost>>[number] & {
+  host: KnownHost;
+};
 
 /**
  * The machines of a server that take turns or could, each by the host new work goes to. Several
  * hosts of one machine are one node; a removed host is none.
  */
-export function serverNodes(
-  server: OneServer,
-  hosts: AgentRunnerHost[],
-  profile: string,
-): ServerNode[] {
+export function serverNodes(server: OneServer, hosts: KnownHost[], profile: string): ServerNode[] {
   return serverInventory(
     hosts.filter((host) => server.hosts.includes(host.host)),
     profile,

@@ -232,6 +232,64 @@ describe('the menu of a server in the list', () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  it('keeps the focus on the page when the server goes behind the operation of its release', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const release = operation({ kind: 'release', state: 'pending', allowed_actions: [] });
+    vi.mocked(api.retireComputeAllocation).mockImplementation(async () => {
+      vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [release] });
+      return { operation: release };
+    });
+    render(<AdminServersPage />);
+    (await button(NAME)).focus();
+    await choose(NAME, 'Release server');
+    const dialog = screen.getByRole('dialog', { name: `Release ${NAME}?` });
+    typeServerName(dialog, NAME);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Release' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    // Its lease has ended, and is still on record.
+    answerPool(pool([host({ host: 'runner-b' })], 'runner-b'), [
+      managed({ state: 'terminated', allowed_actions: [] }),
+    ]);
+    await readAgain();
+    await waitFor(() => expect(screen.queryByRole('row', { name: NAME })).not.toBeInTheDocument());
+    const drawer = screen.getByRole('dialog');
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Servers' })).toHaveFocus(),
+    );
+  });
+
+  it('keeps the focus on the page when a removal that waited for turns ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const waits = pool([
+      host({ status: 'draining', removal_pending: true, slots_used: 1 }),
+      host({ host: 'runner-b' }),
+    ]);
+    answerPool(pool([host({ slots_used: 1 }), host({ host: 'runner-b' })]));
+    mocked.remove.mockImplementation(async () => {
+      answerPool(waits);
+      return waits;
+    });
+    render(<AdminServersPage />);
+    (await button('runner-a')).focus();
+    await choose('runner-a', 'Remove server');
+    await removalRead();
+    typeServerName(screen.getByRole('dialog'), 'runner-a');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await readAgain();
+    // It is still in the list, and nothing has moved.
+    expect(await button('runner-a')).toHaveFocus();
+    left();
+    await readAgain();
+    await waitFor(() =>
+      expect(screen.queryByRole('row', { name: 'runner-a' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Servers' })).toHaveFocus();
+  });
+
   it('leaves the focus alone when a server leaves long after its dialog was closed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<AdminServersPage />);
@@ -274,6 +332,9 @@ describe('the menu of a server in the list', () => {
     render(<AdminServersPage />);
     await choose(NAME, 'Start new sandboxes here');
     expect(await screen.findByRole('alert')).toHaveTextContent('The host is not ready.');
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith('The host is not ready.');
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('The host is not ready.', {
+      // The notice is read out, and not the same words in the toast after it.
+      ariaProps: { role: 'status', 'aria-live': 'off' },
+    });
   });
 });

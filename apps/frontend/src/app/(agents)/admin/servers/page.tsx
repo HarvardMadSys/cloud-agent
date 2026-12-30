@@ -45,9 +45,10 @@ function ServersView() {
   const menus = useServerMenus(runners, actions, title);
   const { pool, hosts, inventory, servers, elapsedMs, notice } = runners;
   const busy = runners.busy !== false;
-  // It stands over the figures, out of sight of a row far down the list.
+  // It stands over the figures, out of sight of a row far down the list. It is read out there.
   useEffect(() => {
-    if (notice?.error) toast.error(notice.text);
+    if (notice?.error)
+      toast.error(notice.text, { ariaProps: { role: 'status', 'aria-live': 'off' } });
   }, [notice]);
 
   if (runners.denied) {
