@@ -1,4 +1,5 @@
-import { type Locator, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { fingerHeight } from './finger';
 import { noUnknownCalls } from './fixture';
 import { heldAdministrator } from './adminPages';
 import { settled } from './motion';
@@ -237,19 +238,6 @@ test('every former tab leads to the subject that holds its settings', async ({ p
     await expect(control.first()).toBeInViewport();
   }
 });
-
-/** How much of the page's height, over the middle of `control`, a finger presses it at. */
-const fingerHeight = (control: Locator) =>
-  control.evaluate((element) => {
-    element.scrollIntoView({ block: 'center' });
-    const { left, width, top, height } = element.getBoundingClientRect();
-    const at = (y: number) => element.contains(document.elementFromPoint(left + width / 2, y));
-    const middle = Math.round(top + height / 2);
-    let [from, to] = [middle, middle];
-    while (at(from - 1)) from -= 1;
-    while (at(to)) to += 1;
-    return to - from;
-  });
 
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, isMobile: true });

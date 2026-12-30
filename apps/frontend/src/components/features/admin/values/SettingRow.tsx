@@ -26,30 +26,35 @@ import {
 } from './words';
 
 /**
- * Switches and amounts take only their own width, so they stand beside the name on a phone too. A
+ * Switches and amounts take only their own width, so they stand beside the name on a phone too, and
+ * at the top there: what is said under the name moves none of them. A
  * refusal must not take the name's: it wraps to the width of the amount, or to that of the fields
  * of other rows where there is room.
  */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
-  control: 'items-end max-[899px]:max-w-[212px]',
+  control: 'items-end max-[899px]:self-start max-[899px]:max-w-[212px]',
   controls: 'justify-end',
   refusal: 'w-0 min-w-full xl:w-auto xl:max-w-[320px]',
 };
+/** On a phone the field goes under the name, and what is said of it under the field. */
 const UNDER = {
   row: SETTING_FIELD_ROW,
   control: 'items-end max-[899px]:items-start',
   controls: 'justify-end max-[899px]:justify-start',
   refusal: 'max-w-full max-[899px]:text-left',
 };
-
 /** The word that does something in the line under a name. A finger gets 44px over it. */
 const LINK =
   'ui-focus-ring shrink-0 rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-3';
 /** Those 44px go down from the line, since the (i) of the name is over it. */
 const LINK_UNDER = `${LINK} [@media(pointer:coarse)]:after:-bottom-7 [@media(pointer:coarse)]:after:top-0`;
-/** Up, where a phone has the line beside the name and the field under both. */
-const LINK_BESIDE = `${LINK_UNDER} [@media(pointer:coarse)]:max-[899px]:after:-bottom-3 [@media(pointer:coarse)]:max-[899px]:after:-top-4`;
+/** On both sides of it, where a phone has the line under the field. */
+const LINK_BELOW = `${LINK_UNDER} [@media(pointer:coarse)]:max-[899px]:after:-bottom-5 [@media(pointer:coarse)]:max-[899px]:after:-top-2`;
+
+/** What the line says: in full beside an amount, and beside a field unless it is a long text. */
+const IN_FULL = '[overflow-wrap:anywhere]';
+const IN_ONE_LINE = `min-w-0 truncate max-[899px]:line-clamp-3 max-[899px]:whitespace-normal ${IN_FULL}`;
 
 function Lock() {
   return (
@@ -71,7 +76,7 @@ function LineWithLink({
   does,
   label,
   onPress,
-  className,
+  over,
   tone = '',
 }: {
   children: ReactNode;
@@ -79,14 +84,19 @@ function LineWithLink({
   /** The word's name, where the word alone does not say what it is for. */
   label?: string;
   onPress: () => void;
-  className: string;
+  over: boolean;
   tone?: string;
 }) {
   return (
     <>
-      <span className={`min-w-0 truncate ${tone}`}>{children}</span>
-      <span aria-hidden="true">·</span>
-      <button type="button" aria-label={label} onClick={onPress} className={className}>
+      <span className={`${over ? IN_ONE_LINE : IN_FULL} ${tone}`}>{children}</span>{' '}
+      <span aria-hidden="true">·</span>{' '}
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onPress}
+        className={over ? LINK_BELOW : LINK_UNDER}
+      >
         {does}
       </button>
     </>
@@ -99,7 +109,7 @@ interface LineProps {
   saved: Saved;
   unsaved: boolean;
   missing: boolean;
-  /** Whether a phone has the name, with this line, over the field. */
+  /** Whether a phone has the name over the field, and this line under it. */
   over: boolean;
   onReset: () => void;
   onUndo: () => void;
@@ -108,12 +118,17 @@ interface LineProps {
 }
 
 /** Where the default of a setting comes from while it is used, or else what it is. */
-function besideDefault(field: SettingField, saved: Saved, words: ValueWords): ReactNode {
+function besideDefault(
+  field: SettingField,
+  saved: Saved,
+  words: ValueWords,
+  over: boolean,
+): ReactNode {
   if (saved.followsDefault && field.defaultOf && !isEmpty(field.default)) {
     return words.settings.followsDefault(field.defaultOf);
   }
   const usual = defaultInLine(field, saved.value, words);
-  return usual && <span className="min-w-0 truncate">{usual}</span>;
+  return usual && <span className={over ? IN_ONE_LINE : IN_FULL}>{usual}</span>;
 }
 
 /** The one thing there is to say under a name, if any. It never explains the setting. */
@@ -129,7 +144,6 @@ function lineUnder({
   onKeep,
 }: LineProps): ReactNode {
   const { shared } = words;
-  const link = over ? LINK_BESIDE : LINK_UNDER;
   if (unsaved) {
     return (
       <LineWithLink
@@ -137,7 +151,7 @@ function lineUnder({
         does={words.undo}
         label={words.undoOf(field.label)}
         onPress={onUndo}
-        className={link}
+        over={over}
         tone="font-medium text-status-info"
       >
         {words.was(valueInLine(field, valueNow(field, saved), words))}
@@ -159,7 +173,7 @@ function lineUnder({
   if (followsAll(saved)) {
     // Where 0 is no amount, none can be typed that says the same: a 0 over this one is no change.
     return onKeep && shared.followed && saved.value === 0 && field.zero ? (
-      <LineWithLink key="keep" does={shared.keep} onPress={onKeep} className={link}>
+      <LineWithLink key="keep" does={shared.keep} onPress={onKeep} over={over}>
         {shared.followed}
       </LineWithLink>
     ) : (
@@ -168,15 +182,12 @@ function lineUnder({
   }
   if (saved.everyServer !== undefined) {
     return (
-      // On a phone the link goes under the value beside a control with a unit, not over its end.
-      <span className="flex min-w-0 items-baseline gap-x-1 max-[899px]:flex-wrap">
-        <LineWithLink key="reset" does={shared.useHereToo} onPress={onReset} className={link}>
-          {shared.is(valueInLine(field, saved.everyServer, words))}
-        </LineWithLink>
-      </span>
+      <LineWithLink key="reset" does={shared.useHereToo} onPress={onReset} over={over}>
+        {shared.is(valueInLine(field, saved.everyServer, words))}
+      </LineWithLink>
     );
   }
-  return besideDefault(field, saved, words);
+  return besideDefault(field, saved, words, over);
 }
 
 export interface SettingRowProps {
@@ -287,6 +298,9 @@ function FixedValue({
   );
 }
 
+/** The 44px that a finger gets around a switch go past the edge that the other controls end at. */
+const SWITCH_EDGE = '[@media(pointer:coarse)]:-mr-1 [@media(pointer:coarse)]:w-auto';
+
 /** The mark down the left of a row that is not saved. */
 const UNSAVED =
   "before:absolute before:-left-3.5 before:bottom-2.5 before:top-2.5 before:w-0.5 before:rounded-full before:bg-status-info-mark before:content-[''] max-[899px]:before:-left-2.5";
@@ -295,14 +309,14 @@ const UNSAVED =
  * Where a found setting stands, which leads there, and the name it was found by. For a finger the
  * line is taller, so that the 44px of its link leave the (i) over it free.
  */
-function RowPlace({ id, row }: { id: string; row: SettingRowProps }) {
+function RowPlace({ id, row, over }: { id: string; row: SettingRowProps; over: boolean }) {
   const { field, href, former } = row;
   const { formerly } = useValueWords().settings;
   if (!href) return null;
   return (
     <div
       id={`${id}-place`}
-      className="text-xs leading-4 text-muted [overflow-wrap:anywhere] max-[899px]:order-last max-[899px]:basis-full [@media(pointer:coarse)]:py-2"
+      className={`text-xs leading-4 text-muted [overflow-wrap:anywhere] [@media(pointer:coarse)]:py-2 ${over ? 'max-[899px]:-mt-2 [@media(pointer:coarse)]:max-[899px]:-mt-3' : ''}`}
     >
       <Link
         href={href}
@@ -315,6 +329,9 @@ function RowPlace({ id, row }: { id: string; row: SettingRowProps }) {
     </div>
   );
 }
+
+/** On a phone what follows stands under the line, which is under the field there. */
+const AFTER_LINE = 'col-span-full max-[899px]:order-2';
 
 /** What is wrong with the value, under its control. One line of it takes the row's own padding. */
 function Refusal({ id, className, children }: { id: string; className: string; children: string }) {
@@ -348,7 +365,7 @@ function RowName({
   /** A refusal stands under the control, beside the name. */
   refused: boolean;
   saved: Saved;
-  /** On a phone the name stands over the field, and the line beside it: it adds no height. */
+  /** On a phone the name stands over the field and the line under it, so the field stays put. */
   over: boolean;
 }) {
   const { field, link, onHistory, lastChange } = row;
@@ -357,10 +374,8 @@ function RowName({
   // Where it stood before the refusal, however long that is.
   else if (refused) place = `self-start max-[899px]:pt-0 ${line ? 'pt-0.5' : 'pt-2.5'}`;
   return (
-    <div
-      className={`min-w-0 ${place} ${over ? 'max-[899px]:flex max-[899px]:flex-wrap max-[899px]:items-baseline max-[899px]:gap-x-3' : ''}`}
-    >
-      <div className={`leading-5 ${over ? 'max-[899px]:max-w-[65%] max-[899px]:flex-none' : ''}`}>
+    <div className={`min-w-0 ${place} ${over ? 'max-[899px]:contents' : ''}`}>
+      <div className="leading-5">
         {/* The padding is the icon's room, so that it never stands on a line by itself. */}
         <label
           id={`${id}-name`}
@@ -380,11 +395,11 @@ function RowName({
           className="-ml-6 !align-top [@media(pointer:coarse)]:-ml-11"
         />
       </div>
-      <RowPlace id={id} row={row} />
+      <RowPlace id={id} row={row} over={over} />
       {line ? (
         <div
           id={`${id}-line`}
-          className="flex min-w-0 items-baseline gap-1 text-xs leading-4 text-muted"
+          className={`min-w-0 text-xs leading-4 text-muted ${over ? 'flex items-baseline gap-1 max-[899px]:order-1 max-[899px]:-mt-1 [@media(pointer:coarse)]:max-[899px]:[&:has(button)]:mb-4' : ''}`}
         >
           {line}
         </div>
@@ -433,7 +448,7 @@ function UnderRow({
   return (
     <>
       {refusal ? (
-        <Refusal id={`${id}-error`} className="col-span-full max-[899px]:text-left">
+        <Refusal id={`${id}-error`} className={`${AFTER_LINE} max-[899px]:text-left`}>
           {refusal}
         </Refusal>
       ) : null}
@@ -443,13 +458,13 @@ function UnderRow({
           needs={needs}
           quiet={quiet}
           onGo={onShow}
-          className="col-span-full mt-1.5 space-y-0.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start"
+          className={`${AFTER_LINE} mt-1.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start ${quiet ? '' : '[@media(pointer:coarse)]:mt-6'}`}
         />
       ) : null}
       {warning ? (
         <p
           id={`${id}-warning`}
-          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left"
+          className={`${AFTER_LINE} mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left`}
         >
           {warning}
         </p>
@@ -457,7 +472,7 @@ function UnderRow({
       {note ? (
         <p
           id={`${id}-note`}
-          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left"
+          className={`${AFTER_LINE} mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left`}
         >
           {note}
         </p>
@@ -473,7 +488,7 @@ function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secre
   return (
     <p
       id={`${id}-secret`}
-      className="col-span-full mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left"
+      className={`${AFTER_LINE} mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left`}
     >
       <button type="button" onClick={() => onShow?.(secret)} className={LINK_UNDER}>
         {settings.enterAgain(secret.label)}
@@ -539,7 +554,7 @@ function Row(props: SettingRowProps) {
       >
         <div
           onKeyDown={escape}
-          className={`ui-quiet-fields flex w-full min-w-0 items-center gap-2 ${layout.controls}`}
+          className={`ui-quiet-fields flex w-full min-w-0 items-center gap-2 ${layout.controls} ${field.kind === 'boolean' ? SWITCH_EDGE : ''}`}
         >
           {field.readOnly === undefined ? (
             <SettingControl

@@ -68,7 +68,7 @@ export function ChoiceListField({
           announce(`${left.find((one) => one.value === value)?.label ?? value} added`);
         }}
         // The frame around the entries shows the focus, as it does for a text field.
-        className="h-6 w-full min-w-0 rounded-[6px] px-1.5 text-base focus-visible:!outline-none aria-expanded:!shadow-none md:text-sm [@media(pointer:coarse)]:h-9"
+        className="h-6 w-full min-w-0 rounded-[6px] px-1.5 text-base focus-visible:!outline-none aria-expanded:!shadow-none md:text-sm [@media(pointer:coarse)]:-my-1 [@media(pointer:coarse)]:h-11"
       />
     </div>,
   );

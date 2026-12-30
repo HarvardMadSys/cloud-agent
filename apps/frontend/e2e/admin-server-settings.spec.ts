@@ -1,13 +1,37 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { connectionFields } from '../src/test/compute';
 import { ADA, configurationOf } from '../src/test/settings';
-import { answerTo } from './adminPages';
+import { account, answerTo } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
+import { fingerHeight } from './finger';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // What is set for one server alone, on its own page: its values, its turns and its lease.
 
 const SERVER = '/admin/servers/alloc-0';
+
+const ada = {
+  ...account(0),
+  id: ADA.actor_account_id,
+  identity: { ...account(0).identity, user_name: ADA.actor_label },
+};
+
+/** What the server is signed in to with, and who added it. */
+const KEY = {
+  ...connectionFields,
+  id: 'key',
+  provider_id: 'existing_ssh',
+  name: 'Example key',
+  configuration: {},
+  status: 'verified',
+  masked_summary: '',
+  revision: 1,
+  blocked_reasons: [],
+  public_key_fingerprint: 'SHA256:c29tZS1maW5nZXJwcmludC1vZi1hLWtleS1mb3ItdGVzdHM',
+  created_at: '2026-12-20T00:00:00Z',
+  added_by: ADA,
+};
 
 type Changes = Record<string, unknown>;
 
@@ -24,6 +48,7 @@ async function routeServer(page: Page, own: Changes = {}) {
   const [allocation] = servers.allocations;
   const [host] = pool.hosts;
   Object.assign(allocation, { management_mode: 'manage', policy_revision: 4 });
+  Object.assign(allocation, { ssh_connection_id: KEY.id });
   allocation.policy.renew_before_seconds = 7200;
   Object.assign(host, { settings_desired: own, settings_revision: 3, slots_desired: null });
   const saved: Changes[] = [];
@@ -47,6 +72,14 @@ async function routeServer(page: Page, own: Changes = {}) {
     return { before, revision };
   }
 
+  await page.route('**/api/admin/agent/compute-connections', (route) =>
+    route.fulfill({ json: { connections: [KEY] } }),
+  );
+  await page.route('**/api/v1/admin/accounts/lookup?*', (route) =>
+    route.fulfill({
+      json: { accounts: [ada] },
+    }),
+  );
   await page.route('**/api/admin/agent/servers', (route) => route.fulfill({ json: servers }));
   await page.route('**/api/admin/agent/runner-hosts', (route) => route.fulfill({ json: pool }));
   await page.route('**/api/admin/agent/configuration', (route) => {
@@ -172,19 +205,6 @@ test('leaving a server with unsaved changes asks first, and its tabs do not', as
   expect(saved).toEqual([]);
 });
 
-/** How much of the page's height, over the middle of `button`, a finger presses it at. */
-const fingerHeight = (button: Locator) =>
-  button.evaluate((element) => {
-    element.scrollIntoView({ block: 'center' });
-    const { left, width, top, height } = element.getBoundingClientRect();
-    const at = (y: number) => element.contains(document.elementFromPoint(left + width / 2, y));
-    const middle = Math.round(top + height / 2);
-    let [from, to] = [middle, middle];
-    while (at(from - 1)) from -= 1;
-    while (at(to)) to += 1;
-    return to - from;
-  });
-
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -211,6 +231,10 @@ test.describe('with a finger', () => {
     const every = page.getByRole('link', { name: 'Change for every server' });
     expect(await fingerHeight(every)).toBeGreaterThanOrEqual(44);
     expect(await fits()).toBe(true);
+    const person = section(page, 'Sign-in to this server').getByRole('link', { name: /Ada/ });
+    expect(await fingerHeight(person)).toBeGreaterThanOrEqual(44);
+    const initial = section(page, 'Sign-in to this server').getByRole('button', { name: /Ada/ });
+    expect(await fingerHeight(initial)).toBeGreaterThanOrEqual(44);
 
     await tabs(page).getByRole('link', { name: 'Lease' }).click();
     const renew = page.getByRole('switch', { name: 'Renew automatically' });

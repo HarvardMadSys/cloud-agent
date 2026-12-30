@@ -8,7 +8,7 @@ export const SETTING_ROW_BOX =
  * off the (i) beside the name, which is 44px for a finger.
  */
 export const SETTING_FIELD_ROW =
-  'grid-cols-[minmax(0,1fr)_320px] max-[1179px]:grid-cols-[minmax(0,1fr)_280px] max-[899px]:grid-cols-1 max-[899px]:gap-y-2 [@media(pointer:coarse)]:max-[899px]:gap-y-3';
+  'grid-cols-[minmax(0,1fr)_320px] max-[1179px]:grid-cols-[minmax(0,1fr)_min(280px,55%)] max-[899px]:grid-cols-1 max-[899px]:gap-y-2 [@media(pointer:coarse)]:max-[899px]:gap-y-3';
 
 /** Rows of settings while they are read: names and values come in one answer. */
 export function SettingRowsOutline({ rows }: { rows: number }) {

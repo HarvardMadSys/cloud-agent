@@ -73,7 +73,7 @@ export function ListField({
       onKeyDown={typing}
       onPaste={pasting}
       onBlur={() => add(typed)}
-      className="h-6 min-w-[90px] flex-1 bg-transparent px-1.5 text-base outline-none md:text-sm placeholder:text-muted [@media(pointer:coarse)]:h-9"
+      className="h-6 min-w-[90px] flex-1 bg-transparent px-1.5 text-base outline-none md:text-sm placeholder:text-muted [@media(pointer:coarse)]:-my-1 [@media(pointer:coarse)]:h-11"
     />,
   );
 }
