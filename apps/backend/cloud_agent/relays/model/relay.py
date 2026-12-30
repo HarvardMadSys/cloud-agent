@@ -48,7 +48,6 @@ from cloud_agent.outbound.addresses import look_up_for
 from cloud_agent.outbound.clients import AddressPolicy
 from cloud_agent.relays.bodies import BODY_DEADLINE_S, BodyLate, BodyTooLarge, whole_body
 from cloud_agent.relays.forwarding import (
-    UNREAD_ANSWER_S,
     upstream_answer,
     upstream_client,
     upstream_request,
@@ -592,7 +591,6 @@ async def _forward(
         status_code=answer.status_code,
         headers=_downstream_headers(answer),
         on_end=close,
-        unread_s=UNREAD_ANSWER_S,
     )
 
 

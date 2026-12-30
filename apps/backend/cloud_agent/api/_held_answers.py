@@ -81,7 +81,8 @@ class RelayedAnswer(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         except _AnswerUnread:
-            # Left unfinished, so the server closes the connection.
+            # Left unfinished, so the server closes the connection: at once over TLS, but a plain one
+            # only when its caller has read or left.
             logger.info("agent_relay_answer_unread", extra={"event": "agent_relay_answer_unread"})
         finally:
             await self.close()

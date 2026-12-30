@@ -2514,7 +2514,7 @@ must arrive within a minute, or the request is answered `408`. So is a body that
 goes on as it comes, a push included, once its sandbox has sent nothing for a
 minute or has kept the relay waiting for an hour in all; the time GitHub takes
 does not count. An answer whose sandbox reads nothing of it for five minutes is
-cut, here and at the model relay. Each chat may
+cut. Each chat may
 have 32 requests at GitHub at once, and
 the requests that present no placeholder (git's first try at any repository,
 and requests with a token the sandbox brought itself) may have 500 together,

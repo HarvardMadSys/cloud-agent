@@ -36,7 +36,6 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy
 from cloud_agent.relays.bodies import BodyLate, BodyTooLarge, arriving, whole_body
 from cloud_agent.relays.forwarding import (
-    UNREAD_ANSWER_S,
     UPSTREAM_TIMEOUT,
     upstream_answer,
     upstream_client,
@@ -132,6 +131,12 @@ _MAX_JSON_BODY = 1 << 20
 _MAX_JSON_VALUES = 25_000
 #: How long such a body may take to arrive: carries the largest at 17 KB/s.
 _JSON_BODY_DEADLINE_S = 60.0
+#: How long a sandbox may read nothing of its answer before the answer is cut, so that it does not
+#: keep its place. Only here: this relay speaks TLS, whose close is bounded, while the server of a
+#: plain one waits for ever to send what is left. The kernel holds up to a few MiB for a reader and
+#: takes more only once a good part of that is read, so a shorter time would cut readers of a few
+#: KB/s.
+UNREAD_ANSWER_S = 300.0
 _BODY_LATE = "The request body did not arrive in time."
 #: The most of an answer about Git LFS objects held: ``git lfs`` asks for 100 at a time, at about
 #: 1 KB each.
