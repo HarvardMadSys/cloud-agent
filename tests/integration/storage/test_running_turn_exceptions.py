@@ -62,10 +62,10 @@ async def _owner(store: Storage, name: str = "owner") -> str:
 async def _set_cap(store: Storage, account_id: str, cap: int | None, **changes: Any) -> Any:
     record = await store.local_accounts.get_account(account_id)
     assert record is not None
-    return await store.local_accounts.set_running_turns_cap(
+    return await store.local_accounts.set_account_values(
         **{
             "account_id": account_id,
-            "max_running_turns": cap,
+            "values": {"max_running_turns": cap},
             "expected_version": record.version,
             "actor_id": "admin-token",
             "actor_account_id": None,
@@ -407,8 +407,15 @@ async def test_a_deleted_account_keeps_its_cap_and_an_erased_one_loses_it(job_st
     )
     assert erased.account.max_running_turns is None
     assert await job_store.local_accounts.running_turn_exceptions_exist() is False
-    with pytest.raises(AccountTransitionRefused):
-        await _set_cap(job_store, owner, 2)
+    for values in (
+        {"max_running_turns": 2},
+        {"max_running_turns": None},
+        {"admin_note": "Kept"},
+        {"suspension_message": "Kept"},
+    ):
+        with pytest.raises(AccountTransitionRefused):
+            await _set_cap(job_store, owner, 2, values=values)
+    assert await job_store.local_accounts.get_account(owner) == erased.account
 
 
 async def test_a_change_needs_the_current_version_and_a_current_administrator(job_pool, job_store):

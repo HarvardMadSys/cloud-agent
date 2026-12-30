@@ -8,7 +8,7 @@ computes that in ``agent_local_account_access``, never derive it again here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal, TypedDict, get_args
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -168,6 +168,16 @@ class AccountRecord:
     def label(self) -> str:
         """The name the account signs in with: its email, else login name, else phone."""
         return self.email or self.login_name or self.phone or self.id
+
+
+class AccountValues(TypedDict, total=False):
+    """What administrators set on an account besides its access. In a change, one left out stays."""
+
+    admin_note: str | None
+    #: Shown to a suspended account at sign-in.
+    suspension_message: str | None
+    #: As ``AccountRecord.max_running_turns``.
+    max_running_turns: int | None
 
 
 @dataclass(frozen=True)
