@@ -231,10 +231,7 @@ class Api:
         return claim
 
     async def start(self, job: dict[str, Any], **said: Any) -> dict[str, Any]:
-        """Claim a turn and deliver its prompt, as the runner does before the CLI runs.
-
-        ``said`` is what the host says of itself beside the claim.
-        """
+        """Claim a turn, with what ``said`` adds, and deliver its prompt, as the runner does."""
         claim = await self.claim(job["id"], **said)
         thread_id = claim["thread_id"]
         known = self._sandboxes.get(thread_id)

@@ -1230,16 +1230,13 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
 
     credential = mint_host_token(host="runner-a")
     store.seed("runner-a", credential_hash=hash_secret(credential), enrolled=True)
+    kernels = {"host_kernel": "host", "guest_kernel": "guest"}
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
         json={
             "worker_id": "w1",
-            "attestation": {
-                "sandbox_runtime": "io.containerd.kata.v2",
-                "host_kernel": "host",
-                "guest_kernel": "guest",
-            },
+            "attestation": {"sandbox_runtime": "io.containerd.kata.v2", **kernels},
         },
         headers={"Authorization": f"Bearer {credential}"},
     )
@@ -1267,8 +1264,7 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
                 "helper_versions": {},
                 "runner_capabilities": [],
                 "sandbox_archive_settings_applied_revision": None,
-                "host_kernel": "host",
-                "guest_kernel": "guest",
+                **kernels,
                 # Both absent from the request: a runner from before the reports.
                 "sandbox_disk_limit_mib": None,
                 "storage_low": False,

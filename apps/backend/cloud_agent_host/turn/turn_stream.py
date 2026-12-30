@@ -199,7 +199,7 @@ def _agents_news(event: NormalizedEvent) -> dict[str, Any] | None:
 
 
 def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:
-    """The snapshot to post; ``None`` for a turn nobody measured, never an empty one."""
+    """The snapshot to report; ``None`` for a turn nobody measured, never an empty one."""
     if (
         not isinstance(payload, dict)
         or payload.get("schema_version") != 1
