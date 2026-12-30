@@ -444,7 +444,6 @@ def _archive_service(tmp_path, docker: _Docker, gate: CaptureGate) -> SandboxArc
     """A service whose store holds nothing that a load could use."""
     return SandboxArchiveService(
         _Manager(),  # type: ignore[arg-type]
-        namespace="host-a",
         uploader=_uploader(_S3(b"")),
         capture_slots=gate,
         checkpoint_capture=_capture(tmp_path, docker),
@@ -519,7 +518,6 @@ def test_an_object_stored_before_the_size_limit_was_lowered_still_loads(tmp_path
     gate = _RecordingGate()
     service = SandboxArchiveService(
         _Manager(),  # type: ignore[arg-type]
-        namespace="host-a",
         uploader=_uploader(_S3(archive), policy),
         capture_slots=gate,
         checkpoint_capture=_capture(tmp_path, docker),

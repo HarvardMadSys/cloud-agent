@@ -92,31 +92,24 @@ def _as_json(record: logging.LogRecord) -> dict[str, Any]:
     return json.loads(JsonLogFormatter().format(record))
 
 
-def test_a_pending_final_archive_is_named_in_both_log_formats(tmp_path, caplog):
-    def fail_upload(*_args) -> None:
-        raise SandboxError("synthetic upload failure")
-
-    docker, supervisor = _running_group(
-        prepare_final=lambda *_args: None,
-        stopped=fail_upload,
-    )
-    with pytest.raises(SandboxError, match="synthetic upload failure"):
-        supervisor.stop_if_idle("athr_source", generation=1)
+def test_an_unfinished_stop_is_named_in_both_log_formats(tmp_path, caplog):
+    docker, supervisor = _running_group()
+    supervisor.stop_if_idle("athr_source", generation=1, only_stop=True)
     service = SandboxDeletionBackupService(supervisor, state_dir=tmp_path)
 
-    with pytest.raises(SessionBusy, match="lifecycle archive must finish"):
+    with pytest.raises(SessionBusy, match="last operation must finish"):
         service.discard(_identity(), sandbox_id="asbx_shared")
 
     assert docker.removals == 0
     record = _refusal(caplog)
     assert record.levelno == logging.WARNING
     summary = (
-        'reason="sandbox lifecycle archive must finish before deletion" error=SessionBusy '
+        'reason="the sandbox\'s last operation must finish before deletion" error=SessionBusy '
         "status=409 thread_id=athr_source sandbox_id=asbx_shared "
         f"request_digest={sandbox_deletion_diagnostics._digest(_REQUEST)} generation=1 "
         "container=0f1e2d3c4b5a receipts=none member_known=true group_generation=1 "
         "container_matches=true container_running=false bridge_attached=true "
-        "archive_request=none lifecycle_check=false barriers=stop_archive_pending "
+        "archive_request=none lifecycle_check=false barriers=stop_unfinished "
         "operations=0 terminals=0 members=2 leased_members=0 active_turns=0 "
         "state=after_refusal"
     )
@@ -128,12 +121,11 @@ def test_a_pending_final_archive_is_named_in_both_log_formats(tmp_path, caplog):
     )
     rendered = _as_json(record)
     assert rendered["event"] == _EVENT
-    assert rendered["reason"] == "sandbox lifecycle archive must finish before deletion"
+    assert rendered["reason"] == "the sandbox's last operation must finish before deletion"
     assert rendered["status"] == 409
-    assert rendered["barriers"] == ["stop_archive_pending"]
+    assert rendered["barriers"] == ["stop_unfinished"]
     assert rendered["bridge_attached"] is True
     assert rendered["receipts"] == []
-    assert "synthetic upload failure" not in json.dumps(rendered)
 
 
 def test_an_open_workspace_operation_is_counted(tmp_path, caplog):

@@ -66,7 +66,6 @@ class StandInManager:
         self.reaped_beside: list[tuple[tuple[int, int], ...] | None] = []
         #: What ran in a member slot before a CLI had it: the reap, and each command with its UID.
         self.member_steps: list[tuple[Any, ...]] = []
-        self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
         self.commands = self  # And runs its own commands.
         self.files = self.markers = self  # And keeps its own files and markers.
@@ -128,33 +127,6 @@ class StandInManager:
 
     def network_for(self, _spec: ChatSandboxSpec) -> str:
         return "agent-net"
-
-    def read_stopped_final_archive_marker_optional(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
-    def read_running_final_archive_marker(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
-    def read_initial_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        assert self.items[spec.container_name].container_id == expected_container_id
-        return self.initial_archive_marker
 
     def start(
         self,

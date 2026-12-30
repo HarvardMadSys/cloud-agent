@@ -7,11 +7,6 @@ from typing import TYPE_CHECKING
 
 from tests.support.group_lifecycle import new_state, set_strict_checks
 
-from cloud_agent_host.supervisor.group_lifecycle_state import (
-    ExclusiveHolder,
-    Hold,
-)
-
 if TYPE_CHECKING:
     import pytest
 
@@ -19,12 +14,11 @@ _LOGGER = "cloud_agent_host.supervisor.group_lifecycle"
 
 
 def test_a_violation_names_itself_and_the_combination(caplog: pytest.LogCaptureFixture) -> None:
-    life = new_state(initial_archive_preservation_pending=True)
-    life.exclusive = Hold(ExclusiveHolder.ENVIRONMENT)
+    life = new_state()
     set_strict_checks(False)
     try:
         with life.condition, caplog.at_level(logging.WARNING, logger=_LOGGER):
-            life.accepted_stopped_locked()
+            life.checkpoint_settled_locked()
     finally:
         set_strict_checks(True)
 

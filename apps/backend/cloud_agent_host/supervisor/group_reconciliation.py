@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.archive.archive_failure_diagnostics import (
-    _archive_failure_diagnostic,
+    _safe_error_type,
 )
-from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxSpec,
@@ -29,7 +28,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
-from cloud_agent_host.supervisor.group_lifecycle_state import StopHolder
+from cloud_agent_host.supervisor.group_lifecycle_state import Hold, StopCheckpoint, StopHolder
 from cloud_agent_host.supervisor.guarded_workloads import (
     sandbox_spec_from_inspection,
 )
@@ -49,63 +48,12 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox_models import SandboxListing, UnreadableSandbox
     from cloud_agent_host.drivers import DialectRuntime
-    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.resident.resident_transport import (
         ResidentTransport,
     )
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
-    from cloud_agent_host.supervisor.group_lifecycle_state import Hold
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
-
-@dataclass(frozen=True)
-class _MarkerRead:
-    """A final marker read outside the lock: its bytes, or why it failed."""
-
-    payload: bytes | None = None
-    error: BaseException | None = None
-    #: A markerless final was prepared for a group that may hold history.
-    prepared: bool = False
-
-
-@dataclass
-class _ReconcilePlan:
-    """What a reconciliation decided under the lock, carried out after it."""
-
-    finalize: bool = False
-    retry: bool = False
-    blocked: bool = False
-    invalidate_unknown: bool = False
-    marker_unreadable: bool = False
-    members: tuple[SharedMemberManifest, ...] = ()
-    stop: Hold | None = None
-
-
-def _may_hold_unflushed_history(inspection: ChatSandboxInspection, bridge: str) -> bool:
-    """A group past creation that runs or keeps its bridge may hold unflushed history."""
-    return inspection.status is not ChatSandboxStatus.CREATED and (
-        inspection.running or bridge in inspection.networks
-    )
-
-
-def _log_finalization_pending(spec: ChatSandboxSpec, exc: Exception) -> None:
-    """Log an archive that is still owed, unless the archive itself logged the full disk."""
-    if isinstance(exc, ArchiveNoSpace):
-        return
-    detail = _archive_failure_diagnostic("fail_stop_final", exc).render()
-    logger.error(
-        "shared sandbox archive finalization remains pending: sandbox_id=%s generation=%s %s",
-        spec.sandbox_id,
-        spec.generation,
-        detail,
-        extra={
-            "event": "sandbox_archive_finalization_pending",
-            "sandbox_id": spec.sandbox_id,
-            "generation": spec.generation,
-            "detail": detail,
-        },
-    )
 
 
 class GroupReconciler:
@@ -121,11 +69,9 @@ class GroupReconciler:
         self.recovery = SharedSessionRecovery(state, self.reconcile_checked_group)
 
     def reconcile(
-        self, *, background_recovery: bool = False, background_finals: bool = False
+        self, *, background_recovery: bool = False
     ) -> builtins.list[SharedSessionDescriptor]:
         """Discover containers, fencing each group's slow recovery independently.
-
-        ``background_finals`` queues only the finals an earlier manager left of stopped groups.
 
         A container that exists but cannot be read is not missing. Its known group keeps its last
         observation, an unknown one is adopted once it can be read, and neither loses its bridge.
@@ -138,7 +84,6 @@ class GroupReconciler:
         found: builtins.list[SharedSessionDescriptor] = []
         specs: builtins.list[ChatSandboxSpec] = []
         listed = self._manager.list()
-        waiting = self._archive.finals_waiting_for_space(listed.container_ids)
         for inspection in listed.readable:
             if inspection.labels.get(CHAT_SHARED_LABEL) != "true":
                 continue
@@ -194,25 +139,8 @@ class GroupReconciler:
                         )
                         found.extend(self._state.descriptors(group))
                         continue
-                read_marker = (
-                    discovered
-                    or group.life.orphan_marker_unreadable
-                    or (
-                        not inspection.running
-                        and inspection.status is not ChatSandboxStatus.CREATED
-                        and self._manager.network.network_for(spec) in inspection.networks
-                        and group.lifecycle.is_quiescent()
-                        and not group.life.final_archive_blocked
-                        and group.life.orphan is None
-                        and not group.life.final_archive_pending
-                    )
-                )
-                waits = inspection.container_id in waiting and not inspection.running
-                if waits or not (
-                    read_marker
-                    or group.life.final_archive_blocked
-                    or group.life.orphan is not None
-                    or group.life.final_archive_pending
+                if group.life.unfinished_stop is None and not self._found_ended(
+                    group, inspection, discovered=discovered
                 ):
                     found.extend(self._state.descriptors(group))
                     continue
@@ -221,11 +149,7 @@ class GroupReconciler:
                 check,
                 inspection,
                 discovered=discovered,
-                read_marker=read_marker,
-                # Startup reconciles before the manager serves anything, and an owed archive takes
-                # as long as its container is large.
-                background=background_recovery
-                or (discovered and background_finals and self._owes_final(spec, inspection)),
+                background=background_recovery,
             )
             with self._state.lock:
                 if reconciled is None:
@@ -248,349 +172,73 @@ class GroupReconciler:
         with self._state.lock:
             self._unreadable = listed.unreadable
 
-    def _owes_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Whether a stopped group keeps its bridge, which its stop's archive releases.
+    def _found_ended(
+        self, group: _Group, inspection: ChatSandboxInspection, *, discovered: bool
+    ) -> bool:
+        """Whether a run of the group ended, or has to end, that this manager did not stop.
 
-        A group that still runs is left out: behind other groups' archives it would go on running,
-        and its chats would wait, for as long as those uploads take. So is one that owes only its
-        checkpoint: a retry takes that, and nobody waits for it.
+        It is one that an earlier manager left, running or not, or a container that ended by itself
+        and so still has its bridge. A container that never started has no run.
         """
-        if inspection.running or not _may_hold_unflushed_history(
-            inspection, self._manager.network.network_for(spec)
-        ):
+        if inspection.status is ChatSandboxStatus.CREATED:
             return False
-        try:
-            return not self._archive.owes_only_checkpoint(spec, inspection)
-        except Exception:
-            # The recovery reads the marker again, and says what is wrong with it.
-            return True
+        return discovered or (
+            not inspection.running
+            and self._has_bridge(group, inspection)
+            and group.lifecycle.is_quiescent(allow_lifecycle_check=True)
+        )
+
+    def _has_bridge(self, group: _Group, inspection: ChatSandboxInspection) -> bool:
+        return self._manager.network.network_for(group.spec) in inspection.networks
 
     def reconcile_checked_group(
-        self,
-        check: _LifecycleCheck,
-        inspection: ChatSandboxInspection,
-        *,
-        discovered: bool,
-        read_marker: bool,
+        self, check: _LifecycleCheck, inspection: ChatSandboxInspection, *, discovered: bool
     ) -> builtins.list[SharedSessionDescriptor]:
-        """Classify and recover the reserved exact group.
+        """Finish the stop that the reserved exact group is in, or needs.
 
-        The marker is read first, outside the lock; what to do is decided under
-        it; and the stop, the marker write and the archive run after it.
+        A running container of an earlier manager is stopped: nothing here holds its chats' CLIs. Its
+        checkpoint, or that of a container that ended by itself, is taken from what is on record.
         """
         group, spec = check.group, check.spec
-        bridge = self._manager.network.network_for(spec)
-        marker = self._read_marker(spec, inspection, bridge) if read_marker else _MarkerRead()
         with self._state.lock:
             self._state.require_lifecycle_check_locked(check)
-            if discovered:
-                plan = self._plan_discovered_locked(check, inspection, marker, bridge)
-            else:
-                plan = self._plan_known_locked(check, inspection, marker, bridge)
-
-        if plan.marker_unreadable:
-            self._quarantine_unreadable(group, spec, inspection)
-        elif plan.blocked:
-            return self._stop_blocked(group, spec, inspection, plan)
-        elif plan.retry or plan.finalize:
-            self._finish_final_archive(group, spec, inspection, plan)
-        with self._state.lock:
-            return [*self._state.descriptors(group)]
-
-    def _read_marker(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, bridge: str
-    ) -> _MarkerRead:
-        """Read the final marker, or prepare one for a markerless final, keeping any error."""
-        payload = None
-        prepared = False
-        try:
-            payload = self._lifecycle.read_final_marker(spec, inspection)
-            if payload is None and _may_hold_unflushed_history(inspection, bridge):
-                prepared = self._lifecycle.prepare_markerless_final(spec, inspection)
-        except BaseException as exc:
-            return _MarkerRead(payload=payload, error=exc)
-        return _MarkerRead(payload=payload, prepared=prepared)
-
-    def _marker_payload_locked(
-        self, group: _Group, marker: _MarkerRead, plan: _ReconcilePlan
-    ) -> bytes | None:
-        """The marker's bytes; an unreadable marker keeps the group fenced instead."""
-        try:
-            return self._lifecycle.marker_result(marker.payload, marker.error)
-        except BaseException:
-            # A marker read is an authority check, but one damaged orphan must
-            # not keep healthy groups from the network guard.
-            group.life.owe_orphan_locked(marker_unreadable=True)
-            plan.marker_unreadable = True
-            logger.exception(
-                "sandbox final archive marker could not be classified",
-                extra={
-                    "event": "sandbox_archive_marker_unreadable",
-                    "sandbox_id": group.spec.sandbox_id,
-                    "generation": group.spec.generation,
-                },
-            )
-            return None
-
-    def _classify_marker(
-        self,
-        payload: bytes | None,
-        marker: _MarkerRead,
-        inspection: ChatSandboxInspection,
-        bridge: str,
-    ) -> tuple[bool, bool]:
-        """Whether a final marker stands, and whether unflushed history is unknown."""
-        live = _may_hold_unflushed_history(inspection, bridge)
-        present = payload is not None or (live and marker.prepared)
-        return present, not present and live
-
-    def _plan_discovered_locked(
-        self,
-        check: _LifecycleCheck,
-        inspection: ChatSandboxInspection,
-        marker: _MarkerRead,
-        bridge: str,
-    ) -> _ReconcilePlan:
-        """Decide what to do with a group this runner has just adopted."""
-        group = check.group
-        plan = _ReconcilePlan()
-        payload = self._marker_payload_locked(group, marker, plan)
-        if plan.marker_unreadable:
-            return plan
-        present, unknown_unflushed = self._classify_marker(payload, marker, inspection, bridge)
-        if unknown_unflushed:
-            plan.members = self._state.archive_members_locked(group)
-            group.life.owe_final_locked(plan.members, blocked=True)
-            if inspection.running:
-                plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-                plan.invalidate_unknown = True
-            plan.blocked = True
-            return plan
-        # With a marker, its original policy and phase are authoritative even
-        # if an external actor removed the bridge.
-        plan.finalize = present
-        if plan.finalize:
-            group.life.owe_orphan_locked()
-            plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-            plan.members = self._state.archive_members_locked(group)
-        return plan
-
-    def _plan_known_locked(
-        self,
-        check: _LifecycleCheck,
-        inspection: ChatSandboxInspection,
-        marker: _MarkerRead,
-        bridge: str,
-    ) -> _ReconcilePlan:
-        """Decide what a group this runner already holds still owes."""
-        group, spec = check.group, check.spec
-        if group.spec != spec:
-            raise SandboxError("shared sandbox immutable labels changed")
-        self._state.accept_inspection_locked(group, inspection)
-        plan = _ReconcilePlan()
-        if group.life.orphan_marker_unreadable:
-            return self._plan_unreadable_orphan_locked(check, inspection, marker, bridge)
-        if group.life.final_archive_blocked:
-            if inspection.running:
-                plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-            plan.blocked = True
-        elif group.life.orphan is not None:
-            group.lifecycle.admit(Operation.ORPHAN_FINALIZATION)
-            plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-            plan.finalize = True
-            plan.members = self._state.archive_members_locked(group)
-        elif group.life.final_archive_pending:
-            group.lifecycle.admit(Operation.TAKE_STOP)
-            plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-            plan.retry = True
-        elif (
-            not inspection.running
-            and inspection.status is not ChatSandboxStatus.CREATED
-            and bridge in inspection.networks
-            and group.lifecycle.is_quiescent(allow_lifecycle_check=True)
-        ):
-            return self._plan_stopped_with_bridge_locked(check, inspection, marker, bridge)
-        return plan
-
-    def _plan_unreadable_orphan_locked(
-        self,
-        check: _LifecycleCheck,
-        inspection: ChatSandboxInspection,
-        marker: _MarkerRead,
-        bridge: str,
-    ) -> _ReconcilePlan:
-        """Classify again an orphan whose marker could not be read before."""
-        group = check.group
-        plan = _ReconcilePlan()
-        payload = self._marker_payload_locked(group, marker, plan)
-        if plan.marker_unreadable:
-            return plan
-        group.life.marker_read_locked()
-        present, unknown_unflushed = self._classify_marker(payload, marker, inspection, bridge)
-        if unknown_unflushed:
-            plan.members = self._state.archive_members_locked(group)
-            group.life.owe_final_locked(plan.members, blocked=True)
-            group.life.settle_orphan_locked()
-            if inspection.running:
-                plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-                plan.invalidate_unknown = True
-            plan.blocked = True
-        elif present:
-            plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-            plan.finalize = True
-            plan.members = self._state.archive_members_locked(group)
-        else:
-            group.life.settle_orphan_locked()
-        return plan
-
-    def _plan_stopped_with_bridge_locked(
-        self,
-        check: _LifecycleCheck,
-        inspection: ChatSandboxInspection,
-        marker: _MarkerRead,
-        bridge: str,
-    ) -> _ReconcilePlan:
-        """Decide for a stopped, quiescent group that still holds its bridge.
-
-        Bridge presence alone is not authority to invent a clean final archive:
-        without a marker, native history is unknown and must remain blocked.
-        """
-        group = check.group
-        plan = _ReconcilePlan()
-        payload = self._marker_payload_locked(group, marker, plan)
-        if plan.marker_unreadable:
-            return plan
-        plan.members = self._state.archive_members_locked(group)
-        _present, unknown_unflushed = self._classify_marker(payload, marker, inspection, bridge)
-        if unknown_unflushed:
-            group.life.owe_final_locked(plan.members, blocked=True)
-            plan.blocked = True
-        else:
-            group.lifecycle.admit(Operation.TAKE_STOP)
-            plan.stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
-            plan.finalize = True
-        return plan
-
-    def _quarantine_unreadable(
-        self, group: _Group, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
-    ) -> None:
-        """Stop a group whose marker is unreadable, keeping its bridge and its fence."""
-        if not inspection.running:
-            return
-        try:
-            inspection = self._manager.stop(
-                spec,
-                expected_container_id=inspection.container_id,
-                release_networks=False,
-            )
-        except Exception:
-            logger.exception(
-                "unreadable-marker sandbox could not be exact-stopped",
-                extra={
-                    "event": "sandbox_archive_marker_quarantine_stop_failed",
-                    "sandbox_id": spec.sandbox_id,
-                    "generation": spec.generation,
-                },
-            )
-        else:
+            if group.spec != spec:
+                raise SandboxError("shared sandbox immutable labels changed")
+            self._state.accept_inspection_locked(group, inspection)
+            unfinished = group.life.unfinished_stop is not None
+            if not unfinished and not self._found_ended(group, inspection, discovered=discovered):
+                return self._state.descriptors(group)
+            stop: Hold | None = None
+            if unfinished or inspection.running or self._has_bridge(group, inspection):
+                group.life.owe_stop_locked(StopCheckpoint.LEAVE)
+                group.lifecycle.admit(Operation.TAKE_STOP)
+                stop = group.life.begin_stop_locked(StopHolder.FINALIZE, check=check)
+        if stop is None:
+            # An earlier manager finished the stop, and may have left the checkpoint.
+            self._archive.leave_checkpoint(spec, inspection)
             with self._state.lock:
-                self._state.accept_inspection_locked(group, inspection)
-
-    def _invalidate_unknown(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Persist the block on a running orphan whose history is unknown."""
+                return self._state.descriptors(group)
         try:
-            self._archive.invalidate_final(spec, inspection)
-        except Exception:
-            logger.exception(
-                "unknown running orphan block marker could not be persisted",
-                extra={
-                    "event": "sandbox_orphan_block_marker_failed",
-                    "sandbox_id": spec.sandbox_id,
-                    "generation": spec.generation,
-                },
-            )
-
-    def _stop_blocked(
-        self,
-        group: _Group,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        plan: _ReconcilePlan,
-    ) -> builtins.list[SharedSessionDescriptor]:
-        """Block a running orphan's unknown history, stop the group, then end the stop."""
-        try:
-            if plan.invalidate_unknown:
-                self._invalidate_unknown(spec, inspection)
-            self._lifecycle.stop_blocked_group(group, inspection)
-        except Exception:
-            logger.exception(
-                "blocked shared sandbox could not be stopped",
-                extra={
-                    "event": "sandbox_archive_blocked_stop_failed",
-                    "sandbox_id": spec.sandbox_id,
-                    "generation": spec.generation,
-                },
-            )
-        finally:
-            with self._state.lock:
-                group.life.end_stop_locked(plan.stop)
-                found = [*self._state.descriptors(group)]
-        return found
-
-    def _finish_final_archive(
-        self,
-        group: _Group,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        plan: _ReconcilePlan,
-    ) -> None:
-        """Retry a stopped group's archive, or stop and archive it now, then end the stop."""
-        members = plan.members
-        try:
-            if plan.retry:
-                self._lifecycle.retry_stopped_archive(group, checkpoint_later=True)
-            else:
-                if inspection.running:
-                    # The manager that began this stop recorded the run it ends.
-                    self._archive.prepare_final(spec, inspection, members, start_seq=None)
-                inspection = self._manager.stop(
-                    spec,
-                    expected_container_id=inspection.container_id,
-                    release_networks=False,
-                )
-                inspection = self._lifecycle.persist_stopped_archive(
-                    group, inspection, members, checkpoint_later=True
-                )
-                with self._state.lock:
-                    group.life.settle_orphan_locked()
+            self._lifecycle.resume_stop(group, checkpoint_later=True)
         except Exception as exc:
-            # The orphan stays fenced and is reclassified from its marker on the
-            # next reconciliation; later groups still get theirs.
-            with self._state.lock:
-                group.life.owe_orphan_locked(marker_unreadable=True)
-            if inspection.running:
-                try:
-                    inspection = self._manager.stop(
-                        spec,
-                        expected_container_id=inspection.container_id,
-                        release_networks=False,
-                    )
-                except Exception:
-                    logger.exception(
-                        "failed-finalization sandbox could not be exact-stopped",
-                        extra={
-                            "event": "sandbox_archive_finalization_stop_failed",
-                            "sandbox_id": spec.sandbox_id,
-                            "generation": spec.generation,
-                        },
-                    )
-                else:
-                    with self._state.lock:
-                        self._state.accept_inspection_locked(group, inspection)
-            _log_finalization_pending(spec, exc)
+            # Later groups still get their turn, and the next reconciliation resumes this one.
+            logger.error(
+                "shared sandbox stop remains unfinished: sandbox_id=%s generation=%s error=%s",
+                spec.sandbox_id,
+                spec.generation,
+                _safe_error_type(exc),
+                extra={
+                    "event": "sandbox_stop_unfinished",
+                    "sandbox_id": spec.sandbox_id,
+                    "generation": spec.generation,
+                    "error_type": _safe_error_type(exc),
+                },
+            )
         finally:
             with self._state.lock:
-                group.life.end_stop_locked(plan.stop)
+                group.life.end_stop_locked(stop)
+        with self._state.lock:
+            return self._state.descriptors(group)
 
     def status(self, thread_id: str) -> SharedSessionDescriptor:
         """Return fresh Docker and member process state.

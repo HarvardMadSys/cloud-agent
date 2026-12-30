@@ -4,9 +4,9 @@ Hosts hold no S3 credential: the control plane signs one request per operation, 
 exact object the host is entitled to now (the signing is
 :mod:`cloud_agent.sandbox_archive.archive_signer`). By the object's key:
 
-* *Writes* go to a lifecycle archive (in the namespace pinned to the host) or a
-  checkpoint of a sandbox the host holds at that generation, or to the environment
-  snapshot it was assigned to build.
+* *Writes* go to a checkpoint of a sandbox the host holds at that generation, or to the
+  environment snapshot it was assigned to build. A host of an earlier release also writes
+  lifecycle archives of such a sandbox, in the namespace pinned to the host.
 * A checkpoint is *read* only by the host restoring its group under a live lease, at the
   recorded key and version.
 * A snapshot is read only by a host running a live attempt that may start from it, at
@@ -210,6 +210,8 @@ async def _namespace_refusal(
     access: _HostEntitlements, host: str, planned: Sequence[PlannedOperation]
 ) -> tuple[PlannedOperation, str] | None:
     """Hold a granted batch's lifecycle keys to the host's one namespace, recording a first."""
+    # COMPAT(remove-after=2027-01-31): hosts of earlier releases took an archive before a new
+    # chat's first prompt and at each stop. Later ones write no lifecycle key.
     lifecycle = [operation for operation in planned if operation.target.kind == "lifecycle"]
     if not lifecycle:
         return None

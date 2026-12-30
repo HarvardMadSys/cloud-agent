@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import logging
 import threading
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_shared_session_supervisor import (
-    SessionBusy,
     SessionLeaseLost,
     _Manager,
     _members,
@@ -24,11 +21,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 _WAIT_S = 5.0
-
-
-def _released_by_stop(caplog: pytest.LogCaptureFixture) -> int:
-    event = "sandbox_initial_archive_preservation_released_by_stop"
-    return sum(getattr(record, "event", None) == event for record in caplog.records)
 
 
 class InvariantBroken(AssertionError):
@@ -73,118 +65,8 @@ class _ThawingManager(_Manager):
 def _supervisor(manager: _Manager, archives: str) -> SharedChatSessionSupervisor:
     if archives == "disabled":
         return hooked_supervisor(manager)
-    # Final archives on, every hook succeeding: the competing stop finishes
-    # its final archive and clears ``stop_archive_pending``.
-    return hooked_supervisor(
-        manager,
-        prepare_final=lambda *_args: None,
-        stopped=lambda *_args: None,
-    )
-
-
-@pytest.mark.parametrize("archives", ["disabled", "enabled"])
-def test_preserved_initial_archive_keeps_its_snapshot_barrier_across_a_restart(
-    archives: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    """I5: ``initial_archive_preservation_pending`` implies ``snapshotting``."""
-    manager = _RaceManager()
-    supervisor = _supervisor(manager, archives)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    group = supervisor.state.members["athr_source"]
-    capture_thread: threading.Thread | None = None
-    collided = threading.Event()
-    outcomes: dict[str, BaseException | object] = {}
-
-    stop_if_idle = supervisor._lifecycle.stop_if_idle
-
-    def observed_stop_if_idle(*args, **kwargs):
-        try:
-            return stop_if_idle(*args, **kwargs)
-        except SessionBusy:
-            if threading.current_thread() is capture_thread:
-                # Arm before signalling: the capture's next inspect is the
-                # one after the competing stop, which this test holds.
-                manager.inspect_thread = capture_thread
-                collided.set()
-            raise
-
-    supervisor._lifecycle.stop_if_idle = observed_stop_if_idle  # type: ignore[method-assign]
-
-    def competing_stop() -> None:
-        try:
-            outcomes["stop"] = supervisor.stop_if_idle(
-                "athr_source", generation=1, reason="orphaned_attempt"
-            )
-        except BaseException as exc:  # pragma: no cover - asserted below
-            outcomes["stop"] = exc
-
-    stop_thread = threading.Thread(target=competing_stop)
-
-    def capture(*_args):
-        # The bytes are frozen and the marker exists; the stop takes the group
-        # and is held in Docker stop before this capture reports its failure.
-        manager.initial_archive_marker = b"prepared-initial-marker"
-        manager.hold_next_stop = True
-        stop_thread.start()
-        assert manager.stop_entered.wait(timeout=_WAIT_S)
-        raise RuntimeError("initial upload failed")
-
-    def run_capture() -> None:
-        try:
-            outcomes["capture"] = supervisor.capture_initial_archive(
-                "athr_source", lease.token, capture=capture
-            )
-        except BaseException as exc:
-            outcomes["capture"] = exc
-
-    capture_thread = threading.Thread(target=run_capture)
-    caplog.set_level(logging.INFO, logger="cloud_agent_host.shared_session_supervisor")
-    try:
-        capture_thread.start()
-        assert collided.wait(timeout=_WAIT_S), outcomes
-        assert group.life.initial_preservation
-        assert group.life.exclusive is not None
-        assert group.life.stop is not None
-
-        # Step 3: the competing stop finishes, clearing both fields.
-        manager.stop_release.set()
-        stop_thread.join(timeout=_WAIT_S)
-        assert not stop_thread.is_alive()
-        assert not isinstance(outcomes["stop"], BaseException), outcomes["stop"]
-        assert manager.items[_spec().container_name].running is False
-        assert group.life.initial_preservation is False
-        assert group.life.exclusive is None
-        assert group.life.final_archive_pending is False
-
-        # Step 4: the capture is about to re-inspect; a workspace read restarts
-        # the group first.
-        assert manager.inspect_entered.wait(timeout=_WAIT_S)
-        supervisor.operation_opened("athr_peer")
-        assert manager.items[_spec().container_name].running is True
-    finally:
-        manager.stop_release.set()
-        manager.inspect_release.set()
-        if stop_thread.is_alive():
-            stop_thread.join(timeout=_WAIT_S)
-        capture_thread.join(timeout=_WAIT_S)
-    assert not capture_thread.is_alive()
-    assert isinstance(outcomes["capture"], SessionBusy), outcomes["capture"]
-
-    # Step 5, the invariant.
-    if group.life.initial_preservation and group.life.exclusive is None:
-        raise InvariantBroken(
-            "initial_archive_preservation_pending is set on a running group whose "
-            "snapshot barrier is gone: writers are admitted while preservation "
-            "claims to hold them off"
-        )
-    assert _released_by_stop(caplog) == 1
+    # Every hook succeeds: the competing stop takes its checkpoint and finishes.
+    return hooked_supervisor(manager, stopped=lambda *_args: None)
 
 
 def test_a_group_found_running_is_never_labelled_at_or_below_its_sealed_checkpoint() -> None:
@@ -263,32 +145,3 @@ def test_a_stopped_group_is_never_started_again_under_its_checkpointed_label() -
             f"last stop's checkpoint already names; scripts run for the stale "
             f"activation: {scripts_run}"
         )
-
-
-def test_an_initial_archives_own_fail_stop_releasing_its_fence_is_not_logged(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Only a release another stop made is logged; the capture's own is the expected one."""
-    manager = _Manager()
-    supervisor = _supervisor(manager, "enabled")
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-
-    def capture(*_args):
-        manager.initial_archive_marker = b"prepared-initial-marker"
-        raise RuntimeError("initial upload failed")
-
-    caplog.set_level(logging.INFO, logger="cloud_agent_host.shared_session_supervisor")
-    with pytest.raises(RuntimeError, match="initial upload failed"):
-        supervisor.capture_initial_archive("athr_source", lease.token, capture=capture)
-
-    group = supervisor.state.members["athr_source"]
-    assert group.life.exclusive is None
-    assert not group.life.initial_preservation
-    assert _released_by_stop(caplog) == 0

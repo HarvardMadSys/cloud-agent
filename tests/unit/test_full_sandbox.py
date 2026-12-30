@@ -22,7 +22,7 @@ from tests.support.runner_fakes import LAST_FULL_SANDBOX_ATTEMPT, LAST_UNANSWERE
 from tests.support.sandbox_manager_stand_ins import session_descriptor
 from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_boundary_case
 from tests.unit.test_shared_session_supervisor import _Manager
-from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
+from tests.unit.test_stop_checkpoint_worker import _groups, _idle_groups
 
 from cloud_agent_host.container import chat_sandbox_members, sandbox_terminals
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus, SandboxNotRunning
@@ -472,9 +472,7 @@ def test_the_client_asks_for_a_stop_whatever_the_terminals_run() -> None:
 
 def test_a_full_sandbox_stops_with_its_terminal_open_but_not_under_a_working_chat() -> None:
     manager = _Manager()
-    supervisor = hooked_supervisor(
-        manager, prepare_final=lambda *_args: None, stopped=lambda *_args, **_kwargs: None
-    )
+    supervisor = hooked_supervisor(manager, stopped=lambda *_args, **_kwargs: None)
     (spec,) = specs = _groups(1)
     _idle_groups(manager, supervisor, specs)
     member = supervisor.state.groups[spec.sandbox_id].members[spec.thread_id]

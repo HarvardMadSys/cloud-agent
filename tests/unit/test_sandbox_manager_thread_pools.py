@@ -239,7 +239,7 @@ def _snapshot_ref() -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_starts(
+async def test_restore_calls_leave_the_default_executor_to_turn_starts(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Calls waiting for the archive service's capture slot hold none of the loop's executor."""
@@ -253,10 +253,6 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
     def wait_for_the_slot() -> None:
         waited_on.append(threading.current_thread().name)
         assert slot.wait(10)
-
-    def capture_initial_archive(*_args, **_kwargs) -> dict[str, object]:
-        wait_for_the_slot()
-        return {"enabled": True, "stored": True}
 
     leased = supervisor.acquire
 
@@ -284,7 +280,6 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         def stderr_text() -> str:
             return ""
 
-    supervisor.capture_initial_archive = capture_initial_archive  # type: ignore[attr-defined]
     supervisor.acquire = acquire  # type: ignore[method-assign]
     supervisor.start_turn = lambda *_args, **_kwargs: Turn()  # type: ignore[attr-defined]
     supervisor.complete_turn = lambda *_args, **_kwargs: None  # type: ignore[attr-defined]
@@ -294,7 +289,6 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
         sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
-    initial = {**IDENTITY, "token": "lease", "preparation_id": "ajob_initial", "base_sha": "a" * 40}
     restoring = {
         **IDENTITY,
         "owner": "attempt:1",
@@ -307,17 +301,10 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
         await deliver_archive_policy(client, TOKEN)
         archive_calls = [
             asyncio.ensure_future(
-                client.post(
-                    "/shared-sandboxes/athr_source/archive-initial", headers=AUTH, json=initial
-                )
-            )
-            for _ in range(2)
-        ]
-        archive_calls.append(
-            asyncio.ensure_future(
                 client.post("/shared-sandboxes/athr_source/acquire", headers=AUTH, json=restoring)
             )
-        )
+            for _ in range(3)
+        ]
         try:
             assert await _until(lambda: len(waited_on) == len(archive_calls), timeout=5)
             # All three still wait for the slot, and a turn starts and ends.

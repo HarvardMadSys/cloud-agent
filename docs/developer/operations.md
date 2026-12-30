@@ -586,8 +586,8 @@ The control plane signs and verifies the upload with the policy's saved access
 key or, without one, its standard AWS SDK credential chain, preferably an IAM
 workload role. That identity needs `s3:PutObject`, `s3:GetObject` and
 `s3:AbortMultipartUpload` on
-`arn:aws:s3:::<bucket>/cloud-agent/sandbox/deletion/*` (the lifecycle grant on
-`cloud-agent/sandbox/*` already includes them), plus `kms:GenerateDataKey` and
+`arn:aws:s3:::<bucket>/cloud-agent/sandbox/deletion/*` (the grant on
+`cloud-agent/sandbox/*` for checkpoints already includes them), plus `kms:GenerateDataKey` and
 `kms:Decrypt` on the key if the bucket applies SSE-KMS by default. It does not
 need `s3:DeleteObject`. A policy's expected bucket owner is asserted on the
 `HeadObject`.
@@ -2176,13 +2176,12 @@ the sandbox's name.
   `container_exited` (a `die` nobody asked for), `memory_high` and `pids_high`
   (a reading at 90% of the limit), `browser_crashed`, `mcp_server_failed` (a
   sandbox MCP program could not start or exited on its own; it names the chat and
-  the server), `archive_too_large` and `archive_no_space` (the workspace was
-  [not archived](#sandbox-archives), for its size or because the host's disk was
-  full), `initial_archive_too_large` (the same before a new chat's first prompt,
-  whose sandbox goes on running), `checkpoint_too_large`, `checkpoint_no_space` and
+  the server), `checkpoint_too_large`, `checkpoint_no_space` and
   `checkpoint_failed` (a stop's [checkpoint](#restorable-checkpoints) was given up,
   for its size, a full disk or any other fault; one that is still to be tried again
-  is none). A stop or deletion the platform made is not an incident.
+  is none). Hosts of earlier releases also reported `archive_too_large`,
+  `archive_no_space` and `initial_archive_too_large`, for the archives they took of a
+  workspace. A stop or deletion the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
@@ -3149,9 +3148,11 @@ works on them. Every agent that shares the files is told in its next prompt.
 #### Sandbox archives
 
 **Archives** under **Admin → Settings → Sandboxes** stores the
-deployment-wide archive policy. When enabled, it captures an initial and a final
-lifecycle archive of each sandbox under `s3://<bucket>/cloud-agent/sandbox`, and
-**Archive and delete** uses the same bucket
+deployment-wide archive policy. When enabled, copies of sandboxes are stored under
+`s3://<bucket>/cloud-agent/sandbox`: the
+[checkpoint](#restorable-checkpoints) of each clean stop, the
+[environment snapshots](#environment-installation-snapshots), and the archive that
+**Archive and delete** and the deletion of a chat make
 ([Sandbox archive storage](#sandbox-archive-storage)). The prefix is fixed; the
 bucket defaults to `freeinference`.
 
@@ -3217,40 +3218,25 @@ are the [checkpoints](#restorable-checkpoints), and the last one of a stopped ch
 is the only copy that another server can restore. Without it the chat is lost when
 its server ends or is removed. The control plane deletes no object there.
 
-**What is archived.** The initial object captures `/workspace` once, after source
-and setup and before the first prompt, and is immutable. Each clean stop managed
-by the sandbox manager flushes native Agent state and stores a final object with
-`/workspace`, `/agent-state` and the optional
-`/home/agent/.freeinference-platform` state, replacing the previous final key
-(bucket versioning keeps older versions). Turns while the sandbox stays live
-create nothing. Final capture runs inside the stop hook, within the size limit
-and deadline, and an exhausted upload is a failed clean stop. Nothing lists,
-downloads or replays these archives: they are for export and forensics, while
-moving a sandbox uses [restorable checkpoints](#restorable-checkpoints).
-
-Policy changes apply forward only: a sandbox that ran while archives were off has
-no initial object, and disabling them can leave an initial object without a
-final one. For paired archives, enable the policy and wait until the card shows
-the revision applied on every server before admitting new work.
-
-The first prompt waits for the initial capture, not for S3. The bundle is written
-under `AGENT_SANDBOX_ARCHIVE_STATE_DIR/initial-uploads/<sha256(namespace)>/` and
-uploaded in the background (`sandbox_initial_archive_uploaded`,
-`deferred: true`), with retries after 5 seconds, 30 seconds and 2 minutes, then
-every 10 minutes (`sandbox_initial_archive_deferred_retry`). Until it is
-uploaded, that directory holds the only copy of the pre-prompt workspace, so keep
-it on persistent disk and let it drain before removing a host. When it is full
-(8 GiB) or unwritable, the capture uploads before the prompt instead
-(`sandbox_initial_archive_handoff_unavailable`). A bundle that is still waiting
-when its sandbox is deleted, or restored here under a newer generation, is
-dropped (`sandbox_initial_archive_dropped`): the control plane signs uploads only
-for a sandbox the host holds.
+**Archives of earlier releases.** Earlier releases also stored an archive of
+`/workspace` before a new chat's first prompt and one at each clean stop, under
+`cloud-agent/sandbox/v1/`. No program reads them. They stay in the bucket until you
+or a retention rule delete them.
 
 A stop the Sandbox Manager did not perform cleanly (a host crash or reboot, a
-Sandbox Manager that exited, a `docker stop` behind its back) has no final
-archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
-and the chat continues through the ordinary native-resume checks. The next
-Sandbox Manager still stores its [checkpoint](#restorable-checkpoints).
+Sandbox Manager that exited, a `docker stop` behind its back) leaves the record of
+what the sandbox's run owes, and the next Sandbox Manager stores its
+[checkpoint](#restorable-checkpoints). The chat continues through the ordinary
+native-resume checks.
+
+A clean stop first has each agent write its own session history to disk. If that
+fails, the host logs `sandbox_native_history_flush_failed` and this stop takes no
+checkpoint. The chat goes on, but it stays on its server until a later stop stores a
+checkpoint.
+
+A stop that did not get as far as releasing the sandbox's network is finished later,
+by the next reconciliation (`sandbox_stop_unfinished` when that fails too). Until then
+the sandbox can neither start nor be deleted.
 
 **The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
 deploy, works in this order:
@@ -3265,68 +3251,34 @@ deploy, works in this order:
    them. Their programs get a hangup signal first, so an editor can save its
    text. A terminal still open after that ends with its sandbox
    (`workspace_terminals_left_open`). Then it stops the running sandboxes, up to
-   eight at once, and tries once more those that Docker refused to stop. It
-   uploads no archive of these sandboxes yet; the upload of archives queued
-   earlier goes on meanwhile.
-3. It finishes the archives queued earlier, tries again to stop a sandbox that
-   still runs, and then stores the final archives of its own stops. The deploy
-   script gives it the time that takes.
+   eight at once, and tries once more those that Docker refused to stop.
+3. It finishes the stops that were queued earlier, with a checkpoint that it had
+   begun, and tries again to stop a sandbox that still runs. The deploy script gives
+   it the time that takes.
 4. It leaves the checkpoints that it has not begun to the next Sandbox Manager
    (`sandbox_checkpoint_left`), which takes them in the background.
 
 When a Sandbox Manager is killed during step 3, as by the shorter window of a
 direct Compose operation, nothing of the sandboxes it had stopped is lost: the
-next one finishes their archives and checkpoints. A sandbox that it had not begun
-to stop gets no clean stop, and only a checkpoint. That can happen when a step that is still being
-finished, such as the preparation of an environment, takes longer than the
-window.
+next one takes their checkpoints. A sandbox that it had not begun to stop gets no
+clean stop, but its checkpoint is taken too. That can happen when a step that is
+still being finished, such as the preparation of an environment, takes longer than
+the window.
 
-**Workspaces too large to archive.** The maximum archive size counts compressed
-bytes. Docker hands the workspace over uncompressed, so a host also limits those
-bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
-workspace over either limit is not archived, and its chat continues:
+**Sandboxes too large to store.** The maximum archive size counts compressed bytes.
+Docker hands a sandbox over uncompressed, so a host also limits those bytes, to four
+times the maximum archive size (8 GiB at the default of 2 GiB). A sandbox over either
+limit gets no checkpoint, and its chat continues
+([Restorable checkpoints](#restorable-checkpoints)). The host's log says in `detail`
+what was over its limit. Raising the maximum archive size raises the limit on
+uncompressed bytes with it. The limit applies when a checkpoint or environment
+snapshot is made: lowering it leaves the ones already stored restorable.
 
-- A new chat's first prompt runs without an initial archive
-  (`sandbox_initial_archive_skipped`).
-- A clean stop records a `skipped` final marker (`sandbox_final_archive_skipped`
-  with `reason: too_large`). It stores no checkpoint either, so the chat cannot
-  move to another server until a later stop stores one.
-
-The sandbox gets an `initial_archive_too_large` or `archive_too_large`
-[incident](#sandbox-incidents), and the host's log says in `detail` what was over
-its limit. Raising the maximum archive size raises the limit on uncompressed bytes
-with it. The limit applies when an archive, checkpoint or environment snapshot is
-made: lowering it leaves the ones already stored restorable.
-
-**Disk space and time for an archive.** A host builds archives on the disk that
-holds its containers. One build takes up to five times the maximum archive size
-there, and the builds of a host together at most 20 GiB. A build that would leave
-less than 1 GiB free fails, and so does one during which the disk or a quota fills
-up:
-
-- A clean stop is tried again until there is space, and its chats wait for that.
-  The host tries one such stop at a time: 1 minute after the first try has
-  failed, 5 minutes after the second, and 10 minutes after each later one. They
-  take turns, and one that was tried with as much free space as there is now goes
-  after those that were not. A stop does not wait for that delay when at least
-  256 MiB more is free than when it was last tried, with a minute between two such
-  tries, or when another one has just succeeded. A stop that is asked for, as at
-  the end of the Sandbox Manager, tries at once.
-- A first prompt ends with an error.
-
-The sandbox gets an `archive_no_space` [incident](#sandbox-incidents), at most once
-an hour while the stop waits, and the host logs `sandbox_archive_no_space` for
-every try. Free disk space on the host. The host's next try starts about 10
-minutes after the last one has ended, or sooner. A chat waits for its turn, which
-can take that long for each stop before it. A message sent to such a chat stays
-queued, and the chat says that the server has no room to save its files. The host
-refuses to delete such a sandbox, with or without an archive, until its stop is
-archived.
-
-Building may take 8 of the 12 minutes an archive operation has. A clean stop that
-runs out of them is tried again too. If its workspace holds more uncompressed
-bytes than the maximum archive size, it counts as too large after three such
-builds.
+**Disk space for an archive.** A host builds checkpoints and snapshots on the disk
+that holds its containers. One build takes up to five times the maximum archive size
+there, and the builds of a host together at most 20 GiB. A build that would leave less
+than 1 GiB free fails, and so does one during which the disk or a quota fills up. A
+stop is finished without the checkpoint then, and no chat waits for free space.
 
 **The bucket is set once.** It decides where new archives go, and where
 checkpoints and environment snapshots are read back and deleted: by the exact
@@ -3353,14 +3305,10 @@ The control plane counts what hosts have reported. A checkpoint receipt is
 recorded under the policy lock that a change takes, so every receipt reported
 before the change is counted; an object uploaded with a request signed before
 the change and reported after it is not, and stays in the previous bucket. A
-stop that a host fenced before it applied the new revision, and an initial
-archive waiting to upload, keep the policy they were pinned to. The control
-plane refuses to sign their requests for its bucket (`archive_policy_changed`),
-so they retry without end, and a group whose final archive is pending refuses
-every start and every deletion. So correct a mistyped bucket before any sandbox
-stops under it. After enabling archives or saving a bucket, check that the
-first initial archive is stored (`sandbox_initial_archive_uploaded`); a bucket
-that cannot be written shows as `sandbox_initial_archive_deferred_retry`.
+checkpoint is stored under the policy that is in force when it is taken. After
+enabling archives or saving a bucket, check that the first checkpoint is stored
+(`sandbox_checkpoint_stored`). A bucket that cannot be written shows as
+`sandbox_checkpoint_delayed` or `sandbox_checkpoint_failed`.
 
 #### Archive requests
 
@@ -3382,14 +3330,15 @@ written, by `PUT` or by completing its parts, only with `If-None-Match: *`. The
 bucket, encryption and expected bucket owner come from the policy, never from
 the host. Each key is checked against what the host holds at that moment:
 
-- lifecycle archives of a sandbox it holds, at the generation it holds it;
 - checkpoints written for a group it holds, or read by the host restoring a
   group from that exact object and version, under the attempt's live lease;
 - environment snapshots it is building, under its build's live lease, one a
-  live attempt of its may start from, or one whose deletion it was handed.
+  live attempt of its may start from, or one whose deletion it was handed;
+- for a host on an earlier release, the lifecycle archives of a sandbox it holds, at
+  the generation it holds it.
 
-A lifecycle key also names a namespace: the SHA-256 digest of the host's Compose
-project name, which is not secret and which hosts may share. The first
+The key of a lifecycle archive also names a namespace: the SHA-256 digest of the
+host's Compose project name, which is not secret and which hosts may share. The first
 lifecycle request granted to the host after it enrolls pins its credential to
 the namespace it names, and later requests must name the same; a refused
 request pins nothing. What keeps one host out of another's lifecycle archives
@@ -3412,8 +3361,8 @@ request, never as a missing object or a failed condition.
 - complete a multipart upload into an object larger than its metadata declares,
   up to about 51 GiB (at most 820 parts of at most 64 MiB each), since S3 does
   not compare the declared size with the object it assembles;
-- replace a sandbox's final lifecycle archive, while bucket versioning keeps the
-  older versions;
+- replace a final lifecycle archive of an earlier release for a sandbox it holds,
+  while bucket versioning keeps the older versions;
 - have writes signed for up to a minute after bucket versioning is suspended,
   since the control plane reuses an `Enabled` answer for 60 seconds;
 - use the URLs it was already given for up to 5 minutes after it is removed or
@@ -3421,7 +3370,7 @@ request, never as a missing object or a failed condition.
 
 #### Restorable checkpoints
 
-While archives are enabled, every clean archived stop also stores a checkpoint:
+While archives are enabled, every clean stop stores a checkpoint:
 the container's changes over its sandbox image, as an OCI image archive at
 `cloud-agent/sandbox/v2/<sha256(sandbox id)>/g<generation>/<checkpoint id>.oci.tar`.
 The key names the sandbox, not the host, so another server can restore it (see
@@ -3430,8 +3379,9 @@ Checkpoints are on by default; clear **Save restorable checkpoints** on the card
 to turn them off. They use the archive bucket, credentials, size limit and
 permissions, and each object is written once.
 
-- A checkpoint never fails a stop: it runs after the final archive, within the
-  same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- A checkpoint never fails a stop: it is taken once the container has stopped,
+  within the deadline of an archive operation, and a failure logs
+  `sandbox_checkpoint_failed`.
 - An upload that S3 or the control plane did not answer, or could not serve just
   then, is tried up to three times, the last of them begun within a minute of the
   first failure. If the fault lasts, or the disk is too full, the checkpoint is
@@ -3464,14 +3414,9 @@ permissions, and each object is written once.
   seconds for it. Another sandbox's stop ends it too, as does any other capture
   or restore that would have to wait for it. After each try that was given up the
   next one waits twice as long, from one minute up to an hour. No try begins while
-  final archives are queued. One that cannot even begin, because its container
+  stops are queued. One that cannot even begin, because its container
   cannot be read for example, is given up after 10 tries, about 40 minutes.
 - The first try is part of the stop. Until it ends, the chat waits for the stop.
-- A Sandbox Manager also finishes the final archives that a killed one left of
-  stopped sandboxes, one at a time. The chats of each such sandbox wait for its
-  own and for those ahead of it: a new turn goes back to the queue after 30
-  seconds, and a stop, an archive or a deletion of the sandbox is refused as in
-  progress. Other background recoveries queue behind them.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.
@@ -5766,8 +5711,7 @@ Each chat gets its own copy of the binary in its sandbox's disk: about 470 MB
 on amd64 and 420 MB on arm64 for Muse Code, and 320 MB and 300 MB for
 Antigravity. Every checkpoint and deletion backup of a chat on either carries
 that copy into the deployment's object storage, so budget for it before you
-turn one on. Lifecycle archives do not: they keep only the chat's workspace and
-agent state.
+turn one on.
 
 ## Provided models
 

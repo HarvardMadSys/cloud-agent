@@ -8,7 +8,6 @@ import os
 import threading
 from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
-from urllib.parse import quote
 
 import httpx
 from pydantic import ValidationError
@@ -585,23 +584,6 @@ class SandboxManagerClient:
         )
         return answer.model_dump(exclude_unset=True)
 
-    def _shared_request(
-        self,
-        thread_id: str,
-        suffix: str,
-        payload: dict[str, Any],
-        *,
-        timeout: float | httpx.Timeout | None = None,
-    ) -> dict[str, Any]:
-        return self._request_object(
-            "POST",
-            f"/shared-sandboxes/{quote(thread_id, safe='')}/{suffix}",
-            payload=payload,
-            timeout=timeout,
-            service=_SUPERVISOR,
-            refused=f"{_SUPERVISOR} rejected the lifecycle transition ({suffix})",
-        )
-
     def apply_profiling_policy(self, policy: dict[str, Any]) -> dict[str, Any]:
         """Hand the sandbox manager one profiling policy and read back what it applied."""
         applied = self._send(
@@ -780,61 +762,6 @@ class SandboxManagerClient:
                 launch=SharedResidentLaunchConfig.model_construct(**config),
             ),
             timeout=resident_start_timeout_s(plugins=bool(launch.plugins)),
-        )
-
-    def capture_initial_archive(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        thread_id: str,
-        token: str,
-        members: builtins.list[dict[str, Any]],
-        expected_container_id: str,
-        preparation_id: str,
-        base_sha: str,
-        new_container: bool = False,
-    ) -> dict[str, Any]:
-        """Persist the prepared pre-prompt workspace exactly once.
-
-        ``new_container`` says that this activation created the container.
-        """
-        return self._shared_request(
-            thread_id,
-            "archive-initial",
-            {
-                **_group_identity(
-                    spec, members=members, expected_container_id=expected_container_id
-                ),
-                "token": token,
-                "preparation_id": preparation_id,
-                "base_sha": base_sha,
-                "new_container": new_container,
-            },
-            timeout=900.0,
-        )
-
-    def initial_archive_status(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        thread_id: str,
-        token: str,
-        members: builtins.list[dict[str, Any]],
-        expected_container_id: str,
-        preparation_id: str,
-    ) -> dict[str, Any]:
-        """Resolve a crash-committed baseline before any workspace reset."""
-        return self._shared_request(
-            thread_id,
-            "archive-initial/status",
-            {
-                **_group_identity(
-                    spec, members=members, expected_container_id=expected_container_id
-                ),
-                "token": token,
-                "preparation_id": preparation_id,
-            },
-            timeout=900.0,
         )
 
     def forget_installation(self, thread_id: str, *, token: str) -> None:

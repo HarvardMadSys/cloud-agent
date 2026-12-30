@@ -20,18 +20,16 @@ from cloud_agent_host.supervisor.group_lifecycle import (
     GroupLifecycle,
     Operation,
 )
+from cloud_agent_host.supervisor.group_lifecycle_state import StopCheckpoint
 from cloud_agent_host.supervisor.shared_session_state import _Group, _Member
 
 CHECK = "shared sandbox lifecycle check is in progress"
 CAPTURE = "shared workspace snapshot capture is in progress"
 STOP = "shared workspace stop is in progress"
 START = "shared workspace start is in progress"
-BLOCKED = "shared workspace final archive is blocked by native flush failure"
-RETRY = "shared workspace final archive retry is pending"
-ORPHAN = "shared workspace orphan finalization is pending"
-COMPLETION = "shared workspace start archive completion is pending"
+UNFINISHED = "shared workspace stop is not finished"
 LOST = "shared sandbox container identity was lost"
-BEFORE_DELETION = "sandbox lifecycle archive must finish before deletion"
+BEFORE_DELETION = "the sandbox's last operation must finish before deletion"
 GROUP_STOP = "shared sandbox group stop is already in progress"
 GROUP_START = "shared sandbox group start is in progress"
 
@@ -102,65 +100,17 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         SessionInTransition,
         START,
     ),
-    (
-        Operation.MUTATION,
-        {"stop_archive_blocked": True, "stop_archive_pending": True},
-        False,
-        SessionBusy,
-        BLOCKED,
-    ),
-    (Operation.MUTATION, {"stop_archive_pending": True}, False, SessionBusy, RETRY),
-    (
-        Operation.MUTATION,
-        {"orphan_finalization_pending": True, "start_archive_completion_pending": True},
-        False,
-        SessionBusy,
-        ORPHAN,
-    ),
-    (
-        Operation.MUTATION,
-        {"start_archive_completion_pending": True},
-        False,
-        SessionBusy,
-        COMPLETION,
-    ),
+    (Operation.MUTATION, {"unfinished_stop": StopCheckpoint.TAKE}, False, SessionBusy, UNFINISHED),
     (Operation.MUTATION, {"container_lost": True}, False, None, None),
     (Operation.MUTATION, {"start_failed": True}, False, None, None),
-    (
-        Operation.MUTATION,
-        {"initial_archive_preservation_pending": True, "snapshotting": False},
-        False,
-        None,
-        None,
-    ),
     (Operation.MUTATION, {"operation_tokens": {"fork:op": "athr_source"}}, False, None, None),
-    # DELETION: a lost container first, then any lifecycle archive fence.
+    # DELETION: a lost container first, then an operation or a stop not over.
     (Operation.DELETION, {"container_lost": True, "starting": True}, False, RetainedChatLost, LOST),
     (Operation.DELETION, {"snapshotting": True}, False, SessionBusy, BEFORE_DELETION),
     (Operation.DELETION, {"starting": True}, False, SessionBusy, BEFORE_DELETION),
-    (
-        # Without the snapshot barrier I5 gives it, so this row alone refuses.
-        Operation.DELETION,
-        {"initial_archive_preservation_pending": True, "snapshotting": False},
-        False,
-        SessionBusy,
-        BEFORE_DELETION,
-    ),
-    (Operation.DELETION, {"stop_archive_pending": True}, False, SessionBusy, BEFORE_DELETION),
-    (Operation.DELETION, {"stop_archive_blocked": True}, False, SessionBusy, BEFORE_DELETION),
-    (
-        Operation.DELETION,
-        {"orphan_finalization_pending": True},
-        False,
-        SessionBusy,
-        BEFORE_DELETION,
-    ),
-    (
-        Operation.DELETION,
-        {"start_archive_completion_pending": True},
-        False,
-        SessionBusy,
-        BEFORE_DELETION,
+    *(
+        (Operation.DELETION, {"unfinished_stop": checkpoint}, False, SessionBusy, BEFORE_DELETION)
+        for checkpoint in StopCheckpoint
     ),
     (Operation.DELETION, {"stopping": True}, False, None, None),
     (Operation.DELETION, {"lifecycle_check": HELD_CHECK}, False, None, None),
@@ -200,7 +150,7 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     ),
     (Operation.IDLE_DELETION, {"lifecycle_check": HELD_CHECK}, True, None, None),
     (Operation.IDLE_DELETION, {"lifecycle_check": HELD_CHECK}, False, SessionInTransition, CHECK),
-    # START: its own order. A blocked final is owed too, so a start names the retry.
+    # START: its own order.
     (
         Operation.START,
         {"lifecycle_check": HELD_CHECK, "stopping": True},
@@ -210,22 +160,17 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     ),
     (
         Operation.START,
-        {"stopping": True, "stop_archive_pending": True},
+        {"stopping": True, "unfinished_stop": StopCheckpoint.TAKE},
         False,
         SessionInTransition,
         STOP,
     ),
-    (
-        Operation.START,
-        {"stop_archive_pending": True, "stop_archive_blocked": True},
-        False,
-        SessionBusy,
-        RETRY,
+    *(
+        (Operation.START, {"unfinished_stop": checkpoint}, False, SessionBusy, UNFINISHED)
+        for checkpoint in StopCheckpoint
     ),
-    (Operation.START, {"orphan_finalization_pending": True}, False, SessionBusy, ORPHAN),
     (Operation.START, {"starting": True, "start_failed": True}, False, None, None),
     (Operation.START, {"snapshotting": True}, False, None, None),
-    (Operation.START, {"start_archive_completion_pending": True}, False, None, None),
     # The waits name the transition they still wait for.
     (Operation.START_WAIT, {"starting": True}, False, SessionInTransition, START),
     (Operation.START_WAIT, {"stopping": True, "snapshotting": True}, False, None, None),
@@ -244,54 +189,16 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         START,
     ),
     (Operation.ACTIVATION_WAIT, {"stopping": True}, False, SessionInTransition, STOP),
-    (Operation.ACTIVATION_WAIT, {"stop_archive_pending": True}, False, None, None),
-    (
-        Operation.INITIAL_ARCHIVE_WAIT,
-        {"starting": True, "lifecycle_check": HELD_CHECK},
-        False,
-        SessionInTransition,
-        START,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_WAIT,
-        {"lifecycle_check": HELD_CHECK},
-        False,
-        SessionInTransition,
-        CHECK,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_WAIT,
-        {"operation_tokens": {"t": "athr_source"}, "snapshotting": True},
-        False,
-        None,
-        None,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_DRAIN,
-        {"lifecycle_check": HELD_CHECK, "terminal_tokens": {"t": "athr_source"}},
-        False,
-        SessionInTransition,
-        CHECK,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_DRAIN,
-        {"operation_tokens": {"t": "athr_source"}},
-        False,
-        SessionBusy,
-        "shared workspace still has active mutations",
-    ),
-    (Operation.INITIAL_ARCHIVE_DRAIN, {"members": _leased(), "stopping": True}, False, None, None),
+    (Operation.ACTIVATION_WAIT, {"unfinished_stop": StopCheckpoint.TAKE}, False, None, None),
     # RUN and JOIN_RUN.
+    (Operation.RUN, {"stopping": True}, False, None, None),
     (
         Operation.RUN,
-        {"stop_archive_pending": True, "orphan_finalization_pending": True},
+        {"unfinished_stop": StopCheckpoint.DONE, "stopping": True},
         False,
         SessionBusy,
-        RETRY,
+        UNFINISHED,
     ),
-    (Operation.RUN, {"orphan_finalization_pending": True}, False, SessionBusy, ORPHAN),
-    (Operation.RUN, {"stopping": True}, False, None, None),
-    (Operation.RUN, {"stop_archive_blocked": True, "stopping": True}, False, SessionBusy, RETRY),
     (
         Operation.JOIN_RUN,
         {"stopping": True},
@@ -370,14 +277,6 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         CHECK,
     ),
     (Operation.SHUTDOWN_TAKE_STOP, {"snapshotting": True}, False, None, None),
-    (
-        Operation.ORPHAN_FINALIZATION,
-        {"stopping": True},
-        False,
-        SessionInTransition,
-        "shared sandbox orphan finalization is already in progress",
-    ),
-    (Operation.ORPHAN_FINALIZATION, {"starting": True}, False, None, None),
     # The lifecycle check and the manifest.
     (Operation.LIFECYCLE_CHECK, {"lifecycle_check": HELD_CHECK}, False, SessionInTransition, CHECK),
     (Operation.LIFECYCLE_CHECK, {"stopping": True, "starting": True}, False, None, None),
@@ -465,7 +364,7 @@ def test_busy_reason_names_the_first_refusing_message(
         ({"members": _leased()}, False, False),
         # Records and barriers are not holders.
         ({"container_lost": True, "start_failed": True}, False, True),
-        ({"stop_archive_pending": True, "orphan_finalization_pending": True}, False, True),
+        ({"unfinished_stop": StopCheckpoint.TAKE}, False, True),
     ],
 )
 def test_quiescence_reads_operations_in_progress_and_holders(
@@ -500,13 +399,13 @@ def test_a_combination_lists_what_holds_in_a_fixed_order() -> None:
         stopping=True,
         lifecycle_check=HELD_CHECK,
         snapshotting=True,
-        stop_archive_pending=True,
+        unfinished_stop=StopCheckpoint.TAKE,
         start_failed=True,
     )
     assert group.life.combination() == (
         "stop:shutdown",
-        "exclusive:initial_archive",
+        "exclusive:environment",
         "check",
         "start_failed",
-        "final_archive",
+        "stop_unfinished",
     )

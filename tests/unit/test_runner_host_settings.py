@@ -25,7 +25,6 @@ from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.service import host_capabilities, host_service, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult, encode_turn
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child
-from cloud_agent_host.turn.run_failure import SANDBOX_NOT_PREPARED
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -230,9 +229,8 @@ def _run_new_chat(
     *,
     reservation_change: dict[str, Any] | None = None,
     reservation_omits_disk: bool = False,
-    initial_archive_status: dict[str, object] | None = None,
+    found_workspace: str = "unfinished",
     container_action: str | None = None,
-    initial_archive: dict[str, object] | None = None,
     fails_after_acquire: bool = False,
     acquire_refusals: tuple[Exception, ...] = (),
 ) -> SimpleNamespace:
@@ -243,6 +241,7 @@ def _run_new_chat(
     retained.sandbox_metadata.return_value = {}
     retained.has_binary.return_value = True
     manager = Mock()
+    manager.markers.found_workspace.return_value = found_workspace
     monkeypatch.setattr(group_reservation, "ChatSandboxManager", lambda _backend: manager)
     monkeypatch.setattr(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
@@ -302,19 +301,6 @@ def _run_new_chat(
             *acquire_refusals,
             supervisor.acquire_shared.return_value,
         ]
-    supervisor.initial_archive_status.return_value = (
-        {
-            "enabled": False,
-            "prepared": False,
-            "stored": False,
-        }
-        if initial_archive_status is None
-        else initial_archive_status
-    )
-    supervisor.capture_initial_archive.return_value = initial_archive or {
-        "enabled": False,
-        "stored": False,
-    }
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "new",
         "process_generation": 1,
@@ -368,7 +354,7 @@ def _run_new_chat(
     )
 
 
-def test_recovered_initial_archive_imports_a_replacement_jobs_new_uploads(monkeypatch, tmp_path):
+def test_a_kept_workspace_imports_a_replacement_jobs_new_uploads(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "cloud_agent_host.upload_receipts.credential_path", lambda: tmp_path / "host.json"
     )
@@ -376,6 +362,7 @@ def test_recovered_initial_archive_imports_a_replacement_jobs_new_uploads(monkey
     replacement = replace(
         _JOB,
         job_id="ajob_replacement",
+        base_sha=recovered_base,
         thread_attachment_count=1,
         turn_attachment_count=1,
     )
@@ -384,107 +371,14 @@ def test_recovered_initial_archive_imports_a_replacement_jobs_new_uploads(monkey
         monkeypatch,
         None,
         replacement,
-        initial_archive_status={
-            "enabled": True,
-            "prepared": True,
-            "stored": True,
-            "base_sha": recovered_base,
-        },
+        reservation_change={"container_id": "same-container"},
+        found_workspace="finished",
     )
 
     assert run.result == 0
-    assert run.supervisor.capture_initial_archive.called is False
-    assert run.supervisor.initial_archive_status.call_args.kwargs["preparation_id"] == (
-        replacement.job_id
-    )
     [upload] = run.manager.files.import_archive.call_args_list
     assert upload.args[1] == CHAT_UPLOADS_DIR
     assert run.finish.call_args.kwargs["base_sha"] == recovered_base
-
-
-def _initial_archive_events(run: SimpleNamespace) -> list[dict[str, Any]]:
-    return [
-        call.args[0].payload
-        for call in run.control.append_event.call_args_list
-        if call.args[0].payload.get("phase") == "initial_archive"
-    ]
-
-
-def test_a_container_this_acquire_created_skips_the_marker_probe(monkeypatch):
-    """A new container holds no marker of its own, so there is nothing to resolve."""
-    run = _run_new_chat(monkeypatch, None, container_action="create")
-
-    assert run.result == 0
-    run.supervisor.initial_archive_status.assert_not_called()
-    # The capture still happens, and is where a carried or foreign marker is handled.
-    run.supervisor.capture_initial_archive.assert_called_once()
-
-
-@pytest.mark.parametrize("container_action", ["start", None])
-def test_a_container_that_may_hold_a_marker_is_probed_first(monkeypatch, container_action):
-    """Only ``create`` proves the container new; anything else, or no answer, probes."""
-    run = _run_new_chat(monkeypatch, None, container_action=container_action)
-
-    assert run.result == 0
-    run.supervisor.initial_archive_status.assert_called_once()
-
-
-def test_a_pending_initial_upload_admits_the_prompt(monkeypatch):
-    """The bundle is durable on the host; S3 follows in the background."""
-    run = _run_new_chat(
-        monkeypatch,
-        None,
-        container_action="create",
-        initial_archive={
-            "enabled": True,
-            "stored": False,
-            "upload": "pending",
-            "size_bytes": 10,
-            "sha256": "a" * 64,
-        },
-    )
-
-    assert run.result == 0
-    assert run.supervisor.ensure_shared_resident.called
-    assert _initial_archive_events(run) == [
-        {"phase": "initial_archive", "enabled": True, "stored": False, "upload": "pending"}
-    ]
-
-
-def test_an_older_sandbox_managers_stored_receipt_is_still_accepted(monkeypatch):
-    run = _run_new_chat(
-        monkeypatch,
-        None,
-        container_action="create",
-        initial_archive={"enabled": True, "stored": True},
-    )
-
-    assert run.result == 0
-    assert _initial_archive_events(run) == [
-        {"phase": "initial_archive", "enabled": True, "stored": True}
-    ]
-
-
-@pytest.mark.parametrize(
-    "receipt",
-    [
-        {"enabled": True, "stored": False, "upload": "failed"},
-        {"enabled": False, "stored": False, "upload": "pending"},
-    ],
-)
-def test_an_initial_receipt_that_is_neither_stored_nor_pending_stops_the_turn(monkeypatch, receipt):
-    run = _run_new_chat(
-        monkeypatch,
-        None,
-        container_action="create",
-        initial_archive=receipt,
-        fails_after_acquire=True,
-    )
-
-    assert run.result != 0
-    assert run.failure == SANDBOX_NOT_PREPARED
-    run.supervisor.ensure_shared_resident.assert_not_called()
-    assert _initial_archive_events(run) == []
 
 
 def test_new_sandbox_resource_settings_reach_the_docker_limits(monkeypatch):
