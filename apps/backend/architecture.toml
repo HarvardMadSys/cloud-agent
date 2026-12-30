@@ -4,6 +4,8 @@
 # do not import each other in a circle. A package here is a folder or a single module directly under
 # `cloud_agent/` or `cloud_agent_host/`. Imports inside functions and for types count too.
 #
+# `no_circle_in` names folders with packages of their own, for which the same holds one level down.
+#
 # A layer names packages, or modules of one: a module belongs to the longest name that covers it.
 # `tests/unit/test_layers.py` holds the rules. After a change to a layer, run
 # `uv run python scripts/render_layers.py`, which writes the picture in
@@ -22,6 +24,7 @@
 title = "Control plane"
 package = "cloud_agent"
 max_exceptions = 0
+no_circle_in = ["application"]
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },

@@ -47,8 +47,9 @@ Never name a new field a bare `generation`: say what it counts, as in
 ## The layers
 
 A module imports only from its own layer and the layers below it, and the
-packages of one layer do not import each other in a circle. Imports inside
-functions and for types count too.
+packages of one layer do not import each other in a circle, nor do the packages
+and modules directly in `application/`. Imports inside functions and for types
+count too.
 [`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) names
 the layers. No import breaks these rules, and `tests/unit/test_layers.py`
 refuses one that does. After a change to a layer, run
