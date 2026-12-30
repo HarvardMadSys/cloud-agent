@@ -519,6 +519,29 @@ def test_the_tries_of_one_request_share_one_limit(upstream, monkeypatch, client)
         server.server_close()
 
 
+@pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
+def test_a_try_waits_no_longer_than_its_request_has_left(upstream, monkeypatch, client):
+    clock = _clock_of_lines(monkeypatch, 5.0)
+    monkeypatch.setattr(compat_server, "MAX_QUIET_S", 60.0)
+    monkeypatch.setattr(compat_server, "MAX_QUIET_TRY_S", 40.0)
+    binding = _binding(client)
+    server, port = _serve(binding)
+    upstream.respond = lambda handler, _body: upstream.stream(handler, b": working\n" * 12)
+
+    def waited() -> float:
+        started = clock.now
+        status, _text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+        assert status == 200
+        return clock.now - started
+
+    try:
+        # The first is given up at the first line past 40 s, the second at one past the other 15.
+        assert [waited(), waited()] == [45.0, 20.0]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def _wait_for_client_close(handler, seen: list[float]) -> None:
     connection = handler.connection
     deadline = time.monotonic() + 20
