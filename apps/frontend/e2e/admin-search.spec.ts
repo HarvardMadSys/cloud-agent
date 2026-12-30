@@ -129,7 +129,7 @@ test('a setting comes on screen from the page it is on, and takes the focus', as
   await expect(image).not.toBeInViewport();
 
   await search(page, 'chameleon image');
-  await expect(option(page, /Servers settings › Chameleon/)).toBeVisible();
+  await expect(option(page, /^Image.*Servers settings › Chameleon/)).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/admin\/settings\/servers#chameleon\.image$/);
   await expect(image).toBeInViewport();

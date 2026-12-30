@@ -67,7 +67,8 @@ for (const width of [1440, 390])
     // The default is another one before this is saved.
     server.changeElsewhere({ [LEASE]: 24 }, 'compute');
     await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog.getByText(/Lease length is now 1 day, changed by Ada Marsh/)).toBeVisible();
+    const became = dialog.getByText(/Lease length went from 7 days to 1 day, changed by Ada Marsh/);
+    await expect(became).toBeVisible();
     await expect(stored).toContainText('1 day');
     expect(server.saved).toEqual([]);
     await dialog.getByRole('button', { name: 'Save with these' }).click();
