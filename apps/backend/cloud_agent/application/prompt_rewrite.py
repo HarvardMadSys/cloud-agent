@@ -2,7 +2,7 @@
 
 No job, attempt or message is created, and the draft is neither stored nor logged.
 Nothing falls back to another model or connection. See "Improve prompt" in
-``docs/developer/web-app.md``.
+``docs/developer/web-composer.md``.
 """
 
 from __future__ import annotations
