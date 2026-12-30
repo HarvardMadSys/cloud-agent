@@ -14,9 +14,9 @@ import {
   getRetirementImpact,
   type CloudLabAutoscalingSnapshot,
 } from '@/lib/api/compute';
+import { monotonicNow } from '@/lib/monotonicNow';
 
 import { adminKept } from '../adminKept';
-import { monotonicNow } from '../hosts/capacity';
 
 /** Read by the Overview, Audit log, Servers and Settings. `readAtMs` is on the monotonic clock. */
 export interface RunnerPoolRead {

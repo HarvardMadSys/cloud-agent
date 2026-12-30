@@ -1,10 +1,10 @@
 // Auto-scaling in words: what its figure over the list of servers and the drawer behind it say.
 import type { StatusTone } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
+import { monotonicNow } from '@/lib/monotonicNow';
 
 import type { PoolAnswer } from '../reads/servers';
 import { ago, number } from '../shared';
-import { monotonicNow } from './capacity';
 
 interface PoolState {
   tone: StatusTone;
