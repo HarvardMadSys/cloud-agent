@@ -2216,6 +2216,13 @@ see the error, and restart Docker or repair its storage to recover the container
 `docker rm` deletes the chat's files with it, so use it only when they are not
 needed.
 
+A container that Docker answers for only with an error is also stopped if it was
+running, because the network guard cannot tell what it is
+(`sandbox_network_unidentified_stop`). A long file copy, such as the download of
+a large workspace, only delays Docker's answer. The container may then be logged
+as `chat_sandbox_unreadable` with a timeout in `detail`, but it keeps running and
+needs no repair.
+
 ### 1. Only enrolled sandbox hosts run jobs
 
 Jobs run only on enrolled hosts. Deploy at least one host through
@@ -4638,6 +4645,13 @@ change its own kernel's rules, not the host's.
   cannot). Two failed checks in a row log `shared_chat_network_unguarded` and
   stop every running group, keeping workspaces and native sessions. Waking a
   group reinstalls and verifies the rules first.
+- **Only identified sandboxes run.** In the same pass the sandbox manager
+  inspects every running sandbox. It logs `sandbox_network_unidentified_stop`,
+  with the reason in `detail`, and stops one that it cannot identify. The
+  exception is a sandbox that it identified before under the same container ID
+  and that Docker now only does not inspect in time, as while files are copied
+  out of it. That one keeps running for up to three hours, and the tables are
+  still read back in every pass. If they fail, it is stopped first.
 - **Kept by the kernel.** A runner exiting leaves the tables in place; a reboot
   clears them, and no group starts until they are installed again.
 

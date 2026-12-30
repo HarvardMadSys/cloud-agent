@@ -5119,6 +5119,19 @@ msgstr ""
 "能够再次检查该容器后，主机会在一分钟内重新接管它。请在主机上用日志中的名称运行 `docker container inspect` "
 "查看错误，并重启 Docker 或修复其存储来恢复容器。`docker rm` 会连同对话的文件一起删除，因此只有在不再需要这些文件时才使用。"
 
+#: ../developer/operations.md:2219
+msgid ""
+"A container that Docker answers for only with an error is also stopped if"
+" it was running, because the network guard cannot tell what it is "
+"(`sandbox_network_unidentified_stop`). A long file copy, such as the "
+"download of a large workspace, only delays Docker's answer. The container"
+" may then be logged as `chat_sandbox_unreadable` with a timeout in "
+"`detail`, but it keeps running and needs no repair."
+msgstr ""
+"如果 Docker 对某个容器只返回错误，而该容器原本正在运行，它也会被停止，因为网络守卫无法判断它是什么（`sandbox_network_unidentified_stop`）。"
+"耗时较长的文件复制（例如下载很大的工作区）只会推迟 Docker 的回答。这时该容器可能被记录为 `chat_sandbox_unreadable`，"
+"`detail` 中是超时，但它会继续运行，不需要修复。"
+
 #: ../developer/operations.md:1904
 msgid "1. Only enrolled sandbox hosts run jobs"
 msgstr "1\\. 只有已注册的沙箱主机才会运行任务"
@@ -9987,6 +10000,21 @@ msgstr ""
 "`network_guard_rules_changed`，重新安装缺失的部分，并恢复每个运行中组的中继和 SSH 例外（无法恢复时记录 "
 "`chat_group_exceptions_not_restored`）。连续两次检查失败会记录 "
 "`shared_chat_network_unguarded`，并停止所有运行中的组，保留工作区和原生会话。唤醒组时会先重新安装并校验规则。"
+
+#: ../developer/operations.md:4648
+msgid ""
+"**Only identified sandboxes run.** In the same pass the sandbox manager "
+"inspects every running sandbox. It logs "
+"`sandbox_network_unidentified_stop`, with the reason in `detail`, and "
+"stops one that it cannot identify. The exception is a sandbox that it "
+"identified before under the same container ID and that Docker now only "
+"does not inspect in time, as while files are copied out of it. That one "
+"keeps running for up to three hours, and the tables are still read back "
+"in every pass. If they fail, it is stopped first."
+msgstr ""
+"**只有已识别的沙箱才能运行**。在同一轮检查中，Sandbox Manager 会检查（inspect）每个运行中的沙箱；无法识别的沙箱会被停止，并记录 "
+"`sandbox_network_unidentified_stop`，原因在 `detail` 中。例外是：它此前已在同一容器 ID 下识别过、而 Docker "
+"现在只是没有及时返回检查结果的沙箱，例如正在从中复制文件时。这样的沙箱最多可以继续运行三小时，每一轮仍会回读规则表；一旦规则表检查失败，会最先停止它。"
 
 #: ../developer/operations.md:4240
 msgid ""
