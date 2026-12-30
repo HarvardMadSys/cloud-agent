@@ -17,16 +17,25 @@ export function SiteConfigProvider({
   config: RuntimeSiteConfig;
   children: React.ReactNode;
 }) {
-  const [saved, setSaved] = useState<PublicAppearance | null>(null);
-  const reads = useRef(0);
+  // What was read again, and over which `config`: one that the server has rendered since is newer.
+  const [saved, setSaved] = useState<{
+    appearance: PublicAppearance;
+    over: RuntimeSiteConfig;
+  } | null>(null);
+  const latest = useRef(config);
+  latest.current = config;
+  const reads = useRef({ sent: 0, answered: 0 });
   const readAgain = useCallback(async () => {
-    const mine = (reads.current += 1);
+    const mine = (reads.current.sent += 1);
     const { readAppearance } = await import('@/lib/api/siteAppearance');
     const appearance = await readAppearance();
-    if (appearance && mine === reads.current) setSaved(appearance);
+    if (!appearance || mine < reads.current.answered) return;
+    reads.current.answered = mine;
+    setSaved({ appearance, over: latest.current });
   }, []);
   const shown = useMemo(
-    () => (saved ? { ...saved, deployment: config.deployment } : config),
+    () =>
+      saved?.over === config ? { ...saved.appearance, deployment: config.deployment } : config,
     [config, saved],
   );
   return (

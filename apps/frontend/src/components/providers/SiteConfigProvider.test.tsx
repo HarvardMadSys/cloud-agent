@@ -82,6 +82,41 @@ describe('SiteConfigProvider', () => {
     expect(screen.getByTestId('org-name')).toHaveTextContent('Example Lab');
   });
 
+  it('shows the newer of what was read again and what the server has rendered', async () => {
+    let readAgain = async () => {};
+    const Again = () => {
+      readAgain = useReadSiteAgain();
+      return null;
+    };
+    const named = (orgName: string) => ({ branding: { ...CONFIG.branding, orgName } });
+    const page = (config: RuntimeSiteConfig) => (
+      <SiteConfigProvider config={config}>
+        <Probe />
+        <Again />
+      </SiteConfigProvider>
+    );
+    const { rerender } = render(page(CONFIG));
+    let first = (_: PublicAppearance) => {};
+    vi.mocked(readAppearance)
+      .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
+      .mockRejectedValueOnce(new Error('No answer'))
+      .mockResolvedValueOnce(named('Last Lab'));
+    vi.mocked(readAppearance).mockClear();
+    const older = readAgain();
+    await waitFor(() => expect(readAppearance).toHaveBeenCalledOnce());
+    await expect(readAgain()).rejects.toThrow('No answer');
+    await act(async () => {
+      first(named('Example Lab'));
+      await older;
+    });
+    // The later one brought nothing that is newer.
+    expect(screen.getByTestId('org-name')).toHaveTextContent('Example Lab');
+    rerender(page(named('Rendered Lab')));
+    expect(screen.getByTestId('org-name')).toHaveTextContent('Rendered Lab');
+    await act(() => readAgain());
+    expect(screen.getByTestId('org-name')).toHaveTextContent('Last Lab');
+  });
+
   it('shows the neutral identity when no provider is above it', () => {
     render(<Probe />);
 
