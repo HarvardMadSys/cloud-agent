@@ -6,6 +6,7 @@ import base64
 import json
 import queue
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -257,10 +258,17 @@ def test_host_ephemeral_sign_in_enforces_concurrency_cap() -> None:
     manager.close()
 
 
-def _pool_host(name: str, *, status: str = "online", versions: tuple[str, ...] = ("1.0.92",)):
+def _pool_host(
+    name: str,
+    *,
+    status: str = "online",
+    versions: tuple[str, ...] = ("1.0.92",),
+    seen_s: int = 0,
+):
     return {
         "host": name,
         "status": status,
+        "last_seen_at": datetime(2026, 12, 30, 12, 0, seen_s, tzinfo=UTC),
         "sandbox_manager_url": f"http://{name}:8001",
         "runtime_versions_available": {"grok": list(versions)},
     }
@@ -284,6 +292,19 @@ def test_sign_in_hosts_are_ranked_by_version_and_kept_to_the_pinned_one() -> Non
     assert ranked(None) == [("host-new", "1.0.95"), ("host-old", "1.0.92")]
     assert ranked("host-old") == [("host-old", "1.0.92")]
     assert ranked("host-offline") == []
+
+
+def test_of_hosts_that_suit_equally_the_one_heard_from_last_takes_the_sign_in() -> None:
+    """The pool is listed by name, which would send every sign-in to one host."""
+    new = ("1.0.92", "1.0.95")
+    hosts = [
+        _pool_host("host-a", versions=new, seen_s=10),
+        _pool_host("host-b", versions=new, seen_s=30),
+        _pool_host("host-c", seen_s=40),
+        _pool_host("host-d", versions=new, seen_s=20),
+    ]
+    found = sign_in_host_candidates(hosts, runtime="grok", pinned=None, selected_version="1.0.95")
+    assert [host["host"] for host, _ in found] == ["host-b", "host-d", "host-a", "host-c"]
 
 
 def test_docker_ephemeral_runner_uses_private_member_collections_and_cleans_start_failure() -> None:

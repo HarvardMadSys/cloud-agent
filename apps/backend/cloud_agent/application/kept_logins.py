@@ -33,6 +33,8 @@ from cloud_agent_shared.kept_logins import (
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from cloud_agent.ports.subscription_logins import KeepOutcome, SubscriptionLoginRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
@@ -245,6 +247,7 @@ def sign_in_host_candidates(
     """Rank the online hosts with a sandbox manager that can run ``runtime``'s sign-in.
 
     ``pinned`` is the only host that takes new sandboxes, or ``None`` when every one does.
+    Of hosts that suit equally, the one heard from most recently is the first.
     """
     online = [
         host
@@ -263,11 +266,11 @@ def sign_in_host_candidates(
         versions = menu.get(runtime)
         return [str(v) for v in versions] if isinstance(versions, list) else []
 
-    def rank(host: dict[str, Any]) -> tuple[int, int]:
+    def rank(host: dict[str, Any]) -> tuple[int, int, datetime]:
         versions = available_versions(host)
         has_selected = int(bool(selected_version and selected_version in versions))
         has_any = int(bool(versions))
-        return (has_selected, has_any)
+        return (has_selected, has_any, host["last_seen_at"])
 
     ranked: list[tuple[dict[str, Any], str | None]] = []
     for candidate in sorted(online, key=rank, reverse=True):
