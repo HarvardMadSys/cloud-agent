@@ -44,7 +44,7 @@ from cloud_agent.domain.model_connections import model_paths
 from cloud_agent.domain.model_usage import UsageReader
 from cloud_agent.domain.operator_models import RelayQueryRefused, relay_query, relay_route
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.outbound.addresses import look_up_for
+from cloud_agent.outbound.addresses import EndpointRejected, look_up_for
 from cloud_agent.outbound.clients import AddressPolicy
 from cloud_agent.relays.bodies import BODY_DEADLINE_S, BodyLate, BodyTooLarge, whole_body
 from cloud_agent.relays.forwarding import (
@@ -76,6 +76,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.model_request import ModelRequest
     from cloud_agent.domain.operator_models import RelayRoute
     from cloud_agent.relays.limits import RelaySlot
+    from cloud_agent.relays.model.direct_route import DirectRoute
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.model_relay")
@@ -165,8 +166,13 @@ def get_endpoint_guard() -> Callable[[str], Awaitable[None]]:
     return guard_base_url
 
 
+def get_direct_route(request: Request) -> DirectRoute | None:
+    """Dependency: the provider this listener reaches inside its own network, if any."""
+    return services_of(request.app, ModelRelayServices).direct_route
+
+
 def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
-    """The client the relay forwards with: only to addresses checked as public, with no proxy."""
+    """The client the relay forwards with: only to addresses checked in the task, with no proxy."""
     return upstream_client(AddressPolicy.USER_NAMED, transport, trust_env=False)
 
 
@@ -276,6 +282,7 @@ async def relay(
     pending: PendingCharges = Depends(get_pending),
     guard: Callable[[str], Awaitable[None]] = Depends(get_endpoint_guard),
     limits: ModelLimits = Depends(get_limits),
+    direct: DirectRoute | None = Depends(get_direct_route),
 ) -> Response:
     """Forward one model request with the key the sandbox does not hold, or refuse it."""
     del path  # The route is decided from the path exactly as it was sent.
@@ -285,7 +292,7 @@ async def relay(
     try:
         admitted = await _admit(request, store, pending, limits, raw_path)
         body = await _read(request, admitted, limits)
-        response = await _forward(request, http, guard, admitted, body, raw_path)
+        response = await _forward(request, http, guard, direct, admitted, body, raw_path)
     except Refused as refused:
         if admitted is not None:
             admitted.release()
@@ -505,6 +512,7 @@ async def _send(
     request: Request,
     client: httpx.AsyncClient,
     guard: Callable[[str], Awaitable[None]],
+    direct: DirectRoute | None,
     admitted: Admitted,
     api_key: str,
     body: _HeldBody,
@@ -517,13 +525,18 @@ async def _send(
     unreachable = Refused(
         502, "provider_unreachable", "The model provider could not be reached from the relay."
     )
-    try:
-        await guard(base_url)
-    except CheckStop:
-        raise unreachable from None
     origin = httpx.URL(base_url).copy_with(raw_path=b"/")
     target = raw_path + (f"?{admitted.query}" if admitted.query else "")
     headers = _upstream_headers(request, route=route, api_key=api_key, base_url=base_url)
+    try:
+        if direct is not None and direct.serves(base_url):
+            # The provider still reads which of its sites was asked.
+            headers["host"] = origin.netloc.decode("ascii")
+            origin = await direct.origin()
+        else:
+            await guard(base_url)
+    except (CheckStop, EndpointRejected):
+        raise unreachable from None
     content = None
     if request.method == "POST":
         # Its length written out, not chunked, and its type the one it was read as, never the
@@ -549,13 +562,14 @@ async def _forward(
     request: Request,
     client: httpx.AsyncClient,
     guard: Callable[[str], Awaitable[None]],
+    direct: DirectRoute | None,
     admitted: Admitted,
     body: _HeldBody,
     raw_path: str,
 ) -> Response:
     """Send the request to the connection's endpoint and stream its answer back."""
     api_key = _provider_key(admitted)
-    answer = await _send(request, client, guard, admitted, api_key, body, raw_path)
+    answer = await _send(request, client, guard, direct, admitted, api_key, body, raw_path)
     if answer is None:
         # The provider may bill for it.
         await admitted.charge_estimate()

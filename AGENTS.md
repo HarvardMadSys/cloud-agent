@@ -552,7 +552,10 @@ sixteen) to every admitted owner alike, with no setup on their part
   nothing to revoke at the provider. A rotated key closes no process.
 - The relay is not a proxy. It dials only the connection's Base URL, under the
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
-  proxy). It forwards only the inference and model-listing paths an agent CLI
+  proxy). The one exception is a provider for which the operator's environment
+  names an address inside the deployment's network
+  (`AGENT_MODEL_RELAY_DIRECT_ROUTE`): requests to that provider's exact origin
+  go there, pinned too, and no web session can set it. It forwards only the inference and model-listing paths an agent CLI
   calls, matched whole, with only the query parameters those CLIs send. A
   request whose body names a model, a token count included, goes on only for
   a model the connection lists and an agent can use there, and names no

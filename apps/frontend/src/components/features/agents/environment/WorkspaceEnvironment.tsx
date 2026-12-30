@@ -118,6 +118,29 @@ function workspaceEditLabel(
   return 'environment.createForRepository';
 }
 
+/**
+ * Something newer than what this workspace was prepared with. Without an environment, that can only
+ * be the owner's global variables, and there is no version to name.
+ */
+function NewerSaved({ bound, repo }: { bound: EnvironmentBinding; repo: string }) {
+  const t = useT();
+  return (
+    <div className="space-y-2 rounded-lg border border-status-info/30 bg-status-info/5 p-3 text-xs">
+      <p className="text-foreground">
+        {bound.environment_id
+          ? t('environment.newVersionAvailable', { revision: bound.revision ?? 0 })
+          : t('environment.newGlobalsAvailable')}
+      </p>
+      <Link
+        href={`/?repo=${encodeURIComponent(repo)}`}
+        className="inline-block font-medium ui-link"
+      >
+        {t(bound.environment_id ? 'environment.newWorkspace' : 'environment.newWorkspaceValues')}
+      </Link>
+    </div>
+  );
+}
+
 function WorkspaceEnvironmentDialogs({
   editing,
   editingProject,
@@ -404,17 +427,7 @@ export function WorkspaceEnvironment({
           {t('environment.archived')}
         </p>
       ) : bound.has_new_version ? (
-        <div className="space-y-2 rounded-lg border border-status-info/30 bg-status-info/5 p-3 text-xs">
-          <p className="text-foreground">
-            {t('environment.newVersionAvailable', { revision: bound.revision ?? 0 })}
-          </p>
-          <Link
-            href={`/?repo=${encodeURIComponent(repo)}`}
-            className="inline-block font-medium ui-link"
-          >
-            {t('environment.newWorkspace')}
-          </Link>
-        </div>
+        <NewerSaved bound={bound} repo={repo} />
       ) : null}
 
       {bound.actions.length ? (

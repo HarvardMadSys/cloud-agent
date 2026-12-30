@@ -13,6 +13,7 @@ from cloud_agent.workers.process_services import ListenerServices
 if TYPE_CHECKING:
     import httpx
 
+    from cloud_agent.relays.model.direct_route import DirectRoute
     from cloud_agent.relays.model.key_checks import KeyChecks
 
 
@@ -20,7 +21,9 @@ if TYPE_CHECKING:
 class ModelRelayServices(ListenerServices):
     """What the model relay has."""
 
-    #: Its own client, pinned to addresses checked as public.
+    #: Its own client, pinned to addresses checked in the request's task.
     upstream: httpx.AsyncClient
     #: The checks of connection keys that its requests share.
     key_checks: KeyChecks
+    #: The provider it reaches inside the deployment's own network, where the operator named one.
+    direct_route: DirectRoute | None
