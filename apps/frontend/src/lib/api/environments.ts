@@ -181,9 +181,10 @@ export const copyEnvironment = (
     { revision, repo, name, ...(teamId ? { team_id: teamId } : {}) },
     key,
   );
-export const getEnvironmentHistory = (id: string, global = false) =>
+/** The newest 50 versions, or the newest 50 of those before the revision `before`. */
+export const getEnvironmentHistory = (id: string, global = false, before?: number) =>
   call<{ versions: EnvironmentVersion[] }>(
-    `${global ? 'environment-globals' : `environments/${id}`}/versions`,
+    `${global ? 'environment-globals' : `environments/${id}`}/versions${before ? `?before=${before}` : ''}`,
   );
 export const restoreEnvironment = (
   id: string,

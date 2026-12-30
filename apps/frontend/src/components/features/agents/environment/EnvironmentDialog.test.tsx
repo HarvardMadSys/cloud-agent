@@ -472,6 +472,59 @@ it('dates a version in the app’s language, not the browser’s', async () => {
   vi.restoreAllMocks();
 });
 
+describe('a history longer than the versions the server answers with', () => {
+  const versions = (...revisions: number[]) => ({
+    versions: revisions.map((revision) => ({
+      ...config,
+      changes: [],
+      created_at: config.updated_at,
+      revision,
+    })),
+  });
+  const olderButton = () => screen.queryByRole('button', { name: 'environment.olderVersions' });
+  const openHistory = async (initial: Partial<EnvironmentConfig>) => {
+    open({ ...config, revision: 5, ...initial });
+    fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
+    await waitFor(() => expect(olderButton()).toBeInTheDocument());
+  };
+
+  it('shows the older ones when asked, down to the first', async () => {
+    vi.mocked(getEnvironmentHistory)
+      .mockResolvedValueOnce(versions(5, 4))
+      .mockResolvedValueOnce(versions(3, 2))
+      .mockResolvedValueOnce(versions(1));
+    await openHistory({});
+    fireEvent.click(olderButton()!);
+    await waitFor(() => expect(screen.getAllByText('environment.versionLabel')).toHaveLength(4));
+    expect(getEnvironmentHistory).toHaveBeenLastCalledWith('env', false, 4);
+    fireEvent.click(olderButton()!);
+    await waitFor(() => expect(screen.getAllByText('environment.versionLabel')).toHaveLength(5));
+    expect(getEnvironmentHistory).toHaveBeenLastCalledWith('env', false, 2);
+    expect(olderButton()).toBeNull();
+  });
+
+  it('keeps what it shows and says why when the older ones cannot be read', async () => {
+    vi.mocked(getEnvironmentHistory)
+      .mockResolvedValueOnce(versions(5, 4))
+      .mockRejectedValueOnce(new APIError('unavailable', 'Try again', 503));
+    await openHistory({});
+    fireEvent.click(olderButton()!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again');
+    expect(screen.getAllByText('environment.versionLabel')).toHaveLength(2);
+    expectReady(olderButton()!);
+  });
+
+  it('shows them to a member who may not change the environment, and restores none', async () => {
+    vi.mocked(getEnvironmentHistory)
+      .mockResolvedValueOnce(versions(5, 4))
+      .mockResolvedValueOnce(versions(3));
+    await openHistory({ team: platform, can_edit: false });
+    expect(olderButton()).toBeEnabled();
+    for (const restore of screen.getAllByText('environment.restore'))
+      expect(restore.closest('button')).toBeDisabled();
+  });
+});
+
 describe('typing while a request is out', () => {
   const name = () => screen.getByPlaceholderText('environment.namePlaceholder');
   const type = (value: string) => fireEvent.change(name(), { target: { value } });

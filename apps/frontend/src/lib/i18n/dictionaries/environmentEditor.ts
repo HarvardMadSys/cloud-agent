@@ -118,6 +118,7 @@ export const environmentEditorEn = english({
   'environment.olderTest': 'This result is for an earlier version.',
   'environment.testedCommit': 'Commit {sha}',
   'environment.historyEmpty': 'No earlier versions.',
+  'environment.olderVersions': 'Show older versions',
   'environment.restore': 'Restore',
   'environment.restoreConfirm':
     'This saves the version again as version {revision}. Unsaved changes are discarded.',

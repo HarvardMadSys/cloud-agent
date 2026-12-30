@@ -108,6 +108,7 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
   'environment.olderTest': '这是之前版本的测试结果。',
   'environment.testedCommit': '基于提交 {sha}',
   'environment.historyEmpty': '还没有历史版本。',
+  'environment.olderVersions': '显示更早的版本',
   'environment.restore': '恢复',
   'environment.restoreConfirm': '恢复后会把这个版本另存为版本 {revision}，未保存的修改会丢失。',
   'environment.confirmRestore': '确认恢复',
