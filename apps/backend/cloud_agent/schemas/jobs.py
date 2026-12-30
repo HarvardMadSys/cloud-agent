@@ -18,12 +18,10 @@ from cloud_agent.domain.goals import (  # noqa: TC001 — Pydantic resolves anno
 )
 from cloud_agent.domain.projects import PROJECT_ID_PATTERN
 from cloud_agent.domain.source_control import REPO_PATTERN, is_ref_name
-from cloud_agent.goals.models import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    GoalView,
-)
 from cloud_agent.schemas._prompts import _visible_prompt
 from cloud_agent.schemas.goals import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     GoalInput,
+    GoalView,
 )
 from cloud_agent.schemas.mcp import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     McpBindingInput,

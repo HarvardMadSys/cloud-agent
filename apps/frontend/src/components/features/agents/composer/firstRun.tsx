@@ -19,11 +19,12 @@ import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { isSubscriptionId } from '@/components/features/agents/models/providedModels';
 
 // First-run guidance: who gets it, how far along they are, and where it may speak, decided once for
-// the whole app. Someone is new until they have started a conversation, archived ones included.
-// Progress is read from what the owner has done, never stored; only Skip is remembered, per account
-// in this browser.
+// the whole app. Someone is new until they have started a conversation, archived ones included. The
+// guide goes on until their second one, so that who ran the first task without a repository still
+// finds how to work on their own. Progress is read from what the owner has done, never stored; only
+// Skip is remembered, per account in this browser.
 
-export type FirstRunStepId = 'model' | 'connect' | 'repository' | 'task';
+export type FirstRunStepId = 'model' | 'task' | 'connect' | 'repository';
 
 export interface FirstRunStep {
   next: FirstRunStepId;
@@ -41,20 +42,23 @@ interface FirstRunItem {
 }
 
 /**
- * The steps between this owner and a first task, in order. A step nobody can take here is left
- * out. `started`: the owner has a conversation.
+ * This owner's first steps, in order: the first task needs no repository, so GitHub comes after it.
+ * A step nobody can take here is left out, and so is a model that the deployment provides, which
+ * the owner never had to connect. `started`: the owner has a conversation.
  */
 export function firstRunSteps(config: AgentConfigApi, started = false): FirstRunItem[] {
   const steps: FirstRunItem[] = [];
-  // Behind an owner with a connection of their own that can run or a model the deployment provides,
-  // and behind one whose newest task ran on their own plan, which `model_connection_required` does
-  // not count.
   if (config.model_connections_enabled === true) {
-    const done =
-      !config.model_connection_required || isSubscriptionId(config.default_model_connection_id);
+    // Behind an owner with a connection of their own that can run, and behind one whose newest task
+    // ran on their own plan, which `model_connection_required` does not count.
+    const onPlan = isSubscriptionId(config.default_model_connection_id);
+    const provided = !config.model_connection_required && !config.model_connections.length;
+    const done = !config.model_connection_required || onPlan;
     const enable = !done && config.disabled_model_connections > 0;
-    steps.push(enable ? { id: 'model', done, enable: true } : { id: 'model', done });
+    if (enable) steps.push({ id: 'model', done, enable: true });
+    else if (onPlan || !provided) steps.push({ id: 'model', done });
   }
+  steps.push({ id: 'task', done: started });
   // Nobody can connect while the deployment's App is down or absent.
   const github =
     config.github_load_status !== 'unavailable' &&
@@ -65,31 +69,30 @@ export function firstRunSteps(config: AgentConfigApi, started = false): FirstRun
     const covered = config.repos.length > 0 || (config.repos_incomplete && !config.repos_withheld);
     steps.push({ id: 'repository', done: config.github_connected && covered });
   }
-  if (steps.length === 0) return steps;
-  steps.push({ id: 'task', done: started });
   return steps;
 }
 
 interface FirstRun {
   /** No conversation yet. False until the answer is in, so nothing flashes. */
   newcomer: boolean;
+  /** Whether the owner is new is not known yet. */
+  asking: boolean;
   /** The owner's only conversation, while there is exactly one. */
   onlyThreadId: string | null;
-  /** What the getting-started row and the new-task checklist show. */
+  /** The next step, for an owner with at most one conversation who has not put the guide away. */
   step: FirstRunStep | null;
   /**
-   * Every step, newcomer or not, for a checklist; `null` until both answers are in. Asked for by
-   * `useFirstRunSteps`.
+   * Every step, newcomer or not; `null` until both answers are in. Asked for by `useFirstRunSteps`.
    */
   steps: FirstRunItem[] | null;
   skip: () => void;
-  /** A newcomer who put the row away, so Settings offers it back. */
+  /** The guide was put away with steps still ahead, so Settings offers it back. */
   hidden: boolean;
   show: () => void;
-  /** A checklist in view shows the steps, so the sidebar row need not. */
-  listed: boolean;
-  /** Say a checklist is on the page. Returns its leaving. */
-  list: () => () => void;
+  /** The page in view says the next step itself, so the sidebar row need not. */
+  onPage: boolean;
+  /** Say that the page does. Returns its leaving. */
+  showOnPage: () => () => void;
   /** Ask for `steps` whatever the owner's history or Skip. Returns the release. */
   watch: () => () => void;
   /** Takes a `/config` read elsewhere on the page. */
@@ -98,14 +101,15 @@ interface FirstRun {
 
 const NOTHING_KNOWN: FirstRun = {
   newcomer: false,
+  asking: false,
   onlyThreadId: null,
   step: null,
   steps: null,
   skip: () => {},
   hidden: false,
   show: () => {},
-  listed: false,
-  list: () => () => {},
+  onPage: false,
+  showOnPage: () => () => {},
   watch: () => () => {},
   configRead: () => {},
 };
@@ -117,8 +121,8 @@ export function useFirstRun(): FirstRun {
 }
 
 /**
- * Whether a page speaks to a newcomer. True only once the checklist's steps are known too, so that
- * what a first visit adds to the page arrives at once.
+ * Whether a page speaks to a newcomer. True only once the steps are known too, so that what a first
+ * visit adds to the page arrives at once.
  */
 export function isFirstVisit({ newcomer, steps }: FirstRun): boolean {
   return newcomer && steps !== null;
@@ -132,12 +136,12 @@ export function useFirstRunSteps(): FirstRunItem[] | null {
 }
 
 /**
- * Mark a checklist as on the page while `shown`, before it is painted, so the sidebar row never
- * shows the same step beside it.
+ * While `shown`, the page says the next step itself. Known before it is painted, so the sidebar row
+ * never asks for the same beside it.
  */
-export function useChecklistOnPage(shown: boolean): void {
-  const { list } = useFirstRun();
-  useLayoutEffect(() => (shown ? list() : undefined), [shown, list]);
+export function useGuideOnPage(shown: boolean): void {
+  const { showOnPage } = useFirstRun();
+  useLayoutEffect(() => (shown ? showOnPage() : undefined), [shown, showOnPage]);
 }
 
 /** A counter that a reader raises while it is on the page. */
@@ -172,8 +176,8 @@ export function FirstRunProvider({
 }: {
   userId?: string;
   /**
-   * The page is kept mounted out of sight under a phone's open task list, and so is any checklist
-   * on it.
+   * The page is kept mounted out of sight under a phone's open task list, and so is what it says of
+   * the next step.
    */
   pageHidden?: boolean;
   children: ReactNode;
@@ -185,10 +189,11 @@ export function FirstRunProvider({
   const [skipped, setSkipped] = useSkipped(userId);
   const [connectionsChanged, setConnectionsChanged] = useState(0);
   const [watched, watch] = useReaders();
-  const [listed, list] = useReaders();
+  const [onPage, showOnPage] = useReaders();
   const settled = history?.count === 2;
   const newcomer = history?.count === 0;
-  const tracked = (newcomer && !skipped) || watched;
+  const guided = history != null && !settled;
+  const tracked = (guided && !skipped) || watched;
 
   useEffect(() => {
     if (!userId || settled) return undefined;
@@ -244,34 +249,36 @@ export function FirstRunProvider({
     if (!config || history === undefined) return null;
     // A failed answer is read as no conversation: the first task is not ticked.
     const started = (history?.count ?? 0) > 0;
-    const items = firstRunSteps(config, started);
-    return items.length ? items : [{ id: 'task', done: started }];
+    return firstRunSteps(config, started);
   }, [config, history]);
+  // While the deployment's GitHub App is down no task can start, and nothing else is worth asking.
+  const paused = config?.github_load_status === 'unavailable';
+  const next = guided && !paused ? steps?.find((item) => !item.done) : undefined;
 
   const step = useMemo((): FirstRunStep | null => {
-    if (!newcomer || skipped || !config) return null;
-    const steps = firstRunSteps(config);
-    const next = steps.find((item) => !item.done);
-    if (!next) return null;
+    if (skipped || !steps || !next) return null;
     return {
       next: next.id,
       done: steps.filter((item) => item.done).length,
       total: steps.length,
       ...(next.enable && { enable: true as const }),
     };
-  }, [newcomer, skipped, config]);
+  }, [skipped, steps, next]);
+  // A newcomer always has the first task ahead, before the steps are known too.
+  const hidden = skipped && (newcomer || next !== undefined);
 
   const value = useMemo(
     (): FirstRun => ({
       newcomer,
+      asking: history === undefined,
       onlyThreadId: history?.count === 1 ? history.onlyThreadId : null,
       step,
       steps,
       skip,
-      hidden: newcomer && skipped,
+      hidden,
       show,
-      listed: listed && !pageHidden,
-      list,
+      onPage: onPage && !pageHidden,
+      showOnPage,
       watch,
       configRead,
     }),
@@ -281,11 +288,11 @@ export function FirstRunProvider({
       step,
       steps,
       skip,
-      skipped,
+      hidden,
       show,
-      listed,
+      onPage,
       pageHidden,
-      list,
+      showOnPage,
       watch,
       configRead,
     ],

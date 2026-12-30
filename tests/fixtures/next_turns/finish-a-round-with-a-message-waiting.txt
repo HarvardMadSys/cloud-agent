@@ -1,0 +1,66 @@
+A round of the goal succeeds with a message of the owner behind it.
+
+starts turn-3
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_pending_messages #1: update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_pending_messages #1: update
+  - agent_thread_sandbox_memberships chat-1: update
+  - agent_sandboxes #1: update
+  - advisory lock: exclusive
+  - agent_environment_bindings #1: key share
+
+locks, in order
+  - agent_threads chat-1: no key update
+
+locks, in order
+  - agent_goal_wakeups new: update
+
+rows
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "finish"
+  trigger_ref: "job:turn-2"
+  state: "pending"
+  waiting_job_id: "turn-3"
+  attempts: 0
+  detail: "waiting for the turn already in this conversation"
+  now: not_before, created_at, updated_at
+agent_jobs turn-2: updated
+  state: "running" -> "succeeded"
+  detail: null -> "ended succeeded"
+  goal_report_parse: null -> "absent"
+  renewed updated_at, revision
+agent_jobs turn-3: inserted
+  id: "turn-3"
+  thread_id: "chat-1"
+  user_id: "01KA0000000000000000000001"
+  parent_job_id: "turn-2"
+  turn_no: 3
+  base_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  task_prompt: "and the docs"
+  runtime: "claude-code"
+  model: "glm-5.1"
+  state: "queued"
+  cancel_requested: false
+  terminal_resume_pending: false
+  metadata: {}
+  turn_source: "human"
+  goal_id: "goal-1"
+  input_seq_at_create: 2
+  revision: 1
+  model_connection_id: "model_connections #1"
+  now: created_at, updated_at
+agent_pending_messages #1: deleted
+agent_threads chat-1: updated
+  user_input_seq: 1 -> 2
+  queue_settled_job_id: "turn-1" -> "turn-2"
+  renewed updated_at, revision, last_activity_at

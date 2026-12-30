@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cloud_agent.goals.prompts import (
+from cloud_agent.application.goals.prompts import (
     REPORT_INSTRUCTIONS,
     prompt_with_goal,
     render_round_prompt,

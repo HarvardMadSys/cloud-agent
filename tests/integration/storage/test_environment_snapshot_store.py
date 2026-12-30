@@ -82,8 +82,7 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(
 
     task = asyncio.create_task(
         run_environment_maintenance(
-            job_store.environments,
-            job_store.environment_snapshots,
+            job_store,
             interval_seconds=0.001,
             deadline_seconds=5,
         )
@@ -131,8 +130,7 @@ async def test_cancelling_a_blocked_maintenance_pass_returns_its_connection(
     await lock_connection.execute(lock_statement)
     task = asyncio.create_task(
         run_environment_maintenance(
-            job_store.environments,
-            job_store.environment_snapshots,
+            job_store,
             interval_seconds=0.001,
             deadline_seconds=30,
         )

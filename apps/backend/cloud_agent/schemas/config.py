@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from cloud_agent.attachments.models import AttachmentLimits
-from cloud_agent.goals.models import GoalLimits
+from cloud_agent.schemas.goals import GoalLimits
 from cloud_agent.schemas.projects import NamedProjectResponse  # noqa: TC001
 from cloud_agent.skills.models import SkillLimits
 from cloud_agent.source_control.source_control_runtime import (

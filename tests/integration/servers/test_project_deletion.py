@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from tests.integration.servers.test_pending_message_queue import _OWNER, _REPO, Api, api as api
 
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent.storage._sql.local_erasure import erase_owner_rows
 from cloud_agent.storage.repositories.projects import PostgresProjectRepository
 
