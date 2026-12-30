@@ -68,6 +68,10 @@ export const environmentEditorEn = english({
   'environment.value': 'Value',
   'environment.type': 'Type',
   'environment.secretSet': 'Saved — type to replace',
+  'environment.secretLineBreaks':
+    'Line breaks kept: {count}. To change this value, clear it and enter it again.',
+  'environment.clearValue': 'Clear',
+  'environment.clearValueOf': 'Clear the value of {name}',
   'environment.moreOptions': 'More options for {name}',
   'environment.removeVariable': 'Remove {name}',
   'environment.phase': 'Available during',

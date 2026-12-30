@@ -12,6 +12,7 @@ import { CloseIcon, MoreIcon } from '@/components/ui/icons';
 import type { EnvironmentPhase, EnvironmentVariable, VariableEdit } from '@/lib/api/environments';
 import type { Translator } from '@/lib/i18n/translate';
 import { IconButton } from '@/components/ui/IconButton';
+import { PlainValue, SecretValue } from './VariableValue';
 
 export function variableEdits(values: EnvironmentVariable[]): VariableEdit[] {
   return values.map(({ name, secret, phase, value }) => ({
@@ -47,6 +48,31 @@ const PHASE_LABELS = {
   setup: 'environment.setupOnly',
   runtime: 'environment.runtimeOnly',
 } as const;
+
+function ValueField({
+  value,
+  onChange,
+}: {
+  value: VariableEdit;
+  onChange: (value: string) => void;
+}) {
+  const t = useT();
+  const shared = {
+    label: `${t('environment.value')} ${value.name}`,
+    value: value.value ?? '',
+    onChange,
+  };
+  if (!value.secret) return <PlainValue {...shared} placeholder={t('environment.value')} />;
+  return (
+    <SecretValue
+      {...shared}
+      placeholder={t(value.operation === 'keep' ? 'environment.secretSet' : 'environment.value')}
+      clearLabel={t('environment.clearValueOf', {
+        name: value.name || t('environment.variableName'),
+      })}
+    />
+  );
+}
 
 /**
  * A variable's phase is a rarer choice, so it sits behind each row's options button and shows as a
@@ -103,7 +129,7 @@ export function VariableEditor({
             const label = value.name || t('environment.variableName');
             return (
               <Disclosing key={index} open={open} className="space-y-2 p-2">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_7rem_auto]">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_7rem_auto]">
                   {/* A saved variable keeps its name: renaming is removing and adding. */}
                   {value.original_name ? (
                     <code className="flex min-h-8 min-w-0 items-center truncate px-1 text-sm text-foreground">
@@ -136,19 +162,9 @@ export function VariableEditor({
                       <CloseIcon />
                     </IconButton>
                   </div>
-                  <input
-                    aria-label={`${t('environment.value')} ${value.name}`}
-                    className="ui-input col-span-2 min-w-0 font-mono sm:col-span-1"
-                    type={value.secret ? 'password' : 'text'}
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={value.value ?? ''}
-                    placeholder={
-                      value.operation === 'keep' && value.secret
-                        ? t('environment.secretSet')
-                        : t('environment.value')
-                    }
-                    onChange={(e) => update(index, { value: e.target.value, operation: 'replace' })}
+                  <ValueField
+                    value={value}
+                    onChange={(typed) => update(index, { value: typed, operation: 'replace' })}
                   />
                   <Select
                     aria-label={`${t('environment.type')} ${value.name}`}
