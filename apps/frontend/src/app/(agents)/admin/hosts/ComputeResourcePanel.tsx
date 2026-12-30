@@ -1,6 +1,7 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import Link from 'next/link';
 import { useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
@@ -15,7 +16,7 @@ import { useAction } from '@/lib/useAction';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
-import { CheckRow, EMPTY_VALUE, Notice } from '../console';
+import { CheckRow, EMPTY_VALUE, LIST_LINK, Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time } from '../shared';
 import {
@@ -28,7 +29,31 @@ import {
   WARNING_TEXT,
 } from './compute-ui';
 import { everyInterval } from './format';
+import { leaseOutlook, tokenNeededAt } from './lease';
+import { needsAttention } from './serverStatus';
 import { useComputeIntent } from './useComputeIntent';
+
+/** What its account's missing token means for the server, and where to enter it. */
+function TokenNeeded({ allocation }: { allocation: ComputeAllocation }) {
+  const account = tokenNeededAt(allocation);
+  if (!account) return null;
+  return (
+    <p className={`text-sm leading-6 ${WARNING_TEXT}`}>
+      {leaseOutlook(allocation, null, Date.now()) === 'accountNeedsToken' &&
+        'Its lease is not renewed until then. '}
+      <Link href={account} className={LIST_LINK}>
+        Open the account
+      </Link>
+    </p>
+  );
+}
+
+/** Whether it waits for its agent. The page says itself why a creation stopped. */
+function needsDeployment(allocation: ComputeAllocation): boolean {
+  const { creation, management_mode: management } = allocation;
+  if (management !== 'observe' || (creation && needsAttention(creation))) return false;
+  return !allocation.nodes.some((node) => node.hosts.length);
+}
 
 export default function ComputeResourcePanel({
   allocation,
@@ -54,8 +79,6 @@ export default function ComputeResourcePanel({
   const { intend } = useComputeIntent(onOperation);
   const allows = (action: ComputeAllocation['allowed_actions'][number]) =>
     allocation.allowed_actions.includes(action);
-  const needsDeployment =
-    allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
 
   async function savePolicy() {
     setNotice(null);
@@ -83,7 +106,8 @@ export default function ComputeResourcePanel({
           }
         >
           <Reasons reasons={allocation.blocked_reasons} />
-          {needsDeployment && (
+          <TokenNeeded allocation={allocation} />
+          {needsDeployment(allocation) && (
             <p className={`mt-3 ${WARNING_TEXT}`}>
               Agent not installed. Use Add server → Connect existing with this resource ID to
               deploy.

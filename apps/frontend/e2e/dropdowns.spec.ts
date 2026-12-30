@@ -25,17 +25,7 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
 });
 
 test.afterEach(noUnknownCalls);

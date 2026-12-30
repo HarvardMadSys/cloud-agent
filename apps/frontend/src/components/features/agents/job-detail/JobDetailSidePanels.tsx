@@ -11,8 +11,7 @@ import { memo, useCallback, useEffect, useRef, type CSSProperties, type ReactNod
 import type { Trajectory } from '@/lib/api/agents/spans';
 import { chatSignIn } from '@/components/features/agents/models/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
-import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
-import type { AgentJob } from '../types';
+import type { AgentJob, RecordedFileSelection } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
 import { SideChatsMenu } from '../conversation/LazySideChatsMenu';

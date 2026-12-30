@@ -7,14 +7,15 @@ import { ADMIN_REQUEST_EVENT, type AdminRequest } from '@/lib/api/client';
 import { pause } from '@/lib/api/reconnect';
 import { keptRead, type KeptRead } from '@/lib/query/keptRead';
 
-import { ADMIN_UNANSWERED_CHANGE_MS } from './adminReads';
-
 // The last answers of the admin pages. A page shows them at once and reads again behind them
 // (`reads/`), so moving between the pages waits for the server at most once.
 //
 // Any change of the deployment may show on several pages: suspending an account is in People, in
 // the Overview and in the audit log. So each one, whichever page sends it, makes every kept answer
 // outdated, and no read is sent while it is under way. A refused request empties them all.
+
+/** How long the server is given to finish a change whose answer will not come. */
+export const ADMIN_UNANSWERED_CHANGE_MS = 5_000;
 
 /** How many selections of one page are kept, such as searches of People. */
 const SELECTIONS_KEPT = 20;

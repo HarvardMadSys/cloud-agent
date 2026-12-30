@@ -14,7 +14,7 @@ import {
   formatQuotaReset,
   formatSnapshotUpdated,
   remainingQuotaPercent,
-} from '@/lib/subscriptionQuotaFormat';
+} from '@/components/features/agents/subscriptionQuotaFormat';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 

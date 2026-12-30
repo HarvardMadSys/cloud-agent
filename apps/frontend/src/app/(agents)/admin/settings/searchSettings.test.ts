@@ -79,6 +79,19 @@ describe('Find a setting', () => {
     expect(find('SSH key').filter((hit) => name(hit) === 'SSH key')).toHaveLength(1);
   });
 
+  it('finds a form by the names of its settings where the server does not publish them', () => {
+    const { subjects, fields, published } = catalogue;
+    const older = { subjects, fields, published: published.filter((one) => fields.includes(one)) };
+    const labels = (query: string) => findSettings(older, query, (field) => field).map(name);
+    expect(labels('floating ip')).toEqual(['Chameleon defaults']);
+    expect(labels('template project')).toEqual(['CloudLab defaults']);
+    expect(labels('blocked networks')).toEqual(['Server setup']);
+    expect(labels('maximum hosts')).toEqual(['Auto-scaling settings']);
+    // With them published, each is found itself and the form is not.
+    expect(keys('floating ip')).not.toContain('Chameleon defaults');
+    expect(keys('blocked networks')).toEqual(['Blocked networks']);
+  });
+
   it('finds nothing for nothing', () => {
     expect(keys('  -- ')).toEqual([]);
     expect(keys('no such setting')).toEqual([]);

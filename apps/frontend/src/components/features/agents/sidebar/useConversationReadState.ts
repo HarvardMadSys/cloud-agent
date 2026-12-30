@@ -4,66 +4,33 @@ import {
   saveAgentReadReceipts,
   type AgentReadReceiptApi,
 } from '@/lib/api/agents/readReceipts';
-import { isActiveConversationState } from '../conversationJob';
+import {
+  CONVERSATION_READ_EVENT,
+  advances,
+  completionReceipt,
+  conversationReadStorageKey,
+  covers,
+  isFirstLook,
+  keepFirstLook,
+  mergeReceipts,
+  parseCache,
+  persistCache,
+  recordCompletion,
+  storedCache,
+  type ReadEventDetail,
+  type Receipts,
+} from '../conversationReceipts';
 import type { SidebarConversation } from './useConversationList';
 
 const READ_RECEIPT_BATCH_SIZE = 200;
 /** Returning to the tab fires `visibilitychange` and `focus` together: that is one return. */
 const RETURN_DEDUPE_MS = 2_000;
-const COMPLETED_STATES = new Set(['done', 'needs_review', 'failed', 'cancelled']);
-interface Receipt {
-  jobId: string;
-  attemptId: number | null;
-  turnNo: number | null;
-}
-type Receipts = Record<string, Receipt>;
-interface ReadCache {
-  receipts: Receipts;
-  acknowledged: Receipts;
-}
+
 interface ReadState {
   userId: string | undefined;
   receipts: Receipts;
 }
-interface ReadEventDetail extends ReadState {
-  key: string;
-}
-const CONVERSATION_READ_EVENT = 'agent:conversation-read';
-export const conversationReadStorageKey = (userId: string) =>
-  `agents.sidebar.read.${encodeURIComponent(userId)}`;
-const numberOrNull = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
 
-/** Attempt identity is consistent between list and detail, unlike execution telemetry. */
-function completionReceipt(row: SidebarConversation): Receipt | null {
-  const state = row.job.conversationState;
-  if (isActiveConversationState(state)) return null;
-  if (!COMPLETED_STATES.has(row.job.state)) return null;
-  return {
-    jobId: row.job.id,
-    attemptId: numberOrNull(row.job.currentAttemptId),
-    turnNo: numberOrNull(row.job.turnNo),
-  };
-}
-function covers(read: Receipt | undefined, completion: Receipt): boolean {
-  if (!read) return false;
-  if (read.turnNo !== null && completion.turnNo !== null && read.turnNo > completion.turnNo)
-    return true;
-  if (read.jobId !== completion.jobId) return false;
-  // A cancellation before an attempt starts has no new execution result.
-  return (read.attemptId ?? 0) >= (completion.attemptId ?? 0);
-}
-function advances(before: Receipts, after: Receipts): boolean {
-  return Object.entries(after).some(([key, receipt]) => !covers(before[key], receipt));
-}
-/** A stale tab or a late network response can only advance progress. */
-function mergeReceipts(local: Receipts, incoming: Receipts): Receipts {
-  const merged = { ...local };
-  for (const [key, receipt] of Object.entries(incoming)) {
-    if (!covers(merged[key], receipt)) merged[key] = receipt;
-  }
-  return merged;
-}
 function fromApi(receipts: AgentReadReceiptApi[]): Receipts {
   return Object.fromEntries(
     receipts.map((receipt) => [
@@ -71,117 +38,6 @@ function fromApi(receipts: AgentReadReceiptApi[]): Receipts {
       { jobId: receipt.job_id, attemptId: receipt.attempt_id, turnNo: receipt.turn_no },
     ]),
   );
-}
-function parseReceipts(data: unknown): Receipts {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
-  const receipts: Receipts = {};
-  for (const [key, value] of Object.entries(data)) {
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      !('jobId' in value) ||
-      typeof value.jobId !== 'string' ||
-      !value.jobId ||
-      value.jobId.length > 128 ||
-      value.jobId.includes('\0')
-    )
-      continue;
-    receipts[key] = {
-      jobId: value.jobId,
-      attemptId: numberOrNull('attemptId' in value ? value.attemptId : null),
-      turnNo: numberOrNull('turnNo' in value ? value.turnNo : null),
-    };
-  }
-  return receipts;
-}
-function parseCache(raw: string | null): ReadCache {
-  try {
-    const data = JSON.parse(raw ?? 'null');
-    if (data?.version === 2)
-      return {
-        receipts: parseReceipts(data.receipts),
-        acknowledged: parseReceipts(data.acknowledged),
-      };
-  } catch {
-    // Ignore malformed browser caches.
-  }
-  return { receipts: {}, acknowledged: {} };
-}
-function storedCache(userId: string | undefined): ReadCache {
-  try {
-    return parseCache(userId ? localStorage.getItem(conversationReadStorageKey(userId)) : null);
-  } catch {
-    return parseCache(null);
-  }
-}
-/** Keep progress and server acknowledgments together so other tabs cannot echo cloud reads. */
-function persistCache(userId: string | undefined, incoming: ReadCache): ReadCache {
-  const stored = storedCache(userId);
-  const merged = {
-    receipts: mergeReceipts(stored.receipts, incoming.receipts),
-    acknowledged: mergeReceipts(stored.acknowledged, incoming.acknowledged),
-  };
-  if (
-    userId &&
-    (advances(stored.receipts, merged.receipts) ||
-      advances(stored.acknowledged, merged.acknowledged))
-  ) {
-    try {
-      localStorage.setItem(
-        conversationReadStorageKey(userId),
-        JSON.stringify({ version: 2, ...merged }),
-      );
-    } catch {
-      // Usable in memory when storage is blocked.
-    }
-  }
-  return merged;
-}
-/** Results that a press on their row marked read, by conversation, until their page is there. */
-const pressedUnread = new Map<string, string>();
-
-function recordCompletion(
-  row: SidebarConversation,
-  userId: string | undefined,
-  local: Receipts,
-): Receipts {
-  const completion = completionReceipt(row);
-  if (!completion) return local;
-  const receipts = mergeReceipts(local, storedCache(userId).receipts);
-  if (!covers(receipts[row.key], completion)) receipts[row.key] = completion;
-  const saved = persistCache(userId, { receipts, acknowledged: {} });
-  window.dispatchEvent(
-    new CustomEvent<ReadEventDetail>(CONVERSATION_READ_EVENT, {
-      detail: { userId, receipts: saved.receipts, key: row.key },
-    }),
-  );
-  return saved.receipts;
-}
-
-/** Detail views can mark a completion read even while its sidebar row is not rendered. */
-export function markConversationRead(row: SidebarConversation, userId?: string): void {
-  if (completionReceipt(row)) recordCompletion(row, userId, {});
-}
-
-/**
- * Whether a page that opens now shows this completion to its reader for the first time. Unknown
- * where the browser keeps nothing, so there it is not.
- */
-export function isFirstLook(row: SidebarConversation, userId?: string): boolean {
-  const completion = completionReceipt(row);
-  if (!completion || !userId) return false;
-  if (pressedUnread.get(row.key) === completion.jobId) return true;
-  try {
-    localStorage.getItem(conversationReadStorageKey(userId));
-  } catch {
-    return false;
-  }
-  return !covers(storedCache(userId).receipts[row.key], completion);
-}
-
-/** The conversation's page is there, so the next opening is not the first look. */
-export function endFirstLook(key: string): void {
-  pressedUnread.delete(key);
 }
 
 /** Remember only completions the user opened; listing history does not mark it read. */
@@ -382,7 +238,7 @@ export function useConversationReadState(userId?: string): {
       if (!completion) return;
       const local = current.current.userId === userId ? current.current.receipts : {};
       if (covers(local[row.key], completion)) return;
-      if (pressed && isFirstLook(row, userId)) pressedUnread.set(row.key, completion.jobId);
+      if (pressed && isFirstLook(row, userId)) keepFirstLook(row.key, completion.jobId);
       const receipts = recordCompletion(row, userId, local);
       current.current = { userId, receipts };
       setState(current.current);

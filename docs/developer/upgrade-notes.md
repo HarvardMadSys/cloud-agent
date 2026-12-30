@@ -1176,6 +1176,24 @@ downgrade drops the column. While the release before runs beside this one, or
 after a rollback, a lease saved there does not raise `policy_revision`, so a
 save reviewed before it can replace that change without a conflict.
 
+`0212_account_address` adds `entered_for` to `agent_compute_connections`: the
+CloudLab API address that an account's token was entered for, and the only one it
+is [sent to](operations-compute.md#the-cloudlab-api-endpoint). Existing accounts
+get the address in effect, saved by hand or imported from
+`AGENT_CLOUDLAB_API_URL`, so they need nothing. If CloudLab is off during the
+migration, its accounts need their tokens again once it has an address. So does
+an account that the release before adds while it runs beside this one, or after a
+rollback. A token that the release before replaces keeps the address of the
+earlier one: change the **API address** only once no control plane of that
+release runs. `reported_address` is the address for which administrators were
+told that an account needs its token. The migration writes each account once and
+waits at most five seconds for the table's lock. On each database connection of
+the control plane being replaced, one read of the accounts after it can fail with
+`InvalidCachedStatementError`. The downgrade drops both columns, and a later
+upgrade takes the address in effect at that time for every account. After it,
+enter the token again of each account whose token is for another address: its
+page no longer says so.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP
@@ -1317,7 +1335,7 @@ are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `
 them `attempt_telemetry` in a turn's row. An API client reads `GET
 /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream`
 and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
-app](web-app.md)). A proxy of your own must pass
+app](web-sidebar.md#conversation-history-api)). A proxy of your own must pass
 `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
 edge](operations.md#the-edge-and-request-logs)).
 
@@ -1356,6 +1374,27 @@ waits at most five seconds for the lock of each table. The index is built
 `CONCURRENTLY`, so that messages can be added meanwhile. If the build is
 interrupted, run the migration again. The control plane being replaced serves on
 it. The downgrade drops the columns.
+
+### A check before the old events can go
+
+A later release deletes the events and resource reports that logs were made of
+before hosts wrote them. This command makes each of those logs again and compares it
+with the stored one:
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.check_trajectories
+```
+
+It changes nothing and can run beside the control plane. It also looks for each value of
+an event or a report in the log. For a log that differs it prints the attempt with the
+spans and the fields, but not what they say. The last line has the sums. The status is 1
+if a log differs, is still to be made or is of a turn that still runs. Then the events
+are needed, so report it before you update to the release that deletes them.
+
+After the update the control plane makes the logs of earlier turns again, in the
+background. They then have some values that were left out, such as the model that a
+Codex subagent was started with. Until that is done, the command counts these logs as
+still to be made.
 
 ### The control plane decides whether a turn is tried again
 

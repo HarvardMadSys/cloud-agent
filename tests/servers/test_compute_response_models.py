@@ -146,6 +146,8 @@ async def test_a_server_with_a_node_a_host_and_a_move_is_described(compute_api) 
         "physical_host": None,
         "sandbox_manager_url": "http://10.0.0.1:8080",
         "retained_groups": 2,
+        "running_sandboxes": 1,
+        "stopped_sandboxes": 1,
         "allows_new_groups": True,
         "allows_claims": True,
     }

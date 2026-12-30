@@ -11,11 +11,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { listAccounts } from '@/lib/api/accounts';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { listAdminTeams } from '@/lib/api/adminTeams';
 import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
+import { configurationOf } from '@/test/settings';
 
 import ActivityPage from './activity/page';
 import AuditPage from './audit/page';
@@ -39,7 +40,7 @@ import AdminTeamsPage from './users/teams/page';
 vi.mock('./usePreloadedAdminPages', () => ({ usePreloadedAdminPages: vi.fn() }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 vi.mock('@/lib/api/accounts', () => ({ listAccounts: vi.fn(), updateAccount: vi.fn() }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/api/adminTeams', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminTeams')>()),
   listAdminTeams: vi.fn(),
@@ -62,13 +63,9 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/admin/users');
   vi.mocked(listAccounts).mockResolvedValue({ accounts: [], total: 0 });
   vi.mocked(listAdminTeams).mockResolvedValue({ teams: [], next_before: null });
-  vi.mocked(getAgentAdminSettings).mockResolvedValue({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
-    setup: { required: true, groups: [], bootstrap_missing: [] },
-  });
+  vi.mocked(getConfiguration).mockResolvedValue(
+    configurationOf({}, {}, { required: true, groups: [], bootstrap_missing: [] }),
+  );
 });
 afterEach(() => {
   cleanup();

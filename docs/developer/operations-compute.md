@@ -155,6 +155,19 @@ If setup stops after a server is added, the server's **Overview** shows why,
 with the same commands, and **Retry setup**. The setup operation in the
 server's **History** has the same retry.
 
+As long as no Host of the server takes sandboxes, the server's status says how its
+creation ended, and **Servers** says why:
+
+- **Setup stopped**: the provider made no machine, or a check on the machine
+  failed. Deal with the reason and retry the setup, or remove the server.
+- **Setup unconfirmed**: the provider did not confirm the create, so a machine
+  may exist. **Show the operation** on the server's **Overview** leads to where you
+  connect that machine by its ID. For a server that auto-scaling did not add, you can
+  press **Nothing was created** there once you have checked at the provider. A retry
+  looks for the machine before it asks for another.
+- **Import stopped**: the server was not read so far. The next read that finds it
+  ready ends this.
+
 ### Preferred CloudLab node types
 
 New CloudLab allocations try these types in order. The first six are
@@ -316,8 +329,8 @@ until the next boot or `sudo systemctl restart cloud-agent-tunnels-firewall`.
 packets it dropped.
 
 Keys and configuration are encrypted in Postgres before remote authorization starts. A setup becomes
-selectable once all its slots finish. If a request fails or the browser closes, reopen Server setup
-and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
+selectable once all its slots finish. If a request fails or the browser closes, choose **Prepare** in
+Server setup and then **Try again**, which reuses its credentials and routes. **Start over** keeps the
 infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. When the
 settings changed since a request that never reached the control plane, the form starts from the saved
 settings, and **Use that run's values** takes the values of that request instead. When somebody
@@ -372,7 +385,7 @@ release pulls that release's image. A pulled image is recorded by its digest, so
 restore the node's chats from their checkpoints ([Restoring a removed host's
 sandboxes](operations.md#restoring-a-removed-hosts-sandboxes)); a built image keeps chats on their
 Host. The profile's `automatic_setup.sandbox_image` says which (`published` or `built`). Stored
-setups keep the environment they were created with: choose **Prepare again** to get setups that use
+setups keep the environment they were created with: choose **Prepare** to get new setups that use
 the published image. A setup that pulls fails on a later release whose image was never published or
 attested.
 
@@ -506,7 +519,7 @@ policy names it, even when paused: remove the server, or choose another account
 for autoscaling, first. It is also refused (`setup_connection_in_use`) while
 Server setup's saved request names it as the control-plane machine's key. That
 request stays after a setup finishes: a setup still being prepared resumes from
-it, and the next run starts from it. Choose another key and **Prepare again**
+it, and the next run starts from it. Choose another key and **Prepare**
 first. It is refused (`defaults_connection_in_use`) as well while it is [the SSH
 key every machine signs in with](#the-ssh-key-every-machine-signs-in-with):
 choose another under **SSH key** first. Both removals are audited by ID.
@@ -662,6 +675,20 @@ connect timeout and reports that CloudLab could not be reached. Validation makes
 experiment-list request, checks the response shape and refuses redirects. See the [Portal API
 manual](https://docs.cloudlab.us/advanced-topics.html) and its [OpenAPI
 source](https://gitlab.flux.utah.edu/emulab/portal-api/-/blob/master/openapi.json).
+
+A token is sent only to the address it was entered for. After a change of the **API address**, the
+CloudLab accounts show **Token needed**. Their servers and leases stay as they are, but until you
+enter an account's token again with **Edit**, the same one or another, CloudLab is asked nothing for
+its servers: no lease is extended and no experiment is deleted. The token of the account that
+auto-scaling uses can be entered only while auto-scaling is off. Once the former address is set
+again, the tokens entered for it are good again.
+
+From the change on, the overview, the list of servers and each server's page say of every lease that
+would be renewed that it is not, and lead to the account. `compute_operation_failing` is sent once
+for each such account within a minute, and repeated until the webhook takes it. It names
+the servers and when the first lease ends. The auto-scaling pool stops with **Account needs token**:
+it neither adds nor removes a server until the token is entered. A server that it was adding or
+removing at the change ends as `blocked`, so the pool then waits for **Try again** in its drawer.
 
 ## Chameleon bare-metal servers
 
@@ -975,6 +1002,7 @@ log has the type of an internal error under `compute_operation_failed`.
 | --- | --- |
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the CloudLab **API address** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes, or up to the time in **Read cloud leases every** for a read of a server; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit** on the **Cloud accounts** page, which checks the account and its servers again. |
+| The account needs its token again | The **API address** of CloudLab was changed, or it is not known which address the token was entered for. Nothing was sent. The operation is `blocked` (`credential_address_changed`). Enter the token with **Edit** on the **Cloud accounts** page, or [set the former address again](#the-cloudlab-api-endpoint), then retry the operation. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
@@ -1036,7 +1064,8 @@ or when half the renewal window is left if that is shorter, also while the
 provider refuses the account's credential. That alert names the cause, and when
 the server and everything that is only on it will be gone unless the lease is
 extended first. Trouble that begins that late sends only this one. A restart of
-the control plane may repeat either. Each new request reads the lease first and
+the control plane may repeat either. An account that needs its token again
+[has an alert of its own](#the-cloudlab-api-endpoint) at once. Each new request reads the lease first and
 asks for the current policy's horizon from the time it is made. It asks for
 nothing when the lease already ends later, when renewal was turned off
 meanwhile, or when the policy now allows less. Nothing is asked for a server
@@ -1046,9 +1075,10 @@ credential.
 A server's **Lease** tab says when its lease ends, what renews it and when that
 was last asked for. **Renewal** reads `Refused` after a request was refused, and
 `Paused` while the control plane asks for nothing, with the reason: the provider
-refuses the account's credential, or its last answer named no end. **Needs
-attention** on the Overview lists a lease whose renewal was refused, and one that
-ends within three days with nothing to renew it.
+refuses the account's credential, the account needs its token again, or the
+provider's last answer named no end. **Needs attention** on the Overview lists a
+lease whose renewal was refused, one whose account needs its token again, and one
+that ends within three days with nothing to renew it.
 
 **Extend now** asks for a longer lease by hand, by a number of hours or days from
 the present end, or until a date. Each request names a fixed end, so asking again
@@ -1067,6 +1097,10 @@ end.
 | `Forget` | Under **Removed**, over the list of servers, which says why, when and by whom each was taken out of use: deletes the record. A Host's record goes only when nothing depends on it. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
 | `Release server` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
 | `Remove server`, once no Host is at work | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). Ticking **The machine is gone** in the dialog, [where it is offered](operations.md#removing-a-server), ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
+
+**Servers** and a server's own page count its sandboxes as **Sandboxes** lists them:
+those running there and those stopped there. A sandbox that waits in its checkpoint
+is on no server.
 
 A Host held by a deployment drain shows `updating`; one paused here or through
 the `/drain` API shows `paused` and offers `Resume`.

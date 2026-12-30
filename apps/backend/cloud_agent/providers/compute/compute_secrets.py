@@ -10,14 +10,25 @@ import json
 from typing import Any, Protocol
 
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
+from cloud_agent.domain.compute import needs_token_reason
+from cloud_agent.domain.provider_address import provider_address
 from cloud_agent.settings import setting_env
 
 ENV_COMPUTE_SECRET_KEY = "AGENT_COMPUTE_SECRET_KEY"
 _DOMAIN = b"cloud-agent/compute-credentials/v1"
+#: The providers whose accounts all use one address, a setting that an administrator can change.
+ADDRESS_IN_SETTINGS = frozenset({"cloudlab"})
 
 
 class ComputeSecretError(Exception):
     """A safe error whose message contains no credential or ciphertext."""
+
+
+class CredentialElsewhere(ComputeSecretError):
+    """The credential was entered for another address than the one it is asked for."""
+
+    def __init__(self, entered_for: str | None) -> None:
+        super().__init__(needs_token_reason(entered_for)["message"])
 
 
 class ComputeConnectionReader(Protocol):
@@ -95,8 +106,12 @@ class ComputeSecretStore:
     #: authenticates and which credential its secret belongs to.
     CONFIGURATION_FIELDS = frozenset({"known_hosts", "auth_url", "application_credential_id"})
 
-    async def resolve(self, reference: str) -> str:
-        """Resolve a private key, API token, or one of a connection's verified settings."""
+    async def resolve(self, reference: str, *, address: str | None = None) -> str:
+        """Resolve a private key, API token, or one of a connection's verified settings.
+
+        A token whose provider has its address in the settings is given only for the ``address`` it
+        was entered for.
+        """
         connection_id, separator, field = reference.partition(":")
         if separator and field not in self.CONFIGURATION_FIELDS:
             raise ComputeSecretError("unsupported compute credential reference")
@@ -111,6 +126,10 @@ class ComputeSecretStore:
                     raise ComputeSecretError("verified SSH host keys have not been configured")
                 raise ComputeSecretError("compute connection setting has not been configured")
             return value
+        if record["provider_id"] in ADDRESS_IN_SETTINGS:
+            entered_for = record.get("entered_for")
+            if not entered_for or provider_address(entered_for) != provider_address(address):
+                raise CredentialElsewhere(entered_for)
         return self.decrypt(connection_id, record["provider_id"], record["secret_ciphertext"])
 
     def _require_cipher(self) -> CredentialCipher:
@@ -138,10 +157,10 @@ class ComputeSecretResolver:
             raise ComputeSecretError("deployment bundle is unavailable")
         return bytes(value)
 
-    async def resolve(self, ref: str) -> str:
+    async def resolve(self, ref: str, *, address: str | None = None) -> str:
         """Resolve a stored profile's input, or a registered connection's credential."""
         if not ref.startswith(self._PROFILE_PREFIX):
-            return await self._connections.resolve(ref)
+            return await self._connections.resolve(ref, address=address)
         parts = ref.split(":", 3)
         if len(parts) < 3:
             raise ComputeSecretError("deployment credential reference is not configured")

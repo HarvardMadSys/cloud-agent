@@ -570,13 +570,25 @@ parts      composer, conversation, trajectory, workspace and the like
 task       task records and reads that several parts share
 ui         controls, without feature code
 platform   API client, session, text, theme, browser storage
+design     colours, fonts and the styles of controls
 ```
 
 `src/config/layers.json` in the web app lists the folders of each layer and the
-imports that were against the order when it was introduced. The test beside it
-fails on a new one and on a line that is no longer needed. Do not add to the
-list: move what both sides need to a lower layer, or pass it in. A feature has
-no index file, so that a page loads only the modules it names.
+imports that stay against the order, each with why it stays and what would have
+to change for it to go. The test beside it fails on an import that is not
+listed, on a line without such a reason, and on a line whose import is gone. A
+feature has no index file, so that a page loads only the modules it names.
+
+Instead of adding a line, move what both sides need to a lower layer, or pass it
+in. A new line has to show three things:
+
+1. Moving the file, or the piece that is read, does not help. Look at what it
+   imports and at what imports it: from its new folder, at least as many of
+   those imports would be against the order.
+2. The import is only of a type, or loads its part on demand, or stands in the
+   one place where two features meet. It adds nothing to what a page downloads
+   first.
+3. The reason names what would have to change for the line to go.
 
 `JobDetail.tsx` in `job-detail/` composes the job page from the modules beside
 it:
@@ -607,9 +619,11 @@ and load its code when the control that opens it appears.
 `e2e/first-load.spec.ts` fails when the scripts of New task or of a task page
 grow past their limit.
 
-The shell's modules are in one file, which every page under `(agents)` loads.
-`sendShellOnce` in `next.config.js` puts them there. Without it, Next.js sends a
-module that the shell shares with a page in the files of both.
+The root layout, the shell under `(agents)` and the layout of the admin console
+each have one file with their modules, which every page in them loads.
+`sendLayoutsOnce` in `next.config.js` puts them there. Without it, Next.js sends a
+module that a layout shares with a page in the files of both, and
+`e2e/first-load.spec.ts` fails.
 
 The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the
 dictionaries that every page needs, and `agents.ts` those that every page under
