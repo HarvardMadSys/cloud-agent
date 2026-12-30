@@ -10,6 +10,7 @@ import {
   openView,
   view,
 } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { answer, at, attempt, call, ends, opens, setUp, tells, text } from './turns';
 
@@ -383,9 +384,6 @@ test.describe('on a phone', () => {
     await configure(request, { attempts: [withSubagent(30)] });
     await page.goto('/source');
     await openView(page, 'trajectory');
-    // Safari's scroll anchoring would move the list once more. Chromium only shows the style.
-    const section = page.getByRole('region', { name: 'Trajectory', exact: true });
-    await expect(section).toHaveCSS('overflow-anchor', 'none');
     const list = page.getByRole('region', { name: 'trajectory', exact: true });
     const read = page.locator('[data-step-key]').filter({ hasText: 'file12.py' });
     const agents = page.getByRole('combobox', { name: 'Show steps from' });
@@ -403,6 +401,33 @@ test.describe('on a phone', () => {
     await page.getByRole('option', { name: 'All agents' }).click();
     await expect(row(page, 0)).toBeAttached();
     expect((await box(read)).y).toBeCloseTo(then.y, 0);
+  });
+
+  test('the row that is read stays under the header as the overview opens and closes', async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { attempts: [withSubagent(30)] });
+    await page.goto('/source');
+    await openView(page, 'trajectory');
+    const list = page.getByRole('region', { name: 'trajectory', exact: true });
+    // The header grows once as the tab opens.
+    await expect(page.getByRole('combobox', { name: 'Show steps from' })).toBeVisible();
+    await settled(page.locator('body'));
+    await list.evaluate((node) => node.scrollTo(0, 272));
+    const header = page.locator('[data-trajectory-header]');
+    const read = page.locator('[data-step-key]').filter({ hasText: 'file12.py' });
+    const below = async () =>
+      (await box(read)).y - (await box(header)).y - (await box(header)).height;
+    const [before, closed] = [await below(), (await box(header)).height];
+    const overview = header.getByRole('button', { name: /overview/i }).first();
+
+    await overview.click();
+    await expect.poll(async () => (await box(header)).height).toBeGreaterThan(closed + 100);
+    await expect.poll(below).toBeCloseTo(before, 0);
+    await overview.click();
+    await expect.poll(async () => (await box(header)).height).toBeCloseTo(closed, 0);
+    await expect.poll(below).toBeCloseTo(before, 0);
   });
 });
 

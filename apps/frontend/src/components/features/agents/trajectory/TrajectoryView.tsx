@@ -297,8 +297,8 @@ export function TrajectoryView({
 
   return (
     // Without `space-y-*`, here and around it: that rule has the browser work out the style of
-    // every row again when one is put among them. Without scroll anchoring: `useTrajectoryScroll`
-    // holds the reader's place, and on a phone the browser would add a scroll of its own.
+    // every row again when one is put among them. Without scroll anchoring: on a phone the
+    // browser would scroll as the overview opens, and take the rows that are read behind it.
     <section
       ref={scroll.sectionRef}
       aria-label={t('trajectory.region')}
