@@ -1,8 +1,9 @@
 """The retained workspace: files, terminals and git state, through the sandbox manager.
 
-A request opens the chat's workspace (`application.chat_workspace`, and for a terminal
-`application.chat_terminals`) and asks its host. An attached terminal's input, resize and kill go
-through `_terminal_control`: one read, and no registration, since none can start the container.
+A request opens the chat's workspace (`application.workspace.chat_workspace`, and for a terminal
+`application.workspace.chat_terminals`) and asks its host. An attached terminal's input, resize
+and kill go through `_terminal_control`: one read, and no registration, since none can start the
+container.
 """
 
 from __future__ import annotations
@@ -42,13 +43,16 @@ from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import as_http_exception, typed_error
 from cloud_agent.api.services import ApiServices
-from cloud_agent.application.chat_terminals import (
+from cloud_agent.application.conversation_access import Denied, environment_access, require_allowed
+from cloud_agent.application.models.kept_logins import keep_terminal_sign_in, keeps_sign_in
+from cloud_agent.application.models.subscriptions import subscription_offer
+from cloud_agent.application.workspace.chat_terminals import (
     TerminalAccess,
     attached_terminal_host,
     open_terminals,
     require_terminal_repositories,
 )
-from cloud_agent.application.chat_workspace import (
+from cloud_agent.application.workspace.chat_workspace import (
     NO_LIVE_HOST,
     ChatWorkspace,
     NoWorkspaceHost,
@@ -58,10 +62,7 @@ from cloud_agent.application.chat_workspace import (
     require_workspace_started,
     workspace_missing,
 )
-from cloud_agent.application.conversation_access import Denied, environment_access, require_allowed
-from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
-from cloud_agent.application.subscriptions import subscription_offer
-from cloud_agent.application.workspace_repositories import (
+from cloud_agent.application.workspace.workspace_repositories import (
     open_repositories,
     require_every_repository,
 )

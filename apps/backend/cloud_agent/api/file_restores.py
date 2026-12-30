@@ -16,15 +16,15 @@ from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.chat_workspace import (
+from cloud_agent.application.workspace.chat_workspace import (
     ChatWorkspace,
     WorkspaceNotReady,
     host_failure,
     require_files_ready,
     require_workspace_sandbox,
 )
-from cloud_agent.application.file_restores import record_ended_restore
-from cloud_agent.application.workspace_repositories import require_every_repository
+from cloud_agent.application.workspace.file_restores import record_ended_restore
+from cloud_agent.application.workspace.workspace_repositories import require_every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.logging_utils import get_logger

@@ -15,7 +15,7 @@ from cloud_agent_shared.contract.manager_terminals import (
 if TYPE_CHECKING:
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.terminal_coordination")
 
 
 async def resume_settled_terminal(

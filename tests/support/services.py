@@ -14,8 +14,8 @@ from cloud_agent.accounts.mail_retries import MailRetries
 from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.api._admitted_bodies import LargeBodies
 from cloud_agent.api.services import ApiServices
-from cloud_agent.application.chat_terminals import TerminalAccess
 from cloud_agent.application.profiling_control import PolicySnapshots
+from cloud_agent.application.workspace.chat_terminals import TerminalAccess
 from cloud_agent.mcp.catalog import McpCatalog
 from cloud_agent.relays.model.key_checks import KeyChecks
 from cloud_agent.relays.model.services import ModelRelayServices

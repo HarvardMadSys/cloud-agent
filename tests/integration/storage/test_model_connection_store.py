@@ -16,7 +16,10 @@ from tests.support.model_connections import (
     use_test_cipher,
 )
 
-from cloud_agent.application.model_connections import bind_residency_access, new_connection_id
+from cloud_agent.application.models.model_connections import (
+    bind_residency_access,
+    new_connection_id,
+)
 from cloud_agent.domain.model_connections import ModelConnectionConflict
 from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import ModelConnectionAccess

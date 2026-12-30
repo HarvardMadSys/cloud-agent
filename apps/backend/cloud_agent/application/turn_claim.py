@@ -28,11 +28,15 @@ from cloud_agent.application.conversation_access import (
     chat_repository_access,
     require_allowed,
 )
-from cloud_agent.application.kept_logins import claim_kept_login
-from cloud_agent.application.model_connections import claim_model_connection
+from cloud_agent.application.integrations.ssh_servers import (
+    build_ssh_access,
+    servers_for_thread,
+    ssh_key_cipher,
+)
+from cloud_agent.application.models.kept_logins import claim_kept_login
+from cloud_agent.application.models.model_connections import claim_model_connection
 from cloud_agent.application.prompt_injections import claim_prompt
-from cloud_agent.application.sandbox_incidents import sandbox_notes
-from cloud_agent.application.ssh_servers import build_ssh_access, servers_for_thread, ssh_key_cipher
+from cloud_agent.application.workspace.sandbox_incidents import sandbox_notes
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import FAILED

@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
-from cloud_agent.application.model_connection_anthropic import (
+from cloud_agent.application.models.model_connection_anthropic import (
     MessagesTurn,
     anthropic_headers,
     messages_event,
@@ -44,7 +44,7 @@ from cloud_agent.application.model_connection_anthropic import (
     models_url,
     settle_messages,
 )
-from cloud_agent.application.model_connection_stream import (
+from cloud_agent.application.models.model_connection_stream import (
     CheckStop,
     StreamedCall,
     StreamedTurn,
@@ -54,7 +54,7 @@ from cloud_agent.application.model_connection_stream import (
     require_event_stream,
     sse_events,
 )
-from cloud_agent.application.model_sign_in_secret import add_secret
+from cloud_agent.application.models.model_sign_in_secret import add_secret
 from cloud_agent.domain.model_connections import FAILED, SUPPORTED, UNSUPPORTED
 from cloud_agent.domain.operator_models import entry_context_length
 from cloud_agent.logging_utils import get_logger
@@ -85,7 +85,7 @@ from cloud_agent_shared.ssh_access import SshAccessError, require_public_ipv4
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Coroutine, Iterable, Sequence
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.model_connection_check")
 
 #: How many checks one owner may run in an hour, across replicas.
 CHECKS_PER_HOUR = 20

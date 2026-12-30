@@ -32,7 +32,7 @@ from cloud_agent.accounts.config import (
     session_cookie_is_secure,
 )
 from cloud_agent.application.accounts import SignedIn, refuse_unusable_account
-from cloud_agent.application.model_sign_in import NoAnswer, bounded_request, pkce_pair
+from cloud_agent.application.models.model_sign_in import NoAnswer, bounded_request, pkce_pair
 from cloud_agent.domain.accounts import IdentifierTaken, ProviderLinkKept, ProviderLinkTaken
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (

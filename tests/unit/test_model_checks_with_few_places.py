@@ -19,12 +19,12 @@ import httpx
 import pytest
 from tests.support.virtual_clock import VirtualClockLoop
 
-from cloud_agent.application import (
+from cloud_agent.application.models import (
     model_connection_check as checks,
     model_connection_save as saving,
 )
-from cloud_agent.application.model_connection_efforts import EffortRead
-from cloud_agent.application.model_connection_save import SAVE_TIMEOUT_S
+from cloud_agent.application.models.model_connection_efforts import EffortRead
+from cloud_agent.application.models.model_connection_save import SAVE_TIMEOUT_S
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable

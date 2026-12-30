@@ -18,7 +18,7 @@ from cloud_agent.api.mcp_connections_shared import (
     _not_found,
     _require_store,
 )
-from cloud_agent.application.mcp_binding_selection import prepare_bindings
+from cloud_agent.application.integrations.mcp_binding_selection import prepare_bindings
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.models import CapabilityKind, ConnectionStatus, ExecutionLocation, ToolPolicy
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection

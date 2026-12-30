@@ -9,8 +9,8 @@ from typing import Any
 import httpx
 import pytest
 
-from cloud_agent.application import model_connection_check
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models import model_connection_check
+from cloud_agent.application.models.model_connection_check import (
     CheckStop,
     ListedModel,
     check_connection,

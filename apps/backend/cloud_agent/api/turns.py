@@ -87,7 +87,7 @@ from cloud_agent_shared.storable_fields import DbInteger
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.storage.assembly import Storage
 

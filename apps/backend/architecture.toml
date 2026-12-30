@@ -53,7 +53,7 @@ modules = [
     # SMTP to the administrator's mail server, which is no HTTP.
     "accounts.mail",
     # One TCP connection to an owner's server, at the public IPv4 address checked just before.
-    "application.ssh_servers",
+    "application.integrations.ssh_servers",
     # The AWS SDK and the Sigstore library, which bring their own HTTP clients.
     "sandbox_archive.sandbox_archive",
     "providers.compute.sandbox_provenance",
