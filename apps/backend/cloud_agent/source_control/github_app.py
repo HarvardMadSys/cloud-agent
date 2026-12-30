@@ -23,6 +23,7 @@ import httpx
 import jwt
 
 from cloud_agent.domain.github_app_key import key_text, load_app_key
+from cloud_agent.domain.provider_address import provider_address
 from cloud_agent.domain.source_control import github_api_url_is_usable, is_ref_name
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
@@ -897,9 +898,14 @@ class GitHubAppCredentials:
         )
 
     @property
+    def api_address(self) -> str:
+        """Where requests go, as a user's account keeps it beside the token."""
+        return provider_address(self._config.api_base)
+
+    @property
     def serves_github_com(self) -> bool:
         """Whether the user tokens held here are github.com's, and not another GitHub server's."""
-        return self._config.api_base.rstrip("/") == GITHUB_API
+        return self.api_address == GITHUB_API
 
     def cached_moved_repository(
         self, user_id: str, installation_ids: tuple[int, ...], repo: str

@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from cloud_agent.api import skills
-from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
+from cloud_agent.source_control.github_app import GITHUB_API, AppConfig, GitHubAppCredentials
 from cloud_agent.source_control.source_control import SourceControlError
 
 _URL = "https://github.com/example/skills/blob/main/review/SKILL.md"
@@ -52,7 +52,11 @@ async def _import(
     monkeypatch, github: _GitHub, *, stored: str | None = "sealed:ghu_owner", **config
 ) -> SimpleNamespace:
     """Preview the skill as a user whose App installations do not cover its repository."""
-    account = {"access_token_ciphertext": stored, "access_expires_at": None}
+    account = {
+        "access_token_ciphertext": stored,
+        "access_expires_at": None,
+        "connected_to": GITHUB_API,
+    }
     store = SimpleNamespace(
         list_repo_grants=AsyncMock(return_value=[]),
         get_github_account=AsyncMock(return_value=account),

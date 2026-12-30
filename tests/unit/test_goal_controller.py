@@ -16,6 +16,8 @@ from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.settings import integer_setting
+from cloud_agent.source_control.entitlement import GitHubReconnectRequired, RepoWithheld
+from cloud_agent.source_control.github_user_token import ADDRESS_CHANGED
 from cloud_agent.storage.repositories.goals import _action_columns
 
 pytestmark = pytest.mark.asyncio
@@ -641,22 +643,26 @@ async def test_a_goal_on_a_renamed_repository_pauses_with_its_present_name(monke
     assert "no longer has access" not in store.goal["pause_detail"]
 
 
-async def test_a_goal_on_a_withheld_repository_pauses_with_the_reason(monkeypatch):
+@pytest.mark.parametrize(
+    ("refusal", "reason"),
+    [
+        (RepoWithheld, "Sign in to 'team'."),
+        (GitHubReconnectRequired, ADDRESS_CHANGED),
+    ],
+)
+async def test_a_goal_that_its_owner_can_bring_back_pauses_with_the_reason(
+    monkeypatch, refusal, reason
+):
     from unittest.mock import AsyncMock
-
-    from cloud_agent.source_control.entitlement import RepoWithheld
 
     monkeypatch.setattr(
         "cloud_agent.application.conversation_access.require_entitled_repo",
-        AsyncMock(side_effect=RepoWithheld("Sign in to 'team'.")),
+        AsyncMock(side_effect=refusal(reason)),
     )
     store, _ = _finished_round_store()
 
     assert await _consume(store) == "pause"
-    assert (store.goal["pause_reason"], store.goal["pause_detail"]) == (
-        "access_denied",
-        "Sign in to 'team'.",
-    )
+    assert (store.goal["pause_reason"], store.goal["pause_detail"]) == ("access_denied", reason)
 
 
 async def test_a_withdrawn_agent_access_pauses_the_goal_instead_of_queueing(monkeypatch):
