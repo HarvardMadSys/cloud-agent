@@ -1522,7 +1522,7 @@ records still open, with less detail:
 
 ### The last two unused MCP columns are dropped
 
-`0212_drop_unused_mcp_columns` drops `request_timeout_s` of
+`0213_drop_unused_mcp_columns` drops `request_timeout_s` of
 `agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which nothing
 reads or writes. Their values are deleted for good. Every connection already uses
 the setting **MCP request timeout (seconds)**. The downgrade puts the columns back,
