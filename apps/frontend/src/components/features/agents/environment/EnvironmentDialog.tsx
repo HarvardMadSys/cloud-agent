@@ -140,7 +140,8 @@ export function EnvironmentDialog({
   } = useAction<EnvironmentRequest>((cause) => say(t, failure(cause, 'common.failed')));
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [confirmingClose, setConfirmingClose] = useState(false);
+  // While it asks whether to discard unsaved changes, with the link to follow once they are.
+  const [closing, setClosing] = useState<{ go?: () => void } | null>(null);
   const [importing, setImporting] = useState(false);
   const [dotenv, setDotenv] = useState('');
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -171,9 +172,9 @@ export function EnvironmentDialog({
   const importToggle = useRef<HTMLButtonElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
 
-  function requestClose() {
+  function requestClose(go?: () => void) {
     if (busy !== false) return;
-    if (dirty) setConfirmingClose(true);
+    if (dirty) setClosing({ go });
     else onClose();
   }
 
@@ -341,7 +342,7 @@ export function EnvironmentDialog({
       closeLabel={t('environment.close')}
       // It asks before it drops a change.
       closeOnScrim
-      onClose={requestClose}
+      onClose={() => requestClose()}
       busy={busy !== false}
       initialFocus={
         isNew && !global ? '[data-environment-name]' : '[role="tab"][aria-selected="true"]'
@@ -358,10 +359,10 @@ export function EnvironmentDialog({
               githubConnected={githubConnected}
               teams={teams}
               change={change}
-              onLeave={(event) => {
+              onLeave={(event, go) => {
                 if (!dirty) return;
                 event.preventDefault();
-                requestClose();
+                requestClose(go);
               }}
             />
           )}
@@ -392,9 +393,12 @@ export function EnvironmentDialog({
       }
       footer={
         <EnvironmentDialogFooter
-          confirmingClose={confirmingClose}
-          setConfirmingClose={setConfirmingClose}
-          onClose={onClose}
+          confirmingClose={closing !== null}
+          onKeepEditing={() => setClosing(null)}
+          onDiscard={() => {
+            onClose();
+            closing?.go?.();
+          }}
           error={error}
           dirty={dirty}
           saved={saved}

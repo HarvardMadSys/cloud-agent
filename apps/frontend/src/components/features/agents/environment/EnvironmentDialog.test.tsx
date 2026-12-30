@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  AppRouterContext,
+  type AppRouterInstance,
+} from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import {
@@ -704,38 +710,90 @@ describe('typing while a request is out', () => {
 
 describe('a new environment without GitHub', () => {
   const connect = () => screen.getByRole('link', { name: 'temporaryWorkspace.connect' });
+  const push = vi.fn();
+  const onClose = vi.fn();
+  const router = { push, prefetch: () => Promise.resolve() };
+  // Outside the app a link finds its router in the one context, and `useRouter` in the other.
   const openNew = (props: { repos?: string[]; githubConnected?: boolean }) =>
     render(
-      <EnvironmentDialog
-        initial={{ ...config, id: null, repo: '', name: '', revision: 0 }}
-        globals={globals}
-        onSaved={vi.fn()}
-        onClose={vi.fn()}
-        {...props}
-      />,
+      <RouterContext.Provider value={router as unknown as NextRouter}>
+        <AppRouterContext.Provider value={router as unknown as AppRouterInstance}>
+          <EnvironmentDialog
+            initial={{ ...config, id: null, repo: '', name: '', revision: 0 }}
+            globals={globals}
+            onSaved={vi.fn()}
+            onClose={onClose}
+            {...props}
+          />
+        </AppRouterContext.Provider>
+      </RouterContext.Provider>,
     );
+  const type = () =>
+    fireEvent.change(screen.getByPlaceholderText('environment.namePlaceholder'), {
+      target: { value: 'Dev' },
+    });
+  const question = () => screen.queryByText('environment.discardConfirm');
+  const answer = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const pagesOpened = () => push.mock.calls.map(([page]) => page);
 
   it('leads to where GitHub is connected, instead of an empty list', () => {
     openNew({ githubConnected: false });
     expect(connect()).toHaveAttribute('href', '/settings/integrations');
     expect(screen.queryByLabelText('environment.repository')).toBeNull();
-    // Nothing is typed yet, so the link is followed.
-    connect().addEventListener('click', (event) => {
-      expect(event.defaultPrevented).toBe(false);
-      event.preventDefault();
-    });
-    fireEvent.click(connect());
-    expect(screen.queryByText('environment.discardConfirm')).toBeNull();
   });
 
-  it('asks before the link drops what was typed', () => {
+  it('goes straight there while nothing is typed', () => {
     openNew({ githubConnected: false });
-    fireEvent.change(screen.getByPlaceholderText('environment.namePlaceholder'), {
-      target: { value: 'Dev' },
-    });
-    expect(fireEvent.click(connect())).toBe(false);
-    expect(screen.getByText('environment.discardConfirm')).toBeInTheDocument();
+    fireEvent.click(connect());
+    expect(question()).toBeNull();
+    expect(pagesOpened()).toEqual(['/settings/integrations']);
   });
+
+  it('asks before the link drops what was typed, and goes there once it is discarded', () => {
+    openNew({ githubConnected: false });
+    type();
+    fireEvent.click(connect());
+    expect(question()).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    answer('environment.discard');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(pagesOpened()).toEqual(['/settings/integrations']);
+  });
+
+  it.each([
+    ['Keep editing, then Escape', () => answer('environment.keepEditing')],
+    ['Escape while it asks', () => {}],
+  ])('only closes after %s', (_, first) => {
+    openNew({ githubConnected: false });
+    type();
+    fireEvent.click(connect());
+    first();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(question()).toBeInTheDocument();
+    answer('environment.discard');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it.each(['ctrlKey', 'metaKey', 'shiftKey'])(
+    'leaves a press with %s, which opens another tab or window, to the browser',
+    (key) => {
+      openNew({ githubConnected: false });
+      type();
+      let cancelled: boolean | undefined;
+      const browser = (event: Event) => {
+        cancelled = event.defaultPrevented;
+        event.preventDefault();
+      };
+      window.addEventListener('click', browser);
+      fireEvent.click(connect(), { [key]: true });
+      window.removeEventListener('click', browser);
+      expect(cancelled).toBe(false);
+      expect(question()).toBeNull();
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ['GitHub is connected', { githubConnected: true }],

@@ -15,8 +15,8 @@ import type { EnvironmentRequest, Perform } from './environmentRequest';
  */
 export function EnvironmentDialogFooter({
   confirmingClose,
-  setConfirmingClose,
-  onClose,
+  onKeepEditing,
+  onDiscard,
   error,
   dirty,
   saved,
@@ -32,8 +32,8 @@ export function EnvironmentDialogFooter({
 }: {
   /** Whether closing waits for the answer to whether to discard unsaved changes. */
   confirmingClose: boolean;
-  setConfirmingClose: (confirming: boolean) => void;
-  onClose: () => void;
+  onKeepEditing: () => void;
+  onDiscard: () => void;
   error: string | null;
   /** Whether the dialog holds changes not yet saved. */
   dirty: boolean;
@@ -58,8 +58,8 @@ export function EnvironmentDialogFooter({
       {confirmingClose ? (
         <>
           <p className="mr-auto text-sm text-foreground">{t('environment.discardConfirm')}</p>
-          <Button onClick={() => setConfirmingClose(false)}>{t('environment.keepEditing')}</Button>
-          <Button look="primary" onClick={onClose}>
+          <Button onClick={onKeepEditing}>{t('environment.keepEditing')}</Button>
+          <Button look="primary" onClick={onDiscard}>
             {t('environment.discard')}
           </Button>
         </>

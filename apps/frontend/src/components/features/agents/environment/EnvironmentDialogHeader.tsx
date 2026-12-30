@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
-import type { MouseEvent } from 'react';
+import Link, { type LinkProps } from 'next/link';
+import { useRouter } from 'next/navigation';
 import { FormField, FIELD_LABEL } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
@@ -33,6 +33,27 @@ export function withChoicesOffered(
   return { ...value, repo: initial.repo || stillOffered(value.repo, repos), team };
 }
 
+/**
+ * A link out of the dialog is about to be followed. `preventDefault` keeps the dialog, and `go`
+ * then follows the link after all. A press that opens another tab leaves nothing and is not told.
+ */
+type Leave = (event: Parameters<NonNullable<LinkProps['onNavigate']>>[0], go: () => void) => void;
+
+function ConnectGitHub({ onLeave }: { onLeave: Leave }) {
+  const t = useT();
+  const router = useRouter();
+  const href = '/settings/integrations';
+  return (
+    <Link
+      href={href}
+      onNavigate={(event) => onLeave(event, () => router.push(href))}
+      className="ui-link"
+    >
+      {t('temporaryWorkspace.connect')}
+    </Link>
+  );
+}
+
 /** Without GitHub there is nothing to choose from: a way to connect it takes the list's place. */
 function RepositoryField({
   value,
@@ -45,16 +66,14 @@ function RepositoryField({
   repos: string[];
   githubConnected: boolean;
   onChange: (repo: string) => void;
-  onLeave: (event: MouseEvent) => void;
+  onLeave: Leave;
 }) {
   const t = useT();
   if (!githubConnected && !repos.length)
     return (
       <div className="space-y-1.5 text-sm">
         <p className={FIELD_LABEL}>{t('environment.repository')}</p>
-        <Link href="/settings/integrations" onClick={onLeave} className="ui-link">
-          {t('temporaryWorkspace.connect')}
-        </Link>
+        <ConnectGitHub onLeave={onLeave} />
       </div>
     );
   return (
@@ -99,8 +118,7 @@ export function EnvironmentFields({
   /** Teams a new environment may be created for. */
   teams: EnvironmentTeam[];
   change: (next: EnvironmentConfig) => void;
-  /** Follows a link to another page. */
-  onLeave: (event: MouseEvent) => void;
+  onLeave: Leave;
 }) {
   const t = useT();
   return (
