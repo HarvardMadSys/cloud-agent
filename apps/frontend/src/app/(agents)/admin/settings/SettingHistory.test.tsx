@@ -164,12 +164,12 @@ describe('the history of a setting', () => {
     expect(documents[0].changes).toEqual({ [TURNS]: null });
   });
 
-  it('says of a secret only that it was set, replaced or removed', async () => {
+  it('says of a secret only that it was set, replaced or cleared', async () => {
     const server = settingsServer();
     for (const value of ['first', 'second', null]) save(server, { serper_api_key: value });
     await open('/admin/settings/integrations', server);
     const drawer = await openHistory('Serper API key');
-    expect(values(drawer)).toEqual([`Removed${BY_ADA}`, `Replaced${BY_ADA}`, `Set${BY_ADA}`]);
+    expect(values(drawer)).toEqual([`Cleared${BY_ADA}`, `Replaced${BY_ADA}`, `Set${BY_ADA}`]);
   });
 
   it('shows the start of a text that was too long to keep, without a way back to it', async () => {

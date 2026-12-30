@@ -343,6 +343,20 @@ describe('a save whose answer was lost', () => {
     expect(valueOf(server, NAME)).toBe('Team Agent');
   });
 
+  it('does not say that the page shows all of it where a part is stored', async () => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    enter(TEAM, 'Lab');
+    losesAnswer(() => elsewhere(server, { [NAME]: 'Team Agent' }));
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(NOT_THERE);
+    expect(dialog).toHaveTextContent('Organization name');
+    expect(screen.queryByText(LOST)).toBeNull();
+    expect(screen.queryByText(/^\d settings? saved/)).toBeNull();
+  });
+
   it('keeps the words of a control plane that did answer', async () => {
     await open(settingsServer());
     enter(NAME, 'Team Agent');
@@ -358,8 +372,8 @@ describe('a save whose answer was lost', () => {
 
   it.each([
     ['which was made', (server: Server, change: Sent) => server.save(change, ME), 'Changed back'],
-    ['which was not made', () => undefined, NOT_THERE],
-    ['which nothing tells', () => read.mockRejectedValue(noAnswer()), UNREAD],
+    ['which was not made', () => undefined, `Undo: ${NOT_THERE}`],
+    ['which nothing tells', () => read.mockRejectedValue(noAnswer()), `Undo: ${UNREAD}`],
   ])('of Undo is told in the same way: %s', async (_what, made, said) => {
     const server = settingsServer();
     await open(server);
