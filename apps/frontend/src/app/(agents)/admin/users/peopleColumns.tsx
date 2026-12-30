@@ -113,7 +113,7 @@ function When({ value, never }: { value: string | null | undefined; never: Trans
 const ACCESS = 'w-[19%] list-narrow:w-[max(17cqw,100px)]';
 const ACCOUNT = 'w-[15%] list-narrow:w-[max(16cqw,116px)]';
 const TEAMS = 'w-[12%] list-narrow:w-[max(14cqw,92px)]';
-const TIME = 'w-[14%] list-narrow:w-[max(16cqw,120px)]';
+const TIME = 'w-[14%] list-narrow:w-[max(16cqw,126px)]';
 
 const lastSignIn = (t: Translator): ListColumn<AccountEntry> => ({
   key: 'signIn',
