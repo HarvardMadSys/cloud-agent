@@ -512,7 +512,9 @@ remaining administrator work:
    and `refs/heads/main` for CI. Publication and the
    [fast-forward to `main`](../../.github/workflows/sync-main.yml) need no
    self-hosted runner, so leave them out. Deny pull-request merge and head
-   refs and every other workflow file.
+   refs and every other workflow file. That also shuts out this repository's
+   own pull requests, whose general jobs use `chameleon` today, so first change
+   the `general` output of `Classify Changes` back to `ubuntu-24.04` for them.
 3. Until then, require approval for fork workflows from every external
    contributor, not only first-time ones.
 4. Verify with an untrusted fork that edits a workflow to request a persistent

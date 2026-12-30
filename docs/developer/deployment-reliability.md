@@ -1,8 +1,8 @@
 # Deployment failure checks and queue monitoring
 
-Every activation must pass the exact-SHA readiness fence. The control-plane
-wait allows 900 seconds (`SHARED_READY_TIMEOUT`) for cold host builds; host-local
-checks keep a 120-second budget after the build. When an Actions deployment sets
+Every activation must pass the exact-SHA readiness fence. The control plane's
+wait for a host and the host's own checks after its build each allow 900
+seconds by default (`SHARED_READY_TIMEOUT`). When an Actions deployment sets
 `DEPLOY_PEER_JOB`, [`deploy/watch_peer.py`](../../deploy/watch_peer.py) watches
 the peer host job in the current run attempt during the read-only readiness
 wait. A failed or cancelled peer ends the wait and removes its one-off

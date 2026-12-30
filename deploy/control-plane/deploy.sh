@@ -210,7 +210,7 @@ WEB_PORT="$(from_env AGENT_WEB_PORT)";          WEB_PORT="${WEB_PORT:-3002}"
 EDGE_PORT="$(from_env AGENT_EDGE_PORT)";        EDGE_PORT="${EDGE_PORT:-3003}"
 ACTIVE_SERVICES="$(compose config --services)"
 
-# The address a relay is published on, when it is not every one.
+# The address a service is published on, when it is not every one.
 probe_host() {
   local bind; bind="$(from_env "$1")"
   case "${bind}" in
@@ -347,15 +347,15 @@ ensure_bootstrap_listeners() {
   if [ "${#missing[@]}" -gt 0 ]; then
     log "starting missing target services for parallel host readiness: ${missing[*]}"
     # The host's readiness probes both, and the full `up` that would start them
-    # waits for that readiness. Both are loopback-bound; web stays down until
-    # the gate.
+    # waits for that readiness. Both are loopback-bound by default; web
+    # stays down until the gate.
     compose up -d --no-deps "${BOOTSTRAP_SERVICES[@]}"
     printf '%s\n' "${BOOTSTRAP_SERVICES[@]}" > "${BOOTSTRAP_RECORD}"
     if [ -z "${RUNNING_CONTROL_ID}" ]; then
-      wait_for "bootstrap control plane" "http://127.0.0.1:${CP_PORT}/healthz"
+      wait_for "bootstrap control plane" "http://$(probe_host AGENT_CONTROL_PLANE_BIND):${CP_PORT}/healthz"
     fi
     if [ -z "${RUNNING_MCP_ID}" ]; then
-      wait_for "bootstrap MCP relay" "http://127.0.0.1:${MCP_PORT}/healthz"
+      wait_for "bootstrap MCP relay" "http://$(probe_host AGENT_MCP_RELAY_BIND):${MCP_PORT}/healthz"
     fi
   fi
 }
@@ -409,8 +409,8 @@ fi
 export AGENT_WEB_DEPLOYED_AT
 compose up -d --remove-orphans
 
-wait_for "control plane" "http://127.0.0.1:${CP_PORT}/healthz"
-wait_for "MCP relay"     "http://127.0.0.1:${MCP_PORT}/healthz"
+wait_for "control plane" "http://$(probe_host AGENT_CONTROL_PLANE_BIND):${CP_PORT}/healthz"
+wait_for "MCP relay"     "http://$(probe_host AGENT_MCP_RELAY_BIND):${MCP_PORT}/healthz"
 if grep -qx model-relay <<<"${ACTIVE_SERVICES}"; then
   wait_for "model relay" "http://$(probe_host AGENT_MODEL_RELAY_BIND):${MODEL_PORT}/healthz"
 fi
@@ -419,7 +419,7 @@ if grep -qx github-relay <<<"${ACTIVE_SERVICES}"; then
   # over TLS is its liveness. Its certificate is for github.com, not this host.
   wait_for "GitHub relay" "https://$(probe_host AGENT_GITHUB_RELAY_BIND):${GITHUB_PORT}/" --insecure
 fi
-wait_for "web"           "http://127.0.0.1:${WEB_PORT}/"
+wait_for "web"           "http://$(probe_host AGENT_WEB_BIND):${WEB_PORT}/"
 if grep -qx edge <<<"${ACTIVE_SERVICES}"; then
   # Compose recreates a service when its definition changes, not when a file it
   # mounts does, and a replaced file is a new inode the running container never
@@ -431,8 +431,8 @@ if grep -qx edge <<<"${ACTIVE_SERVICES}"; then
     log "restarting edge to load its new configuration"
     compose restart edge
   fi
-  wait_for "edge web route" "http://127.0.0.1:${EDGE_PORT}/"
-  wait_for "edge API route" "http://127.0.0.1:${EDGE_PORT}/api/healthz"
+  wait_for "edge web route" "http://$(probe_host AGENT_EDGE_BIND):${EDGE_PORT}/"
+  wait_for "edge API route" "http://$(probe_host AGENT_EDGE_BIND):${EDGE_PORT}/api/healthz"
 fi
 
 # Last and only on success: operators read these to see what is running.

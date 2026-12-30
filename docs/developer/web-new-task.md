@@ -206,14 +206,14 @@ not stored, not given to agents, and not affected by memory settings.
 ### Memory
 
 A memory is one English sentence in one of two scopes: user memory applies to
-every project, and project memory to one repository, where it takes
-precedence. Agents call `memory_save`, `memory_update` and `memory_delete` on
-the platform's MCP endpoint, saving to the task's repository unless told the
+every project, and project memory to one repository or one named project,
+where it takes precedence. Agents call `memory_save`, `memory_update` and `memory_delete` on
+the platform's MCP endpoint, saving to the task's repository or named project unless told the
 rule applies everywhere. Updating or deleting archives the old memory. Each
 write checks that the task's attempt is still the running one.
 
-When a task starts, the control plane adds the repository's and the user's
-active memories ahead of the request, up to 12,000 characters, repository
+When a task starts, the control plane adds the repository's or named project's and the user's
+active memories ahead of the request, up to 12,000 characters, project
 memories and the most recently edited first. Each scope has its own switch.
 A scope holds up to 30 active memories of at most 240 characters. When it is
 full, an imported memory is archived first, the least recently used, and then
@@ -224,27 +224,27 @@ and final punctuation aside: adding it again returns the one saved, and an edit,
 restore or approval that would repeat one is refused with `memory_exists` (409).
 
 Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
-A repository takes them until its owner turns off its **Import Claude Code
+A repository or named project takes them until its owner turns off its **Import Claude Code
 notes** switch, which is on by default. Anything that runs in a chat's sandbox
 can write a note, so each imported memory waits, `pending`, under **Waiting for
 your approval** until the owner approves or discards it, and no task receives
 it before then. At the end of each settled turn of a Claude Code chat with a
-repository that takes them, the claim having told the host to, the host
+repository or project that takes them, the claim having told the host to, the host
 reads those notes as the chat's member and sends them to
 `POST /v1/agent/worker/jobs/{job_id}/native-memories`, which imports each one
-into that repository's memory as a pending imported memory (origin `native`): the
+into that repository's or project's memory as a pending imported memory (origin `native`): the
 note's first paragraph, or else its first sentence or its description, when
 that is a valid memory. A note with a credential in it is skipped whole. Each
 text is imported once, so a memory the owner edited or removed does not come
 back while the sandbox still holds its note. A note's new version replaces its
 own earlier import while that still waits and no other note still holds the
 earlier text; an approved earlier version is archived when the owner approves
-the new one. At most 30 imported memories wait per repository, outside the 30
+the new one. At most 30 imported memories wait per repository or project, outside the 30
 active ones; past that a note waits for a later turn. Approving one takes
 free room, or that of the least recently used imported or agent-saved memory.
 Nothing is imported into user memory, from
-a chat without a repository, or while the repository's memory or its import is
-off, and turning the import off keeps the memories already imported
+a chat with neither a repository nor a named project, or while the memory of that
+repository or project, or its import, is off, and turning the import off keeps the memories already imported
 ([design](../agents/specs/2026-12-12-sandbox-memory-import.md)).
 
 | Request | What it does |
@@ -258,7 +258,10 @@ off, and turning the import off keeps the memories already imported
 | `DELETE /v1/agent/memories` | Clears one scope, archive included |
 | `PUT /v1/agent/memories/settings` with `{repo, enabled}` | Turns a scope on or off |
 | `PUT /v1/agent/memories/settings/native-import` with `{repo, enabled}` | Turns importing a repository's Claude Code notes on or off |
-| `GET /v1/agent/memories/projects` | The repositories the owner worked in or keeps memories for |
+| `GET /v1/agent/memories/projects` | The repositories and named projects the owner worked in or keeps memories for |
+
+Each request that takes `repo` also takes `project_id`, for a named project's
+memory, and refuses both at once.
 
 Refusals: `memory_changed` (409, stale version), `memory_scope_full` (409),
 `memory_invalid` (422, whose `reason` is `credential`, `length`, `temporary` for

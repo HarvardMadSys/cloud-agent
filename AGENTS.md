@@ -331,12 +331,13 @@ design change, not a configuration.
 No credential that GitHub accepts enters a sandbox. A member's `GH_TOKEN` is
 its residency's `agh.` placeholder, which only the GitHub relay accepts. While
 the residency serves a running turn, the relay sends requests about the
-conversation's repository, and reads of `/user` and `/rate_limit`, with the
+conversation's repository (in a named project's chat, each of the chat's
+repositories), and reads of `/user` and `/rate_limit`, with the
 owner's GitHub user token, and any other request with no credential. It
 refuses GraphQL, and a path GitHub could route differently from how the relay
 reads it: one with a dot segment, a fragment or a control character, or with
-an escaped character in the segments that name a repository. In the
-conversation's repository it also refuses branch deletion and tags; any other
+an escaped character in the segments that name a repository. In such a
+repository it also refuses branch deletion and tags; any other
 API write it does not list; a query string on a write whose JSON body it
 checks, and such a body in any other type or naming a key twice (GitHub is
 sent the checked document, written out again); reads of the repository's
@@ -372,7 +373,7 @@ writes with the repository's secrets.
 
 Accepted: reviewing a pull request is on the relay's allowlist, approving and
 dismissing reviews included, so an agent can approve, or dismiss a review of,
-any pull request in the conversation's repository as its owner, another
+any pull request in a repository of the conversation as its owner, another
 person's included. Where the owner's approval counts toward required reviews,
 an agent's approval satisfies them.
 
@@ -662,12 +663,12 @@ decide whether a deployment may turn it on
 
 ### Memory imported from the sandbox
 
-- On for each repository until its owner turns it off (`native_import`, under
-  **Settings > Memory**). At the end of each settled turn of a Claude Code chat
-  with such a repository, the host reads Claude Code's own notes (its
-  auto memory) as the member, never following a link, and the control plane
-  imports them into that repository's memory alone: never the owner's user
-  memory, never from a chat without a repository
+- On for each repository and each named project until its owner turns it off
+  (`native_import`, under **Settings > Memory**). At the end of each settled
+  turn of a Claude Code chat with such a repository or project, the host reads
+  Claude Code's own notes (its auto memory) as the member, never following a
+  link, and the control plane imports them into that repository's or project's
+  memory alone: never the owner's user memory, never from a chat with neither
   ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). Each
   imported memory waits, `pending`, until the owner approves it: no task
   receives it before then. The claim tells the host whether to read the
@@ -677,8 +678,8 @@ decide whether a deployment may turn it on
   to a `*TOKEN`, `*KEY`, `*SECRET` or `*PASSWORD` name is not imported.
 - Accepted unless the owner turns it off: anything that runs as the member can
   write a note, and it is offered to the owner as a pending memory. Only once
-  the owner approves it do the owner's later tasks in that repository receive
-  it, as data without system authority. The owner sees each imported memory,
+  the owner approves it do the owner's later tasks in that repository or project
+  receive it, as data without system authority. The owner sees each imported memory,
   marked as imported, and can discard or later remove it.
 
 ### VS Code extensions
