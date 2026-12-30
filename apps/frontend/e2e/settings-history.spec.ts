@@ -10,8 +10,7 @@ let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
   const { answer } = await heldAdministrator(page, 'few');
-  for (const read of ['queue', 'settings', 'hosts', 'servers', 'audit'] as const)
-    await answer(read);
+  for (const read of ['queue', 'hosts', 'servers', 'audit'] as const) await answer(read);
   server = new SettingsServer();
   server.changeElsewhere(
     { 'site.app_name': 'Course Agent' },

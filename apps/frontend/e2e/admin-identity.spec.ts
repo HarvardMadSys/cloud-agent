@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { asUsageAdministrator, USAGE_USERS } from './adminUsageFixtures';
+import { SettingsServer } from './settingsServer';
 
 const ADA = '01M8KVSB4Q2N7X1C9D3F5G8W9Y';
 const OTHER = '01M8KVSBZZZZZZZZZZZZZK0000';
@@ -75,17 +76,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
     route.fulfill({
       json: {

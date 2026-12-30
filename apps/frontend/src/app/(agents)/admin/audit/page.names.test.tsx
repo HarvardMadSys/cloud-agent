@@ -25,8 +25,8 @@ vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({ useSignedInAccount: () => 'u-me' }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ pages: [], documents: {} }),
 }));
 vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
@@ -271,7 +271,7 @@ describe('the names of settings in the Audit log', () => {
     const [, row] = screen.getAllByRole('row');
     expect(outline(row)).not.toBeNull();
     await act(async () => fail());
-    expect(outline(row)).toBeNull();
+    await waitFor(() => expect(outline(row)).toBeNull());
     expect(row).toHaveTextContent('accounts smtp port: 0 → 587');
   });
 });

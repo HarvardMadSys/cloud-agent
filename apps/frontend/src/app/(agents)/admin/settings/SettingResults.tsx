@@ -12,12 +12,12 @@ import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
 
 import { Outlined } from '../outlines';
-import { ReadNotice } from '../ReadNotice';
 import { governorOf, hrefIn, isChanged } from './catalogue';
 import type { Only } from './ListChips';
 import { findSettings, type Found } from './searchSettings';
 import type { SearchPlace } from './searchWords';
 import type { SetupLeft } from './setupLeft';
+import { SetupUnread } from './SetupRequired';
 import { AT_RULE, GROUP, Rows, SubjectOutline } from './SubjectGroups';
 import type { ConfigurationState } from './useConfiguration';
 
@@ -153,40 +153,19 @@ function SetupGroups({ left, settings, missing }: ResultsProps & { left: SetupLe
   );
 }
 
-/** In place of what is left to set up, until the server has said it. */
-function SetupUnread({ failed, retry }: { failed: string | null; retry: () => void }) {
-  if (failed) {
-    return (
-      <ReadNotice error={`Could not read what is left to set up: ${failed}`} onRetry={retry} />
-    );
-  }
-  return (
-    <Outlined
-      name="admin:settings"
-      loading
-      label="Loading what is left to set up…"
-      outline={<SubjectOutline />}
-    >
-      {null}
-    </Outlined>
-  );
-}
-
 /** Settings of any subject, each with the place it stands in, to be edited here. */
 export function SettingResults({
   search,
   hits,
   left,
-  setup,
   onShowAll,
   ...rows
 }: ResultsProps & {
   search: Search;
   /** Null until the settings are read. */
   hits: Found[] | null;
-  /** Null while it is not known, which `setup` says more of. */
+  /** Null until the settings are read, or when they do not say it. */
   left: SetupLeft | null;
-  setup: { failed: string | null; retry: () => void };
   onShowAll: () => void;
 }) {
   const [pages, setPages] = useState({ of: search.asked, count: 1 });
@@ -207,7 +186,7 @@ export function SettingResults({
   const more = hits.length - shown;
   const grouped = !search.asked && search.only === 'setup';
   let body: ReactNode;
-  if (search.only === 'setup' && !left) body = <SetupUnread {...setup} />;
+  if (search.only === 'setup' && !left) body = <SetupUnread {...rows.settings} />;
   else if (grouped && left?.count) body = <SetupGroups left={left} {...rows} />;
   else if (hits.length) body = <Hits hits={hits.slice(0, shown)} {...rows} />;
   else {

@@ -9,9 +9,10 @@ import type { ServerName } from '@/lib/api/serverNames';
 import { serverNames } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../adminKept';
+import { useAdminSettings } from '../adminReads';
 import { computeConnections, computeServers } from '../reads/servers';
 import { configuration } from '../reads/settings';
-import { useAdminRead, usePartRead } from '../useAdminRead';
+import { usePartRead } from '../useAdminRead';
 import type { NamedSetting } from './changes';
 import { recordNames, unnamedIn, type RecordNames } from './recordNames';
 
@@ -36,7 +37,7 @@ export function useRecordNames(
   entries: AdminAuditLogEntry[],
   refreshKey = 0,
 ) {
-  const settings = useAdminRead(useAdminView(configuration), refreshKey, ignoreDenied);
+  const settings = useAdminSettings();
   const view = useAdminView(computeConnections);
   const { data, loading, retry, ...read } = usePartRead(view, refreshKey, ignoreDenied);
   const error = read.error ?? (loading || data ? null : REFUSED);

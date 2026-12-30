@@ -4,11 +4,12 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
+import { configurationOf } from '@/test/settings';
 
 import { AdminSetupNotice } from './AdminSetupNotice';
 
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -16,11 +17,8 @@ afterEach(() => {
 
 describe('administrator setup notification', () => {
   it('links administrators to incomplete configuration', async () => {
-    vi.mocked(getAgentAdminSettings).mockResolvedValue({
-      revision: 1,
-      definitions: [],
-      values: {},
-      secret_configured: {},
+    vi.mocked(getConfiguration).mockResolvedValue({
+      ...configurationOf(),
       setup: {
         required: true,
         bootstrap_missing: [],
@@ -29,6 +27,7 @@ describe('administrator setup notification', () => {
             key: 'sign_in',
             label: 'Gateway sign-in',
             required: true,
+            configured: false,
             needs_setup: true,
             missing: [],
           },
@@ -44,9 +43,9 @@ describe('administrator setup notification', () => {
   });
 
   it('does not infer missing configuration from a failed or unauthorized read', async () => {
-    vi.mocked(getAgentAdminSettings).mockRejectedValue(new Error('Access denied'));
+    vi.mocked(getConfiguration).mockRejectedValue(new Error('Access denied'));
     const { container } = render(<AdminSetupNotice />);
-    await vi.waitFor(() => expect(getAgentAdminSettings).toHaveBeenCalled());
+    await vi.waitFor(() => expect(getConfiguration).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
   });
 });

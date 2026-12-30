@@ -1,4 +1,4 @@
-import type { SetupStatus } from './SetupRequired';
+import type { SetupState } from '@/lib/api/adminConfiguration';
 
 export interface SetupLeft {
   /** What parts of the service need, each with the keys it waits for. */
@@ -11,7 +11,7 @@ export interface SetupLeft {
 }
 
 /** What is left to set up. Null while that is not known. */
-export function setupLeft(setup: SetupStatus | undefined): SetupLeft | null {
+export function setupLeft(setup: SetupState | undefined): SetupLeft | null {
   if (!setup) return null;
   const groups = setup.required ? setup.groups.filter((group) => group.needs_setup) : [];
   const outside = setup.required ? setup.bootstrap_missing : [];

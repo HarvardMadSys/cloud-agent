@@ -36,6 +36,15 @@ CREDENTIAL_REJECTED_REASON = {
     ),
 }
 
+#: Without the setup it was made with, nobody can prove a server empty, which a release requires.
+NOT_SET_UP_HERE_REASON = {
+    "code": "inventory_unavailable",
+    "message": (
+        "Cloud Agent did not set up this server, so it cannot release it. Release it at its "
+        "provider."
+    ),
+}
+
 #: How old a server's last good provider read may be while new sandboxes still start on it.
 OBSERVATION_FRESH_SECONDS = 300
 #: Read failures that say nothing new about a server, so the last good read stands until it ages
