@@ -1,12 +1,8 @@
-"""Operation profiling and checkpoint behavior for shared sessions."""
+"""What a shared session's supervisor reports of a start, and of the resources of a turn."""
 
 from __future__ import annotations
 
-import json
-from datetime import UTC, datetime, timedelta
-
 from tests.support.archive_policy import hooked_supervisor
-from tests.support.process_state import forget_profiling
 from tests.support.supervisor_stand_ins import sample_and_checkpoint
 from tests.unit.test_shared_session_supervisor import (
     SharedMemberManifest,
@@ -18,13 +14,10 @@ from tests.unit.test_shared_session_supervisor import (
     _TransportFactory,
     pytest,
     replace,
-    time,
 )
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.observe.tool_windows import ToolMark
-from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN
 
 
 def test_shared_claude_turn_fences_and_returns_exact_tool_marks():
@@ -218,7 +211,6 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
 )
 def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, expected):
     """The four startup paths differ by the action, and only the call knows it."""
-    assert operation_profiling.active_run() is None
     manager = _Manager()
     spec = _spec()
     if pre_existing:
@@ -235,7 +227,6 @@ def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, exp
     )
 
     assert lease.container_action == expected
-    assert lease.stages == []
     if expected == "create":
         # The fake manager, like the real one, starts what it just created:
         # the stronger fact must survive.
@@ -330,227 +321,3 @@ def test_ensure_resident_reports_reuse_for_a_hot_process():
 
     assert descriptor.resident_action == "reuse"
     assert len(factory.opened) == 1
-
-
-def test_sandbox_manager_sub_stages_are_reported_when_this_process_is_profiling(
-    monkeypatch, tmp_path
-):
-    """With the sandbox manager's switch on, the container work comes back as durations."""
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(
-        ENV_PROFILING_RUN,
-        json.dumps(
-            {
-                "run_id": "sandbox-manager-stages-1",
-                "operations": ["attempt.startup"],
-                "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
-                "max_operations": 10,
-            }
-        ),
-    )
-    forget_profiling()
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling={
-            "run_id": "sandbox-manager-stages-1",
-            "measurement_id": "msm_x",
-            "operation": "attempt.startup",
-            "call_id": "c7",
-            "expires_at": time.time() + 60,
-        },
-    )
-
-    # The answer says which call it belongs to and that this process collected.
-    assert lease.profiling_call_id == "c7"
-    assert lease.profiling_recorded is True
-    # The fake manager is instrumented like the real one: the container was
-    # created here and then found already running.
-    names = [item["name"] for item in lease.stages]
-    assert names == ["container_create", "service_hosts_sync"]
-    assert all(item["duration_us"] >= 0 for item in lease.stages)
-    # Only durations travel: the caller's timeline cannot place them.
-    assert all("start_offset_us" not in item for item in lease.stages)
-    assert lease.container_action == "create"
-    assert lease.profiling_truncated is False
-
-
-def _enable_sandbox_manager_profiling(monkeypatch) -> None:
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(
-        ENV_PROFILING_RUN,
-        json.dumps(
-            {
-                "run_id": "sandbox-manager-context-1",
-                "operations": ["attempt.startup"],
-                "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
-                "max_operations": 10,
-            }
-        ),
-    )
-    forget_profiling()
-
-
-def test_a_lapsed_selection_stops_the_sandbox_manager_recording(monkeypatch):
-    """A run that already expired must not collect container sub-stages."""
-    _enable_sandbox_manager_profiling(monkeypatch)
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling={
-            "run_id": "sandbox-manager-context-1",
-            "measurement_id": "msm_gone",
-            "operation": "attempt.startup",
-            "expires_at": time.time() - 1,
-        },
-    )
-
-    assert lease.stages == []
-    # A refusal is still an answer about collection: it says this process did
-    # not record, which is what makes the caller's fragment missing.
-    assert lease.profiling_recorded is False
-    # The action is a fact, so it survives the lapsed measurement.
-    assert lease.container_action == "create"
-
-
-def test_a_selection_for_another_run_is_refused(monkeypatch):
-    """The sandbox manager honours only the run configured here."""
-    _enable_sandbox_manager_profiling(monkeypatch)
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling={
-            "run_id": "some-other-run",
-            "measurement_id": "msm_x",
-            "operation": "attempt.startup",
-            "expires_at": time.time() + 60,
-        },
-    )
-
-    assert lease.stages == []
-
-
-def test_a_reuse_with_no_stages_still_reports_that_it_collected(monkeypatch):
-    """An empty stage list is a completed collection, not a missing one."""
-    _enable_sandbox_manager_profiling(monkeypatch)
-    manager = _Manager()
-    factory = _TransportFactory()
-    supervisor = hooked_supervisor(manager, transport_factory=factory)
-    live = {
-        "run_id": "sandbox-manager-context-1",
-        "measurement_id": "msm_x",
-        "operation": "attempt.startup",
-        "call_id": "c1",
-        "expires_at": time.time() + 60,
-    }
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling=live,
-    )
-    supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-        profiling=live,
-    )
-    supervisor.settle("athr_source", lease.token, job_id="ajob_source", context_status="live")
-
-    second = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:2",
-        activation_generation=2,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling={**live, "call_id": "c2"},
-    )
-    descriptor = supervisor.ensure_resident(
-        "athr_source",
-        second.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-        profiling={**live, "call_id": "c2"},
-    )
-
-    assert descriptor.resident_action == "reuse"
-    assert descriptor.stages == []
-    assert descriptor.profiling_call_id == "c2"
-    # The member's work was skipped on purpose and that is a complete answer.
-    assert descriptor.profiling_recorded is True
-
-
-def test_a_collection_cut_short_by_the_deadline_says_so(monkeypatch):
-    """An empty answer is only "nothing to time" when collection finished.
-
-    Regression, at the response the runner actually reads: the sandbox manager's local
-    deadline lapsed while it waited for the member lock, the CLI start was
-    never timed, and the lease still reported a completed collection.
-    """
-    _enable_sandbox_manager_profiling(monkeypatch)
-    live = {
-        "run_id": "sandbox-manager-context-1",
-        "measurement_id": "msm_x",
-        "operation": "attempt.startup",
-        "call_id": "c1",
-        "expires_at": time.time() + 600,
-    }
-    real_recorder = operation_profiling.start_stage_recording
-
-    def lapsed(context):
-        """A recorder that already missed its own (shorter) deadline."""
-        recorder = real_recorder(context)
-        if recorder is not None:
-            recorder.deadline_mono = time.monotonic() - 1
-        return recorder
-
-    monkeypatch.setattr("cloud_agent_host.supervisor.member_sessions.start_stage_recording", lapsed)
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
-
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-        profiling=live,
-    )
-    descriptor = supervisor.ensure_resident(
-        "athr_source",
-        lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
-        profiling={**live, "call_id": "c2"},
-    )
-
-    for answer in (lease, descriptor):
-        # The recorder existed and the call answered...
-        assert answer.profiling_recorded is True
-        # ...but every stage was skipped, so nothing was measured at all.
-        assert answer.stages == []
-        assert answer.profiling_truncated is True

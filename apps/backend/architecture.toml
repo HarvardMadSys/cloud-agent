@@ -117,9 +117,9 @@ layers = [
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
         "guest_json", "harness_event", "host_credential", "line_guard", "logging_utils", "loops",
-        "measurement_delivery", "normalized_event", "operation_call", "project_repositories",
-        "refused_call", "reply_preview", "request_meter", "session_lifecycle", "shared_client",
-        "shortened_record", "stream_deltas", "stream_redaction", "unreadable_fields", "upload_receipts",
+        "normalized_event", "operation_call", "project_repositories", "refused_call", "reply_preview",
+        "request_meter", "session_lifecycle", "shared_client", "shortened_record", "stream_deltas",
+        "stream_redaction", "unreadable_fields", "upload_receipts",
     ] },
 ]
 

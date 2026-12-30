@@ -7,21 +7,11 @@ import time
 
 import httpx
 import pytest
-from tests.support.process_state import forget_profiling
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 from tests.unit.test_event_sender import _WAIT_S, _control, _Plane
 from tests.unit.test_runner_host_settings import _run_new_chat
 
 from cloud_agent_host.claimed_job import LeaseLost
-
-
-@pytest.fixture(autouse=True)
-def _reset_profiling_cache():
-    """Keep the profiler's process-wide cache from leaking between tests."""
-    forget_profiling()
-    yield
-    forget_profiling()
-
 
 _PROCESS = {
     "sandbox_generation": 1,

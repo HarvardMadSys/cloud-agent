@@ -45,7 +45,6 @@ MEMBER = (
     b'"residency_generation":7,"resident_state":"live","resident_slot_id":0,'
     b'"last_settled_job_id":"ajob_source","native_session_id":"native-source",'
     b'"idle_deadline_monotonic":1900.0,"context_status":"live","resident_action":"unknown",'
-    b'"stages":[],"profiling_call_id":null,"profiling_recorded":false,"profiling_truncated":false,'
     b'"lifecycle_pending":false,"archive_request_id":null}'
 ) % session_descriptor().container_name.encode()
 OK = b'{"ok":true}'

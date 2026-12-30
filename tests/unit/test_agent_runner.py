@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-import logging
 import time
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -16,7 +14,6 @@ import pytest
 from pydantic import ValidationError
 from tests.support.owners import connection_access, residency_connection
 from tests.support.process_backend import ProcessBackend
-from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.runner_fakes import (
     LAST_UNANSWERED_ATTEMPT,
     decide_retries,
@@ -41,19 +38,9 @@ from cloud_agent_host.turn import (
     turn_child,
     turn_stream,
 )
-from cloud_agent_shared import operation_profiling, secret_redaction, shared_protocol
+from cloud_agent_shared import secret_redaction, shared_protocol
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
-from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
-
-
-@pytest.fixture(autouse=True)
-def _reset_profiling_cache():
-    """Keep the profiler's process-wide cache from leaking between tests."""
-    forget_profiling()
-    yield
-    forget_profiling()
-
 
 _LEASE_TTL_S = HOST_SETTINGS_BY_KEY["lease_ttl_s"].default
 _JOB = ClaimedJob(
@@ -316,13 +303,8 @@ def _run_shared_boundary_case(
     runtime_id,
     observed_session_id="native-existing",
     configure=None,
-    measurement=None,
     container_action="unknown",
     resident_action="unknown",
-    lease_stages=None,
-    resident_stages=None,
-    sandbox_manager_records=True,
-    sandbox_manager_truncated=False,
     thread_sandbox=None,
     heart=None,
     job_changes=None,
@@ -353,8 +335,7 @@ def _run_shared_boundary_case(
     control.mark_chat_sandbox_running.return_value = {"residency_generation": 11}
     supervisor = Mock()
 
-    def acquire_shared(_thread_id, **kwargs):
-        context = kwargs.get("profiling") or {}
+    def acquire_shared(_thread_id, **_kwargs):
         return {
             "token": "lease",
             "container_id": "same-container",
@@ -363,24 +344,13 @@ def _run_shared_boundary_case(
             "resident_state": "live",
             # What the sandbox manager reports it did to the container.
             "container_action": container_action,
-            "stages": list(lease_stages or []),
-            # Echoed like the real sandbox manager: which call this answers, and whether
-            # this process collected for it at all.
-            "profiling_call_id": context.get("call_id"),
-            "profiling_recorded": sandbox_manager_records,
-            "profiling_truncated": sandbox_manager_truncated,
         }
 
-    def ensure_shared_resident(_thread_id, **kwargs):
-        context = kwargs.get("profiling") or {}
+    def ensure_shared_resident(_thread_id, **_kwargs):
         return {
             "context_status": "live",
             "process_generation": 1,
             "resident_action": resident_action,
-            "stages": list(resident_stages or []),
-            "profiling_call_id": context.get("call_id"),
-            "profiling_recorded": sandbox_manager_records,
-            "profiling_truncated": sandbox_manager_truncated,
         }
 
     supervisor.acquire_shared.side_effect = acquire_shared
@@ -412,7 +382,6 @@ def _run_shared_boundary_case(
         backend=backend,
         host="host-a",
         finish_attempt=finish,
-        measurement=measurement,
         startup=startup,
     )
 
@@ -1463,536 +1432,3 @@ def test_run_forever_refuses_to_enroll_a_host_that_cannot_attest(monkeypatch):
             backend=backend,
             host="host-a",
         )
-
-
-def _enable_profiling(monkeypatch, sink=None, **overrides):
-    """Turn startup profiling on with a run that selects only this operation."""
-    run = {
-        "run_id": "runner-stages-1",
-        "operations": [host_service.STARTUP_OPERATION],
-        "expires_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
-        "max_operations": 5,
-    } | overrides
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
-    forget_profiling()
-    if sink is not None:
-        monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-
-
-def _profiled_measurement():
-    """Return a live measurement wired to the runner's startup operation."""
-    return operation_profiling.start_operation(
-        operation=host_service.STARTUP_OPERATION, host="host-a", worker_id="runner-1"
-    )
-
-
-def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp_path):
-    """One selected attempt reports its stages, its path, and its dispatch."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    caplog.set_level(logging.INFO, logger=operation_profiling.__name__)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        # Stand in for the supervisor round trip, but keep the boundary the
-        # real helper owns: the prompt handoff is what closes the measurement.
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, _control, supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-        lease_stages=[{"name": "phase_network", "duration_us": 120}],
-        resident_stages=[{"name": "cli_spawn", "duration_us": 240}],
-    )
-
-    assert result == 0
-    # The sandbox manager serves one call at a time; only the runner knows the
-    # attempt, so it hands its selection to each call.
-    acquire_context = supervisor.acquire_shared.call_args.kwargs["profiling"]
-    resident_context = supervisor.ensure_shared_resident.call_args.kwargs["profiling"]
-    assert acquire_context["run_id"] == "runner-stages-1"
-    assert acquire_context["operation"] == host_service.STARTUP_OPERATION
-    assert acquire_context["expires_at"] > time.time()
-    assert resident_context["run_id"] == "runner-stages-1"
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["outcome"] == "dispatched"
-    assert record["collection_complete"] is True
-    assert record["producers"] == ["runner", "sandbox_manager"]
-    assert [stage["stage"] for stage in record["stages"]] == [
-        "validate",
-        "reserve",
-        "supervisor_acquire",
-        "sandbox_running",
-        "terminal_suspend",
-        "native_workspace_resume",
-        "uploads",
-        "runtime_preflight",
-        "agent_network",
-        "terminal_resume",
-        "resident_start",
-        "prompt_admission",
-        "prompt_dispatch",
-    ]
-    assert all(stage["duration_us"] >= 0 for stage in record["stages"])
-    assert record["facts"]["startup_path"] == "reuse_live"
-    assert record["facts"]["context_status"] == "live"
-    assert record["facts"]["workspace_action"] == "reuse"
-
-
-@pytest.mark.parametrize(
-    ("container_action", "resident_action", "expected"),
-    [
-        # The container was created by this activation.
-        ("create", "new", "new_group"),
-        # It existed, was stopped, and this activation started it.
-        ("start", "resume", "resume_stopped"),
-        # It was running; only the member's CLI was reopened.
-        ("reuse", "resume", "resume_running"),
-        # Actions that do not identify a path stay unknown rather than guessed.
-        ("unknown", "reuse", "unknown"),
-        # A running container with no reported resident action says nothing
-        # about how the CLI got there, so it does not become a resume.
-        ("reuse", "unknown", "unknown"),
-    ],
-)
-def test_startup_path_comes_from_the_actions_the_supervisor_reported(
-    monkeypatch, tmp_path, container_action, resident_action, expected
-):
-    """The four paths differ by what was done, not by how long it took."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, _control, _supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action=container_action,
-        resident_action=resident_action,
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["facts"]["startup_path"] == expected
-    assert record["facts"]["container_action"] == container_action
-    assert record["facts"]["resident_action"] == resident_action
-
-
-def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypatch, tmp_path):
-    """Durations from the sandbox manager are attached, attributed and not placed."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="start",
-        resident_action="resume",
-        lease_stages=[
-            {"name": "container_start", "duration_us": 690_000, "outcome": "ok"},
-            {"name": "service_hosts_sync", "duration_us": 1_200, "outcome": "ok"},
-        ],
-        resident_stages=[{"name": "cli_spawn", "duration_us": 240_000, "outcome": "ok"}],
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    acquire = next(item for item in record["stages"] if item["stage"] == "supervisor_acquire")
-    resident = next(item for item in record["stages"] if item["stage"] == "resident_start")
-    assert acquire["children"] == [
-        {
-            "stage": "container_start",
-            "duration_us": 690_000,
-            "outcome": "ok",
-            "source": "sandbox_manager",
-            "call_id": "c1",
-        },
-        {
-            "stage": "service_hosts_sync",
-            "duration_us": 1_200,
-            "outcome": "ok",
-            "source": "sandbox_manager",
-            "call_id": "c1",
-        },
-    ]
-    assert resident["children"] == [
-        {
-            "stage": "cli_spawn",
-            "duration_us": 240_000,
-            "outcome": "ok",
-            "source": "sandbox_manager",
-            "call_id": "c2",
-        }
-    ]
-    # The sandbox manager contributed, and the record says so.
-    assert record["producers"] == ["runner", "sandbox_manager"]
-    # Every child is attributable, and no child pretends to a timeline offset.
-    for child in acquire["children"] + resident["children"]:
-        assert "start_offset_us" not in child
-        assert child["source"] == "sandbox_manager"
-
-
-def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monkeypatch, tmp_path):
-    """A missing producer is visible, not silently absent."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-        lease_stages=[],
-        resident_stages=[],
-        sandbox_manager_records=False,
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["producers"] == ["runner"]
-    # The sandbox manager was asked for its fragment and did not answer, so the record
-    # is partial rather than a quiet but complete timeline.
-    assert record["missing_producers"] == ["sandbox_manager"]
-    assert record["missing_fragments"] == [
-        "sandbox_manager:c1:supervisor_acquire",
-        "sandbox_manager:c2:resident_start",
-    ]
-    assert record["collection_complete"] is False
-    acquire = next(item for item in record["stages"] if item["stage"] == "supervisor_acquire")
-    assert "children" not in acquire
-
-
-def test_stream_helper_closes_the_measurement_at_the_prompt_handoff(monkeypatch, tmp_path):
-    """The real stream helper, not a stub, closes the startup measurement."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-    started: list[dict] = []
-
-    class _Stream:
-        def frames(self):
-            yield {"kind": "result", "status": "completed", "exit_code": 0}
-
-        def close(self):
-            return None
-
-    def start_shared_turn(_thread_id, **kwargs):
-        started.append(kwargs)
-        return _Stream()
-
-    code, _tail, _errors, _frame, _reported = turn_stream._stream_shared_agent_turn(
-        supervisor=SimpleNamespace(start_shared_turn=start_shared_turn),
-        job=_JOB,
-        control=SimpleNamespace(
-            append_event=lambda _event: None, flush=lambda: None, lease_lost=False
-        ),
-        heart=SimpleNamespace(lease_lost=False, cancel_requested=False),
-        lease_token="lease",
-        timeout_s=5,
-        measurement=measurement,
-    )
-
-    assert code == 0
-    assert started[0]["prompt"] == _JOB.task_prompt
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["outcome"] == "dispatched"
-    assert measurement.finished is True
-
-
-def test_a_failed_prompt_handoff_is_a_failure_stage_with_a_duration(monkeypatch, tmp_path):
-    """A dispatch that raises reports `turn_stream`, not a dispatched sample."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**_kwargs):
-            raise SandboxError("the supervisor refused the prompt")
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, _control, _supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        lease_stages=[{"name": "phase_network", "duration_us": 120}],
-        resident_stages=[{"name": "cli_spawn", "duration_us": 240}],
-    )
-
-    assert result == 2
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["outcome"] == "failed"
-    assert record["failure_stage"] == "turn_stream"
-    # The handoff stage is closed even though the call never returned.
-    assert record["stages"][-1]["stage"] == "prompt_dispatch"
-    assert record["stages"][-1]["duration_us"] >= 0
-    assert record["collection_complete"] is True
-
-
-def test_the_runner_offers_the_sandbox_manager_nothing_when_it_is_not_profiling(monkeypatch):
-    """No selection means the sandbox manager has nothing to inherit."""
-    _configure_host(monkeypatch)
-    forget_profiling()
-
-    def configure(_control, _supervisor, _finish):
-        monkeypatch.setattr(
-            shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: completed_turn()
-        )
-
-    _result, _control, supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-    )
-
-    assert supervisor.acquire_shared.call_args.kwargs["profiling"] is None
-    assert supervisor.ensure_shared_resident.call_args.kwargs["profiling"] is None
-
-
-def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypatch, tmp_path):
-    """The sandbox manager's own truncation must survive the boundary."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="start",
-        resident_action="resume",
-        lease_stages=[{"name": "container_start", "duration_us": 2_000_000, "truncated": True}],
-        resident_stages=[{"name": "cli_spawn", "duration_us": 240}],
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["truncated"] is True
-    assert record["collection_complete"] is False
-    assert "missing_fragments" not in record
-
-
-def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp_path):
-    """An answered call with no stages is a skip, not a missing measurement."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-        # The sandbox manager answered both calls; neither had timed work to report.
-        lease_stages=[],
-        resident_stages=[],
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["facts"]["startup_path"] == "reuse_live"
-    assert "missing_fragments" not in record
-    assert record["collection_complete"] is True
-
-
-def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, tmp_path):
-    """Two attempts at the same stage are two fragments, not one."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-    attempts: list[str] = []
-
-    def configure(control, supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-        # The retry rotates the residency grant before reopening the process.
-        control.establish_shared_residency.return_value = {
-            "credential": "provider-key-2",
-            "generation": 2,
-            "model": _JOB.model,
-            **residency_connection("claude-code"),
-        }
-
-        def flaky(_thread_id, **kwargs):
-            context = kwargs.get("profiling") or {}
-            attempts.append(context.get("call_id"))
-            if len(attempts) == 1:
-                # The first attempt never answered.
-                raise SandboxManagerError(503, "sandbox manager restarted mid-call")
-            return {
-                "context_status": "live",
-                "process_generation": 2,
-                "resident_action": "resume",
-                "stages": [{"name": "cli_spawn", "duration_us": 240}],
-                "profiling_call_id": context.get("call_id"),
-                "profiling_recorded": True,
-            }
-
-        supervisor.ensure_shared_resident.side_effect = flaky
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="resume",
-        lease_stages=[{"name": "phase_network", "duration_us": 120}],
-    )
-
-    assert result == 0
-    assert attempts == ["c2", "c3"], "each attempt must carry its own call id"
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["missing_fragments"] == ["sandbox_manager:c2:resident_start"]
-    assert record["collection_complete"] is False
-    # The retry's timing is still reported.
-    resident = next(item for item in record["stages"] if item["stage"] == "resident_start")
-    assert [child["call_id"] for child in resident["children"]] == ["c3"]
-
-
-def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomplete(
-    monkeypatch, tmp_path
-):
-    """A collection that stopped at the sandbox manager's deadline is not complete."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="resume",
-        # The acquire got its stages out; the resident call ran out of time.
-        lease_stages=[{"name": "phase_network", "duration_us": 120}],
-        resident_stages=[],
-        sandbox_manager_truncated=True,
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    # Both calls answered, so nothing is "missing" -- the record is partial.
-    assert "missing_fragments" not in record
-    assert record["truncated"] is True
-    assert record["truncated_fragments"] == ["sandbox_manager:c1", "sandbox_manager:c2"]
-    assert record["collection_complete"] is False
-    # What the sandbox manager did manage to measure is still reported.
-    acquire = next(item for item in record["stages"] if item["stage"] == "supervisor_acquire")
-    assert [child["stage"] for child in acquire["children"]] == ["phase_network"]

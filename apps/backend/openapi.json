@@ -32838,13 +32838,6 @@
             "title": "File Access",
             "type": "array"
           },
-          "sandbox_startup": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sandbox Startup",
-            "type": "array"
-          },
           "terminal_open": {
             "items": {
               "type": "string"
@@ -39635,76 +39628,6 @@
           "kept"
         ],
         "title": "WorkerKeepLoginResponse",
-        "type": "object"
-      },
-      "WorkerMeasurementRequest": {
-        "description": "One finished measurement, opaque here: the route validates the record.",
-        "properties": {
-          "record": {
-            "additionalProperties": true,
-            "title": "Record",
-            "type": "object"
-          },
-          "run": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run"
-          }
-        },
-        "required": [
-          "record"
-        ],
-        "title": "WorkerMeasurementRequest",
-        "type": "object"
-      },
-      "WorkerMeasurementResponse": {
-        "description": "What became of one measurement; a refused one must not be retried.",
-        "properties": {
-          "measurement_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Id"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "result": {
-            "enum": [
-              "stored",
-              "duplicate",
-              "conflict",
-              "run_conflict",
-              "rejected"
-            ],
-            "title": "Result",
-            "type": "string"
-          }
-        },
-        "required": [
-          "result"
-        ],
-        "title": "WorkerMeasurementResponse",
         "type": "object"
       },
       "WorkerNativeMemoriesRequest": {
@@ -67217,8 +67140,8 @@
     },
     "/v1/agent/worker/jobs/{job_id}/measurements": {
       "post": {
-        "description": "Store one finished measurement without requiring a still-live lease.",
-        "operationId": "worker_record_measurement_v1_agent_worker_jobs__job_id__measurements_post",
+        "description": "Take a startup that an earlier host measured, and keep nothing of it.\n\nWithout this address it would log a warning for every turn.",
+        "operationId": "worker_discard_measurement_v1_agent_worker_jobs__job_id__measurements_post",
         "parameters": [
           {
             "in": "path",
@@ -67246,25 +67169,8 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkerMeasurementRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerMeasurementResponse"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -67278,7 +67184,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Worker Record Measurement"
+        "summary": "Worker Discard Measurement"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/native-memories": {

@@ -577,7 +577,9 @@ describe('admin measurements page', () => {
       page({ measurements: [], count: 0, empty_reason: 'no stored samples match this selection' }),
     );
     render(<AdminMeasurementsPage />);
-    const empty = await within(await drawnSamples()).findByText(/No samples yet\./);
+    const empty = await within(await drawnSamples()).findByText(
+      'No samples yet. While measurement is on, opening a terminal or browsing files adds them.',
+    );
     expect(empty.closest('[title]')).toHaveAttribute(
       'title',
       'no stored samples match this selection',

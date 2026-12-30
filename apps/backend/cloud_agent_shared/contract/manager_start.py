@@ -149,9 +149,6 @@ class SharedSandboxAcquireRequest(SharedSandboxIdentityRequest):
     conflict_wait_s: float | None = Field(
         None, ge=0, allow_inf_nan=False, exclude_if=lambda wait: wait is None
     )
-    #: The caller's measurement selection. Deliberately unvalidated: a malformed one must never
-    #: reject the business call with 422.
-    profiling: Any = None
 
 
 class MemberLease(BaseModel):
@@ -170,10 +167,6 @@ class MemberLease(BaseModel):
     resident_state: ResidentState
     resident_slot_id: int
     container_action: str
-    stages: list[dict[str, Any]]
-    profiling_call_id: str | None
-    profiling_recorded: bool
-    profiling_truncated: bool
     network_verified: bool
     environment_snapshot_id: str | None
     environment_snapshot_failure: str | None
@@ -262,8 +255,6 @@ class SharedResidentLaunchRequest(SharedLeaseRequest):
     launch: SharedResidentLaunchConfig
     #: A runner's probe: reuse the live process or refuse, never open one.
     borrow_only: bool = False
-    #: Unvalidated, as ``SharedSandboxAcquireRequest.profiling`` is.
-    profiling: Any = None
 
 
 class OpenResident(MemberState):
