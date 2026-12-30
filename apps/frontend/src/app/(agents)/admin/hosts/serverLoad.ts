@@ -93,10 +93,13 @@ export function serverLoad(machines: AgentRunnerHost[][], elapsedMs = 0): Server
   };
 }
 
-/** How many turns the servers that report in run at once; null when one has not said. */
+/**
+ * How many turns the servers run at once; null when one has not said. One that stopped reporting
+ * counts only while it has turns, which are among those said to be running.
+ */
 export function turnsAtOnce(hosts: AgentRunnerHost[]): number | null {
   return hosts
-    .filter(isReporting)
+    .filter((host) => isReporting(host) || host.slots_used > 0)
     .map((host) => concurrencyFacts(host).enforced)
     .reduce((sum, limit) => (sum === null || limit === null ? null : sum + limit), 0);
 }
