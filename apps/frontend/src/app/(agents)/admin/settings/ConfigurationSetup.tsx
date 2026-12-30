@@ -73,14 +73,11 @@ export function ConfigurationSetup({
         <div className="mt-6 grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
           <nav aria-label="Subjects of the settings" className="lg:self-start">
             <SectionList
-              items={catalogue.subjects
-                // A subject whose settings are saved another way has none here.
-                .filter(({ groups, advanced }) => groups.length || advanced.length)
-                .map(({ key, title }) => ({
-                  value: key,
-                  label: title,
-                  unsaved: editor.unsaved.filter(({ field }) => field.path[0] === title).length,
-                }))}
+              items={catalogue.subjects.map(({ key, title }) => ({
+                value: key,
+                label: title,
+                unsaved: editor.unsaved.filter(({ field }) => field.path[0] === title).length,
+              }))}
               current={subject.key}
               onChange={setChosen}
             />

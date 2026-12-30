@@ -65,17 +65,25 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it('offers more only while there is more', async () => {
-  first.mockResolvedValueOnce({ rows: ['apple'], next_cursor: 'c1' });
+it('says that it loads, then shows the rows, and offers more only while there is more', async () => {
+  const answer = deferred<Page>();
+  first.mockReturnValueOnce(answer.promise);
   render(<List />);
-  expect(screen.queryByRole('button', { name: /more/ })).not.toBeInTheDocument();
-  await act(async () => {});
+  expect(screen.getByRole('status')).toHaveTextContent(/^Loading fruits…$/);
+  await act(async () => answer.resolve({ rows: ['apple'], next_cursor: 'c1' }));
   expect(rows()).toEqual(['apple']);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
   next.mockResolvedValueOnce({ rows: ['pear'], next_cursor: null });
   await press('Show more fruits');
   expect(rows()).toEqual(['apple', 'pear']);
   expect(screen.queryByRole('button', { name: /more/ })).not.toBeInTheDocument();
+});
+
+it('says that there are no rows', async () => {
+  first.mockResolvedValueOnce({ rows: [], next_cursor: null });
+  render(<List />);
+  expect(await screen.findByText('No fruit.')).toBeVisible();
 });
 
 it('says under the rows why the next page failed, and Retry there reads that page', async () => {
