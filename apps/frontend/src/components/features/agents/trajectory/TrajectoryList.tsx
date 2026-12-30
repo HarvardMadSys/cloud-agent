@@ -7,10 +7,8 @@
 import { Fragment, type ReactNode } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type {
-  RecordedFileSelection,
-  RecordedTurnOutputs,
-} from '../conversation/recordedTurnOutputs';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
+import type { RecordedFileSelection } from '../types';
 import type { TodoSection, TrajectoryPlan } from './planSections';
 import { PlanChecklist, RunOutcomeCard } from './RunPlan';
 import { CallGroupHeader } from './TrajectoryCallGroup';
