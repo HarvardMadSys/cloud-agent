@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, use_session_secret
 from tests.support.services import use_services
 from tests.unit.test_user_profile import data_url, picture
 
@@ -48,7 +48,7 @@ def app(monkeypatch):
     gateway.user_email.return_value = "owner@example.com"
     application.dependency_overrides[get_owner_directory] = lambda: gateway
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, user_profile=repository
+        local_accounts=DirectorySessions(gateway), user_profile=repository
     )
     application.state.repository = repository
     use_services(application, owners=gateway)

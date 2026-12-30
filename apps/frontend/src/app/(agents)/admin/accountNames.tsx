@@ -275,6 +275,14 @@ export function useShownNames(values: (string | null | undefined)[]) {
   );
 }
 
+/** The same for one account, and whether it is still on its way. */
+export function useShownName(value: string | null): { names: string[]; coming: boolean } {
+  const nameOf = useShownNames([value]);
+  if (!value) return { names: [], coming: false };
+  const id = accountIdOf(value);
+  return { names: nameOf(id), coming: !known.has(id) && !failed.has(id) };
+}
+
 /** The line under a name that has no email or ID to put there. */
 function withoutEmail(
   account: AccountEntry | null | undefined,

@@ -172,12 +172,12 @@ describe('what is set for one account', () => {
     expect(box(CAP)).toHaveAccessibleDescription('Same as every user');
     cleanup();
     show(at(7, { running_turns: { ...byDefault, default_limit: null } }));
-    expect(box(CAP)).toHaveValue('0');
-    expect(box(CAP)).toHaveAccessibleDescription(/^No limit, as every user/);
+    expect(box(CAP)).toHaveAttribute('placeholder', 'No limit');
+    expect(box(CAP)).toHaveAccessibleDescription(/^Same as every user/);
     cleanup();
     vi.mocked(admin.saveAccountValues).mockResolvedValue(at(8));
     show(at(7, { running_turns: { ...byDefault, mode: 'unlimited' } }));
-    expect(box(CAP)).toHaveAccessibleDescription(/^No limit · Every user: 3/);
+    expect(box(CAP)).toHaveAccessibleDescription(/^Every user: 3/);
     press('Use here too');
     const dialog = await openReview();
     expect(dialog).toHaveTextContent('FromNo limitto3, as every user');
@@ -204,7 +204,7 @@ describe('what is set for one account', () => {
     show(at(7, { running_turns: none }));
     type(CAP, '5');
     type(CAP, '0');
-    expect(box(CAP)).toHaveAccessibleDescription(/^No limit, as every user/);
+    expect(box(CAP)).toHaveAccessibleDescription(/^Same as every user/);
     const keep = screen.getByRole('button', { name: 'Keep for this user' });
     keep.focus();
     fireEvent.click(keep);
@@ -216,9 +216,7 @@ describe('what is set for one account', () => {
     await waitFor(() =>
       expect(sent()).toEqual([{ running_turns: { mode: 'unlimited' }, expected_version: 7 }]),
     );
-    await waitFor(() =>
-      expect(box(CAP)).toHaveAccessibleDescription(/^No limit · Every user: no limit/),
-    );
+    await waitFor(() => expect(box(CAP)).toHaveAccessibleDescription(/^Every user: no limit/));
   });
 
   it('is nothing for an erased account, and has no limit where the service has none', () => {
