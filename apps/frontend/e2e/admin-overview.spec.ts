@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { overviewAnswers, overviewUser, routeOverview } from './adminOverviewFixtures';
+import { step, watchShifts } from './adminPages';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
@@ -7,6 +8,8 @@ import { SettingsServer } from './settingsServer';
 const CHECKS = '/admin/agent/overview/security-checks';
 
 const USAGE = '/admin/agent/usage';
+
+const OVERVIEW = '/admin/agent/overview';
 
 const LOWER = ['Turns per day', 'Most active users', 'Leases ending first', 'Recent changes'];
 const part = (page: Page, name: string) => page.getByRole('region', { name });
@@ -20,15 +23,24 @@ async function boxes(page: Page, names: string[]) {
   return found;
 }
 
-/** Keeps the week's usage back until the function it answers is called. */
-async function holdUsage(page: Page, json: unknown) {
+/** Keeps an answer back until the function it returns is called. */
+async function hold(page: Page, url: string, json: unknown) {
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route('**/api/admin/agent/usage?*', async (route) => {
+  await page.route(url, async (route) => {
     await held;
     return route.fulfill({ json });
   });
   return () => answer();
+}
+
+const holdUsage = (page: Page, json: unknown) => hold(page, '**/api/admin/agent/usage?*', json);
+
+/** A week in which two people used the service. */
+function weekOfTwo() {
+  const usage = overviewAnswers()[USAGE];
+  const groups = usage.by_user.groups.slice(0, 2);
+  return { ...usage, by_user: { group_count: 2, groups, other: null } };
 }
 
 /** How far anything on the page is wider than its place. */
@@ -97,6 +109,8 @@ test.describe('beside the task list at 1,100px', () => {
     expect(new Set(heights).size).toBe(1);
     await lines.nth(1).getByRole('link').click();
     await expect(page).toHaveURL(/\/admin\/servers\/alloc-maple$/);
+    // The address alone is right on a page that could not be displayed too.
+    await expect(page.getByRole('heading', { level: 1, name: 'maple' })).toBeVisible();
   });
 
   test('the lower parts sit two to a row, and both columns start at the same places', async ({
@@ -260,13 +274,7 @@ test.describe('beside the task list at 1,100px', () => {
   });
 
   test('what stands beside Refresh has its place before the page was read', async ({ page }) => {
-    const answers = overviewAnswers()['/admin/agent/overview'];
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/api/admin/agent/overview', async (route) => {
-      await held;
-      return route.fulfill({ json: answers });
-    });
+    const answer = await hold(page, `**/api${OVERVIEW}`, overviewAnswers()[OVERVIEW]);
     await page.goto('/admin');
     const actions = page.getByRole('button', { name: 'Refresh' }).locator('..');
     const before = await actions.boundingBox();
@@ -306,6 +314,61 @@ test.describe('beside the task list at 1,100px', () => {
       part(page, 'Most active users').getByRole('link', { name: 'Ada Marsh' }),
     ).toHaveAttribute('href', `/admin/users/${overviewUser(0).id}`);
   });
+
+  for (const width of [390, 1440])
+    test(`a list of two users is two rows tall, whenever it comes, at ${width}px`, async ({
+      page,
+    }) => {
+      // So tall that a move of any part is recorded.
+      await page.setViewportSize({ width, height: 2400 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await watchShifts(page);
+      const users = part(page, 'Most active users').getByRole('listitem');
+      const changes = part(page, 'Recent changes').getByRole('listitem');
+
+      // After the page was drawn.
+      const answerUsage = await holdUsage(page, weekOfTwo());
+      await page.goto('/admin');
+      await expect(changes).toHaveCount(6);
+      const waiting = await boxes(page, LOWER);
+      await step(page, 'usage');
+      answerUsage();
+      await expect(users).toHaveCount(2);
+      const after = await boxes(page, LOWER);
+      const list = (await part(page, 'Most active users').getByRole('list').boundingBox())!;
+      const last = (await users.last().boundingBox())!;
+      expect(list.y + list.height).toBe(last.y + last.height);
+      // What stands under the list has come up at once, and nothing else has moved.
+      expect(after.slice(0, 2).map(({ x, y }) => [x, y])).toEqual(
+        waiting.slice(0, 2).map(({ x, y }) => [x, y]),
+      );
+      await step(page, 'end');
+      const shifts = await page.evaluate(() => window.layoutShifts);
+      expect(
+        shifts.filter(({ after: happened }) => happened === 'usage').length,
+        JSON.stringify(shifts, null, 1),
+      ).toBe(width === 390 ? 1 : 0);
+
+      // On the next visit its outline is as tall.
+      const answerAgain = await holdUsage(page, weekOfTwo());
+      await page.reload();
+      await expect(changes).toHaveCount(6);
+      expect(await boxes(page, LOWER)).toEqual(after);
+      answerAgain();
+      await expect(users).toHaveCount(2);
+      expect(await boxes(page, LOWER)).toEqual(after);
+
+      // Before the page is drawn, which waits for the applications.
+      const answerRest = await hold(page, `**/api${OVERVIEW}`, overviewAnswers()[OVERVIEW]);
+      const read = page.waitForResponse('**/api/admin/agent/usage?*');
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await (await read).finished();
+      answerRest();
+      await expect(changes).toHaveCount(6);
+      await expect(users).toHaveCount(2);
+      expect(await boxes(page, LOWER)).toEqual(after);
+    });
 
   test('a failed captcha check opens the empty field, focused', async ({ page }) => {
     const checks = overviewAnswers()[CHECKS];

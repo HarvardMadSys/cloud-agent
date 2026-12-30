@@ -64,6 +64,7 @@ class _ClaimStore(EmptyAttachments, AllCapabilities):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        writes_records: bool = False,
     ) -> dict[str, Any] | None:
         if not self.queued:
             return None

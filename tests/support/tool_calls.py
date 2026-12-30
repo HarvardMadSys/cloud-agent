@@ -10,8 +10,8 @@ from tests.support.attempt_ledger import seed_attempt
 from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.storage._sql.trajectory import append_records
+from cloud_agent_shared.trajectory.events.reader import EventReader
 from cloud_agent_shared.trajectory.records import End, Open
 
 if TYPE_CHECKING:

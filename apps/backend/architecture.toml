@@ -79,7 +79,7 @@ layers = [
         "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
         "runtime_downloads", "runtime_probe", "runtime_probe_model", "sandbox_incident_routes",
         "sandbox_manager", "sandbox_manager_client", "sandbox_manager_profiling_policy", "service",
-        "source_prefetch", "source_preparation", "terminal_session", "turn",
+        "source_prefetch", "source_preparation", "terminal_session", "turn", "turn_log",
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = [
         "archive", "member_manifest", "supervisor",
