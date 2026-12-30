@@ -47449,6 +47449,7 @@
     },
     "/admin/agent/sandbox-archive-settings": {
       "get": {
+        "deprecated": true,
         "description": "Read the one database-backed archive policy shared by every host.",
         "operationId": "get_sandbox_archive_settings_admin_agent_sandbox_archive_settings_get",
         "parameters": [
@@ -47494,6 +47495,7 @@
         "summary": "Get Sandbox Archive Settings"
       },
       "put": {
+        "deprecated": true,
         "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nThe bucket is set once: a change is refused (409, ``archive_bucket_locked``) while it\nholds a checkpoint or snapshot that may still be read. An omitted ``s3_uri`` keeps it.",
         "operationId": "set_sandbox_archive_settings_admin_agent_sandbox_archive_settings_put",
         "parameters": [
