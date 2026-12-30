@@ -90,9 +90,7 @@ if TYPE_CHECKING:
         AttemptCommands,
         ComputeResourceRepository,
         ConversationQueries,
-        GoalWakeupRepository,
         LocalAccountRepository,
-        PendingMessageRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -122,7 +120,7 @@ class Storage:
         self.file_restores = PostgresFileRestoreRepository(pool)
         self.github_relay = PostgresGitHubRelayRepository(pool)
         self.goals = PostgresGoalRepository(pool)
-        self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
+        self.goal_wakeups = PostgresGoalWakeupRepository(pool)
         self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool = PostgresHostPoolRepository(pool)
         self.mcp = PostgresMcpConnectionRepository(pool)
@@ -165,7 +163,7 @@ class Storage:
         """Conversations, their waiting messages, and the named projects that group them."""
         self.conversation_commands = PostgresConversationCommands(pool)
         self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
-        self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
+        self.pending_messages = PostgresPendingMessageRepository(pool)
         self.projects = PostgresProjectRepository(pool)
 
     def _admin_access(self, pool: asyncpg.Pool) -> None:

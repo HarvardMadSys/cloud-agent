@@ -15,16 +15,12 @@ from cloud_agent.ports.accounts import LocalAccountRepository
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.conversation_queries import ConversationQueries
-from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
-from cloud_agent.ports.pending_messages import PendingMessageRepository
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 
 __all__ = [
     "AttemptCommands",
     "ComputeResourceRepository",
     "ConversationQueries",
-    "GoalWakeupRepository",
     "LocalAccountRepository",
-    "PendingMessageRepository",
     "SubscriptionLoginRepository",
 ]

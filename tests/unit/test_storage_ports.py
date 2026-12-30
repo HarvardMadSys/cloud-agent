@@ -49,9 +49,7 @@ PORTS_TO_FOLD = {
     "attempt_commands",
     "compute_resources",
     "conversation_queries",
-    "goal_wakeups",
     "local_accounts",
-    "pending_messages",
     "subscription_logins",
 }
 
