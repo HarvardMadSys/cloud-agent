@@ -520,6 +520,40 @@ describe('a change by somebody else', () => {
     expect(dialog).toHaveTextContent('From12to9');
     expect(within(dialog).queryByRole('button', { name: 'Keep mine' })).not.toBeInTheDocument();
   });
+
+  it.each(['a save of mine whose answer was lost', 'a save by somebody else'])(
+    'ends my change with %s, and it does not come back when the value changes again',
+    async (how) => {
+      const server = saver();
+      const page = (turns: number) => (
+        <Editor fields={FIELDS} initial={INITIAL} server={server} theirs={{ turns }} />
+      );
+      const { rerender } = render(page(8));
+      type('Running turns', '8');
+      if (how.startsWith('a save of mine')) {
+        server.save.mockImplementationOnce(async (changes) => {
+          server.store.set?.(changes);
+          return { failed: 'The connection was lost.' };
+        });
+        const dialog = await openReview();
+        saveIn(dialog);
+        await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      } else fireEvent.click(screen.getByText('Somebody else saves'));
+      expect(saveBar()).toHaveAttribute('inert');
+      rerender(page(6));
+      fireEvent.click(screen.getByText('Somebody else saves'));
+      expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('6');
+      expect(saveBar()).toHaveAttribute('inert');
+    },
+  );
+
+  it('leaves the field of a secret open that I have not entered yet', () => {
+    editor();
+    fireEvent.click(screen.getByRole('button', { name: /^Replace/ }));
+    expect(screen.getByLabelText('Mail password')).toHaveValue('');
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    expect(screen.getByLabelText('Mail password')).toHaveValue('');
+  });
 });
 
 describe('a change whose setting does not apply any more', () => {

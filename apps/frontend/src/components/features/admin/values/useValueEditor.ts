@@ -109,6 +109,10 @@ function otherHalf(named: Refusal, unsaved: Unsaved[], fields: readonly SettingF
   return near.find(({ field }) => field.path.join('/') === group) ?? near[0] ?? unsaved[0];
 }
 
+/** Whether this is the field of a secret that is open and still empty. */
+const isOpened = (field: SettingField, draft: SettingValue | null) =>
+  field.kind === 'secret' && draft === '';
+
 /** The message that offers discarded changes back. */
 const DISCARDED = 'settings-discarded';
 
@@ -129,6 +133,17 @@ export function useValueEditor(options: ValueEditorOptions) {
     options,
     unsaved: [],
   });
+
+  // A draft that is saved has done its work, whoever saved it. Kept, it would come back as a change
+  // once somebody saves another value, with a revision at which the server sees no conflict.
+  useEffect(() => {
+    const done = fields.filter((field) => {
+      const draft = drafts[idOf(field)];
+      if (!draft || isOpened(field, draft.to)) return false;
+      return !isChange(field, savedOf(field), draft.to);
+    });
+    if (done.length) setDrafts((all) => without(all, done.map(idOf)));
+  }, [fields, savedOf, drafts]);
 
   const known = useMemo(() => new Map(fields.map((field) => [idOf(field), field])), [fields]);
   const valueOf = useMemo(
@@ -232,8 +247,7 @@ export function useValueEditor(options: ValueEditorOptions) {
       // What every server has, entered again, leaves the server with that. `keepHere` does not.
       const isNew = (value: SettingValue | null) =>
         isChange(field, saved, value) && !isShared(saved, value);
-      // The field of a secret stays open while it is empty.
-      const keep = isNew(to) || (field.kind === 'secret' && to === '');
+      const keep = isNew(to) || isOpened(field, to);
       setDrafts((all) => {
         if (!keep) return without(all, [id]);
         const draft = all[id];
