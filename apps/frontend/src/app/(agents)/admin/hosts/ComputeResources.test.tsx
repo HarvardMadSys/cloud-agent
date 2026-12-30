@@ -27,7 +27,6 @@ import {
 import { openAbout } from '../aboutTestFixtures';
 import { serverDrafts } from '@/lib/serverDrafts';
 import AddComputeServer from './AddComputeServer';
-import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
 
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -601,53 +600,6 @@ describe('server acquisition UI', () => {
     expect(screen.queryByLabelText('Portal API token')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
-  });
-});
-
-describe('connection credentials', () => {
-  it('writes a credential only in the connection request and clears it after saving', async () => {
-    const saved = vi.fn();
-    vi.mocked(api.saveComputeConnection).mockResolvedValue({ connection: connections[0] });
-    const local = vi.spyOn(Storage.prototype, 'setItem');
-    render(<ComputeConnectionForm catalog={catalog} connection={connections[0]} onSaved={saved} />);
-    fireEvent.change(screen.getByLabelText('Key name'), { target: { value: 'Lab key' } });
-    expect(screen.getByLabelText('Verified host keys')).toHaveValue('verified-public-key');
-    fireEvent.change(screen.getByLabelText('SSH private key'), {
-      target: { value: 'sensitive-private-key' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(saved).toHaveBeenCalledWith(connections[0]));
-    expect(api.saveComputeConnection).toHaveBeenCalledWith(
-      expect.objectContaining({ secret: 'sensitive-private-key' }),
-      'ssh-account',
-    );
-    expect(screen.getByLabelText('SSH private key')).toHaveValue('');
-    expect(local).not.toHaveBeenCalled();
-    local.mockRestore();
-  });
-
-  it('does not populate a previous secret when rotating, and sends the observed revision', async () => {
-    vi.mocked(api.saveComputeConnection).mockResolvedValue({ connection: connections[0] });
-    const { rerender } = render(
-      <ComputeConnectionForm catalog={catalog} connection={connections[0]} onSaved={vi.fn()} />,
-    );
-    expect(screen.getByLabelText('SSH private key')).toHaveValue('');
-    rerender(
-      <ComputeConnectionForm
-        catalog={catalog}
-        connection={{ ...connections[0], revision: 2, name: 'Changed elsewhere' }}
-        onSaved={vi.fn()}
-      />,
-    );
-    expect(screen.getByLabelText('Key name')).toHaveValue('Lab key');
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() =>
-      expect(api.saveComputeConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ expected_revision: 1 }),
-        'ssh-account',
-      ),
-    );
-    expect(vi.mocked(api.saveComputeConnection).mock.calls[0][0]).not.toHaveProperty('secret');
   });
 });
 

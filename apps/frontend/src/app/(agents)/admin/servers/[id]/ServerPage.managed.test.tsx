@@ -403,13 +403,16 @@ describe('signing in to a managed server', () => {
     vi.mocked(api.saveComputeConnection).mockResolvedValue({ connection: connections[1] });
     openServer('resource-a', 'settings');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit account' }));
-    expect(screen.getByText(/Used by 2 servers; changes apply to all/)).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Edit FAST25' });
+    expect(dialog).toHaveTextContent('Used by 2 servers. Changes apply to all of them.');
     expect(screen.getByLabelText('Portal API token')).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Portal API token'), {
       target: { value: 'rotated-token' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await screen.findByText('Access settings saved.');
+    vi.mocked(api.validateComputeConnection).mockResolvedValue({ connection: connections[1] });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and check' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('FAST25 works'));
+    expect(api.validateComputeConnection).toHaveBeenCalledWith('cloudlab-account');
     expect(api.saveComputeConnection).toHaveBeenCalledWith(
       expect.objectContaining({ expected_revision: 1, secret: 'rotated-token' }),
       'cloudlab-account',
@@ -432,17 +435,16 @@ describe('signing in to a managed server', () => {
     expect(
       await screen.findByText('This server registers its SSH host key at first boot.'),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText('Validate this connection before deployment.'),
-    ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Check' })).toHaveLength(1);
+    expect(screen.queryByText('Not checked')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check SSH key' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check account' })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit SSH key' }));
     expect(screen.getByLabelText('SSH private key')).toHaveValue('');
     expect(screen.queryByLabelText('Verified host keys')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Key name'), { target: { value: 'Rotated key' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await screen.findByText('Access settings saved.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Rotated key saved'));
 
     expect(api.saveComputeConnection).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Rotated key', expected_revision: 1 }),
@@ -460,10 +462,8 @@ describe('signing in to a managed server', () => {
     });
     openServer('resource-a', 'settings');
 
-    expect(
-      await screen.findByText('Validate this connection before deployment.'),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Check' })).toHaveLength(2);
+    expect(await screen.findByText('Not checked')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Check / })).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Edit SSH key' }));
     expect(screen.getByLabelText('Verified host keys')).toHaveValue('');
   });
