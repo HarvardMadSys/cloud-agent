@@ -216,7 +216,7 @@ describe('Settings, Servers', () => {
     expect(await screen.findByText('New servers use servers-key')).toBeVisible();
     // The button is gone, and the keyboard goes on in its row.
     await waitFor(() =>
-      expect(within(line('SSH keys')).getByRole('link', { name: 'Manage SSH keys' })).toHaveFocus(),
+      expect(within(line('SSH keys')).getByRole('button', { name: 'servers-key' })).toHaveFocus(),
     );
     // The setting under the rows has it at once.
     await waitFor(() =>
@@ -243,7 +243,7 @@ describe('Settings, Servers', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(create).not.toBeInTheDocument());
     await waitFor(() =>
-      expect(within(line('SSH keys')).getByRole('link', { name: 'Manage SSH keys' })).toHaveFocus(),
+      expect(within(line('SSH keys')).getByRole('button', { name: 'servers-key' })).toHaveFocus(),
     );
   });
 
@@ -518,6 +518,27 @@ describe('Settings, Auto-scaling', () => {
       expect(change.parentElement!.parentElement!).toHaveTextContent('SSH keyservers-keyChange'),
     );
     expect(change).toHaveAttribute('href', `${SERVERS}#ssh_connection_id`);
+  });
+
+  it.each([
+    [SERVERS, 'New servers'],
+    [POOL, 'Pool'],
+  ])('opens the key from its name, and keeps what is not saved: %s', async (address, title) => {
+    vi.mocked(compute.getComputeServers).mockResolvedValue({ allocations: [] } as never);
+    answer({ connections: [LAB, { ...KEY, public_key_fingerprint: 'SHA256:made-up' }] });
+    await open(address, settingsServer(READY));
+    if (address === POOL) fireEvent.click(control('autoscaling.enabled'));
+    const name = await within(group(title)).findByRole('button', { name: 'servers-key' });
+    name.focus();
+    fireEvent.click(name);
+    const drawer = await screen.findByRole('dialog', { name: 'servers-key' });
+    await waitFor(() => expect(drawer).toHaveTextContent('SHA256:made-up'));
+    expect(drawer).toHaveTextContent('Public key');
+    await waitFor(() => expect(drawer).toHaveTextContent('Used byNew servers'));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(name).toHaveFocus();
+    if (address === POOL) expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
   });
 
   it('says how many setups are chosen and needed, and which are in use', async () => {

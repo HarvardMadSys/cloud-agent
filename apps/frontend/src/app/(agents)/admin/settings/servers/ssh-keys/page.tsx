@@ -22,7 +22,7 @@ import { ConnectionDialog, CreateKeyDialog } from '../ConnectionDialog';
 import { ConnectionState } from '../ConnectionState';
 import { NO_USES, usesLine } from '../connectionUses';
 import { NoSecretStore } from '../NoSecretStore';
-import { RemoveConnection } from '../RemoveConnection';
+import { RemoveConnection, UsedBy } from '../RemoveConnection';
 import { ServerSettingsPage } from '../ServerSettingsPage';
 import { useConnections, type Connections } from '../useConnections';
 import { KeyDrawer } from './KeyDrawer';
@@ -187,7 +187,9 @@ export default function SshKeysPage() {
           empty={<p>No SSH keys yet.</p>}
         />
       </div>
-      {sshKey && <KeyDrawer sshKey={sshKey} uses={uses?.[sshKey.id]} onClose={close} />}
+      {sshKey && (
+        <KeyDrawer sshKey={sshKey} usedBy={<UsedBy uses={uses?.[sshKey.id]} />} onClose={close} />
+      )}
       {open === 'create' && (
         <CreateKeyDialog
           names={keys?.map(({ name }) => name) ?? []}

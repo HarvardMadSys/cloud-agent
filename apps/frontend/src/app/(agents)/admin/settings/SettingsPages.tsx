@@ -359,7 +359,7 @@ function SubjectBody({
       },
     },
     servers: serversParts(settings, compute),
-    'auto-scaling': autoScalingParts(settings, compute),
+    'auto-scaling': autoScalingParts(settings, servers, compute),
   };
   return (
     <>

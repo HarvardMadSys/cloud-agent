@@ -6,11 +6,13 @@ import { Bone } from '@/components/ui/Bone';
 import { SECTION_LINK } from '../../console';
 import type { PoolRead } from '../../hosts/AutoscalingDrawer';
 import { AUTOSCALING_HREF } from '../../serverName';
+import type { ServerChoices } from '../choices';
 import type { GroupParts } from '../SubjectGroups';
 import { subjectHref } from '../subjects';
 import type { ConfigurationState } from '../useConfiguration';
 import { unreadInWords, type Unread } from '../useServerChoices';
 import { FreeNodesButton, type OnlyType } from './FreeNodesButton';
+import { KeyNames } from './KeyNames';
 import { NewServersRows } from './NewServersRows';
 import { NodeTypeNamed } from './NodeTypeNamed';
 import { isObject, namedNodeType, withNodeType, withoutNodeType } from './nodeTypes';
@@ -85,11 +87,17 @@ function onlyType(settings: ConfigurationState): OnlyType | undefined {
 }
 
 /** The SSH key of new servers, which auto-scaling signs in with too. It is chosen on Servers. */
-function sshKeyRow(settings: ConfigurationState, unread: Unread) {
+function sshKeyRow(
+  settings: ConfigurationState,
+  { connections }: ServerChoices,
+  { unread, onDenied }: ComputeParts,
+) {
   const key = settingOf(settings, 'compute', 'ssh_connection_id');
   if (!key) return null;
   const { label, description, choices = [] } = key.field;
   const value = text(key.value);
+  const now = valueInWords(key.field, value);
+  const saved = connections?.find(({ id }) => id === value);
   // Until the keys are read only its ID is known.
   const waits = value && !unread.what['ssh-key'] && !choices.some((one) => one.value !== value);
   return (
@@ -99,7 +107,9 @@ function sshKeyRow(settings: ConfigurationState, unread: Unread) {
       href={subjectHref('servers', key.field.key)}
       verb="Change"
     >
-      {waits ? <Bone className="h-2.5 w-24" /> : valueInWords(key.field, value)}
+      {waits ? <Bone className="h-2.5 w-24" /> : null}
+      {saved ? <KeyNames keys={[saved]} nameOf={() => now} onDenied={onDenied} /> : null}
+      {waits || saved ? null : now}
     </PageRow>
   );
 }
@@ -107,7 +117,8 @@ function sshKeyRow(settings: ConfigurationState, unread: Unread) {
 /** What stands beside the settings of auto-scaling. */
 export function autoScalingParts(
   settings: ConfigurationState,
-  { pool, unread }: ComputeParts,
+  servers: ServerChoices,
+  compute: ComputeParts,
 ): GroupParts {
   const revision = settings.configuration?.documents.autoscaling?.revision ?? 0;
   const provider = settingOf(settings, 'autoscaling', 'provider_id');
@@ -119,8 +130,8 @@ export function autoScalingParts(
           What it does now
         </Link>
       ),
-      before: <PoolStopped read={pool} revision={revision} />,
-      under: { connection_id: sshKeyRow(settings, unread) },
+      before: <PoolStopped read={compute.pool} revision={revision} />,
+      under: { connection_id: sshKeyRow(settings, servers, compute) },
     },
     Hardware: {
       about: HOST_KEYS,

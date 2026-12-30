@@ -23,6 +23,7 @@ import { serverSetup, type ServerSetup } from '../../reads/connections';
 import { useAdminRead } from '../../useAdminRead';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
 import { FirstKey } from './FirstKey';
+import { KeyNames } from './KeyNames';
 import { PageRow, type RowBox } from './PageRow';
 import { PrepareDialog, signInKey, unfinishedRun } from './setup/PrepareDialog';
 
@@ -74,7 +75,8 @@ function KeysRow({
   waits,
   isChosen,
   onChanged,
-}: RowProps & { isChosen: boolean; onChanged: () => void }) {
+  onDenied,
+}: RowProps & { isChosen: boolean; onChanged: () => void; onDenied: () => void }) {
   const row = { label: 'SSH keys', href: SSH_KEYS, box: useFocusKept() };
   const missing = 'New servers have no key to accept yet.';
   if (!setup) {
@@ -87,12 +89,13 @@ function KeysRow({
   }
   const { catalog, connections } = setup;
   const keys = connections.filter(isKey);
-  if (catalog.ssh_connection_id) return <PageRow {...row}>{names(keys)}</PageRow>;
+  const named = keys.length ? <KeyNames keys={keys} onDenied={onDenied} /> : names(keys);
+  if (catalog.ssh_connection_id) return <PageRow {...row}>{named}</PageRow>;
   // The row under these chooses one of several.
   if (keys.length > 1) {
     return (
       <PageRow {...row} note={missing}>
-        {names(keys)}
+        {named}
       </PageRow>
     );
   }
@@ -103,7 +106,7 @@ function KeysRow({
       onChanged={onChanged}
       row={(buttons, error) => (
         <PageRow {...row} note={missing} error={error} actions={buttons}>
-          {keys.length ? names(keys) : null}
+          {keys.length ? named : null}
         </PageRow>
       )}
     />
@@ -174,7 +177,13 @@ export function NewServersRows({
       <PageRow label="Cloud accounts" href={CLOUD_ACCOUNTS}>
         {data ? names(data.connections.filter((one) => !isKey(one))) : waits}
       </PageRow>
-      <KeysRow setup={data} waits={waits} isChosen={hasKey} onChanged={changed} />
+      <KeysRow
+        setup={data}
+        waits={waits}
+        isChosen={hasKey}
+        onChanged={changed}
+        onDenied={onDenied}
+      />
       <SetupRow setup={data} waits={waits} onPrepare={() => setPreparing(true)} />
       {data && preparing ? (
         <PrepareDialog
