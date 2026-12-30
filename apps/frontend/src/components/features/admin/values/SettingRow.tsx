@@ -140,6 +140,8 @@ export interface SettingRowProps {
   everyServer?: SettingValue;
   /** Whether this server has a value of its own in place of `everyServer`. */
   own?: boolean;
+  /** What this server still uses, until it has taken up `value`. */
+  inUse?: SettingValue;
   /** Why the stored value cannot be used. */
   problem?: string;
   /** The servers with a value of their own. The same array while they are the same. */
@@ -170,8 +172,9 @@ export interface SettingRowProps {
 }
 
 function useRow(row: SettingRowProps) {
-  const { field, value, everyServer, own, problem, ownOn, rollout, draft, onChange, onUndo } = row;
-  const saved: Saved = { value, everyServer, own, problem, ownOn, rollout };
+  const { field, value, everyServer, own, inUse, problem, ownOn, rollout } = row;
+  const { draft, onChange, onUndo } = row;
+  const saved: Saved = { value, everyServer, own, inUse, problem, ownOn, rollout };
   const unsaved = draft !== undefined && isChange(field, saved, draft);
   const shown = draft === undefined ? value : (draft ?? valueWithout(field, saved));
   return {

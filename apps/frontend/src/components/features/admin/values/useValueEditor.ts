@@ -22,8 +22,10 @@ import type {
 import { useValueWords } from './valueWords';
 import {
   idOf,
+  inOneDocument,
   isChange,
   isShared,
+  refOf,
   refusalOf,
   sameValue,
   valueInWords,
@@ -105,7 +107,7 @@ const brokenOf = (refusals: Refusal[], { fields, savedOf }: ValueEditorOptions) 
 /** The change that a refusal of `named`, which is not in the review, is about. */
 function otherHalf(named: Refusal, unsaved: Unsaved[], fields: readonly SettingField[]) {
   const about = fields.find((field) => idOf(field) === idOf(named));
-  const near = unsaved.filter(({ change }) => change.document === named.document);
+  const near = unsaved.filter(({ change }) => inOneDocument(change, named));
   return (
     // A saved secret is refused because of where it would be sent now.
     near.find(({ change }) => about?.sentTo?.includes(change.key)) ??
@@ -175,13 +177,12 @@ export function useValueEditor(options: ValueEditorOptions) {
     if (!draft || field.readOnly !== undefined) return [];
     const saved = savedOf(field);
     if (!isChange(field, saved, draft.to)) return [];
-    const { document, host, key } = field;
     const savedAt = (place: ValueRef) => {
       const one = known.get(idOf(place));
       return one && savedOf(one);
     };
     const destinations = (draft.to === null ? [] : (field.sentTo ?? [])).flatMap((place) => {
-      const one = known.get(idOf({ document, host, key: place }));
+      const one = known.get(idOf({ ...refOf(field), key: place }));
       return one ? [{ field: one, value: valueOf(one) ?? one.default }] : [];
     });
     // Every server has got meanwhile what I entered for this one: there is nothing to ask.
@@ -191,7 +192,7 @@ export function useValueEditor(options: ValueEditorOptions) {
         id,
         field,
         saved,
-        change: { document, ...(host ? { host } : {}), key, ...draft },
+        change: { ...refOf(field), ...draft },
         after: draft.to ?? valueWithout(field, saved),
         conflict: questionAt(field, from, saved, conflicts[id], savedAt),
         destinations,
@@ -310,9 +311,8 @@ export function useValueEditor(options: ValueEditorOptions) {
     const now = await readAgain(field).catch(() => null);
     const shownValue = conflict.value ?? valueWithout(field, now ?? { value: field.default });
     if (!now || sameValue(now.value, shownValue)) return true;
-    const { document, host, key } = change;
     const { value, revision } = now;
-    setConflicts((all) => ({ ...all, [id]: { document, host, key, value, revision } }));
+    setConflicts((all) => ({ ...all, [id]: { ...refOf(change), value, revision } }));
     return false;
   };
 
