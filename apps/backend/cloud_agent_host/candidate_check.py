@@ -14,6 +14,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxError,
     build_backend_from_env,
 )
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -22,7 +23,7 @@ from cloud_agent_shared.shared_protocol import (
 
 def check_candidate(backend: ContainerBackend) -> None:
     """Exercise the real kernel/observer and compare the built image's pins."""
-    backend.preflight(check_network=False)
+    preflight(backend, check_network=False)
     stamp = backend.version_stamp()
     if not stamp.get("sandbox_image_digest"):
         raise SandboxError("candidate image has no immutable digest")

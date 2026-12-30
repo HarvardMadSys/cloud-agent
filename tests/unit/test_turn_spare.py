@@ -394,7 +394,7 @@ def test_without_spare_mode_empty_input_still_runs_the_full_probe(monkeypatch):
     """The deployment canary: a turn process on empty input proves it could run a turn."""
     probed: list[str] = []
     backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: probed.append("full"))
+    monkeypatch.setattr(backend, "check_ready", lambda **_kw: probed.append("full"))
     monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
     monkeypatch.setattr(
         turn_launch, "_warm_http_stack", lambda: pytest.fail("a cold child warmed up")
@@ -412,7 +412,7 @@ def test_a_spare_handed_anything_but_end_of_file_answers_as_a_cold_child(monkeyp
     """Only end-of-file before a single byte is a retirement; the rest is probed and declined."""
     probed: list[str] = []
     backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: probed.append("full"))
+    monkeypatch.setattr(backend, "check_ready", lambda **_kw: probed.append("full"))
     monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
     monkeypatch.setattr(turn_launch, "_warm_http_stack", lambda: None)
 

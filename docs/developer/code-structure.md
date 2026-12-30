@@ -102,7 +102,7 @@ HOST  cloud_agent_host/
                 container.install_locks  container.member_preparation
                 container.retained_backend  container.sandbox_commands
                 container.sandbox_files  container.sandbox_markers
-                container.sandbox_terminals
+                container.sandbox_preflight  container.sandbox_terminals
   guard         network  observe
   engine        action_receipts  container  host_capacity  local_settings  memory_room
                 network.network_guard  network.network_guard_helper  storage_admission
@@ -446,7 +446,8 @@ stored in neither.
   `network/guest_network_check.py`.
 - `container/sandbox.py` owns the container and process boundary.
   `container/sandbox_inventory.py` is the retained-container inventory the
-  capacity report reads.
+  capacity report reads. `container/sandbox_preflight.py` checks, before a host
+  claims work, its backend, a real sandbox group under Kata and the network.
 
 Stop, orphan recovery and archive deletion reserve the group's lifecycle
 before any Docker or marker I/O, then check the group, member, container and

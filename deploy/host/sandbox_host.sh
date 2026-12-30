@@ -446,11 +446,20 @@ check_shared_live_stack() {
 
   wait_for_sandbox_manager_health "$deadline"
 
+  # The runner is of an earlier release when an update failed before it replaced
+  # the containers, and `check` runs then. Its backend has the check as a method.
   capability="$(docker exec "$runner_id" python -c '
 from cloud_agent_host.container.sandbox import build_backend_from_env
 from cloud_agent_host.service.host_capabilities import _shared_live_host_capabilities as capabilities
 backend = build_backend_from_env()
-backend.preflight()
+try:
+    from cloud_agent_host.container.sandbox_preflight import preflight
+except ModuleNotFoundError as exc:
+    if exc.name != "cloud_agent_host.container.sandbox_preflight":
+        raise
+    backend.preflight()
+else:
+    preflight(backend)
 print(",".join(capabilities(backend, backend.version_stamp())))')" \
     || die "runner $runner_id could not complete sandbox preflight and shared-live capability attestation (docker exec status: $?)"
   [[ ",${capability}," == *,shared-sandbox-v1,* ]] \
