@@ -292,9 +292,8 @@ def test_every_application_a_server_loads_exists() -> None:
 _MADE = "from cloud_agent_host.container.sandbox import build_backend_from_env as make\n"
 
 
-@pytest.mark.parametrize(
-    ("code", "fault"),
-    [
+def test_the_scan_sees_a_name_that_is_gone() -> None:
+    cases = [
         ("from cloud_agent_host.no_such import x", "No module named"),
         ("from cloud_agent_host.container import no_such", "No module named"),
         ("import cloud_agent_host.no_such", "No module named"),
@@ -303,11 +302,9 @@ _MADE = "from cloud_agent_host.container.sandbox import build_backend_from_env a
         (_MADE + "make(no_such=1)", "unexpected keyword"),
         (_MADE + "backend = make()\nbackend.check_network(1, 2, 3)", "too many"),
         (_MADE + "backend = make()\nbackend.validate_guest_kernel()", "missing a required"),
-    ],
-)
-def test_the_scan_sees_a_name_that_is_gone(code: str, fault: str) -> None:
-    [found] = _faults(code)
-    assert fault in found
+    ]
+    seen = {code: _faults(code) for code, _ in cases}
+    assert not [c for c, fault in cases if len(seen[c]) != 1 or fault not in seen[c][0]], seen
 
 
 def test_the_scan_reads_each_way_a_script_writes_python() -> None:

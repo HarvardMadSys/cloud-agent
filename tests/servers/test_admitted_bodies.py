@@ -276,9 +276,8 @@ async def test_the_edge_s_question_is_answered_as_the_route_would(app, path, adm
     assert (await _call(app, "POST", path, []))[:2] == (204, b"")
 
 
-@pytest.mark.parametrize(
-    ("body", "accepted"),
-    [
+async def test_only_text_may_be_large() -> None:
+    cases = [
         (b'{"content":"' + b"[{,}]" * 1_000_000 + b'"}', True),
         (b'{"content":"' + rb"\"[\\" * 1_000_000 + b'"}', True),
         ('{"content":"' + "ü€😀" * 100_000 + '"}', True),
@@ -290,10 +289,9 @@ async def test_the_edge_s_question_is_answered_as_the_route_would(app, path, adm
         # In UTF-16 a string's end cannot be told from the bytes alone.
         ('{"content":"x"}'.encode("utf-16"), False),
         ('{"content":"x"}'.encode("utf-16-le"), False),
-    ],
-)
-async def test_only_text_may_be_large(body: bytes | str, accepted: bool) -> None:
-    assert mostly_text(body.encode() if isinstance(body, str) else body) is accepted
+    ]
+    bodies = [(body.encode() if isinstance(body, str) else body, fits) for body, fits in cases]
+    assert not [(body[:20], len(body)) for body, fits in bodies if mostly_text(body) is not fits]
 
 
 @pytest.mark.parametrize("tail", [b"", b"\\"])

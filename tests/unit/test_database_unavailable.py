@@ -207,25 +207,20 @@ async def test_a_refused_connection_to_something_else_is_not_the_database() -> N
     assert not database_unavailable(exc)
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [
+def test_these_are_the_database_out_of_reach() -> None:
+    cases = [
         asyncpg.AdminShutdownError("terminating connection due to administrator command"),
         asyncpg.CannotConnectNowError("the database system is shutting down"),
         asyncpg.TooManyConnectionsError("sorry, too many clients already"),
         asyncpg.TransactionResolutionUnknownError("connection lost during COMMIT"),
         asyncpg.ReadOnlySQLTransactionError("cannot execute UPDATE in a read-only transaction"),
         asyncpg.InterfaceError("cannot perform operation: connection is closed"),
-    ],
-    ids=repr,
-)
-def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
-    assert database_unavailable(exc)
+    ]
+    assert not [exc for exc in cases if not database_unavailable(exc)]
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [
+def test_these_are_not() -> None:
+    cases = [
         asyncpg.UniqueViolationError("duplicate key value violates unique constraint"),
         asyncpg.DeadlockDetectedError("deadlock detected"),
         asyncpg.QueryCanceledError("canceling statement due to statement timeout"),
@@ -243,11 +238,8 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         ConnectionRefusedError(111, "Connection refused"),
         TimeoutError(),
         KeyError("host"),
-    ],
-    ids=repr,
-)
-def test_these_are_not(exc: BaseException) -> None:
-    assert not database_unavailable(exc)
+    ]
+    assert not [exc for exc in cases if database_unavailable(exc)]
 
 
 def test_an_error_raised_from_an_outage_is_one_and_one_raised_while_handling_it_is_not() -> None:

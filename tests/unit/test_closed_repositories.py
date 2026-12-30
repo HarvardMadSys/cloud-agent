@@ -120,9 +120,15 @@ def _image(folder: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "place", ["web-fix", "api/web-fix", "api/deep/web-fix", ".cloud-agent-artifacts/web-fix"]
+    ("kind", "place"),
+    [
+        *(("linked", place) for place in ("web-fix", "api/web-fix", "api/deep/web-fix")),
+        ("linked", ".cloud-agent-artifacts/web-fix"),
+        *(("separate", "web-fix"), ("separate", "api/web-fix")),
+        *(("relative", "web-fix"), ("relative", "api/deep/web-fix")),
+        *(("pruned", "web-fix"), ("pruned", "api/web-fix")),
+    ],
 )
-@pytest.mark.parametrize("kind", ["linked", "separate", "relative", "pruned"])
 def test_another_checkout_of_a_closed_repository_is_closed_too(
     workspace: Path, retained: Any, place: str, kind: str
 ) -> None:

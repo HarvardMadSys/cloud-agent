@@ -113,9 +113,8 @@ def test_a_reader_cannot_change_an_entry() -> None:
             definition.context_events["mode"] = ("reported", None)  # type: ignore[index]
 
 
-@pytest.mark.parametrize(
-    ("runtime", "shown", "in_the_message"),
-    [
+def test_the_names_that_people_are_shown() -> None:
+    cases = [
         ("claude-code", "Claude Code", "Claude Code"),
         ("codex", "Codex", "Codex"),
         ("pi", "pi", "Pi"),
@@ -124,21 +123,16 @@ def test_a_reader_cannot_change_an_entry() -> None:
         ("grok", "Grok Build", "grok"),
         ("muse", "Muse Code", "muse"),
         ("antigravity", "Antigravity", "antigravity"),
-    ],
-)
-def test_the_names_that_people_are_shown(runtime: str, shown: str, in_the_message: str) -> None:
-    definition = runtime_catalog.runtime_definition(runtime)
-    assert definition is not None
-    assert definition.display_name == shown
-    assert str(session_gone(runtime)).startswith(f"{in_the_message} no longer has this chat's")
+    ]
+    gone = " no longer has this chat's"
+    assert [
+        (entry.name, entry.display_name, str(session_gone(entry.name)).split(gone)[0])
+        for entry in runtime_catalog.RUNTIME_CATALOG
+    ] == cases
 
 
 def test_a_session_may_give_the_name_of_its_agent_itself() -> None:
     assert str(session_gone("Grok Build")).startswith("Grok Build no longer has this chat's")
-
-
-def test_every_entry_has_a_display_name() -> None:
-    assert all(definition.display_name for definition in runtime_catalog.RUNTIME_CATALOG)
 
 
 def test_only_acp_chats_cannot_be_forked() -> None:
@@ -183,9 +177,8 @@ def test_claude_resets_its_session_on_these_messages(message: str) -> None:
     assert not runtime_catalog.CODEX.resets_session(message)
 
 
-@pytest.mark.parametrize(
-    "message",
-    [
+def test_claude_takes_these_messages_as_text() -> None:
+    cases = [
         "/clearance",
         "/new-feature",
         "/reset/password is broken",
@@ -198,7 +191,5 @@ def test_claude_resets_its_session_on_these_messages(message: str) -> None:
         "/compact",
         "//clear",
         "/ clear",
-    ],
-)
-def test_claude_takes_these_messages_as_text(message: str) -> None:
-    assert not runtime_catalog.CLAUDE_CODE.resets_session(message)
+    ]
+    assert not [m for m in cases if runtime_catalog.CLAUDE_CODE.resets_session(m)]

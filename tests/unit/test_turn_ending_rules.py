@@ -56,9 +56,8 @@ _TURNS = (_RUNS, _OWNER_STOPS, _PLATFORM_STOPS, _INTERRUPTED, _STOPPED_AND_INTER
 # -- an end that was reported --------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("turn", "state", "detail", "detail_if_lost"),
-    [
+def test_a_reported_end() -> None:
+    cases = [
         # Nobody but the owner stopped it: what its host says.
         (_RUNS, SUCCEEDED, "said", "said"),
         (_RUNS, FAILED, "said", "said"),
@@ -82,29 +81,21 @@ _TURNS = (_RUNS, _OWNER_STOPS, _PLATFORM_STOPS, _INTERRUPTED, _STOPPED_AND_INTER
                 (CANCELLED, f"{_ACCESS} {_CUT_SHORT} {CHAT_LOST}"),
             )
         ),
-    ],
-)
-@pytest.mark.parametrize("terminals_left", [False, True])
-def test_a_reported_end(
-    turn: RunningTurn, state: str, detail: str, detail_if_lost: str, terminals_left: bool
-) -> None:
-    kept = finished(turn, state, "said", terminals_left=terminals_left, chat_lost=False)
-    assert kept == Ending(state, detail, Goal.JUDGES, terminals_left=terminals_left)
-    lost = finished(turn, state, "said", terminals_left=terminals_left, chat_lost=True)
-    assert lost == Ending(
-        state,
-        detail_if_lost,
-        Goal.JUDGES,
-        terminals_left=terminals_left,
-        chat_ends=CONTEXT_LOST,
-    )
+    ]
+    wrong = [
+        (turn, state, left, lost)
+        for (turn, state, *details), left in product(cases, (False, True))
+        for detail, lost in zip(details, (None, CONTEXT_LOST), strict=True)
+        if finished(turn, state, "said", terminals_left=left, chat_lost=lost is not None)
+        != Ending(state, detail, Goal.JUDGES, terminals_left=left, chat_ends=lost)
+    ]
+    assert not wrong
 
 
-@pytest.mark.parametrize("state", TERMINAL_STATES)
-def test_a_report_without_words_keeps_the_detail(state: str) -> None:
+def test_a_report_without_words_keeps_the_detail() -> None:
     turn = RunningTurn(detail="earlier")
-    ending = finished(turn, state, None, terminals_left=False, chat_lost=False)
-    assert ending.detail == "earlier"
+    ends = [finished(turn, s, None, terminals_left=False, chat_lost=False) for s in TERMINAL_STATES]
+    assert {ending.detail for ending in ends} == {"earlier"}
 
 
 @pytest.mark.parametrize("state", [QUEUED, RUNNING, "paused"])
@@ -213,21 +204,19 @@ def test_an_expired_turn_that_may_have_run_ends(
         )
 
 
-@pytest.mark.parametrize(
-    ("turn", "got", "detail"),
-    [
+def test_an_expired_turn_says_why_it_was_stopped() -> None:
+    cases = [
         (_PLATFORM_STOPS, Reached.NOTHING, _ACCESS),
         (_PLATFORM_STOPS, Reached.RESERVED, f"{_ACCESS} {CHAT_LOST}"),
         (_PLATFORM_STOPS, Reached.ADMITTED, f"{_ACCESS} {CHAT_LOST}"),
         (_PLATFORM_STOPS, Reached.SETTLED, _ACCESS),
         (_INTERRUPTED, Reached.ADMITTED, f"{_CUT_SHORT} {CHAT_LOST}"),
         (_INTERRUPTED, Reached.SETTLED, _CUT_SHORT),
-    ],
-)
-def test_an_expired_turn_says_why_it_was_stopped(
-    turn: RunningTurn, got: Reached, detail: str
-) -> None:
-    assert lease_expired(turn, got, attempts=1, max_attempts=3).detail == detail
+    ]
+    assert cases == [
+        (turn, got, lease_expired(turn, got, attempts=1, max_attempts=3).detail)
+        for turn, got, _ in cases
+    ]
 
 
 @pytest.mark.parametrize("attempts", [1, 3])

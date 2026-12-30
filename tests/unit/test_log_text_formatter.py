@@ -123,9 +123,8 @@ def test_a_record_without_fields_reads_as_it_always_did() -> None:
     assert _line(stream) == "test_log_text_formatter.plain - INFO - hello world"
 
 
-@pytest.mark.parametrize(
-    ("value", "rendered"),
-    [
+def test_each_value_splits_unambiguously() -> None:
+    cases = [
         ("job-7", "job-7"),
         ("", '""'),
         ("two words", '"two words"'),
@@ -137,12 +136,12 @@ def test_a_record_without_fields_reads_as_it_always_did() -> None:
         (None, "null"),
         (["a", "b"], '["a","b"]'),
         ({"n": 1}, '{"n":1}'),
-    ],
-)
-def test_each_value_splits_unambiguously(value, rendered) -> None:
+    ]
     with _text_logger("values") as (logger, stream):
-        logger.info("probe", extra={"field": value})
-    assert _line(stream).endswith(f" probe field={rendered}")
+        for value, _ in cases:
+            logger.info("probe", extra={"field": value})
+    rendered = [line.partition(" probe field=")[2] for line in stream.getvalue().splitlines()]
+    assert rendered == [expected for _, expected in cases]
 
 
 def test_a_value_that_json_cannot_encode_is_printed_not_raised() -> None:

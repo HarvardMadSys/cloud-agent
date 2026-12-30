@@ -41,9 +41,9 @@ def _asked(request_id: str, state: str, minutes_ago: float) -> dict:
     }
 
 
-@pytest.mark.parametrize(
-    ("asked", "nth"),
-    [
+def test_a_refused_renewal_is_asked_for_again_after_a_growing_wait():
+    """Each number is that of the request asked for."""
+    cases = [
         ([], 1),
         ([_asked(FIRST, "waiting", 60)], None),
         ([_asked(FIRST, "succeeded", 60)], None),
@@ -58,12 +58,10 @@ def _asked(request_id: str, state: str, minutes_ago: float) -> dict:
         ([_asked("renew:allocation-a:1:3", "blocked", 1)], 1),
         # Revision 30 is no repetition of revision 3.
         ([_asked(FIRST + "0", "blocked", 1)], 1),
-    ],
-)
-def test_a_refused_renewal_is_asked_for_again_after_a_growing_wait(asked, nth):
-    """``nth`` is the request asked for, and no request id: test names must not hold the time."""
-    expected = {None: None, 1: FIRST}.get(nth, f"{FIRST}:{nth}")
-    assert next_request(ROW, asked, NOW, END) == expected
+    ]
+    names = {None: None, 1: FIRST, 2: f"{FIRST}:2", 3: f"{FIRST}:3"}
+    asked_for = [next_request(ROW, asked, NOW, END) for asked, _ in cases]
+    assert asked_for == [names[nth] for _, nth in cases]
 
 
 def test_the_wait_ends_at_an_hour():

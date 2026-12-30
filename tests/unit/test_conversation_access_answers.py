@@ -257,9 +257,8 @@ def _asks_and_unrequired(source: str) -> tuple[set[str], list[int]]:
 _FROM = "from cloud_agent.application.conversation_access import"
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_the_rule_refuses_an_ask_that_an_unknown_answer_passes() -> None:
+    cases = [
         # The answer is thrown away.
         f"{_FROM} account_access\nasync def f():\n    await account_access(o, u)",
         # Only a denied one is looked at.
@@ -286,28 +285,20 @@ _FROM = "from cloud_agent.application.conversation_access import"
         # Handed on, where nobody can see what becomes of it.
         f"{_FROM} account_access\nask = account_access",
         f"{_FROM} account_access\nasync def f():\n    await gather(account_access(o, u))",
-    ],
-)
-def test_the_rule_refuses_an_ask_that_an_unknown_answer_passes(source: str) -> None:
-    named, unrequired = _asks_and_unrequired(source)
-
-    assert len(named) == 1
-    assert len(unrequired) == 1
+    ]
+    assert not [s for s in cases if tuple(map(len, _asks_and_unrequired(s))) != (1, 1)]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_the_rule_accepts_an_answer_that_has_to_allow() -> None:
+    cases = [
         f"{_FROM} account_access as may, require_allowed as must\nasync def f():\n"
         "    must(await may(o, u))",
         "from cloud_agent.application import conversation_access as ca\nasync def f():\n"
         "    if x:\n        a = await ca.account_access(o, u)\n"
         "        if isinstance(a, ca.Denied):\n            return False\n"
         "        ca.require_allowed(a)",
-    ],
-)
-def test_the_rule_accepts_an_answer_that_has_to_allow(source: str) -> None:
-    assert _asks_and_unrequired(source) == ({"account_access"}, [])
+    ]
+    assert [_asks_and_unrequired(source) for source in cases] == [({"account_access"}, [])] * 2
 
 
 def test_every_ask_has_to_be_allowed_before_its_asker_goes_on() -> None:

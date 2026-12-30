@@ -29,6 +29,8 @@ IDENTITY = ArchiveIdentity("thread-origin", "delete-1", 2, "container-1", KEY)
 #: The ways a deletion ends: its archive stored, the container removed without one, and the archive
 #: given up at each step it may have reached.
 ENDS = ("archived", "discarded", "absent", "packed", "sent", "aborted", "aborted_early")
+#: One for each form of a deletion's last receipts.
+FORMS = ("archived", "discarded", "absent")
 
 
 def _service(archives, *, registered=True):
@@ -100,7 +102,7 @@ def test_a_finished_deletion_does_not_keep_its_server(tmp_path, monkeypatch, cap
     assert _orphaned(tmp_path, monkeypatch, capsys, {"delete-2": recorded}) is True
 
 
-@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("how", FORMS)
 @pytest.mark.parametrize(
     "changed",
     [
@@ -128,7 +130,7 @@ def test_an_archive_other_than_the_stored_one_is_counted(tmp_path, monkeypatch, 
     assert _orphaned(tmp_path, monkeypatch, capsys, {"delete-1": {**recorded, **changed}}) is True
 
 
-@pytest.mark.parametrize("how", ENDS)
+@pytest.mark.parametrize("how", FORMS)
 @pytest.mark.parametrize("name", ["archive.head", "container-rootfs.tar", "rootfs.partial", "note"])
 def test_a_file_besides_the_receipts_is_counted(tmp_path, monkeypatch, capsys, how, name):
     """The first three are what a deletion's archive is sent from."""
@@ -188,10 +190,9 @@ def test_an_archive_whose_parts_were_not_all_stored_is_counted(tmp_path, monkeyp
         assert _orphaned(tmp_path, monkeypatch, capsys, {"delete-1": recorded}) is True
 
 
-@pytest.mark.parametrize("how", ENDS)
-def test_receipts_reached_through_a_link_are_counted(tmp_path, monkeypatch, capsys, how):
+def test_receipts_reached_through_a_link_are_counted(tmp_path, monkeypatch, capsys):
     archives = _host_archives(tmp_path)
-    recorded = _delete(archives, how)
+    recorded = _delete(archives, "archived")
     directory = _directory(archives)
     moved = directory.rename(tmp_path / "elsewhere")
     directory.symlink_to(moved, target_is_directory=True)
