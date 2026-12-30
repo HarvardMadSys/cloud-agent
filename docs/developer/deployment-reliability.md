@@ -148,13 +148,17 @@ Postgres reports queued, requeued or ended work for the host, or after two and a
 half to five seconds, a length drawn at random for each wait; the host then
 claims again. Work only one host can take, such as a retained chat's next turn,
 or a new chat while new chats are pinned to one host, wakes that host. Work any
-host may take, such as a new chat, wakes one waiting host, the one whose wait
-ends soonest. If that host's claim finds nothing, the next waiting host is
-woken, until a claim takes the work or every waiting host has claimed since; a
-woken host that has not claimed within a second is passed over. Changes the
-triggers cannot see, such as a moved placement pin or a finished Fork, are still
-found within five seconds. A wait that fails costs the host the same two and a
-half to five seconds before it claims again.
+host may take, such as a new chat, wakes one waiting host: the one that would have
+the most CPUs for each turn if it ran one more, and among equals the one whose wait
+ends soonest. A host that has not reported its CPUs counts as having one. If the
+woken host's claim finds nothing, the next waiting host is woken, until a claim
+takes the work or every waiting host has claimed since; a woken host that has not
+claimed within a second is passed over. A host that was woken for a turn another
+host then took is woken after the others for a minute, or until it takes such a
+turn, so a large host that is slow or paused does not hold up every new chat.
+Changes the triggers cannot see, such as a moved placement pin or a finished Fork,
+are still found within five seconds. A wait that fails costs the host the same two
+and a half to five seconds before it claims again.
 
 For reviewed `dev` commits that change the runner or sandbox image, or CI,
 since the newest release, CI runs the candidate check on the real Kata host
@@ -252,8 +256,8 @@ administrator can clear it while turns run. Until one is saved, nothing it signs
 can be verified, and every request that needs it is refused:
 
 - Worker requests of running turns, and the MCP, model and GitHub relays, answer
-  503 with `Retry-After`. A runner retries an event upload for up to 60 seconds
-  and its lease renewal until the lease runs out, 120 seconds by default after the
+  503 with `Retry-After`. A runner retries an upload of the turn's log for up to
+  60 seconds and its lease renewal until the lease runs out, 120 seconds by default after the
   last one. If the same key is saved again before either ends, the turn goes on;
   otherwise it ends as failed or lost.
 - Host requests answer 503 with `Retry-After`. A host gets no work, but keeps
@@ -442,7 +446,7 @@ A relay needs the same, with another port of the machine for each, such as
 
 | Metric | Meaning |
 | --- | --- |
-| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
+| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted, nor is one that only a removed host could run (`queued_for_removed_host`). Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
 | `cloud_agent_oldest_queued_turn_age_seconds` | How long the turn that has waited longest for a Host has waited; 0 when none waits. A wait begins no earlier than when the turn's user was last at their limit on running turns. |
 | `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, the turn before it ended, or its user was last at their limit on running turns, whichever is latest) to when a Host first took it. |
 | `cloud_agent_turns_finished_total{result,host}` | Turns that ended as `succeeded`, `failed` or `cancelled`, by the Host of their last attempt. `host` is empty for a turn that ended without an attempt, or after its Host was deleted. Sum over `host` for the whole deployment. |

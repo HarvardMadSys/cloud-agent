@@ -11,7 +11,7 @@ import {
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
-import type { ShownTask } from '@/lib/api/shownTasks';
+import type { ShownTask, ShownTasks } from '@/lib/api/shownTasks';
 import { readThrough } from '@/lib/api/agents/trajectoryPlaces';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { APIError } from '@/lib/utils/errors';
@@ -32,6 +32,16 @@ export const AHEAD_PAUSE_MS = 100;
 /** How long one whose read failed is passed over, so that it does not hold up the others. */
 export const AHEAD_RETRY_MS = 30_000;
 
+/**
+ * By conversation, the attempt after which one had too many pages of steps. A read from there or
+ * from before would be dropped too; one from further on, where the copy that its page left ends,
+ * may not be. A deleted turn can make a conversation short enough again: it is then left to its
+ * page until the app is loaded anew.
+ */
+type TooLong = Map<string, number>;
+/** By the owner whose tasks are kept, so that opening the list again does not forget it. */
+const tooLongOf = new WeakMap<ShownTasks, TooLong>();
+
 /** The newest turn's row, once it is known which turn that is. */
 function newestRow(job: AgentJobApi, thread: AgentThreadApi): AgentJobApi {
   const newest = thread.current_job_id;
@@ -40,11 +50,13 @@ function newestRow(job: AgentJobApi, thread: AgentThreadApi): AgentJobApi {
 
 /**
  * The conversation at its newest turn, as its page would have it when the reader leaves. Of one
- * that is `kept`, only what was added since is read. Null when there is nothing to keep.
+ * that is `kept`, only what was added since is read. Null when there is nothing to keep; one with
+ * too many steps is then in `tooLong`.
  */
 async function readTask(
   jobId: string,
   kept: ShownTask | undefined,
+  tooLong: TooLong,
   room: () => Promise<void>,
   signal: AbortSignal,
 ): Promise<ShownTask | null> {
@@ -61,13 +73,17 @@ async function readTask(
   const job = newestRow(asked, thread);
   const held = kept?.thread.thread_id === thread.thread_id ? kept : undefined;
   const before = held?.trajectory ?? NO_TRAJECTORY;
+  const after = readThrough(before);
   const added = await readTrajectory(job.id, {
-    after: readThrough(before),
+    after,
     signal,
     pages: STEP_PAGES_MAX,
     room,
   });
-  if (!added) return null;
+  if (!added) {
+    tooLong.set(thread.thread_id, after);
+    return null;
+  }
   const same = held?.job.id === job.id && held.job.state === job.state;
   return {
     job,
@@ -115,6 +131,8 @@ export interface TasksAhead {
  */
 export function createTasksAhead(reads: AgentReadScope): TasksAhead {
   const { shownTasks } = reads;
+  const tooLong: TooLong = tooLongOf.get(shownTasks) ?? new Map();
+  tooLongOf.set(shownTasks, tooLong);
   const controller = new AbortController();
   const { signal } = controller;
   const pace = createReadsPace();
@@ -133,12 +151,22 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     }
   });
 
+  /** Whether a read that goes on from `kept` would again find too many steps. */
+  function isTooLong(threadId: string, kept: ShownTask | undefined): boolean {
+    const after = tooLong.get(threadId);
+    return after !== undefined && after >= readThrough(kept?.trajectory ?? NO_TRAJECTORY);
+  }
+
   /** The copy a read of the row's conversation goes on from, and whether there is one to make. */
   function look(row: SidebarConversation): { kept: ShownTask | undefined; behind: boolean } {
     shownTasks.addTurn(row.key, row.job.id);
     const kept = shownTasks.get(row.job.id);
     const passed = (failedUntil.get(row.key) ?? 0) > Date.now();
-    const behind = !passed && readAt.get(row.key) !== shownOf(row) && !upToDate(kept, row);
+    const behind =
+      !passed &&
+      readAt.get(row.key) !== shownOf(row) &&
+      !upToDate(kept, row) &&
+      !isTooLong(row.key, kept);
     return { kept, behind };
   }
 
@@ -150,17 +178,19 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     const { key: threadId, job } = row;
     readAt.set(threadId, shownOf(row));
     unchanged.add(threadId);
-    const task = await readTask(job.id, kept, roomForOne, signal).catch((cause: unknown) => {
-      signal.throwIfAborted();
-      if (cause instanceof APIError && cause.statusCode === 429) pace.refused();
-      if (!isMissing(cause) && !isForbidden(cause)) {
-        readAt.delete(threadId);
-        failedUntil.set(threadId, Date.now() + AHEAD_RETRY_MS);
-        throw cause;
-      }
-      shownTasks.forget(job.id);
-      return null;
-    });
+    const task = await readTask(job.id, kept, tooLong, roomForOne, signal).catch(
+      (cause: unknown) => {
+        signal.throwIfAborted();
+        if (cause instanceof APIError && cause.statusCode === 429) pace.refused();
+        if (!isMissing(cause) && !isForbidden(cause)) {
+          readAt.delete(threadId);
+          failedUntil.set(threadId, Date.now() + AHEAD_RETRY_MS);
+          throw cause;
+        }
+        shownTasks.forget(job.id);
+        return null;
+      },
+    );
     if (!task) return;
     if (unchanged.has(threadId) && shownTasks.get(job.id) === kept) {
       shownTasks.keepAhead(task);

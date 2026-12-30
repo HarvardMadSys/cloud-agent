@@ -399,20 +399,19 @@ def test_a_flush_that_failed_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_write_in_the_same_tick_as_the_reading_is_seen(
     sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Such a file has the times of the one that was read, so only distrusting them helps."""
-    file = sandbox.write("a", "0000")
+    """Such a file has the times of the one that was read, so only distrusting them helps.
+
+    A newer kernel gives a file that was read a finer time, so the test gives both writes one time.
+    """
+    file = sandbox.write("a", "read")
     real = tree.Workspace.read_small
 
     def read_between_writes(self: tree.Workspace, path: str) -> Any:
-        for _ in range(1000):
-            file.write_text("read")
-            before = file.stat()
-            result = real(self, path)
-            file.write_text("late")
-            after = file.stat()
-            if before.st_ctime_ns == after.st_ctime_ns and before.st_mtime_ns == after.st_mtime_ns:
-                return result
-        pytest.skip("this filesystem's clock is too fine")
+        known, mode, data = real(self, path)
+        assert data == b"read"
+        file.write_text("late")
+        after = file.stat()
+        return known._replace(modified=after.st_mtime_ns, changed=after.st_ctime_ns), mode, data
 
     with monkeypatch.context() as patch:
         patch.setattr(tree.Workspace, "read_small", read_between_writes)

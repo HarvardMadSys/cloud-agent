@@ -62,12 +62,14 @@ def test_every_host_docker_build_input_is_available_at_the_source_root() -> None
                 needed = [source]
                 if re.search(r"[*?\[]", source):
                     # It takes whatever it matches in the tree, so the bundle needs all of that.
-                    matched = sorted(REPO_ROOT.glob(source))
+                    # From its own folder: Python 3.12 lists every one above it as well.
+                    folder, _, pattern = source.rpartition("/")
+                    matched = sorted((REPO_ROOT / folder).glob(pattern))
                     needed = [path.relative_to(REPO_ROOT).as_posix() for path in matched]
                     assert needed, f"{dockerfile} copies {source}, which matches nothing"
                 for needs in needed:
-                    folder = f"{needs.rstrip('/')}/"
-                    assert needs in content or any(name.startswith(folder) for name in content), (
+                    below = f"{needs.rstrip('/')}/"
+                    assert needs in content or any(name.startswith(below) for name in content), (
                         f"{dockerfile} needs {needs}, but SSH bootstrap could not build it"
                     )
     assert "deploy/host/kata_runtime_epoch.py" in content

@@ -18,8 +18,8 @@ from tests.unit.test_compute_autoscale import (
     runtime,
 )
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.compute_pool_failures import counted_failures, failure_pause
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_pool_failures import counted_failures, failure_pause
 
 pytestmark = pytest.mark.asyncio
 

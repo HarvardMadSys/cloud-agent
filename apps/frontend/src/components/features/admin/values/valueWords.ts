@@ -17,6 +17,10 @@ export interface SettingWords {
   formerly: (name: string) => string;
   key: string;
   default: string;
+  /** Under a name, while the value is the default that another setting has. */
+  followsDefault: (whose: string) => string;
+  /** Such a default behind the (i). */
+  defaultOf: (value: string, whose: string) => string;
   changed: string;
   /** What a server still uses in place of the value. */
   inUseNow: string;
@@ -57,6 +61,9 @@ export interface ValueWords {
   cancel: string;
   undo: string;
   undoOf: (label: string) => string;
+  /** Under the first lines of a long text, and under all of it. */
+  showAll: string;
+  showLess: string;
 
   /** The value for all, of which a page shows one: a server, or a user. */
   shared: {
@@ -133,6 +140,8 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
   cancel: 'Cancel',
   undo: 'Undo',
   undoOf: (label) => `Undo ${label}`,
+  showAll: 'Show all',
+  showLess: 'Show less',
 
   shared: {
     label: 'Every server',
@@ -194,6 +203,8 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
     formerly: (name) => ` · was ${name}`,
     key: 'Key',
     default: 'Default',
+    followsDefault: (whose) => `Default of ${whose}`,
+    defaultOf: (value, whose) => `${value}, as ${whose}`,
     changed: 'Changed',
     inUseNow: 'In use now',
     ownValueOn: 'Own value on',

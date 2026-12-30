@@ -208,7 +208,7 @@ function UserView() {
     />
   );
   return (
-    <AdminPage section="users" translated>
+    <AdminPage section="users" page={t('adminAccounts.column.user')} translated>
       <UserHead user={user} from={from} own={own} titleRef={title} place={inBlock ? null : here} />
       {actions}
       {erasure && (

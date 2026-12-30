@@ -91,6 +91,8 @@ class Setting:
     #: What no value means, in words, where it is no value the service knows. ``default`` then only
     #: says the kind.
     unset: str = ""
+    #: What empty means, in words, where the default is something else.
+    empty: str = ""
     minimum: float | None = None
     maximum: float | None = None
     #: The environment variable a first start imports the value from.
@@ -109,6 +111,9 @@ class Setting:
     applies_to: AppliesTo | None = None
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
+    #: What cloud servers cost, or how many there are, follows from it. A list of what somebody else
+    #: changed never folds it away.
+    costs: bool = False
     #: The same of each choice, where more than one has something to say.
     on_choice: Mapping[str, str] = field(default_factory=dict)
     #: What a text names, where it is not free: the page offers what there is.

@@ -10,7 +10,10 @@ import { Editor, field, saver, type Values } from './editorTestFixture';
 import { SettingRow } from './SettingRow';
 import type { SettingField } from './types';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const editor = (fields: SettingField[], initial: Values = {}) =>
   render(<Editor fields={fields} initial={initial} server={saver()} />);
@@ -90,6 +93,32 @@ describe('the control of a setting', () => {
     expect(screen.getByText('example-archives')).toBeVisible();
     expect(screen.getByText('Holds copies')).toBeVisible();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show all' })).not.toBeInTheDocument();
+  });
+
+  it('says only the first lines of a long value that cannot be changed, until asked', () => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(5360);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(60);
+    row(field('terms', 'longText', { label: 'Terms text', readOnly: 'Set by its files' }), {
+      value: 'One.\n\nTwo.',
+    });
+    const value = screen.getByRole('group', { name: 'Terms text' });
+    expect(value).toHaveClass('line-clamp-3');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(value).not.toHaveClass('line-clamp-3');
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(value).toHaveClass('line-clamp-3');
+  });
+
+  it('takes an amount that is no whole number of the unit it is stored in', async () => {
+    editor([field('memory', 'number', { label: 'Memory', unit: 'MiB', integer: true })], {
+      memory: 2048,
+    });
+    const control = screen.getByRole('textbox', { name: 'Memory' });
+    fireEvent.change(control, { target: { value: '2.1' } });
+    expect(control).toBeValid();
+    chooseOption(screen.getByRole('combobox', { name: 'Unit of Memory' }), 'MiB');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number.');
   });
 });
 

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { getAgentRunnerHosts, type SettingPlace } from '@/lib/api/admin';
 import { getSettingHistory, type SettingChange } from '@/lib/api/adminConfiguration';

@@ -4,6 +4,7 @@
 
 import { useState, type FormEvent, type RefObject } from 'react';
 
+import { fullDay } from '@/components/features/admin/dates';
 import { About } from '@/components/ui/About';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -20,7 +21,6 @@ import { useAction } from '@/lib/useAction';
 
 import {
   daysLabel,
-  day,
   expiryChoices,
   NAME_HINT,
   NAME_RULE,
@@ -34,7 +34,7 @@ const INPUT = 'ui-input w-full';
 const SECONDARY = 'ui-button ui-button-secondary';
 
 function expiresOn(days: number, now: number = Date.now()): string {
-  return day(new Date(now + days * 86_400_000).toISOString());
+  return fullDay(new Date(now + days * 86_400_000));
 }
 
 function ScopeChoice({
@@ -202,7 +202,7 @@ export function AdminTokenSecretDialog({
       description={
         <>
           Anyone who has this token can call the admin API with the {created.token.scope} scope
-          until {day(created.token.expires_at)}.
+          until {fullDay(new Date(created.token.expires_at))}.
         </>
       }
       initialFocus="[data-copy]"

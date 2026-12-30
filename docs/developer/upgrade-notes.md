@@ -364,7 +364,8 @@ you keep yourself, put its credential there before you activate the host. After
 machine, in the deployment's directory:
 
 ```bash
-AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -m cloud_agent.deployment.host_manager_token <host>
 ```
@@ -696,6 +697,17 @@ goes on. `deploy.sh` may wait up to `SHARED_READY_TIMEOUT`, 15 minutes by defaul
 between the two. The revision waits at most five seconds for each lock; apply it
 again when it fails.
 
+### Turns name the saved state of their files
+
+`0187_files_point` adds two nullable columns to `agent_jobs`: `files_point`, the
+[restore point](operations.md#restore-points) of the files a turn began with, and
+`files_point_reason`, why it has none. Both are empty for every turn the database
+already holds, and for every turn while restore points are off. The revision changes
+only the catalog. It waits at most five seconds for the table's lock and fails
+without a change when it cannot get it; apply it again. The control plane being
+replaced serves on it. The downgrade drops both columns. The saved states then stay
+in their sandboxes, unused, until those are deleted.
+
 ### Restored files are recorded
 
 `0188_file_restores` adds a table with each request to put a chat's files back. The
@@ -905,7 +917,8 @@ deployment's directory. The command works on an earlier release too, and changes
 nothing:
 
 ```bash
-AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -c 'import ipaddress, os, re
 for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
@@ -1299,6 +1312,16 @@ running to finish. When it is interrupted, apply the revision again, which drops
 invalid index and builds it anew. The control plane being replaced serves on it, and
 the downgrade drops the index.
 
+### A chat leaves a server that could not make its sandbox
+
+`0195_forget_unused_sandbox` replaces the function of the trigger that keeps
+`agent_sandbox_events` append-only. The control plane may now remove a sandbox that no
+turn ever got, together with the events that triggers wrote for it, so that any
+server can take the chat. Before, the chat stayed with the server that could not make
+the sandbox. The revision changes no row and locks no table. The control plane being
+replaced serves on it. The downgrade restores the function as it was, and refuses
+nothing.
+
 ### Hosts report whether their loops work
 
 `0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
@@ -1347,6 +1370,20 @@ of 0 tokens beside a text shows as unknown everywhere.
 input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
+
+### Models are set up on the provider account an owner linked
+
+`0203_linked_model_accounts` adds `identity_key` and `connection_id` to
+`agent_model_account_handles`: the account at the model provider that a handle stands
+for, and the connection its last setup saved. Both are empty for a handle the database
+already holds, until its owner next sets up models or links an account. It also adds
+`owner_proven` to `agent_local_login_identities`, which is false for a link that a
+model setup made, until the owner signs in with it. Every link the database already
+holds counts as proven. The revision rewrites no row. It waits at most five seconds
+for the lock of each table and fails without a change when it cannot get one; apply it
+again. The control plane being replaced serves on it. The downgrade drops the columns:
+an owner with a linked account then sets up models on the account their handle stands
+for, whichever that is.
 
 ### Conversations, commands and Context are read from the trajectories
 
@@ -1433,6 +1470,27 @@ After the update the control plane makes the logs of earlier turns again, in the
 background. They then have some values that were left out, such as the model that a
 Codex subagent was started with. Until that is done, the command counts these logs as
 still to be made.
+
+### Hosts write the logs of their turns
+
+A host now writes the records of its turns' logs itself and uploads them to `POST
+/v1/agent/worker/jobs/<job>/records`. Before, it uploaded events and resource
+reports, and the control plane made the records of them. It still does for a host of
+the release before.
+
+**Update the control plane first** to a release that [takes these
+logs](#the-control-plane-takes-logs-that-hosts-write). An older one answers the claim
+of an updated host with 422, so that host runs no turn until the control plane is
+updated. Before you take the control plane back past that release, take the hosts back.
+
+`agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and
+`agent_process_observations` get no rows for a turn whose host writes its log. A
+query of your own on them reads `agent_records` and `agent_spans` instead ([what
+attempts record](database-schema.md#what-attempts-record)).
+
+In a runner's log, uploads that were refused or could not be drained have the
+operations `record_retry` and `record_drain`, which were `event_retry` and
+`event_drain`.
 
 ### The control plane decides whether a turn is tried again
 
@@ -1539,7 +1597,69 @@ The admin pages stopped using them. A script of yours that calls one with
 An admin page that was loaded before the Settings pages were replaced cannot save these
 settings any more. Reload it.
 
-`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays.
+### More admin routes are gone
+
+The admin pages stopped using these routes too. If a script of yours calls one, change
+it to what the table names. The documents are read and saved at
+`/admin/agent/configuration`, with `GET` and `PUT`:
+
+| Gone | Instead |
+|---|---|
+| `PUT /admin/agent/runner-hosts/{host}/settings` | The document `server`, with the server's name as `host` |
+| `PUT /admin/agent/compute-ssh-key` | The setting `ssh_connection_id` of the document `compute` |
+| `GET` and `PUT` `/admin/agent/compute-defaults/cloudlab` and `/chameleon` | The settings `cloudlab.<key>` and `chameleon.<key>` of the document `compute` |
+| `PUT /admin/agent/compute-autoscaling/cloudlab` | The document `autoscaling`. The `GET`, with the state of the pool, stays |
+| `PATCH /v1/admin/accounts/{id}/running-turns` and `/notes` | `PATCH /v1/admin/accounts/{id}/values` |
+
+```sh
+api=https://agent.example.org/api
+auth="Authorization: Bearer $ADMIN_TOKEN"
+json="Content-Type: application/json"
+
+# A value of one server. The revision is in the list of servers.
+revision=$(curl -fsS -H "$auth" "$api/admin/agent/runner-hosts" |
+  jq '.hosts[] | select(.host == "runner-a").settings_revision')
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/admin/agent/configuration" -d '{
+  "documents": [{"document": "server", "host": "runner-a",
+    "reviewed_revision": '"$revision"', "changes": {"agent_timeout_s": 10800}}]}'
+
+# The SSH key, two defaults of new CloudLab servers and a value of auto-scaling.
+documents=$(curl -fsS -H "$auth" "$api/admin/agent/configuration" | jq .documents)
+compute=$(echo "$documents" | jq .compute.revision)
+pool=$(echo "$documents" | jq .autoscaling.revision)
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/admin/agent/configuration" -d '{
+  "documents": [
+    {"document": "compute", "reviewed_revision": '"$compute"', "changes": {
+      "ssh_connection_id": "<ID of the SSH key>",
+      "cloudlab.duration": 8, "cloudlab.node_types": "c6525-25g, r650"}},
+    {"document": "autoscaling", "reviewed_revision": '"$pool"',
+      "defaults_revision": '"$compute"', "changes": {"scale_down_idle_seconds": 7200}}]}'
+
+# An account's limit on running turns and its note. The version is in the account.
+account="$api/v1/admin/accounts/<account ID>"
+version=$(curl -fsS -H "$auth" "$account" | jq .waitlist.version)
+curl -fsS -X PATCH -H "$auth" -H "$json" "$account/values" -d '{
+  "expected_version": '"$version"', "admin_note": "Known collaborator",
+  "running_turns": {"mode": "limited", "limit": 3}}'
+```
+
+- **Only what is named changes.** The old `PUT` of the defaults and of auto-scaling
+  replaced every value. `null` returns a setting to its default, and one of a server to
+  the value for every server.
+- **Names in auto-scaling:** `policy.configuration.<key>` is `cloudlab.<key>` or
+  `chameleon.<key>`, by the provider of the pool, and `policy.renewal_policy.<key>` is
+  `renewal_policy.<key>`. The other values of `policy` keep their names.
+- **A save that changes nothing does nothing.** With the old `PUT` of auto-scaling, the
+  same values sent again let a pool add servers again that had stopped, or waited,
+  because servers failed. Use `POST /admin/agent/compute-autoscaling/retry` for that.
+- **Lists and template parameters are texts:** node types and server setups are
+  separated by commas, and `cloudlab.bindings` is JSON in a text.
+- **Refusals:** a save that is refused lists every setting at fault, with 422, also where
+  the old routes answered 404 or 409. A setting that somebody else changed since the
+  revision that you read is answered with 409.
+- **`sandbox_archive_settings_applied_revision`** is no longer in the answer of
+  `GET /admin/agent/runner-hosts`. `documents["sandbox-archive"].servers` says which
+  servers use the saved values.
 
 ### Records stored by earlier builds
 
@@ -1557,6 +1677,24 @@ records still open, with less detail:
   command that runs the plugin's own code. If a server goes back to the previous
   release and is upgraded again, a Fork of a pi chat with plugins that ran on it
   in between can end at the wrong turn.
+
+### The last two unused MCP columns are dropped
+
+`0215_drop_unused_mcp_columns` drops `request_timeout_s` of
+`agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which nothing
+reads or writes. Their values are deleted for good. Every connection already uses
+the setting **MCP request timeout (seconds)**. The downgrade puts the columns back,
+without the values.
+
+A control plane built before commit `4c7e60ea9` still uses them, so it cannot serve
+on this revision. When replacing one, stop its writers before applying the revision,
+as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision changes only the catalog, locks one table at a time and waits at most
+five seconds for each lock. When it cannot get one it fails, and the running control
+plane serves in that state too. Apply it again to drop the rest.
 
 ## When a change needs a note here
 

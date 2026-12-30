@@ -347,7 +347,7 @@ class TurnPool:
         if self._launch_failures < self._failures_before_pause:
             return
         delay = min(
-            self._backoff_s * 2 ** (self._launch_failures - self._failures_before_pause),
+            self._backoff_s * 2 ** min(self._launch_failures - self._failures_before_pause, 16),
             self._backoff_cap_s,
         )
         self._claim_not_before = self._clock() + delay

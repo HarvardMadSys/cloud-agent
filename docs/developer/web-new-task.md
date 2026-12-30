@@ -117,9 +117,13 @@ list, or on its search field once it lists eight models or more, and the arrow
 keys move in the list. Among the agents, the arrow keys move without choosing
 and Space or Enter chooses, since choosing an agent can move the composer onto
 a plan or drop a reasoning level. Escape closes the panel and gives focus back
-to the chip. **Run** with no model opens the panel on the model list. A dot on
-the chip says that new models are on offer, which the panel lists under the
-models (see [Models and the composer picker](web-composer.md#models-and-the-composer-picker)).
+to the chip. While models are on offer and none is chosen, **Run** waits, a line
+under the box says so, and its **Choose model** opens the panel on the model
+list. A new task starts on the model of the owner's newest turn, else on one the
+deployment provides. The app never picks one of the owner's own models for them,
+since the model decides what a task costs. A dot on the chip says that new
+models are on offer, which the panel lists under the models
+(see [Models and the composer picker](web-composer.md#models-and-the-composer-picker)).
 **Improve prompt** and its clarifying questions are behind **Prompt options**,
 as in a conversation.
 

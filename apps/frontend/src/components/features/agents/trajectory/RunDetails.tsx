@@ -1,6 +1,5 @@
 'use client';
 
-import { createTarget } from '@/lib/temporaryWorkspace';
 import { useEffect, useRef, useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
@@ -149,28 +148,17 @@ export function RunDetails({
   // or metadata.
   const loadedTurn = fallback?.id === jobId ? fallback : null;
   const facts = runFacts(job, loadedTurn, t);
-  const { turnFallback, repo, prompt, model } = facts;
 
   async function restartInNewSession() {
-    if (restarting || !repo || !prompt || !model) return;
+    if (restarting || !facts.restart) return;
     setRestarting(true);
     setRestartError(null);
     try {
-      const restart = await createAgentJob(
-        {
-          ...createTarget(repo),
-          task_prompt: prompt,
-          model,
-          ...((job?.reasoning_effort ?? turnFallback?.reasoningEffort)
-            ? { reasoning_effort: job?.reasoning_effort ?? turnFallback?.reasoningEffort }
-            : {}),
-        },
-        { account },
-      );
+      const restart = await createAgentJob(facts.restart, { account });
       goToTask({
         jobId: restart.id,
         threadId: restart.thread_id,
-        title: untilNamed(restart, prompt),
+        title: untilNamed(restart, facts.restart.task_prompt),
         repo: restart.repo,
       });
     } catch (cause: unknown) {

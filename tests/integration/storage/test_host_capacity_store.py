@@ -399,6 +399,35 @@ async def test_history_is_scoped_to_the_current_epoch(
     assert [row["cpu_percent"] for row in history["rows"]] == [pytest.approx(88.0)]
 
 
+async def test_history_can_leave_out_the_rows_a_reader_already_has(
+    db, store, capacity: PostgresHostCapacityRepository
+):
+    await _enrol(store)
+    now = datetime.now(UTC)
+    for ago in (4, 3, 2):
+        await _record_point(
+            db,
+            store,
+            "runner-a",
+            now=now,
+            minutes_ago=ago,
+            sample_id=f"00000000-0000-4000-8000-0000000000{ago:02d}",
+        )
+    second = bucket_for(now) - timedelta(minutes=3)
+
+    history = await capacity.host_capacity_history(
+        host="runner-a", range_seconds=3600, points_since=second + timedelta(seconds=20)
+    )
+
+    assert history is not None
+    assert history["points_from"] == second
+    assert [row["bucket_at"] for row in history["rows"]] == [
+        second,
+        second + timedelta(minutes=1),
+    ]
+    assert history["until"] - history["since"] == timedelta(hours=1)
+
+
 async def test_a_host_with_no_history_is_an_empty_window_not_a_missing_host(
     store, capacity: PostgresHostCapacityRepository
 ):
@@ -510,3 +539,20 @@ async def test_the_history_endpoint_maps_real_database_rows(db, store):
     assert observed[0].memory_used_bytes == 128 * 1024**3 - 86 * 1024**3
     # Every bucket nobody observed is still a hole, not a zero.
     assert all(point.cpu_percent is None for point in response.points if point.sampled_at is None)
+
+
+async def test_an_authenticated_host_carries_the_cpus_it_last_reported(store):
+    """What the control plane chooses the host to wake by, without the whole snapshot."""
+    digest = await _enrol(store)
+    row = await store.host_pool.authenticate_host(host="runner-a", credential_hash=digest)
+    assert row is not None and row["cpu_logical_count"] is None
+
+    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=120)
+    row = await store.host_pool.authenticate_host(host="runner-a", credential_hash=digest)
+    assert row is not None and row["cpu_logical_count"] == 32
+    assert "capacity_snapshot" not in row
+
+    unread = {**capacity_block("00000000-0000-4000-8000-000000000003"), "cpu_logical_count": None}
+    await _beat(store, "runner-a", digest, block=unread, age_ms=1)
+    row = await store.host_pool.authenticate_host(host="runner-a", credential_hash=digest)
+    assert row is not None and row["cpu_logical_count"] is None

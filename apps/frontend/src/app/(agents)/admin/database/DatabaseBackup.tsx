@@ -8,7 +8,7 @@ import { DownloadIcon } from '@/components/ui/icons';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Section } from '@/components/ui/Section';
 import { useAdminView } from '../adminKept';
-import { settingHref } from '../overview/security';
+import { settingHref } from '../settings/subjects';
 import { databaseBackup } from '../reads/database';
 import { accessDenied } from '../shared';
 import { useAdminRead } from '../useAdminRead';

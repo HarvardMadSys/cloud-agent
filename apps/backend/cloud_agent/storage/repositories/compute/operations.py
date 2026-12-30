@@ -1003,6 +1003,7 @@ class OperationsMixin(ComputeRepositoryBase):
                 SET state='pending',next_attempt_at=NOW(),completed_at=NULL,updated_at=NOW(),
                     result=CASE kind
                            WHEN 'upgrade' THEN result - 'release_attempts' - 'restore_attempted'
+                                                      - 'host_looked_at' - 'host_waited_seconds'
                            WHEN 'acquire' THEN result - 'boot_looked_at' - 'boot_waited_seconds'
                                                       - 'host_looked_at' - 'host_waited_seconds'
                            ELSE result END

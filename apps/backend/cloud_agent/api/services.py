@@ -12,7 +12,7 @@ from cloud_agent.workers.process_services import MainServices
 
 if TYPE_CHECKING:
     from cloud_agent.api._admitted_bodies import LargeBodies
-    from cloud_agent.application.chat_terminals import TerminalAccess
+    from cloud_agent.application.workspace.chat_terminals import TerminalAccess
 
 
 @dataclass(frozen=True, kw_only=True)

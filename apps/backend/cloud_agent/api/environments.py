@@ -23,10 +23,10 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
-from cloud_agent.application.chat_terminals import open_terminals
-from cloud_agent.application.chat_workspace import ChatWorkspace, NoWorkspaceHost
 from cloud_agent.application.conversation_access import Denied, repository_access, require_allowed
-from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.application.workspace.chat_terminals import open_terminals
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace, NoWorkspaceHost
+from cloud_agent.application.workspace.workspace_repositories import every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.source_control import REPO_PATTERN
@@ -87,7 +87,7 @@ from cloud_agent_shared.storable_fields import DbBigint
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 

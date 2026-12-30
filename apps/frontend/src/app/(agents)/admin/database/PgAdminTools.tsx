@@ -10,7 +10,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Section } from '@/components/ui/Section';
 import { useAgainAfterChange } from '../adminKept';
-import { settingHref } from '../overview/security';
+import { settingHref } from '../settings/subjects';
 import { databaseTools } from '../reads/database';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { accessDenied } from '../shared';
@@ -278,7 +278,7 @@ function NotEnabled({ restoreUrl }: { restoreUrl?: string | null }) {
   return (
     <p role="status" className="text-sm text-status-warning">
       pgAdmin was set up for this deployment, but <strong>pgAdmin, private address</strong> is
-      empty. Set it to <code>{restoreUrl}</code> under Database tools in{' '}
+      empty. Set it to <code>{restoreUrl}</code> under Database access in{' '}
       <Link href={settingHref('pgadmin_url')} className="text-accent underline">
         Settings
       </Link>{' '}

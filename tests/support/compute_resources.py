@@ -96,8 +96,15 @@ async def autoscaling_slot_member(db, store, hosts, *, name: str):
     allocation_id, _, _ = await resource(store, hosts, name=name)
     async with db.acquire() as conn:
         await conn.execute(
+            """INSERT INTO agent_compute_connections
+               (id,name,provider_id,secret_ciphertext,status)
+               VALUES ('pool-account','Pool','cloudlab','ciphertext','verified')"""
+        )
+        await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
-               SET enabled=TRUE,min_hosts=0,max_hosts=1"""
+               SET enabled=TRUE,min_hosts=0,max_hosts=1,connection_id='pool-account',
+                   deployment_profiles=ARRAY[$1]""",
+            name + "-route",
         )
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members

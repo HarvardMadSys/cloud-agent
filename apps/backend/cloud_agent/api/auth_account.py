@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 
@@ -32,10 +32,10 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application import account_security
-from cloud_agent.application.owner_termination import terminate_owner_access
-from cloud_agent.application.phone_accounts import normalize_phone
-from cloud_agent.application.sign_in_provider import offered_provider
+from cloud_agent.application.accounts import account_security
+from cloud_agent.application.accounts.owner_termination import terminate_or_defer
+from cloud_agent.application.accounts.phone_accounts import normalize_phone
+from cloud_agent.application.accounts.sign_in_provider import offered_provider
 from cloud_agent.domain.accounts import accepted_at_review, keeps_a_way_in
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
@@ -53,7 +53,7 @@ from cloud_agent.schemas.accounts import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.application.phone_accounts import PhoneFlows
+    from cloud_agent.application.accounts.phone_accounts import PhoneFlows
     from cloud_agent.domain.account_records import SessionOwner
     from cloud_agent.domain.accounts import AccountRecord
 
@@ -379,7 +379,7 @@ async def delete_account(
         session_started_at=owner.session_started_at,
     )
     background.add_task(
-        _terminate,
+        terminate_or_defer,
         require_store(app_storage(request)),
         deleted.id,
         deleted.version,
@@ -393,14 +393,3 @@ async def delete_account(
         extra={"event": "agent_local_account_self_deleted", "user_id": deleted.id},
     )
     return OkResponse()
-
-
-async def _terminate(storage: Any, account_id: str, generation: int) -> None:
-    try:
-        await terminate_owner_access(storage, account_id, generation=generation)
-    except Exception:
-        logger.warning(
-            "agent_owner_access_termination_deferred",
-            exc_info=True,
-            extra={"event": "agent_owner_access_termination_deferred", "user_id": account_id},
-        )

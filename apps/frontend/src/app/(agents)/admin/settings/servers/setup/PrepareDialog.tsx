@@ -68,10 +68,7 @@ function startOf({ status }: ServerSetup, account: string | undefined) {
   const address = status.machine_defaults?.control.address;
   const madeFrom = lost.made_from ?? valuesSignature({ control: { address } });
   const now = savedOf(status);
-  const holds =
-    [madeFrom, valuesSignature(lost.parameters)].includes(valuesSignature(now)) ||
-    // As a page of the release before kept it.
-    (now && madeFrom === setupSignature(now));
+  const holds = [madeFrom, valuesSignature(lost.parameters)].includes(valuesSignature(now));
   return holds ? { ...run, kept: null } : { ...saved, kept: run };
 }
 
@@ -117,15 +114,12 @@ function LastRun({
 export function PrepareDialog({
   setup,
   again,
-  field,
   onDone,
   onClose,
 }: {
   setup: ServerSetup;
   /** Servers were prepared before. */
   again: boolean;
-  /** The field to start at, in place of the first. */
-  field?: string;
   onDone: (prepared: number) => void;
   onClose: () => void;
 }) {
@@ -166,19 +160,18 @@ export function PrepareDialog({
 
   /**
    * The saved values as they are now, where the form knows them. What its own last run has saved is
-   * reviewed too. A control plane of the release before compares nothing, and refuses to be asked.
+   * reviewed too.
    */
   const readNow = async (own = lastRun.current) => {
     const status = await setupStatus.retry(account).catch(() => null);
     const known =
       status?.revision === reviewed.revision || (own && status?.pending_request_id === own);
-    const { compares_revision: compares } = status ?? setup.status;
-    return { from: status && known ? reviewedOf(status) : reviewed, compares };
+    return status && known ? reviewedOf(status) : reviewed;
   };
 
   const prepare = async () => {
     if (asked || !keyId || !setupKey.ready || !(await setupKey.prepare())) return;
-    const { from, compares } = await readNow();
+    const from = await readNow();
     // Its account may have signed out in another tab meanwhile, which forgets what was typed.
     if (!mounted.current) return;
     const parameters: AutomaticSetupParameters = {
@@ -207,7 +200,7 @@ export function PrepareDialog({
       const { profiles } = await createAutomaticComputeSetup({
         ...parameters,
         request_id: requestId,
-        ...(compares ? { reviewed_revision: from.revision } : {}),
+        reviewed_revision: from.revision,
       });
       clearSetupDraft(account);
       onDone(profiles.length);
@@ -231,7 +224,7 @@ export function PrepareDialog({
       setReviewed(from);
       lastRun.current = requestId;
       // What it saved is known before somebody else can save more.
-      void readNow(requestId).then(({ from: saved }) =>
+      void readNow(requestId).then((saved) =>
         setReviewed((known) => (saved.revision > known.revision ? saved : known)),
       );
       throw cause;
@@ -257,7 +250,6 @@ export function PrepareDialog({
   };
 
   const input = (key: Field) => ({
-    'data-field': key,
     className: INPUT,
     required: true,
     readOnly: sending,
@@ -277,7 +269,7 @@ export function PrepareDialog({
           : 'It takes some minutes.'
       }
       closeLabel="Close"
-      initialFocus={field ? `[data-field="${field}"]` : 'input'}
+      initialFocus="input"
       busy={sending}
       onClose={onClose}
       onSubmit={(event) => {

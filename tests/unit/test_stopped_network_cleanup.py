@@ -78,6 +78,8 @@ class _StoppedDocker(FakeDocker):
         if key is None:
             return self._fail(f"network {ref} not found") if network is None else self._ok("")
         container["networks"].pop(key)
+        if network is not None:
+            network["endpoints"].pop(container["Id"], None)
         return self._ok("")
 
 
@@ -163,6 +165,38 @@ def test_release_clears_the_stopped_record_and_converges(monkeypatch, bridge_rem
         assert _mutations(docker) == [["docker", "network", "disconnect", "--force", name, SANDBOX]]
     docker.calls.clear()
     assert manager.release_stopped_networks(spec, expected_container_id=SANDBOX) == released
+    assert _mutations(docker) == []
+
+
+@pytest.mark.parametrize("bridge_removed", [False, True], ids=["bridge-present", "bridge-gone"])
+@pytest.mark.parametrize("status", ["created", "exited"])
+def test_release_clears_a_record_that_no_start_has_completed(monkeypatch, status, bridge_removed):
+    """Docker leaves the id empty on a container attached while it does not run."""
+    spec = _network_spec()
+    manager, docker, name, old_id = _world(monkeypatch, spec)
+    docker.containers[SANDBOX]["status"] = status
+    _pending_record(docker, spec, manager)
+    if bridge_removed:
+        _remove_bridge(docker, old_id)
+
+    released = manager.release_stopped_networks(spec, expected_container_id=SANDBOX)
+
+    assert released.networks == ()
+    assert docker.network(name) is None
+
+
+def test_a_pending_record_gives_no_authority_over_a_bridge_without_our_labels(monkeypatch):
+    spec = _network_spec()
+    manager, docker, name, old_id = _world(monkeypatch, spec)
+    _remove_bridge(docker, old_id)
+    foreign = docker.add_network(name, subnet="10.240.10.0/29", labels={})
+    _pending_record(docker, spec, manager)
+
+    with pytest.raises(SandboxError):
+        manager.release_stopped_networks(spec, expected_container_id=SANDBOX)
+
+    assert docker.network(name) is foreign
+    assert _record(docker, name) is not None
     assert _mutations(docker) == []
 
 
@@ -438,6 +472,35 @@ def test_a_finished_stop_stops_requeueing_recovery_and_admits_discard(monkeypatc
     _admit_discard(supervisor, spec)
     assert docker.container(SANDBOX) is None
     assert spec.sandbox_id not in supervisor.state.groups
+
+
+def test_a_failed_wake_leaves_a_group_that_can_wake_again(monkeypatch):
+    """The wake attached the bridge to the stopped container, and ``docker start`` failed."""
+    supervisor, docker, spec, name, _old_id, _finals = _supervised(monkeypatch)
+    supervisor.reconcile()
+    group = supervisor.state.groups[spec.sandbox_id]
+    manager = supervisor.state.manager
+    manager.start = manager.real.start
+    failing = True
+
+    def run(argv, **kwargs):
+        if failing and argv[1] == "start":
+            assert _record(docker, name)["NetworkID"] == ""
+            return subprocess.CompletedProcess(argv, 1, "", "transient daemon error")
+        return docker(argv, **kwargs)
+
+    monkeypatch.setattr(manager.real.exact, "run", run)
+    monkeypatch.setattr(
+        manager.real._network_lifecycle, "_verify_guest_network", lambda *_args, **_kwargs: None
+    )
+    with pytest.raises(SandboxError, match="transient daemon error"):
+        supervisor._lifecycle.start_group(group, start_seq=2)
+    assert _record(docker, name) is None
+    assert not group.life.final_archive_pending
+
+    failing = False
+    supervisor._lifecycle.start_group(group, start_seq=3)
+    assert docker.containers[SANDBOX]["running"]
 
 
 @pytest.mark.parametrize("failure", ["archive", "network"])

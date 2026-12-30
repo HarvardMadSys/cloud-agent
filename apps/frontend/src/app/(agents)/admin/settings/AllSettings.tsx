@@ -2,15 +2,13 @@
 
 import Link from 'next/link';
 
+import { idOf } from '@/components/features/admin/values/words';
 import { Bone } from '@/components/ui/Bone';
 import { ForwardIcon } from '@/components/ui/icons';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { StatusText } from '@/components/ui/StatusText';
 import { AskAgain, onDemand } from '@/lib/onDemand';
 
-import { useAdminView } from '../adminKept';
-import { autoScaling } from '../reads/servers';
-import { useAdminRead } from '../useAdminRead';
 import { fieldsOf, isChanged, type ServerChoices, type Subject } from './catalogue';
 import type { RecentChangesProps } from './RecentChanges';
 import { RecentChangesSection } from './RecentChangesSection';
@@ -49,8 +47,6 @@ export const Summary = onDemand<{ said: Said }>(
     </>
   ),
 );
-
-const ignoreDenied = () => {};
 
 /** What there is to say at the end of a subject's row. */
 function Count({ toSetUp, changed }: { toSetUp: number; changed: number }) {
@@ -107,27 +103,22 @@ export function AllSettings({
   left: SetupLeft | null;
 }) {
   const { configuration, catalogue, editor, savedOf, failed } = settings;
-  const { data: scaling, answered } = useAdminRead(useAdminView(autoScaling), 0, ignoreDenied);
-  const beside = {
-    servers: servers.count ?? null,
-    autoScaling: scaling?.policy ?? null,
-    left,
-  };
-  const applying = new Set(editor.fields);
+  const beside = { servers: servers.count ?? null, left };
+  const applying = new Set(editor.fields.map(idOf));
   const changedIn = (key: string) => {
     const subject = catalogue.subjects.find((one) => one.key === key);
     if (!subject) return { toSetUp: 0, changed: 0 };
     const fields = fieldsOf(subject);
     return {
       toSetUp: fields.filter((field) => left?.keys.has(field.key)).length,
-      changed: fields.filter((field) => applying.has(field) && isChanged(field, savedOf(field)))
-        .length,
+      changed: fields.filter(
+        (field) => applying.has(idOf(field)) && isChanged(field, savedOf(field)),
+      ).length,
     };
   };
   const counts = new Map(subjects.map(({ key }) => [key, changedIn(key)]));
   const summary = (key: string, of: typeof summaryOf) => {
     if (!configuration) return failed ? '' : null;
-    if (key === 'auto-scaling' && !answered) return null;
     if (key === 'servers' && servers.count === null) return null;
     return of(key, catalogue, savedOf, beside);
   };

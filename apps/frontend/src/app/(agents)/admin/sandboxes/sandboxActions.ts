@@ -20,11 +20,6 @@ const FILES_LOST =
 
 export type SandboxAction = 'stop' | 'archive' | 'restore' | 'delete' | 'discard' | 'recover';
 
-/** The server's clock when it observed a sandbox, in milliseconds; NaN before any. */
-export function observedAt(observed: string | undefined): number {
-  return Date.parse(observed ?? '');
-}
-
 function heartbeatAge(sandbox: AdminSandbox, serverNow: number): number {
   return serverNow - Date.parse(sandbox.host_last_heartbeat_at ?? '');
 }

@@ -7,10 +7,7 @@ import { CHANGE_INK } from '@/design/colors/changes';
 import type { AgentDiffFile } from '../types';
 import { FileGlyph } from './FileGlyph';
 import type { ChangeListFailure, WorkspaceChanges } from './useWorkspaceChanges';
-
-export function basename(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
-}
+import { basename } from './WorkspaceImage';
 
 export function dirname(path: string): string {
   const parts = path.split('/').filter(Boolean);

@@ -12,9 +12,9 @@ from tests.support.compute_resources import fence, operation, resource
 from tests.support.compute_rotation import ready_slot, rig, run_all
 from tests.support.storage import partial_storage
 
-from cloud_agent.application import compute_reconcile
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_setup import HostRelease
+from cloud_agent.application.compute import compute_reconcile
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_setup import HostRelease
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent_shared.shared_protocol import shared_deployment_capability
 

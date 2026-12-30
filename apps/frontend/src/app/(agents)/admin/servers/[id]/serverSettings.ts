@@ -40,14 +40,14 @@ export interface ServerSettings {
   nodes: ReadonlyMap<string, NodeSettings>;
   /** None where the control plane does not say how the lease is set. */
   lease: SettingGroup[];
-  catalogue: Pick<Catalogue, 'fields' | 'published' | 'when'>;
+  catalogue: Pick<Catalogue, 'fields' | 'when'>;
   saved: ReadonlyMap<string, SavedAt>;
 }
 
 export const NO_SETTINGS: ServerSettings = {
   nodes: new Map(),
   lease: [],
-  catalogue: { fields: [], published: [], when: new Map() },
+  catalogue: { fields: [], when: new Map() },
   saved: new Map(),
 };
 
@@ -138,10 +138,6 @@ export interface ServerValuesRead {
   everyServer: HostSettingValues;
 }
 
-/** A control plane from before these settings, as while it is being updated. */
-const saysLease = (configuration: Configuration, allocation: ComputeAllocation | null) =>
-  Array.isArray(configuration.lease) && typeof allocation?.policy_revision === 'number';
-
 /** The settings of one server, and what is saved for each. */
 export function settingsOf(
   configuration: Configuration,
@@ -158,7 +154,7 @@ export function settingsOf(
   const server = `Server ${name}`;
   const fixed = isAutoscaled(allocation);
   const shared = sharedIn(configuration);
-  const ownSettings = definitionsIn(configuration.server ?? []);
+  const ownSettings = definitionsIn(configuration.server);
 
   const byNode = new Map<string, NodeSettings>();
   for (const { name: node, host } of nodes) {
@@ -192,7 +188,7 @@ export function settingsOf(
   }
 
   const lease: { group: string; field: SettingField }[] = [];
-  if (allocation && saysLease(configuration, allocation)) {
+  if (allocation) {
     const place = { allocation: allocation.id, readOnly: whyFixed(allocation) ?? undefined };
     for (const { definition, group, when: on } of definitionsIn(configuration.lease)) {
       const field = { ...toField(definition, [server, 'Lease']), ...place };
@@ -203,7 +199,7 @@ export function settingsOf(
   return {
     nodes: byNode,
     lease: grouped(lease),
-    catalogue: { fields, published: fields, when },
+    catalogue: { fields, when },
     saved,
   };
 }

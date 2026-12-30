@@ -261,6 +261,26 @@ for (const { width, touch } of [
       expect(await places()).toEqual(before);
     });
 
+    test('what the list knows of a sample stays where it is as the rest arrives', async ({
+      page,
+    }) => {
+      let bring = () => {};
+      await routeMeasurements(page, {}, (path) =>
+        path === 'sample' ? new Promise<void>((resolve) => (bring = resolve)) : Promise.resolve(),
+      );
+      await page.goto(SAMPLES);
+      await names(page).nth(2).click();
+      const drawer = page.getByRole('dialog', { name: 'Terminal opening · create terminal' });
+      await expect(drawer).toContainText('Partly measured');
+      await settled(drawer);
+      const facts = () => drawer.locator('dl').boundingBox();
+      const before = await facts();
+      bring();
+      await expect(drawer.getByRole('alert')).toBeVisible();
+      await expect(drawer.getByRole('table', { name: 'Where the time went' })).toBeVisible();
+      expect(await facts()).toEqual(before);
+    });
+
     test('its tables fit, and so does a sample in its drawer', async ({ page }) => {
       await routeMeasurements(page, { control: COLLECTING });
       await page.goto(SAMPLES);

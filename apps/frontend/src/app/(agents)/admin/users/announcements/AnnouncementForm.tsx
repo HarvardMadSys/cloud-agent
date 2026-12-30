@@ -6,6 +6,7 @@
 import Link from 'next/link';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
+import { dateTime } from '@/components/features/admin/dates';
 import { FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Section } from '@/components/ui/Section';
@@ -28,7 +29,6 @@ import { useAdminView } from '../../adminKept';
 import { mailPeople } from '../../reads/users';
 import { useAdminRead } from '../../useAdminRead';
 import { DETAIL_COLUMN, DETAIL_LINK, Notice } from '../../console';
-import { dateTime } from '../../shared';
 import { ADMISSIONS, STATUSES } from './describe';
 import { MailFrame } from './MailFrame';
 import {
@@ -409,9 +409,6 @@ export function AnnouncementForm({
   const counted = useCounted();
   const { written, begun, change: rewrite, attempt, settle, forget, startOver } = useDraft();
   const { draft, atTime, when, doubt } = written;
-  // That it can be repeated holds only at a server that takes the key.
-  const doubtAt = (takesKey?: boolean) =>
-    doubt && t(DOUBTS[doubt === 'repeatable' && !takesKey ? 'unsure' : doubt]);
   const [testSent, setTestSent] = useState(false);
   const actions = useRef<HTMLDivElement>(null);
   const { busy, error, cause, run, fail, clear } = useAction<'send' | 'test'>();
@@ -432,9 +429,8 @@ export function AnnouncementForm({
     if (cause === WHEN_PAST || cause === WHEN_LATE) clear();
   };
 
-  const agreed = ({ recipient_count: count, subject, takes_request_key }: MailPreview) => {
-    const earlier = doubtAt(takes_request_key);
-    const at = sendAt && dateTime(sendAt.toISOString(), { locale });
+  const agreed = ({ recipient_count: count, subject }: MailPreview) => {
+    const at = sendAt && dateTime(sendAt.toISOString(), { locale, zone: true });
     const question: [TranslationKey, TranslationKey] = at
       ? ['adminAccounts.mail.confirmScheduleTextOne', 'adminAccounts.mail.confirmScheduleText']
       : ['adminAccounts.mail.confirmSendTextOne', 'adminAccounts.mail.confirmSendText'];
@@ -446,7 +442,7 @@ export function AnnouncementForm({
             {subject}
           </span>
           {t(at ? 'adminAccounts.mail.untilThen' : 'adminAccounts.mail.noWayBack')}
-          {earlier && <span className="mt-2 block text-status-warning">{earlier}</span>}
+          {doubt && <span className="mt-2 block text-status-warning">{t(DOUBTS[doubt])}</span>}
         </>
       ),
       confirmLabel: at
@@ -455,11 +451,11 @@ export function AnnouncementForm({
     });
   };
 
-  const create = async (asked: MailMessage, takesKey: boolean, repeatOnly = false) => {
+  const create = async (asked: MailMessage, repeatOnly = false) => {
     // The server measures the time when the message is created, so the time spent agreeing counts.
     const refusal = repeatOnly ? null : refusalOf(sendAt);
     if (refusal) throw refusal;
-    const { key, ifUnanswered } = attempt(takesKey);
+    const { key, ifUnanswered } = attempt();
     let made: MailEntry;
     try {
       made = await createMail(asked, sendAt?.toISOString() ?? null, key, repeatOnly);
@@ -505,13 +501,12 @@ export function AnnouncementForm({
   const send = () => {
     setTestSent(false);
     const refusal = refusalOf(sendAt);
-    const takesKey = preview.shown?.takes_request_key === true;
     // An earlier attempt may have been accepted in time. Only the server knows, and asking it
     // makes no message.
-    const askFirst = refusal === WHEN_PAST && doubt === 'repeatable' && takesKey;
+    const askFirst = refusal === WHEN_PAST && doubt === 'repeatable';
     if (refusal && !askFirst) return fail(refusal);
     const asked = messageOf(draft);
-    if (askFirst) return void run(async () => finish(await create(asked, true, true)), 'send');
+    if (askFirst) return void run(async () => finish(await create(asked, true)), 'send');
     void run(async () => {
       // Counted once more: accounts come and go while a message is written.
       const last = await previewMail(asked);
@@ -523,7 +518,7 @@ export function AnnouncementForm({
         throw NOBODY_NOW;
       }
       if (!(await agreed(last))) return;
-      await finish(await create(asked, last.takes_request_key === true));
+      await finish(await create(asked));
     }, 'send');
   };
 
@@ -577,8 +572,7 @@ export function AnnouncementForm({
         {error && <Notice error>{error}</Notice>}
         {doubt && (
           <Notice warning>
-            {doubtAt(preview.shown?.takes_request_key)}{' '}
-            {doubt !== 'repeatable' && t('adminAccounts.mail.lookFirst')}{' '}
+            {t(DOUBTS[doubt])} {doubt !== 'repeatable' && t('adminAccounts.mail.lookFirst')}{' '}
             <Link href="/admin/users/announcements" className={DETAIL_LINK}>
               {t('adminAccounts.mail.title')}
             </Link>

@@ -113,7 +113,6 @@ class TransferResult(ComputeValue):
 
     bytes_transferred: int = 0
     seconds: float = 0.0
-    streams: int = 1
     left: LeftArchives = LeftArchives()
     #: Containers the source had lost, which the target has again from an earlier copy.
     put_back: tuple[str, ...] = ()

@@ -17,7 +17,7 @@ from tests.support.services import use_services
 from tests.unit.test_mcp_connections_api import _OWNER, FakeStore, _client, _seed
 
 from cloud_agent.api import mcp_connections
-from cloud_agent.application import mcp_connection_inputs as inputs
+from cloud_agent.application.integrations import mcp_connection_inputs as inputs
 from cloud_agent.mcp import config_import
 from cloud_agent.mcp.package_pins import pin_import
 

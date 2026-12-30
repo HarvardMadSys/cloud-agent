@@ -27,6 +27,7 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getConfiguration: vi.fn(),
   saveConfiguration: vi.fn(),
   getRecentSaves: vi.fn(async () => ({ changes: [], next_before: null })),
+  getSettingHistory: vi.fn(async () => ({ changes: [], next_before: null })),
 }));
 const elsewhere = vi.hoisted(() => async () => {
   throw new Error('not part of this test');
@@ -34,13 +35,15 @@ const elsewhere = vi.hoisted(() => async () => {
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: elsewhere,
+  getComputeConnections: elsewhere,
+  getComputeProviders: elsewhere,
+  getComputeSetups: elsewhere,
   getCloudLabAutoscaling: elsewhere,
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: elsewhere,
 }));
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const SIGNUP_DOMAINS = 'accounts.signup_domains';
 const EMPTY = 'The list is empty, so everyone who signs up gets access at once.';

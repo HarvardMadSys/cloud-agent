@@ -17,16 +17,16 @@ from pydantic import ValidationError
 from tests.support.refusals import raises_http
 
 from cloud_agent.api import prompt_rewrite as rewrite_api
-from cloud_agent.application import prompt_rewrite as rewrite_service
-from cloud_agent.application.model_connections import (
-    model_connection_cipher,
-    operator_connection_cipher,
-)
-from cloud_agent.application.prompt_rewrite import (
+from cloud_agent.application.messages import prompt_rewrite as rewrite_service
+from cloud_agent.application.messages.prompt_rewrite import (
     RewriteLimiter,
     RewriteUse,
     parse_rewrite,
     rewrite_prompt,
+)
+from cloud_agent.application.models.model_connections import (
+    model_connection_cipher,
+    operator_connection_cipher,
 )
 from cloud_agent.schemas.prompt_rewrite import PromptRewriteRequest
 

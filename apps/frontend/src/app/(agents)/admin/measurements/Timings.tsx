@@ -20,7 +20,7 @@ const WORDS = {
   name: 'Operation',
   one: 'sample',
   many: 'samples',
-  nothing: 'No sample completed with collection closed, so there is nothing to compute this from.',
+  nothing: 'No sample completed and was measured whole, so there is nothing to compute this from.',
 };
 const columnsOf = (onOpen: (row: TimingRow) => void) => timingColumns(WORDS, onOpen);
 

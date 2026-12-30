@@ -45,6 +45,34 @@ describe('highlightCode', () => {
     expect(kinds(line, 'string')).toEqual(['"center"']);
   });
 
+  it.each([
+    ['README.md', "Don't edit this file, it is generated.", []],
+    ['index.html', '<p title="it\'s">Don\'t</p>', ['"it\'s"']],
+    [
+      'lib.rs',
+      "fn f<'a>(x: &'a str, c: char) -> &'static str { g('b', '\\n', \"d\") }",
+      ["'b'", "'\\n'", '"d"'],
+    ],
+    ['conf.yaml', 'note: it\'s the café\'s "best"', ['"best"']],
+    ['conf.yaml', 'names: [\'a\', "b"]', ["'a'", '"b"']],
+    ['.env', 'NAME="value"', ['"value"']],
+    ['index.php', "echo 'two words';", ["'two words'"]],
+  ])('reads as strings only what is quoted in %s: %s', (path, source, strings) => {
+    const [line] = highlightCode(source, path);
+    expect(kinds(line, 'string')).toEqual(strings);
+    expect(text(line)).toBe(source);
+  });
+
+  it.each([
+    ['conf.yaml', "note: it's here # why", ['# why']],
+    ['site.css', 'a { background: url(http://x/y.png); color: red }', []],
+    ['site.css', 'a { background: url(//x/y.png) } /* why */', ['/* why */']],
+    ['site.scss', 'a { b: url("//x") } // why', ['// why']],
+  ])('finds the comments of %s: %s', (path, source, comments) => {
+    const [line] = highlightCode(source, path);
+    expect(kinds(line, 'comment')).toEqual(comments);
+  });
+
   it('matches SQL keywords regardless of case and leaves unknown types plain', () => {
     const [sql] = highlightCode('SELECT id FROM users', 'query.sql');
     const [unknown] = highlightCode('SELECT id FROM users', 'notes.unknownext');

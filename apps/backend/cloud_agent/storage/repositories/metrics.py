@@ -20,6 +20,7 @@ from cloud_agent.domain.metrics import (
 from cloud_agent.storage._sql.environment_claims import ENVIRONMENT_RUN_FIGURES_SQL
 from cloud_agent.storage._sql.fork_queue import FORK_FIGURES_SQL
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
+from cloud_agent.storage._sql.hosts import HOST_REMOVED_SQL
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox_transitions import DELETION_FIGURES_SQL
@@ -53,6 +54,15 @@ def _waiting_since(*, own_attempts: bool) -> str:
     ))"""
 
 
+#: Queued turn ``j`` that a Host still in the pool may run. One that only a removed Host could run
+#: has an alarm of its own (``queued_for_removed_host``).
+_WAITS_FOR_HOST_SQL = f"""{runnable_queued_turn("j", including_backoff=True)}
+          AND NOT EXISTS (
+              SELECT 1 FROM agent_thread_sandbox_memberships m
+              JOIN agent_sandboxes g ON g.id = m.sandbox_id
+              WHERE m.thread_id = j.thread_id AND {HOST_REMOVED_SQL}
+          )"""
+
 #: The turns that wait for a Host, their count and age. A rule that keeps a turn queued on
 #: purpose, whatever the Hosts have free, must leave it out here, or the queue alert fires.
 _QUEUE_SQL = f"""
@@ -61,7 +71,7 @@ _QUEUE_SQL = f"""
     FROM (
         SELECT {_waiting_since(own_attempts=True)} AS since
         FROM agent_jobs j
-        WHERE {runnable_queued_turn("j", including_backoff=True)}
+        WHERE {_WAITS_FOR_HOST_SQL}
     ) waiting
 """
 
@@ -78,7 +88,7 @@ _QUEUE_UNDER_CAP_SQL = f"""
                             j.created_at, j.id
                ) AS place
         FROM agent_jobs j
-        WHERE {runnable_queued_turn("j", including_backoff=True)}
+        WHERE {_WAITS_FOR_HOST_SQL}
     ), owners AS (
         SELECT o.user_id, {effective_running_cap("o.user_id", "$1")} AS cap, (
                    SELECT COUNT(*) FROM agent_jobs r

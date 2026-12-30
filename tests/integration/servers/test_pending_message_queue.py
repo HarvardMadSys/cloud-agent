@@ -32,7 +32,7 @@ from cloud_agent import settings
 from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
-from cloud_agent.application.pending_messages import settle_queue
+from cloud_agent.application.messages.pending_messages import settle_queue
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.conversation_refusals import ConversationChanged
@@ -1529,6 +1529,12 @@ async def test_a_message_the_checks_refuse_when_it_is_sent_is_held_with_the_reas
     assert "not listed on its connection" in queue["messages"][0]["last_error"]
     assert queue["messages"][1]["id"] == behind["id"]
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
+
+    # Opening it to edit leaves it refused.
+    edited = await api.edit(thread_id, queue["messages"][0], state="held")
+    assert edited.status_code == 200, edited.text
+    refused = (await api.queue(thread_id))["messages"][0]
+    assert "not listed on its connection" in refused["last_error"]
 
 
 async def test_the_owners_waiting_message_runs_before_the_goal_continues(api: Api):

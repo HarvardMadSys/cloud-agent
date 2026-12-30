@@ -32,6 +32,7 @@ from cloud_agent.api._sensitive_routes import (
     MAX_MESSAGE_CHARS,
 )
 from cloud_agent.api.deps import get_owner_directory
+from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.domain.agent_access import AgentAccess
 
@@ -87,6 +88,7 @@ def client() -> Iterator[TestClient]:
             "role": "free",
             "authenticated": True,
         }
+        app.dependency_overrides[authenticate_host] = lambda: "host-a"
         yield TestClient(app, raise_server_exceptions=False)
 
 
@@ -237,18 +239,16 @@ def test_a_deep_location_keeps_its_first_steps(client: TestClient) -> None:
 
 
 def test_a_long_message_is_cut(client: TestClient) -> None:
-    """A validator's message can name what it refused."""
-    body = {"settings": {LONG: 1}}
+    """A message can name what it refused, here the kind of an operation."""
+    body = {"bucket": "archives", "operations": [{"action": LONG}]}
 
-    response = client.put(
-        "/admin/agent/runner-hosts/host-a/settings",
-        content=json.dumps(body).encode(),
-        headers=ADMIN,
+    response = client.post(
+        "/v1/agent/host/archive-requests", content=json.dumps(body).encode(), headers=JSON
     )
 
     assert response.status_code == 422, response.text
     (entry,) = response.json()["detail"]
-    assert entry["loc"] == ["body", "settings"]
+    assert entry["loc"] == ["body", "operations", 0]
     assert len(entry["msg"]) == MAX_MESSAGE_CHARS + len(CUT)
     assert entry["msg"].endswith("K" + CUT)
     assert len(response.content) < MAX_MESSAGE_CHARS + 200

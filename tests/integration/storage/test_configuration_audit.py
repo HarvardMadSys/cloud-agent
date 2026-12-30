@@ -18,8 +18,7 @@ from tests.support.services import use_services
 from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_configuration, admin_hosts, admin_settings
 from cloud_agent.api.deps import verify_admin_access
-from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
@@ -28,12 +27,12 @@ from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_BUCKET
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _ACTOR = "admin:lead"
-_AUTOSCALING = {"expected_revision": 0, "policy": {"scale_down_idle_seconds": 7200}}
+_CONFIGURATION = "/admin/agent/configuration"
 
 
-def _reviewed(document: str, revision: int, changes: dict[str, Any]) -> dict[str, Any]:
+def _reviewed(document: str, revision: int, changes: dict[str, Any], **more: Any) -> dict[str, Any]:
     """A save of one document of the configuration."""
-    edit = {"document": document, "reviewed_revision": revision, "changes": changes}
+    edit = {"document": document, "reviewed_revision": revision, "changes": changes, **more}
     return {"documents": [edit]}
 
 
@@ -49,14 +48,14 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "settings for every server": (
-        "/admin/agent/configuration",
+        _CONFIGURATION,
         _reviewed("servers", 0, {"agent_timeout_s": 7200, "lease_ttl_s": None}),
         "agent.host_settings.set",
         {"revision": 1, "changes": {"agent_timeout_s": {"previous": 3600, "value": 7200}}},
     ),
     "settings for one server": (
-        "/admin/agent/runner-hosts/runner-a/settings",
-        {"settings": {"agent_timeout_s": None}},
+        _CONFIGURATION,
+        _reviewed("server", 0, {"agent_timeout_s": None}, host="runner-a"),
         "agent.runner_host.set_settings",
         {
             "host": "runner-a",
@@ -65,7 +64,7 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "sandbox archive": (
-        "/admin/agent/configuration",
+        _CONFIGURATION,
         _reviewed(
             "sandbox-archive",
             1,
@@ -82,8 +81,8 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "CloudLab defaults": (
-        "/admin/agent/compute-defaults/cloudlab",
-        {"project": "research", "duration": 12},
+        _CONFIGURATION,
+        _reviewed("compute", 0, {"cloudlab.project": "research", "cloudlab.duration": 12}),
         "agent.compute.cloudlab_defaults.set",
         {
             "revision": 1,
@@ -94,8 +93,8 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "Chameleon defaults": (
-        "/admin/agent/compute-defaults/chameleon",
-        {"ssh_username": "ubuntu"},
+        _CONFIGURATION,
+        _reviewed("compute", 0, {"chameleon.ssh_username": "ubuntu"}),
         "agent.compute.chameleon_defaults.set",
         {
             "revision": 1,
@@ -103,8 +102,8 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "SSH key": (
-        "/admin/agent/compute-ssh-key",
-        {"ssh_connection_id": "key-b"},
+        _CONFIGURATION,
+        _reviewed("compute", 0, {"ssh_connection_id": "key-b"}),
         "agent.compute.ssh_key.set",
         {
             "revision": 1,
@@ -112,8 +111,8 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "autoscaling": (
-        "/admin/agent/compute-autoscaling/cloudlab",
-        _AUTOSCALING,
+        _CONFIGURATION,
+        _reviewed("autoscaling", 0, {"scale_down_idle_seconds": 7200}, defaults_revision=0),
         "agent.compute.cloudlab_autoscaling.set",
         {
             "revision": 1,
@@ -341,6 +340,7 @@ async def test_the_recorded_previous_value_is_the_one_the_change_replaced(
         "CloudLab defaults",
         "Chameleon defaults",
         "SSH key",
+        "autoscaling",
         "server for new sandboxes",
         "turns at once",
     ],
@@ -362,11 +362,12 @@ async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
     await admin.db.execute("""UPDATE agent_settings SET "values" = "values" - 'max_attempts'""")
     await admin.db.execute("UPDATE agent_runner_policy SET compute_defaults = '{}'::jsonb")
     read = (await admin.client.get("/admin/agent/settings")).json()
-    form = (await admin.client.get("/admin/agent/compute-defaults/cloudlab")).json()
+    form = (await admin.client.get(_CONFIGURATION)).json()["documents"]["compute"]
+    shown = {key: one["value"] for key, one in form["settings"].items() if "cloudlab." in key}
 
     for path, body in (
         ("/admin/agent/settings", {"settings": {"max_attempts": read["values"]["max_attempts"]}}),
-        ("/admin/agent/compute-defaults/cloudlab", form["defaults"]),
+        (_CONFIGURATION, _reviewed("compute", form["revision"], shown)),
     ):
         saved = await admin.client.put(path, json=body)
         assert saved.status_code == 200, saved.text
@@ -377,7 +378,8 @@ async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
     )
     after = (await admin.client.get("/admin/agent/settings")).json()
     assert after["revision"] == read["revision"]
-    assert (await admin.client.get("/admin/agent/compute-defaults/cloudlab")).json() == form
+    configuration = (await admin.client.get(_CONFIGURATION)).json()
+    assert configuration["documents"]["compute"]["revision"] == form["revision"]
 
 
 async def test_a_secret_is_recorded_as_set_replaced_or_cleared(admin) -> None:
@@ -404,7 +406,7 @@ async def test_an_archive_key_is_recorded_without_its_secret(admin) -> None:
         (keyed, {"aws_secret_access_key": second}, dict.fromkeys(keyed)), start=1
     ):
         response = await admin.client.put(
-            "/admin/agent/configuration", json=_reviewed("sandbox-archive", revision, changes)
+            _CONFIGURATION, json=_reviewed("sandbox-archive", revision, changes)
         )
         assert response.status_code == 200, response.text
 
@@ -437,8 +439,7 @@ async def test_a_long_text_is_recorded_shortened(admin) -> None:
 
 
 async def test_an_autoscaling_change_names_the_fields_and_never_a_template_parameter(admin) -> None:
-    repo = admin.store.compute_resources
-    await repo.save_connection(
+    await admin.store.compute_resources.save_connection(
         connection_id="lab-account",
         name="lab-account",
         provider_id="cloudlab",
@@ -447,24 +448,17 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
         masked_summary="configured",
         status="verified",
     )
-    policy = CloudLabAutoscalingPolicy(
-        connection_id="lab-account",
-        configuration={"project": "research", "bindings": {"password": "template-canary"}},
-    ).model_dump(mode="json")
-    for revision, changed in enumerate(
-        (
-            policy,
-            {**policy, "renewal_policy": {**policy["renewal_policy"], "enabled": True}},
-            {**policy, "configuration": {"project": "teaching"}},
-        )
-    ):
-        await repo.update_cloudlab_autoscaling(
-            expected_revision=revision,
-            policy=changed,
-            profile_snapshots={},
-            actor_id=_ACTOR,
-            admin_ip="127.0.0.1",
-        )
+    first = {
+        "connection_id": "lab-account",
+        "cloudlab.project": "research",
+        "cloudlab.bindings": '{"password": "template-canary"}',
+    }
+    second = {"renewal_policy.enabled": True, "renewal_policy.reason": "For the course"}
+    third = {**dict.fromkeys(second), "cloudlab.project": "teaching", "cloudlab.bindings": None}
+    for revision, changes in enumerate((first, second, third)):
+        edit = _reviewed("autoscaling", revision, changes, defaults_revision=0)
+        response = await admin.client.put(_CONFIGURATION, json=edit)
+        assert response.status_code == 200, response.text
 
     records = await _records(admin)
     assert [row["details"] for row in records] == [
@@ -478,7 +472,10 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
         },
         {
             "revision": 2,
-            "changes": {"renewal_policy.enabled": {"previous": False, "value": True}},
+            "changes": {
+                "renewal_policy.enabled": {"previous": False, "value": True},
+                "renewal_policy.reason": {"previous": "", "value": "For the course"},
+            },
         },
         {
             "revision": 3,
@@ -486,6 +483,7 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
                 "cloudlab.bindings": {"secret": True, "previous": True, "value": False},
                 "cloudlab.project": {"previous": "research", "value": "teaching"},
                 "renewal_policy.enabled": {"previous": True, "value": False},
+                "renewal_policy.reason": {"previous": "For the course", "value": ""},
             },
         },
     ]

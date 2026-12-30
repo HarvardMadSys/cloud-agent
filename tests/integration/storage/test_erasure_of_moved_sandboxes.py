@@ -15,7 +15,7 @@ from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.support.sandbox_restores import CONTAINER_NAME, RESTORE_HOST, covered, enrol_host
 
 from cloud_agent.accounts import config
-from cloud_agent.application import account_erasure
+from cloud_agent.application.accounts import account_erasure
 from cloud_agent.domain.accounts import AccountTransitionRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_deletion import DISCARD_SANDBOX

@@ -36,7 +36,8 @@ from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
-from cloud_agent.application import model_sign_in, sign_in_provider as flow
+from cloud_agent.application.accounts import sign_in_provider as flow
+from cloud_agent.application.models import model_sign_in
 from cloud_agent.storage._sql.local_erasure import has_work
 from cloud_agent.storage.assembly import Storage
 

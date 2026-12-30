@@ -89,7 +89,7 @@ async def create_account(
     """Create a verified, approved account (an administrator unless ``admin`` is false)."""
     from cloud_agent.accounts import tokens
     from cloud_agent.accounts.passwords import hash_password
-    from cloud_agent.application.accounts import (
+    from cloud_agent.application.accounts.accounts import (
         InvalidEmail,
         InvalidLoginName,
         WeakPassword,
@@ -142,7 +142,7 @@ async def _run(args: argparse.Namespace) -> str:
     import asyncpg
 
     from cloud_agent.accounts.config import check_local_configuration
-    from cloud_agent.application.accounts import normalize_email
+    from cloud_agent.application.accounts.accounts import normalize_email
     from cloud_agent.storage.assembly import Storage
 
     check_local_configuration()

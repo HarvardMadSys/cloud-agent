@@ -244,5 +244,5 @@ def test_named_projects_crud_entitlement_and_frozen_job_snapshot(
     # Soft-deleting with conversations=archive archives the project's conversation.
     deleted = client.delete(f"/v1/agent/named-projects/{project_id}?conversations=archive")
     assert deleted.status_code == 200
-    assert deleted.json()["affected_conversations"] == 1
+    assert client.get("/v1/agent/jobs").json()["jobs"] == []
     assert client.get(f"/v1/agent/named-projects/{project_id}").status_code == 404

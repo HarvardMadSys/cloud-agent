@@ -276,26 +276,7 @@ async def test_a_tag_naming_an_unproven_image_is_refused_not_passed_on(
         ({"tag_status": 404}, False),
         ({"digest": "sha256:short"}, False),
         ({"tag_status": 503}, True),
-    ],
-)
-async def test_a_tag_the_registry_cannot_resolve_is_refused(registry, retryable):
-    handle, _ = _registry(**registry)
-
-    with pytest.raises(ProvenanceRefused) as refused:
-        await pin_sandbox_image(
-            f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}:{_TAG}",
-            _COMMIT,
-            transport=httpx.MockTransport(handle),
-            provenance=_nothing_asked(),
-        )
-
-    assert refused.value.retryable is retryable
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("registry", "retryable"),
-    [
+        # No anonymous token.
         ({"token": {"status_code": 503}}, True),
         ({"token": {"status_code": 401}}, False),
         # An answer that is not the documented one is the same answer next time.
@@ -304,7 +285,7 @@ async def test_a_tag_the_registry_cannot_resolve_is_refused(registry, retryable)
         ({"realm": "https://[::1/token"}, False),
     ],
 )
-async def test_a_registry_that_gives_no_anonymous_token_refuses_the_deploy(registry, retryable):
+async def test_a_tag_the_registry_cannot_resolve_is_refused(registry, retryable):
     handle, _ = _registry(**registry)
 
     with pytest.raises(ProvenanceRefused) as refused:

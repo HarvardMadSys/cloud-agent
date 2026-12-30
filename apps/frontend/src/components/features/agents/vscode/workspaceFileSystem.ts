@@ -19,6 +19,7 @@ import {
   writeAgentJobFile,
   type AgentJobFilesApi,
 } from '@/lib/api/agents';
+import { fromBase64 } from '@/lib/base64';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 /** Not `file`: the library puts a file system in the page's memory under that one. */
@@ -58,10 +59,6 @@ function relativePath(resource: URI): string {
     throw createFileSystemProviderError(resource.path, FileSystemProviderErrorCode.FileNotFound);
   }
   return path;
-}
-
-function base64Bytes(encoded: string): Uint8Array {
-  return Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
 }
 
 /**
@@ -144,7 +141,7 @@ export class WorkspaceFileSystem
     if (node.kind === 'file' && typeof node.content === 'string') {
       return new TextEncoder().encode(node.content);
     }
-    if (node.kind === 'file' && node.content_base64) return base64Bytes(node.content_base64);
+    if (node.kind === 'file' && node.content_base64) return fromBase64(node.content_base64);
     try {
       // Larger than a save accepts.
       return new Uint8Array(await (await downloadAgentJobFile(this.jobId, path)).arrayBuffer());

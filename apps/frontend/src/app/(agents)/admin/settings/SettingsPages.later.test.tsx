@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import * as api from '@/lib/api/adminConfiguration';
 import { settingsServer } from '@/test/settings';
 
@@ -20,6 +20,13 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
   getConfiguration: vi.fn(),
   saveConfiguration: vi.fn(),
+}));
+vi.mock('@/lib/api/compute', async (original) => ({
+  ...(await original<typeof import('@/lib/api/compute')>()),
+  getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),

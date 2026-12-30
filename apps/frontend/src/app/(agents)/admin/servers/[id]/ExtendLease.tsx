@@ -245,7 +245,6 @@ function PresentLease({
 
 function Recent({ operation }: { operation: ComputeOperation }) {
   const account = useSignedInAccount();
-  // A control plane from before this page sends no `extension`.
   const { extension, created_at: asked } = operation;
   const by = extension?.asked_by;
   return (

@@ -1,4 +1,4 @@
-import { listDay, listTime } from '@/components/features/admin/list/listTime';
+import { listDay, listTime } from '@/components/features/admin/dates';
 import { Time } from '../shared';
 import { useListTimeWords } from './listWords';
 
