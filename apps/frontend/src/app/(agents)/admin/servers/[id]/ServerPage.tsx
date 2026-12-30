@@ -276,7 +276,12 @@ function FoundServer({
       </TabPanel>
       <TabPanel shown={tab === 'lease'}>
         {allocation && lease ? (
-          <LeaseTab allocation={allocation} inventory={inventory} onOperation={follow} />
+          <LeaseTab
+            allocation={allocation}
+            inventory={inventory}
+            onOperation={follow}
+            onShowOperation={(operation) => setDialog({ operation })}
+          />
         ) : (
           <EmptyState>This server has no lease.</EmptyState>
         )}

@@ -43,8 +43,9 @@ export function OperationsDrawer({
     // An operation that was just cancelled moves down, and its button had the focus.
     if (document.activeElement === document.body) body.current?.focus();
   }, [visibleOperations]);
-  const open = visibleOperations.filter(isActive);
-  const finished = visibleOperations.filter((operation) => !isActive(operation));
+  const active = (operation: ComputeOperation) => isActive(operation, visibleOperations);
+  const open = visibleOperations.filter(active);
+  const finished = visibleOperations.filter((operation) => !active(operation));
   const shown = all ? finished : finished.slice(0, FINISHED_SHOWN);
   return (
     <Drawer title="Operations" returnFocus={returnFocus} onClose={onClose} lang="en">

@@ -154,9 +154,11 @@ async def test_bulk_operation_windows_match_per_allocation_queries(host_pool_db)
     snapshot = await repository.scheduling_inventory()
     for allocation in snapshot.allocations:
         allocation_id = allocation["id"]
-        assert snapshot.operations[allocation_id] == await repository.list_operations(
-            allocation_id=allocation_id
-        )
+        listed = await repository.list_operations(allocation_id=allocation_id)
+        # The list also keeps the newest renewal, which a pass has among the renewals and moves.
+        renewal = snapshot.lifecycle_operations[allocation_id][0]
+        assert (renewal["id"], listed.count(renewal)) == (f"op-{allocation_id[-1]}-221", 1)
+        assert snapshot.operations[allocation_id] == [op for op in listed if op != renewal]
         assert snapshot.lifecycle_operations[allocation_id] == await repository.list_operations(
             allocation_id=allocation_id, kinds=["extend", "rotate"]
         )

@@ -1,27 +1,22 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
-import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import {
-  extendComputeAllocation,
   rotateComputeAllocation,
   setComputePolicy,
   type ComputeAllocation,
   type ComputeOperation,
-  type ComputeRotation,
   type RenewalPolicy,
 } from '@/lib/api/compute';
-import { LiveText } from '@/lib/liveClock';
 import { useAction } from '@/lib/useAction';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
 import { CheckRow, EMPTY_VALUE, Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
-import { leaseLeft } from '../overview/present';
 import { Time } from '../shared';
 import {
   buttonClass,
@@ -54,11 +49,9 @@ export default function ComputeResourcePanel({
   const [nodeTypes, setNodeTypes] = useState(allocation.policy.node_types.join(', '));
   const [adoptManagement, setAdoptManagement] = useState(false);
   const [revision, setRevision] = useState(allocation.revision);
-  const [target, setTarget] = useState('');
-  const [reason, setReason] = useState('');
   const { busy, error, run, clear } = useAction();
   const [notice, setNotice] = useState<string | null>(null);
-  const { intend, forgetIntent } = useComputeIntent(onOperation);
+  const { intend } = useComputeIntent(onOperation);
   const allows = (action: ComputeAllocation['allowed_actions'][number]) =>
     allocation.allowed_actions.includes(action);
   const needsDeployment =
@@ -81,18 +74,6 @@ export default function ComputeResourcePanel({
 
   return (
     <div className="space-y-6">
-      {section === 'lease' && (
-        <div>
-          <StatStrip label="Lease">
-            <Stat
-              label={allocation.provider_id === 'existing_ssh' ? 'Lease' : 'Confirmed expiry'}
-              value={<LiveText read={() => leaseValue(allocation)} />}
-              note={allocation.expires_at ? <Time value={allocation.expires_at} /> : undefined}
-            />
-          </StatStrip>
-          {allocation.rotation && <RotationSummary rotation={allocation.rotation} />}
-        </div>
-      )}
       {section === 'details' && (
         <Section
           title="Resource"
@@ -353,64 +334,6 @@ export default function ComputeResourcePanel({
         </form>
       )}
 
-      {section === 'lease' && allows('extend') && (
-        <Disclosure
-          className="border-t border-border pt-3"
-          summary="Extend now"
-          summaryClassName="text-sm font-medium"
-        >
-          <form
-            className="mt-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(() =>
-                intend('extend', (requestId) =>
-                  extendComputeAllocation(allocation.id, {
-                    request_id: requestId,
-                    target_expires_at: new Date(target).toISOString(),
-                    reason,
-                  }),
-                ),
-              );
-            }}
-          >
-            <FormField layout="setting" label="Requested expiry (your local time)">
-              <input
-                className={inputClass}
-                type="datetime-local"
-                required
-                value={target}
-                onChange={(event) => {
-                  setTarget(event.target.value);
-                  forgetIntent('extend');
-                }}
-              />
-            </FormField>
-            <FormField layout="setting" label="Extension reason">
-              <textarea
-                className={inputClass}
-                maxLength={2000}
-                required
-                value={reason}
-                onChange={(event) => {
-                  setReason(event.target.value);
-                  forgetIntent('extend');
-                }}
-              />
-            </FormField>
-            <div className="mt-3 flex justify-end">
-              <button
-                className={`${buttonClass} ui-button-held`}
-                type="submit"
-                aria-disabled={busy}
-              >
-                Request extension
-              </button>
-            </div>
-          </form>
-        </Disclosure>
-      )}
-
       {section === 'lease' && allows('rotate') && (
         <Disclosure
           className="border-t border-border pt-3"
@@ -455,53 +378,10 @@ export default function ComputeResourcePanel({
   );
 }
 
-/** How long the lease still runs, or that there is none to speak of. */
-function leaseValue(allocation: ComputeAllocation): string {
-  if (allocation.expires_at) return leaseLeft(allocation.expires_at, Date.now());
-  return allocation.provider_id === 'existing_ssh' ? 'Not managed' : 'Not reported';
-}
-
 /** The resource's state as its provider reports it. */
 function stateWords(allocation: ComputeAllocation): string {
   if (allocation.state !== 'absent') return allocation.state;
   return neverCreated(allocation) ? 'Not created' : 'Deregistered (machine still exists)';
-}
-
-const ROTATION_STATES: Record<string, string> = {
-  pending: 'queued',
-  running: 'in progress',
-  waiting: 'in progress',
-  blocked: 'needs attention',
-  unknown: 'needs attention',
-  failed: 'failed',
-  succeeded: 'completed',
-  cancelled: 'cancelled',
-};
-
-/** What becomes of a blocked move when its old server is released. */
-function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
-  const { last } = rotation;
-  if (!rotation.enabled && !last) return null;
-  return (
-    <div className="mt-3 space-y-0.5 text-sm leading-6 text-secondary">
-      {rotation.enabled && rotation.decide_at && (
-        <p>
-          Renewed or replaced from <Time value={rotation.decide_at} />
-        </p>
-      )}
-      {rotation.enabled && rotation.replace_after && (
-        <p>
-          Replaced after <Time value={rotation.replace_after} />
-        </p>
-      )}
-      {last && (
-        <p>
-          Last move {ROTATION_STATES[last.state] ?? last.state}
-          {last.message ? ` · ${last.message}` : ''}
-        </p>
-      )}
-    </div>
-  );
 }
 
 function PolicyNumber({

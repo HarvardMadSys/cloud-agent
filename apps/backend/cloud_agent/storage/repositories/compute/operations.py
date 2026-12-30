@@ -239,7 +239,18 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     WHERE o.kind <> 'inspect'
                       AND $2::text IS NULL AND ($1::text IS NULL OR o.allocation_id=$1)
                       AND a.observed_state NOT IN ('terminated','absent')
-                    ORDER BY o.allocation_id,o.kind,o.created_at DESC)
+                    ORDER BY o.allocation_id,o.kind,o.created_at DESC),
+                judged AS (
+                    -- What stopped is over once the server was updated or replaced after it.
+                    SELECT newest.id,newest.kind,
+                           newest.state IN ('failed','blocked') AS stopped,
+                           CASE WHEN newest.state IN ('failed','blocked') THEN (
+                               SELECT later.id FROM agent_compute_operations later
+                               WHERE later.allocation_id=newest.allocation_id
+                                 AND later.created_at>newest.created_at
+                                 AND later.kind IN ('rotate','upgrade') AND later.state='succeeded'
+                               ORDER BY later.created_at DESC LIMIT 1) END AS made_up_by
+                    FROM newest)
                 SELECT * FROM agent_compute_operations
                 WHERE ($1::text IS NULL OR allocation_id=$1) AND ($2::text IS NULL OR request_id=$2)
                   AND ($3::text[] IS NULL OR kind=ANY($3::text[]))
@@ -249,12 +260,10 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                                SELECT id FROM agent_compute_allocations
                                WHERE observed_state NOT IN ('terminated','absent')))
                        OR id IN (
-                      SELECT id FROM newest stopped
-                      WHERE state IN ('failed','blocked') AND NOT EXISTS (
-                          SELECT 1 FROM agent_compute_operations later
-                          WHERE later.allocation_id=stopped.allocation_id
-                            AND later.created_at>stopped.created_at
-                            AND later.kind IN ('rotate','upgrade') AND later.state='succeeded'))
+                      SELECT id FROM judged
+                      WHERE kind='extend' OR (stopped AND made_up_by IS NULL))
+                       OR id IN (
+                      SELECT made_up_by FROM judged WHERE kind='extend')
                        OR id IN (
                       SELECT id FROM agent_compute_operations
                       WHERE ($1::text IS NULL OR allocation_id=$1)
