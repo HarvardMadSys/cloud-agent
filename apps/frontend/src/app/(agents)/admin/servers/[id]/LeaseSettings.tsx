@@ -19,6 +19,9 @@ import { useServerValues } from './ServerValues';
 const RENEWAL = 'Renewal';
 const REPLACEMENT = 'Replacement';
 
+/** The provider does nothing for an account in either state. */
+const ACCOUNT_UNUSABLE = new Set(['credential_rejected', 'credential_address_changed']);
+
 /**
  * Whether a node type is all that `Replace server` waits for. The control plane offers it for a
  * server that it could release and that registers its own SSH host key.
@@ -29,7 +32,7 @@ const lacksTypes = (allocation: ComputeAllocation) =>
   allocation.ssh_host_key_policy === 'registration' &&
   allocation.desired_state === 'present' &&
   allocation.nodes.flatMap(({ hosts }) => hosts).length === 1 &&
-  !allocation.blocked_reasons.some(({ code }) => code === 'credential_rejected') &&
+  !allocation.blocked_reasons.some(({ code }) => ACCOUNT_UNUSABLE.has(code)) &&
   !isAutoscaled(allocation);
 
 /** How the lease is renewed, and when the server moves to another node. */

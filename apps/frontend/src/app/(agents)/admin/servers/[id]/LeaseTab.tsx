@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -7,7 +8,8 @@ import {
   type ComputeOperation,
 } from '@/lib/api/compute';
 
-import { WARNING_TEXT } from '../../console';
+import { LIST_LINK, WARNING_TEXT } from '../../console';
+import { leaseOutlook, tokenNeededAt } from '../../hosts/lease';
 import { useComputeIntent } from '../../hosts/useComputeIntent';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { ExtendLease } from './ExtendLease';
@@ -18,7 +20,12 @@ import { ReplaceServer } from './ReplaceServer';
 import { isAutoscaled } from './serverSettings';
 
 /** Why nothing can be asked of the provider now, in the control plane's words. */
-const HINDRANCES = new Set(['provider_unavailable', 'credential_rejected', 'observation_stale']);
+const HINDRANCES = new Set([
+  'provider_unavailable',
+  'credential_rejected',
+  'credential_address_changed',
+  'observation_stale',
+]);
 
 /** Why the lease cannot be changed or extended now. Empty where it can be. */
 function hindrances(allocation: ComputeAllocation): string[] {
@@ -32,6 +39,19 @@ function hindrances(allocation: ComputeAllocation): string[] {
   if (isAutoscaled(allocation)) return [];
   if (desired_state === 'absent') return ['This server is being released.'];
   return ['This lease cannot be changed from here.'];
+}
+
+/** The way to an account that needs its token. The facts have it for a lease that is renewed. */
+function AccountLink({ allocation }: { allocation: ComputeAllocation }) {
+  const account = tokenNeededAt(allocation);
+  if (!account || leaseOutlook(allocation, null, Date.now()) === 'accountNeedsToken') return null;
+  return (
+    <p className="text-sm leading-6">
+      <Link href={account} className={LIST_LINK}>
+        Open the account
+      </Link>
+    </p>
+  );
 }
 
 export function LeaseTab({
@@ -76,6 +96,7 @@ export function LeaseTab({
           {why}
         </p>
       ))}
+      <AccountLink allocation={allocation} />
       {(extendable || replaceable) && (
         <div className="flex flex-wrap gap-2">
           {extendable && <Button onClick={() => setOpen('extend')}>Extend now</Button>}

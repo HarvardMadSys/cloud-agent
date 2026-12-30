@@ -1176,6 +1176,24 @@ downgrade drops the column. While the release before runs beside this one, or
 after a rollback, a lease saved there does not raise `policy_revision`, so a
 save reviewed before it can replace that change without a conflict.
 
+`0212_account_address` adds `entered_for` to `agent_compute_connections`: the
+CloudLab API address that an account's token was entered for, and the only one it
+is [sent to](operations-compute.md#the-cloudlab-api-endpoint). Existing accounts
+get the address in effect, saved by hand or imported from
+`AGENT_CLOUDLAB_API_URL`, so they need nothing. If CloudLab is off during the
+migration, its accounts need their tokens again once it has an address. So does
+an account that the release before adds while it runs beside this one, or after a
+rollback. A token that the release before replaces keeps the address of the
+earlier one: change the **API address** only once no control plane of that
+release runs. `reported_address` is the address for which administrators were
+told that an account needs its token. The migration writes each account once and
+waits at most five seconds for the table's lock. On each database connection of
+the control plane being replaced, one read of the accounts after it can fail with
+`InvalidCachedStatementError`. The downgrade drops both columns, and a later
+upgrade takes the address in effect at that time for every account. After it,
+enter the token again of each account whose token is for another address: its
+page no longer says so.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP

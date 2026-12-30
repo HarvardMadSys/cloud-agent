@@ -66,6 +66,14 @@ describe('a step that was refused', () => {
     expect(poolState(pool).why).toBe('Last step refused');
   });
 
+  it('is not a token that its account needs again', () => {
+    const pool = stopped('account_needs_token');
+    expect(poolState(pool)).toMatchObject({ state: 'Stopped', why: 'Account needs token' });
+    // The controller's sentence names the account.
+    expect(poolReasons(pool)).toEqual([GENERAL]);
+    expect(lastDecision(pool)).toBe('No new server');
+  });
+
   it('is not one that waits for an administrator', () => {
     const pool = stopped('acquire_blocked');
     expect(poolReasons(pool)).toEqual([GENERAL]);
