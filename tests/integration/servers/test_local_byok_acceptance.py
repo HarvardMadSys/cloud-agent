@@ -33,9 +33,9 @@ from cloud_agent.storage.assembly import Storage
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _WEB = "https://agents.example"
-_CONNECTIONS = "/v1/agent/model-connections"
-_JOBS = "/v1/agent/jobs"
-_CONFIG = "/v1/agent/config"
+_CONNECTIONS = "/v1/model-connections"
+_JOBS = "/v1/jobs"
+_CONFIG = "/v1/config"
 _MODEL = "same-model"
 _BASE = "https://freeinference.example/v1"
 _OTHER_BASE = "https://models.example/v1"

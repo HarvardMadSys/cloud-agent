@@ -21,7 +21,7 @@ from cloud_agent.app import install_admin_no_store
 from cloud_agent.mcp import config_import
 
 _OWNER = "user-owner"
-_IMPORT = "/v1/agent/mcp/connections/import"
+_IMPORT = "/v1/mcp/connections/import"
 _URL = {"url": "https://docs.example.com/mcp"}
 _PACKAGE = {"command": "npx", "args": ["-y", "@scope/wiki@1.0.0"]}
 

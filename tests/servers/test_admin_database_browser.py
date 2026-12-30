@@ -22,7 +22,7 @@ from cloud_agent.schemas.admin_database import (
 )
 
 ADMIN = {"Authorization": "Bearer test-browser-admin"}
-ROOT = "/admin/agent/database"
+ROOT = "/v1/admin/database"
 
 
 @pytest.fixture

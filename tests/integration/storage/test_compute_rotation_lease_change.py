@@ -38,7 +38,7 @@ async def _move(host_pool_db, host_pool_store, hosts, monkeypatch):
         async def save(allocation_id: str, **changes):
             row = await r.repo.get_allocation(allocation_id)
             return await client.patch(
-                f"/admin/agent/compute-allocations/{allocation_id}/policy",
+                f"/v1/admin/compute-allocations/{allocation_id}/policy",
                 json={
                     "expected_revision": row["revision"],
                     "policy": {**row["policy"], **changes.pop("policy", {})},

@@ -12,7 +12,7 @@ import {
 } from './request';
 import type { Sent } from './sent';
 
-const MEMORIES = '/v1/agent/memories';
+const MEMORIES = '/v1/memories';
 
 /**
  * `native` `origin`: imported from the notes an agent's own CLI kept in a chat's sandbox.

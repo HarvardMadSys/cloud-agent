@@ -53,7 +53,7 @@ async function routeQueue(page: Page, pending: Record<string, unknown>[] = []) {
     latest_job_state: 'running',
     mid_turn_input_supported: true,
   };
-  await page.route('**/api/v1/agent/threads/thread-source/messages', async (route) => {
+  await page.route('**/api/v1/threads/thread-source/messages', async (route) => {
     if (route.request().method() === 'GET') await route.fulfill({ json });
     else await route.fallback();
   });
@@ -439,7 +439,7 @@ for (const { width, height } of [
   }) => {
     await page.setViewportSize({ width, height });
     await configure(request, steps(30));
-    await page.route('**/api/v1/agent/jobs/source/thread?*', async (route) => {
+    await page.route('**/api/v1/jobs/source/thread?*', async (route) => {
       const thread = await (await route.fetch()).json();
       await route.fulfill({ json: { ...thread, next_cursor: 'older' } });
     });

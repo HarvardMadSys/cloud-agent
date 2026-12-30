@@ -55,7 +55,7 @@ test('the sidebar’s icon buttons are one size, and Search shows its shortcut i
 test('the sidebar’s rows share their edges and marks, and a row stays tinted under its buttons', async ({
   page,
 }) => {
-  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+  await page.route('**/api/v1/conversations?*', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     for (const { job } of body.conversations)

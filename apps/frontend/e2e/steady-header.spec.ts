@@ -43,7 +43,7 @@ async function run(
 }
 
 async function finish(page: Page, request: APIRequestContext, ended = 'succeeded') {
-  await page.route('**/api/v1/agent/jobs/source/artifacts/images**', (route) =>
+  await page.route('**/api/v1/jobs/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [], truncated: false } }),
   );
   const config = {
@@ -601,7 +601,7 @@ test('Stop pressed from the keyboard keeps focus while it stops, and leaves it b
 }) => {
   await page.setViewportSize({ width: 1084, height: 685 });
   let cancels = 0;
-  await page.route('**/api/v1/agent/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/jobs/source/cancel', (route) => {
     cancels += 1;
     return route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } });
   });

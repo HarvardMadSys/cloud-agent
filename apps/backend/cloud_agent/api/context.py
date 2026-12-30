@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-router = APIRouter(prefix="/v1/agent", tags=["context"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", tags=["context"], dependencies=[Depends(never_cached)])
 
 
 @router.get("/jobs/{job_id}/thread/context", response_model=ThreadContextView)

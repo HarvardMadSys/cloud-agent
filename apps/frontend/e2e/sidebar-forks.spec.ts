@@ -126,7 +126,7 @@ test.describe('in a phone’s drawer', () => {
 
   test('the chevron folds under a finger, and the row still opens the task', async ({ page }) => {
     // Read, so that no task is taken out of its family to be listed first.
-    await page.route('**/v1/agent/conversations/read-receipts**', async (route) => {
+    await page.route('**/v1/conversations/read-receipts**', async (route) => {
       const answer = await route.fetch();
       const receipts = Object.keys(JOBS).map((id) => ({
         thread_id: `thread-${id}`,

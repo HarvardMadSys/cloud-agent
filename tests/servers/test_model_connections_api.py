@@ -57,7 +57,7 @@ from cloud_agent_shared.model_connections import (
     PROTOCOLS,
 )
 
-PATH = "/v1/agent/model-connections"
+PATH = "/v1/model-connections"
 _KEY = "sk-live-owner-key-ABCDEFGHIJKLMNOP"
 _CIPHER_SECRET = "model-connection-test-encryption-key-0123456789"
 
@@ -1132,7 +1132,7 @@ def _turn_app(store: _TurnStorage) -> FastAPI:
 
 async def _create_job(client: AsyncClient, **body: Any):
     return await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": None, "task_prompt": "fix it", "runtime": "opencode", **body}),
     )
 
@@ -1608,7 +1608,7 @@ async def test_config_offers_the_owners_connections_and_their_last_use_without_t
 
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        config = (await client.get("/v1/agent/config")).json()
+        config = (await client.get("/v1/config")).json()
 
     assert "models" not in config
     assert config["default_model"] == "gpt-4.1"
@@ -1675,7 +1675,7 @@ async def test_an_unavailable_remembered_connection_leaves_the_default_empty(
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
-        config = (await c.get("/v1/agent/config")).json()
+        config = (await c.get("/v1/config")).json()
 
     assert config["default_model"] is None
     assert config["default_model_connection_id"] is None
@@ -1731,7 +1731,7 @@ async def test_a_result_from_an_earlier_key_or_url_verifies_nothing():
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
-        config = (await c.get("/v1/agent/config")).json()
+        config = (await c.get("/v1/config")).json()
 
     assert created.json()["detail"]["error"]["reason"] == "model_unverified"
     assert config["model_connections"][0]["model_runtimes"] == {}
@@ -1744,7 +1744,7 @@ async def test_the_composer_offers_exactly_what_the_gates_accept():
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
-        config = (await c.get("/v1/agent/config")).json()
+        config = (await c.get("/v1/config")).json()
 
     option = config["model_connections"][0]
     assert option["models"] == ["chat-only", "responses-only", "never-checked"]

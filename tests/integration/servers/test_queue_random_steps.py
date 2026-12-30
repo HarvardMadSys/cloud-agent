@@ -230,7 +230,7 @@ class _World:
         if (await self.latest(message["thread_id"]))["state"] == "queued":
             return  # The route waits for a host then; test_pending_message_send_now.py has that.
         response = await self.api.client.post(
-            f"/v1/agent/threads/{message['thread_id']}/messages/{message['id']}/send-now",
+            f"/v1/threads/{message['thread_id']}/messages/{message['id']}/send-now",
             json={"revision": message["revision"]},
         )
         if self.answered(response, 404, 409):
@@ -247,20 +247,20 @@ class _World:
     async def stop(self) -> None:
         thread_id = await self.thread()
         turn = await self.latest(thread_id)
-        self.answered(await self.api.client.post(f"/v1/agent/jobs/{turn['id']}/cancel"))
+        self.answered(await self.api.client.post(f"/v1/jobs/{turn['id']}/cancel"))
         if turn["state"] in ("queued", "running"):
             self.stopped[thread_id] = turn["id"]
 
     async def archive(self) -> None:
         turn = await self.latest(await self.thread())
         method = self.rng.choice(["POST", "DELETE", "DELETE"])
-        response = await self.api.client.request(method, f"/v1/agent/jobs/{turn['id']}/archive")
+        response = await self.api.client.request(method, f"/v1/jobs/{turn['id']}/archive")
         self.answered(response, 409)
 
     async def write_goal(self) -> None:
         thread_id = await self.thread()
         step = self.rng.choice(["put", "pause", "resume", "clear"])
-        url = f"/v1/agent/threads/{thread_id}/goal"
+        url = f"/v1/threads/{thread_id}/goal"
         if step == "put":
             goal = {"objective": self.rng.choice(["a", "b"]), "max_rounds": self.rng.choice([1, 3])}
             response = await self.api.client.put(url, json={"goal": goal})
@@ -481,7 +481,7 @@ class _World:
         for row in await self.api.pool.fetch("SELECT id FROM agent_threads"):
             thread_id = row["id"]
             turn = await self.latest(thread_id)
-            await self.api.client.delete(f"/v1/agent/jobs/{turn['id']}/archive")
+            await self.api.client.delete(f"/v1/jobs/{turn['id']}/archive")
             box = await self.api.store.sandbox.thread_sandbox(thread_id=thread_id)
             sent = await self.api.send(thread_id, "one more")
             if box is not None and "lost" in (box["context_status"], box["state"]):

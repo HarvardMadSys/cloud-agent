@@ -513,9 +513,7 @@ async def test_failed_file_and_terminal_requests_follow_the_classification_rules
     async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.session_cookie()) as client:
         chain.sandbox_manager.fail = SandboxManagerError(503, "workspace unavailable")
 
-        ambiguous = await client.get(
-            f"/v1/agent/jobs/{chain.job_id}/files", params={"path": "README.md"}
-        )
+        ambiguous = await client.get(f"/v1/jobs/{chain.job_id}/files", params={"path": "README.md"})
 
         assert ambiguous.status_code == 503
         assert "profiling" not in ambiguous.json()
@@ -525,7 +523,7 @@ async def test_failed_file_and_terminal_requests_follow_the_classification_rules
         assert writer.counts.stored == 0
         assert writer.pending == 0
 
-        failed_terminal = await client.get(f"/v1/agent/jobs/{chain.job_id}/terminals")
+        failed_terminal = await client.get(f"/v1/jobs/{chain.job_id}/terminals")
 
         assert failed_terminal.status_code == 503
 
@@ -563,7 +561,7 @@ async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain
             slowest = 0.0
             for index in range(5):
                 started = asyncio.get_running_loop().time()
-                response = await client.get(f"/v1/agent/jobs/{chain.job_id}/files")
+                response = await client.get(f"/v1/jobs/{chain.job_id}/files")
                 slowest = max(slowest, asyncio.get_running_loop().time() - started)
                 assert response.status_code == 200
                 assert response.json()["kind"] == "directory"
@@ -574,7 +572,7 @@ async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain
             assert slowest < 1.0, "a locked diagnostics table slowed the business response"
 
             async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin_client:
-                status = await admin_client.get("/admin/agent/measurement-writer")
+                status = await admin_client.get("/v1/admin/measurement-writer")
 
             assert status.status_code == 200
             body = status.json()
@@ -617,17 +615,15 @@ async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Cha
     assert writer.running is False, "off must not leave a writer pool running"
 
     async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.session_cookie()) as client:
-        listing = await client.get(f"/v1/agent/jobs/{chain.job_id}/files")
-        opened = await client.get(
-            f"/v1/agent/jobs/{chain.job_id}/files", params={"path": "README.md"}
-        )
-        terminals = await client.get(f"/v1/agent/jobs/{chain.job_id}/terminals")
+        listing = await client.get(f"/v1/jobs/{chain.job_id}/files")
+        opened = await client.get(f"/v1/jobs/{chain.job_id}/files", params={"path": "README.md"})
+        terminals = await client.get(f"/v1/jobs/{chain.job_id}/terminals")
         created = await client.post(
-            f"/v1/agent/jobs/{chain.job_id}/terminals", json={"rows": 24, "cols": 80}
+            f"/v1/jobs/{chain.job_id}/terminals", json={"rows": 24, "cols": 80}
         )
         async with client.stream(
             "GET",
-            f"/v1/agent/jobs/{chain.job_id}/terminals/{TERMINAL_ID}/stream",
+            f"/v1/jobs/{chain.job_id}/terminals/{TERMINAL_ID}/stream",
         ) as streamed:
             assert streamed.status_code == 200
             assert [chunk async for chunk in streamed.aiter_bytes()], (
@@ -661,11 +657,11 @@ async def test_the_admin_reads_back_the_whole_interaction(chain: _Chain):
     handshake, not the stream.
     """
     async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.session_cookie()) as client:
-        listing = await client.get(f"/v1/agent/jobs/{chain.job_id}/terminals")
+        listing = await client.get(f"/v1/jobs/{chain.job_id}/terminals")
         assert listing.status_code == 200
         interaction_id = listing.json()["profiling"]["interaction_id"]
         created = await client.post(
-            f"/v1/agent/jobs/{chain.job_id}/terminals",
+            f"/v1/jobs/{chain.job_id}/terminals",
             json={"rows": 24, "cols": 80},
             headers={INTERACTION_HEADER: interaction_id},
         )
@@ -673,7 +669,7 @@ async def test_the_admin_reads_back_the_whole_interaction(chain: _Chain):
 
         async with client.stream(
             "GET",
-            f"/v1/agent/jobs/{chain.job_id}/terminals/{TERMINAL_ID}/stream",
+            f"/v1/jobs/{chain.job_id}/terminals/{TERMINAL_ID}/stream",
             headers={INTERACTION_HEADER: interaction_id},
         ) as response:
             assert response.status_code == 200
@@ -709,7 +705,7 @@ async def test_the_admin_reads_back_the_whole_interaction(chain: _Chain):
 
     async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
         by_interaction = await admin.get(
-            "/admin/agent/measurements",
+            "/v1/admin/measurements",
             params={"run_id": RUN_ID, "interaction_id": interaction_id},
         )
 

@@ -20,7 +20,7 @@ from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.admin_usage import MAX_USAGE_RESPONSE_BYTES
 
 ADMIN = {"Authorization": "Bearer admin-usage-test"}
-PATH = "/admin/agent/usage"
+PATH = "/v1/admin/usage"
 
 
 class FakeQueries(FakeUsageSums):

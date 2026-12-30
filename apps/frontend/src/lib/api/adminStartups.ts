@@ -4,7 +4,7 @@ import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 import type { Sent } from './sent';
 
-const STARTUPS = '/admin/agent/startups';
+const STARTUPS = '/v1/admin/startups';
 
 /** How the turns of a period started. A length that nothing gave is null. */
 export type AdminStartupSummary = Sent<ApiSchemas['AdminStartupSummary']>;

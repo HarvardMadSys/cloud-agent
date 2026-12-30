@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable
 
 
-router = admin_router("/admin")
+router = admin_router("/v1/admin")
 
 _Result = TypeVar("_Result")
 
@@ -99,7 +99,7 @@ class _PoolChange:
         await log_admin_action(self._store, self.admin_ip, action, details, actor_id=self.actor)
 
 
-@router.get("/agent/runner-hosts", response_model=ListAgentRunnerHostsResponse)
+@router.get("/runner-hosts", response_model=ListAgentRunnerHostsResponse)
 async def list_agent_runner_hosts(
     store: Storage | None = Depends(get_storage),
 ) -> ListAgentRunnerHostsResponse:
@@ -107,7 +107,7 @@ async def list_agent_runner_hosts(
     return await pool_snapshot(require_store(store))
 
 
-@router.put("/agent/runner-hosts/active", response_model=ListAgentRunnerHostsResponse)
+@router.put("/runner-hosts/active", response_model=ListAgentRunnerHostsResponse)
 async def set_active_agent_runner_host(
     payload: SetActiveAgentRunnerHostRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -123,7 +123,7 @@ async def set_active_agent_runner_host(
     return await pool_snapshot(change.store)
 
 
-@router.put("/agent/runtime-versions", response_model=ListAgentRunnerHostsResponse)
+@router.put("/runtime-versions", response_model=ListAgentRunnerHostsResponse)
 async def set_agent_runtime_version(
     payload: SetRuntimeVersionRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -142,7 +142,7 @@ async def set_agent_runtime_version(
     return await pool_snapshot(change.store)
 
 
-@router.delete("/agent/runner-hosts/{host}", response_model=ListAgentRunnerHostsResponse)
+@router.delete("/runner-hosts/{host}", response_model=ListAgentRunnerHostsResponse)
 async def forget_agent_runner_host(
     host: str, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -155,7 +155,7 @@ async def forget_agent_runner_host(
     return await pool_snapshot(change.store)
 
 
-@router.post("/agent/runner-hosts/enroll-token", response_model=IssueHostEnrollTokenResponse)
+@router.post("/runner-hosts/enroll-token", response_model=IssueHostEnrollTokenResponse)
 async def issue_host_enroll_token(
     payload: IssueHostEnrollTokenRequest, change: _PoolChange = Depends()
 ) -> IssueHostEnrollTokenResponse:
@@ -178,7 +178,7 @@ async def issue_host_enroll_token(
     )
 
 
-@router.post("/agent/runner-hosts/{host}/drain", response_model=ListAgentRunnerHostsResponse)
+@router.post("/runner-hosts/{host}/drain", response_model=ListAgentRunnerHostsResponse)
 async def drain_agent_runner_host(
     host: str,
     payload: AcquireHostDrainFenceRequest | None = None,
@@ -202,7 +202,7 @@ async def drain_agent_runner_host(
     return await pool_snapshot(change.store)
 
 
-@router.post("/agent/runner-hosts/{host}/undrain", response_model=ListAgentRunnerHostsResponse)
+@router.post("/runner-hosts/{host}/undrain", response_model=ListAgentRunnerHostsResponse)
 async def undrain_agent_runner_host(
     host: str,
     payload: ReleaseHostDrainFenceRequest | None = None,
@@ -223,7 +223,7 @@ async def undrain_agent_runner_host(
     return await pool_snapshot(change.store)
 
 
-@router.post("/agent/runner-hosts/{host}/remove", response_model=ListAgentRunnerHostsResponse)
+@router.post("/runner-hosts/{host}/remove", response_model=ListAgentRunnerHostsResponse)
 async def remove_agent_runner_host(
     host: str,
     force: bool = Query(
@@ -273,7 +273,7 @@ async def remove_agent_runner_host(
     return await pool_snapshot(change.store)
 
 
-@router.put("/agent/runner-hosts/{host}/slots", response_model=ListAgentRunnerHostsResponse)
+@router.put("/runner-hosts/{host}/slots", response_model=ListAgentRunnerHostsResponse)
 async def set_agent_runner_host_slots(
     host: str, payload: SetHostSlotsRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
@@ -291,7 +291,7 @@ async def set_agent_runner_host_slots(
 
 
 @router.get(
-    "/agent/runner-hosts/{host}/capacity-history",
+    "/runner-hosts/{host}/capacity-history",
     response_model=AgentHostCapacityHistoryResponse,
 )
 async def get_agent_runner_host_capacity_history(

@@ -22,7 +22,7 @@ async def _force(remove_host: AsyncMock, reason: str) -> Response:
     app.dependency_overrides[verify_admin_access] = lambda: "admin@test"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(
-            "/admin/agent/runner-hosts/runner-a/remove",
+            "/v1/admin/runner-hosts/runner-a/remove",
             params={"force": "true", "reason": reason},
         )
 

@@ -46,7 +46,7 @@ logger = get_logger(__name__)
 
 
 router = APIRouter(
-    prefix="/v1/agent/usage",
+    prefix="/v1/usage",
     tags=["usage"],
     dependencies=[Depends(never_cached)],
 )

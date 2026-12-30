@@ -14,7 +14,7 @@ from cloud_agent.mcp.launch import LaunchPlanError, check_launch
 from cloud_agent.mcp.models import HeaderAuth, LaunchSpec
 from cloud_agent.mcp.registry import mcp_cipher
 
-_IMPORT = "/v1/agent/mcp/connections/import"
+_IMPORT = "/v1/mcp/connections/import"
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +100,7 @@ def test_a_key_anywhere_else_in_an_argument_is_refused_in_the_form_too(args: Any
     with pytest.raises(LaunchPlanError, match="never in an argument"):
         check_launch(LaunchSpec(command="npx", args=args, env=env))
     with _client(FakeStore()) as client:
-        response = client.post("/v1/agent/mcp/connections", json=body)
+        response = client.post("/v1/mcp/connections", json=body)
     assert response.status_code == 400, response.text
     assert "never in an argument" in response.text
 

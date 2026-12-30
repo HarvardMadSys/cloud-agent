@@ -11,9 +11,9 @@ export async function getQueueStatus(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<OwnerQueueStatus> {
-  return getJson(withQuery('/v1/agent/queue-status', { job_id: jobId }), signal);
+  return getJson(withQuery('/v1/queue-status', { job_id: jobId }), signal);
 }
 
 export async function getAdminQueueStatus(signal?: AbortSignal): Promise<AdminQueueStatus> {
-  return getJson('/admin/agent/queue-status', signal);
+  return getJson('/v1/admin/queue-status', signal);
 }

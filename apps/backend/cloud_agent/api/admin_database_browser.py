@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = admin_router("/admin/agent/database", tags=["admin-database-browser"])
+router = admin_router("/v1/admin/database", tags=["admin-database-browser"])
 
 
 @router.get("/tables", response_model=DatabaseTables)

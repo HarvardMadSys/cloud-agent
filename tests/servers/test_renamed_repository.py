@@ -314,11 +314,11 @@ async def test_a_chat_s_workspace_stays_open_after_its_repository_was_renamed(
     app = _build_app(store)
     credentials = connect(github)
     app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
-    files = f"/v1/agent/jobs/{job['id']}/files"
+    files = f"/v1/jobs/{job['id']}/files"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         opened = await client.get(files)
         followed_up = await client.post(
-            f"/v1/agent/threads/{job['thread_id']}/messages", json={"prompt": "go on"}
+            f"/v1/threads/{job['thread_id']}/messages", json={"prompt": "go on"}
         )
         github.repositories[7].push = False
         credentials.forget_user(_OWNER)

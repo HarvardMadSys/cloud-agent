@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 #: One logger for every MCP owner route.
 logger = get_logger("cloud_agent.api.mcp_connections")
 
-router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
 
 
 class AuthorizeRequest(BaseModel):
@@ -147,7 +147,7 @@ async def _started_flow(
         issuer=flow["issuer"],
         token_endpoint=flow["token_endpoint"],
         resource=str(flow["resource"]),
-    ) and urlsplit(str(flow["redirect_uri"])).path.endswith("/v1/agent/mcp/oauth/callback/github")
+    ) and urlsplit(str(flow["redirect_uri"])).path.endswith("/v1/mcp/oauth/callback/github")
     managed_github = provider == "github" and uses_github_client
     if str(flow["connection_id"]) != str(provider) and not managed_github:
         # A state minted for one connection cannot complete another's flow.

@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = admin_router("/admin/agent/source-control/github-app", tags=["admin"])
+router = admin_router("/v1/admin/source-control/github-app", tags=["admin"])
 
 
 class GitHubAppManifestRequest(BaseModel):

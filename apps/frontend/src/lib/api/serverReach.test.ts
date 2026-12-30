@@ -181,12 +181,12 @@ describe('an answer', () => {
     expect(isReconnecting()).toBe(true);
 
     vi.mocked(fetch).mockResolvedValueOnce(edgePage());
-    await fetchWithAuth('/v1/agent/jobs/ajob_gone');
+    await fetchWithAuth('/v1/jobs/ajob_gone');
     expect(isReconnecting()).toBe(true);
     expect(retry).not.toHaveBeenCalled();
 
     vi.mocked(fetch).mockResolvedValueOnce(jsonAnswer(404));
-    await fetchWithAuth('/v1/agent/jobs/ajob_gone');
+    await fetchWithAuth('/v1/jobs/ajob_gone');
     expect(isReconnecting()).toBe(false);
     expect(retry).toHaveBeenCalledTimes(1);
     stop();

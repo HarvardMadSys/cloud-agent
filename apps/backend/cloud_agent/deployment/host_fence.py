@@ -8,9 +8,9 @@ already holds the container's database credential, and so the deployment::
     docker exec -i <project>-control-plane-1 python -m cloud_agent.deployment.host_fence undrain <host>
 
 ``drain`` and ``undrain`` read the bodies of ``POST
-/admin/agent/runner-hosts/<host>/drain`` and ``/undrain`` from standard input: the tokens
+/v1/admin/runner-hosts/<host>/drain`` and ``/undrain`` from standard input: the tokens
 are never arguments, which every process on the machine can read. Every command prints
-the document ``GET /admin/agent/runner-hosts`` returns. A refusal prints ``{"status",
+the document ``GET /v1/admin/runner-hosts`` returns. A refusal prints ``{"status",
 "code", "detail"}`` on standard error, never the input, and exits 2.
 """
 

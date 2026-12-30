@@ -72,7 +72,7 @@ async function routeServer(page: Page, own: Changes = {}) {
     return { before, revision };
   }
 
-  await page.route('**/api/admin/agent/compute-connections', (route) =>
+  await page.route('**/api/v1/admin/compute-connections', (route) =>
     route.fulfill({ json: { connections: [KEY] } }),
   );
   await page.route('**/api/v1/admin/accounts/lookup?*', (route) =>
@@ -80,9 +80,9 @@ async function routeServer(page: Page, own: Changes = {}) {
       json: { accounts: [ada] },
     }),
   );
-  await page.route('**/api/admin/agent/servers', (route) => route.fulfill({ json: servers }));
-  await page.route('**/api/admin/agent/runner-hosts', (route) => route.fulfill({ json: pool }));
-  await page.route('**/api/admin/agent/configuration', (route) => {
+  await page.route('**/api/v1/admin/servers', (route) => route.fulfill({ json: servers }));
+  await page.route('**/api/v1/admin/runner-hosts', (route) => route.fulfill({ json: pool }));
+  await page.route('**/api/v1/admin/configuration', (route) => {
     if (route.request().method() !== 'PUT') return route.fulfill({ json: configurationOf() });
     const { documents } = route.request().postDataJSON();
     const answered = documents.map(

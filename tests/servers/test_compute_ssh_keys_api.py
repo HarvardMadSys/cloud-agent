@@ -21,7 +21,7 @@ from cloud_agent.providers.compute.compute_registry import (
 
 pytestmark = pytest.mark.asyncio
 
-KEYS = "/admin/agent/compute-connections"
+KEYS = "/v1/admin/compute-connections"
 
 
 def _with_ssh_keys(app) -> None:

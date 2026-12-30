@@ -99,7 +99,7 @@ class _HostRoute(EnvironmentSensitiveRoute, HostBodyLimitRoute):
     """A route hosts call: the host body ceiling first, as no edge limit applies to their tunnel."""
 
 
-router = APIRouter(prefix="/v1/agent", tags=["environments"], route_class=EnvironmentSensitiveRoute)
+router = APIRouter(prefix="/v1", tags=["environments"], route_class=EnvironmentSensitiveRoute)
 # Included into ``router`` at the end of this module.
 _host_router = APIRouter(route_class=_HostRoute)
 
@@ -691,7 +691,7 @@ async def cancel_test(
     return await require_store(store).environments.cancel_environment_run(user["user_id"], run_id)
 
 
-@_host_router.get("/worker/environment-runs/orphans")
+@_host_router.get("/agent/worker/environment-runs/orphans")
 async def orphan_tests(
     host: dict[str, Any] = Depends(authenticate_host), store: Any = Depends(get_storage)
 ) -> dict[str, Any]:
@@ -735,7 +735,7 @@ async def _return_claim(store: Any, run: dict[str, Any], host: str, exc: Excepti
         await snapshots.fail_capture(run_id=run["id"], detail=detail)
 
 
-@_host_router.post("/worker/environment-runs/claim")
+@_host_router.post("/agent/worker/environment-runs/claim")
 async def claim_environment_test(
     body: ClaimTestInput,
     host: dict[str, Any] = Depends(authenticate_host),
@@ -786,7 +786,7 @@ async def claim_environment_test(
     }
 
 
-@_host_router.post("/worker/environment-runs/{run_id}")
+@_host_router.post("/agent/worker/environment-runs/{run_id}")
 async def report_test(
     run_id: str,
     body: TestUpdate,
@@ -817,7 +817,7 @@ async def report_test(
     return {"accepted": True}
 
 
-@_host_router.get("/worker/environment-snapshots/deletions")
+@_host_router.get("/agent/worker/environment-snapshots/deletions")
 async def snapshot_deletions(
     host: dict[str, Any] = Depends(authenticate_host), store: Any = Depends(get_storage)
 ) -> dict[str, Any]:
@@ -833,7 +833,7 @@ class LocalSnapshotImages(BaseModel):
     snapshot_ids: list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]] = Field(max_length=500)
 
 
-@_host_router.post("/worker/environment-snapshots/retired")
+@_host_router.post("/agent/worker/environment-snapshots/retired")
 async def retired_snapshot_images(
     body: LocalSnapshotImages,
     host: dict[str, Any] = Depends(authenticate_host),
@@ -847,7 +847,7 @@ async def retired_snapshot_images(
     return {"snapshots": await snapshots.retired_images(body.snapshot_ids)}
 
 
-@_host_router.post("/worker/environment-snapshots/{snapshot_id}/deleted", status_code=204)
+@_host_router.post("/agent/worker/environment-snapshots/{snapshot_id}/deleted", status_code=204)
 async def snapshot_deleted(
     snapshot_id: str,
     host: dict[str, Any] = Depends(authenticate_host),

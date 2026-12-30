@@ -165,7 +165,7 @@ Code: [`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_acc
 
 ## Admin tokens
 
-The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
+The admin API (`/v1/admin/*`) admits three credentials:
 
 - **An administrator's session.** The Audit log names the administrator.
 - **A named admin token**, for automation such as a deployment holding the host
@@ -239,11 +239,11 @@ no named token reaches with any method:
 | --- | --- |
 | `/v1/admin/accounts` | Account administration: approve, reject, revoke, suspend, restore, close, erase, administrator and team changes, notes, sign-in events, sign-up domains, what an action would reach and the accounts linked at an issuer |
 | `/v1/admin/account-mail` | Mail to accounts |
-| `/admin/agent/teams` | Each team's people, by name and email |
-| `/admin/agent/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
-| `/admin/agent/admin-tokens` | The tokens themselves |
-| `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
-| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/history` | What people wrote |
+| `/v1/admin/teams` | Each team's people, by name and email |
+| `/v1/admin/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
+| `/v1/admin/admin-tokens` | The tokens themselves |
+| `/v1/admin/pgadmin` | pgAdmin opens the database as its owner |
+| `/v1/admin/conversations`, `/v1/admin/sandboxes/{sandbox_id}/history` | What people wrote |
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
@@ -255,8 +255,8 @@ The writes each scope allows:
 | Scope | Writes |
 | --- | --- |
 | `read` | None |
-| `deploy` | `POST /admin/agent/runner-hosts/{host}/drain` and `/undrain`: the [deployment fence](deployment-reliability.md) |
-| `servers` | Those two, and `POST /admin/agent/runner-hosts/enroll-token`, `PUT /admin/agent/runner-hosts/active`, `PUT /admin/agent/runner-hosts/{host}/slots`, `POST /admin/agent/runner-hosts/{host}/remove`, `DELETE /admin/agent/runner-hosts/{host}`, `POST /admin/agent/servers`, `POST /admin/agent/servers/check`, `DELETE /admin/agent/servers/{allocation_id}`, `POST /admin/agent/compute-allocations/import`, `POST /admin/agent/compute-allocations/{allocation_id}/extend`, `/rotate` and `/retire`, `PATCH /admin/agent/compute-allocations/{allocation_id}/policy`, and `POST /admin/agent/compute-operations/{operation_id}/retry`, `/cancel`, `/resolve` and `/confirm-absent` |
+| `deploy` | `POST /v1/admin/runner-hosts/{host}/drain` and `/undrain`: the [deployment fence](deployment-reliability.md) |
+| `servers` | Those two, and `POST /v1/admin/runner-hosts/enroll-token`, `PUT /v1/admin/runner-hosts/active`, `PUT /v1/admin/runner-hosts/{host}/slots`, `POST /v1/admin/runner-hosts/{host}/remove`, `DELETE /v1/admin/runner-hosts/{host}`, `POST /v1/admin/servers`, `POST /v1/admin/servers/check`, `DELETE /v1/admin/servers/{allocation_id}`, `POST /v1/admin/compute-allocations/import`, `POST /v1/admin/compute-allocations/{allocation_id}/extend`, `/rotate` and `/retire`, `PATCH /v1/admin/compute-allocations/{allocation_id}/policy`, and `POST /v1/admin/compute-operations/{operation_id}/retry`, `/cancel`, `/resolve` and `/confirm-absent` |
 
 Every other write needs an administrator's session or `ADMIN_TOKEN`: settings,
 server and sandbox settings, cloud accounts and SSH keys, sandboxes,
@@ -781,7 +781,7 @@ repeating a password or token.
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The domains that need no approval, as the page before the setting asks for them. They write the setting, and go in a later release |
 | `GET /v1/admin/accounts/login-events?before=`, `DELETE /v1/admin/accounts/login-events` | How many sign-in events are older than a moment, and when the oldest of all was; deleting them. The deletion takes exactly one of `before`, `older_than_days`, which counts back from now, and `account_id`, for all of one account; 400 `invalid_purge` otherwise, and for a `before` within the last day |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, `GET /audience`, create (`request_key?`, 409 `request_key_reused`), list, detail and cancel |
-| `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
+| `GET`/`POST /v1/admin/admin-tokens`, `POST /v1/admin/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
 
 Mail links carry their token in the URL fragment (`/verify-email#token=…`,
 `/reset-password#token=…`), which a browser never sends to a server, so it
@@ -1101,7 +1101,7 @@ accounts do not get separate provider quotas: keys from one provider account
 share its allowance. Cloud Agent's sandbox and concurrency limits are
 separate.
 
-`GET /v1/agent/config` lists the provided sources and the owner's usable
+`GET /v1/config` lists the provided sources and the owner's usable
 connections, and sets `model_connection_required: true` when neither offers a
 model. A task records its model ID and connection ID, and follow-ups, queued
 turns, goals, Fork and residency keep that source; an unavailable connection
@@ -1141,7 +1141,7 @@ which each meets on its own: one still answering when it passes is unread,
 and the other's read stands. A listing that fails leaves its APIs unknown and
 never fails the save. **Refresh reasoning levels**, under a connection's
 **Details** in **Settings → Models**
-(`POST /v1/agent/model-connections/{id}/refresh-efforts`), reads them again
+(`POST /v1/model-connections/{id}/refresh-efforts`), reads them again
 for its verified models with the saved key, spending one of the owner's
 hourly checks. It writes only the levels, answers 409 if the connection
 changed meanwhile, and closes no process. A listing it cannot read, or that
@@ -1177,7 +1177,7 @@ A provided connection has no refresh: a model's levels are read when it is
 verified, that is, when the connection is created or gets a new key or Base
 URL, and when **Read models again** adds the model.
 
-`GET /v1/agent/config` gives the composer, per model and agent, the levels it
+`GET /v1/config` gives the composer, per model and agent, the levels it
 offers besides Auto (`model_efforts`, with a status and reason): the declared
 levels of the API the turn calls upstream (Chat Completions on a translated
 turn) that the agent's pinned CLI can send (`runtime_catalog`), in the agent's

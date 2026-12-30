@@ -49,10 +49,10 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.asyncio
 
-SETUP = ("POST", "/admin/agent/compute-deployment-profiles", MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES)
-SAVE = ("PUT", "/v1/agent/jobs/ajob_1/files", MAX_WORKSPACE_WRITE_REQUEST_BYTES)
-UPLOAD = ("POST", "/v1/agent/uploads", uploads.MAX_UPLOAD_REQUEST_BYTES)
-PROFILE = ("PATCH", "/v1/agent/profile", MAX_PROFILE_REQUEST_BYTES)
+SETUP = ("POST", "/v1/admin/compute-deployment-profiles", MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES)
+SAVE = ("PUT", "/v1/jobs/ajob_1/files", MAX_WORKSPACE_WRITE_REQUEST_BYTES)
+UPLOAD = ("POST", "/v1/uploads", uploads.MAX_UPLOAD_REQUEST_BYTES)
+PROFILE = ("PATCH", "/v1/profile", MAX_PROFILE_REQUEST_BYTES)
 ROUTES = pytest.mark.parametrize(("method", "path", "limit"), [SETUP, SAVE, UPLOAD, PROFILE])
 
 
@@ -388,7 +388,7 @@ async def test_the_count_of_characters_never_exceeds_the_real_one(text, ascii_on
 @pytest.mark.parametrize(
     ("path", "admitted"),
     [
-        ("/admin/agent/compute-deployment-profiles/access", verify_admin_access),
+        ("/v1/admin/compute-deployment-profiles/access", verify_admin_access),
         ("/v1/session/file-save-access", authenticate_agent_owner),
     ],
 )

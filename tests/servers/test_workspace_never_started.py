@@ -48,7 +48,7 @@ def _no_host_took_it(store: FakeStorage, monkeypatch) -> None:
 
 async def _workspace_answers(client: AsyncClient, job_id: str) -> dict[str, object]:
     """What each workspace request of the Terminal and Files tabs is answered."""
-    base = f"/v1/agent/jobs/{job_id}"
+    base = f"/v1/jobs/{job_id}"
     answers = {
         "list terminals": await client.get(f"{base}/terminals"),
         "open a terminal": await client.post(f"{base}/terminals", json={"rows": 24, "cols": 80}),
@@ -84,7 +84,7 @@ async def test_a_chat_stopped_while_queued_never_started_a_workspace(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
         job_id = await _create_job(client)
-        stopped = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+        stopped = await client.post(f"/v1/jobs/{job_id}/cancel")
         assert stopped.json()["state"] == "cancelled"
         answers = await _workspace_answers(client, job_id)
 
@@ -100,7 +100,7 @@ async def test_an_earlier_turn_waits_with_the_chat_whose_next_turn_is_queued(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
         first = await _create_job(client)
-        stopped = await client.post(f"/v1/agent/jobs/{first}/cancel")
+        stopped = await client.post(f"/v1/jobs/{first}/cancel")
         assert stopped.json()["state"] == "cancelled"
         sent = await _send(client, store, first, {"prompt": "try again"})
         assert sent.status_code == 201
@@ -152,7 +152,7 @@ async def test_looking_at_the_files_makes_no_sandbox(
     ) as client:
         job_id = await _create_job(client)
         if stopped:
-            assert (await client.post(f"/v1/agent/jobs/{job_id}/cancel")).status_code == 200
+            assert (await client.post(f"/v1/jobs/{job_id}/cancel")).status_code == 200
         _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["thread_sandbox"].update(state=state, container_id=None)
         answers = await _workspace_answers(client, job_id)

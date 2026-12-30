@@ -650,7 +650,7 @@ const recentSaves = (size: Size) => ({
   next_before: null,
 });
 
-const ADMIN = '**/api/admin/agent';
+const ADMIN = '**/api/v1/admin';
 
 /** Every read of the console, by the name a spec holds it under. */
 const READS = {
@@ -774,10 +774,9 @@ export async function heldAdministrator(
   size: Size,
   replies: Partial<Record<Read, unknown>> = {},
 ) {
-  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**'])
-    await page.route(pattern, (route) =>
-      route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
-    );
+  await page.route('**/api/v1/admin/**', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+  );
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {

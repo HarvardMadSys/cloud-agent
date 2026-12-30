@@ -112,7 +112,7 @@ describe('while Admin is open', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const before = sent.length;
-      const changed = fetchWithAuth('/admin/agent/runner-hosts/one', { method: 'PATCH' });
+      const changed = fetchWithAuth('/v1/admin/runner-hosts/one', { method: 'PATCH' });
       sent.at(-1)!.answer({});
       await changed;
       await vi.advanceTimersByTimeAsync(CHANGES_SETTLED_MS / 2);
@@ -126,7 +126,7 @@ describe('while Admin is open', () => {
       sent.slice(-3).forEach(({ answer }) => answer({}));
       await vi.advanceTimersByTimeAsync(0);
       expect(sent).toHaveLength(after);
-      const later = fetchWithAuth('/admin/agent/runner-hosts/one', { method: 'PATCH' });
+      const later = fetchWithAuth('/v1/admin/runner-hosts/one', { method: 'PATCH' });
       sent.at(-1)!.answer({});
       await later;
       await vi.advanceTimersByTimeAsync(CHANGES_SETTLED_MS * 2);

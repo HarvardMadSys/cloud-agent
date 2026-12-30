@@ -5,11 +5,11 @@ import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
 
-const CHECKS = '/admin/agent/overview/security-checks';
+const CHECKS = '/v1/admin/overview/security-checks';
 
-const USAGE = '/admin/agent/usage';
+const USAGE = '/v1/admin/usage';
 
-const OVERVIEW = '/admin/agent/overview';
+const OVERVIEW = '/v1/admin/overview';
 
 const LOWER = ['Turns per day', 'Most active users', 'Leases ending first', 'Recent changes'];
 const part = (page: Page, name: string) => page.getByRole('region', { name });
@@ -34,7 +34,7 @@ async function hold(page: Page, url: string, json: unknown) {
   return () => answer();
 }
 
-const holdUsage = (page: Page, json: unknown) => hold(page, '**/api/admin/agent/usage?*', json);
+const holdUsage = (page: Page, json: unknown) => hold(page, '**/api/v1/admin/usage?*', json);
 
 /** A week in which two people used the service. */
 function weekOfTwo() {
@@ -124,10 +124,10 @@ test.describe('beside the task list at 1,100px', () => {
   test('one line for several servers names their states, and its button says them all', async ({
     page,
   }) => {
-    const servers = overviewAnswers()['/admin/agent/servers'];
+    const servers = overviewAnswers()['/v1/admin/servers'];
     const failed = { ...servers, active_host: null, hosts: [] };
     failed.allocations = servers.allocations.map((one) => ({ ...one, state: 'failed' }));
-    await routeOverview(page, { '/admin/agent/servers': failed });
+    await routeOverview(page, { '/v1/admin/servers': failed });
     for (const width of [1100, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto('/admin');
@@ -195,9 +195,9 @@ test.describe('beside the task list at 1,100px', () => {
   });
 
   test('a server named as real ones are has its whole name beside its lease', async ({ page }) => {
-    const answers = overviewAnswers()['/admin/agent/servers'];
+    const answers = overviewAnswers()['/v1/admin/servers'];
     await routeOverview(page, {
-      '/admin/agent/servers': {
+      '/v1/admin/servers': {
         ...answers,
         allocations: answers.allocations.map((item) => ({ ...item, name: `lab-${item.name}-02` })),
       },
@@ -255,7 +255,7 @@ test.describe('beside the task list at 1,100px', () => {
 
   test('the running turns open as a list of just those', async ({ page }) => {
     await page.goto('/admin');
-    const asked = page.waitForRequest('**/api/admin/agent/runs?*');
+    const asked = page.waitForRequest('**/api/v1/admin/runs?*');
     await page.getByRole('link', { name: 'Turns running 14 of 68' }).click();
     expect(new URL((await asked).url()).searchParams.get('state')).toBe('running');
     await expect(page.getByRole('button', { name: 'Turns', pressed: true })).toBeVisible();
@@ -425,7 +425,7 @@ test.describe('beside the task list at 1,100px', () => {
 
       // Before the page is drawn, which waits for the applications.
       const answerRest = await hold(page, `**/api${OVERVIEW}`, overviewAnswers()[OVERVIEW]);
-      const read = page.waitForResponse('**/api/admin/agent/usage?*');
+      const read = page.waitForResponse('**/api/v1/admin/usage?*');
       await page.evaluate(() => localStorage.clear());
       await page.reload();
       await (await read).finished();

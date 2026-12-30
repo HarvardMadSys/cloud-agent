@@ -30,8 +30,8 @@ from cloud_agent.application.models import model_connection_check as check, mode
 from cloud_agent.application.models.model_connections import model_connection_cipher
 from cloud_agent.source_control.source_control import SourceControlCipher
 
-START = "/v1/agent/model-sign-in"
-FINISH = "/v1/agent/model-sign-in/finish"
+START = "/v1/model-sign-in"
+FINISH = "/v1/model-sign-in/finish"
 _CIPHER_SECRET = "model-connection-test-encryption-key-0123456789"
 _ISSUED_KEY = "pk-issued-for-the-owner-0123456789abcdef"
 _WEB = "https://agents.example.org"
@@ -219,7 +219,7 @@ async def test_finish_exchanges_the_code_with_the_verifier_and_saves_a_verified_
     store = _Store()
     # Before: the Models page offers the provider by name and base URL.
     async with await _client(_app(store)) as client:
-        offered = (await client.get("/v1/agent/model-connections")).json()
+        offered = (await client.get("/v1/model-connections")).json()
     assert offered["sign_in"] == {
         "name": "Example Inference",
         "base_url": "https://api.provider.example/v1",
@@ -256,7 +256,7 @@ async def test_finish_exchanges_the_code_with_the_verifier_and_saves_a_verified_
 
     # Signed in now: neither the Models page nor a second start offers it again.
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         again = await client.post(START)
     assert listed["sign_in"] is None
     assert again.status_code == 409
@@ -468,7 +468,7 @@ async def test_nothing_is_offered_or_started_until_every_setting_is_filled_in():
     _configure(**{"model_sign_in.models": ""})
     store = _Store()
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         started = await client.post(START)
     assert listed["sign_in"] is None
     assert started.status_code == 404
@@ -480,7 +480,7 @@ async def test_switched_off_connections_offer_and_start_nothing(monkeypatch):
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "false")
     store = _Store()
     async with await _client(_app(store)) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
+        listed = (await client.get("/v1/model-connections")).json()
         started = await client.post(START)
     assert listed["sign_in"] is None
     assert started.status_code == 403

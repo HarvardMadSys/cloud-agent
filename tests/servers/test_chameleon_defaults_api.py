@@ -36,7 +36,7 @@ def _with_chameleon(app) -> None:
 
 
 async def _form(client) -> dict[str, dict]:
-    catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
+    catalog = (await client.get("/v1/admin/compute-providers", headers=ADMIN)).json()
     (chameleon,) = [p for p in catalog["providers"] if p["id"] == "chameleon"]
     return {field["key"]: field for field in chameleon["fields"]}
 
@@ -58,7 +58,7 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
     client, repo, app = compute_api
     _with_chameleon(app)
     account = await client.post(
-        "/admin/agent/compute-connections",
+        "/v1/admin/compute-connections",
         headers=ADMIN,
         json={
             "name": "Chameleon",
@@ -82,7 +82,7 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
     repo.defaults["chameleon"] = SAVED
 
     response = await client.post(
-        "/admin/agent/servers",
+        "/v1/admin/servers",
         headers=ADMIN,
         json={
             "name": "Bare metal",
@@ -110,7 +110,7 @@ async def test_a_new_chameleon_server_takes_saved_defaults_for_what_it_leaves_ou
     # No storage path was sent: the node prepares its own, which the form shows.
     profile = allocation["deployment_profile"]
     assert profile["sandbox_storage_path"] == CHAMELEON_SANDBOX_STORAGE_PATH
-    catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
+    catalog = (await client.get("/v1/admin/compute-providers", headers=ADMIN)).json()
     paths = {p["id"]: p["provision_storage_path"] for p in catalog["providers"]}
     assert paths["chameleon"] == CHAMELEON_SANDBOX_STORAGE_PATH
     assert paths["cloudlab"] is None

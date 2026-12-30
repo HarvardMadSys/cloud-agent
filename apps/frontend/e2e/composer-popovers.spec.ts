@@ -18,7 +18,7 @@ const LINE = 24;
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({ json: { ...config, plugin_runtimes: ['codex'] } });
   });
@@ -174,7 +174,7 @@ test('the run settings list eight agents a row each, in view or scrolled to, bes
 }) => {
   const agents = ['antigravity', 'claude-code', 'codex', 'grok', 'kilo', 'muse', 'opencode', 'pi'];
   // Registered last, so it answers before the one every test shares.
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     const [connection] = config.model_connections;
     const [model] = connection.models;
@@ -373,7 +373,7 @@ for (const size of [
 test('a long project list leaves the task box in view in a short window', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 520 });
   // Registered last, so it answers before the one every test shares.
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     const more = Array.from({ length: 30 }, (_, index) => `fixture/project-${index}`);
     await route.fulfill({ json: { ...config, repos: [...config.repos, ...more] } });
@@ -543,7 +543,7 @@ for (const chooses of [true, false]) {
     const panel = page.getByRole('dialog', { name: PROJECT.name, exact: true });
     const last = panel.getByRole('button', { name: 'fixture/z-project-9', exact: true });
     const more = Array.from({ length: 10 }, (_, index) => `fixture/z-project-${index}`);
-    await page.route('**/api/v1/agent/environment-globals', (route) =>
+    await page.route('**/api/v1/environment-globals', (route) =>
       route.fulfill({
         json: {
           id: null,
@@ -559,7 +559,7 @@ for (const chooses of [true, false]) {
       }),
     );
     let all = true;
-    await page.route('**/api/v1/agent/config', async (route) => {
+    await page.route('**/api/v1/config', async (route) => {
       const config = await (await route.fetch()).json();
       const repos = all ? [...config.repos, ...more] : config.repos;
       const answer = { ...config, repos, repos_incomplete: !all, repos_reading: !all };
@@ -833,7 +833,7 @@ const NOTE = '2 recent requests mentioned failures without reproduction steps.';
 
 test('a suggestion chip starts its part of the request in the box, once', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
-  await page.route('**/api/v1/agent/insights', (route) => route.fulfill({ json: REPRODUCTION }));
+  await page.route('**/api/v1/insights', (route) => route.fulfill({ json: REPRODUCTION }));
   const field = await newTask(page);
   await field.fill('Fix the login error');
   const chip = page.getByRole('button', { name: 'Include a failure reproduction' });
@@ -858,7 +858,7 @@ test('under a long draft the chip’s words are in view, with the caret after th
   page,
 }) => {
   await page.setViewportSize(LAPTOP);
-  await page.route('**/api/v1/agent/insights', (route) => route.fulfill({ json: REPRODUCTION }));
+  await page.route('**/api/v1/insights', (route) => route.fulfill({ json: REPRODUCTION }));
   const field = await newTask(page);
   const draft = Array.from({ length: 20 }, (_, index) => `step ${index + 1}`).join('\n');
   await field.fill(draft);
@@ -881,7 +881,7 @@ test.describe('on a touch screen', () => {
 
   test('a chip’s reason and advice show under the chips once it is tapped', async ({ page }) => {
     await page.setViewportSize(PHONE);
-    await page.route('**/api/v1/agent/insights', (route) => route.fulfill({ json: REPRODUCTION }));
+    await page.route('**/api/v1/insights', (route) => route.fulfill({ json: REPRODUCTION }));
     const field = await newTask(page);
     const region = page.getByRole('region', { name: 'Suggestions for your next request' });
     await expect(region.getByText(NOTE, { exact: false })).toBeHidden();
@@ -900,10 +900,10 @@ for (const size of [LAPTOP, PHONE]) {
     page,
   }) => {
     const long = 'Production observability and incident response server for the payments team';
-    await page.route('**/api/v1/agent/mcp/connections', (route) =>
+    await page.route('**/api/v1/mcp/connections', (route) =>
       route.fulfill({ json: { connections: [mcpConnection(long)], templates: [] } }),
     );
-    await page.route('**/api/v1/agent/ssh-servers', (route) =>
+    await page.route('**/api/v1/ssh-servers', (route) =>
       route.fulfill({ json: { configured: true, servers: [sshServer(long)] } }),
     );
     await page.setViewportSize(size);
@@ -947,7 +947,7 @@ test('the MCP list has a search field from six servers on, and offers adding one
 }) => {
   await page.setViewportSize(LAPTOP);
   let count = 0;
-  await page.route('**/api/v1/agent/mcp/connections', (route) =>
+  await page.route('**/api/v1/mcp/connections', (route) =>
     route.fulfill({
       json: {
         connections: Array.from({ length: count }, (_, index) => ({
@@ -984,7 +984,7 @@ test('focus moves from Back to the first server once a slow MCP list has loaded'
 }) => {
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route('**/api/v1/agent/mcp/connections', async (route) => {
+  await page.route('**/api/v1/mcp/connections', async (route) => {
     await held;
     await route.fulfill({ json: { connections: [mcpConnection('Slow')], templates: [] } });
   });
@@ -1073,10 +1073,10 @@ for (const [name, file] of [
   ['SSH servers', 'SshSubmenu'],
 ]) {
   test(`${name} opened before the list is downloaded keep focus in the menu`, async ({ page }) => {
-    await page.route('**/api/v1/agent/mcp/connections', (route) =>
+    await page.route('**/api/v1/mcp/connections', (route) =>
       route.fulfill({ json: { connections: [mcpConnection('Mine')], templates: [] } }),
     );
-    await page.route('**/api/v1/agent/ssh-servers', (route) =>
+    await page.route('**/api/v1/ssh-servers', (route) =>
       route.fulfill({ json: { configured: true, servers: [sshServer('Mine')] } }),
     );
     const parts = await holdParts(page, [file]);

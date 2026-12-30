@@ -132,11 +132,11 @@ def test_a_start_or_stop_this_process_takes_reaches_the_next_ask() -> None:
     with TestClient(_app(storage, clock), headers=ADMIN) as client:
         before = client.post(POLICY, json={}).json()
         assert (before["revision"], before["run"]) == (0, None)
-        started = client.post("/admin/agent/profiling-runs", json=START)
+        started = client.post("/v1/admin/profiling-runs", json=START)
         assert started.status_code == 201, started.text
         during = client.post(POLICY, json={}).json()
         stopped = client.post(
-            f"/admin/agent/profiling-runs/{started.json()['run_id']}/stop",
+            f"/v1/admin/profiling-runs/{started.json()['run_id']}/stop",
             json={"request_id": "stop-1"},
         )
         assert stopped.status_code == 200, stopped.text
@@ -152,7 +152,7 @@ def test_a_refused_start_keeps_the_shared_read() -> None:
     storage = _storage()
     with TestClient(_app(storage, _Clock()), headers=ADMIN) as client:
         client.post(POLICY, json={})
-        refused = client.post("/admin/agent/profiling-runs", json={**START, "expected_revision": 7})
+        refused = client.post("/v1/admin/profiling-runs", json={**START, "expected_revision": 7})
         assert refused.status_code == 409, refused.text
         reads = _reads(storage)
         client.post(POLICY, json={})

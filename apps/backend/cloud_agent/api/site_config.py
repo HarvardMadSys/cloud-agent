@@ -6,7 +6,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.deployment.site_content import site_content
 from cloud_agent.settings import text_setting
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1")
 
 
 @router.get("/site-config")

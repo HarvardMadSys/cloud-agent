@@ -21,7 +21,7 @@ from cloud_agent.memory.agent_memory import (
     AgentMemoryNotFound,
 )
 
-PATH = "/v1/agent/memories"
+PATH = "/v1/memories"
 
 
 def memory(**changes):

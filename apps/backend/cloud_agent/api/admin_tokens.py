@@ -1,4 +1,4 @@
-"""Named admin tokens: ``/admin/agent/admin-tokens``.
+"""Named admin tokens: ``/v1/admin/admin-tokens``.
 
 The secret is in the answer that creates it and nowhere else. Creating and revoking each
 write an audit row in the change's own transaction, and fail when it cannot be written.
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = admin_router("/admin/agent/admin-tokens", tags=["admin-tokens"])
+router = admin_router("/v1/admin/admin-tokens", tags=["admin-tokens"])
 
 
 async def _is_admin(owners: Any, account_id: str) -> bool | None:

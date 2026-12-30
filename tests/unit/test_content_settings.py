@@ -91,7 +91,7 @@ def test_upload_api_uses_saved_limit_before_writing(saved_settings):
     saved_settings(**{"attachments.max_file_bytes": 4})
     with TestClient(app) as client:
         response = client.post(
-            "/v1/agent/uploads",
+            "/v1/uploads",
             json={"path": "a.txt", "content_base64": base64.b64encode(b"hello").decode()},
         )
     assert response.status_code == 400

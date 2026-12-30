@@ -48,9 +48,9 @@ describe('environment credentials and commands', () => {
     await getEnvironmentHistory('env-1', false, 5);
     await getEnvironmentHistory('globals', true, 5);
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
-      '/v1/agent/environments/env-1/versions',
-      '/v1/agent/environments/env-1/versions?before=5',
-      '/v1/agent/environment-globals/versions?before=5',
+      '/v1/environments/env-1/versions',
+      '/v1/environments/env-1/versions?before=5',
+      '/v1/environment-globals/versions?before=5',
     ]);
   });
   it('sends only explicit edit fields, without resending kept values or display metadata', async () => {
@@ -136,7 +136,7 @@ describe('environment credentials and commands', () => {
       team,
     };
     await saveEnvironment(draft);
-    expect(fetch.mock.lastCall?.[0]).toBe('/v1/agent/environments');
+    expect(fetch.mock.lastCall?.[0]).toBe('/v1/environments');
     expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string).team_id).toBe('team-1');
     await saveEnvironment({ ...draft, id: 'env-1', revision: 1 });
     expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string)).not.toHaveProperty('team_id');
@@ -158,7 +158,7 @@ describe('environment credentials and commands', () => {
       .spyOn(client, 'fetchWithAuth')
       .mockResolvedValue(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
     await startEnvironmentAction('job', 'build', 'request-key');
-    expect(fetch.mock.calls[0][0]).toBe('/v1/agent/jobs/job/thread/environment/actions/build/runs');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/jobs/job/thread/environment/actions/build/runs');
     expect(fetch.mock.calls[0][1]?.body).toBeUndefined();
     expect(fetch.mock.calls[0][1]?.headers).toHaveProperty('Idempotency-Key');
   });
@@ -197,7 +197,7 @@ describe('retrying the preparation of a workspace', () => {
       .mockResolvedValueOnce(answer(503, { detail: 'Host is unavailable' }));
     expect(await retryWorkspaceEnvironment('job')).toEqual({ steps: [] });
     const [path, init] = fetch.mock.calls[0];
-    expect(path).toBe('/v1/agent/jobs/job/thread/environment/retry');
+    expect(path).toBe('/v1/jobs/job/thread/environment/retry');
     expect(new Headers(init?.headers).get('Accept')).toBe('text/event-stream');
     await expect(retryWorkspaceEnvironment('job')).rejects.toThrow('Host is unavailable');
   });

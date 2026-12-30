@@ -27,7 +27,7 @@ describe('compute API contracts', () => {
 
     await removeComputeServer('resource/one', 4, { force: true });
 
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/servers/resource%2Fone?force=true');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/servers/resource%2Fone?force=true');
     expect(fetch.mock.calls[0][1]?.method).toBe('DELETE');
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ expected_revision: 4 });
   });
@@ -37,7 +37,7 @@ describe('compute API contracts', () => {
 
     await expect(removeComputeConnection('key/one', 2)).resolves.toEqual({ removed: true });
 
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/compute-connections/key%2Fone');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/compute-connections/key%2Fone');
     expect(fetch.mock.calls[0][1]?.method).toBe('DELETE');
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ expected_revision: 2 });
   });
@@ -54,7 +54,7 @@ describe('compute API contracts', () => {
       },
       'connection/one',
     );
-    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/compute-connections/connection%2Fone');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/admin/compute-connections/connection%2Fone');
     expect(fetch.mock.calls[0][1]?.method).toBe('PATCH');
     const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
     expect(body).toEqual({

@@ -91,7 +91,7 @@ const OPERATIONS = [
 
 /** Serves the files and commands of the task `source`, over `routeContext`. */
 export async function routeCalls(page: Page) {
-  const thread = '**/api/v1/agent/jobs/source/thread';
+  const thread = '**/api/v1/jobs/source/thread';
   await page.route(`${thread}/context/commands**`, (route) =>
     route.fulfill({ json: commandsPage(COMMANDS, { attention: ATTENTION }) }),
   );

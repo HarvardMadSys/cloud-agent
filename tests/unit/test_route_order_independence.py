@@ -15,7 +15,7 @@ from cloud_agent.app import create_app
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-AGENT_PREFIX = "/v1/agent"
+AGENT_PREFIX = "/v1"
 
 #: What a parameter takes in a request built from templates. Where both
 #: templates have a parameter, any non-empty segment satisfies both.
@@ -166,11 +166,11 @@ def test_each_routes_own_request_is_matched_by_its_router_alone(table: Table) ->
 
 def test_a_shadowing_router_registered_in_front_is_found() -> None:
     """The agent API with a catch-all for job actions mounted ahead of it."""
-    shadow = _router(("POST", "/worker/jobs/{job_id}/{action}"))
+    shadow = _router(("POST", "/agent/worker/jobs/{job_id}/{action}"))
     table = _route_table(_app_of(shadow, routes.router))
     request = "POST /v1/agent/worker/jobs/sample/events:batch"
-    events = f"{AGENT_PREFIX}/worker/jobs/{{job_id}}/events:batch"
-    catch_all = f"{AGENT_PREFIX}/worker/jobs/{{job_id}}/{{action}}"
+    events = f"{AGENT_PREFIX}/agent/worker/jobs/{{job_id}}/events:batch"
+    catch_all = f"{AGENT_PREFIX}/agent/worker/jobs/{{job_id}}/{{action}}"
 
     assert f"{request}: {catch_all} and {events}" in _clashes(table)
     assert f"{request}: {events} and {catch_all}" in _shared_own_requests(table)

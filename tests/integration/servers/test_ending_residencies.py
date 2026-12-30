@@ -400,7 +400,7 @@ async def test_a_second_change_gives_the_turn_no_more_time(api: Api, host: _Host
 
 
 async def test_the_owners_own_stop_keeps_its_reason(api: Api, host: _Host, turn):
-    assert (await api.client.post(f"/v1/agent/jobs/{turn['job_id']}/cancel")).status_code == 200
+    assert (await api.client.post(f"/v1/jobs/{turn['job_id']}/cancel")).status_code == 200
     await _change(api)
     await api.finish(turn, "cancelled")
     assert await _job(api, turn) == ("cancelled", True, "ended cancelled")

@@ -150,13 +150,13 @@ for (const variant of variants) {
     await page.setViewportSize({ width: variant.width, height: variant.height });
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
     await new SettingsServer().route(page);
-    await page.route('**/api/admin/agent/database-tools', (route) =>
+    await page.route('**/api/v1/admin/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
     );
-    await page.route('**/api/admin/agent/database-backup', (route) =>
+    await page.route('**/api/v1/admin/database-backup', (route) =>
       route.fulfill({ json: { enabled: false, available: true } }),
     );
-    await page.route('**/api/admin/agent/database/tables', (route) =>
+    await page.route('**/api/v1/admin/database/tables', (route) =>
       route.fulfill({
         json: {
           tables: ['agent_jobs', 'agent_threads', 'agent_attempts'].map((name) => ({
@@ -249,7 +249,7 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   page,
 }) => {
   const repos = Array.from({ length: 50 }, (_, index) => `owner/repository-${index}`);
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos,
@@ -360,7 +360,7 @@ test('a real containing block does not displace the task actions menu', async ({
 test('scrolling keeps a fixed picker beside its trigger without overshoot', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 560 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],
@@ -432,7 +432,7 @@ test('hovering one model and arrowing to another highlights only the active row'
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],

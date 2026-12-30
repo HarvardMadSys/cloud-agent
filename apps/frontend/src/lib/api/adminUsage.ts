@@ -2,7 +2,7 @@ import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 import type { Sent } from './sent';
 
-const USAGE = '/admin/agent/usage';
+const USAGE = '/v1/admin/usage';
 
 export type AdminUsageAggregate = Sent<ApiSchemas['AdminUsageAggregate']>;
 

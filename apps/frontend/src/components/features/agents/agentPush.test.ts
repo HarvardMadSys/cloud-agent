@@ -398,14 +398,14 @@ describe('the tab stream', () => {
 
     /** What each listener for changes that may have been missed reads again. */
     const READS = [
-      '/v1/agent/projects',
-      '/v1/agent/conversations?limit=50&pinned=true',
-      '/v1/agent/notifications/state',
-      '/v1/agent/jobs/ajob_1',
-      '/v1/agent/jobs/ajob_1/usage',
-      '/v1/agent/jobs/ajob_1/thread?anchor=true',
-      '/v1/agent/threads/athr_1/messages',
-      '/v1/agent/threads/athr_1/questions',
+      '/v1/projects',
+      '/v1/conversations?limit=50&pinned=true',
+      '/v1/notifications/state',
+      '/v1/jobs/ajob_1',
+      '/v1/jobs/ajob_1/usage',
+      '/v1/jobs/ajob_1/thread?anchor=true',
+      '/v1/threads/athr_1/messages',
+      '/v1/threads/athr_1/questions',
     ];
 
     it.each(READS)('resyncs once if the read of %s failed before hello', async (path) => {
@@ -413,7 +413,7 @@ describe('the tab stream', () => {
       const { options } = holdStream();
       sent.mockResolvedValueOnce(answer(500)).mockResolvedValue(answer(200));
       read(path);
-      read('/v1/agent/projects?other');
+      read('/v1/projects?other');
       await later(0);
       act(() => options.onSync(true, QUIET));
       await later(2 * OPENING_READ_LOST_MS);
@@ -437,7 +437,7 @@ describe('the tab stream', () => {
       const { options } = holdStream();
       const held = deferred<void>();
       sent.mockImplementationOnce(() => held.promise.then(outcome));
-      read('/v1/agent/projects');
+      read('/v1/projects');
       act(() => options.onSync(true, QUIET));
       await later(PUSH_BATCH_MS);
       expect(seen).toEqual([]);
@@ -451,8 +451,8 @@ describe('the tab stream', () => {
       const { options } = holdStream();
       const slow = deferred<Response>();
       sent.mockReturnValueOnce(slow.promise).mockReturnValueOnce(new Promise(() => undefined));
-      read('/v1/agent/projects');
-      read('/v1/agent/conversations?limit=50');
+      read('/v1/projects');
+      read('/v1/conversations?limit=50');
       act(() => options.onSync(true, QUIET));
       await later(OPENING_READ_LOST_MS - 1);
       slow.resolve(answer(200));
@@ -480,15 +480,15 @@ describe('the tab stream', () => {
               ),
             ),
         );
-      read('/v1/agent/projects');
+      read('/v1/projects');
       await later(0);
-      read('/v1/agent/projects');
-      read('/v1/agent/jobs/ajob_gone');
+      read('/v1/projects');
+      read('/v1/jobs/ajob_gone');
       // No resync reads this again.
-      read('/v1/agent/weather');
-      read('/v1/agent/jobs/ajob_1');
+      read('/v1/weather');
+      read('/v1/jobs/ajob_1');
       const left = new AbortController();
-      read('/v1/agent/jobs/ajob_2', left.signal);
+      read('/v1/jobs/ajob_2', left.signal);
       await later(0);
       act(() => options.onSync(true, QUIET));
       left.abort();
@@ -504,14 +504,14 @@ describe('the tab stream', () => {
       const seen = collect();
       const { options, unmount } = holdStream();
       sent.mockReturnValue(new Promise(() => undefined));
-      read('/v1/agent/projects');
+      read('/v1/projects');
       act(() => options.onSync(true, QUIET));
       act(() => options.onSync(true));
       await later(2 * OPENING_READ_LOST_MS);
       expect(seen.map((change) => change.resync)).toEqual([true]);
 
       resetOpeningReads();
-      read('/v1/agent/projects');
+      read('/v1/projects');
       act(() => options.onSync(true, QUIET));
       expect(vi.getTimerCount()).toBe(1);
       unmount();

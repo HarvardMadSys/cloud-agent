@@ -178,7 +178,7 @@ PAGE = SettingsPage(
                     secret=True,
                     env="AGENT_MCP_GITHUB_CLIENT_SECRET",
                     description=(
-                        "Register <public API base>/v1/agent/mcp/oauth/callback/github on this app."
+                        "Register <public API base>/v1/mcp/oauth/callback/github on this app."
                     ),
                 ),
             ),

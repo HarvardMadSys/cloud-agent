@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-router = admin_router("/admin/agent")
+router = admin_router("/v1/admin")
 
 
 def _service(store: Storage) -> ProfilingControlService:

@@ -9,7 +9,7 @@ export type AdminOverview = Omit<ApiSchemas['AdminOverview'], 'sensitive_events'
 };
 
 export function getAdminOverview(signal?: AbortSignal): Promise<AdminOverview> {
-  return getJson('/admin/agent/overview', signal);
+  return getJson('/v1/admin/overview', signal);
 }
 
 export type AdminSecurityChecks = ApiSchemas['AdminSecurityChecks'];
@@ -20,5 +20,5 @@ export type SecurityCheck = AdminSecurityChecks['checks'][number];
 export type SecurityCheckStatus = SecurityCheck['status'];
 
 export function getSecurityChecks(signal?: AbortSignal): Promise<AdminSecurityChecks> {
-  return getJson('/admin/agent/overview/security-checks', signal);
+  return getJson('/v1/admin/overview/security-checks', signal);
 }

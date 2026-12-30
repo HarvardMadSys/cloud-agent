@@ -24,7 +24,7 @@ from cloud_agent.domain.ssh_servers import (
     SshServerUnavailable,
 )
 
-PATH = "/v1/agent/ssh-servers"
+PATH = "/v1/ssh-servers"
 _HOST_KEY = host_key()
 _SCAN = [{"type": "ssh-ed25519", "key": _HOST_KEY, "fingerprint": "SHA256:abcdefgh"}]
 

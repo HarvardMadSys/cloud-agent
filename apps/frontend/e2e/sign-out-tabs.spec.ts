@@ -86,7 +86,7 @@ async function administrators(page: Page, session: Session) {
       ssh_connection_id: 'key',
     },
   });
-  const agent = '**/api/admin/agent';
+  const agent = '**/api/v1/admin';
   await page.route(`${agent}/compute-deployment-profiles`, (route) =>
     route.fulfill({ json: { setups: [] } }),
   );

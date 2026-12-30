@@ -72,7 +72,7 @@ async def _upload(api: Api, turn: dict[str, Any], path: str, body: dict[str, Any
 async def _tool_inputs(api: Api, job: dict[str, Any]) -> list[Any]:
     """What each call of the conversation was given, as its owner reads it."""
     api.app.include_router(trajectories.router)
-    page = await api.client.get(f"/v1/agent/jobs/{job['id']}/thread/trajectory")
+    page = await api.client.get(f"/v1/jobs/{job['id']}/thread/trajectory")
     assert page.status_code == 200, page.text[:200]
     [log] = page.json()["attempts"]
     return [span["input"] for span in log["spans"] if span["kind"] == "tool"]

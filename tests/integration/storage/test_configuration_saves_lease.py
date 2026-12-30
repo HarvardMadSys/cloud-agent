@@ -28,7 +28,7 @@ from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_URL = "/admin/agent/configuration"
+_URL = "/v1/admin/configuration"
 _RENEWED = {"enabled": True, "reason": "A long evaluation", "extend_to_horizon_seconds": 28800}
 
 
@@ -54,7 +54,7 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     ) as client:
 
         async def shown(allocation: str = allocation_id) -> dict[str, Any]:
-            servers = (await client.get("/admin/agent/servers")).json()
+            servers = (await client.get("/v1/admin/servers")).json()
             return next(one for one in servers["allocations"] if one["id"] == allocation)
 
         async def save(
@@ -272,7 +272,7 @@ async def test_the_form_of_an_allocation_records_what_it_replaced(admin):
         "expected_revision": before["revision"],
         "policy": {**before["policy"], "reason": "From its form"},
     }
-    path = f"/admin/agent/compute-allocations/{admin.allocation_id}/policy"
+    path = f"/v1/admin/compute-allocations/{admin.allocation_id}/policy"
     answer = await admin.client.patch(path, json=body)
     assert answer.status_code == 200, answer.text
     assert answer.json()["allocation"]["revision"] == before["revision"] + 1

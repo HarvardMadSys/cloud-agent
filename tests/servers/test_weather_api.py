@@ -19,7 +19,7 @@ from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.providers.weather import WeatherUnavailable
 from cloud_agent.schemas.weather import Weather
 
-PATH = "/v1/agent/weather"
+PATH = "/v1/weather"
 #: What Cloudflare adds to a request.
 BOSTON = {"cf-iplatitude": "42.36010", "cf-iplongitude": "-71.05890"}
 

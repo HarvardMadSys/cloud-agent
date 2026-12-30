@@ -51,5 +51,5 @@ export async function getAgentConfig({
   fresh,
   retry,
 }: AgentConfigRead = {}): Promise<AgentConfigApi> {
-  return requestJson(`/v1/agent/config${fresh ? '?fresh=true' : retry ? '?retry=true' : ''}`);
+  return requestJson(`/v1/config${fresh ? '?fresh=true' : retry ? '?retry=true' : ''}`);
 }

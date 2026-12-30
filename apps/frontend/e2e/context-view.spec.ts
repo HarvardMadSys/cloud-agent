@@ -28,17 +28,15 @@ async function open(page: Page) {
 
 /** Serves the task as one whose run is going, and collects the requests to stop it. */
 async function keepRunning(page: Page, request: APIRequestContext) {
-  const job = await (await request.get('/api/v1/agent/jobs/source')).json();
-  const thread = await (await request.get('/api/v1/agent/jobs/source/thread')).json();
+  const job = await (await request.get('/api/v1/jobs/source')).json();
+  const thread = await (await request.get('/api/v1/jobs/source/thread')).json();
   const running = { ...job, state: 'running', conversation_state: 'running' };
   const stops: string[] = [];
-  await page.route(/\/api\/v1\/agent\/jobs\/source(\?|$)/, (route) =>
-    route.fulfill({ json: running }),
-  );
-  await page.route(/\/api\/v1\/agent\/jobs\/source\/thread(\?|$)/, (route) =>
+  await page.route(/\/api\/v1\/jobs\/source(\?|$)/, (route) => route.fulfill({ json: running }));
+  await page.route(/\/api\/v1\/jobs\/source\/thread(\?|$)/, (route) =>
     route.fulfill({ json: { ...thread, jobs: [running] } }),
   );
-  await page.route('**/api/v1/agent/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/jobs/source/cancel', (route) => {
     stops.push(route.request().method());
     return route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } });
   });

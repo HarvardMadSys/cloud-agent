@@ -35,7 +35,7 @@ async function run(request: APIRequestContext, spans: Part[] = []) {
 
 async function mcpServer(page: Page) {
   let enabled = true;
-  await page.route('**/api/v1/agent/mcp/threads/**', async (route) => {
+  await page.route('**/api/v1/mcp/threads/**', async (route) => {
     if (route.request().method() !== 'GET') enabled = false;
     const binding = {
       connection_id: 1,
@@ -318,10 +318,10 @@ test.describe('in a 1084x685 window', () => {
       tool_count: 1,
       location: 'remote',
     };
-    await page.route('**/api/v1/agent/mcp/connections', (route) =>
+    await page.route('**/api/v1/mcp/connections', (route) =>
       route.fulfill({ json: { connections: [connection] } }),
     );
-    await page.route('**/api/v1/agent/mcp/connections/1/capabilities', (route) =>
+    await page.route('**/api/v1/mcp/connections/1/capabilities', (route) =>
       route.fulfill({ json: [{ kind: 'tool', name: 'search' }] }),
     );
     await page.goto('/?repo=fixture%2Frepository');

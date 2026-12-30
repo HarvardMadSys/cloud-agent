@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", tags=["agent"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", tags=["agent"], dependencies=[Depends(never_cached)])
 
 
 async def job_usage_response(

@@ -355,7 +355,7 @@ test.describe('a list that is read again', () => {
     await openInTurn(page, '/admin/sandboxes', readsOf('/admin/sandboxes'), 'few');
     const table = page.getByRole('table', { name: 'Sandboxes' });
     const before = await table.boundingBox();
-    await page.route('**/api/admin/agent/sandboxes?*', () => {});
+    await page.route('**/api/v1/admin/sandboxes?*', () => {});
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     await refresh.click();
     await expect(refresh).toHaveAttribute('aria-disabled', 'true');

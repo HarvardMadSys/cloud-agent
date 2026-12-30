@@ -18,7 +18,7 @@ from cloud_agent.api.admin_database_backup import dump_connection
 from cloud_agent.app import install_admin_no_store
 
 ADMIN = {"Authorization": "Bearer test-backup-admin"}
-ROUTE = "/admin/agent/database-backup"
+ROUTE = "/v1/admin/database-backup"
 DSN = "postgresql://cloud%40agent:p%40ss:word@postgres:5432/cloudagent?sslmode=prefer"
 
 

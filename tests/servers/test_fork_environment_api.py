@@ -118,7 +118,7 @@ async def _settled_chat(
 
 
 async def _fork(client: AsyncClient, job_id: str, key: str) -> httpx.Response:
-    return await client.post(f"/v1/agent/jobs/{job_id}/fork", headers={"Idempotency-Key": key})
+    return await client.post(f"/v1/jobs/{job_id}/fork", headers={"Idempotency-Key": key})
 
 
 async def test_a_fork_names_its_start_fence_when_it_prepares_the_environment(
@@ -277,7 +277,7 @@ async def test_a_client_that_reads_a_stream_hears_of_a_fork_before_it_is_made(
 ) -> None:
     """A proxy gives up a request that is not answered while its files are copied."""
     job_id = await _settled_chat(client, store, monkeypatch)
-    path = f"/v1/agent/jobs/{job_id}/fork"
+    path = f"/v1/jobs/{job_id}/fork"
     streaming = {"Accept": "text/event-stream"}
 
     made = await client.post(path, headers={**streaming, "Idempotency-Key": "one"})
@@ -317,7 +317,7 @@ async def test_a_team_left_during_a_fork_is_named_in_the_stream_as_in_a_plain_an
     )
 
     answer = await client.post(
-        f"/v1/agent/jobs/{job_id}/fork", headers={"Accept": accept, "Idempotency-Key": "one"}
+        f"/v1/jobs/{job_id}/fork", headers={"Accept": accept, "Idempotency-Key": "one"}
     )
 
     status, body = answer.status_code, answer.text

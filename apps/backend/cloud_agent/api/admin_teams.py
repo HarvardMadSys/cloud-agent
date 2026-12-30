@@ -32,7 +32,7 @@ MAX_QUERY_CHARS = 256
 MAX_TEAM_ID_CHARS = 64
 
 
-router = admin_router("/admin/agent/teams")
+router = admin_router("/v1/admin/teams")
 
 
 def _not_found(exc: TeamNotFound) -> HTTPException:

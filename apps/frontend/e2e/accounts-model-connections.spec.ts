@@ -75,7 +75,7 @@ test.beforeEach(async ({ context }) => {
   await context.route('**/api/v1/auth/config', (route) =>
     route.fulfill({ json: { signup_enabled: true } }),
   );
-  await context.route('**/api/v1/agent/environment-globals', (route) => {
+  await context.route('**/api/v1/environment-globals', (route) => {
     expect(route.request().method()).toBe('GET');
     return route.fulfill({
       json: {
@@ -110,7 +110,7 @@ for (const text of variants) {
     context.on('request', (request) => {
       if (/model-preference/.test(request.url())) retiredCalls.push(request.url());
     });
-    await context.route('**/api/v1/agent/config*', (route) =>
+    await context.route('**/api/v1/config*', (route) =>
       route.fulfill({
         json: agentConfig({
           repos: ['fixture/repository'],
@@ -124,7 +124,7 @@ for (const text of variants) {
         }),
       }),
     );
-    await context.route('**/api/v1/agent/model-connections', async (route) => {
+    await context.route('**/api/v1/model-connections', async (route) => {
       if (route.request().method() === 'GET')
         return route.fulfill({ json: connectionList(saved ? [saved] : []) });
       expect(route.request().postDataJSON()).toEqual({
@@ -141,7 +141,7 @@ for (const text of variants) {
       });
       return route.fulfill({ status: 201, json: saved });
     });
-    await context.route(`**/api/v1/agent/model-connections/${id}`, (route) => {
+    await context.route(`**/api/v1/model-connections/${id}`, (route) => {
       if (route.request().method() === 'DELETE') {
         saved = null;
         return route.fulfill({ status: 204 });
@@ -212,7 +212,7 @@ for (const text of variants) {
       (locale) => localStorage.setItem('agents.locale', locale),
       text.locale,
     );
-    await context.route('**/api/v1/agent/config*', (route) =>
+    await context.route('**/api/v1/config*', (route) =>
       route.fulfill({
         json: agentConfig({
           repos: [],

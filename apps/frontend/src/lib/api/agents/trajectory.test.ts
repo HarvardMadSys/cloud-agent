@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 const paths = () => fetchWithAuth.mock.calls.map(([path]: unknown[]) => String(path));
-const STREAM = '/v1/agent/jobs/ajob_1/trajectory/stream';
+const STREAM = '/v1/jobs/ajob_1/trajectory/stream';
 
 function listener() {
   return {
@@ -57,8 +57,8 @@ describe('a conversation read to its end', () => {
     expect(read).toEqual([newer, older]);
     expect(onRead.mock.calls).toEqual([[[newer]], [[older]]]);
     expect(fetchWithAuth.mock.calls).toEqual([
-      ['/v1/agent/jobs/job%2Fone/thread/trajectory?after=7', { signal }],
-      ['/v1/agent/jobs/job%2Fone/thread/trajectory?after=7&before=2.0.4', { signal }],
+      ['/v1/jobs/job%2Fone/thread/trajectory?after=7', { signal }],
+      ['/v1/jobs/job%2Fone/thread/trajectory?after=7&before=2.0.4', { signal }],
     ]);
   });
 
@@ -77,12 +77,12 @@ describe('a conversation read to its end', () => {
     fetchWithAuth.mockResolvedValueOnce(page([older]));
     const first = Promise.resolve({ attempts: [newer], next: '2.0.4' });
     expect(await readTrajectory('ajob_1', { first })).toEqual([newer, older]);
-    expect(paths()).toEqual(['/v1/agent/jobs/ajob_1/thread/trajectory?before=2.0.4']);
+    expect(paths()).toEqual(['/v1/jobs/ajob_1/thread/trajectory?before=2.0.4']);
 
     fetchWithAuth.mockResolvedValueOnce(page([newer]));
     const failed = Promise.reject(new Error('offline'));
     expect(await readTrajectory('ajob_1', { after: 1, first: failed })).toEqual([newer]);
-    expect(paths().at(-1)).toBe('/v1/agent/jobs/ajob_1/thread/trajectory?after=1');
+    expect(paths().at(-1)).toBe('/v1/jobs/ajob_1/thread/trajectory?after=1');
   });
 
   it('gives up a conversation with more pages than are wanted', async () => {
@@ -116,8 +116,8 @@ describe('a conversation read to its end', () => {
     const read = await readAttemptRecords('ajob_1', 4, { spans: [2, 5] });
     expect(read).toEqual({ records, whole: true });
     expect(paths()).toEqual([
-      '/v1/agent/jobs/ajob_1/attempts/4/records?span=2&span=5',
-      '/v1/agent/jobs/ajob_1/attempts/4/records?span=2&span=5&after=3',
+      '/v1/jobs/ajob_1/attempts/4/records?span=2&span=5',
+      '/v1/jobs/ajob_1/attempts/4/records?span=2&span=5&after=3',
     ]);
   });
 });

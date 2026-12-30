@@ -271,7 +271,7 @@ async def _deletes_it(scene: _Scene, held: dict[str, Any]) -> Any:
 
 
 async def _stops_the_turn(scene: _Scene, _held: dict[str, Any]) -> Any:
-    return await scene.api.client.post(f"/v1/agent/jobs/{scene.job['id']}/cancel")
+    return await scene.api.client.post(f"/v1/jobs/{scene.job['id']}/cancel")
 
 
 @pytest.mark.parametrize("request_", [_sends_behind_it, _edits_it, _deletes_it, _stops_the_turn])

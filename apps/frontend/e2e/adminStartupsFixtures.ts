@@ -59,11 +59,10 @@ export async function routeStartups(
   };
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
-    if (/\/api\/admin\/agent\/(measurement|profiling)/.test(pathname))
-      asked.profiler.push(pathname);
+    if (/\/api\/v1\/admin\/(measurement|profiling)/.test(pathname)) asked.profiler.push(pathname);
   });
   const others = await routeAdmin(page);
-  await page.route(/\/api\/admin\/agent\/(startups|runs\/[^/]+\/attempts\/)/, async (route) => {
+  await page.route(/\/api\/v1\/admin\/(startups|runs\/[^/]+\/attempts\/)/, async (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
     const attempt = /\/attempts\/(\d+)\/trajectory$/.exec(pathname);
     const read = attempt ? 'trajectory' : pathname.endsWith('/summary') ? 'summary' : 'startups';

@@ -118,7 +118,7 @@ async def test_settings_reads_and_writes_require_admin(settings_api) -> None:
     client, repository, audit, _, applied = settings_api
     for method in ("GET", "PUT"):
         response = await client.request(
-            method, "/admin/agent/settings", json={"settings": {"limit": 7}}
+            method, "/v1/admin/settings", json={"settings": {"limit": 7}}
         )
         assert response.status_code == 401
         assert response.headers["cache-control"] == "no-store"
@@ -127,7 +127,7 @@ async def test_settings_reads_and_writes_require_admin(settings_api) -> None:
 
 async def test_settings_read_hides_secrets_and_is_not_cached(settings_api) -> None:
     client, _, audit, _, _ = settings_api
-    response = await client.get("/admin/agent/settings", headers=ADMIN)
+    response = await client.get("/v1/admin/settings", headers=ADMIN)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["values"]["credential"] is None
@@ -153,8 +153,8 @@ async def test_recovery_access_can_read_missing_setup_before_any_sign_in(monkeyp
     install_admin_no_store(app)
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            assert (await client.get("/admin/agent/settings")).status_code == 401
-            response = await client.get("/admin/agent/settings", headers=ADMIN)
+            assert (await client.get("/v1/admin/settings")).status_code == 401
+            response = await client.get("/v1/admin/settings", headers=ADMIN)
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         snapshot = response.json()
@@ -169,12 +169,12 @@ async def test_recovery_access_can_read_missing_setup_before_any_sign_in(monkeyp
 async def test_a_change_reviewed_before_another_admin_saved_is_refused(settings_api) -> None:
     """What the review showed as current must still be current when it applies."""
     client, repository, audit, _, applied = settings_api
-    reviewed = (await client.get("/admin/agent/settings", headers=ADMIN)).json()["revision"]
+    reviewed = (await client.get("/v1/admin/settings", headers=ADMIN)).json()["revision"]
     repository.values["name"] = "saved by another admin"
     repository.revision += 1
 
     response = await client.put(
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         headers=ADMIN,
         json={"settings": {"name": "reviewed"}, "expected_revision": reviewed},
     )
@@ -187,10 +187,10 @@ async def test_a_change_reviewed_before_another_admin_saved_is_refused(settings_
 
 async def test_a_change_reviewed_against_the_current_revision_applies(settings_api) -> None:
     client, repository, audit, _, applied = settings_api
-    reviewed = (await client.get("/admin/agent/settings", headers=ADMIN)).json()["revision"]
+    reviewed = (await client.get("/v1/admin/settings", headers=ADMIN)).json()["revision"]
 
     response = await client.put(
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         headers=ADMIN,
         json={"settings": {"name": "reviewed"}, "expected_revision": reviewed},
     )
@@ -206,7 +206,7 @@ async def test_a_change_reviewed_against_the_current_revision_applies(settings_a
 async def test_partial_update_preserves_values_and_applies_locally(settings_api) -> None:
     client, repository, _, _, applied = settings_api
     response = await client.put(
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         headers=ADMIN,
         json={"settings": {"limit": 7, "credential": SECRET}},
     )
@@ -223,7 +223,7 @@ async def test_partial_update_preserves_values_and_applies_locally(settings_api)
 async def test_invalid_values_are_rejected_without_a_write(settings_api) -> None:
     client, repository, audit, _, applied = settings_api
     response = await client.put(
-        "/admin/agent/settings", headers=ADMIN, json={"settings": {"unknown": "value"}}
+        "/v1/admin/settings", headers=ADMIN, json={"settings": {"unknown": "value"}}
     )
     assert response.status_code == 422
     assert response.headers["cache-control"] == "no-store"
@@ -240,7 +240,7 @@ async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) 
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(
-            "/admin/agent/settings",
+            "/v1/admin/settings",
             headers=ADMIN,
             json={"settings": {"site.status_url": "status page please"}},
         )
@@ -279,7 +279,7 @@ async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(
-            "/admin/agent/settings", headers=ADMIN, json={"settings": {"github_api_url": url}}
+            "/v1/admin/settings", headers=ADMIN, json={"settings": {"github_api_url": url}}
         )
     assert response.status_code == 422
     assert response.json()["detail"]["error"] == {
@@ -298,7 +298,7 @@ async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
 )
 async def test_malformed_bodies_never_echo_submitted_secrets(settings_api, body) -> None:
     client, repository, _, _, _ = settings_api
-    response = await client.put("/admin/agent/settings", headers=ADMIN, json=body)
+    response = await client.put("/v1/admin/settings", headers=ADMIN, json=body)
     assert response.status_code == 422
     assert response.headers["cache-control"] == "no-store"
     assert SECRET not in response.text
@@ -315,7 +315,7 @@ async def test_secret_encryption_failure_is_safe_and_does_not_write(
 
     monkeypatch.setattr(admin_settings.settings, "encode_changes", unavailable)
     response = await client.put(
-        "/admin/agent/settings", headers=ADMIN, json={"settings": {"credential": SECRET}}
+        "/v1/admin/settings", headers=ADMIN, json={"settings": {"credential": SECRET}}
     )
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
@@ -334,7 +334,7 @@ async def test_a_save_that_cannot_be_loaded_says_that_it_is_saved(
 
     monkeypatch.setattr(admin_settings.settings, "apply_settings", unreadable)
     response = await client.put(
-        "/admin/agent/settings", headers=ADMIN, json={"settings": {"limit": 7}}
+        "/v1/admin/settings", headers=ADMIN, json={"settings": {"limit": 7}}
     )
     assert (response.status_code, response.headers["cache-control"]) == (503, "no-store")
     assert response.json()["detail"]["error"]["type"] == "settings_saved_not_loaded"
@@ -345,7 +345,7 @@ async def test_a_save_that_cannot_be_loaded_says_that_it_is_saved(
 async def test_settings_require_database(settings_api) -> None:
     client, _, _, app, _ = settings_api
     use_services(app, storage=None)
-    response = await client.get("/admin/agent/settings", headers=ADMIN)
+    response = await client.get("/v1/admin/settings", headers=ADMIN)
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
 
@@ -360,7 +360,7 @@ async def test_unreadable_stored_configuration_returns_a_safe_error(
         raise error_type(SECRET)
 
     monkeypatch.setattr(admin_settings.settings, "settings_response", unreadable)
-    response = await client.get("/admin/agent/settings", headers=ADMIN)
+    response = await client.get("/v1/admin/settings", headers=ADMIN)
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
     assert SECRET not in response.text
@@ -382,7 +382,7 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(
-            "/admin/agent/settings",
+            "/v1/admin/settings",
             headers=ADMIN,
             json={"settings": {"max_attempts": 2, "serper_api_key": SECRET}},
         )
@@ -469,7 +469,7 @@ async def test_a_test_alert_goes_to_the_saved_address_and_is_recorded(
 ) -> None:
     alert_test.receiver.status = status
 
-    response = await alert_test.client.post("/admin/agent/settings/test-alert")
+    response = await alert_test.client.post("/v1/admin/settings/test-alert")
 
     assert response.status_code == 200, response.text
     assert response.json() == {"delivered": delivered, "status": status, "message": message}
@@ -489,12 +489,12 @@ async def test_a_test_alert_goes_to_the_saved_address_and_is_recorded(
 
 async def test_a_test_alert_needs_an_administrator_and_a_saved_address(alert_test) -> None:
     refused = await alert_test.client.post(
-        "/admin/agent/settings/test-alert", headers={"Authorization": "Bearer other"}
+        "/v1/admin/settings/test-alert", headers={"Authorization": "Bearer other"}
     )
     assert refused.status_code in {401, 403}
 
     alert_test.settings.values = {"alert_webhook_url": ""}
-    missing = await alert_test.client.post("/admin/agent/settings/test-alert")
+    missing = await alert_test.client.post("/v1/admin/settings/test-alert")
 
     assert missing.status_code == 409
     assert missing.json()["detail"]["error"]["type"] == "alert_webhook_missing"
@@ -508,10 +508,10 @@ async def test_test_alerts_are_limited_for_the_whole_deployment(alert_test) -> N
         alert_test.settings.values = admin_settings.settings.encode_changes(
             {"alert_webhook_url": f"https://{host}.example/hooks/{SECRET}"}
         )
-        sent = await alert_test.client.post("/admin/agent/settings/test-alert")
+        sent = await alert_test.client.post("/v1/admin/settings/test-alert")
         assert sent.json()["delivered"] is True, sent.text
 
-    refused = await alert_test.client.post("/admin/agent/settings/test-alert")
+    refused = await alert_test.client.post("/v1/admin/settings/test-alert")
 
     assert refused.status_code == 429
     assert refused.headers["retry-after"] == "600"
@@ -526,14 +526,14 @@ async def test_test_alerts_are_limited_for_the_day_too(alert_test) -> None:
         # The next ten minutes.
         attempts.hits = {key: n for key, n in attempts.hits.items() if key[0] != "test_alert_600"}
         for _ in range(6):
-            sent = await alert_test.client.post("/admin/agent/settings/test-alert")
+            sent = await alert_test.client.post("/v1/admin/settings/test-alert")
             codes.append(sent.status_code)
 
     # The sixth of each ten minutes is refused and does not count for the day.
     assert codes == [*([200] * 5), 429] * 6
     attempts.hits = {key: n for key, n in attempts.hits.items() if key[0] != "test_alert_600"}
 
-    refused = await alert_test.client.post("/admin/agent/settings/test-alert")
+    refused = await alert_test.client.post("/v1/admin/settings/test-alert")
 
     assert (refused.status_code, refused.headers["retry-after"]) == (429, "86400")
     assert len(alert_test.receiver.received) == 30
@@ -563,7 +563,7 @@ async def _save_alert_webhook(
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(
-            "/admin/agent/settings", headers=ADMIN, json={"settings": {"alert_webhook_url": url}}
+            "/v1/admin/settings", headers=ADMIN, json={"settings": {"alert_webhook_url": url}}
         )
     return response, repository, audit
 
@@ -623,7 +623,7 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
     install_admin_no_store(app)
     moved = {"accounts.smtp_host": "smtp.elsewhere.example"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        refused = await client.put("/admin/agent/settings", headers=ADMIN, json={"settings": moved})
+        refused = await client.put("/v1/admin/settings", headers=ADMIN, json={"settings": moved})
         assert refused.status_code == 422
         error = refused.json()["detail"]["error"]
         assert error["type"] == "invalid_setting"
@@ -634,7 +634,7 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
         assert repository.values == stored and repository.updates == audit.calls == []
 
         entered = await client.put(
-            "/admin/agent/settings",
+            "/v1/admin/settings",
             headers=ADMIN,
             json={"settings": {**moved, "accounts.smtp_password": SECRET}},
         )
@@ -659,7 +659,7 @@ async def test_a_cleared_credential_is_no_longer_stored_or_answered(monkeypatch,
     app.include_router(admin_settings.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(
-            "/admin/agent/settings",
+            "/v1/admin/settings",
             headers=ADMIN,
             json={"settings": {"serper_api_key": value}},
         )

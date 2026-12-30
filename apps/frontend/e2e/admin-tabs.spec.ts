@@ -17,12 +17,12 @@ const AHEAD = ['/v1/admin/account-mail'];
  * and Overview without the week's usage.
  */
 const HEAVY = [
-  '/admin/agent/usage',
-  '/admin/agent/startups/summary',
-  '/admin/agent/profiling-runs',
-  '/admin/agent/profiling-runs/prun-1/summary',
-  '/admin/agent/operator-model-connections/oconn_0/usage',
-  '/admin/agent/database-tools',
+  '/v1/admin/usage',
+  '/v1/admin/startups/summary',
+  '/v1/admin/profiling-runs',
+  '/v1/admin/profiling-runs/prun-1/summary',
+  '/v1/admin/operator-model-connections/oconn_0/usage',
+  '/v1/admin/database-tools',
 ];
 const FIRST: Record<string, string> = { Measurements: '31.20 s', Models: '$3.00 / $15.00' };
 const AHEAD_OF = ADMIN_TABS.filter(({ name }) => name !== 'Usage').map((tab) => ({
@@ -114,12 +114,12 @@ test('no page shows what was there before a change, even while the change is bei
     answer = resolve;
   });
   let changed = false;
-  await page.route('**/api/admin/agent/runner-hosts/active', async (route) => {
+  await page.route('**/api/v1/admin/runner-hosts/active', async (route) => {
     await answered;
     changed = true;
     await route.fulfill({ status: 503, json: { detail: 'Try again' } });
   });
-  await page.route('**/api/admin/agent/audit-log*', async (route) => {
+  await page.route('**/api/v1/admin/audit-log*', async (route) => {
     if (changed)
       return route.fulfill({
         json: { entries: [], next_before: null, write_failures: { count: 0, latest_at: null } },

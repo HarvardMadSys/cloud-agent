@@ -114,7 +114,7 @@ it('judges the first reads by the age of the page when the stream comes late', a
     const seen: boolean[] = [];
     page.onAgentRecordsChanged((change) => seen.push(change.resync));
     vi.stubGlobal('fetch', async () => new Response('{}', { status }));
-    await page.fetchWithAuth('/v1/agent/projects');
+    await page.fetchWithAuth('/v1/projects');
     // Half a minute on the way.
     const age = performance.now() + 30_000;
     const clock = vi.spyOn(performance, 'now').mockReturnValue(age);

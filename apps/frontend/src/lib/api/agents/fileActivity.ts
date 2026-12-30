@@ -48,7 +48,7 @@ export async function getAgentFileActivity(
   query: FileActivityQuery = {},
   signal?: AbortSignal,
 ): Promise<FileActivityApi | null> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/files`;
+  const path = `/v1/jobs/${encodeURIComponent(jobId)}/thread/files`;
   return getJsonOrNull(
     withQuery(path, {
       sort: query.sort ?? 'active',
@@ -67,6 +67,6 @@ export async function getAgentFileOperations(
   query: { cursor?: string | null; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<FileOperationsPageApi | null> {
-  const operations = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/files/operations`;
+  const operations = `/v1/jobs/${encodeURIComponent(jobId)}/thread/files/operations`;
   return getJsonOrNull(withQuery(operations, { path, ...query }), signal);
 }

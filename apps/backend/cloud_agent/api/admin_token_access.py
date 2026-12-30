@@ -50,7 +50,7 @@ SETUP_QUESTION = "/compute-deployment-profiles/access"
 
 
 def matched_route(request: Request) -> str:
-    """The path template of the route that matched, such as ``/admin/agent/servers``."""
+    """The path template of the route that matched, such as ``/v1/admin/servers``."""
     route = request.scope.get("route")
     return getattr(route, "path", None) or request.url.path
 

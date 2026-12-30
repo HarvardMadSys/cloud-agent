@@ -25,8 +25,11 @@ test('independent login reaches the waiting list without mounting protected Agen
 }, info) => {
   let signedIn = false;
   const protectedCalls: string[] = [];
+  // What anyone may ask: who they are, how to sign in, and their place on the waiting list.
+  const open = /\/api\/v1\/(auth|session|waitlist)(\/|$)/;
   page.on('request', (request) => {
-    if (request.url().includes('/api/v1/agent/')) protectedCalls.push(request.url());
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/v1/') && !open.test(pathname)) protectedCalls.push(request.url());
   });
   const user = {
     id: 'local-applicant',
@@ -67,7 +70,7 @@ test('independent login reaches the waiting list without mounting protected Agen
   await page.goto('/');
   await expect(page.getByText('Waiting for review', { exact: true })).toBeVisible();
   // The account menu there reads the account's own name, and nothing reads Agent work.
-  expect(protectedCalls.filter((url) => !url.endsWith('/api/v1/agent/profile'))).toEqual([]);
+  expect(protectedCalls.filter((url) => !url.endsWith('/api/v1/profile'))).toEqual([]);
 });
 
 test('signup asks for the Terms, validates the reused password policy and explains the email step', async ({

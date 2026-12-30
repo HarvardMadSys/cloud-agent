@@ -94,7 +94,7 @@ its lines under them. An added file has only **After**, a deleted one only
 **Before**
 ([`DiffImages.tsx`](../../apps/frontend/src/components/features/agents/workspace/DiffImages.tsx)).
 **Before** is the file in the commit the diff is measured from, read by
-`GET /v1/agent/jobs/{job_id}/git/file` up to 10 MiB. An image stored in Git
+`GET /v1/jobs/{job_id}/git/file` up to 10 MiB. An image stored in Git
 LFS is not shown, nor an SVG whose references draw too much
 ([Workspace files](#workspace-files)). A recorded turn's diff shows no images,
 since the workspace may have changed since.

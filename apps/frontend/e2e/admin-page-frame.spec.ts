@@ -78,7 +78,7 @@ async function routeLongSettings(page: Page) {
     },
   };
   for (const [name, json] of Object.entries(answers))
-    await page.route(`**/api/admin/agent/${name}`, (route) =>
+    await page.route(`**/api/v1/admin/${name}`, (route) =>
       route.request().method() === 'GET' ? route.fulfill({ json }) : route.fallback(),
     );
 }

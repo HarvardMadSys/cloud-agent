@@ -28,7 +28,7 @@ async function routeGroup(page: Page) {
   const hosts = servers.hosts.map((host) =>
     host.host === 'compute-000' ? { ...host, status: 'online', allows_new_groups: false } : host,
   );
-  await page.route('**/api/admin/agent/servers', (route) =>
+  await page.route('**/api/v1/admin/servers', (route) =>
     route.fulfill({ json: { ...servers, hosts, allocations: [{ ...group, nodes }, ...others] } }),
   );
 }
@@ -60,7 +60,7 @@ for (const [pointer, touch] of [
       const row = await height(table(page).getByRole('row').nth(1));
       let answer = () => {};
       const held = new Promise<void>((resolve) => (answer = resolve));
-      await page.route('**/api/admin/agent/servers', async (route) => {
+      await page.route('**/api/v1/admin/servers', async (route) => {
         await held;
         await route.fallback();
       });

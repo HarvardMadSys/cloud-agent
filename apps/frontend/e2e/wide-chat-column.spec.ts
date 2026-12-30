@@ -40,7 +40,7 @@ async function roomIn(region: Locator) {
 }
 
 async function secondTurn(request: APIRequestContext) {
-  const sent = await request.post('/api/v1/agent/threads/thread-source/messages', {
+  const sent = await request.post('/api/v1/threads/thread-source/messages', {
     data: { prompt: 'Now accept quoted numbers too.' },
     headers: { 'Idempotency-Key': 'second-turn' },
   });

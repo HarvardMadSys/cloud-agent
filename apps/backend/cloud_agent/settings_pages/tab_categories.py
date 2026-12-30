@@ -1,4 +1,4 @@
-"""The category of each setting in the answer of ``/admin/agent/settings``.
+"""The category of each setting in the answer of ``/v1/admin/settings``.
 
 The tabs of the former Settings page went by it, which a browser may still have open. It follows
 from the setting's page and group, so a new setting needs nothing here.

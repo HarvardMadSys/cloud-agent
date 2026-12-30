@@ -8,5 +8,5 @@ export type WorkSuggestion = ApiSchemas['WorkSuggestion'];
 export type WorkInsights = Sent<ApiSchemas['WorkInsights']>;
 
 export async function getInsights(signal?: AbortSignal): Promise<WorkInsights> {
-  return getJson('/v1/agent/insights', signal);
+  return getJson('/v1/insights', signal);
 }

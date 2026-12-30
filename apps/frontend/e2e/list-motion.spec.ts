@@ -31,7 +31,7 @@ async function routeMemories(
     }
     throw new Error(`No memory ${id}`);
   };
-  await page.route('**/api/v1/agent/memories**', async (route) => {
+  await page.route('**/api/v1/memories**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.split('/memories')[1];
     if (path === '/projects') return route.fulfill({ json: { projects: [] } });

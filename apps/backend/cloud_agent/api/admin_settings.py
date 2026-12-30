@@ -107,10 +107,10 @@ async def refuse_unreachable_webhook(changes: Mapping[str, Any]) -> None:
         ) from None
 
 
-router = admin_router("/admin/agent/settings")
+router = admin_router("/v1/admin/settings")
 
 
-# COMPAT(remove-after=2027-01-31): the web app and scripts use ``/admin/agent/configuration``.
+# COMPAT(remove-after=2027-01-31): the web app and scripts use ``/v1/admin/configuration``.
 @router.get("", deprecated=True)
 async def read_settings(
     store: Storage | None = Depends(get_storage),
@@ -126,7 +126,7 @@ async def read_settings(
         ) from None
 
 
-# COMPAT(remove-after=2027-01-31): the web app and scripts use ``/admin/agent/configuration``.
+# COMPAT(remove-after=2027-01-31): the web app and scripts use ``/v1/admin/configuration``.
 @router.put("", deprecated=True)
 async def update_settings(
     payload: UpdateSettingsRequest,

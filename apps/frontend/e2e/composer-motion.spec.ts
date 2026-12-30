@@ -71,7 +71,7 @@ async function newTask(page: Page) {
   offered.model_efforts['claude-model-1'] = {
     'claude-code': { status: 'supported', levels: ['low', 'medium', 'high'], reason: 'not_read' },
   };
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],
@@ -250,7 +250,7 @@ test('changing the agent fades one model list into the next and keeps the search
 test('the Skills dialog keeps its size and place as its list arrives', async ({ page }) => {
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route('**/api/v1/agent/skills', async (route) => {
+  await page.route('**/api/v1/skills', async (route) => {
     await held;
     await route.fulfill({
       json: {
@@ -342,7 +342,7 @@ for (const reduced of [false, true]) {
       last_error: null,
     };
     let waiting: unknown[] = [];
-    await page.route('**/api/v1/agent/threads/thread-source/messages**', async (route) => {
+    await page.route('**/api/v1/threads/thread-source/messages**', async (route) => {
       const method = route.request().method();
       if (method === 'POST') waiting = [message];
       if (method === 'DELETE') waiting = [];

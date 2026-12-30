@@ -55,7 +55,7 @@ const member = (id: string, name: string, role: string, change = {}) => ({
 async function teams(page: Page) {
   await routeAdmin(page);
   const asked: URLSearchParams[] = [];
-  await page.route(/\/api\/admin\/agent\/teams/, async (route) => {
+  await page.route(/\/api\/v1\/admin\/teams/, async (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
     const found = TEAMS.find(({ id }) => pathname.includes(id));
     if (!found) {
@@ -142,7 +142,7 @@ test('a team keeps its line of states and its ID in place while it is read', asy
   const held = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  await page.route(/api\/admin\/agent\/teams\/ateam_storage/, async (route) => {
+  await page.route(/api\/v1\/admin\/teams\/ateam_storage/, async (route) => {
     await held;
     await route.fallback();
   });

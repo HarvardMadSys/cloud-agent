@@ -153,15 +153,15 @@ class _Page:
 
     async def restore(self, request_id: str = _REQUEST, **body: Any) -> Any:
         return await self.client.post(
-            f"/v1/agent/jobs/{self.job_id}/files/restore",
+            f"/v1/jobs/{self.job_id}/files/restore",
             json={"request_id": request_id, **body},
         )
 
     async def preview(self, **params: Any) -> Any:
-        return await self.client.get(f"/v1/agent/jobs/{self.job_id}/files/restore", params=params)
+        return await self.client.get(f"/v1/jobs/{self.job_id}/files/restore", params=params)
 
     async def listed(self) -> list[dict[str, Any]]:
-        answer = await self.client.get(f"/v1/agent/jobs/{self.job_id}/files/restores")
+        answer = await self.client.get(f"/v1/jobs/{self.job_id}/files/restores")
         assert answer.status_code == 200
         return answer.json()["restores"]
 
@@ -432,7 +432,7 @@ async def test_a_lost_chats_files_can_be_changed_and_no_terminal_opened(page: _P
     page.store.advertised_capabilities.add(LOST_RUN_CLEANUP_CAPABILITY)
     page.job["thread_sandbox"]["context_status"] = "lost"
     page.store.thread_workspace_readiness[page.workspace_id] = False
-    url = f"/v1/agent/jobs/{page.job_id}"
+    url = f"/v1/jobs/{page.job_id}"
     assert (await page.restore()).status_code == 200
     saved = await page.client.put(f"{url}/files?path=a.py", json={"content": "x"})
     assert saved.status_code == 200

@@ -11,11 +11,11 @@ const RAIN = { sky: 'rain', heavy: false, is_day: true, temperature_c: 12, wind_
 /** Serves this weather, and counts how often it is read. */
 async function weather(page: Page, now: object | null = RAIN): Promise<{ reads: number }> {
   const seen = { reads: 0 };
-  await page.route('**/api/v1/agent/config*', async (route) => {
+  await page.route('**/api/v1/config*', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), weather_enabled: true } });
   });
-  await page.route('**/api/v1/agent/weather', (route) => {
+  await page.route('**/api/v1/weather', (route) => {
     seen.reads += 1;
     return route.fulfill({ json: { weather: now } });
   });

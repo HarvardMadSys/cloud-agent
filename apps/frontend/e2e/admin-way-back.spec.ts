@@ -46,7 +46,7 @@ const tasks = Array.from({ length: 250 }, (_, at) => ({
 async function answerTasks(page: Page, ready: (from: number) => Promise<void> = async () => {}) {
   await routeAdmin(page);
   const asked: number[] = [];
-  await page.route('**/api/admin/agent/conversations?*', async (route) => {
+  await page.route('**/api/v1/admin/conversations?*', async (route) => {
     const query = new URL(route.request().url()).searchParams;
     const from = Number(query.get('cursor') ?? 0);
     if (query.get('state') === 'failed') asked.push(from);

@@ -27,7 +27,7 @@ from cloud_agent.profile.user_profile import (
 )
 from cloud_agent.schemas.user_profile import CompanionSpecies, ProfileView
 
-PATH = "/v1/agent/profile"
+PATH = "/v1/profile"
 
 
 @pytest.fixture

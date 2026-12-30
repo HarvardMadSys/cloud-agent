@@ -82,7 +82,7 @@ def _job_body(**overrides: Any) -> dict[str, Any]:
 async def test_plugins_are_retained_and_visible_on_job_reads(
     client: AsyncClient, store: FakeStorage, runtime: str, plugins: list[dict[str, str]]
 ):
-    created = await client.post("/v1/agent/jobs", json=_job_body(runtime=runtime, plugins=plugins))
+    created = await client.post("/v1/jobs", json=_job_body(runtime=runtime, plugins=plugins))
 
     assert created.status_code == 201, created.text
     job_id = created.json()["id"]
@@ -91,7 +91,7 @@ async def test_plugins_are_retained_and_visible_on_job_reads(
         {key: value for key, value in entry.items() if value is not None}
         for entry in created.json()["plugins"]
     ] == plugins
-    detail = await client.get(f"/v1/agent/jobs/{job_id}")
+    detail = await client.get(f"/v1/jobs/{job_id}")
     assert detail.status_code == 200, detail.text
     assert detail.json()["plugins"] == created.json()["plugins"]
 
@@ -109,7 +109,7 @@ async def test_duplicate_plugins_are_refused_before_model_lookup(
 ):
     plugin = {"plugin": "reviewer@team-tools", "marketplace": "owner/plugins"}
     response = await client.post(
-        "/v1/agent/jobs", json=_job_body(plugins=[plugin, plugin], model="no-such-model")
+        "/v1/jobs", json=_job_body(plugins=[plugin, plugin], model="no-such-model")
     )
 
     assert response.status_code == 400, response.text
@@ -121,7 +121,7 @@ async def test_plugin_shape_is_validated_for_the_requested_runtime(
     client: AsyncClient, store: FakeStorage
 ):
     response = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=_job_body(plugins=[{"plugin": "reviewer", "marketplace": "owner/plugins"}]),
     )
 
@@ -135,17 +135,13 @@ async def test_plugin_changes_cannot_reuse_a_submission_key(
 ):
     first_plugins = [{"plugin": "reviewer@team-tools", "marketplace": "owner/plugins"}]
     headers = {"Idempotency-Key": "plugin-submit"}
-    first = await client.post(
-        "/v1/agent/jobs", json=_job_body(plugins=first_plugins), headers=headers
-    )
+    first = await client.post("/v1/jobs", json=_job_body(plugins=first_plugins), headers=headers)
     assert first.status_code == 201, first.text
-    repeated = await client.post(
-        "/v1/agent/jobs", json=_job_body(plugins=first_plugins), headers=headers
-    )
+    repeated = await client.post("/v1/jobs", json=_job_body(plugins=first_plugins), headers=headers)
     assert repeated.status_code == 201, repeated.text
     assert repeated.json()["id"] == first.json()["id"]
     changed = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=_job_body(plugins=[{**first_plugins[0], "marketplace": "owner/another-marketplace"}]),
         headers=headers,
     )
@@ -157,7 +153,7 @@ async def test_the_composer_is_told_which_runtimes_take_connections_and_plugins(
     client: AsyncClient,
 ):
     """A picker built from anything but the create endpoint's rules is decoration."""
-    config = (await client.get("/v1/agent/config")).json()
+    config = (await client.get("/v1/config")).json()
 
     assert config["mcp_runtimes"] == ["claude-code", "codex", "kilo", "opencode", "pi"]
     assert sorted(config["plugin_runtimes"]) == ["claude-code", "codex", "kilo", "opencode", "pi"]
@@ -166,7 +162,7 @@ async def test_the_composer_is_told_which_runtimes_take_connections_and_plugins(
 async def test_omitting_bindings_means_no_connections(client: AsyncClient, store: FakeStorage):
     """Connecting is availability, not consent."""
     store.connect_mcp(user_id=_OWNER)
-    created = await client.post("/v1/agent/jobs", json=_job_body())
+    created = await client.post("/v1/jobs", json=_job_body())
 
     assert created.status_code == 201, created.text
     assert created.json()["mcp_bindings"] == []
@@ -174,9 +170,7 @@ async def test_omitting_bindings_means_no_connections(client: AsyncClient, store
 
 async def test_a_selection_is_stored_with_the_new_job(client: AsyncClient, store: FakeStorage):
     row = store.connect_mcp(user_id=_OWNER, tools=("get_issue",))
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
+    created = await client.post("/v1/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])]))
     assert created.status_code == 201, created.text
     assert "mcp.example.com" not in created.text
 
@@ -191,7 +185,7 @@ async def test_new_jobs_cannot_store_ambiguous_mcp_aliases(client, store, explic
     selections = [_binding(first["id"]), _binding(second["id"])]
     for selection in selections:
         selection["alias"] = "github" if explicit else None
-    created = await client.post("/v1/agent/jobs", json=_job_body(mcp_bindings=selections))
+    created = await client.post("/v1/jobs", json=_job_body(mcp_bindings=selections))
     if explicit:
         assert created.status_code == 400
         assert "more than one connection" in created.text
@@ -216,7 +210,7 @@ async def test_new_jobs_honor_mcp_resource_and_prompt_only_selections(
     connection = store.connect_mcp(user_id=_OWNER)
     store.mcp_capabilities[connection["id"]][surface] = [{"name": "docs"}]
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=_job_body(
             mcp_bindings=[
                 {
@@ -245,7 +239,7 @@ async def test_a_server_whose_tools_are_not_known_yet_can_be_turned_on_asking_fi
     """A program in the chat's sandbox lists its tools only once a chat started it."""
     program = store.connect_mcp(user_id=_OWNER, label="Fetch", template=None, tools=())
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=_job_body(mcp_bindings=[_binding(program["id"], tools={}, use_defaults=True)]),
     )
     assert created.status_code == 201, created.text
@@ -254,7 +248,7 @@ async def test_a_server_whose_tools_are_not_known_yet_can_be_turned_on_asking_fi
     assert binding["rules"] == {}
 
     off = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(program["id"], tools={})])
+        "/v1/jobs", json=_job_body(mcp_bindings=[_binding(program["id"], tools={})])
     )
     assert off.status_code == 201, off.text
     (binding,) = store.mcp_bindings[off.json()["thread_id"]]
@@ -267,10 +261,8 @@ async def test_naming_a_connection_the_caller_does_not_own_is_refused_at_creatio
     """Refused in the same words as one that does not exist."""
     theirs = store.connect_mcp(user_id=_OTHER, token="ghu_someone_elses_secret")
 
-    owned = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(theirs["id"])])
-    )
-    missing = await client.post("/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(9999)]))
+    owned = await client.post("/v1/jobs", json=_job_body(mcp_bindings=[_binding(theirs["id"])]))
+    missing = await client.post("/v1/jobs", json=_job_body(mcp_bindings=[_binding(9999)]))
 
     assert owned.status_code == 400
     assert (
@@ -286,7 +278,7 @@ async def test_an_unknown_tool_selection_is_refused_at_creation(
     """A selection naming a tool the server does not offer is a refusal."""
     row = store.connect_mcp(user_id=_OWNER, tools=("get_issue",))
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=_job_body(mcp_bindings=[_binding(row["id"], tools={"delete_repo": "allow"})]),
     )
 
@@ -304,9 +296,7 @@ async def test_a_connection_that_cannot_be_used_is_refused_with_its_reason(
         expires_at=datetime.now(UTC) - timedelta(minutes=1),
     )
 
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
+    created = await client.post("/v1/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])]))
     assert created.status_code == 400
     assert "expired" in created.text
 
@@ -316,16 +306,14 @@ async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
 ):
     """One disconnected integration must not prevent unrelated conversation work."""
     row = store.connect_mcp(user_id=_OWNER, label="GitHub")
-    created = await client.post(
-        "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
-    )
+    created = await client.post("/v1/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])]))
     job_id = created.json()["id"]
     assert created.json()["mcp_bindings"][0]["connection_id"] == row["id"]
     assert (
         await store.mcp.disconnect_mcp_connection(connection_id=row["id"], user_id=_OWNER) is True
     )
 
-    job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
+    job = (await client.get(f"/v1/jobs/{job_id}")).json()
     assert job["mcp_bindings"] == [
         {"connection_id": row["id"], "alias": "github", "label": "GitHub"}
     ]
@@ -349,7 +337,7 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
         tools=("read_wiki",),
     )
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=_job_body(
             mcp_bindings=[
                 _binding(github["id"]),
@@ -410,7 +398,7 @@ async def test_web_search_provider_enables_mcp_without_exposing_keys(
         "text_setting",
         lambda key: values[key],
     )
-    created = await client.post("/v1/agent/jobs", json=_job_body(runtime="claude-code"))
+    created = await client.post("/v1/jobs", json=_job_body(runtime="claude-code"))
     assert created.status_code == 201, created.text
 
     body = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()

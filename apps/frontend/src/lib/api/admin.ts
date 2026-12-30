@@ -5,8 +5,8 @@
 import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson, withQuery } from './request';
 
-const HOSTS = '/admin/agent/runner-hosts';
-const RUNTIME_VERSIONS = '/admin/agent/runtime-versions';
+const HOSTS = '/v1/admin/runner-hosts';
+const RUNTIME_VERSIONS = '/v1/admin/runtime-versions';
 
 const hostPath = (host: string, suffix = '') => `${HOSTS}/${encodeURIComponent(host)}${suffix}`;
 
@@ -175,7 +175,7 @@ export async function listAdminAuditLog(
   { target, targetText, setting, ...filters }: AdminAuditLogQuery = {},
   signal?: AbortSignal,
 ): Promise<AdminAuditLogResponse> {
-  const path = withQuery('/admin/agent/audit-log', {
+  const path = withQuery('/v1/admin/audit-log', {
     category: filters.category,
     kind: filters.kind,
     actors: filters.actors === 'all' ? 'all' : undefined,

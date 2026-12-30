@@ -45,7 +45,7 @@ ADMIN_TOKEN_WINDOW = timedelta(days=7)
 STATUS_PAGE_SETTING = "site.status_url"
 
 
-router = admin_router("/admin/agent/overview/security-checks")
+router = admin_router("/v1/admin/overview/security-checks")
 
 
 def _signup(signup_open: bool, policy: SignupPolicy) -> SignupSecurityCheck:

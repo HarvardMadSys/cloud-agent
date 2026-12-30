@@ -92,7 +92,7 @@ class _TeamRoute(SensitiveRoute):
         return None
 
 
-router = APIRouter(prefix="/v1/agent", tags=["teams"], route_class=_TeamRoute)
+router = APIRouter(prefix="/v1", tags=["teams"], route_class=_TeamRoute)
 
 
 def _team(team: TeamRecord) -> TeamResponse:

@@ -12,16 +12,16 @@ import { SETTINGS_TABS, routeSettings } from './settingsFixtures';
 const AHEAD = [
   '/auth/account',
   '/auth/options',
-  '/agent/model-connections',
-  '/agent/memories',
-  '/agent/mcp/connections',
-  '/agent/ssh-servers',
-  '/agent/environments',
+  '/model-connections',
+  '/memories',
+  '/mcp/connections',
+  '/ssh-servers',
+  '/environments',
   // A team's details are shown once all three are answered.
-  '/agent/teams/team-1/members',
-  '/agent/teams/team-1/join-requests',
-  '/agent/teams/team-1/invitations',
-  '/agent/integrations',
+  '/teams/team-1/members',
+  '/teams/team-1/join-requests',
+  '/teams/team-1/invitations',
+  '/integrations',
 ];
 
 /** Opens a page that reads nothing, and waits until the others' reads have been sent. */
@@ -61,7 +61,7 @@ test('each settings page opens with its content, before it has ever been visited
 }) => {
   const reads = await openSettings(page);
   // Usage is not one of them; its reads go with the account menu (`usage.spec.ts`).
-  expect(reads.asked.filter((path) => path.startsWith('/agent/usage/'))).toEqual([]);
+  expect(reads.asked.filter((path) => path.startsWith('/usage/'))).toEqual([]);
   reads.hold();
   for (const { name, answered } of SETTINGS_TABS) {
     await open(page, name);

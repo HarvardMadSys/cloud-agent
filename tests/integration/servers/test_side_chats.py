@@ -22,13 +22,13 @@ async def _side_chat(api: Api, job: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 async def _listed(api: Api, thread_id: str) -> list[dict[str, Any]]:
-    response = await api.client.get(f"/v1/agent/threads/{thread_id}/side-chats")
+    response = await api.client.get(f"/v1/threads/{thread_id}/side-chats")
     assert response.status_code == 200, response.text
     return response.json()["side_chats"]
 
 
 async def _delete(api: Api, thread_id: str) -> None:
-    response = await api.client.post("/v1/agent/sessions/delete", json={"thread_ids": [thread_id]})
+    response = await api.client.post("/v1/sessions/delete", json={"thread_ids": [thread_id]})
     assert response.status_code == 200, response.text
 
 
@@ -64,7 +64,7 @@ async def test_a_listed_side_chat_can_be_stopped_and_deleted(api: Api, host: _Ho
     assert (await api.send(gone["thread_id"], "Look at it")).status_code == 201
 
     [listed] = [c for c in await _listed(api, job["thread_id"]) if c["state"] == "queued"]
-    stopped = await api.client.post(f"/v1/agent/jobs/{listed['job_id']}/cancel")
+    stopped = await api.client.post(f"/v1/jobs/{listed['job_id']}/cancel")
     assert stopped.status_code == 200, stopped.text
     states = {c["thread_id"]: c["state"] for c in await _listed(api, job["thread_id"])}
     assert states == {gone["thread_id"]: "cancelled", kept["thread_id"]: "succeeded"}
@@ -119,7 +119,7 @@ async def test_archived_side_chats_stay_in_the_list(api: Api, host: _Host) -> No
 
     # One by itself, then the other with its conversation.
     for archived in (alone, job):
-        response = await api.client.post(f"/v1/agent/jobs/{archived['id']}/archive")
+        response = await api.client.post(f"/v1/jobs/{archived['id']}/archive")
         assert response.status_code == 200, response.text
         assert {c["thread_id"] for c in await _listed(api, job["thread_id"])} == both
 
@@ -130,7 +130,7 @@ async def test_archived_side_chats_stay_in_the_list(api: Api, host: _Host) -> No
 async def test_the_list_is_only_the_owners(api: Api, host: _Host) -> None:
     job = await _chat(api)
     await _side_chat(api, job, "side")
-    url = f"/v1/agent/threads/{job['thread_id']}/side-chats"
+    url = f"/v1/threads/{job['thread_id']}/side-chats"
     owner = api.app.dependency_overrides[authenticate_agent_owner]()
 
     api.app.dependency_overrides[authenticate_agent_owner] = lambda: {**owner, "user_id": "other"}

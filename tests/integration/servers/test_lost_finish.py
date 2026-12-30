@@ -105,7 +105,7 @@ async def test_a_lost_finish_ends_the_turn_as_decided_and_the_chat_goes_on(api: 
     assert (await _post(api, turn, "finish", _SUCCESS)).status_code == 409
     await _go_on(api)
 
-    ended = (await api.client.get(f"/v1/agent/jobs/{job['id']}")).json()
+    ended = (await api.client.get(f"/v1/jobs/{job['id']}")).json()
     assert (ended["state"], ended["detail"]) == ("succeeded", _SUCCESS["detail"])
     following = (await api.turns(job["thread_id"]))[-1]
     assert (following["task_prompt"], following["state"]) == ("and the docs", "queued")
@@ -233,7 +233,7 @@ async def test_without_an_outcome_that_can_be_read_a_lost_finish_fails_the_turn(
     await _settle(api, turn, **outcome)
     await _lease_ends(api, turn)
     await _reap(api, "failed")
-    ended = (await api.client.get(f"/v1/agent/jobs/{job['id']}")).json()
+    ended = (await api.client.get(f"/v1/jobs/{job['id']}")).json()
     assert (ended["state"], ended["detail"]) == ("failed", _NOT_DECIDED)
 
 
@@ -243,6 +243,6 @@ async def test_the_text_of_an_outcome_is_read_as_that_of_a_finish(api: Api) -> N
     await _settle(api, turn, outcome={"state": "failed", "detail": "one\x00two " + "x" * 5000})
     await _lease_ends(api, turn)
     await _reap(api, "failed")
-    ended = (await api.client.get(f"/v1/agent/jobs/{job['id']}")).json()
+    ended = (await api.client.get(f"/v1/jobs/{job['id']}")).json()
     assert ended["detail"].startswith("one\ufffdtwo x")
     assert len(ended["detail"]) == 4000

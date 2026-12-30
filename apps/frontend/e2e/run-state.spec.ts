@@ -160,7 +160,7 @@ test.describe('in a 1084px window', () => {
     await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
 
-    await page.route('**/api/v1/agent/jobs/source/artifacts/images**', (route) =>
+    await page.route('**/api/v1/jobs/source/artifacts/images**', (route) =>
       route.fulfill({ json: { images: [], truncated: false } }),
     );
     const config = {
@@ -245,7 +245,7 @@ const SIGN_IN_DETAIL =
 const ON_PLAN = { runtime: 'codex', model: 'gpt-5.5', model_connection_id: 'sub_codex' };
 
 async function offerPlan(page: Page) {
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     const plan = {
       id: 'sub_codex',
@@ -313,7 +313,7 @@ for (const { seconds, clock } of [
     };
     const config = { jobs: { source } };
     await configure(request, config);
-    await page.route('**/api/v1/agent/jobs/source/artifacts/images**', (route) =>
+    await page.route('**/api/v1/jobs/source/artifacts/images**', (route) =>
       route.fulfill({ json: { images: [], truncated: false } }),
     );
     await page.goto('/source');

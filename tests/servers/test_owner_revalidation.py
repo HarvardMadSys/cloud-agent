@@ -236,8 +236,8 @@ MACHINE_GATES = (authenticate_host,)
 PUBLIC_ROUTES = {
     ("GET", "/healthz"): "liveness only; it reads nothing about anyone",
     ("GET", "/readyz"): "says whether the service is ready, naming a check and nothing else",
-    ("GET", "/v1/agent/site-config"): "the deployment's public appearance, read before sign-in",
-    ("GET", "/v1/agent/site-config/photos/{digest}"): (
+    ("GET", "/v1/site-config"): "the deployment's public appearance, read before sign-in",
+    ("GET", "/v1/site-config/photos/{digest}"): (
         "a photo of the public Team page, read before sign-in"
     ),
     ("POST", "/v1/session/logout"): "only ends the session it was sent with",
@@ -250,7 +250,7 @@ PUBLIC_ROUTES = {
     ("GET", "/docs"): "the API reference page, served only while api_docs is on",
     ("GET", "/docs/oauth2-redirect"): "the reference page's redirect, only while api_docs is on",
     ("GET", "/redoc"): "the API reference page, served only while api_docs is on",
-    ("GET", "/v1/agent/mcp/oauth/callback/{provider}"): (
+    ("GET", "/v1/mcp/oauth/callback/{provider}"): (
         "finishes only the OAuth flow the signed-in account started"
     ),
     # Accounts. Sign-in and recovery run before there is a session.
@@ -373,12 +373,12 @@ async def test_every_route_a_session_can_reach_revalidates():
     # The walk is not answering an empty question: owner reads and writes from
     # surfaces mounted in different places are all in it.
     for expected in (
-        ("POST", "/v1/agent/jobs"),
-        ("GET", "/v1/agent/jobs/{job_id}"),
-        ("GET", "/v1/agent/mcp/connections"),
-        ("GET", "/v1/agent/jobs/{job_id}/usage"),
-        ("GET", "/v1/agent/skills"),
-        ("POST", "/v1/agent/uploads"),
+        ("POST", "/v1/jobs"),
+        ("GET", "/v1/jobs/{job_id}"),
+        ("GET", "/v1/mcp/connections"),
+        ("GET", "/v1/jobs/{job_id}/usage"),
+        ("GET", "/v1/skills"),
+        ("POST", "/v1/uploads"),
     ):
         assert expected in served, f"{expected} is not served; the walk cannot see it"
     stale = sorted(set(PUBLIC_ROUTES) - served)
@@ -394,7 +394,7 @@ async def test_every_route_a_session_can_reach_revalidates():
 def _probe_app() -> FastAPI:
     app = FastAPI()
 
-    @app.get("/v1/agent/stale-session")
+    @app.get("/v1/stale-session")
     async def stale_session(user: dict[str, Any] = Depends(authenticate_agent_owner)):
         return user
 
@@ -403,7 +403,7 @@ def _probe_app() -> FastAPI:
 
     impostor.__name__ = require_agent_owner.__name__
 
-    @app.post("/v1/agent/impostor", dependencies=[Depends(impostor)])
+    @app.post("/v1/impostor", dependencies=[Depends(impostor)])
     async def impersonated():
         return {}
 
@@ -425,9 +425,9 @@ async def test_the_walk_sees_a_read_a_name_and_a_mention_for_what_they_are():
     unguarded = _unguarded(_flatten(_probe_app().routes))
 
     assert sorted(unguarded) == [
-        "GET /v1/agent/stale-session",
-        "POST /v1/agent/impostor",
+        "GET /v1/stale-session",
         "POST /v1/agent/worker/jobs/{job_id}/mentioned",
+        "POST /v1/impostor",
     ]
 
 

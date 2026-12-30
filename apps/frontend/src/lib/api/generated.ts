@@ -1076,7 +1076,7 @@ export interface ApiSchemas {
     goal_limits?: ApiSchemas['GoalLimits'];
     /** Runtimes that can work toward a goal; a goal on any other is refused. */
     goal_runtimes?: string[];
-    /** Whether `/v1/agent/model-connections/kept-models` may have models to add. */
+    /** Whether `/v1/model-connections/kept-models` may have models to add. */
     kept_models?: boolean;
     /** Runtimes whose owner sign-in this deployment keeps across chats. */
     kept_sign_in_runtimes?: string[];
@@ -1115,7 +1115,7 @@ export interface ApiSchemas {
     vscode_enabled?: boolean;
     /** The VS Code extensions an owner may install: `publisher.name`, `publisher` or `*`. */
     vscode_extensions?: string[];
-    /** Whether `GET /v1/agent/weather` may have weather for the mascot to show. */
+    /** Whether `GET /v1/weather` may have weather for the mascot to show. */
     weather_enabled?: boolean;
   };
   /** One conversation, with its canonical title and latest run. */
@@ -5680,7 +5680,7 @@ export interface ApiSchemas {
   };
   /** Whether a task started now would start as usual. */
   ServiceLoadResponse: {
-    /** `normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower. */
+    /** `normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower. */
     level: 'normal' | 'busy' | 'full';
   };
   /** Where the time of a turn's attempts went, as far as it was recorded. */

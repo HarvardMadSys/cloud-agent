@@ -170,10 +170,10 @@ test('measurement is turned on in a dialog, by keyboard, for a server that was c
   let answered: object | null = null;
   const sent: unknown[] = [];
   await routeMeasurements(page);
-  await page.route('**/api/admin/agent/profiling-control', (route) =>
+  await page.route('**/api/v1/admin/profiling-control', (route) =>
     answered ? route.fulfill({ json: answered }) : route.fallback(),
   );
-  await page.route('**/api/admin/agent/profiling-runs', (route) => {
+  await page.route('**/api/v1/admin/profiling-runs', (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     sent.push(route.request().postDataJSON());
     answered = COLLECTING;

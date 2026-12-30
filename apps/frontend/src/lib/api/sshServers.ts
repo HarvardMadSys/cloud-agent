@@ -1,7 +1,7 @@
 import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, requestOk } from './request';
 
-const SSH = '/v1/agent/ssh-servers';
+const SSH = '/v1/ssh-servers';
 
 /** `status` is `ready` once a check confirmed its host key and logged in (schema: any string). */
 export type SshServerApi = Omit<ApiSchemas['SshServerView'], 'status'> & {

@@ -163,7 +163,7 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
     'fig.pdf': { content_base64: bytes.toString('base64'), size: bytes.length, binary: true },
     'paper.pdf': { content: null, size: 2_000_000, binary: false, truncated: true },
   });
-  await page.route('**/api/v1/agent/jobs/source/files/download**', (route) =>
+  await page.route('**/api/v1/jobs/source/files/download**', (route) =>
     route.fulfill({ body: bytes, contentType: 'application/octet-stream' }),
   );
   expect(loaded.filter((path) => path.includes('pdf.worker'))).toEqual([]);

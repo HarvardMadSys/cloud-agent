@@ -16,7 +16,7 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application.compute.service_load import ServiceLoadReader
 from cloud_agent.domain.agent_access import AgentAccess
 
-PATH = "/v1/agent/service-load"
+PATH = "/v1/service-load"
 
 
 @pytest.fixture()

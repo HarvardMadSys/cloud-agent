@@ -142,7 +142,7 @@ class _Service:
         """The request that makes ``change`` for this user, once what it needs is stored."""
         store = self.storage.source_control
         provider, action = change.split("-")
-        path = f"/v1/agent/integrations/{provider}"
+        path = f"/v1/integrations/{provider}"
         request: dict[str, Any] = {"headers": {"X-User": user_id}}
         if action == "connect":
             if provider == "github":

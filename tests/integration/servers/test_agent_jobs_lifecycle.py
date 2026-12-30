@@ -129,7 +129,7 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     client, store, pool = api
 
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "task_prompt": "slow task", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
@@ -182,7 +182,7 @@ async def test_a_turn_waits_unspent_while_its_host_refuses_the_credential(api, m
     """From the claim that found it out to the claim after the host's update."""
     client, store, pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "task_prompt": "go on", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
@@ -232,7 +232,7 @@ async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api)
     """One request, the real fence and store: in order, and sent again whole without duplicates."""
     client, _store, pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection(
             {"repo": "owner/name", "task_prompt": "batched task", "model": "glm-5.1"}
         ),
@@ -277,7 +277,7 @@ async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, m
     """A real maintenance query blocked on PostgreSQL cannot hold up lease recovery."""
     client, store, pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection(
             {"repo": "owner/name", "task_prompt": "lock test", "model": _TEST_MODEL}
         ),
@@ -375,7 +375,7 @@ async def test_a_claim_the_database_holds_up_goes_back_to_the_queue(api, monkeyp
     client, _store, pool = api
     monkeypatch.setattr(worker, "CLAIM_HAND_OVER_DEADLINE_S", 1.0)
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "task_prompt": "slow", "model": _TEST_MODEL}),
     )
     job_id = created.json()["id"]
@@ -400,7 +400,7 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
     client, _store, pool = api
 
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
@@ -412,7 +412,7 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
         return {"event_type": "message", "payload": {"text": f"part {seq}"}, "event_seq": seq}
 
     answers = [await client.post(batch, json={"events": [message(1)]}, headers=auth)]
-    cancel = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    cancel = await client.post(f"/v1/jobs/{job_id}/cancel")
     assert cancel.status_code == 200
     assert cancel.json()["state"] == "running"
     assert cancel.json()["cancel_requested"] is True
@@ -429,14 +429,14 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
         f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "cancelled"}, headers=auth
     )
     assert finish.status_code == 200
-    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
+    assert (await client.get(f"/v1/jobs/{job_id}")).json()["state"] == "cancelled"
 
 
 async def test_a_success_reported_before_settlement_is_refused_and_changes_nothing(api):
     """The turn stays with its host, which can still finish it another way."""
     client, _store, _pool = api
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection({"repo": "owner/name", "task_prompt": "early", "model": _TEST_MODEL}),
     )
     job_id = created.json()["id"]
@@ -448,6 +448,6 @@ async def test_a_success_reported_before_settlement_is_refused_and_changes_nothi
 
     assert early.status_code == 409, early.text
     assert early.json()["detail"]["error"]["type"] == "turn_not_settled"
-    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "running"
+    assert (await client.get(f"/v1/jobs/{job_id}")).json()["state"] == "running"
     failed = await client.post(finish, json={"state": "failed"}, headers=auth)
     assert failed.status_code == 200, failed.text

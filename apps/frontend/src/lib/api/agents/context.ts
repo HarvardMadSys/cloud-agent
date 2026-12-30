@@ -42,7 +42,7 @@ export function getAgentThreadContext(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<ThreadContextApi | null> {
-  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context`, signal);
+  return getJsonOrNull(`/v1/jobs/${encodeURIComponent(jobId)}/thread/context`, signal);
 }
 
 export interface NativeSnapshotCategoryApi {
@@ -98,7 +98,7 @@ export function getRequestComposition(
   signal?: AbortSignal,
 ): Promise<RequestCompositionApi | null> {
   return getJsonOrNull(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/requests/${encodeURIComponent(spanId)}`,
+    `/v1/jobs/${encodeURIComponent(jobId)}/thread/context/requests/${encodeURIComponent(spanId)}`,
     signal,
   );
 }
@@ -110,7 +110,7 @@ export function getCarriedContent(
   offset = 0,
 ): Promise<CarriedContentApi | null> {
   return getJsonOrNull(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/content/${encodeURIComponent(spanId)}/${side}?offset=${offset}`,
+    `/v1/jobs/${encodeURIComponent(jobId)}/thread/context/content/${encodeURIComponent(spanId)}/${side}?offset=${offset}`,
   );
 }
 
@@ -118,7 +118,7 @@ export function getThreadContextTiming(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<ThreadTimingApi | null> {
-  return getJsonOrNull(`/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/timing`, signal);
+  return getJsonOrNull(`/v1/jobs/${encodeURIComponent(jobId)}/thread/context/timing`, signal);
 }
 
 export function getThreadContextDna(
@@ -128,7 +128,7 @@ export function getThreadContextDna(
   signal?: AbortSignal,
 ): Promise<DnaBandsApi | null> {
   return getJsonOrNull(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/dna?from=${from}&to=${to}`,
+    `/v1/jobs/${encodeURIComponent(jobId)}/thread/context/dna?from=${from}&to=${to}`,
     signal,
   );
 }

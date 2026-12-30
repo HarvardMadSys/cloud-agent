@@ -5,7 +5,7 @@ import { expect, test } from './network-change';
 
 // The pages behind the server settings: Cloud accounts, SSH keys and Server setup.
 
-const ADMIN = '**/api/admin/agent';
+const ADMIN = '**/api/v1/admin';
 
 const connection = (index: number, provider_id: string) => ({
   id: `connection-${provider_id}-${index}`,

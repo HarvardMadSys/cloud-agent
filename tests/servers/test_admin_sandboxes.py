@@ -36,7 +36,7 @@ from cloud_agent_shared.contract.call import NoFields
 from cloud_agent_shared.contract.manager_host import InventoryRequest
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
-PREFIX = "/admin/agent/sandboxes"
+PREFIX = "/v1/admin/sandboxes"
 
 
 def sandbox():

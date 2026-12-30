@@ -1,7 +1,7 @@
 import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, requestOk } from './request';
 
-const TEAMS = '/v1/agent/teams';
+const TEAMS = '/v1/teams';
 
 type TeamRole = ApiSchemas['TeamResponse']['role'];
 
@@ -125,12 +125,11 @@ export async function decideJoinRequest(
 }
 
 export async function claimInvitation(token: string): Promise<OwnJoinRequest> {
-  return requestJson('/v1/agent/team-invitations/claim', jsonRequest('POST', { token }));
+  return requestJson('/v1/team-invitations/claim', jsonRequest('POST', { token }));
 }
 
 export async function listOwnJoinRequests(signal?: AbortSignal): Promise<OwnJoinRequest[]> {
-  return (await getJson<{ requests: OwnJoinRequest[] }>('/v1/agent/team-join-requests', signal))
-    .requests;
+  return (await getJson<{ requests: OwnJoinRequest[] }>('/v1/team-join-requests', signal)).requests;
 }
 
 /**

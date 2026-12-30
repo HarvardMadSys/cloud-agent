@@ -1178,7 +1178,7 @@ async def test_the_team_pages_say_when_its_owner_may_no_longer_use_agent(env, po
     async with _client(env) as http:
 
         async def owners() -> list[tuple[str, str | None]]:
-            listed = await http.get("/admin/agent/teams", headers=_ADMIN)
+            listed = await http.get("/v1/admin/teams", headers=_ADMIN)
             assert listed.status_code == 200, listed.text
             return [(team["id"], team["owner_standing"]) for team in listed.json()["teams"]]
 
@@ -1186,7 +1186,7 @@ async def test_the_team_pages_say_when_its_owner_may_no_longer_use_agent(env, po
         assert (await _admin(http, env, owner, "suspend")).status_code == 200
         assert (await _admin(http, env, member, "revoke")).status_code == 200
         assert await owners() == [("team-lab", "suspended")]
-        page = await http.get("/admin/agent/teams/team-lab", headers=_ADMIN)
+        page = await http.get("/v1/admin/teams/team-lab", headers=_ADMIN)
         assert page.json()["team"]["owner_standing"] == "suspended"
         assert [(m["user_id"], m["role"], m["standing"]) for m in page.json()["members"]] == [
             (owner, "owner", "suspended"),

@@ -26,7 +26,7 @@ async def creating(client, repo, **creation):
 
 
 async def listed(client):
-    servers = (await client.get("/admin/agent/servers", headers=ADMIN)).json()
+    servers = (await client.get("/v1/admin/servers", headers=ADMIN)).json()
     [server] = servers["allocations"]
     return server
 

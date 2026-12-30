@@ -34,7 +34,7 @@ def _row(bucket_at: datetime) -> dict[str, Any]:
 async def test_capacity_history_of_an_unknown_host_is_not_found(client):
     async_client, _store = client
     response = await async_client.get(
-        "/admin/agent/runner-hosts/nobody/capacity-history", headers=ADMIN
+        "/v1/admin/runner-hosts/nobody/capacity-history", headers=ADMIN
     )
     assert response.status_code == 404
 
@@ -45,7 +45,7 @@ async def test_capacity_history_refuses_a_range_it_does_not_serve(client):
     await _enroll(async_client, store)
 
     response = await async_client.get(
-        "/admin/agent/runner-hosts/runner-a/capacity-history?range=7d", headers=ADMIN
+        "/v1/admin/runner-hosts/runner-a/capacity-history?range=7d", headers=ADMIN
     )
 
     assert response.status_code == 422
@@ -60,7 +60,7 @@ async def test_capacity_history_returns_an_explicit_gap_per_missing_minute(clien
     store.history["runner-a"] = [_row(until - timedelta(minutes=3))]
 
     response = await async_client.get(
-        "/admin/agent/runner-hosts/runner-a/capacity-history?range=1h", headers=ADMIN
+        "/v1/admin/runner-hosts/runner-a/capacity-history?range=1h", headers=ADMIN
     )
 
     assert response.status_code == 200
@@ -86,7 +86,7 @@ async def test_capacity_history_answers_only_the_points_a_client_lacks(client):
     await _enroll(async_client, store)
     until = datetime.now(UTC).replace(second=0, microsecond=0)
     store.history["runner-a"] = [_row(until - timedelta(minutes=ago)) for ago in range(1441)]
-    path = "/admin/agent/runner-hosts/runner-a/capacity-history"
+    path = "/v1/admin/runner-hosts/runner-a/capacity-history"
 
     async def read(**params: str):
         response = await async_client.get(path, params={"range": "24h", **params}, headers=ADMIN)
@@ -114,7 +114,7 @@ async def test_capacity_history_refuses_a_time_without_its_zone(client):
     await _enroll(async_client, store)
 
     response = await async_client.get(
-        "/admin/agent/runner-hosts/runner-a/capacity-history?points_since=2026-09-11T12:00:00",
+        "/v1/admin/runner-hosts/runner-a/capacity-history?points_since=2026-09-11T12:00:00",
         headers=ADMIN,
     )
 

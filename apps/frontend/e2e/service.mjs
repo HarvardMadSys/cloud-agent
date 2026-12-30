@@ -21,40 +21,40 @@ const connection = {
  * (`settingsFixtures.ts`, `usageFixtures.ts`, `adminTabFixtures.ts`).
  */
 const READ_AHEAD = new Set([
-  '/admin/agent/admin-tokens',
-  '/admin/agent/audit-log',
-  '/admin/agent/compute-autoscaling/cloudlab',
-  '/admin/agent/compute-connections',
-  '/admin/agent/compute-operations',
-  '/admin/agent/compute-providers',
-  '/admin/agent/configuration',
-  '/admin/agent/configuration/history',
-  '/admin/agent/conversations',
-  '/admin/agent/database-backup',
-  '/admin/agent/database/tables',
-  '/admin/agent/operator-model-connections',
-  '/admin/agent/overview',
-  '/admin/agent/overview/security-checks',
-  '/admin/agent/runner-hosts',
-  '/admin/agent/sandboxes',
-  '/admin/agent/servers',
-  '/admin/agent/startups',
-  '/admin/agent/teams',
+  '/v1/admin/admin-tokens',
+  '/v1/admin/audit-log',
+  '/v1/admin/compute-autoscaling/cloudlab',
+  '/v1/admin/compute-connections',
+  '/v1/admin/compute-operations',
+  '/v1/admin/compute-providers',
+  '/v1/admin/configuration',
+  '/v1/admin/configuration/history',
+  '/v1/admin/conversations',
+  '/v1/admin/database-backup',
+  '/v1/admin/database/tables',
+  '/v1/admin/operator-model-connections',
+  '/v1/admin/overview',
+  '/v1/admin/overview/security-checks',
+  '/v1/admin/runner-hosts',
+  '/v1/admin/sandboxes',
+  '/v1/admin/servers',
+  '/v1/admin/startups',
+  '/v1/admin/teams',
   '/v1/admin/account-mail',
   '/v1/admin/accounts',
   '/v1/admin/accounts/listed-administrators',
   '/v1/admin/accounts/lookup',
   '/v1/auth/account',
   '/v1/auth/options',
-  '/v1/agent/integrations',
-  '/v1/agent/memories',
-  '/v1/agent/memories/projects',
-  '/v1/agent/teams',
-  '/v1/agent/team-join-requests',
-  '/v1/agent/usage/containers',
-  '/v1/agent/usage/resources',
-  '/v1/agent/usage/tokens',
-  '/v1/agent/usage/context',
+  '/v1/integrations',
+  '/v1/memories',
+  '/v1/memories/projects',
+  '/v1/teams',
+  '/v1/team-join-requests',
+  '/v1/usage/containers',
+  '/v1/usage/resources',
+  '/v1/usage/tokens',
+  '/v1/usage/context',
 ]);
 
 function job(id, prompt = id) {
@@ -187,7 +187,7 @@ export function createFixture() {
       changesLive: false,
       // For how long the change stream's hello says that nothing changed; left out while unset.
       changesQuietMs: undefined,
-      // What `/v1/agent/service-load` answers; a spec sets it with `configure`.
+      // What `/v1/service-load` answers; a spec sets it with `configure`.
       serviceLoad: 'normal',
       unknown: [],
     };
@@ -358,7 +358,7 @@ export function createFixture() {
         id: 'browser-owner',
         agent_access: { allowed: true, permissions: ['agent.use'] },
       });
-    else if (api === '/v1/agent/config')
+    else if (api === '/v1/config')
       json(res, {
         skill_limits: {
           max_selected: 16,
@@ -400,7 +400,7 @@ export function createFixture() {
     else if (api === '/v1/auth/account/locale' && req.method === 'PUT')
       json(res, { locale: null, chosen_at: null });
     // Read again after a save of its names and links: they are as the server was started with.
-    else if (api === '/v1/agent/site-config')
+    else if (api === '/v1/site-config')
       json(res, {
         branding: {
           appName: 'Browser Regression Fixture',
@@ -412,9 +412,8 @@ export function createFixture() {
         },
         content: { sourceUrl: '', team: [] },
       });
-    else if (api === '/v1/agent/branches')
-      json(res, { branches: ['main'], default_branch: 'main' });
-    else if (api === '/v1/agent/profile')
+    else if (api === '/v1/branches') json(res, { branches: ['main'], default_branch: 'main' });
+    else if (api === '/v1/profile')
       json(res, {
         email: 'browser@example.invalid',
         first_name: 'Browser',
@@ -426,9 +425,9 @@ export function createFixture() {
         revision: 1,
       });
     // Read ahead for a newcomer. A spec that opens the shelf brings its own pictures.
-    else if (api === '/v1/agent/profile/companions') json(res, { companions: [] });
-    else if (api === '/v1/agent/insights') json(res, { avatar: null, suggestions: [] });
-    else if (api === '/v1/agent/queue-status')
+    else if (api === '/v1/profile/companions') json(res, { companions: [] });
+    else if (api === '/v1/insights') json(res, { avatar: null, suggestions: [] });
+    else if (api === '/v1/queue-status')
       json(res, {
         stalled: null,
         at_running_turn_cap: false,
@@ -437,8 +436,8 @@ export function createFixture() {
         waits_for_disk_space: false,
         sandbox_restore_failed: false,
       });
-    else if (api === '/v1/agent/service-load') json(res, { level: state.serviceLoad });
-    else if (api === '/admin/agent/queue-status')
+    else if (api === '/v1/service-load') json(res, { level: state.serviceLoad });
+    else if (api === '/v1/admin/queue-status')
       json(res, {
         alarm: '',
         queue: {},
@@ -446,21 +445,21 @@ export function createFixture() {
         removed_servers: [],
         checked_at: new Date().toISOString(),
       });
-    else if (api === '/v1/agent/skills') json(res, { skills: [] });
-    else if (api === '/v1/agent/ssh-servers') json(res, { servers: [] });
-    else if (api === '/v1/agent/subscription-logins') json(res, { kept: [] });
-    else if (api === '/v1/agent/model-connections' && req.method === 'GET')
+    else if (api === '/v1/skills') json(res, { skills: [] });
+    else if (api === '/v1/ssh-servers') json(res, { servers: [] });
+    else if (api === '/v1/subscription-logins') json(res, { kept: [] });
+    else if (api === '/v1/model-connections' && req.method === 'GET')
       json(res, {
         configured: true,
         enabled: true,
         max_models: 16,
         connections: [],
       });
-    else if (api === '/v1/agent/model-connections/kept-models') json(res, { offers: [] });
-    else if (api === '/v1/agent/mcp/connections') json(res, { connections: [] });
-    else if (api === '/v1/agent/environments')
+    else if (api === '/v1/model-connections/kept-models') json(res, { offers: [] });
+    else if (api === '/v1/mcp/connections') json(res, { connections: [] });
+    else if (api === '/v1/environments')
       json(res, { environments: [], globals: globalEnvironment, snapshots_enabled: false });
-    else if (api === '/v1/agent/projects')
+    else if (api === '/v1/projects')
       json(res, {
         projects: [
           {
@@ -473,7 +472,7 @@ export function createFixture() {
           },
         ],
       });
-    else if (api === '/v1/agent/conversations/read-receipts') {
+    else if (api === '/v1/conversations/read-receipts') {
       const changed = [];
       if (req.method === 'POST') {
         for (const receipt of (await body(req)).receipts) {
@@ -497,7 +496,7 @@ export function createFixture() {
         next_cursor: null,
         sync_cursor: req.method === 'POST' ? null : String(state.readRevision),
       });
-    } else if (api === '/v1/agent/conversations')
+    } else if (api === '/v1/conversations')
       json(res, {
         conversations: [...state.jobs.values()].map((item) => ({
           job: item,
@@ -508,7 +507,7 @@ export function createFixture() {
         })),
         next_cursor: null,
       });
-    else if (api === '/v1/agent/jobs' && req.method === 'POST') {
+    else if (api === '/v1/jobs' && req.method === 'POST') {
       const input = await body(req);
       const key = req.headers['idempotency-key'];
       const fingerprint = JSON.stringify(input);
@@ -542,8 +541,8 @@ export function createFixture() {
           res.end('{');
         } else json(res, value, 201);
       }
-    } else if (/^\/v1\/agent\/jobs\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
-      const source = state.jobs.get(api.split('/')[4]);
+    } else if (/^\/v1\/jobs\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
+      const source = state.jobs.get(api.split('/')[3]);
       const own = (await body(req)).workspace === 'own';
       const id = `fork-${state.forks.length + 1}`;
       const value = {
@@ -559,11 +558,11 @@ export function createFixture() {
       state.forks.push(value.id);
       if (state.delayFork) held.set('fork', { res, value });
       else json(res, value, 201);
-    } else if (/^\/v1\/agent\/jobs\/[^/]+$/.test(api)) {
+    } else if (/^\/v1\/jobs\/[^/]+$/.test(api)) {
       const value = state.jobs.get(api.split('/').at(-1));
       json(res, value ?? { detail: 'Unknown job' }, value ? 200 : 404);
-    } else if (/^\/v1\/agent\/threads\/[^/]+\/messages$/.test(api) && req.method === 'POST') {
-      const threadId = api.split('/')[4];
+    } else if (/^\/v1\/threads\/[^/]+\/messages$/.test(api) && req.method === 'POST') {
+      const threadId = api.split('/')[3];
       const input = await body(req);
       const key = req.headers['idempotency-key'];
       const fingerprint = JSON.stringify(input);
@@ -603,8 +602,8 @@ export function createFixture() {
         commit();
         json(res, value, 201);
       }
-    } else if (/^\/v1\/agent\/threads\/[^/]+\/messages$/.test(api)) {
-      const threadId = api.split('/')[4];
+    } else if (/^\/v1\/threads\/[^/]+\/messages$/.test(api)) {
+      const threadId = api.split('/')[3];
       const value = turnsOf(state.jobs, threadId).at(-1);
       json(res, {
         thread_id: threadId,
@@ -614,14 +613,13 @@ export function createFixture() {
         latest_turn_no: value.turn_no,
         latest_job_state: value.state,
       });
-    } else if (/^\/v1\/agent\/mcp\/threads\/[^/]+\/bindings$/.test(api))
-      json(res, { bindings: [] });
-    else if (/^\/v1\/agent\/jobs\/[^/]+\/usage$/.test(api)) {
-      const id = api.split('/')[4];
+    } else if (/^\/v1\/mcp\/threads\/[^/]+\/bindings$/.test(api)) json(res, { bindings: [] });
+    else if (/^\/v1\/jobs\/[^/]+\/usage$/.test(api)) {
+      const id = api.split('/')[3];
       json(res, usage(state.usage[id], state.usageSource[id]));
-    } else if (/^\/v1\/agent\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
-      const queued = state.jobs.get(api.split('/')[4])?.state === 'queued';
-      const changes = queued ? [] : (state.changes[api.split('/')[4]] ?? []);
+    } else if (/^\/v1\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
+      const queued = state.jobs.get(api.split('/')[3])?.state === 'queued';
+      const changes = queued ? [] : (state.changes[api.split('/')[3]] ?? []);
       json(res, {
         available: !queued,
         revision: queued ? null : 'a'.repeat(64),
@@ -629,8 +627,8 @@ export function createFixture() {
         changes,
         change_count: changes.length,
       });
-    } else if (/^\/v1\/agent\/jobs\/[^/]+\/git$/.test(api)) {
-      const changes = state.changes[api.split('/')[4]] ?? [];
+    } else if (/^\/v1\/jobs\/[^/]+\/git$/.test(api)) {
+      const changes = state.changes[api.split('/')[3]] ?? [];
       json(res, {
         available: true,
         revision: 'a'.repeat(64),
@@ -640,11 +638,11 @@ export function createFixture() {
         patch: changes.map(({ path }) => `diff --git a/${path} b/${path}`).join('\n'),
         commits: [],
       });
-    } else if (/\/thread$/.test(api) && !state.jobs.has(api.split('/')[4])) {
+    } else if (/\/thread$/.test(api) && !state.jobs.has(api.split('/')[3])) {
       // A row a test lists by itself, whose conversation the task list reads ahead.
       json(res, { detail: 'Unknown job' }, 404);
     } else if (/\/thread$/.test(api)) {
-      const value = state.jobs.get(api.split('/')[4]);
+      const value = state.jobs.get(api.split('/')[3]);
       const jobs = turnsOf(state.jobs, value.thread_id);
       const thread = {
         thread_id: value.thread_id,
@@ -664,7 +662,7 @@ export function createFixture() {
         held.set('thread', { res, value: thread });
       } else json(res, thread);
     } else if (/\/thread\/trajectory$/.test(api)) {
-      const value = state.jobs.get(api.split('/')[4]);
+      const value = state.jobs.get(api.split('/')[3]);
       const after = Number(url.searchParams.get('after') ?? 0);
       const attempts = attemptsOf(turnsOf(state.jobs, value?.thread_id))
         .filter(({ head }) => head.attempt_id > after)
@@ -675,7 +673,7 @@ export function createFixture() {
     } else if (/\/attempts\/\d+\/records$/.test(api)) {
       const after = Number(url.searchParams.get('after') ?? 0);
       const spans = url.searchParams.getAll('span').map(Number);
-      const { records } = state.attempts.get(Number(api.split('/')[6])) ?? { records: [] };
+      const { records } = state.attempts.get(Number(api.split('/')[5])) ?? { records: [] };
       const asked = records.filter(
         ({ seq, no }) => seq > after && (spans.length === 0 || spans.includes(no)),
       );
@@ -721,8 +719,8 @@ export function createFixture() {
     } else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
       state.terminalStreams += 1;
       stream(req, res);
-    } else if (/^\/v1\/agent\/jobs\/[^/]+\/trajectory\/stream$/.test(api)) {
-      const id = api.split('/')[4];
+    } else if (/^\/v1\/jobs\/[^/]+\/trajectory\/stream$/.test(api)) {
+      const id = api.split('/')[3];
       const [attempt, seq] = url.searchParams.get('after').split('.').map(Number);
       const records = attemptsOf([state.jobs.get(id)])
         .flatMap((held) => held.records)
@@ -731,7 +729,7 @@ export function createFixture() {
       streamsOf(id).set(res, {});
       req.on('close', () => streamsOf(id).delete(res));
       tellTurn(id, records, [res]);
-    } else if (api === '/v1/agent/changes')
+    } else if (api === '/v1/changes')
       stream(
         req,
         res,
@@ -740,9 +738,9 @@ export function createFixture() {
           : undefined,
         changeStreams,
       );
-    else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
+    else if (/^\/v1\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
       json(res, { questions: [] });
-    else if (/^\/v1\/agent\/threads\/[^/]+\/side-chats$/.test(api) && req.method === 'GET')
+    else if (/^\/v1\/threads\/[^/]+\/side-chats$/.test(api) && req.method === 'GET')
       json(res, { side_chats: [] });
     else if (/\/stream$/.test(api)) stream(req, res);
     else if (READ_AHEAD.has(api) && req.method === 'GET')

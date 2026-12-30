@@ -53,7 +53,7 @@ TURNED_OFF = (
 _running = False
 
 
-router = admin_router("/admin/agent", tags=["admin-database"])
+router = admin_router("/v1/admin", tags=["admin-database"])
 
 
 class DatabaseBackupStatus(BaseModel):

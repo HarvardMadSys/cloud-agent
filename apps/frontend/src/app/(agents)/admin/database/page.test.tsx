@@ -52,7 +52,7 @@ const load = vi.mocked(getDatabaseTools);
 const setup = vi.mocked(setupPgAdmin);
 const loadTables = vi.mocked(getDatabaseTables);
 const query = vi.mocked(queryDatabase);
-const url = 'https://agents.example.org/agents/api/admin/agent/pgadmin/';
+const url = 'https://agents.example.org/agents/api/v1/admin/pgadmin/';
 const tables = [
   {
     name: 'jobs',

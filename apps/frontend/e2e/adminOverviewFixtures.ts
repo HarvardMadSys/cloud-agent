@@ -88,7 +88,7 @@ export function overviewAnswers(now = Date.now()) {
   const since = now - 7 * DAY;
   const first = Math.floor(since / DAY) * DAY;
   return {
-    '/admin/agent/overview': {
+    '/v1/admin/overview': {
       generated_at: iso(now),
       pending_applications: {
         count: 3,
@@ -135,14 +135,14 @@ export function overviewAnswers(now = Date.now()) {
         }),
       ],
     },
-    '/admin/agent/runs': { runs: [], next_cursor: null, since: iso(now - DAY), until: iso(now) },
-    '/admin/agent/runs/counts': {
+    '/v1/admin/runs': { runs: [], next_cursor: null, since: iso(now - DAY), until: iso(now) },
+    '/v1/admin/runs/counts': {
       since: iso(now - DAY),
       until: iso(now),
       step_hours: 1,
       counts: [],
     },
-    '/admin/agent/overview/security-checks': {
+    '/v1/admin/overview/security-checks': {
       generated_at: iso(now),
       checks: [
         {
@@ -173,7 +173,7 @@ export function overviewAnswers(now = Date.now()) {
         { id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 },
       ],
     },
-    '/admin/agent/servers': {
+    '/v1/admin/servers': {
       allocations: servers.map(({ name, left }) => ({
         id: `alloc-${name}`,
         name,
@@ -206,8 +206,8 @@ export function overviewAnswers(now = Date.now()) {
       observed_at: iso(now),
     },
     // The page of the server that a line leads to.
-    '/admin/agent/runner-hosts/compute-maple/capacity-history': answerTo('capacityHistory', 'many'),
-    '/admin/agent/runner-hosts': {
+    '/v1/admin/runner-hosts/compute-maple/capacity-history': answerTo('capacityHistory', 'many'),
+    '/v1/admin/runner-hosts': {
       hosts: servers.map(({ name, status }) =>
         host({
           host: `compute-${name}`,
@@ -226,7 +226,7 @@ export function overviewAnswers(now = Date.now()) {
       runtime_versions: {},
       observed_at: iso(now),
     },
-    '/admin/agent/compute-operations': {
+    '/v1/admin/compute-operations': {
       operations: [
         {
           id: 'op-1',
@@ -244,13 +244,13 @@ export function overviewAnswers(now = Date.now()) {
         },
       ],
     },
-    '/admin/agent/configuration': configurationOf(),
-    '/admin/agent/audit-log': {
+    '/v1/admin/configuration': configurationOf(),
+    '/v1/admin/audit-log': {
       entries: [],
       next_before: null,
       write_failures: { count: 0, latest_at: null },
     },
-    '/admin/agent/usage': {
+    '/v1/admin/usage': {
       summary: aggregate(664),
       days: [24, 88, 61, 34, 97, 142, 168, 50].map((turns, index) => ({
         date: iso(first + index * DAY).slice(0, 10),

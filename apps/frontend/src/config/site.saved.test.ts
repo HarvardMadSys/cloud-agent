@@ -16,7 +16,7 @@ const saved = {
 
 describe('saved public site settings', () => {
   it('keeps HTTPS and served portraits and drops every other image URL without losing the member', () => {
-    const served = `/v1/agent/site-config/photos/${'0a'.repeat(32)}`;
+    const served = `/v1/site-config/photos/${'0a'.repeat(32)}`;
     const shown = new Map([
       ['https://example.org/ada.jpg', 'https://example.org/ada.jpg'],
       [served, `${agentApiBase}${served}`],
@@ -34,7 +34,7 @@ describe('saved public site settings', () => {
       `/${served}`,
       `${served}/../../../session/me`,
       `${served}?next=1`,
-      '/v1/agent/site-config/photos/ada',
+      '/v1/site-config/photos/ada',
       '/v1/session/me',
     ]) {
       const config = parseSavedAppearance({

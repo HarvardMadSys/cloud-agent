@@ -109,7 +109,7 @@ async def overview_api(monkeypatch):
 @pytest.mark.asyncio
 async def test_only_an_admin_reads_the_overview(overview_api) -> None:
     client, overview, _, _ = overview_api
-    response = await client.get("/admin/agent/overview")
+    response = await client.get("/v1/admin/overview")
     assert response.status_code in {401, 403}
     assert overview.windows == []
 
@@ -118,7 +118,7 @@ async def test_only_an_admin_reads_the_overview(overview_api) -> None:
 async def test_the_overview_counts_what_an_administrator_acts_on(overview_api) -> None:
     client, overview, _, _ = overview_api
 
-    response = await client.get("/admin/agent/overview", headers=ADMIN)
+    response = await client.get("/v1/admin/overview", headers=ADMIN)
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -153,7 +153,7 @@ async def test_a_named_token_reads_how_many_wait_but_not_who(overview_api) -> No
     client, _, _, app = overview_api
     app.dependency_overrides[verify_admin_access] = lambda: "token:atok_1"
 
-    body = (await client.get("/admin/agent/overview")).json()
+    body = (await client.get("/v1/admin/overview")).json()
 
     assert body["pending_applications"]["count"] == 4
     assert body["pending_applications"]["names"] == []
@@ -164,7 +164,7 @@ async def test_failures_that_no_server_had_name_none(overview_api) -> None:
     client, overview, _, _ = overview_api
     overview.failed = FailedTurns(count=1, most_on=None)
 
-    body = (await client.get("/admin/agent/overview", headers=ADMIN)).json()
+    body = (await client.get("/v1/admin/overview", headers=ADMIN)).json()
 
     assert body["failed_turns"]["count"] == 1
     assert body["failed_turns"]["most_on"] is None
@@ -174,7 +174,7 @@ async def test_failures_that_no_server_had_name_none(overview_api) -> None:
 async def test_without_a_database_the_route_says_so(overview_api) -> None:
     client, _, _, app = overview_api
     use_services(app, storage=None)
-    response = await client.get("/admin/agent/overview", headers=ADMIN)
+    response = await client.get("/v1/admin/overview", headers=ADMIN)
     assert response.status_code == 503
 
 
@@ -184,7 +184,7 @@ async def test_sensitive_actions_are_the_named_list_by_people(overview_api) -> N
     client, _, trail, _ = overview_api
     trail.rows = [_row(9, "agent.local_account.suspend"), _row(8, "agent.settings.update")]
 
-    body = (await client.get("/admin/agent/overview", headers=ADMIN)).json()
+    body = (await client.get("/v1/admin/overview", headers=ADMIN)).json()
 
     # Read as the Audit log reads a row.
     first, second = body["sensitive_events"]

@@ -38,7 +38,7 @@ async def _lab(compute_api, monkeypatch):
 async def _change(client, connection_id: str, **changes):
     revision = (await _account(client, connection_id))["revision"]
     response = await client.patch(
-        f"/admin/agent/compute-connections/{connection_id}",
+        f"/v1/admin/compute-connections/{connection_id}",
         headers=ADMIN,
         json={**changes, "expected_revision": revision},
     )
@@ -71,7 +71,7 @@ async def test_nothing_is_asked_with_a_token_for_another_address(lab):
     assert listed["status"] == "needs_token"
     [reason] = listed["blocked_reasons"]
     refused = await client.post(
-        "/admin/agent/servers", headers=ADMIN, json=_server(account, "request-1")
+        "/v1/admin/servers", headers=ADMIN, json=_server(account, "request-1")
     )
     assert refused.status_code == 422
     assert refused.json()["detail"] == reason

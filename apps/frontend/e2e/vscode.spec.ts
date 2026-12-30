@@ -17,7 +17,7 @@ function needsEditor() {
 }
 
 async function offer(page: Page, extensions: string[] = []) {
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const response = await route.fetch();
     const offered = { vscode_enabled: true, vscode_extensions: extensions };
     await route.fulfill({ response, json: { ...(await response.json()), ...offered } });
@@ -26,7 +26,7 @@ async function offer(page: Page, extensions: string[] = []) {
 
 /** Serves `files`, by path, and keeps what is saved to them. */
 async function serve(page: Page, files: Map<string, string>) {
-  await page.route(/\/api\/v1\/agent\/jobs\/source\/files(\?|$)/, async (route) => {
+  await page.route(/\/api\/v1\/jobs\/source\/files(\?|$)/, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).searchParams.get('path') ?? '';
     if (request.method() === 'PUT') files.set(path, request.postDataJSON().content);
@@ -160,9 +160,9 @@ exports.activate = async ({ extensionUri }) => {
   const app = 'APP';
   const tries = {
     origin: async () => self.origin,
-    request: async () => (await fetch(app + '/api/v1/agent/config', { credentials: 'include' })).status,
-    file: async () => String(await vscode.workspace.fs.readFile(vscode.Uri.parse(app + '/api/v1/agent/config'))),
-    command: () => vscode.commands.executeCommand('_workbench.fetchJSON', '/api/v1/agent/config', 'GET'),
+    request: async () => (await fetch(app + '/api/v1/config', { credentials: 'include' })).status,
+    file: async () => String(await vscode.workspace.fs.readFile(vscode.Uri.parse(app + '/api/v1/config'))),
+    command: () => vscode.commands.executeCommand('_workbench.fetchJSON', '/api/v1/config', 'GET'),
     workspace: async () => String(await vscode.workspace.fs.readFile(
       vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'))),
     worker: () => new Promise((resolve, reject) => {

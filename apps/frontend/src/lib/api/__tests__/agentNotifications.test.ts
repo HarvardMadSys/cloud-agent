@@ -22,8 +22,8 @@ describe('agent notification api', () => {
   });
 
   it.each([
-    [undefined, '/v1/agent/notifications/state?limit=200'],
-    ['snapshot/next+?=', '/v1/agent/notifications/state?limit=200&cursor=snapshot%2Fnext%2B%3F%3D'],
+    [undefined, '/v1/notifications/state?limit=200'],
+    ['snapshot/next+?=', '/v1/notifications/state?limit=200&cursor=snapshot%2Fnext%2B%3F%3D'],
   ])('reads compact notification state with cursor %s', async (cursor, path) => {
     const response = {
       mode: cursor ? 'delta' : 'snapshot',

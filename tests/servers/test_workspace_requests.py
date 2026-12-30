@@ -643,7 +643,7 @@ class _Listener:
         ) as client:
             return await client.request(
                 method,
-                f"/v1/agent/{path.format(job=chat.job['id'])}",
+                f"/v1/{path.format(job=chat.job['id'])}",
                 params={
                     key: value.format(folder=chat.folder) for key, value in (params or {}).items()
                 },

@@ -9,7 +9,7 @@ test.afterEach(noUnknownCalls);
 test('while a task is deleted, the pressed button keeps its colour and Cancel greys', async ({
   page,
 }) => {
-  await page.route('**/api/v1/agent/sessions/delete', () => {}); // Never answered.
+  await page.route('**/api/v1/sessions/delete', () => {}); // Never answered.
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   const sidebar = page.locator('#agents-sidebar');
@@ -34,7 +34,7 @@ test('while a task is deleted, the pressed button keeps its colour and Cancel gr
 test('Enter in a field sends nothing more while its form’s button waits', async ({ page }) => {
   await routeSettings(page);
   let sent = 0;
-  await page.route('**/api/v1/agent/memories**', (route) => {
+  await page.route('**/api/v1/memories**', (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     sent += 1; // Never answered.
   });
@@ -100,7 +100,7 @@ async function runningTask(page: Page, request: APIRequestContext) {
     revision: 1,
     prompt: 'Then lint.',
   };
-  await page.route('**/api/v1/agent/threads/thread-source/messages', (route) =>
+  await page.route('**/api/v1/threads/thread-source/messages', (route) =>
     route.fulfill({
       json: {
         ...thread,
@@ -112,7 +112,7 @@ async function runningTask(page: Page, request: APIRequestContext) {
     }),
   );
   const side = { thread_id: 'side', job_id: 'side-job', first_message: 'Why?', sandbox_id: 'box' };
-  await page.route('**/api/v1/agent/threads/*/side-chats', (route) =>
+  await page.route('**/api/v1/threads/*/side-chats', (route) =>
     route.fulfill({
       json: {
         side_chats: [

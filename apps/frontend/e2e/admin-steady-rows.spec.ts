@@ -168,11 +168,9 @@ const control = {
 type Reply = object | ((route: Route) => Promise<void>);
 
 async function asAdministrator(page: Page, replies: Record<string, Reply>) {
-  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**']) {
-    await page.route(pattern, (route) =>
-      route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
-    );
-  }
+  await page.route('**/api/v1/admin/**', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+  );
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -182,7 +180,7 @@ async function asAdministrator(page: Page, replies: Record<string, Reply>) {
     }),
   );
   await new SettingsServer().route(page);
-  await page.route('**/api/admin/agent/queue-status', (route) =>
+  await page.route('**/api/v1/admin/queue-status', (route) =>
     route.fulfill({
       json: {
         alarm: '',
@@ -248,8 +246,8 @@ for (const { level, path, width } of [
     await page.setViewportSize({ width, height: 685 });
     await watch(page, row);
     await asAdministrator(page, {
-      '**/api/admin/agent/conversations?*': sessions,
-      '**/api/admin/agent/runs?*': level === 'Old turns' ? oldTurns : turns,
+      '**/api/v1/admin/conversations?*': sessions,
+      '**/api/v1/admin/runs?*': level === 'Old turns' ? oldTurns : turns,
     });
     await page.goto(path);
     await expect(page.locator(row)).toHaveCount(ROWS);
@@ -286,14 +284,14 @@ test('Measurements keeps its place as the runs, their timings and their samples 
     summarize = resolve;
   });
   await asAdministrator(page, {
-    '**/api/admin/agent/profiling-control': control,
-    '**/api/admin/agent/measurement-writer': NOTHING_LOST,
-    '**/api/admin/agent/measurements?*': measurements,
-    '**/api/admin/agent/profiling-runs?*': async (route) => {
+    '**/api/v1/admin/profiling-control': control,
+    '**/api/v1/admin/measurement-writer': NOTHING_LOST,
+    '**/api/v1/admin/measurements?*': measurements,
+    '**/api/v1/admin/profiling-runs?*': async (route) => {
       await runsNamed;
       await route.fulfill({ json: runs });
     },
-    '**/api/admin/agent/profiling-runs/*/summary': async (route) => {
+    '**/api/v1/admin/profiling-runs/*/summary': async (route) => {
       await summarized;
       await route.fulfill({ json: summary });
     },
@@ -327,19 +325,19 @@ async function secondVisit(
   let hold: Promise<void> | null = null;
   let nameRuns = () => {};
   await asAdministrator(page, {
-    '**/api/admin/agent/profiling-control': control,
-    '**/api/admin/agent/measurement-writer': NOTHING_LOST,
+    '**/api/v1/admin/profiling-control': control,
+    '**/api/v1/admin/measurement-writer': NOTHING_LOST,
     // Every run but the last visit's newest one has samples of another operation, and so does the
     // read across every run, whose address has no query.
-    '**/api/admin/agent/measurements*': (route) =>
+    '**/api/v1/admin/measurements*': (route) =>
       route.request().url().includes('run_id=prun-1')
         ? (hold ? last : answerLast)(route)
         : route.fulfill({ json: otherMeasurements }),
-    '**/api/admin/agent/profiling-runs/*/summary': (route) =>
+    '**/api/v1/admin/profiling-runs/*/summary': (route) =>
       route.request().url().includes('/prun-1/')
         ? (hold ? last : answerLast)(route)
         : route.fulfill({ json: summary }),
-    '**/api/admin/agent/profiling-runs?*': async (route) => {
+    '**/api/v1/admin/profiling-runs?*': async (route) => {
       if (!hold) return route.fulfill({ json: runs });
       await hold;
       await (typeof list === 'function' ? list(route) : route.fulfill({ json: list }));

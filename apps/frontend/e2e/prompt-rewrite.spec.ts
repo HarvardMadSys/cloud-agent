@@ -9,7 +9,7 @@ const model = 'fixture-model';
 const rewritten = 'Add a CSV export to the reports page, with a test for an empty report.';
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],
@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
       }),
     }),
   );
-  await page.route('**/api/v1/agent/branches*', (route) =>
+  await page.route('**/api/v1/branches*', (route) =>
     route.fulfill({ json: { branches: ['dev'], default: 'dev' } }),
   );
 });
@@ -43,7 +43,7 @@ test.afterEach(async ({ request }) => {
 
 async function captureRuns(page: Page) {
   const submitted: Record<string, unknown>[] = [];
-  await page.route('**/api/v1/agent/jobs', async (route) => {
+  await page.route('**/api/v1/jobs', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     submitted.push(route.request().postDataJSON());
     await route.fulfill({ status: 422, json: { detail: 'Browser fixture captured the run.' } });
@@ -55,7 +55,7 @@ test('a draft is rewritten on the selected connection after its questions are an
   page,
 }) => {
   const sent: Record<string, unknown>[] = [];
-  await page.route('**/api/v1/agent/prompts/rewrite', async (route) => {
+  await page.route('**/api/v1/prompts/rewrite', async (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
     sent.push(body);
     await route.fulfill({
@@ -118,7 +118,7 @@ test('Run sends the draft as it is while a request runs, and the late result is 
 }) => {
   let answer!: () => void;
   const answered = new Promise<void>((resolve) => (answer = resolve));
-  await page.route('**/api/v1/agent/prompts/rewrite', async (route) => {
+  await page.route('**/api/v1/prompts/rewrite', async (route) => {
     await answered;
     // Run aborted the request, so the browser may no longer take an answer.
     await route.fulfill({ json: { kind: 'prompt', prompt: rewritten } }).catch(() => {});
@@ -168,7 +168,7 @@ for (const [clarify, width] of [
     if (width) await page.setViewportSize({ width, height: 700 });
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/api/v1/agent/prompts/rewrite', async (route) => {
+    await page.route('**/api/v1/prompts/rewrite', async (route) => {
       await answered;
       // Cancel aborted the request, so the browser may no longer take an answer.
       await route.fulfill({ json: { kind: 'prompt', prompt: rewritten } }).catch(() => {});

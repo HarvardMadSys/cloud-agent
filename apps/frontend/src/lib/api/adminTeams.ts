@@ -30,11 +30,11 @@ export function listAdminTeams(
   filters: { q?: string; state?: AdminTeamStateFilter; before?: string | null },
   signal?: AbortSignal,
 ): Promise<AdminTeamsPage> {
-  return getJson(withQuery('/admin/agent/teams', { ...filters, q: filters.q?.trim() }), signal);
+  return getJson(withQuery('/v1/admin/teams', { ...filters, q: filters.q?.trim() }), signal);
 }
 
 export function getAdminTeam(teamId: string, signal?: AbortSignal): Promise<AdminTeamDetail> {
-  return getJson(`/admin/agent/teams/${encodeURIComponent(teamId)}`, signal);
+  return getJson(`/v1/admin/teams/${encodeURIComponent(teamId)}`, signal);
 }
 
 export function listAdminTeamAudit(
@@ -42,7 +42,7 @@ export function listAdminTeamAudit(
   before: number | null,
   signal?: AbortSignal,
 ): Promise<AdminTeamAuditPage> {
-  const path = `/admin/agent/teams/${encodeURIComponent(teamId)}/audit-events`;
+  const path = `/v1/admin/teams/${encodeURIComponent(teamId)}/audit-events`;
   return getJson(withQuery(path, { before }), signal);
 }
 

@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def _stop(api: Api, job: dict[str, Any]) -> None:
-    response = await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
+    response = await api.client.post(f"/v1/jobs/{job['id']}/cancel")
     assert response.status_code == 200, response.text
 
 
@@ -156,7 +156,7 @@ async def test_a_message_goes_before_the_next_round_after_the_one_a_stop_held_is
     assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
 
     assert (await api.delete(thread_id, held)).status_code == 200
-    resumed = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/resume")
+    resumed = await api.client.post(f"/v1/threads/{thread_id}/goal/resume")
     assert resumed.status_code == 200, resumed.text
     await advance_due(api.store, owners=api.owners)
     turn = await api.start((await api.turns(thread_id))[-1])

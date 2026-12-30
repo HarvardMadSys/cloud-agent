@@ -31,8 +31,8 @@ from cloud_agent.storage._sql.configuration import save_documents
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_URL = "/admin/agent/configuration"
-_FORM = "/admin/agent/compute-autoscaling/cloudlab"
+_URL = "/v1/admin/configuration"
+_FORM = "/v1/admin/compute-autoscaling/cloudlab"
 _PARAMETERS = "cloudlab.bindings"
 _POOL = {
     "enabled": True,
@@ -389,8 +389,8 @@ async def test_the_key_and_the_account_stay_while_the_pool_is_on(admin):
     refused = await admin.refused(autoscaling=(1, {"deployment_profiles": None}))
     assert set(refused) == {"deployment_profiles"}
     for path in (
-        "/admin/agent/compute-connections/lab",
-        "/admin/agent/compute-connections/key-a",
+        "/v1/admin/compute-connections/lab",
+        "/v1/admin/compute-connections/key-a",
     ):
         answer = await admin.client.request("DELETE", path, json={"expected_revision": 1})
         assert answer.status_code == 409, answer.text
@@ -1173,7 +1173,7 @@ async def test_turned_on_with_an_empty_list_of_node_types(admin):
     assert (await _configuration(admin))["node_types"] == []
 
 
-_RETRY = "/admin/agent/compute-autoscaling/retry"
+_RETRY = "/v1/admin/compute-autoscaling/retry"
 
 
 async def _failed(admin, **more: Any) -> None:

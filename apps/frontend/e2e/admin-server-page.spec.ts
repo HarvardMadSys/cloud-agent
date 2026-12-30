@@ -30,7 +30,7 @@ test("a server's tabs open without reading the server again, and Back returns", 
   await page.getByRole('link', { name: NAME, exact: true }).click();
   await expect(title(page, NAME)).toBeVisible();
   await expect(page.getByText('exp-0')).toBeVisible();
-  const reads = () => asked.filter((path) => path === '/admin/agent/servers').length;
+  const reads = () => asked.filter((path) => path === '/v1/admin/servers').length;
   const before = reads();
 
   await tabs(page).getByRole('link', { name: 'Settings' }).click();
@@ -62,7 +62,7 @@ async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
   // Both reads tell of the same record of a host.
   const heard = { last_heartbeat_at: new Date().toISOString() };
   const observed_at = heard.last_heartbeat_at;
-  await page.route('**/api/admin/agent/servers', (route) =>
+  await page.route('**/api/v1/admin/servers', (route) =>
     route.fulfill({
       json: {
         allocations: [],
@@ -80,7 +80,7 @@ async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/runner-hosts', (route) =>
     route.fulfill({
       json: {
         hosts: boxes.map((box) => ({ ...box, ...heard })),
@@ -114,7 +114,7 @@ test('a server keeps its page, and the answer, when the host its address names i
     host({ host: name, labels, status: 'disabled' }),
   );
   await routeBoxes(page, boxes);
-  await page.route('**/api/admin/agent/runner-hosts/*', async (route) => {
+  await page.route('**/api/v1/admin/runner-hosts/*', async (route) => {
     if (!route.request().url().endsWith('old%20host'))
       return route.fulfill({
         status: 409,

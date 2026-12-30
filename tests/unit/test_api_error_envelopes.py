@@ -202,7 +202,7 @@ async def test_an_unreadable_question_is_a_bad_gateway(monkeypatch: pytest.Monke
     async with AsyncClient(transport=transport) as to_host:
         manager = SandboxManagerClient("http://host", "token", client=to_host)
         answer = await _send(
-            _questions_app(monkeypatch, manager), "GET", "/v1/agent/threads/thread-1/questions"
+            _questions_app(monkeypatch, manager), "GET", "/v1/threads/thread-1/questions"
         )
 
     assert answer == (
@@ -220,7 +220,7 @@ async def test_a_stale_answer_says_the_question_expired(monkeypatch: pytest.Monk
     answer = await _send(
         _questions_app(monkeypatch, None),
         "POST",
-        "/v1/agent/threads/thread-1/questions",
+        "/v1/threads/thread-1/questions",
         json={
             "job_id": "job-2",
             "attempt_id": 41,
@@ -261,18 +261,18 @@ def _app_without_storage() -> FastAPI:
 @pytest.mark.parametrize(
     ("method", "path", "body", "expected"),
     [
-        ("GET", "/admin/agent/runner-hosts", None, _NO_DATABASE),
-        ("GET", "/admin/agent/runtime-upgrades", None, _NO_DATABASE),
+        ("GET", "/v1/admin/runner-hosts", None, _NO_DATABASE),
+        ("GET", "/v1/admin/runtime-upgrades", None, _NO_DATABASE),
         (
             "POST",
             "/v1/agent/host/archive-requests",
             {"bucket": "archives", "operations": [{"action": "head_object", "key": "a"}]},
             _NO_DATABASE,
         ),
-        ("GET", "/admin/agent/profiling-control", None, _NO_DATABASE),
+        ("GET", "/v1/admin/profiling-control", None, _NO_DATABASE),
         (
             "GET",
-            "/v1/agent/mcp/connections",
+            "/v1/mcp/connections",
             None,
             {"detail": _envelope("server_error", "MCP needs a configured database.")},
         ),

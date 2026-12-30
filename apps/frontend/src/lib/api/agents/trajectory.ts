@@ -22,7 +22,7 @@ export interface TrajectoryPage {
   next: string | null;
 }
 
-const jobPath = (jobId: string) => `/v1/agent/jobs/${encodeURIComponent(jobId)}`;
+const jobPath = (jobId: string) => `/v1/jobs/${encodeURIComponent(jobId)}`;
 
 /** A page of what was done in the conversation that `jobId` is a turn of. */
 export function readTrajectoryPage(

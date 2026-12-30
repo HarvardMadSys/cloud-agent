@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-OWNED = "/v1/agent/model-connections"
-PROVIDED = "/admin/agent/operator-model-connections"
+OWNED = "/v1/model-connections"
+PROVIDED = "/v1/admin/operator-model-connections"
 URL, NEW_URL = "https://models.example/v1", "https://moved.example/v1"
 KEY, NEW_KEY, OTHER_KEY = (f"sk-{name}-key-0123456789" for name in ("first", "second", "third"))
 _ADMIN = "connection-saves-admin-token"

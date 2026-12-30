@@ -66,7 +66,7 @@ async def test_only_opening_a_terminal_counts_a_start(store: FakeStorage, monkey
         workspace_id = _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["thread_sandbox"]["state"] = "stopped"
         store.jobs[job_id]["state"] = "succeeded"
-        terminal = f"/v1/agent/jobs/{job_id}/terminals/term_1"
+        terminal = f"/v1/jobs/{job_id}/terminals/term_1"
         controls = [
             await client.post(f"{terminal}/input", json={"data": "bHMK"}),
             await client.post(f"{terminal}/resize", json={"rows": 30, "cols": 100}),
@@ -75,13 +75,11 @@ async def test_only_opening_a_terminal_counts_a_start(store: FakeStorage, monkey
         fenced_by_controls = list(store.workspace_start_fences)
         registered_by_controls = list(registered)
         reads = [
-            await client.get(f"/v1/agent/jobs/{job_id}/terminals"),
+            await client.get(f"/v1/jobs/{job_id}/terminals"),
             await client.get(f"{terminal}/stream"),
         ]
         fenced_by_reads = list(store.workspace_start_fences)
-        opened = await client.post(
-            f"/v1/agent/jobs/{job_id}/terminals", json={"rows": 24, "cols": 80}
-        )
+        opened = await client.post(f"/v1/jobs/{job_id}/terminals", json={"rows": 24, "cols": 80})
 
     assert [response.status_code for response in [*controls, *reads, opened]] == [200] * 6
     assert fenced_by_controls == []
@@ -112,7 +110,7 @@ async def test_a_cancel_resumes_paused_terminals_without_counting_a_start(
         job_id = await _create_job(client)
         workspace_id = _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["current_attempt_id"] = 100
-        response = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+        response = await client.post(f"/v1/jobs/{job_id}/cancel")
 
     assert response.status_code == 200, response.text
     assert sandbox_manager.calls == [("resume_all", workspace_id, job_id)]
@@ -134,7 +132,7 @@ async def test_a_cancel_is_answered_while_the_host_does_not_answer(store: FakeSt
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
         async with asyncio.timeout(10):
-            response = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+            response = await client.post(f"/v1/jobs/{job_id}/cancel")
 
     assert (response.status_code, response.json()["state"]) == (200, "cancelled")
     assert store.jobs[job_id]["terminal_resume_pending"] is True
@@ -156,7 +154,7 @@ async def test_a_terminal_that_cannot_be_opened_counts_no_start(store: FakeStora
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["state"] = "succeeded"
-        terminals = f"/v1/agent/jobs/{job_id}/terminals"
+        terminals = f"/v1/jobs/{job_id}/terminals"
         size = {"rows": 24, "cols": 80}
         no_subscription = await client.post(terminals, json={**size, "sign_in": True})
         store.jobs[job_id]["terminal_resume_pending"] = True
@@ -185,12 +183,12 @@ async def test_terminal_calls_to_a_moved_or_stranded_group_keep_their_conflicts(
         _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["thread_sandbox"]["state"] = state
         store.jobs[job_id]["state"] = "succeeded"
-        terminal = f"/v1/agent/jobs/{job_id}/terminals/term_1"
+        terminal = f"/v1/jobs/{job_id}/terminals/term_1"
         responses = [
             await client.post(f"{terminal}/input", json={"data": "bHMK"}),
             await client.post(f"{terminal}/resize", json={"rows": 30, "cols": 100}),
             await client.delete(terminal),
-            await client.get(f"/v1/agent/jobs/{job_id}/terminals"),
+            await client.get(f"/v1/jobs/{job_id}/terminals"),
             await client.get(f"{terminal}/stream"),
         ]
 
@@ -226,7 +224,7 @@ async def test_a_keystroke_registers_a_chat_its_restarted_manager_forgot_and_is_
         job_id = await _create_job(client)
         workspace_id = _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["state"] = "succeeded"
-        terminal = f"/v1/agent/jobs/{job_id}/terminals/term_1"
+        terminal = f"/v1/jobs/{job_id}/terminals/term_1"
         first = await client.post(f"{terminal}/input", json={"data": "bHMK"})
         second = await client.post(f"{terminal}/input", json={"data": "cHdkCg=="})
 
@@ -260,7 +258,7 @@ async def test_a_keystroke_to_a_workspace_its_manager_still_lacks_is_a_conflict(
         job_id = await _create_job(client)
         workspace_id = _attach_shared_workspace(store, job_id)
         response = await client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
+            f"/v1/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
         )
 
     assert response.status_code == 409
@@ -288,10 +286,10 @@ async def test_a_keystroke_first_resumes_a_settled_turns_terminals(store: FakeSt
         store.jobs[job_id]["state"] = "cancelled"
         store.jobs[job_id]["terminal_resume_pending"] = True
         first = await client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
+            f"/v1/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
         )
         second = await client.post(
-            f"/v1/agent/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
+            f"/v1/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
         )
 
     assert (first.status_code, second.status_code) == (200, 200)
@@ -328,21 +326,19 @@ async def test_a_member_who_left_the_team_keeps_no_terminal_but_may_close_it(
             payload={"phase": "workspace_ready"},
         )
         store.jobs[job_id]["environment_binding_id"] = "aenvb_team"
-        assert (await client.get(f"/v1/agent/jobs/{job_id}/terminals")).status_code == 200
+        assert (await client.get(f"/v1/jobs/{job_id}/terminals")).status_code == 200
         store.revoked_team_bindings = {"aenvb_team"}
         sandbox_manager.calls.clear()
 
         refused = [
+            await client.post(f"/v1/jobs/{job_id}/terminals/term_1/input", json={"data": "eA=="}),
             await client.post(
-                f"/v1/agent/jobs/{job_id}/terminals/term_1/input", json={"data": "eA=="}
+                f"/v1/jobs/{job_id}/terminals/term_1/resize", json={"rows": 30, "cols": 100}
             ),
-            await client.post(
-                f"/v1/agent/jobs/{job_id}/terminals/term_1/resize", json={"rows": 30, "cols": 100}
-            ),
-            await client.get(f"/v1/agent/jobs/{job_id}/terminals"),
-            await client.get(f"/v1/agent/jobs/{job_id}/terminals/term_1/stream"),
+            await client.get(f"/v1/jobs/{job_id}/terminals"),
+            await client.get(f"/v1/jobs/{job_id}/terminals/term_1/stream"),
         ]
-        killed = await client.delete(f"/v1/agent/jobs/{job_id}/terminals/term_1")
+        killed = await client.delete(f"/v1/jobs/{job_id}/terminals/term_1")
 
     assert [response.status_code for response in refused] == [409] * 4
     assert all("no longer a member" in response.json()["detail"] for response in refused)

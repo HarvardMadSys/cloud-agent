@@ -49,7 +49,7 @@ test('the bar has the way back, the page’s name and what it adds', async ({ pa
 });
 
 test('the plus is there while the reader’s own connections are folded', async ({ page }) => {
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     return route.fulfill({ json: { ...config, provided_sources: [providedSource(['house'])] } });
   });
@@ -137,11 +137,11 @@ function gates(paths: string[]) {
 
 test('the companion’s row has its height before its name is there', async ({ page }) => {
   for (const companion of ['eevee', 'jigglypuff', 'charmander']) {
-    const profile = gates(['/agent/profile']);
+    const profile = gates(['/profile']);
     await page.unrouteAll();
     await routeSettings(page, profile.ready);
-    await page.route('**/api/v1/agent/profile', async (route) => {
-      await profile.ready('/agent/profile');
+    await page.route('**/api/v1/profile', async (route) => {
+      await profile.ready('/profile');
       await route.fulfill({
         json: {
           email: 'browser@example.invalid',
@@ -159,15 +159,15 @@ test('the companion’s row has its height before its name is there', async ({ p
     const first = page.getByRole('textbox', { name: 'First name' });
     await expect(page.getByRole('button', { name: 'Choose your Pokémon' })).toBeVisible();
     const { y } = await box(first);
-    profile.answer('/agent/profile');
+    profile.answer('/profile');
     await expect(page.getByRole('button', { name: new RegExp(companion, 'i') })).toBeVisible();
     expect((await box(first)).y).toBe(y);
   }
 });
 
 for (const order of [
-  ['/agent/mcp/connections', '/agent/skills'],
-  ['/agent/skills', '/agent/mcp/connections'],
+  ['/mcp/connections', '/skills'],
+  ['/skills', '/mcp/connections'],
 ])
   test(`Skills are not pushed down by the servers over them, read ${order.join(' before ')}`, async ({
     page,
@@ -198,7 +198,7 @@ for (const order of [
 
 test('Archived has its name in the bar too', async ({ page, request }) => {
   await configure(request, {});
-  await page.route('**/api/v1/agent/sessions?*', (route) =>
+  await page.route('**/api/v1/sessions?*', (route) =>
     route.fulfill({ json: { sessions: [], total: 0, next_cursor: null } }),
   );
   await page.goto('/archived');

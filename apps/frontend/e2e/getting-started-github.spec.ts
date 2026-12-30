@@ -8,7 +8,7 @@ const PHONE = { width: 404, height: 685 };
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/config', async (route) => {
+  await page.route('**/api/v1/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({
       json: {
@@ -19,10 +19,10 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
-  await page.route('**/api/v1/agent/conversations?*', (route) =>
+  await page.route('**/api/v1/conversations?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
-  await page.route('**/api/v1/agent/environment-globals', (route) =>
+  await page.route('**/api/v1/environment-globals', (route) =>
     route.fulfill({
       json: {
         id: null,
@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/v1/agent/integrations', (route) =>
+  await page.route('**/api/v1/integrations', (route) =>
     route.fulfill({
       json: {
         providers: [

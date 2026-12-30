@@ -16,7 +16,7 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.profile.user_avatar import generate_user_avatar
 
-PATH = "/v1/agent/insights"
+PATH = "/v1/insights"
 
 
 @pytest.fixture()

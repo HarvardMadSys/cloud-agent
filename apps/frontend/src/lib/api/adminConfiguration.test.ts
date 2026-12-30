@@ -25,7 +25,7 @@ it('saves one setting at the revision that was read', async () => {
   const fetch = answer(200, { documents: [] });
   await saveApplicationSetting('web_base_url', 'https://agent.example.edu', 7);
   expect(fetch).toHaveBeenCalledExactlyOnceWith(
-    '/admin/agent/configuration',
+    '/v1/admin/configuration',
     expect.objectContaining({ method: 'PUT' }),
   );
   expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({

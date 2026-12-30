@@ -92,12 +92,12 @@ async def http(pool, monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         team = await store.teams.create_team(_OWNER, name="Platform", request_key="bodies")
         environment = await client.post(
-            "/v1/agent/environments",
+            "/v1/environments",
             json={"name": "Development", "repo": _REPO, "revision": 0, "setup_script": ""},
         )
         assert environment.status_code == 201, environment.text
         job = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection(
                 {"repo": _REPO, "task_prompt": "fix it", "model": "glm-5.1", "base_sha": "a" * 40}
             ),
@@ -129,33 +129,33 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
     [
         (
             "POST",
-            "/v1/agent/jobs",
+            "/v1/jobs",
             {"repo": _REPO, "task_prompt": "fix\x00it", "model": "glm-5.1", "base_sha": "a" * 40},
         ),
-        ("POST", "/v1/agent/threads/{thread}/messages", {"prompt": "and\x00then"}),
-        ("PATCH", "/v1/agent/jobs/{job}/title", {"title": "A\x00title"}),
-        ("PUT", "/v1/agent/threads/{thread}/goal", {"goal": {"objective": "Ship\x00it"}}),
-        ("POST", "/v1/agent/environments", {"name": "Dev\x00", "repo": _REPO, "revision": 0}),
+        ("POST", "/v1/threads/{thread}/messages", {"prompt": "and\x00then"}),
+        ("PATCH", "/v1/jobs/{job}/title", {"title": "A\x00title"}),
+        ("PUT", "/v1/threads/{thread}/goal", {"goal": {"objective": "Ship\x00it"}}),
+        ("POST", "/v1/environments", {"name": "Dev\x00", "repo": _REPO, "revision": 0}),
         (
             "POST",
-            "/v1/agent/environments",
+            "/v1/environments",
             {"name": "Team dev", "repo": _REPO, "revision": 0, "team_id": "{team}\x00"},
         ),
         (
             "POST",
-            "/v1/agent/environment-runs",
+            "/v1/environment-runs",
             {"environment_id": "{env}\x00", "environment_revision": 1, "global_revision": 0},
         ),
         (
             "POST",
-            "/v1/agent/environment-import/preview",
+            "/v1/environment-import/preview",
             {"environment_id": "{env}\x00", "revision": 1, "text": "A=1"},
         ),
-        ("POST", "/v1/agent/mcp/connections", {"label": "Docs\x00", "url": "https://mcp.test/"}),
-        ("POST", "/v1/agent/mcp/connections", {"label": "Docs", "url": "https://mcp.test/\ud83d"}),
+        ("POST", "/v1/mcp/connections", {"label": "Docs\x00", "url": "https://mcp.test/"}),
+        ("POST", "/v1/mcp/connections", {"label": "Docs", "url": "https://mcp.test/\ud83d"}),
         (
             "POST",
-            "/v1/agent/jobs",
+            "/v1/jobs",
             on_connection(
                 {
                     "repo": _REPO,
@@ -168,7 +168,7 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
         ),
         (
             "POST",
-            "/v1/agent/jobs",
+            "/v1/jobs",
             on_connection(
                 {
                     "repo": _REPO,

@@ -107,13 +107,13 @@ def scoped(monkeypatch: pytest.MonkeyPatch, issuer: Issuer) -> ScopedIssuer:
 
 def _sign_in(client: TestClient, scoped: ScopedIssuer, connection_id: int) -> dict[str, str]:
     """Press Sign in and follow the browser until it is back at the app."""
-    started = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+    started = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
     assert started.status_code == 200, started.text
     url = started.json()["authorization_url"]
     for _ in range(5):
         back = scoped.authorize(url)
         answer = client.get(
-            f"/v1/agent/mcp/oauth/callback/{connection_id}", params=back, follow_redirects=False
+            f"/v1/mcp/oauth/callback/{connection_id}", params=back, follow_redirects=False
         )
         url = answer.headers["location"]
         if urlsplit(url).path == "/settings/plugins":
@@ -176,7 +176,7 @@ def test_only_a_registration_called_invalid_is_sent_again(scoped, store, status,
     scoped.registration_answer = httpx.Response(status)
     connection_id = _connection(store)
     with _client(store) as client:
-        answer = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        answer = client.post(f"/v1/mcp/connections/{connection_id}/authorize")
     assert answer.status_code == 400
     assert scoped.registrations_asked == tries
 
@@ -387,9 +387,9 @@ def test_a_scope_the_issuer_does_not_allow_leaves_the_others(
 def test_a_refusal_with_a_state_nobody_started_is_shown(scoped, store) -> None:
     connection_id = _connection(store)
     with _client(store) as client:
-        client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+        client.post(f"/v1/mcp/connections/{connection_id}/authorize")
         answer = client.get(
-            f"/v1/agent/mcp/oauth/callback/{connection_id}",
+            f"/v1/mcp/oauth/callback/{connection_id}",
             params={"state": "guessed", "error": "invalid_scope"},
             follow_redirects=False,
         )

@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-router = admin_router("/admin/agent", route_class=ComputeSensitiveRoute)
+router = admin_router("/v1/admin", route_class=ComputeSensitiveRoute)
 
 
 def _answers(model: type[BaseModel], status: int = 200) -> dict[str, Any]:

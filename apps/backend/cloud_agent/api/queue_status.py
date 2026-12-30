@@ -161,7 +161,7 @@ def get_queue_status_reader() -> QueueStatusReader:
 
 
 router = APIRouter(dependencies=[Depends(never_cached)])
-administrators = admin_router("/admin")
+administrators = admin_router("/v1/admin")
 
 
 async def _at_running_turn_cap(
@@ -290,7 +290,7 @@ async def _owner_read[Answer](failed_event: str, read: Awaitable[Answer]) -> Ans
         return None
 
 
-@router.get("/v1/agent/queue-status", response_model=OwnerQueueStatus, tags=["jobs"])
+@router.get("/v1/queue-status", response_model=OwnerQueueStatus, tags=["jobs"])
 async def owner_queue_status(
     job_id: str | None = Query(
         default=None,
@@ -335,7 +335,7 @@ async def owner_queue_status(
     )
 
 
-@administrators.get("/agent/queue-status", response_model=AdminQueueStatus)
+@administrators.get("/queue-status", response_model=AdminQueueStatus)
 async def admin_queue_status(
     _admin_id: str = Depends(verify_admin_access),
     store: Storage | None = Depends(get_storage),

@@ -232,7 +232,9 @@ def test_every_route_of_a_job_or_a_conversation_names_it(names_work: Any) -> Non
     routes = [
         (path, route)
         for path, route, _dependencies in _routes(create_app().router)
-        if path.startswith("/v1/agent/") and ("{job_id}" in path or "{thread_id}" in path)
+        if path.startswith("/v1/")
+        and not path.startswith("/v1/admin/")
+        and ("{job_id}" in path or "{thread_id}" in path)
     ]
     assert len(routes) > 80
     assert [path for path, route in routes if not names_work(route)] == []

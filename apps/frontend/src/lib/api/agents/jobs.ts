@@ -46,7 +46,7 @@ export type CreateAgentJobRequest = ApiSchemas['AgentJobCreate'];
 export const GOAL_REFUSALS = { goal_unsupported: 'goal.agentUnsupported' } as const;
 
 export async function getAgentJob(jobId: string): Promise<AgentJobApi> {
-  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}`);
+  return requestJson(`/v1/jobs/${encodeURIComponent(jobId)}`);
 }
 
 /**
@@ -60,7 +60,7 @@ export async function createAgentJob(
   const request = { ...body, task_prompt: body.task_prompt.trim() };
   const key = `agent-submission-request-create${options.account ? `:${options.account}` : ''}`;
   return submitOnce<AgentJobApi>(key, (requestId) =>
-    fetchWithAuth('/v1/agent/jobs', {
+    fetchWithAuth('/v1/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestId },
       body: JSON.stringify(request),
@@ -70,7 +70,7 @@ export async function createAgentJob(
 
 /** A turn that ended before the request came is answered as it ended, `cancel_requested` false. */
 export async function cancelAgentJob(jobId: string): Promise<ApiSchemas['AgentJobCancelResponse']> {
-  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+  return requestJson(`/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
 }
 
 export type AgentForkApi = AgentJobApi & Pick<ApiSchemas['AgentForkResponse'], 'fork_files'>;
@@ -109,7 +109,7 @@ export async function forkAgentJob(
     () => fetchWithAuth,
   );
   const send = (requestId: string) =>
-    ask(`/v1/agent/jobs/${encodeURIComponent(jobId)}/fork`, {
+    ask(`/v1/jobs/${encodeURIComponent(jobId)}/fork`, {
       ...(hasBody ? jsonRequest('POST', body) : { method: 'POST' }),
       headers: {
         'Idempotency-Key': requestId,

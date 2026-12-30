@@ -34,9 +34,9 @@ async def test_a_job_is_named_once_its_owner_asked(
 ) -> None:
     job_id = await _create_job(client)
     lines = AccessLines.of(client)
-    assert (await client.get(f"/v1/agent/jobs/{job_id}{read}")).status_code == 200
+    assert (await client.get(f"/v1/jobs/{job_id}{read}")).status_code == 200
     store.jobs[job_id]["user_id"] = _OTHER
-    assert (await client.get(f"/v1/agent/jobs/{job_id}{read}")).status_code == 404
+    assert (await client.get(f"/v1/jobs/{job_id}{read}")).status_code == 404
     owned, foreign = lines.ids
     assert owned["job_id"] == job_id
     assert owned.get("thread_id") in (None, _thread_of(store, job_id))
@@ -57,9 +57,9 @@ async def test_a_conversation_is_named_once_its_owner_asked(
     job_id = await _create_job(client)
     thread_id = _thread_of(store, job_id)
     lines = AccessLines.of(client)
-    assert (await client.get(f"/v1/agent/threads/{thread_id}/messages")).status_code == 200
+    assert (await client.get(f"/v1/threads/{thread_id}/messages")).status_code == 200
     store.jobs[job_id]["user_id"] = _OTHER
-    assert (await client.get(f"/v1/agent/threads/{thread_id}/messages")).status_code == 404
+    assert (await client.get(f"/v1/threads/{thread_id}/messages")).status_code == 404
     assert lines.ids == [{"thread_id": thread_id}, {}]
 
 

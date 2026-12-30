@@ -176,7 +176,7 @@ async def test_the_record_of_a_file_read_is_one_that_the_ingest_accepts(
     _attach_shared_workspace(store, job_id)
     store.jobs[job_id]["thread_sandbox"].update({"sandbox_id": "asbx_e2e", "host": "host-e2e"})
 
-    response = await browser.get(f"/v1/agent/jobs/{job_id}/files?path=README.md")
+    response = await browser.get(f"/v1/jobs/{job_id}/files?path=README.md")
     assert response.status_code == 200
     (record,) = _emitted()
 
@@ -195,7 +195,7 @@ async def test_a_record_never_carries_the_file_it_read(
     _attach_shared_workspace(store, job_id)
     store.jobs[job_id]["thread_sandbox"].update({"sandbox_id": "asbx_e2e", "host": "host-e2e"})
 
-    response = await browser.get(f"/v1/agent/jobs/{job_id}/files?path=README.md")
+    response = await browser.get(f"/v1/jobs/{job_id}/files?path=README.md")
     assert response.status_code == 200
     record = _emitted()[0]
 

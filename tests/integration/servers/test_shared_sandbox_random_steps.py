@@ -382,7 +382,7 @@ class _World:
             body["goal"] = {"objective": "o", "max_rounds": 2}
         key = {"Idempotency-Key": f"create-{prompt}-{self.rng.random()}"}
         answers = await self._twice(
-            lambda: self.api.client.post("/v1/agent/jobs", json=body, headers=key)
+            lambda: self.api.client.post("/v1/jobs", json=body, headers=key)
         )
         made = self._answered(f"create {prompt}", answers)
         assert made, "no answer accepted a new chat"
@@ -416,7 +416,7 @@ class _World:
         self._messages[prompt] = (thread_id, bool(accepted))
 
     async def _waiting(self, thread_id: str) -> dict[str, Any] | None:
-        answer = await self.api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+        answer = await self.api.client.get(f"/v1/threads/{thread_id}/messages")
         if answer.status_code != 200:
             return None
         # One whose own request is still out is not on the owner's page yet.
@@ -428,7 +428,7 @@ class _World:
             message := await self._waiting(thread_id)
         ) is None:
             return
-        url = f"/v1/agent/threads/{thread_id}/messages/{message['id']}/send-now"
+        url = f"/v1/threads/{thread_id}/messages/{message['id']}/send-now"
         body = {"revision": message["revision"]}
         answers = await self._twice(lambda: self.api.client.post(url, json=body))
         self._answered(f"send now {message['prompt']}", answers)
@@ -442,7 +442,7 @@ class _World:
         change = self.rng.choice(
             [{"prompt": new}, {"prompt": new}, {"state": "held"}, {"state": "queued"}]
         )
-        url = f"/v1/agent/threads/{thread_id}/messages/{message['id']}"
+        url = f"/v1/threads/{thread_id}/messages/{message['id']}"
         body = {"revision": message["revision"], **change}
         answers = await self._twice(lambda: self.api.client.patch(url, json=body))
         changed = self._answered(f"edit {message['prompt']} {change}", answers)
@@ -468,13 +468,13 @@ class _World:
     async def stop(self) -> None:
         if (thread_id := self._chat()) is None or not (turns := await self.api.turns(thread_id)):
             return
-        url = f"/v1/agent/jobs/{turns[-1]['id']}/cancel"
+        url = f"/v1/jobs/{turns[-1]['id']}/cancel"
         self._answered("stop", await self._twice(lambda: self.api.client.post(url)))
 
     async def write_goal(self) -> None:
         if (thread_id := self._chat()) is None:
             return
-        url = f"/v1/agent/threads/{thread_id}/goal"
+        url = f"/v1/threads/{thread_id}/goal"
         what = self.rng.choice(["set", "pause", "resume", "clear"])
         if what == "set":
             goal = {"objective": self._name(), "max_rounds": 2}
@@ -489,7 +489,7 @@ class _World:
         if (thread_id := self._chat()) is None or not (turns := await self.api.turns(thread_id)):
             return
         method = self.rng.choice(["POST", "DELETE", "DELETE"])
-        url = f"/v1/agent/jobs/{turns[-1]['id']}/archive"
+        url = f"/v1/jobs/{turns[-1]['id']}/archive"
         self._answered(f"archive {method}", [await self.api.client.request(method, url)])
 
     async def delete(self) -> None:
@@ -544,7 +544,7 @@ class _World:
         done = [t for t in await self.api.turns(thread_id) if t["state"] == "succeeded"]
         if not done:
             return
-        url = f"/v1/agent/jobs/{self.rng.choice(done[-2:])['id']}/fork"
+        url = f"/v1/jobs/{self.rng.choice(done[-2:])['id']}/fork"
         key = {"Idempotency-Key": f"fork-{self._name()}-{self.rng.random()}"}
         answers = await self._twice(lambda: self.api.client.post(url, json=body, headers=key))
         self._say(f"fork {body}", [answer.status_code for answer in answers])

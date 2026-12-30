@@ -185,52 +185,52 @@ export const NOTHING_LOST = {
 
 /** Each read's answer, by its path under `/api`. */
 const ANSWERS: Record<string, unknown> = {
-  '/admin/agent/queue-status': answerTo('queue', 'many'),
-  '/admin/agent/overview': answerTo('overview', 'many'),
-  '/admin/agent/overview/security-checks': answerTo('security', 'many'),
-  '/admin/agent/servers': answerTo('servers', 'many'),
-  '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
-  '/admin/agent/runtime-upgrades': answerTo('upgrades', 'many'),
+  '/v1/admin/queue-status': answerTo('queue', 'many'),
+  '/v1/admin/overview': answerTo('overview', 'many'),
+  '/v1/admin/overview/security-checks': answerTo('security', 'many'),
+  '/v1/admin/servers': answerTo('servers', 'many'),
+  '/v1/admin/runner-hosts': answerTo('hosts', 'many'),
+  '/v1/admin/runtime-upgrades': answerTo('upgrades', 'many'),
   ...Object.fromEntries(
     ['claude-code', 'codex'].map((runtime) => [
-      `/admin/agent/runtime-upgrades/${runtime}/versions`,
+      `/v1/admin/runtime-upgrades/${runtime}/versions`,
       { runtime, versions: [], deprecated: null, error: null },
     ]),
   ),
-  '/admin/agent/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
-  '/admin/agent/compute-providers': answerTo('providers', 'many'),
-  '/admin/agent/compute-connections': answerTo('connections', 'many'),
-  '/admin/agent/compute-deployment-profiles': answerTo('setups', 'many'),
-  '/admin/agent/compute-automatic-setup': answerTo('setupStatus', 'many'),
-  '/admin/agent/compute-operations': answerTo('operations', 'many'),
-  '/admin/agent/compute-autoscaling/cloudlab': answerTo('autoScaling', 'many'),
-  '/admin/agent/sandboxes': answerTo('sandboxes', 'many'),
-  '/admin/agent/database/tables': answerTo('tables', 'many'),
-  '/admin/agent/database-tools': answerTo('pgAdmin', 'many'),
-  '/admin/agent/database-backup': answerTo('backup', 'many'),
-  '/admin/agent/configuration': answerTo('configuration', 'many'),
-  '/admin/agent/configuration/history': answerTo('recentSaves', 'many'),
-  '/admin/agent/audit-log': {
+  '/v1/admin/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
+  '/v1/admin/compute-providers': answerTo('providers', 'many'),
+  '/v1/admin/compute-connections': answerTo('connections', 'many'),
+  '/v1/admin/compute-deployment-profiles': answerTo('setups', 'many'),
+  '/v1/admin/compute-automatic-setup': answerTo('setupStatus', 'many'),
+  '/v1/admin/compute-operations': answerTo('operations', 'many'),
+  '/v1/admin/compute-autoscaling/cloudlab': answerTo('autoScaling', 'many'),
+  '/v1/admin/sandboxes': answerTo('sandboxes', 'many'),
+  '/v1/admin/database/tables': answerTo('tables', 'many'),
+  '/v1/admin/database-tools': answerTo('pgAdmin', 'many'),
+  '/v1/admin/database-backup': answerTo('backup', 'many'),
+  '/v1/admin/configuration': answerTo('configuration', 'many'),
+  '/v1/admin/configuration/history': answerTo('recentSaves', 'many'),
+  '/v1/admin/audit-log': {
     entries: [auditEntry],
     next_before: null,
     write_failures: { count: 0, latest_at: null },
   },
-  '/admin/agent/teams': { teams: [team], next_before: null },
-  '/admin/agent/conversations': sessions,
-  '/admin/agent/startups/summary': startupSummary(),
-  '/admin/agent/startups': startupPage(),
-  '/admin/agent/profiling-runs': {
+  '/v1/admin/teams': { teams: [team], next_before: null },
+  '/v1/admin/conversations': sessions,
+  '/v1/admin/startups/summary': startupSummary(),
+  '/v1/admin/startups': startupPage(),
+  '/v1/admin/profiling-runs': {
     runs: [{ run_id: 'prun-1', target: { host: 'host-a' }, created_at: iso(24) }],
   },
-  '/admin/agent/profiling-runs/prun-1/summary': { groups: [timings] },
-  '/admin/agent/measurements': {
+  '/v1/admin/profiling-runs/prun-1/summary': { groups: [timings] },
+  '/v1/admin/measurements': {
     measurements: [sample],
     count: 1,
     limit: 50,
     next_cursor: null,
   },
-  '/admin/agent/measurement-writer': NOTHING_LOST,
-  '/admin/agent/profiling-control': {
+  '/v1/admin/measurement-writer': NOTHING_LOST,
+  '/v1/admin/profiling-control': {
     revision: 3,
     configured: true,
     status: 'off',
@@ -241,29 +241,29 @@ const ANSWERS: Record<string, unknown> = {
     sync_note: '',
     operations: { selectable: {} },
   },
-  '/admin/agent/admin-tokens': { tokens: [], default_expiry_days: 90, max_expiry_days: 365 },
-  '/admin/agent/operator-model-connections': answerTo('modelConnections', 'few'),
-  '/admin/agent/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
+  '/v1/admin/admin-tokens': { tokens: [], default_expiry_days: 90, max_expiry_days: 365 },
+  '/v1/admin/operator-model-connections': answerTo('modelConnections', 'few'),
+  '/v1/admin/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
   '/v1/admin/accounts': answerTo('accounts', 'many'),
   '/v1/admin/accounts/listed-administrators': answerTo('listed', 'many'),
   '/v1/admin/account-mail': { broadcasts: [], total: 0 },
   [`/v1/admin/accounts/${account(0).id}`]: account(0),
   [`/v1/admin/accounts/${account(0).id}/credentials`]: { credentials: [] },
-  '/admin/agent/teams/ateam_1': {
+  '/v1/admin/teams/ateam_1': {
     team: { ...team, name: LONG },
     members: [],
     join_requests: [],
     invitations: { open: 0, expired: 0, claimed: 0, revoked: 0 },
     departed_member_count: 0,
   },
-  '/admin/agent/teams/ateam_1/audit-events': { events: [], next_before: null },
-  '/admin/agent/conversations/thread_1': {
+  '/v1/admin/teams/ateam_1/audit-events': { events: [], next_before: null },
+  '/v1/admin/conversations/thread_1': {
     conversation: { ...sessions.conversations[1], title: LONG },
     turns: [{ ...turn, matches_filters: true, fork_source_job_id: null }],
     next_cursor: null,
   },
-  '/admin/agent/runs/ajob_1': TURN_DETAIL,
-  '/admin/agent/sandboxes/sandbox-1': {
+  '/v1/admin/runs/ajob_1': TURN_DETAIL,
+  '/v1/admin/sandboxes/sandbox-1': {
     sandbox,
     members: [],
     deletion_attempts: [],
@@ -271,7 +271,7 @@ const ANSWERS: Record<string, unknown> = {
     terminal_activity_error: null,
     observed_at: iso(0),
   },
-  '/admin/agent/sandboxes/sandbox-1/history': {
+  '/v1/admin/sandboxes/sandbox-1/history': {
     sandbox,
     members: [],
     member_history_count: 0,
@@ -363,7 +363,7 @@ export async function routeAdmin(
     }),
   );
   const answer = (url: URL, path: string) => {
-    if (path === '/admin/agent/usage') return usageAnswer(url.searchParams).answer;
+    if (path === '/v1/admin/usage') return usageAnswer(url.searchParams).answer;
     if (path === '/v1/admin/accounts/lookup')
       return {
         accounts: Array.from({ length: 50 }, (_, index) => account(index)).filter(({ id }) =>
@@ -374,17 +374,16 @@ export async function routeAdmin(
       return answerTo('administrators', 'many');
     return ANSWERS[path];
   };
-  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**'])
-    await page.route(pattern, async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      const path = url.pathname.slice('/api'.length);
-      const json = answer(url, path);
-      if (request.method() !== 'GET' || json === undefined) return route.fallback();
-      asked.push(path);
-      await ready(path);
-      // The page may have left, and its request with it.
-      return route.fulfill({ json }).catch(() => undefined);
-    });
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.slice('/api'.length);
+    const json = answer(url, path);
+    if (request.method() !== 'GET' || json === undefined) return route.fallback();
+    asked.push(path);
+    await ready(path);
+    // The page may have left, and its request with it.
+    return route.fulfill({ json }).catch(() => undefined);
+  });
   return asked;
 }

@@ -89,11 +89,11 @@ for (const locale of ['en', 'zh-CN'] as const) {
       const created: Record<string, unknown>[] = [];
       const patched: Record<string, unknown>[] = [];
       const listings: Record<string, unknown>[] = [];
-      await page.route('**/api/v1/agent/model-connections/discover-models', async (route) => {
+      await page.route('**/api/v1/model-connections/discover-models', async (route) => {
         listings.push(route.request().postDataJSON());
         return route.fulfill({ json: { models: ['chat-model', 'claude-model', 'other-model'] } });
       });
-      await page.route('**/api/v1/agent/model-connections', async (route) => {
+      await page.route('**/api/v1/model-connections', async (route) => {
         if (route.request().method() === 'GET') {
           return route.fulfill({ json: connectionList(saved ? [saved] : [], { max_models: 8 }) });
         }
@@ -117,7 +117,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
         });
         return route.fulfill({ status: 201, json: saved });
       });
-      await page.route(`**/api/v1/agent/model-connections/${connectionId}`, async (route) => {
+      await page.route(`**/api/v1/model-connections/${connectionId}`, async (route) => {
         const changes = route.request().postDataJSON();
         patched.push(changes);
         if (changes.api_key) {
@@ -221,7 +221,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       );
 
       const jobs: Record<string, unknown>[] = [];
-      await page.route('**/api/v1/agent/config*', (route) =>
+      await page.route('**/api/v1/config*', (route) =>
         route.fulfill({
           json: agentConfig({
             repos: ['fixture/repository'],
@@ -244,7 +244,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
           }),
         }),
       );
-      await page.route('**/api/v1/agent/jobs', async (route) => {
+      await page.route('**/api/v1/jobs', async (route) => {
         if (route.request().method() !== 'POST') return route.continue();
         jobs.push(route.request().postDataJSON());
         // Captured, not run: no upstream provider is fabricated here.
@@ -312,7 +312,7 @@ test.describe('verification without a protocol menu', () => {
         release = resolve;
       });
       let saved: ReturnType<typeof connectionView> | null = null;
-      await page.route('**/api/v1/agent/model-connections', async (route) => {
+      await page.route('**/api/v1/model-connections', async (route) => {
         if (route.request().method() === 'GET') {
           return route.fulfill({ json: connectionList(saved ? [saved] : []) });
         }

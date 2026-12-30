@@ -180,7 +180,7 @@ class _Case:
 _PROJECT_ROW = {"id": _PROJECT, "name": "Shop", "revision": 1, "repositories": []}
 _PROJECT_BODY = {"name": "Shop", "repositories": [{"repo": _REPO}]}
 _TWICE = {"name": "Shop", "repositories": [{"repo": _REPO}, {"repo": _REPO}]}
-_PROJECTS = "/v1/agent/named-projects"
+_PROJECTS = "/v1/named-projects"
 _TAKEN = "A project named 'Shop' already exists."
 _MOVED = "The project changed since you opened it."
 _NO_PROJECT = _typed("project_not_found", "Project not found.")
@@ -311,7 +311,7 @@ PROJECT_CASES = {
     },
 }
 
-_MEMORIES = "/v1/agent/memories"
+_MEMORIES = "/v1/memories"
 _ADD = {"content": "Use pnpm", "repo": None}
 _ANY_MEMORY = "Memory must be one lasting rule of at most 240 characters, without credentials."
 _MEMORY_REFUSALS = {
@@ -428,7 +428,7 @@ _GOAL_CHANGED = _typed(
     "goal_revision_conflict",
     "This goal changed while you were editing it. Reload and try again.",
 )
-_GOAL_PATH = "/v1/agent/threads/thread-1/goal"
+_GOAL_PATH = "/v1/threads/thread-1/goal"
 
 GOAL_CASES = {
     "set": _Case(
@@ -479,7 +479,7 @@ GOAL_CASES = {
     ),
 }
 
-_SERVERS = "/v1/agent/ssh-servers"
+_SERVERS = "/v1/ssh-servers"
 _SERVER_BODY = {"name": "build", "address": "8.8.8.8", "username": "dev"}
 
 SSH_CASES = {
@@ -515,7 +515,7 @@ SSH_CASES = {
     ),
 }
 
-_SKILLS = "/v1/agent/skills"
+_SKILLS = "/v1/skills"
 _SKILL = {"name": "Review", "description": "How to review", "instructions": "Read the diff."}
 _SKILL_ROW = {**_SKILL, "id": 1, "source": "created", "revision": 1}
 
@@ -624,7 +624,7 @@ SKILL_CASES = {
     ),
 }
 
-_UPLOADS = "/v1/agent/uploads"
+_UPLOADS = "/v1/uploads"
 
 UPLOAD_CASES = {
     "absolute": _Case(
@@ -854,7 +854,7 @@ async def test_a_connection_that_the_store_refuses_keeps_its_answer(
         model_connections__create_model_connection=error,
     )
     accept = {"Accept": "text/event-stream"} if streamed else None
-    response = await _ask(app, store, "POST", "/v1/agent/model-connections", _CREATE, accept)
+    response = await _ask(app, store, "POST", "/v1/model-connections", _CREATE, accept)
     if not streamed:
         _assert_answer(response, status, detail)
         return
@@ -886,7 +886,7 @@ async def test_a_connection_renamed_to_a_taken_name_keeps_its_answer(
         }
     )
     changes = {"name": "Mine", **({"models": ["model-a", "model-b"]} if verified else {})}
-    path = f"/v1/agent/model-connections/{_CONNECTION}"
+    path = f"/v1/model-connections/{_CONNECTION}"
     _assert_answer(await _ask(app, store, "PATCH", path, changes), 409, _NAME_TAKEN)
 
 
@@ -919,7 +919,7 @@ async def _rewrite(app: FastAPI, monkeypatch: pytest.MonkeyPatch, answered: Any)
         else AsyncMock(return_value=SimpleNamespace(text=answered, calls=[]))
     )
     monkeypatch.setattr(prompt_rewrite, "streamed_answer", turn)
-    return await _ask(app, _store(), "POST", "/v1/agent/prompts/rewrite", _REWRITE)
+    return await _ask(app, _store(), "POST", "/v1/prompts/rewrite", _REWRITE)
 
 
 @pytest.mark.parametrize(
@@ -963,7 +963,7 @@ async def test_a_failed_rewrite_keeps_its_answer(
 async def test_a_rewrite_refused_before_the_call_keeps_its_answer(
     app: FastAPI, monkeypatch
 ) -> None:
-    path = "/v1/agent/prompts/rewrite"
+    path = "/v1/prompts/rewrite"
     monkeypatch.setattr(prompt_rewrite, "model_connections_enabled", lambda: False)
     _assert_answer(await _ask(app, _store(), "POST", path, _REWRITE), 503, _UNAVAILABLE)
     monkeypatch.setattr(prompt_rewrite, "model_connections_enabled", lambda: True)
@@ -1010,7 +1010,7 @@ def _refuse_repository(monkeypatch: pytest.MonkeyPatch, error: Exception) -> Non
 async def _create_job(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], None]) -> Any:
     refuse()
     body = on_connection({"repo": _REPO, "task_prompt": "fix it"})
-    return await _ask(app, FakeStorage(), "POST", "/v1/agent/jobs", body)
+    return await _ask(app, FakeStorage(), "POST", "/v1/jobs", body)
 
 
 async def _create_project_job(app: FastAPI, monkeypatch: Any, refuse: Callable[[], None]) -> Any:
@@ -1021,22 +1021,22 @@ async def _create_project_job(app: FastAPI, monkeypatch: Any, refuse: Callable[[
         store.projects, "get_named_project", AsyncMock(return_value=project), raising=False
     )
     body = on_connection({"project_id": _PROJECT, "task_prompt": "fix it"})
-    return await _ask(app, store, "POST", "/v1/agent/jobs", body)
+    return await _ask(app, store, "POST", "/v1/jobs", body)
 
 
 async def _send_message(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], None]) -> Any:
     store = FakeStorage()
     body = on_connection({"repo": _REPO, "task_prompt": "fix it"})
-    created = await _ask(app, store, "POST", "/v1/agent/jobs", body)
+    created = await _ask(app, store, "POST", "/v1/jobs", body)
     assert created.status_code == 201, created.text
     refuse()
-    path = f"/v1/agent/threads/{created.json()['thread_id']}/messages"
+    path = f"/v1/threads/{created.json()['thread_id']}/messages"
     return await _ask(app, store, "POST", path, {"prompt": "and the docs"})
 
 
 async def _list_branches(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], None]) -> Any:
     refuse()
-    return await _ask(app, _store(), "GET", f"/v1/agent/branches?repo={_REPO}")
+    return await _ask(app, _store(), "GET", f"/v1/branches?repo={_REPO}")
 
 
 async def _create_project(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], None]) -> Any:
@@ -1046,7 +1046,7 @@ async def _create_project(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], 
 
 async def _suggest_script(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], None]) -> Any:
     refuse()
-    path = "/v1/agent/environment-script-suggestions"
+    path = "/v1/environment-script-suggestions"
     return await _ask(app, _store(), "POST", path, {"repo": _REPO})
 
 
@@ -1197,7 +1197,7 @@ async def test_repository_metadata_that_cannot_be_read_keeps_its_answer(
     async with real(transport=transport, base_url="http://test") as client:
         _github(monkeypatch, answers)
         response = await client.post(
-            "/v1/agent/environment-script-suggestions", json={"repo": _REPO, "ref": ref}
+            "/v1/environment-script-suggestions", json={"repo": _REPO, "ref": ref}
         )
     _assert_answer(response, status, detail)
 
@@ -1206,7 +1206,7 @@ async def test_a_repository_token_that_cannot_be_had_keeps_its_answer(
     app: FastAPI, monkeypatch
 ) -> None:
     monkeypatch.setattr(conversation_access, "require_entitled_repo", AsyncMock())
-    path, body = "/v1/agent/environment-script-suggestions", {"repo": _REPO, "ref": "dev"}
+    path, body = "/v1/environment-script-suggestions", {"repo": _REPO, "ref": "dev"}
     credentials = SimpleNamespace(token_for=AsyncMock(side_effect=GitHubAppError("private")))
     app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
     _assert_answer(

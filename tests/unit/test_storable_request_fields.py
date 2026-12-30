@@ -117,8 +117,8 @@ def test_a_number_for_an_integer_column_is_bounded_by_it() -> None:
     names = [
         "AgentPendingMessageSendNow.revision",
         "AgentPendingMessageUpdate.revision",
-        "DELETE /v1/agent/skills/{skill_id} revision",
-        "DELETE /v1/agent/threads/{thread_id}/messages/{message_id} revision",
+        "DELETE /v1/skills/{skill_id} revision",
+        "DELETE /v1/threads/{thread_id}/messages/{message_id} revision",
         "GoalInput.max_rounds",
         "GoalRequest.revision",
         "GoalRevisionRequest.revision",

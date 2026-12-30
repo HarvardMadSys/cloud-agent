@@ -61,7 +61,7 @@ async def test_the_snapshot_is_the_document_the_admin_api_answers(client):  # no
     store.seed("runner-a", status=HOST_ONLINE)
     store.seed("runner-b", status=HOST_DRAINING)
 
-    api = await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)
+    api = await async_client.get("/v1/admin/runner-hosts", headers=ADMIN)
     command = await run(
         "snapshot", None, "", store=partial_storage(host_pool=store, audit=RecordingAudit())
     )

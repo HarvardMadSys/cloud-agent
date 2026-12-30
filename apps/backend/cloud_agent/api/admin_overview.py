@@ -47,7 +47,7 @@ TOP_USERS_WINDOW = timedelta(days=DEFAULT_USAGE_WINDOW_DAYS)
 TOP_USERS = 5
 
 
-router = admin_router("/admin/agent/overview")
+router = admin_router("/v1/admin/overview")
 
 
 @router.get("", response_model=AdminOverview)

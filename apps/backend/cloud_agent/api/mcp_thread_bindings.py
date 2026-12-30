@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
 
 
 class BindingResponse(BaseModel):

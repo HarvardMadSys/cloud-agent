@@ -207,9 +207,7 @@ def setup(monkeypatch):
 
 async def _post(app: FastAPI, body: dict[str, Any] | None = None, **kwargs: Any) -> httpx.Response:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
-        return await client.post(
-            "/v1/agent/repositories", json=body or {"name": "new-repo"}, **kwargs
-        )
+        return await client.post("/v1/repositories", json=body or {"name": "new-repo"}, **kwargs)
 
 
 async def test_creation_uses_current_owners_encrypted_user_token_and_preserves_grants(setup):

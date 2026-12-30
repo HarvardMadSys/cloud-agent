@@ -157,7 +157,7 @@ describe('failure', () => {
     }
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     try {
-      const unanswered = await safeFetch('/v1/agent/terminals').catch((error: unknown) => error);
+      const unanswered = await safeFetch('/v1/terminals').catch((error: unknown) => error);
       expect(failure(unanswered, 'terminal.loadFailed')).toEqual({ key: 'common.networkError' });
     } finally {
       vi.unstubAllGlobals();

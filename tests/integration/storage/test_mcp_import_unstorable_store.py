@@ -24,7 +24,7 @@ from cloud_agent.app import install_admin_no_store
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OWNER = "user-mcp-import-text"
-_IMPORT = "/v1/agent/mcp/connections/import"
+_IMPORT = "/v1/mcp/connections/import"
 #: A plain column and a sealed secret: the two ways PostgreSQL failed such a paste.
 _STORED_AS = [field for field in FIELDS if field.id in {"label", "secret-env-value"}]
 

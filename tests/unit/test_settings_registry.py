@@ -502,7 +502,7 @@ def test_what_an_operator_reads_names_no_one_deployment():
 @pytest.mark.parametrize(
     ("key", "url"),
     [
-        ("gitlab_redirect_uri", "http://agents.example.org/api/v1/agent/gitlab/callback"),
+        ("gitlab_redirect_uri", "http://agents.example.org/api/v1/gitlab/callback"),
     ],
 )
 def test_source_control_urls_their_flows_refuse_cannot_be_saved(key, url):
@@ -515,7 +515,7 @@ def test_source_control_urls_their_flows_refuse_cannot_be_saved(key, url):
     ("key", "url"),
     [
         ("github_app_install_url", "https://github.com/apps/agent/installations/new"),
-        ("gitlab_redirect_uri", "http://localhost:3001/api/v1/agent/gitlab/callback"),
+        ("gitlab_redirect_uri", "http://localhost:3001/api/v1/gitlab/callback"),
     ],
 )
 def test_source_control_urls_their_flows_accept_can_be_saved(key, url):
@@ -984,7 +984,7 @@ async def test_public_site_settings_expose_only_display_allowlist():
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app()), base_url="http://test"
     ) as client:
-        response = await client.get("/v1/agent/site-config")
+        response = await client.get("/v1/site-config")
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     view = response.json()
@@ -1005,7 +1005,7 @@ async def test_public_site_settings_expose_only_display_allowlist():
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_mcp_app()), base_url="http://relay"
     ) as client:
-        assert (await client.get("/v1/agent/site-config")).status_code == 404
+        assert (await client.get("/v1/site-config")).status_code == 404
 
 
 @pytest.mark.parametrize(

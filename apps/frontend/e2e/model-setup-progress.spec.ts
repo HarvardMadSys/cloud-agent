@@ -103,7 +103,7 @@ for (const variant of [
       models: saved,
       ...offers(Object.fromEntries(saved.map((model) => [model, ALL_AGENTS]))),
     });
-    await page.route('**/api/v1/agent/model-connections', (route) =>
+    await page.route('**/api/v1/model-connections', (route) =>
       route.fulfill({
         json: {
           ...connectionList(saved.length ? [connection()] : []),
@@ -111,7 +111,7 @@ for (const variant of [
         },
       }),
     );
-    await page.route('**/api/v1/agent/config*', (route) =>
+    await page.route('**/api/v1/config*', (route) =>
       route.fulfill({
         json: agentConfig({
           model_sign_in: saved.length ? null : OFFER,
@@ -122,7 +122,7 @@ for (const variant of [
       }),
     );
     // A temporary workspace reads the account's global environment.
-    await page.route('**/api/v1/agent/environment-globals', (route) =>
+    await page.route('**/api/v1/environment-globals', (route) =>
       route.fulfill({
         json: {
           id: null,

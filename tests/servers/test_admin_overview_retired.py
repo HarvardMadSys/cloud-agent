@@ -37,7 +37,7 @@ async def overview_api(monkeypatch):
 @pytest.mark.asyncio
 async def test_only_an_admin_reads_the_top_users(overview_api) -> None:
     client, app = overview_api
-    response = await client.get("/admin/agent/overview/top-users")
+    response = await client.get("/v1/admin/overview/top-users")
     assert response.status_code in {401, 403}
     assert app.state.services.storage.admin_usage.asked == []
 
@@ -49,7 +49,7 @@ async def test_the_top_users_are_the_first_five_and_the_rest_are_one_row(overvie
     runs = {f"acct-{index}": reported_run(tokens_in=10 + index, tokens_out=1) for index in range(7)}
     usage.groups = {"user_id": runs}
 
-    response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
+    response = await client.get("/v1/admin/overview/top-users", headers=ADMIN)
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -73,8 +73,8 @@ async def test_top_users_count_the_last_seven_days_up_to_each_read(overview_api)
     client, app = overview_api
     usage = app.state.services.storage.admin_usage
 
-    first = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
-    second = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
+    first = (await client.get("/v1/admin/overview/top-users", headers=ADMIN)).json()
+    second = (await client.get("/v1/admin/overview/top-users", headers=ADMIN)).json()
 
     selections = [selection for selection, _, _ in usage.asked]
     for selection, body in zip(selections, (first, second), strict=True):
@@ -93,7 +93,7 @@ async def test_top_users_that_cannot_be_summed_return_no_partial_sum(overview_ap
     client, app = overview_api
     app.state.services.storage.admin_usage.error = UsageQueryUnavailable()
 
-    response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
+    response = await client.get("/v1/admin/overview/top-users", headers=ADMIN)
 
     assert response.status_code == 503
     assert response.json()["detail"]["error"]["type"] == "usage_temporarily_unavailable"

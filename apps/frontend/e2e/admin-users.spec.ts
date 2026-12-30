@@ -107,7 +107,7 @@ async function asAdministrator(page: Page, listed: URL[]) {
   await page.route('**/api/v1/admin/accounts/01LEAD/credentials', (route) =>
     route.fulfill({ json: { credentials: leadCredentials } }),
   );
-  await page.route('**/api/admin/agent/usage?*', (route) =>
+  await page.route('**/api/v1/admin/usage?*', (route) =>
     route.fulfill({
       json: { summary: { run_count: 214, totals: { tokens_in: 8_000_000, tokens_out: 200_000 } } },
     }),
@@ -1164,7 +1164,7 @@ for (const width of [1440, 390])
       const team = { id: 'lab', name: 'Lab', members: [], ineligible_members: 0, revision: 1 };
       await route.fulfill({ json: { teams: [team] } });
     });
-    for (const path of ['v1/admin/accounts/01LEAD/credentials', 'admin/agent/usage?*'])
+    for (const path of ['v1/admin/accounts/01LEAD/credentials', 'v1/admin/usage?*'])
       await page.route(`**/api/${path}`, async (route) => {
         await late;
         await route.fallback();

@@ -12,7 +12,7 @@ import { jsonRequest, requestOk } from './request';
 /** The client keeps only the id: it already has the file's name and size. */
 export type AttachmentApi = Pick<ApiSchemas['AttachmentView'], 'id'>;
 
-const PATH = '/v1/agent/uploads';
+const PATH = '/v1/uploads';
 
 // The API reads two uploads at a time, so more would only wait there with their files in memory.
 const SENT_AT_ONCE = 2;

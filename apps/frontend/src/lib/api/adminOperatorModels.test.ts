@@ -17,7 +17,7 @@ import { invalidFields, refusedModels, takenModel } from './modelConnections';
 afterEach(() => vi.restoreAllMocks());
 
 const ID = 'oconn_0123456789abcdef0123456789abcdef';
-const ROOT = '/admin/agent/operator-model-connections';
+const ROOT = '/v1/admin/operator-model-connections';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 function answer(body: unknown, status = 200) {

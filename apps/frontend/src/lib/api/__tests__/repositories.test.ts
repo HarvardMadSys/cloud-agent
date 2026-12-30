@@ -43,7 +43,7 @@ describe('createGitHubRepository', () => {
       await expect(createGitHubRepository(request)).resolves.toEqual(createdRepository);
 
       expect(fetchMock).toHaveBeenCalledOnce();
-      expect(fetchMock).toHaveBeenCalledWith('/v1/agent/repositories', {
+      expect(fetchMock).toHaveBeenCalledWith('/v1/repositories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),

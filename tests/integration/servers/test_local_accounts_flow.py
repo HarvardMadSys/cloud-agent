@@ -287,7 +287,7 @@ async def test_the_whole_waiting_list_lifecycle(env):
     assert body["waitlist"]["status"] == "not_applied"
 
     # Pending: identity works, owner routes do not.
-    assert (await http.get("/v1/agent/profile")).status_code == 403
+    assert (await http.get("/v1/profile")).status_code == 403
     applied = await http.post("/v1/waitlist", json={"purpose": "  build things  "})
     assert applied.status_code == 200, applied.text
     assert applied.json()["status"] == "pending" and applied.json()["purpose"] == "build things"
@@ -311,10 +311,10 @@ async def test_the_whole_waiting_list_lifecycle(env):
     # Approved: Agent use, answered locally, including Profile's email.
     me = (await http.get("/v1/session/me")).json()
     assert me["agent_access"] == {"allowed": True, "permissions": ["agent.use"]}
-    profile = await http.get("/v1/agent/profile")
+    profile = await http.get("/v1/profile")
     assert profile.status_code == 200, profile.text
     assert profile.json()["email"] == "Flow.Person@example.edu"
-    config_body = (await http.get("/v1/agent/config")).json()
+    config_body = (await http.get("/v1/config")).json()
     # No platform catalog: models come only from the account's own connections.
     assert "models" not in config_body and config_body["model_connection_required"] is True
 

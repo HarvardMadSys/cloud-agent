@@ -297,7 +297,7 @@ export const ATTEMPT = attempt(
 
 /** Serves the task `source` as this conversation. */
 export async function routeContext(page: Page, view: Partial<ThreadContextApi> = {}) {
-  await page.route('**/api/v1/agent/jobs/source/thread/**', (route) => {
+  await page.route('**/api/v1/jobs/source/thread/**', (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.split('/thread/')[1];
     if (path === 'context') return route.fulfill({ json: contextView(view) });

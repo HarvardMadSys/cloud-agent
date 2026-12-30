@@ -29,7 +29,7 @@ export interface SubscriptionState {
   snapshots: SubscriptionSnapshot[];
 }
 
-const PATH = '/v1/agent/subscription-logins';
+const PATH = '/v1/subscription-logins';
 
 export async function getSubscriptionState(signal?: AbortSignal): Promise<SubscriptionState> {
   const response = await requestJson<LoginResponse>(PATH, { signal });

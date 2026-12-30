@@ -57,11 +57,11 @@ describe('getJson', () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ teams: [] }));
     const controller = new AbortController();
 
-    await expect(getJson('/admin/agent/teams', controller.signal)).resolves.toEqual({ teams: [] });
+    await expect(getJson('/v1/admin/teams', controller.signal)).resolves.toEqual({ teams: [] });
 
     expect(fetchWithAuth).toHaveBeenCalledOnce();
     const [path, init] = vi.mocked(fetchWithAuth).mock.calls[0];
-    expect(path).toBe('/admin/agent/teams');
+    expect(path).toBe('/v1/admin/teams');
     expect(init).toStrictEqual({ signal: controller.signal, cache: 'no-store' });
   });
 
@@ -70,7 +70,7 @@ describe('getJson', () => {
       refusal({ type: 'team_not_found', message: 'No such team.' }, 404),
     );
 
-    const error = await rejection(getJson('/admin/agent/teams/ateam_1'));
+    const error = await rejection(getJson('/v1/admin/teams/ateam_1'));
 
     expect(error).toMatchObject({
       code: 'team_not_found',

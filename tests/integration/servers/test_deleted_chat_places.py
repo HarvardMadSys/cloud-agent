@@ -31,7 +31,7 @@ async def _full(api: Api) -> tuple[dict[str, Any], list[str]]:
 
 
 async def _delete(api: Api, thread_id: str) -> None:
-    response = await api.client.post("/v1/agent/sessions/delete", json={"thread_ids": [thread_id]})
+    response = await api.client.post("/v1/sessions/delete", json={"thread_ids": [thread_id]})
     assert response.status_code == 200, response.text
 
 

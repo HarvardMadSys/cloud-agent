@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
     from pydantic import BaseModel
 
-URL = "/admin/agent/configuration"
+URL = "/v1/admin/configuration"
 ADMIN = {"Authorization": "Bearer configuration-admin-token"}
 #: What names a document there are several of.
 _NAMELESS = {"host": None, "allocation_id": None}

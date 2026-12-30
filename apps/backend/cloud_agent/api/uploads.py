@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 
 router = APIRouter(
-    prefix="/v1/agent/uploads", tags=["agent-uploads"], dependencies=[Depends(never_cached)]
+    prefix="/v1/uploads", tags=["agent-uploads"], dependencies=[Depends(never_cached)]
 )
 
 #: Base64 expands by 4/3, plus padding.

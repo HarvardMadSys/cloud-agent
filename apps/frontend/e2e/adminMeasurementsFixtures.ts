@@ -237,10 +237,10 @@ export async function routeMeasurements(
 ): Promise<URLSearchParams[]> {
   const asked: URLSearchParams[] = [];
   await routeAdmin(page);
-  await page.route(/\/api\/admin\/agent\/(measurement|profiling)/, async (route) => {
+  await page.route(/\/api\/v1\/admin\/(measurement|profiling)/, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const { pathname, searchParams } = new URL(route.request().url());
-    const [, name, id, part] = pathname.split('/admin/agent')[1].split('/');
+    const [, name, id, part] = pathname.split('/v1/admin')[1].split('/');
     const answer = () => {
       if (name === 'profiling-control') return answers.control ?? OFF;
       if (name === 'measurement-writer') return answers.writer ?? NOTHING_LOST;

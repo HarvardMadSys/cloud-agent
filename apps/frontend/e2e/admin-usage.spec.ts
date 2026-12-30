@@ -202,7 +202,7 @@ for (const { width, touch } of [
         const released = new Promise<void>((resolve) => {
           release = resolve;
         });
-        await page.route('**/api/admin/agent/usage?*', async (route) => {
+        await page.route('**/api/v1/admin/usage?*', async (route) => {
           await released;
           return route.fallback();
         });
@@ -242,7 +242,7 @@ test.describe('days typed into the fields', () => {
     const asked: string[] = [];
     page.on('request', (request) => {
       const url = new URL(request.url());
-      if (!url.pathname.endsWith('/admin/agent/usage')) return;
+      if (!url.pathname.endsWith('/v1/admin/usage')) return;
       const [since, until] = ['since', 'until'].map((key) => url.searchParams.get(key)!);
       const days = `${since.slice(0, 10)} ${until.slice(0, 10)}`;
       if (asked.every((earlier) => !earlier.startsWith(until.slice(0, 10)))) asked.push(days);

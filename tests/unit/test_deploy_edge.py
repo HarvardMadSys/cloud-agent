@@ -55,13 +55,13 @@ WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 #: edge must pass on as they come. The archive and the database backup can be
 #: gigabytes, and the others are SSE.
 STREAMS = {
-    "/admin/agent/database-backup",
-    "/v1/agent/changes",
-    "/v1/agent/jobs/{job_id}/terminals/open",
-    "/v1/agent/jobs/{job_id}/terminals/{terminal_id}/stream",
-    "/v1/agent/jobs/{job_id}/trajectory/stream",
-    "/v1/agent/jobs/{job_id}/workspace/archive",
-    "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/stream",
+    "/v1/admin/database-backup",
+    "/v1/changes",
+    "/v1/jobs/{job_id}/terminals/open",
+    "/v1/jobs/{job_id}/terminals/{terminal_id}/stream",
+    "/v1/jobs/{job_id}/trajectory/stream",
+    "/v1/jobs/{job_id}/workspace/archive",
+    "/v1/subscription-logins/{runtime}/sign-in/{session_id}/stream",
 }
 
 #: Node's http server closes an idle connection after `keepAliveTimeout`, 5 s
@@ -471,9 +471,9 @@ def test_pgadmin_pages_are_never_compressed(api: list) -> None:
     pgAdmin's pages carry its CSRF token, and nginx compresses `text/html`
     whenever gzip is on, whatever `gzip_types` says.
     """
-    location = _block(api, "location", "/api/admin/agent/pgadmin/")
+    location = _block(api, "location", "/api/v1/admin/pgadmin/")
     assert _directive(location, "gzip") == ["off"]
-    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api/admin/agent/pgadmin/"]
+    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api/v1/admin/pgadmin/"]
 
 
 # --- Paths ----------------------------------------------------------------------
@@ -483,30 +483,30 @@ def test_pgadmin_pages_are_never_compressed(api: list) -> None:
 #: resolves each once it has decoded the path (a backslash, where a proxy
 #: reads it as a slash).
 HIDDEN_DOT_SEGMENTS = [
-    "/api/admin/agent/pgadmin/..%2Fsettings",
-    "/api/admin/agent/pgadmin/..%2fsettings",
-    "/api/admin/agent/pgadmin/%2E%2E%2Fsettings",
-    "/api/admin/agent/pgadmin/..%5Csettings",
-    "/api/admin/agent/pgadmin/x%2F..%2F..%2Fsettings",
-    "/api/admin/agent/pgadmin/.%2e/settings",
-    "/api/admin/agent/pgadmin%2F..%2Fsettings",
-    "/api/admin/agent/pgadmi%6E/..%2Fsettings",
-    "/%61pi/admin/agent/pgadmin/..%2Fsettings",
+    "/api/v1/admin/pgadmin/..%2Fsettings",
+    "/api/v1/admin/pgadmin/..%2fsettings",
+    "/api/v1/admin/pgadmin/%2E%2E%2Fsettings",
+    "/api/v1/admin/pgadmin/..%5Csettings",
+    "/api/v1/admin/pgadmin/x%2F..%2F..%2Fsettings",
+    "/api/v1/admin/pgadmin/.%2e/settings",
+    "/api/v1/admin/pgadmin%2F..%2Fsettings",
+    "/api/v1/admin/pgadmi%6E/..%2Fsettings",
+    "/%61pi/v1/admin/pgadmin/..%2Fsettings",
     "/api%2Fadmin%2Fagent%2Fpgadmin%2F..%2Fsettings",
-    "/api/admin/agent/pgadmin/browser%2F..",
-    "/api/admin/agent/pgadmin/browser%2F..?next=%2F",
+    "/api/v1/admin/pgadmin/browser%2F..",
+    "/api/v1/admin/pgadmin/browser%2F..?next=%2F",
     # No browser sends a dot segment it can see, and nginx would resolve it.
-    "/api/admin/agent/pgadmin/../settings",
+    "/api/v1/admin/pgadmin/../settings",
 ]
 
 #: Paths that name what they reach: escapes in the query or in a name, and dots
 #: within a name.
 PLAIN_PATHS = [
-    "/api/admin/agent/pgadmin/",
-    "/api/admin/agent/pgadmin/browser/?next=%2F..%2Fsettings",
-    "/api/admin/agent/pgadmin/static/js/generated/app.bundle.js",
-    "/api/admin/agent/pgadmin/browser/a%2Fb%5Cc%2E",
-    "/api/admin/agent/pgadmin/..x/.y/z../...",
+    "/api/v1/admin/pgadmin/",
+    "/api/v1/admin/pgadmin/browser/?next=%2F..%2Fsettings",
+    "/api/v1/admin/pgadmin/static/js/generated/app.bundle.js",
+    "/api/v1/admin/pgadmin/browser/a%2Fb%5Cc%2E",
+    "/api/v1/admin/pgadmin/..x/.y/z../...",
     "/.well-known/security.txt",
 ]
 
@@ -608,7 +608,7 @@ def test_the_host_only_prefixes_hold_no_route_a_browser_calls() -> None:
 #: What only the edge itself asks the API. A question added here needs a refusal of its own.
 EDGE_QUESTIONS = (
     "/v1/session/file-save-access",
-    "/admin/agent/compute-deployment-profiles/access",
+    "/v1/admin/compute-deployment-profiles/access",
 )
 
 

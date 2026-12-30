@@ -29,8 +29,8 @@ from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S
 from cloud_agent_host.turn.acquire_retry import ACQUIRE_RETRY_BUDGET_S
 from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 
-OWNER_PATH = "/v1/agent/queue-status"
-ADMIN_PATH = "/admin/agent/queue-status"
+OWNER_PATH = "/v1/queue-status"
+ADMIN_PATH = "/v1/admin/queue-status"
 
 _STARTING = {
     "stalled": None,

@@ -24,8 +24,8 @@ from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.application.integrations import github_app_manifest as flow
 from cloud_agent.setting_definition import SettingsRevisionConflict
 
-START = "/admin/agent/source-control/github-app/manifest"
-FINISH = "/admin/agent/source-control/github-app/manifest/finish"
+START = "/v1/admin/source-control/github-app/manifest"
+FINISH = "/v1/admin/source-control/github-app/manifest/finish"
 _WEB = "https://agents.example.org"
 # Drawn per run, like the key below: nothing secret-shaped is committed.
 _CLIENT_SECRET = secrets.token_hex(20)

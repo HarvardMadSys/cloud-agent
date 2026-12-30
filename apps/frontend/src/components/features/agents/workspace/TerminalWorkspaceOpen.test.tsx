@@ -39,7 +39,7 @@ const LOCKED = 'The workspace is temporarily locked while the agent prepares or 
 const REFUSAL = { detail: { error: { type: 'workspace_not_ready', message: LOCKED } } };
 const GONE = 'The live workspace is temporarily unavailable.';
 const UNAVAILABLE = { detail: { error: { type: 'workspace_unavailable', message: GONE } } };
-const LIST = 'GET /v1/agent/jobs/job-1/terminals';
+const LIST = 'GET /v1/jobs/job-1/terminals';
 
 interface Sent {
   request: string;
@@ -156,11 +156,11 @@ describe('opening a terminal', () => {
       await screen.findByRole('application', { name: 'Terminal 1 terminal' }),
     ).toBeInTheDocument();
     await waitFor(() => expect(xterm.written).toContain('hi'));
-    expect(streams()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
+    expect(streams()).toEqual(['POST /v1/jobs/job-1/terminals/open']);
 
     sent[0].end();
     await waitFor(() => expect(streams()).toHaveLength(2));
-    expect(streams()[1]).toBe('GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=1');
+    expect(streams()[1]).toBe('GET /v1/jobs/job-1/terminals/term_1/stream?after=1');
     expect(xterm.written).toBe('hi');
   });
 
@@ -172,7 +172,7 @@ describe('opening a terminal', () => {
     );
 
     await waitFor(() => expect(xterm.written).toContain('hi'));
-    expect(streams()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
+    expect(streams()).toEqual(['POST /v1/jobs/job-1/terminals/open']);
   });
 
   it('attaches to a terminal already in the workspace with GET from its start', async () => {
@@ -182,7 +182,7 @@ describe('opening a terminal', () => {
 
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     await waitFor(() => expect(streams()).toHaveLength(1));
-    expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_9/stream?after=0']);
+    expect(streams()).toEqual(['GET /v1/jobs/job-1/terminals/term_9/stream?after=0']);
   });
 });
 
@@ -209,7 +209,7 @@ describe('an open that failed', () => {
     await settled();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not create terminal');
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
-    expect(streams()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
+    expect(streams()).toEqual(['POST /v1/jobs/job-1/terminals/open']);
   });
 
   it('shows the terminal its attach failed on, focused, attached with GET from its start', async () => {
@@ -228,8 +228,8 @@ describe('an open that failed', () => {
     );
     expect(focusCount()).toBe(1);
     await waitFor(() => expect(streams()).toHaveLength(1));
-    expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=0']);
-    expect(opens()).toEqual(['POST /v1/agent/jobs/job-1/terminals/open']);
+    expect(streams()).toEqual(['GET /v1/jobs/job-1/terminals/term_1/stream?after=0']);
+    expect(opens()).toEqual(['POST /v1/jobs/job-1/terminals/open']);
   });
 
   it('shows the terminal it names before the workspace has been listed', async () => {
@@ -286,7 +286,7 @@ describe('an open that failed', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(focusCount()).toBe(1);
     await waitFor(() => expect(streams()).toHaveLength(1));
-    expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_1/stream?after=0']);
+    expect(streams()).toEqual(['GET /v1/jobs/job-1/terminals/term_1/stream?after=0']);
   });
 
   it('only adds to the tabs what the listing after a failure that names none shows', async () => {
@@ -309,7 +309,7 @@ describe('an open that failed', () => {
     ]);
     expect(screen.getByRole('alert')).toHaveTextContent(LOCKED);
     expect(focusCount()).toBe(1);
-    expect(streams()).toEqual(['GET /v1/agent/jobs/job-1/terminals/term_a/stream?after=0']);
+    expect(streams()).toEqual(['GET /v1/jobs/job-1/terminals/term_a/stream?after=0']);
   });
 
   it('keeps the failure when the terminal it names is not listed', async () => {
@@ -370,7 +370,7 @@ describe('an open that failed', () => {
 describe('an open the panel left while it was pending', () => {
   const ATTACH_FAILED = { status: 503, body: UNAVAILABLE, made: OPENED };
   const REFUSED = { status: 409, body: REFUSAL };
-  const DELETED = ['DELETE /v1/agent/jobs/job-1/terminals/term_1'];
+  const DELETED = ['DELETE /v1/jobs/job-1/terminals/term_1'];
   const moveAway = (view: RenderResult) =>
     view.rerender(<TerminalWorkspace key="job-2" jobId="job-2" active />);
   const close = (view: RenderResult) => view.unmount();

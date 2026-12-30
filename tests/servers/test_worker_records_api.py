@@ -73,7 +73,7 @@ async def test_an_upload_answers_whether_the_owner_asked_to_stop(
 ) -> None:
     """One sent again too: its first answer may be what was lost."""
     before = await send(1, _SAID)
-    assert (await client.post(f"/v1/agent/jobs/{job_id}/cancel")).status_code == 200
+    assert (await client.post(f"/v1/jobs/{job_id}/cancel")).status_code == 200
     again, after = await send(1, _SAID), await send(2)
 
     assert [answer.json()["cancel_requested"] for answer in (before, again, after)] == [

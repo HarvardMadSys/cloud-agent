@@ -2,7 +2,7 @@ import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 import type { Sent } from './sent';
 
-const USAGE = '/v1/agent/usage';
+const USAGE = '/v1/usage';
 
 export type ContainerState = ApiSchemas['OwnerContainer']['state'];
 

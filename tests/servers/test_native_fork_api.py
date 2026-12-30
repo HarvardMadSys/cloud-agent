@@ -87,13 +87,13 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
         }
 
         response = await client.post(
-            f"/v1/agent/jobs/{job_id}/fork",
+            f"/v1/jobs/{job_id}/fork",
             headers={"Idempotency-Key": "fork-on-click"},
         )
         # A lost success response remains idempotent after the host disappears.
         monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: None)
         retried = await client.post(
-            f"/v1/agent/jobs/{job_id}/fork",
+            f"/v1/jobs/{job_id}/fork",
             headers={"Idempotency-Key": "fork-on-click"},
         )
 
@@ -168,7 +168,7 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
         second["files_point"] = point
 
         response = await client.post(
-            f"/v1/agent/jobs/{first_id}/fork",
+            f"/v1/jobs/{first_id}/fork",
             json={"workspace": "own"},
             headers={"Idempotency-Key": "fork-historical-turn-one"},
         )
@@ -229,7 +229,7 @@ async def test_same_native_fork_request_has_one_external_coordinator(
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
         }
-        path = f"/v1/agent/jobs/{job_id}/fork"
+        path = f"/v1/jobs/{job_id}/fork"
         headers = {"Idempotency-Key": "same-click"}
         first = asyncio.create_task(client.post(path, headers=headers))
         await asyncio.wait_for(started.wait(), timeout=30)

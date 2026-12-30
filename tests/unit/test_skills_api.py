@@ -72,24 +72,20 @@ def test_every_skill_route_requires_the_agent_owner():
 
 def test_list_hides_bodies_and_read_write_routes_scope_by_owner(api):
     client, repository, _ = api
-    response = client.get("/v1/agent/skills")
+    response = client.get("/v1/skills")
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert "instructions" not in response.json()["skills"][0]
     assert "user_id" not in response.json()["skills"][0]
-    assert client.get("/v1/agent/skills/1").json()["instructions"] == "Read the diff."
-    assert client.get("/v1/agent/skills/2").status_code == 404
+    assert client.get("/v1/skills/1").json()["instructions"] == "Read the diff."
+    assert client.get("/v1/skills/2").status_code == 404
     assert (
-        client.patch(
-            "/v1/agent/skills/2", json={"revision": 1, "default_enabled": True}
-        ).status_code
+        client.patch("/v1/skills/2", json={"revision": 1, "default_enabled": True}).status_code
         == 404
     )
     repository.update_skill.assert_not_awaited()
     assert (
-        client.patch(
-            "/v1/agent/skills/1", json={"revision": 1, "default_enabled": True}
-        ).status_code
+        client.patch("/v1/skills/1", json={"revision": 1, "default_enabled": True}).status_code
         == 200
     )
     repository.update_skill.assert_awaited_once_with(
@@ -100,10 +96,10 @@ def test_list_hides_bodies_and_read_write_routes_scope_by_owner(api):
 def test_custom_create_validates_fields_and_cannot_forge_github_provenance(api):
     client, repository, _ = api
     body = {"name": " Review ", "description": " Review changes ", "instructions": "Read the diff."}
-    assert client.post("/v1/agent/skills", json={**body, "source": "github"}).status_code == 422
-    assert client.post("/v1/agent/skills", json={**body, "instructions": "  "}).status_code == 422
-    assert client.post("/v1/agent/skills", json={**body, "user_id": "other"}).status_code == 422
-    assert client.post("/v1/agent/skills", json=body).status_code == 201
+    assert client.post("/v1/skills", json={**body, "source": "github"}).status_code == 422
+    assert client.post("/v1/skills", json={**body, "instructions": "  "}).status_code == 422
+    assert client.post("/v1/skills", json={**body, "user_id": "other"}).status_code == 422
+    assert client.post("/v1/skills", json=body).status_code == 201
     repository.create_skill.assert_awaited_once_with(
         user_id="owner",
         values={
@@ -121,14 +117,12 @@ def test_stale_edits_and_removals_are_conflicts(api):
     repository.update_skill.side_effect = SkillConflict("Refresh this skill.")
     repository.delete_skill.side_effect = SkillConflict("Refresh this skill.")
     assert (
-        client.patch(
-            "/v1/agent/skills/1", json={"revision": 1, "default_enabled": True}
-        ).status_code
+        client.patch("/v1/skills/1", json={"revision": 1, "default_enabled": True}).status_code
         == 409
     )
-    assert client.delete("/v1/agent/skills/1?revision=1").status_code == 409
+    assert client.delete("/v1/skills/1?revision=1").status_code == 409
     repository.delete_skill.assert_awaited_once_with(user_id="owner", skill_id=1, revision=1)
-    assert client.delete("/v1/agent/skills/1").status_code == 422
+    assert client.delete("/v1/skills/1").status_code == 422
 
 
 def test_a_default_can_be_switched_after_the_size_limit_was_lowered(api, monkeypatch):
@@ -136,14 +130,12 @@ def test_a_default_can_be_switched_after_the_size_limit_was_lowered(api, monkeyp
     monkeypatch.setattr(skill_schemas, "skill_max_bytes", lambda: 4)
 
     for enabled in (False, True):
-        response = client.patch(
-            "/v1/agent/skills/1", json={"revision": 1, "default_enabled": enabled}
-        )
+        response = client.patch("/v1/skills/1", json={"revision": 1, "default_enabled": enabled})
         assert response.status_code == 200, response.text
         assert repository.update_skill.await_args.kwargs["values"] == {"default_enabled": enabled}
 
     repository.update_skill.reset_mock()
-    edited = client.patch("/v1/agent/skills/1", json={"revision": 1, "instructions": "Read it."})
+    edited = client.patch("/v1/skills/1", json={"revision": 1, "instructions": "Read it."})
     assert edited.status_code == 400
     repository.update_skill.assert_not_awaited()
 
@@ -151,7 +143,7 @@ def test_a_default_can_be_switched_after_the_size_limit_was_lowered(api, monkeyp
 def test_uploaded_preview_writes_nothing(api):
     client, repository, _ = api
     response = client.post(
-        "/v1/agent/skills/import/preview",
+        "/v1/skills/import/preview",
         json={"content": "---\nname: Review\ndescription: Review changes\n---\nRead the diff."},
     )
     assert response.status_code == 200
@@ -159,9 +151,7 @@ def test_uploaded_preview_writes_nothing(api):
     assert response.json()["source"] == "uploaded"
     repository.create_skill.assert_not_awaited()
     assert (
-        client.post(
-            "/v1/agent/skills/import/preview", json={"url": "x", "content": "x"}
-        ).status_code
+        client.post("/v1/skills/import/preview", json={"url": "x", "content": "x"}).status_code
         == 400
     )
 
@@ -208,16 +198,14 @@ def test_github_confirm_refuses_content_changed_since_preview(api, monkeypatch):
     )
     monkeypatch.setattr(skills, "fetch_github_skill", fetch)
     assert (
-        client.post(
-            "/v1/agent/skills/import/preview", json={"url": preview["source_url"]}
-        ).status_code
+        client.post("/v1/skills/import/preview", json={"url": preview["source_url"]}).status_code
         == 200
     )
     repository.create_skill.assert_not_awaited()
     body = {"url": preview["source_url"], "content_digest": "a" * 64, "name": "My review"}
-    assert client.post("/v1/agent/skills/import", json=body).status_code == 409
+    assert client.post("/v1/skills/import", json=body).status_code == 409
     repository.create_skill.assert_not_awaited()
-    assert client.post("/v1/agent/skills/import", json=body).status_code == 201
+    assert client.post("/v1/skills/import", json=body).status_code == 201
     saved = repository.create_skill.call_args.kwargs
     assert saved["user_id"] == "owner"
     assert saved["values"]["name"] == "My review"
@@ -252,9 +240,7 @@ def test_github_content_is_read_only(api):
     repository.get_skill.side_effect = None
     repository.get_skill.return_value = {**ROW, "source": "github"}
     assert (
-        client.patch(
-            "/v1/agent/skills/1", json={"revision": 1, "instructions": "Different"}
-        ).status_code
+        client.patch("/v1/skills/1", json={"revision": 1, "instructions": "Different"}).status_code
         == 400
     )
     repository.update_skill.assert_not_awaited()

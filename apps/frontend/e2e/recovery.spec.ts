@@ -110,9 +110,7 @@ test('a late creation response preserves the newer task receipt across a lost re
   await send(page, 'Task B');
   await expect.poll(async () => (await state(request)).creates.length).toBe(2);
   await expect(page.locator('#new-task-prompt')).toBeEnabled();
-  const response = page.waitForResponse(
-    (reply) => reply.url().endsWith('/v1/agent/jobs') && reply.ok(),
-  );
+  const response = page.waitForResponse((reply) => reply.url().endsWith('/v1/jobs') && reply.ok());
   await release(request, 'create');
   await response;
   await expect(page.locator('#new-task-prompt')).toHaveValue('Task B');

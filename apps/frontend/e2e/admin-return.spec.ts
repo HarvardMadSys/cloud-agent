@@ -37,7 +37,7 @@ for (const { name, path, answered } of POLLED) {
     page.on('request', (request) => {
       const { pathname, search } = new URL(request.url());
       // Sandboxes reads one path for its list and for each of the counts over it.
-      if (/^\/api\/(v1\/)?admin\//.test(pathname))
+      if (/^\/api\/v1\/admin\//.test(pathname))
         lists.push(pathname.endsWith('/sandboxes') ? pathname + search : pathname);
     });
     await page.goto(path);

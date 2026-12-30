@@ -144,8 +144,8 @@ test.describe('on a phone', () => {
     page,
   }) => {
     const failed = { status: 503, json: { detail: 'Could not be read.' } };
-    await page.route('**/api/v1/agent/projects', (route) => route.fulfill(failed));
-    await page.route('**/api/v1/agent/jobs/source/files**', (route) => {
+    await page.route('**/api/v1/projects', (route) => route.fulfill(failed));
+    await page.route('**/api/v1/jobs/source/files**', (route) => {
       if (new URL(route.request().url()).searchParams.get('path')) return route.fulfill(failed);
       const entries = [
         { name: 'src', path: 'src', kind: 'directory', size: 0 },
@@ -278,7 +278,7 @@ test('a desktop row keeps its title’s width on hover and focus, with Pin, Arch
 }) => {
   const longTitle = 'A long conversation title that fills the available sidebar width';
   await page.clock.setFixedTime(new Date('2026-11-09T12:00:00Z'));
-  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+  await page.route('**/api/v1/conversations?*', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     for (const row of body.conversations) {

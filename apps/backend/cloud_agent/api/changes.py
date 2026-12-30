@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1")
 
 
 def _frame(event: str, data: dict[str, Any]) -> str:

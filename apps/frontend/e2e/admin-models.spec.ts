@@ -7,7 +7,7 @@ import { expect, test } from './network-change';
 // The page of the model connections a deployment provides: what each offers, what it was used for,
 // and one change at a time.
 
-const CONNECTIONS = '**/api/admin/agent/operator-model-connections';
+const CONNECTIONS = '**/api/v1/admin/operator-model-connections';
 /** One word, which no line can break by itself. */
 const WIDE = 'aNameThatIsWiderThanAPhone'.repeat(4);
 

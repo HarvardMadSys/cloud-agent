@@ -103,7 +103,7 @@ class TestBrowserAuthorizationEndpoint:
             client=oauth.ClientIdentity(client_id="client", registration="preregistered"),
             metadata=metadata,
             resource=_RESOURCE,
-            redirect_uri="http://127.0.0.1:13002/api/v1/agent/mcp/oauth/callback/7",
+            redirect_uri="http://127.0.0.1:13002/api/v1/mcp/oauth/callback/7",
         )
         result = flow.authorization_url()
         assert result.startswith(endpoint + ("&" if urlsplit(endpoint).query else "?"))

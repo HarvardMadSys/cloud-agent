@@ -35,9 +35,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(
-    prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(never_cached)]
-)
+router = APIRouter(prefix="/v1/skills", tags=["agent-skills"], dependencies=[Depends(never_cached)])
 
 
 class SkillList(BaseModel):

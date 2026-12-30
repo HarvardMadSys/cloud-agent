@@ -514,8 +514,8 @@ before the upgrade. To keep one whose release is `unknown`, do not retry it,
 because the retry runs the release. Instead:
 
 1. Before the upgrade, note the server's `policy`, `revision` and `expires_at`
-   from `GET /admin/agent/servers`.
-2. Send `PATCH /admin/agent/compute-allocations/{allocation_id}/policy` with
+   from `GET /v1/admin/servers`.
+2. Send `PATCH /v1/admin/compute-allocations/{allocation_id}/policy` with
    `expected_revision` set to that revision, `"management_mode": "observe"`, and
    the noted policy with `enabled` and `rotation_enabled` set to `false`. The
    request replaces the whole policy. Nothing renews the server from here on, so
@@ -1074,12 +1074,12 @@ setup entered by hand, which refused large files and every release bundle. These
 two locations now have their own limits, and the locations for attachments and
 profile pictures keep theirs:
 
-- `/api/v1/agent/jobs/<job>/files`: 13 MiB.
-- `/api/admin/agent/compute-deployment-profiles`: 16 MiB.
+- `/api/v1/jobs/<job>/files`: 13 MiB.
+- `/api/v1/admin/compute-deployment-profiles`: 16 MiB.
 
 The sign-in is checked before the body is read: `auth_request` asks
 `POST /v1/session/file-save-access` or
-`POST /admin/agent/compute-deployment-profiles/access`, which answer `204`,
+`POST /v1/admin/compute-deployment-profiles/access`, which answer `204`,
 `401`, `403` or `409`. The first is also asked for an attachment and a profile
 picture. A new edge in front of the earlier control plane answers these four paths
 with `503` until the control plane is replaced.
@@ -1366,9 +1366,9 @@ show less at first. Some figures of earlier turns change a little: times are tho
 the host read, not those at which the control plane stored an event, and an output
 of 0 tokens beside a text shows as unknown everywhere.
 
-`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole
+`GET /v1/jobs/{id}/usage` and the usage in a run's admin detail name the whole
 input `prompt_tokens`, which was `normalized_input_tokens`. `GET
-/v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
+/v1/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
 
 ### Models are set up on the provider account an owner linked
@@ -1405,19 +1405,19 @@ A worker then makes the logs of all ended turns again, newest first, as in the e
 - Run details do not list the commands that a turn left running.
 
 Load pages again that were open during the update: the reads they make are gone. These
-are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET
-/v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with
+are `GET /v1/jobs/{id}/thread/events`, `GET /v1/jobs/{id}/events`, `GET
+/v1/jobs/{id}/stream` and `POST /v1/jobs/trajectory-telemetry`, and with
 them `attempt_telemetry` in a turn's row. An API client reads `GET
-/v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream`
-and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
+/v1/jobs/{id}/thread/trajectory`, `GET /v1/jobs/{id}/trajectory/stream`
+and `GET /v1/jobs/{id}/attempts/{attempt_id}/records` instead ([web
 app](web-sidebar.md#conversation-history-api)). A proxy of your own must pass
-`/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
+`/api/v1/jobs/<job>/trajectory/stream` unbuffered ([the
 edge](operations.md#the-edge-and-request-logs)).
 
-`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET
-/v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and
+`GET /v1/jobs/{id}/thread/context/commands` and `GET
+/v1/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and
 its number there, which was its call and event ids. The coverage of `GET
-/v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context
+/v1/jobs/{id}/thread/files` counts calls, which were events. Context, Context
 insights and commands answer 503 with `read_timed_out` when a read takes longer than
 ten seconds.
 
@@ -1577,14 +1577,14 @@ of them.
 ### Three admin routes for settings are gone
 
 The admin pages stopped using them. A script of yours that calls one with
-`ADMIN_TOKEN` or a named token uses `/admin/agent/configuration` instead:
+`ADMIN_TOKEN` or a named token uses `/v1/admin/configuration` instead:
 
-- **`PUT /admin/agent/host-settings`:** `PUT` with the document `servers`, as in
+- **`PUT /v1/admin/host-settings`:** `PUT` with the document `servers`, as in
   [the example](operations.md#sandbox-settings).
-- **`GET /admin/agent/sandbox-archive-settings`:** `GET`, where a value is at
+- **`GET /v1/admin/sandbox-archive-settings`:** `GET`, where a value is at
   `documents["sandbox-archive"].settings.<key>.value`. `s3_uri` is `bucket` now, the
   secret shows only `configured`, and there is no `updated_at`.
-- **`PUT /admin/agent/sandbox-archive-settings`:** `PUT` with the document
+- **`PUT /v1/admin/sandbox-archive-settings`:** `PUT` with the document
   `sandbox-archive`. It changes only the settings that it names, where the old route
   replaced all of them. `bucket` takes the name of the bucket, in place of the address
   in `s3_uri`. A bucket that cannot be changed is refused with 422, no longer 409.
@@ -1601,14 +1601,14 @@ settings any more. Reload it.
 
 The admin pages stopped using these routes too. If a script of yours calls one, change
 it to what the table names. The documents are read and saved at
-`/admin/agent/configuration`, with `GET` and `PUT`:
+`/v1/admin/configuration`, with `GET` and `PUT`:
 
 | Gone | Instead |
 |---|---|
-| `PUT /admin/agent/runner-hosts/{host}/settings` | The document `server`, with the server's name as `host` |
-| `PUT /admin/agent/compute-ssh-key` | The setting `ssh_connection_id` of the document `compute` |
-| `GET` and `PUT` `/admin/agent/compute-defaults/cloudlab` and `/chameleon` | The settings `cloudlab.<key>` and `chameleon.<key>` of the document `compute` |
-| `PUT /admin/agent/compute-autoscaling/cloudlab` | The document `autoscaling`. The `GET`, with the state of the pool, stays |
+| `PUT /v1/admin/runner-hosts/{host}/settings` | The document `server`, with the server's name as `host` |
+| `PUT /v1/admin/compute-ssh-key` | The setting `ssh_connection_id` of the document `compute` |
+| `GET` and `PUT` `/v1/admin/compute-defaults/cloudlab` and `/chameleon` | The settings `cloudlab.<key>` and `chameleon.<key>` of the document `compute` |
+| `PUT /v1/admin/compute-autoscaling/cloudlab` | The document `autoscaling`. The `GET`, with the state of the pool, stays |
 | `PATCH /v1/admin/accounts/{id}/running-turns` and `/notes` | `PATCH /v1/admin/accounts/{id}/values` |
 
 ```sh
@@ -1617,17 +1617,17 @@ auth="Authorization: Bearer $ADMIN_TOKEN"
 json="Content-Type: application/json"
 
 # A value of one server. The revision is in the list of servers.
-revision=$(curl -fsS -H "$auth" "$api/admin/agent/runner-hosts" |
+revision=$(curl -fsS -H "$auth" "$api/v1/admin/runner-hosts" |
   jq '.hosts[] | select(.host == "runner-a").settings_revision')
-curl -fsS -X PUT -H "$auth" -H "$json" "$api/admin/agent/configuration" -d '{
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/v1/admin/configuration" -d '{
   "documents": [{"document": "server", "host": "runner-a",
     "reviewed_revision": '"$revision"', "changes": {"agent_timeout_s": 10800}}]}'
 
 # The SSH key, two defaults of new CloudLab servers and a value of auto-scaling.
-documents=$(curl -fsS -H "$auth" "$api/admin/agent/configuration" | jq .documents)
+documents=$(curl -fsS -H "$auth" "$api/v1/admin/configuration" | jq .documents)
 compute=$(echo "$documents" | jq .compute.revision)
 pool=$(echo "$documents" | jq .autoscaling.revision)
-curl -fsS -X PUT -H "$auth" -H "$json" "$api/admin/agent/configuration" -d '{
+curl -fsS -X PUT -H "$auth" -H "$json" "$api/v1/admin/configuration" -d '{
   "documents": [
     {"document": "compute", "reviewed_revision": '"$compute"', "changes": {
       "ssh_connection_id": "<ID of the SSH key>",
@@ -1651,14 +1651,14 @@ curl -fsS -X PATCH -H "$auth" -H "$json" "$account/values" -d '{
   `renewal_policy.<key>`. The other values of `policy` keep their names.
 - **A save that changes nothing does nothing.** With the old `PUT` of auto-scaling, the
   same values sent again let a pool add servers again that had stopped, or waited,
-  because servers failed. Use `POST /admin/agent/compute-autoscaling/retry` for that.
+  because servers failed. Use `POST /v1/admin/compute-autoscaling/retry` for that.
 - **Lists and template parameters are texts:** node types and server setups are
   separated by commas, and `cloudlab.bindings` is JSON in a text.
 - **Refusals:** a save that is refused lists every setting at fault, with 422, also where
   the old routes answered 404 or 409. A setting that somebody else changed since the
   revision that you read is answered with 409.
 - **`sandbox_archive_settings_applied_revision`** is no longer in the answer of
-  `GET /admin/agent/runner-hosts`. `documents["sandbox-archive"].servers` says which
+  `GET /v1/admin/runner-hosts`. `documents["sandbox-archive"].servers` says which
   servers use the saved values.
 
 ### Model time and output speed leave out the sandbox's start
@@ -1762,6 +1762,37 @@ from 2027-01-31 on at the earliest:
 - the texts of the earlier refusals to delete a sandbox.
 
 The names of startup stages and incidents stay for as long as stored records use them.
+
+### API paths are shorter
+
+The API's paths no longer contain `agent`, and every administrator route is
+under one prefix. The old paths answer 404.
+
+| Before | Now |
+|---|---|
+| `/v1/agent/…` | `/v1/…` |
+| `/admin/agent/…` | `/v1/admin/…` |
+
+The routes that hosts call (`/v1/agent/worker/…`, `/v1/agent/host/…` and
+`/v1/agent/hosts/…`) and the MCP relay that sandboxes call (`/v1/agent/mcp`) are
+unchanged, so hosts and running turns are not affected. A browser tab opened
+before the update must be reloaded.
+
+Before deploying, change what names an old path:
+
+- **GitHub MCP sign-in.** If an OAuth App or GitHub App is registered for it,
+  set its callback to `<public API base>/v1/mcp/oauth/callback/github`. An
+  owner who gave an MCP connection a client ID of their own must change its
+  callback too, before signing in again: `/v1/agent/mcp/` becomes `/v1/mcp/`.
+  Other connections register a client at each sign-in and need nothing.
+- **pgAdmin.** Nothing for now. A public pgAdmin URL that ends in
+  `/admin/agent/pgadmin`, which the setup in the dashboard saved, is read as the
+  new address until 2027-03-31. By then, save it with `/v1/admin/pgadmin` in
+  Admin Settings, or in `AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` if it is set there.
+- **A parent site's proxy** that names API paths needs the new ones, as in
+  `deploy/control-plane/edge.nginx.conf`.
+- **Monitoring.** The `route` label of the request metrics has the new paths.
+- **Scripts** that call the API with an administrator token.
 
 ## When a change needs a note here
 

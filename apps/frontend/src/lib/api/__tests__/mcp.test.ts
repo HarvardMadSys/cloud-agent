@@ -26,7 +26,7 @@ describe('mcp api', () => {
 
     await previewMcpImport('{"mcpServers":{}}');
 
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/import', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/mcp/connections/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -41,7 +41,7 @@ describe('mcp api', () => {
 
     await saveMcpImport('paste', { files: 'sandbox' }, { files: { TOKEN: 'secret' } });
 
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/import', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/mcp/connections/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -58,7 +58,7 @@ describe('mcp api', () => {
     fetchWithAuth.mockResolvedValue(new Response(null, { status: 204 }));
 
     await expect(disconnectMcpConnection(7)).resolves.toBeUndefined();
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/7', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/mcp/connections/7', {
       method: 'DELETE',
     });
   });
@@ -73,14 +73,14 @@ describe('mcp api', () => {
       needs_client_id: true,
       message: 'need one',
     });
-    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/agent/mcp/connections/7/authorize', {
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/mcp/connections/7/authorize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
 
     await authorizeMcpConnection(7, 'client-abc');
-    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/agent/mcp/connections/7/authorize', {
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/mcp/connections/7/authorize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ client_id: 'client-abc' }),
@@ -94,7 +94,7 @@ describe('mcp api', () => {
 
     await authorizeMcpConnection(7, 'client-abc', 'client-secret');
 
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/connections/7/authorize', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/mcp/connections/7/authorize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ client_id: 'client-abc', client_secret: 'client-secret' }),
@@ -106,9 +106,6 @@ describe('mcp api', () => {
 
     await getMcpThreadBindings('thread/one');
 
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/mcp/threads/thread%2Fone/bindings',
-      undefined,
-    );
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/mcp/threads/thread%2Fone/bindings', undefined);
   });
 });

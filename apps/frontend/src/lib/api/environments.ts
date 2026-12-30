@@ -97,7 +97,7 @@ async function call<T>(
   key?: string,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetchWithAuth(`/v1/agent/${path}`, {
+  const response = await fetchWithAuth(`/v1/${path}`, {
     method,
     signal,
     cache: 'no-store',
@@ -266,7 +266,7 @@ export async function retryWorkspaceEnvironment(jobId: string): Promise<unknown>
         fetchWithProgress(path, init, () => undefined),
     () => fetchWithAuth,
   );
-  const path = `/v1/agent/jobs/${jobId}/thread/environment/retry`;
+  const path = `/v1/jobs/${jobId}/thread/environment/retry`;
   return jsonOrThrow(await ask(path, { method: 'POST', cache: 'no-store' }));
 }
 export const startEnvironmentAction = (jobId: string, actionId: string, key: string) =>

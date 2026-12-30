@@ -390,7 +390,7 @@ async def test_all_time_is_every_turn_since_the_owners_first(
         params={"range": "all"},
     ) as http:
         tokens, resources, insights = [
-            (await http.get(f"/v1/agent/usage/{part}")).json()
+            (await http.get(f"/v1/usage/{part}")).json()
             for part in ("tokens", "resources", "context")
         ]
     assert tokens["summary"]["run_count"] == turns

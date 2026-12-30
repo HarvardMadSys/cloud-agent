@@ -272,7 +272,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             ("acceptance-too-long", ["files.open"], HOST, 3600, None),
         ):
             refused = await admin.post(
-                "/admin/agent/profiling-runs",
+                "/v1/admin/profiling-runs",
                 json={
                     "request_id": request_id,
                     "expected_revision": 0,
@@ -285,7 +285,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             if named is not None:
                 assert named in refused.json()["detail"]["error"]["message"]
 
-        before_response = await admin.get("/admin/agent/profiling-control")
+        before_response = await admin.get("/v1/admin/profiling-control")
         assert before_response.status_code == 200, before_response.text
         before = described(views.ProfilingControlSnapshot, before_response.json())
         assert before["mode"] == operation_profiling.MODE_ADMIN
@@ -301,7 +301,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert operation_profiling.active_run() is None
 
         started = await admin.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": START_REQUEST_ID,
                 "expected_revision": 0,
@@ -322,7 +322,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
 
         # A retry with the same id and body is the same experiment and keeps its deadline.
         retried = await admin.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": START_REQUEST_ID,
                 "expected_revision": 0,
@@ -337,7 +337,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
 
         # A second Start is refused, with the revision to re-read.
         overlapping = await admin.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "acceptance-second",
                 "expected_revision": 0,
@@ -388,9 +388,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert applied_state()["run_id"] == run_id
 
         async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.owner_cookie) as owner:
-            read = await owner.get(
-                f"/v1/agent/jobs/{chain.job_id}/files", params={"path": "README.md"}
-            )
+            read = await owner.get(f"/v1/jobs/{chain.job_id}/files", params={"path": "README.md"})
         assert read.status_code == 200, read.text
         metadata = read.json().get("profiling")
         assert metadata is not None, "the read must report the selection it was measured under"
@@ -411,7 +409,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
 
         live = described(
             views.ProfilingControlSnapshot,
-            (await admin.get("/admin/agent/profiling-control")).json(),
+            (await admin.get("/v1/admin/profiling-control")).json(),
         )
         assert live["run"]["run_id"] == run_id
         assert live["stored_samples"] == 1
@@ -423,7 +421,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             assert record["run_expires_at"] is None
         else:
             assert live["run"]["seconds_remaining"] > 0
-        history = await admin.get("/admin/agent/measurements", params={"run_id": run_id})
+        history = await admin.get("/v1/admin/measurements", params={"run_id": run_id})
         assert history.status_code == 200
         described(views.MeasurementPage, history.json())
         assert any(
@@ -431,7 +429,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         )
 
         stopped = await admin.post(
-            f"/admin/agent/profiling-runs/{run_id}/stop",
+            f"/v1/admin/profiling-runs/{run_id}/stop",
             json={"request_id": STOP_REQUEST_ID},
         )
         assert stopped.status_code == 200, stopped.text
@@ -448,16 +446,14 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
 
         # A second Stop is idempotent.
         again = await admin.post(
-            f"/admin/agent/profiling-runs/{run_id}/stop",
+            f"/v1/admin/profiling-runs/{run_id}/stop",
             json={"request_id": "acceptance-stop-2"},
         )
         assert again.status_code == 200, again.text
         assert again.json()["revision"] == 2
 
         async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.owner_cookie) as owner:
-            after = await owner.get(
-                f"/v1/agent/jobs/{chain.job_id}/files", params={"path": "README.md"}
-            )
+            after = await owner.get(f"/v1/jobs/{chain.job_id}/files", params={"path": "README.md"})
         assert after.status_code == 200, after.text
         assert after.json().get("profiling") is None, (
             "a stopped experiment must not select anything, and must not report "
@@ -466,7 +462,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert await _measurement_count(chain, run_id) == 1
         final = described(
             views.ProfilingControlSnapshot,
-            (await admin.get("/admin/agent/profiling-control")).json(),
+            (await admin.get("/v1/admin/profiling-control")).json(),
         )
         assert final["status"] == "off"
         assert final["run"] is None
@@ -506,7 +502,7 @@ async def _control(chain: _ControlChain) -> dict[str, Any]:
     import httpx
 
     async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
-        response = await admin.get("/admin/agent/profiling-control")
+        response = await admin.get("/v1/admin/profiling-control")
     assert response.status_code == 200, response.text
     return described(views.ProfilingControlSnapshot, response.json())
 
@@ -534,7 +530,7 @@ async def test_a_run_that_also_names_the_startup_goes_on_after_the_upgrade(
         base_url=control_chain.base_url, cookies=control_chain.owner_cookie
     ) as owner:
         read = await owner.get(
-            f"/v1/agent/jobs/{control_chain.job_id}/files", params={"path": "README.md"}
+            f"/v1/jobs/{control_chain.job_id}/files", params={"path": "README.md"}
         )
     assert read.status_code == 200, read.text
     assert read.json()["profiling"]["fragment_recorded"] is True
@@ -566,7 +562,7 @@ async def test_a_measurement_open_when_the_switch_flips_still_lands(
     assert job is not None
     async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
         started = await admin.post(
-            "/admin/agent/profiling-runs",
+            "/v1/admin/profiling-runs",
             json={
                 "request_id": "acceptance-open-start",
                 "expected_revision": 0,
@@ -589,7 +585,7 @@ async def test_a_measurement_open_when_the_switch_flips_still_lands(
             assert measure.confirm("files.open") is True
 
             stopped = await admin.post(
-                f"/admin/agent/profiling-runs/{run_id}/stop",
+                f"/v1/admin/profiling-runs/{run_id}/stop",
                 json={"request_id": "acceptance-open-stop"},
             )
             assert stopped.status_code == 200, stopped.text

@@ -46,7 +46,7 @@ def get_registry() -> RegistryClient:
     return _REGISTRY
 
 
-router = admin_router("/admin")
+router = admin_router("/v1/admin")
 
 
 async def _snapshot(store: Storage, registry: RegistryClient) -> RuntimeUpgradesResponse:
@@ -91,7 +91,7 @@ async def _snapshot(store: Storage, registry: RegistryClient) -> RuntimeUpgrades
     )
 
 
-@router.get("/agent/runtime-upgrades", response_model=RuntimeUpgradesResponse)
+@router.get("/runtime-upgrades", response_model=RuntimeUpgradesResponse)
 async def list_runtime_upgrades(
     store: Storage | None = Depends(get_storage),
     registry: RegistryClient = Depends(get_registry),
@@ -100,7 +100,7 @@ async def list_runtime_upgrades(
     return await _snapshot(require_store(store), registry)
 
 
-@router.get("/agent/runtime-upgrades/{runtime}/versions", response_model=RuntimeVersionsResponse)
+@router.get("/runtime-upgrades/{runtime}/versions", response_model=RuntimeVersionsResponse)
 async def list_runtime_versions(
     runtime: str,
     registry: RegistryClient = Depends(get_registry),
@@ -122,7 +122,7 @@ async def list_runtime_versions(
     )
 
 
-@router.post("/agent/runtime-upgrades", response_model=RuntimeUpgradesResponse)
+@router.post("/runtime-upgrades", response_model=RuntimeUpgradesResponse)
 async def request_runtime_upgrade(
     request: Request,
     payload: RequestRuntimeUpgradeRequest,

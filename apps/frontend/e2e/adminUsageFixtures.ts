@@ -120,7 +120,7 @@ export async function routeAdminUsage(
   page: Page,
   edit?: (answer: UsageAnswer, previous: boolean) => void,
 ) {
-  await page.route('**/api/admin/agent/usage?*', (route) => {
+  await page.route('**/api/v1/admin/usage?*', (route) => {
     const { answer, previous } = usageAnswer(new URL(route.request().url()).searchParams);
     edit?.(answer, previous);
     return route.fulfill({ json: answer });
@@ -128,7 +128,7 @@ export async function routeAdminUsage(
 }
 
 export async function asUsageAdministrator(page: Page) {
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/admin/**', (route) =>

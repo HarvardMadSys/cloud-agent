@@ -10,7 +10,7 @@ export type SkillApi = Required<ApiSchemas['SkillView']>;
 
 export type SkillImportPreviewApi = ApiSchemas['SkillImportPreview'];
 
-const PATH = '/v1/agent/skills';
+const PATH = '/v1/skills';
 
 export async function listSkills(): Promise<SkillSummaryApi[]> {
   return (await requestJson<{ skills: SkillSummaryApi[] }>(PATH)).skills;

@@ -6,7 +6,7 @@ import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
 import type { ApiSchemas } from './generated';
 import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, withQuery } from './request';
 
-const CONFIGURATION = '/admin/agent/configuration';
+const CONFIGURATION = '/v1/admin/configuration';
 
 // Fields without a value are left out of the answer, so these are not `Sent`.
 export type SettingDefinition = ApiSchemas['SettingDefinition'];
@@ -129,6 +129,6 @@ export const getSettingHistory = (
 ) => readHistory({ ...place, ...page }, signal);
 
 export const sendTestAlert = () =>
-  requestJson<ApiSchemas['AlertTestResult']>('/admin/agent/settings/test-alert', {
+  requestJson<ApiSchemas['AlertTestResult']>('/v1/admin/settings/test-alert', {
     method: 'POST',
   });

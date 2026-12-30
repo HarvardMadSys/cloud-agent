@@ -27,8 +27,8 @@ from cloud_agent.measurement.measurement_writer import MeasurementWriter
 from cloud_agent.schemas import measurement_views as views
 from cloud_agent_shared import operation_profiling
 
-CONTROL = "/admin/agent/profiling-control"
-RUNS = "/admin/agent/profiling-runs"
+CONTROL = "/v1/admin/profiling-control"
+RUNS = "/v1/admin/profiling-runs"
 
 
 @pytest.mark.parametrize("router", [admin_measurements.router, admin_profiling_control.router])
@@ -117,7 +117,7 @@ def test_the_writer_status_is_described() -> None:
         use_services(app)
         app.include_router(admin_measurements.router)
         with TestClient(app, headers={"Authorization": "Bearer test-admin-token"}) as client:
-            response = client.get("/admin/agent/measurement-writer")
+            response = client.get("/v1/admin/measurement-writer")
     finally:
         measurement_writer.reset_writer(None)
     assert response.status_code == 200, response.text

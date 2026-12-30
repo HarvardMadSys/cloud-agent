@@ -60,7 +60,7 @@ class _Deployment:
 
     async def save(self, **changed: Any) -> None:
         saved = await self.http.put(
-            "/admin/agent/settings",
+            "/v1/admin/settings",
             json={"settings": {f"accounts.{key}": value for key, value in changed.items()}},
             headers=_ADMIN,
         )
@@ -327,7 +327,7 @@ async def test_a_link_followed_while_the_policy_cannot_be_read_works_once_it_can
 
 async def _records(deployment: _Deployment) -> list[dict[str, Any]]:
     """What the audit log says of the domains, oldest first."""
-    log = await deployment.http.get("/admin/agent/audit-log", headers=_ADMIN)
+    log = await deployment.http.get("/v1/admin/audit-log", headers=_ADMIN)
     assert log.status_code == 200, log.text
     return [
         entry
@@ -368,7 +368,7 @@ async def test_the_audit_log_says_who_added_and_removed_which_domains(
 async def test_an_entry_that_is_no_domain_is_refused_by_name(deployment: _Deployment) -> None:
     await deployment.list_domains("lab.edu")
     refused = await deployment.http.put(
-        "/admin/agent/settings",
+        "/v1/admin/settings",
         json={"settings": {"accounts.signup_domains": "lab.edu, @cs.lab.edu"}},
         headers=_ADMIN,
     )

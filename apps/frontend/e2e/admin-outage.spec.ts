@@ -9,7 +9,7 @@ const ADMIN = {
 
 async function sessionRead(page: Page, failure: 'no answer' | 503 | 403) {
   const service = { up: false, reads: 0 };
-  await page.route('**/api/admin/**', (route) =>
+  await page.route('**/api/v1/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
   await page.route('**/api/v1/admin/**', (route) =>

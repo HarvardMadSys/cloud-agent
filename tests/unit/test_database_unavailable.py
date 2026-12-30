@@ -279,11 +279,11 @@ def _failing_app(failure: BaseException) -> FastAPI:
     async def events() -> StreamingResponse:
         return StreamingResponse(body(b"id: 7\ndata: {}\n\n"), media_type="text/event-stream")
 
-    app.add_api_route("/v1/agent/fail", fail, methods=["POST"])
-    app.add_api_route("/admin/agent/fail", fail, methods=["GET"])
-    app.add_api_route("/v1/agent/dependency", behind_a_dependency, methods=["GET"])
-    app.add_api_route("/v1/agent/stream", streams, methods=["GET"])
-    app.add_api_route("/v1/agent/events", events, methods=["GET"])
+    app.add_api_route("/v1/fail", fail, methods=["POST"])
+    app.add_api_route("/v1/admin/fail", fail, methods=["GET"])
+    app.add_api_route("/v1/dependency", behind_a_dependency, methods=["GET"])
+    app.add_api_route("/v1/stream", streams, methods=["GET"])
+    app.add_api_route("/v1/events", events, methods=["GET"])
     install_admin_no_store(app)
     app.add_middleware(DatabaseUnavailableGuard)
     return app
@@ -303,7 +303,7 @@ def _assert_retry(response: Any) -> None:
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("GET", "/admin/agent/fail"), ("GET", "/v1/agent/dependency")],
+    [("GET", "/v1/admin/fail"), ("GET", "/v1/dependency")],
 )
 async def test_the_database_out_of_reach_is_a_503_to_retry_and_a_warning(
     caplog: pytest.LogCaptureFixture, method: str, path: str
@@ -336,7 +336,7 @@ async def test_any_other_failure_is_still_the_500_it_was(caplog: pytest.LogCaptu
     failure = asyncpg.UniqueViolationError("duplicate key value violates unique constraint")
     caplog.set_level(logging.WARNING, logger="cloud_agent.app")
 
-    response = await _call(_failing_app(failure), "POST", "/v1/agent/fail")
+    response = await _call(_failing_app(failure), "POST", "/v1/fail")
 
     assert response.status_code == 500
     assert "retry-after" not in response.headers
@@ -347,7 +347,7 @@ async def test_any_other_failure_is_still_the_500_it_was(caplog: pytest.LogCaptu
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(asyncpg.UniqueViolationError) as raised:
-            await client.post("/v1/agent/fail")
+            await client.post("/v1/fail")
     assert raised.value is failure
 
 
@@ -357,7 +357,7 @@ async def test_a_response_already_under_way_is_not_rewritten() -> None:
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(asyncpg.CannotConnectNowError):
-            await client.get("/v1/agent/stream")
+            await client.get("/v1/stream")
 
 
 async def test_an_event_stream_the_database_fails_ends_for_its_client_to_resume(
@@ -370,7 +370,7 @@ async def test_an_event_stream_the_database_fails_ends_for_its_client_to_resume(
     caplog.set_level(logging.WARNING, logger="cloud_agent.app")
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/agent/events")
+        response = await client.get("/v1/events")
 
     assert response.status_code == 200
     assert response.text == "id: 7\ndata: {}\n\n"
@@ -384,7 +384,7 @@ async def test_an_event_stream_that_fails_for_any_other_reason_still_fails() -> 
     transport = ASGITransport(app=_failing_app(failure))
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(asyncpg.UniqueViolationError):
-            await client.get("/v1/agent/events")
+            await client.get("/v1/events")
 
 
 async def test_a_bug_while_an_event_stream_handles_an_outage_still_fails() -> None:
@@ -407,7 +407,7 @@ async def test_a_bug_while_an_event_stream_handles_an_outage_still_fails() -> No
         return StreamingResponse(body(), media_type="text/event-stream")
 
     app = FastAPI()
-    app.add_api_route("/v1/agent/events", events, methods=["GET"])
+    app.add_api_route("/v1/events", events, methods=["GET"])
     app.add_middleware(DatabaseUnavailableGuard)
 
     async def as_uvicorn_serves_it(scope: Any, receive: Any, send: Any) -> None:
@@ -417,7 +417,7 @@ async def test_a_bug_while_an_event_stream_handles_an_outage_still_fails() -> No
     transport = ASGITransport(app=as_uvicorn_serves_it)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         with pytest.raises(KeyError) as raised:
-            await client.get("/v1/agent/events")
+            await client.get("/v1/events")
     # It went past the guard with the outage as its cause, as the task group
     # made it: following that cause would have ended the stream cleanly.
     assert isinstance(raised.value.__cause__, asyncpg.CannotConnectNowError)

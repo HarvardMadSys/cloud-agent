@@ -51,7 +51,7 @@ export async function listAgentSessions(
   options: AgentSessionListOptions = {},
   signal?: AbortSignal,
 ): Promise<AgentSessionListApi> {
-  const path = withQuery('/v1/agent/sessions', {
+  const path = withQuery('/v1/sessions', {
     archived: options.archived ?? true,
     limit: options.limit ?? 50,
     cursor: options.cursor,
@@ -74,7 +74,7 @@ export async function setAgentSessionsArchived(
   archived: boolean,
 ): Promise<Sent<ApiSchemas['AgentSessionArchiveResponse']>> {
   const result = await requestJson<Sent<ApiSchemas['AgentSessionArchiveResponse']>>(
-    '/v1/agent/sessions/archive',
+    '/v1/sessions/archive',
     jsonRequest('POST', { thread_ids: threadIds, archived }),
   );
   announceAgentSessionsChanged({ threadIds: result.sessions.map((s) => s.thread_id), archived });
@@ -85,15 +85,14 @@ export async function deleteAgentSessions(
   threadIds: string[],
 ): Promise<ApiSchemas['AgentSessionDeleteResponse']> {
   const result = await requestJson<ApiSchemas['AgentSessionDeleteResponse']>(
-    '/v1/agent/sessions/delete',
+    '/v1/sessions/delete',
     jsonRequest('POST', { thread_ids: threadIds }),
   );
   announceAgentSessionsChanged({ threadIds: result.thread_ids, deleted: true });
   return result;
 }
 
-const jobPath = (jobId: string, suffix: string) =>
-  `/v1/agent/jobs/${encodeURIComponent(jobId)}${suffix}`;
+const jobPath = (jobId: string, suffix: string) => `/v1/jobs/${encodeURIComponent(jobId)}${suffix}`;
 
 export async function archiveAgentJob(jobId: string): Promise<AgentThreadArchiveApi> {
   const result = await requestJson<AgentThreadArchiveApi>(jobPath(jobId, '/archive'), {

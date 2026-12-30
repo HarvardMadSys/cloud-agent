@@ -57,7 +57,7 @@ _MAX_USAGE_DAYS = 92
 
 
 router = admin_router(
-    "/admin/agent/operator-model-connections",
+    "/v1/admin/operator-model-connections",
     tags=["operator-model-connections"],
     route_class=_ConnectionRoute,
 )

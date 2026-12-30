@@ -10,7 +10,7 @@ const branch = 'feature/a-branch-name-long-enough-to-need-truncation';
 const model = 'provider-model-with-a-very-long-identifier-2026-11-04';
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: [repo, 'fixture/repository'],
@@ -31,7 +31,7 @@ test.beforeEach(async ({ page }) => {
       }),
     }),
   );
-  await page.route('**/api/v1/agent/branches*', (route) =>
+  await page.route('**/api/v1/branches*', (route) =>
     route.fulfill({ json: { branches: [branch, 'dev'], default: branch } }),
   );
 });
@@ -107,7 +107,7 @@ test('the task’s controls share one 36px row in the box, and its project one u
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/v1/agent/branches*', (route) =>
+  await page.route('**/api/v1/branches*', (route) =>
     route.fulfill({ json: { branches: ['dev'], default: 'dev' } }),
   );
   await page.goto(`/?repo=${encodeURIComponent('fixture/repository')}`);
@@ -283,7 +283,7 @@ test('the temporary workspace row has no branch', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   // A temporary workspace reads the account's global environment.
-  await page.route('**/api/v1/agent/environment-globals', (route) =>
+  await page.route('**/api/v1/environment-globals', (route) =>
     route.fulfill({
       json: {
         id: null,

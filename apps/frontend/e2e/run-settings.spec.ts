@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   offered.model_efforts['model-a'] = {
     'claude-code': { status: 'supported', levels: ['low', 'high'], reason: 'not_read' },
   };
-  await page.route('**/api/v1/agent/config', (route) =>
+  await page.route('**/api/v1/config', (route) =>
     route.fulfill({
       json: agentConfig({
         repos: ['fixture/repository'],

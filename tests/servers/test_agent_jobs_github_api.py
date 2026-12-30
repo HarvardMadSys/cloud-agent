@@ -343,10 +343,10 @@ async def test_connecting_records_only_what_github_attests(store: FakeStorage, m
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        config = await client.get("/v1/agent/config")
+        config = await client.get("/v1/config")
 
     assert connected.status_code == 200
     assert app_creds.exchanged == ["abc123"], "the code must be exchanged, not trusted"
@@ -370,15 +370,15 @@ async def test_a_connected_user_may_run_only_their_own_repos(store: FakeStorage,
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         mine = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
         theirs = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection(
                 {"repo": "someone-else/private", "task_prompt": "exfiltrate", "model": "m"}
             ),
@@ -410,10 +410,10 @@ async def test_a_failed_exchange_grants_nothing(store: FakeStorage, monkeypatch)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "stolen", "state": "test-state-value-123456"},
         )
-        config = await client.get("/v1/agent/config")
+        config = await client.get("/v1/config")
 
     assert connected.status_code == 400
     assert config.json()["repos"] == []
@@ -439,12 +439,12 @@ async def test_disconnecting_removes_the_entitlement(store: FakeStorage, monkeyp
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        await client.delete("/v1/agent/integrations/github/connections/77")
+        await client.delete("/v1/integrations/github/connections/77")
         after = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -479,11 +479,11 @@ async def test_connecting_records_the_account_even_before_any_installation(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        config = await client.get("/v1/agent/config")
-        integrations = await client.get("/v1/agent/integrations")
+        config = await client.get("/v1/config")
+        integrations = await client.get("/v1/integrations")
 
     assert connected.status_code == 200
     assert connected.json()["connections"] == []
@@ -521,7 +521,7 @@ async def test_connecting_offers_the_install_page_until_the_app_is_on_the_users_
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         org_only = await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "first", "state": "test-state-value-first-1"},
         )
         # The user installs the App on their own account and comes back through
@@ -531,7 +531,7 @@ async def test_connecting_offers_the_install_page_until_the_app_is_on_the_users_
             {"installation_id": 88, "account_login": "octocat", "account_id": 583231},
         ]
         with_own = await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "second", "state": "test-state-value-second-2"},
         )
 
@@ -563,7 +563,7 @@ async def test_connecting_answers_without_waiting_for_a_slow_repository_listing(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         connected = await asyncio.wait_for(
             client.post(
-                "/v1/agent/integrations/github/connect",
+                "/v1/integrations/github/connect",
                 json={"code": "abc123", "state": "test-state-value-123456"},
             ),
             timeout=5,
@@ -590,12 +590,12 @@ async def test_the_outcome_of_a_connect_is_its_own_and_not_an_earlier_ones(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
 
         async def connect(state: str) -> int:
-            path = "/v1/agent/integrations/github/connect"
+            path = "/v1/integrations/github/connect"
             return (await client.post(path, json={"code": "abc123", "state": state})).status_code
 
         async def outcome(state: str, provider: str = "github") -> dict[str, Any]:
             answer = await client.post(
-                "/v1/agent/integrations/connect/outcome",
+                "/v1/integrations/connect/outcome",
                 json={"provider": provider, "state": state},
             )
             assert answer.status_code == 200
@@ -631,7 +631,7 @@ async def test_a_connect_stands_when_its_outcome_cannot_be_noted(store: FakeStor
     app = _connectable_app(grants, app_creds)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
 
@@ -653,19 +653,19 @@ async def test_a_user_is_offered_only_the_repositories_they_can_push_to(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        config = await client.get("/v1/agent/config")
+        config = await client.get("/v1/config")
         mine = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
         secret = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/secret", "task_prompt": "read it", "model": "m"}),
         )
-        branches = await client.get("/v1/agent/branches", params={"repo": "acme/secret"})
+        branches = await client.get("/v1/branches", params={"repo": "acme/secret"})
 
     assert config.json()["repos"] == ["acme/service"]
     assert mine.status_code == 201
@@ -690,15 +690,15 @@ async def test_a_token_github_refuses_is_forgotten_and_the_user_connects_again(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         app_creds.refused_tokens.add("user-token-for-abc123")
         refused = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
-        config = await client.get("/v1/agent/config")
+        config = await client.get("/v1/config")
 
     assert refused.status_code == 403
     assert "Reconnect GitHub" in refused.text
@@ -725,8 +725,8 @@ async def test_after_a_change_of_the_address_the_user_connects_again(
 
     async def seen(client: AsyncClient) -> tuple[Any, ...]:
         app_creds.listed_with.clear()
-        config = (await client.get("/v1/agent/config")).json()
-        [github, _gitlab] = (await client.get("/v1/agent/integrations")).json()["providers"]
+        config = (await client.get("/v1/config")).json()
+        [github, _gitlab] = (await client.get("/v1/integrations")).json()["providers"]
         assert github["connected"] and github["connect_url"]
         reason = (github["error_code"], github["reconnect_reason"])
         return config["github_connected"], reason, config["repos"], set(app_creds.listed_with)
@@ -734,17 +734,17 @@ async def test_after_a_change_of_the_address_the_user_connects_again(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connect = {"code": "abc123", "state": "test-state-value-123456"}
-        await client.post("/v1/agent/integrations/github/connect", json=connect)
+        await client.post("/v1/integrations/github/connect", json=connect)
         assert grants_store.github_accounts[_OWNER]["connected_to"] == app_creds.api_address
         before = await seen(client)
         former, app_creds.api_address = app_creds.api_address, "https://github.example.org/api/v3"
         moved = await seen(client)
         task = {"repo": "acme/service", "task_prompt": "fix it", "model": "m"}
-        refused = await client.post("/v1/agent/jobs", json=on_connection(task))
+        refused = await client.post("/v1/jobs", json=on_connection(task))
         app_creds.api_address = former
         assert await seen(client) == before
         app_creds.api_address = "https://github.example.org/api/v3"
-        removed = await client.delete("/v1/agent/integrations/github")
+        removed = await client.delete("/v1/integrations/github")
 
     assert before[:2] == (True, (None, None))
     assert moved == (False, ("reconnect", "address_changed"), [], set())
@@ -770,13 +770,13 @@ async def test_disconnecting_github_forgets_the_token_and_withdraws_the_authoriz
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        removed = await client.delete("/v1/agent/integrations/github")
-        config = await client.get("/v1/agent/config")
+        removed = await client.delete("/v1/integrations/github")
+        config = await client.get("/v1/config")
         after = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -817,14 +817,14 @@ async def test_github_connect_first_is_revoked_by_later_disconnect(store: FakeSt
         try:
             connect = asyncio.create_task(
                 client.post(
-                    "/v1/agent/integrations/github/connect",
+                    "/v1/integrations/github/connect",
                     json={"code": "connect-first", "state": "connect-first-state-value"},
                 ),
                 name="github-connect-first",
             )
             await asyncio.wait_for(exchange_started.wait(), timeout=30)
             disconnect = asyncio.create_task(
-                client.delete("/v1/agent/integrations/github"),
+                client.delete("/v1/integrations/github"),
                 name="github-disconnect-second",
             )
             for _ in range(3000):
@@ -884,7 +884,7 @@ async def test_github_disconnect_first_blocks_exchange_then_reconnect_wins(
     reconnect: asyncio.Task | None = None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         old = await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "old", "state": "old-state-value-123456"},
         )
         assert old.status_code == 200
@@ -892,13 +892,13 @@ async def test_github_disconnect_first_blocks_exchange_then_reconnect_wins(
         app_creds.exchange_user_code = observed_exchange
         try:
             disconnect = asyncio.create_task(
-                client.delete("/v1/agent/integrations/github"),
+                client.delete("/v1/integrations/github"),
                 name="github-disconnect-first",
             )
             await asyncio.wait_for(revoke_started.wait(), timeout=30)
             reconnect = asyncio.create_task(
                 client.post(
-                    "/v1/agent/integrations/github/connect",
+                    "/v1/integrations/github/connect",
                     json={"code": "new", "state": "new-state-value-123456"},
                 ),
                 name="github-connect-second",
@@ -938,9 +938,9 @@ async def test_refresh_asks_github_again_rather_than_reusing_the_last_answer(
     app = _connectable_app(_store_with_grants(store), app_creds)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        await client.get("/v1/agent/config")
+        await client.get("/v1/config")
         assert app_creds.forgotten == []
-        fresh = await client.get("/v1/agent/config", params={"fresh": "true"})
+        fresh = await client.get("/v1/config", params={"fresh": "true"})
 
     assert fresh.status_code == 200
     assert app_creds.forgotten == [_OWNER]
@@ -964,18 +964,18 @@ async def test_reconnecting_keeps_only_the_installations_github_still_reports(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "first", "state": "test-state-value-first-1"},
         )
-        before = await client.get("/v1/agent/config")
+        before = await client.get("/v1/config")
         app_creds.installations = [{"installation_id": 88, "account_login": "octocat"}]
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "second", "state": "test-state-value-second-2"},
         )
-        after = await client.get("/v1/agent/config")
+        after = await client.get("/v1/config")
         lost = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -995,7 +995,7 @@ async def test_an_allowlisted_repository_does_not_stand_in_for_connecting(
     app = _connectable_app(_store_with_grants(store), app_creds)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        config = await client.get("/v1/agent/config")
+        config = await client.get("/v1/config")
 
     assert config.json()["repos"] == ["acme/public"]
     assert config.json()["github_connected"] is False
@@ -1010,7 +1010,7 @@ async def test_with_nothing_to_connect_to_the_allowlist_is_the_whole_entitlement
     app = _build_app(_store_with_grants(store))
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        config = await client.get("/v1/agent/config")
+        config = await client.get("/v1/config")
 
     assert config.json()["repos"] == ["acme/public"]
     assert config.json()["github_connected"] is True
@@ -1028,10 +1028,10 @@ async def test_a_connection_with_no_token_is_made_again_before_anything_runs(
     app = _connectable_app(grants_store, app_creds)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        config = await client.get("/v1/agent/config")
-        integrations = await client.get("/v1/agent/integrations")
+        config = await client.get("/v1/config")
+        integrations = await client.get("/v1/integrations")
         refused = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -1113,15 +1113,15 @@ async def test_an_unloaded_github_app_is_temporarily_unavailable_until_its_key_l
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = await _create_job_raw(client)
-        branches = await client.get("/v1/agent/branches", params={"repo": "owner/name"})
-        integrations = await client.get("/v1/agent/integrations")
-        config = await client.get("/v1/agent/config")
+        branches = await client.get("/v1/branches", params={"repo": "owner/name"})
+        integrations = await client.get("/v1/integrations")
+        config = await client.get("/v1/config")
 
         key.write_text(app_private_pem)
         clock.now += 30
         recreated = await _create_job_raw(client)
-        integrations_after = await client.get("/v1/agent/integrations")
-        config_after = await client.get("/v1/agent/config")
+        integrations_after = await client.get("/v1/integrations")
+        config_after = await client.get("/v1/config")
 
     for refused in (created, branches):
         assert refused.status_code == 503
@@ -1159,7 +1159,7 @@ async def test_a_connection_can_be_removed_while_the_app_is_unloaded(store: Fake
     app = _app_with_unloaded_github(grants_store, tmp_path / "github-app.pem", _StepClock(), minter)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        removed = await client.delete("/v1/agent/integrations/github/connections/77")
+        removed = await client.delete("/v1/integrations/github/connections/77")
 
     assert removed.status_code == 200
     assert removed.json()["connections"] == []
@@ -1271,7 +1271,7 @@ async def test_a_branch_is_pinned_to_a_commit_at_creation(store: FakeStorage, mo
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection(
                 {
                     "repo": "owner/name",
@@ -1293,7 +1293,7 @@ async def test_a_branch_is_pinned_to_a_commit_at_creation(store: FakeStorage, mo
 async def test_reserved_base_ref_metadata_cannot_invent_a_branch(client: AsyncClient):
     """Without base_ref, caller metadata must not forge the Git panel's base branch."""
     created = await client.post(
-        "/v1/agent/jobs",
+        "/v1/jobs",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -1325,7 +1325,7 @@ async def test_an_unresolvable_branch_is_refused_at_creation(store: FakeStorage,
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection(
                 {
                     "repo": "owner/name",
@@ -1362,7 +1362,7 @@ async def test_a_base_ref_git_would_refuse_never_reaches_github(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection(
                 {
                     "repo": "owner/name",
@@ -1411,7 +1411,7 @@ async def _create_with_history_app(
     app.dependency_overrides[get_agent_app_credentials] = lambda: app_creds
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(
-            "/v1/agent/jobs",
+            "/v1/jobs",
             json=on_connection(
                 {"repo": "owner/name", "task_prompt": "fix it", "model": "m", **fields}
             ),
@@ -1475,8 +1475,8 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
     )
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        mine = await client.get("/v1/agent/branches", params={"repo": "owner/name"})
-        theirs = await client.get("/v1/agent/branches", params={"repo": "someone/private"})
+        mine = await client.get("/v1/branches", params={"repo": "owner/name"})
+        theirs = await client.get("/v1/branches", params={"repo": "someone/private"})
 
     assert mine.status_code == 200
     assert mine.json() == {"default": "main", "branches": ["main", "dev"], "truncated": True}
@@ -1503,8 +1503,8 @@ async def test_branches_are_not_listed_for_a_name_with_a_trailing_newline(
     )
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        listed = await client.get("/v1/agent/branches", params={"repo": "owner/name"})
-        newline = await client.get("/v1/agent/branches", params={"repo": "owner/name\n"})
+        listed = await client.get("/v1/branches", params={"repo": "owner/name"})
+        newline = await client.get("/v1/branches", params={"repo": "owner/name\n"})
 
     assert listed.status_code == 200
     assert newline.status_code == 422, newline.text
@@ -1535,16 +1535,16 @@ async def test_a_list_that_github_did_not_complete_says_so(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         app_creds.unreachable = unreachable
-        config = (await client.get("/v1/agent/config")).json()
-        integrations = (await client.get("/v1/agent/integrations")).json()
+        config = (await client.get("/v1/config")).json()
+        integrations = (await client.get("/v1/integrations")).json()
         # GitHub is back. The failure is still the answer, until its reader asks again.
         app_creds.unreachable = set()
-        config_after = (await client.get("/v1/agent/config")).json()
-        config_again = (await client.get("/v1/agent/config?retry=true")).json()
+        config_after = (await client.get("/v1/config")).json()
+        config_again = (await client.get("/v1/config?retry=true")).json()
 
     assert config_after["repos"] == listed
     assert config_after["repos_incomplete"] is bool(unreachable)
@@ -1582,11 +1582,11 @@ async def test_a_list_that_an_organization_cuts_names_it_and_is_no_outage(
     app = _connectable_app(_store_with_grants(store), app_creds)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        config = (await client.get("/v1/agent/config")).json()
-        integrations = (await client.get("/v1/agent/integrations")).json()
+        config = (await client.get("/v1/config")).json()
+        integrations = (await client.get("/v1/integrations")).json()
 
     assert config["repos"] == ["acme/open"]
     assert (config["repos_incomplete"], config["repos_withheld"]) == (True, True)
@@ -1635,20 +1635,20 @@ async def test_a_list_that_github_takes_too_long_over_is_answered_without_the_re
         AsyncClient(transport=transport, base_url="http://test") as client,
     ):
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         for _ in range(2):
-            config = (await client.get("/v1/agent/config")).json()
+            config = (await client.get("/v1/config")).json()
             assert (config["github_connected"], config["repos_incomplete"]) == (True, True)
             assert config["repos_reading"]
-        [github, _] = (await client.get("/v1/agent/integrations")).json()["providers"]
+        [github, _] = (await client.get("/v1/integrations")).json()["providers"]
         assert (github["repositories_reading"], github["error_code"]) == (True, None)
         # The connect asked too. Every answer since waited for the listing it left running.
         assert asked == [77]
 
         answers.set()
-        config = (await client.get("/v1/agent/config")).json()
+        config = (await client.get("/v1/config")).json()
     assert (config["repos"], config["repos_incomplete"]) == (["acme/service"], False)
     assert not config["repos_reading"]
 
@@ -1671,7 +1671,7 @@ async def test_a_stored_token_that_cannot_be_read_asks_for_a_new_connection(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
 
@@ -1679,8 +1679,8 @@ async def test_a_stored_token_that_cannot_be_read_asks_for_a_new_connection(
             raise SourceControlError("stored source-control credential could not be decrypted")
 
         monkeypatch.setattr(entitlement, "user_access_token", unreadable)
-        config = (await client.get("/v1/agent/config")).json()
-        integrations = (await client.get("/v1/agent/integrations")).json()
+        config = (await client.get("/v1/config")).json()
+        integrations = (await client.get("/v1/integrations")).json()
         with pytest.raises(entitlement.GitHubReconnectRequired):
             await entitlement.require_entitled_repo(
                 "acme/service",
@@ -1713,7 +1713,7 @@ async def test_a_token_that_cannot_be_renewed_now_leaves_the_list_incomplete(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/integrations/github/connect",
+            "/v1/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
 
@@ -1721,7 +1721,7 @@ async def test_a_token_that_cannot_be_renewed_now_leaves_the_list_incomplete(
             raise UserTokenUnavailable("GitHub did not renew the token")
 
         monkeypatch.setattr(entitlement, "user_access_token", unavailable)
-        config = (await client.get("/v1/agent/config")).json()
+        config = (await client.get("/v1/config")).json()
 
     assert config["github_connected"] is True
     assert (config["repos"], config["repos_incomplete"]) == (["lab/shared"], True)

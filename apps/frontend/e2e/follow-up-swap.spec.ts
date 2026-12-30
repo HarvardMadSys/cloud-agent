@@ -111,7 +111,7 @@ async function conversation(page: Page, request: APIRequestContext, turns: numbe
   const attempts = [finishedTurn('source', 1)];
   await configure(request, { jobs: { source: { repo: null, ...run(1) } } });
   if (turns === 2) {
-    await request.post('/api/v1/agent/threads/thread-source/messages', {
+    await request.post('/api/v1/threads/thread-source/messages', {
       data: { prompt: 'Look at the writer too' },
       headers: { 'Idempotency-Key': 'second-turn' },
     });

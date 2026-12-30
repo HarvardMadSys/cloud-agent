@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 _OR_UNKNOWN = "`unknown` selects the startups it was not recorded for."
 
-router = admin_router("/admin/agent/startups")
+router = admin_router("/v1/admin/startups")
 
 
 @router.get("", response_model=AdminStartupList)

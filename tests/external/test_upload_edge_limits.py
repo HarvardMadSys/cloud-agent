@@ -42,21 +42,21 @@ server {
     listen 8000;
     # The mock must not impose its own 1 MiB default behind the edge under test.
     client_max_body_size 64m;
-    location = /v1/agent/uploads {
+    location = /v1/uploads {
         return 201 '{"path":"$uri","body_bytes":$http_content_length}';
     }
-    location = /v1/agent/profile {
+    location = /v1/profile {
         return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
     }
     # Two more routes whose sign-in the edge asks about first, and the questions. A
     # question that carries a body fails, which the edge answers as 503.
-    location ~ ^/v1/agent/jobs/[^/]+/files$ {
+    location ~ ^/v1/jobs/[^/]+/files$ {
         return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
     }
-    location = /admin/agent/compute-deployment-profiles {
+    location = /v1/admin/compute-deployment-profiles {
         return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
     }
-    location ~ ^/(v1/session/file-save-access|admin/agent/compute-deployment-profiles/access)$ {
+    location ~ ^/v1/(session/file-save-access|admin/compute-deployment-profiles/access)$ {
         if ($http_content_length) { return 500; }
         if ($http_transfer_encoding) { return 500; }
         if ($request_method != POST) { return 500; }
@@ -67,17 +67,17 @@ server {
         return 401;
     }
     # Which upstream connection served this request, and how many it has served.
-    location = /v1/agent/connection {
+    location = /v1/connection {
         default_type application/json;
         return 200 '{"connection":"$connection","requests":"$connection_requests","pad":"PAD"}';
     }
     # An event stream on a route the edge lists as a stream, and on one it does not.
-    location ~ ^/v1/agent/(changes|other/stream)$ {
+    location ~ ^/v1/(changes|other/stream)$ {
         default_type text/event-stream;
         return 200 'data: $uri PAD';
     }
     # An admin route, with the request line exactly as the edge sent it.
-    location /admin/agent/ {
+    location /v1/admin/ {
         default_type application/json;
         return 200 '{"path":"$request_uri"}';
     }
@@ -185,14 +185,14 @@ def test_shipped_edges_accept_advertised_uploads_and_enforce_bounded_limits(edge
         ).encode()
         assert len(body) > 1024 * 1024
         response = client.post(
-            base + "/v1/agent/uploads",
+            base + "/v1/uploads",
             content=body,
             headers={"Content-Type": "application/json", "Cookie": "session=owner"},
         )
         assert response.status_code == 201, response.text
-        assert response.json() == {"path": "/v1/agent/uploads", "body_bytes": len(body)}
+        assert response.json() == {"path": "/v1/uploads", "body_bytes": len(body)}
 
-    oversized = client.post(base + "/v1/agent/uploads", content=bytes(8 * 1024 * 1024 + 1))
+    oversized = client.post(base + "/v1/uploads", content=bytes(8 * 1024 * 1024 + 1))
     assert oversized.status_code == 413
     other_route = client.post(base + "/other", content=bytes(1024 * 1024 + 1))
     assert other_route.status_code == 413, "the larger caps are confined to their routes"
@@ -230,11 +230,11 @@ def _kept_body_bytes(network: str) -> int:
 
 #: The bodies of which the edge keeps four for one address.
 COUNTED = [
-    ("PUT", "/v1/agent/jobs/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
-    ("POST", "/admin/agent/compute-deployment-profiles", 16 << 20),
+    ("PUT", "/v1/jobs/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
+    ("POST", "/v1/admin/compute-deployment-profiles", 16 << 20),
 ]
 #: Several people at one address may attach files at the same time.
-NOT_COUNTED = [("POST", "/v1/agent/uploads", 8 << 20), ("PATCH", "/v1/agent/profile", 3 << 20)]
+NOT_COUNTED = [("POST", "/v1/uploads", 8 << 20), ("PATCH", "/v1/profile", 3 << 20)]
 COUNTED_BODIES = pytest.mark.parametrize(("method", "path", "largest"), COUNTED)
 LARGE_BODIES = pytest.mark.parametrize(("method", "path", "largest"), COUNTED + NOT_COUNTED)
 
@@ -276,8 +276,8 @@ def test_shipped_edges_answer_a_refused_caller_before_the_body(
     "path",
     [
         "/v1/session/file-save-access",
-        "/admin/agent/compute-deployment-profiles/access",
-        "/admin/agent/com%70ute-deployment-profiles//access",
+        "/v1/admin/compute-deployment-profiles/access",
+        "/v1/admin/com%70ute-deployment-profiles//access",
     ],
 )
 def test_shipped_edges_keep_their_own_questions_to_themselves(edge, path):
@@ -307,9 +307,7 @@ def test_shipped_edges_keep_nothing_of_a_refused_body(edge, nginx_network, metho
 
 def test_shipped_edges_do_not_count_attachments(edge):
     base, size = edge[1], 1 << 20
-    waiting = [
-        _unfinished(base, "POST", "/v1/agent/uploads", size, "session=owner") for _ in range(20)
-    ]
+    waiting = [_unfinished(base, "POST", "/v1/uploads", size, "session=owner") for _ in range(20)]
     try:
         for connection in waiting:
             connection.sendall(bytes(size - 1))
@@ -377,8 +375,8 @@ def test_the_edges_command_raises_the_connections_of_the_pinned_image(tmp_path):
 def test_the_standalone_edge_reuses_its_upstream_connection(edge):
     """With `Connection: close` upstream, every request opened a new connection."""
     client, base = edge
-    first = client.get(base + "/v1/agent/connection").json()
-    second = client.get(base + "/v1/agent/connection").json()
+    first = client.get(base + "/v1/connection").json()
+    second = client.get(base + "/v1/connection").json()
     assert second["connection"] == first["connection"]
     assert int(second["requests"]) == int(first["requests"]) + 1
 
@@ -387,9 +385,9 @@ def test_the_standalone_edge_gzips_json_and_no_event_stream(edge):
     """An event stream is never compressed, on a listed stream route or any other."""
     client, base = edge
     gzip = {"Accept-Encoding": "gzip"}
-    json_answer = client.get(base + "/v1/agent/connection", headers=gzip)
+    json_answer = client.get(base + "/v1/connection", headers=gzip)
     assert json_answer.headers.get("content-encoding") == "gzip"
-    for route in ("/v1/agent/changes", "/v1/agent/other/stream"):
+    for route in ("/v1/changes", "/v1/other/stream"):
         stream = client.get(base + route, headers=gzip)
         assert stream.status_code == 200, route
         assert "content-encoding" not in stream.headers, route
@@ -405,17 +403,17 @@ def test_shipped_edges_refuse_a_dot_segment_hidden_by_an_escape(edge):
     client, base = edge
     origin = httpx.URL(base.removesuffix("/api"))
     for path in (
-        "/api/admin/agent/pgadmin/..%2Fsettings",
-        "/api/admin/agent/pgadmin/..%2fsettings",
-        "/api/admin/agent/pgadmin/%2E%2E%2Fsettings",
-        "/api/admin/agent/pgadmin/..%5Csettings",
-        "/api/admin/agent/pgadmin%2F..%2Fsettings",
-        "/api/admin/agent/pgadmi%6E/..%2Fsettings",
+        "/api/v1/admin/pgadmin/..%2Fsettings",
+        "/api/v1/admin/pgadmin/..%2fsettings",
+        "/api/v1/admin/pgadmin/%2E%2E%2Fsettings",
+        "/api/v1/admin/pgadmin/..%5Csettings",
+        "/api/v1/admin/pgadmin%2F..%2Fsettings",
+        "/api/v1/admin/pgadmi%6E/..%2Fsettings",
         "/api%2Fadmin%2Fagent%2Fpgadmin%2F..%2Fsettings",
     ):
         response = client.get(origin.copy_with(raw_path=path.encode()))
         assert response.status_code == 400, (path, response.text)
-    page = "/api/admin/agent/pgadmin/browser/?next=%2F..%2Fsettings"
+    page = "/api/v1/admin/pgadmin/browser/?next=%2F..%2Fsettings"
     response = client.get(origin.copy_with(raw_path=page.encode()))
     assert response.status_code == 200, response.text
     assert response.json() == {"path": page.removeprefix("/api")}

@@ -45,7 +45,7 @@ FAILURE_WINDOW = timedelta(days=7)
 MAX_TEXT = 200
 
 
-router = admin_router("/admin/agent/audit-log")
+router = admin_router("/v1/admin/audit-log")
 
 
 def _text(value: str | None) -> str | None:
@@ -134,7 +134,7 @@ async def list_admin_audit_log(
         pattern=NO_NUL_PATTERN,
         description=(
             "Only the saves that changed this setting, by its key: the records of "
-            "``/admin/agent/configuration/history``. With ``actors=all`` they are all there."
+            "``/v1/admin/configuration/history``. With ``actors=all`` they are all there."
         ),
     ),
     host: str | None = Query(
