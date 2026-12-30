@@ -657,6 +657,11 @@ const READS = {
   accounts: ['**/api/v1/admin/accounts?*', accounts],
   administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
   listed: ['**/api/v1/admin/accounts/listed-administrators', listedAdministrators],
+  /** Whom the search of the console finds. */
+  found: [
+    '**/api/v1/admin/accounts/lookup?q=*',
+    (size: Size) => ({ accounts: accounts(size).accounts.slice(0, 6) }),
+  ],
   overview: [`${ADMIN}/overview`, overview],
   week: [`${ADMIN}/usage?*`, week],
   audit: [`${ADMIN}/audit-log*`, auditLog],

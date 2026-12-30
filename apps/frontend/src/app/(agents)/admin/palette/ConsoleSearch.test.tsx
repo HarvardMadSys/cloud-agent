@@ -16,9 +16,9 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => 'administrator',
 }));
-vi.mock('@/lib/api/accounts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
-  listAccounts: vi.fn(),
+vi.mock('@/lib/api/accountLookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accountLookup')>()),
+  findAccounts: vi.fn(),
 }));
 vi.mock('@/lib/api/adminConfiguration', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminConfiguration')>()),
@@ -33,9 +33,9 @@ vi.mock('@/lib/api/admin', async (importOriginal) => ({
   getAgentRunnerHosts: vi.fn(),
 }));
 
+import { findAccounts } from '@/lib/api/accountLookup';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { getConfiguration } from '@/lib/api/adminConfiguration';
-import { listAccounts } from '@/lib/api/accounts';
 import { getComputeServers } from '@/lib/api/compute';
 import { emptyAdminAnswers } from '../adminKept';
 import { ConsoleSearch } from './ConsoleSearch';
@@ -65,10 +65,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   emptyAdminAnswers();
   searches = new Map();
-  vi.mocked(listAccounts).mockImplementation((_status, _offset, _signal, filters) => {
+  vi.mocked(findAccounts).mockImplementation((words) => {
     const answer = deferred<AccountEntry[]>();
-    searches.set(filters!.q!, answer);
-    return answer.promise.then((accounts) => ({ accounts, total: accounts.length }) as never);
+    searches.set(words, answer);
+    return answer.promise.then((accounts) => ({ accounts }));
   });
   vi.mocked(getConfiguration).mockResolvedValue(configurationOf());
   vi.mocked(getComputeServers).mockResolvedValue({
@@ -111,7 +111,7 @@ it('shows only the pages until something is typed, and reads settings and server
   expect(headings()).toEqual(['Pages', 'Settings', 'Servers']);
   expect(rows('Servers')).toEqual(['mapleOffline', 'elmOnline']);
   await pause();
-  expect(listAccounts).not.toHaveBeenCalled();
+  expect(findAccounts).not.toHaveBeenCalled();
 });
 
 it('has the last answers at once when it opens again, and reads them again', async () => {
@@ -178,11 +178,8 @@ it('asks for six users once typing pauses, from two letters on', async () => {
   for (const words of ['a', 'ad', 'ada']) type(words);
   expect(screen.getByText('Searching…')).toBeVisible();
   await pause();
-  expect(
-    vi
-      .mocked(listAccounts)
-      .mock.calls.map(([status, offset, , filters]) => [status, offset, filters]),
-  ).toEqual([['', 0, { q: 'ada', limit: 6 }]]);
+  expect(findAccounts).toHaveBeenCalledOnce();
+  expect(findAccounts).toHaveBeenCalledWith('ada', 6, expect.any(AbortSignal));
   await answer('ada', account('ada', 'Ada Marsh'), account('ada2', null, { status: 'suspended' }));
   expect(rows('Users')).toEqual(['Ada Marshada@example.test', 'ada2@example.testSuspended']);
   expect(screen.getByText('Ada Marsh').closest('a')).toHaveAttribute('href', '/admin/users/ada');

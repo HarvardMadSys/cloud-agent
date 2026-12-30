@@ -7,7 +7,12 @@ import { SettingsServer } from './settingsServer';
 // Ctrl K in the console: what it opens, how it is left, and that later answers move no row.
 
 const READS = [
-  ...new Set([...readsOf('/admin'), ...readsOf('/admin/settings'), ...readsOf('/admin/users')]),
+  ...new Set<Read>([
+    ...readsOf('/admin'),
+    ...readsOf('/admin/settings'),
+    ...readsOf('/admin/users'),
+    'found',
+  ]),
 ];
 
 /** An administrator whose reads all answer, but for `held`. Returns what lets one of those go. */
@@ -189,7 +194,7 @@ test('Ctrl Enter opens a result in another tab', async ({ page, context }) => {
 });
 
 test('what answers later stands under what is there, and moves none of it', async ({ page }) => {
-  const answer = await administrator(page, ['servers', 'accounts', 'configuration']);
+  const answer = await administrator(page, ['servers', 'found', 'configuration']);
   await page.goto('/admin/audit');
   await search(page, 'se');
   const groups = page.getByRole('listbox').getByRole('group');
@@ -203,7 +208,7 @@ test('what answers later stands under what is there, and moves none of it', asyn
   // The dialog has come to rest.
   await expect.poll(() => dialog(page).evaluate((one) => one.getAnimations().length)).toBe(0);
   let before = await places();
-  for (const [index, read] of (['accounts', 'configuration', 'servers'] as Read[]).entries()) {
+  for (const [index, read] of (['found', 'configuration', 'servers'] as Read[]).entries()) {
     await answer(read);
     if (read !== 'servers') await expect(groups).toHaveCount(index + 2);
     const now = await places();
