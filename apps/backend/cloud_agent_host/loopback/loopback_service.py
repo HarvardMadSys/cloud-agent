@@ -1,8 +1,9 @@
 """What the two loopback services beside a member's CLI have in common.
 
-:mod:`cloud_agent_host.protocol_translator` and :mod:`cloud_agent_host.model_passthrough` both serve
-a CLI's model requests on ``127.0.0.1``: how a body is sent and an answer read, when a closed
-connection cancels a request, what Codex is told of a 429, and how a request's record is written.
+:mod:`cloud_agent_host.loopback.protocol_translator` and
+:mod:`cloud_agent_host.loopback.model_passthrough` both serve a CLI's model requests on
+``127.0.0.1``: how a body is sent and an answer read, when a closed connection cancels a request,
+what Codex is told of a 429, and how a request's record is written.
 
 Like them it runs in the sandbox, from the zipapp ``compat_helper`` builds, so it imports only the
 standard library and ``cloud_agent_shared``.

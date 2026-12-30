@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import EnvironmentScriptFailed
+from cloud_agent_host.environment.environment_preparation import EnvironmentScriptFailed
 from cloud_agent_host.manager_api.context import (
     ProfilingContext,
     StartSeq,
@@ -21,11 +21,12 @@ from cloud_agent_host.manager_api.context import (
     supervisor_error,
     workspace_error_detail,
 )
+from cloud_agent_host.manager_api.operation_call import open_call
 from cloud_agent_host.manager_api.routing import serves, streams
 from cloud_agent_host.member_setup.history_program import history_answer
-from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_host.retained_workspace import (
+from cloud_agent_host.ssh_access import apply_ssh_access
+from cloud_agent_host.workspace.retained_workspace import (
     IMAGE_MAX_BYTES,
     RetainedWorkspaceError,
     list_retained_images,
@@ -34,9 +35,8 @@ from cloud_agent_host.retained_workspace import (
     read_retained_image,
     write_retained_file,
 )
-from cloud_agent_host.ssh_access import apply_ssh_access
-from cloud_agent_host.workspace_download import write_workspace_download
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace.workspace_download import write_workspace_download
+from cloud_agent_host.workspace.workspace_git import (
     COMMIT_SHA,
     GitMount,
     read_base_file,
@@ -102,7 +102,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.manager_api.context import ManagerContext
-    from cloud_agent_host.operation_call import SandboxManagerCall
+    from cloud_agent_host.manager_api.operation_call import SandboxManagerCall
 
 
 def _relative_path(raw: str | None) -> str:

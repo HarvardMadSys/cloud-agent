@@ -1,7 +1,7 @@
 """The member's request meter on a direct plan: its CLI's requests, forwarded unchanged.
 
 The CLI speaks its provider's own protocol with its owner's key; the launcher
-(:mod:`cloud_agent_host.protocol_translator`) puts this service in front of it only so
+(:mod:`cloud_agent_host.loopback.protocol_translator`) puts this service in front of it only so
 that each model request can be measured (:mod:`cloud_agent_shared.request_prefix`).
 
 The service is bound at launch to one upstream origin, and a request cannot choose
@@ -41,7 +41,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from cloud_agent_host.loopback_service import (
+from cloud_agent_host.loopback.loopback_service import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
     CodexWaits,
@@ -58,7 +58,7 @@ from cloud_agent_host.loopback_service import (
     seconds_to_wait,
     watch_client,
 )
-from cloud_agent_host.model_request_log import ModelRequest, RequestLog, decoded_start
+from cloud_agent_host.loopback.model_request_log import ModelRequest, RequestLog, decoded_start
 from cloud_agent_shared.protocol_compat import (
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,

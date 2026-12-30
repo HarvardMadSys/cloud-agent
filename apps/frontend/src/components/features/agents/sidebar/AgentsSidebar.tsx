@@ -59,7 +59,6 @@ import { useConversationReadState } from './useConversationReadState';
 import { useTasksAhead } from './useTasksAhead';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { ProjectFolder, ListStatus, type RowActions } from './SidebarRows';
-import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 
@@ -254,8 +253,9 @@ export function AgentsSidebar({
     t,
   );
   const guard = useRowGuard(scrollRef);
-  const { busyRows, error, archive, setPinned, requestDelete, deletion } = useConversationActions({
+  const { busyRows, archive, setPinned, requestDelete, deletion } = useConversationActions({
     userId,
+    pathname,
     activeKey,
     current,
     results: results.rows,
@@ -263,7 +263,6 @@ export function AgentsSidebar({
     reload,
     reloadProjects,
     holdRows: guard.hold,
-    listShown: shown,
   });
   const actions: RowActions = {
     phone,
@@ -384,12 +383,6 @@ export function AgentsSidebar({
                 />
               )}
             </>
-          )}
-          {error && (
-            <ErrorText role="alert" className="px-2 text-[12px]">
-              {say(t, error.message)}
-              <span className="block truncate text-secondary">{error.subject}</span>
-            </ErrorText>
           )}
           {projectsError && (
             <RetryNotice

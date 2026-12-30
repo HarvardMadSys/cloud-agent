@@ -22,12 +22,12 @@ from urllib.parse import urlparse
 from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
 from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
-from cloud_agent_host.project_repositories import (
+from cloud_agent_host.source_prefetch import SourcePrefetch
+from cloud_agent_host.workspace.project_repositories import (
     missing_commits_script,
     starting_commits,
     starting_commits_script,
 )
-from cloud_agent_host.source_prefetch import SourcePrefetch
 from cloud_agent_shared.environment_snapshots import (
     MAX_LOCKFILES,
     EnvironmentSnapshotRef,
@@ -714,7 +714,7 @@ def _resident_base_ready(workdir: str, job: ClaimedJob, backend: SandboxBackend)
 
 
 def _ask_repositories(workdir: str, script: str, what: str, backend: SandboxBackend) -> str:
-    """Run one of :mod:`cloud_agent_host.project_repositories`' scripts in the folder that holds a project."""
+    """Run a script of :mod:`cloud_agent_host.workspace.project_repositories` in the project's folder."""
     process = backend.spawn(
         SandboxSpec(
             argv=["/bin/sh", "-c", script],

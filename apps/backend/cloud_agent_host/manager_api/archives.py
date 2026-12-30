@@ -19,7 +19,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 from cloud_agent_host.manager_api.routing import route, serves
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.supervisor.sandbox_deletion_backup import ArchiveIdentity
-from cloud_agent_host.workspace_git import COMMIT_SHA
+from cloud_agent_host.workspace.workspace_git import COMMIT_SHA
 from cloud_agent_shared.contract.manager_deletion import (
     ABORT_DELETION,
     DELETE_ARCHIVED,
