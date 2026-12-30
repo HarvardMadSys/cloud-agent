@@ -1284,7 +1284,7 @@ cache hit ratio and the output rate.
 The web app reads the steps of a conversation, its commands and file activity, and its
 Context from `agent_records` and `agent_spans`.
 
-`0207_context_totals` adds columns to `agent_attempts`, `agent_spans` and
+`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and
 `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the
 lock of each table. The control plane being replaced serves on it, and the downgrade
 drops the columns.

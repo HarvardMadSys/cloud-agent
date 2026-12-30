@@ -2448,8 +2448,8 @@ msgid "The web app reads the steps of a conversation, its commands and file acti
 msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤、命令、文件活动和 Context。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0207_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
-msgstr "`0207_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
+msgid "`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
+msgstr "`0208_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
 
 #: ../developer/upgrade-notes.md
 msgid "A worker then makes the logs of all ended turns again, newest first, as in the entry on [their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:"

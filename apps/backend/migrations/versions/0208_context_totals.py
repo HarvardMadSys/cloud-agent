@@ -20,16 +20,16 @@ Each table is locked for as long as it takes to add columns without rewriting a 
 revision waits at most ``lock_timeout`` (five seconds) and otherwise fails with nothing changed. The
 downgrade drops the columns.
 
-Revision ID: 0207_context_totals
-Revises: 0206_configuration_history_index
+Revision ID: 0208_context_totals
+Revises: 0207_given_up_indexes
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0207_context_totals"
-down_revision = "0206_configuration_history_index"
+revision = "0208_context_totals"
+down_revision = "0207_given_up_indexes"
 branch_labels = None
 depends_on = None
 
