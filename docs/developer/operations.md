@@ -949,6 +949,21 @@ account, the connect flow offers GitHub's installation page (the user can choose
 **Not now**), and **Configure repositories** and
 **Configure repository access** open the same page.
 
+An account keeps the **GitHub API address** that was set when its user connected
+(`connected_to`). After a change of the address the user's token is not used until
+they connect GitHub again. **Settings → Integrations** says so, and the composer
+asks for the connection. In every chat `git` and `gh` are refused with that
+reason. In a chat whose repository is checked as the user, the next message is
+refused with it as well, and a goal pauses with it. Once the former address is set
+again, the connections made at it are good again. Someone who disconnects
+meanwhile has to end the authorization on GitHub, since the platform does not ask
+GitHub to.
+
+The address is another way to github.com's API, such as a proxy, for the requests
+of the control plane. Another GitHub server does not work: users sign in at
+`github.com`, and repositories are cloned from there. `git` and `gh` in a chat
+always use `github.com` and `api.github.com`, whatever the address is.
+
 **Deployment allowlist.** `AGENT_REPO_ALLOWLIST` (comma-separated `owner/name` or
 `owner/*`) is for single-tenant use. It is not per user: every admitted user may
 have the platform clone every listed repository with the deployment's App, so

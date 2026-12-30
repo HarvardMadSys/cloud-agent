@@ -2277,7 +2277,7 @@
             "label": "GitHub API address",
             "former_label": "GitHub API URL",
             "search_words": "AGENT_GITHUB_API",
-            "description": "Where GitHub requests go, with the App's credentials and owners' tokens. https:// only.",
+            "description": "Another way to github.com's API, such as a proxy. Another GitHub server does not work. After a change, users connect GitHub again.",
             "guide": "configuration.md#source-control",
             "kind": "string",
             "default": "https://api.github.com",
