@@ -204,6 +204,35 @@ _PATCH_PASSES = (
 )
 
 
+#: Give the script's Git a directory of its own, so that the configuration is read once.
+#:
+#: Git reads the configuration again for each command, and any process in the sandbox can change it in
+#: between, after ``NEUTRALIZE_GIT_FILTERS`` looked. The copy names no other file, so what a repository
+#: includes from one is ignored. The rest is linked, by name: a linked ``commondir`` would lead Git back
+#: to the workspace's configuration. ``HEAD`` is copied, since Git refuses a link to one.
+_OWN_GIT_DIR = (
+    '[ "$(git rev-parse --is-bare-repository)" = false ] && '
+    "common=$(git rev-parse --path-format=absolute --git-common-dir) && "
+    "own=$(git rev-parse --absolute-git-dir) && "
+    'mkdir "$views/git" && cp -P -- "$own/HEAD" "$views/git/HEAD" && '
+    '{ [ ! -e "$common/config" ] || cat -- "$common/config"; } > "$views/git/config" || exit 1; '
+    'if [ "$(git config --file "$views/git/config" --type=bool --get extensions.worktreeConfig)" '
+    '= true ] && [ -e "$own/config.worktree" ]; then '
+    '{ echo; cat -- "$own/config.worktree"; } >> "$views/git/config" || exit 1; fi; '
+    'git config --file "$views/git/config" --name-only --get-regexp "^include(if)?[.]" | '
+    "LC_ALL=C sort -u | while IFS= read -r key; do "
+    'git config --file "$views/git/config" --unset-all "$key" || exit 1; done || exit 1; '
+    # One that is not there yet is linked too: Git may pack the refs during the view.
+    "for entry in objects refs packed-refs reftable info logs shallow; do "
+    'ln -s -- "$common/$entry" "$views/git/$entry" || exit 1; done; '
+    # Git LFS makes its folder where there is none, which it cannot through a link.
+    '[ ! -d "$common/lfs" ] || ln -s -- "$common/lfs" "$views/git/lfs" || exit 1; '
+    'for entry in "$own/index" "$own"/sharedindex.*; do '
+    'ln -s -- "$entry" "$views/git/${entry##*/}" || exit 1; done; '
+    'export GIT_DIR="$views/git" GIT_WORK_TREE="$PWD"; '
+)
+
+
 def _ignore_commands(target: str) -> str:
     """Leave caches and installed packages out of a temporary workspace's views.
 
@@ -309,7 +338,7 @@ _LEFT_OUT = (
     'cat "$views/folders_closed"; } > "$views/unread"; '
     'find -files0-from "$views/named" -maxdepth 0 -type d -print0 2>/dev/null | '
     'xargs -0 -r -n 1 sh -c \'[ ! -e "$1/.git" ] || '
-    'git -C "$1" rev-parse --verify --quiet HEAD >/dev/null 2>&1 || '
+    'env -u GIT_DIR -u GIT_WORK_TREE git -C "$1" rev-parse --verify --quiet HEAD >/dev/null 2>&1 || '
     'printf "%s\\0" "$1"\' sh > "$views/unborn"; '
 )
 
@@ -370,8 +399,9 @@ def _inspect(
     tag = f"__HYI_{secrets.token_hex(16)}__"
     separator = f"printf '\n{tag}\n'; "
     script = (
-        NEUTRALIZE_GIT_FILTERS
-        + _SCRATCH
+        _SCRATCH
+        + _OWN_GIT_DIR
+        + NEUTRALIZE_GIT_FILTERS
         + _ignore_commands(target)
         + _state_commands(target)
         + f"printf '%.64s' \"$revision\"; {separator}"

@@ -217,6 +217,7 @@ class EditsMixin(CatalogueMixin):
         environment_id: str | None,
         revision: int,
         team_id: str | None,
+        project_id: str | None,
     ) -> tuple[dict[str, Any], bool]:
         """The environment a save changes, at ``revision``, and whether the save created it."""
         if environment_id is None and repo is None:
@@ -237,6 +238,8 @@ class EditsMixin(CatalogueMixin):
             row = await self._create_environment_row(
                 conn, user_id, repo=repo, name=name, team_id=team_id
             )
+        if row["project_id"] != project_id:
+            raise EnvironmentInputError("Environment project cannot be changed")
         if row["revision"] != revision:
             raise EnvironmentConflict(
                 "Environment changed; refresh before saving",
@@ -347,6 +350,7 @@ class EditsMixin(CatalogueMixin):
         environment_id: str | None,
         revision: int,
         team_id: str | None,
+        project_id: str | None,
         scripts: dict[str, Any],
         edits: builtins.list[VariableEdit],
     ) -> dict[str, Any] | None:
@@ -365,7 +369,7 @@ class EditsMixin(CatalogueMixin):
             if environment_id is None:
                 return None
         row = await self._environment_row(conn, user_id, environment_id, edit=True)
-        if row["repo"] != repo or not await self._took_effect(
+        if (row["repo"], row["project_id"]) != (repo, project_id) or not await self._took_effect(
             conn, user_id, row, name=name, revision=revision, scripts=scripts, edits=edits
         ):
             return None
@@ -383,6 +387,7 @@ class EditsMixin(CatalogueMixin):
         edits: builtins.list[dict[str, Any]],
         expected_global_revision: int | None = None,
         team_id: str | None = None,
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         """Publish one atomic validated revision, never storing raw values.
 
@@ -391,9 +396,12 @@ class EditsMixin(CatalogueMixin):
         whose owner never changes. A team's environment is edited by its owner
         and admins, and each change is recorded in the team's audit log.
 
+        ``project_id`` names the project whose existing environment this saves: it
+        has no ``repo`` either, and is not to be taken for the account's globals.
+
         A save sent again after its answer was lost is answered with the version it made.
         """
-        scripts, name, parsed = self._save_input(repo, name, document, edits)
+        scripts, name, parsed = self._save_input(repo, name, document, edits, project_id=project_id)
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 await self._environment_lock(conn, user_id)
@@ -405,6 +413,7 @@ class EditsMixin(CatalogueMixin):
                     environment_id=environment_id,
                     revision=revision,
                     team_id=team_id,
+                    project_id=project_id,
                     scripts=scripts,
                     edits=parsed,
                 )
@@ -420,6 +429,7 @@ class EditsMixin(CatalogueMixin):
                     environment_id=environment_id,
                     revision=revision,
                     team_id=team_id,
+                    project_id=project_id,
                 )
                 version = await self._environment_version(conn, row["id"], revision)
                 old = await self._environment_stored_variables(
@@ -433,6 +443,7 @@ class EditsMixin(CatalogueMixin):
                     row["id"],
                     self._environment_decode(values),
                     team=row["team_id"] is not None,
+                    project_id=project_id,
                 )
                 await conn.execute(
                     "UPDATE agent_environments SET name=$2,normalized_name=$3 WHERE id=$1",
@@ -619,6 +630,7 @@ class EditsMixin(CatalogueMixin):
                 environment_id,
                 self._environment_decode(values),
                 team=row["team_id"] is not None,
+                project_id=row["project_id"],
             )
             await self._team_environment_audit(
                 conn, row, user_id, "environment_updated", restored_revision=source_revision

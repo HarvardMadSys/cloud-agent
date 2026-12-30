@@ -115,6 +115,8 @@ export const accountParityEn = english({
   'security.removePhoneExplain':
     'This number will no longer sign in to this account, and its other sessions are signed out. You can add a number again later.',
   'security.phoneRemoved': 'Phone number removed. This account’s other sessions were signed out.',
+  'security.signInMethodKept':
+    'This account’s access was turned down or withdrawn, so its phone number and its link to another service stay with it. Ask an administrator.',
   'security.dangerZone': 'Delete account',
   'security.deleteExplanation':
     'Deleting signs you out everywhere and stops your Agent work. An administrator can restore the account, but not its Agent access.',

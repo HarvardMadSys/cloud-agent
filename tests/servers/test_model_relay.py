@@ -82,6 +82,8 @@ class _Store:
         #: What the next writes raise, one each, before they succeed.
         self.write_failures: list[BaseException] = []
         self.key_refused: list[bool] = []
+        #: The config revision each of those marks names.
+        self.marked_at: list[int] = []
         self.bound_revision: int | None = 3
         self.on_other_connection = False
         self.connection: dict[str, Any] | None = {
@@ -122,8 +124,9 @@ class _Store:
         self.days.append(day)
         self.charges.append(charge)
 
-    async def mark_operator_key_refused(self, *, connection_id, refused):
+    async def mark_operator_key_refused(self, *, connection_id, config_revision, refused):
         self.key_refused.append(refused)
+        self.marked_at.append(config_revision)
 
 
 def _charge(
@@ -344,6 +347,17 @@ async def test_a_running_turns_request_goes_out_with_the_deployments_key() -> No
     assert store.charges == [_charge(_COST, prompt=1000, output=100)]
     # Neither the key nor the placeholder comes back.
     assert _KEY not in response.text and "amd." not in response.text
+
+
+async def test_a_providers_name_is_looked_up_as_the_turns_owner() -> None:
+    """Its lookups count toward that owner's share of the threads for them."""
+    counted: list[str | None] = []
+
+    async def guard(_base_url: str) -> None:
+        counted.append(addresses._LOOKING_UP_FOR.get())
+
+    assert (await _send(_Store(), _Provider(), guard=guard)).status_code == 200
+    assert counted == ["user_1"]
 
 
 async def test_only_the_headers_an_agent_needs_seen_go_on_to_the_provider() -> None:
@@ -1147,7 +1161,7 @@ async def test_the_provider_refusing_the_deployments_key_is_not_the_clis_401() -
     assert response.json()["error"]["code"] == "provider_refused_credential"
     # Nothing the provider said about the key is passed on.
     assert _KEY not in response.text
-    assert store.key_refused == [True]
+    assert (store.key_refused, store.marked_at) == ([True], [1])
     assert store.charges == []
 
 
@@ -1156,7 +1170,7 @@ async def test_a_key_that_works_again_clears_the_warning() -> None:
     assert store.connection is not None
     store.connection["key_refused_at"] = datetime(2026, 11, 12, tzinfo=UTC)
     assert (await _send(store, provider)).status_code == 200
-    assert store.key_refused == [False]
+    assert (store.key_refused, store.marked_at) == ([False], [1])
 
 
 # -- requests in flight ----------------------------------------------------------

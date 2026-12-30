@@ -1124,4 +1124,16 @@ describe('Server setup', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Setup two removed'));
     expect(api.removeComputeSetup).toHaveBeenLastCalledWith('two', 3);
   });
+
+  it('says which of two setups with one name is removed', async () => {
+    answer({ setups: ['one', 'two'].map((id) => setup(id, { label: 'Server 1' })) });
+    vi.mocked(api.removeComputeSetup).mockResolvedValueOnce({ control_plane: null });
+    render(<ServerSetupPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Server 1 · two' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove Server 1 · two?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Server 1 · two removed'));
+    expect(api.removeComputeSetup).toHaveBeenLastCalledWith('two', 3);
+  });
 });

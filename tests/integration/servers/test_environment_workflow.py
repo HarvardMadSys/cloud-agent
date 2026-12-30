@@ -8,12 +8,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import (
+    _OWNER,
     _claim_body,
     api as api,
 )
 from tests.support.model_connections import OWNER_ID
 
 from cloud_agent.api import environments
+from cloud_agent.domain.projects import resolve_project_repositories
 from cloud_agent.schemas.environments import (
     EnvironmentDefault,
     EnvironmentImportPreview,
@@ -291,6 +293,28 @@ async def test_environment_answers_are_what_their_published_models_describe(api,
     _sent(RuntimeRefreshed, refreshed)
     after = _sent(WorkspaceEnvironmentView, await http.get(path))
     assert after["runtime_variables"] is not None
+
+
+async def test_an_import_into_a_projects_environment_keeps_its_scripts(api):
+    api.app.include_router(environments.router)
+    project = await api.store.projects.create_named_project(
+        user_id=_OWNER,
+        name="Shop",
+        repositories=resolve_project_repositories([("o/a", "a"), ("o/b", "b")]),
+    )
+    saved = await api.store.environments.save_project_environment(
+        _OWNER, project["id"], revision=0, document={"setup_script": "npm ci"}, edits=[]
+    )
+    batch = {
+        "environment_id": saved["environment"]["id"],
+        "revision": 1,
+        "text": "TOKEN=private-one",
+    }
+    response = await api.client.post("/v1/agent/environment-import", json=batch)
+    assert response.status_code == 200, response.text
+    imported = response.json()
+    assert (imported["revision"], imported["setup_script"]) == (2, "npm ci")
+    assert [one["name"] for one in imported["variables"]] == ["TOKEN"]
 
 
 async def test_a_secret_without_a_value_is_told_apart_and_still_hides_a_global_one(api):

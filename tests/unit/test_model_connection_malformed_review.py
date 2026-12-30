@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
 from cloud_agent.application.models.model_connection_check import check_connection, discover_models
+from cloud_agent.application.models.model_connection_stream import sse_events
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -239,3 +241,31 @@ async def test_a_long_listing_is_not_cut() -> None:
         ),
     )
     assert listed == ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(30)
+async def test_a_stream_of_newlines_is_read_in_one_pass() -> None:
+    """Every request shares the event loop that reads it, and the provider chooses the lines."""
+    body = ("\n" * 400_000 + "\U0001f600").encode()
+    response = httpx.Response(200)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        yield body
+
+    began = time.process_time()
+    events = [event async for event in sse_events(response, chunks())]
+    assert events == []
+    assert time.process_time() - began < 1
+
+
+@pytest.mark.asyncio
+async def test_a_line_that_arrives_in_pieces_is_one_line() -> None:
+    body = 'data: {"a": "\u00e9"}\r\n\ndata: [DONE]\ndata: {"cut": 1}'.encode()
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for at in range(len(body)):
+            yield body[at : at + 1]
+
+    events = [event async for event in sse_events(httpx.Response(200), chunks())]
+    assert events == [{"a": "\u00e9"}, None]

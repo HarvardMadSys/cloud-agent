@@ -15,6 +15,7 @@ from tests.unit.test_agent_runner import (
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.owner_errors import log_hidden_cause, owner_text
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.session_lifecycle import OWNER_READABLE_HEADER
 from cloud_agent_host.source_preparation import (
@@ -22,13 +23,7 @@ from cloud_agent_host.source_preparation import (
     RepositoryNotFetched,
     WorktreeError,
 )
-from cloud_agent_host.turn.run_failure import (
-    AGENT_NOT_STARTED,
-    SANDBOX_NOT_PREPARED,
-    UNEXPECTED,
-    log_hidden_cause,
-    owner_text,
-)
+from cloud_agent_host.turn.run_failure import AGENT_NOT_STARTED, SANDBOX_NOT_PREPARED, UNEXPECTED
 from cloud_agent_shared.contract.manager_members import SETTLE
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.errors import SourceRefused

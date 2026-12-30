@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -235,3 +236,19 @@ async def test_a_redirected_call_did_not_run(monkeypatch):
         monkeypatch, lambda _: httpx.Response(302, headers={"location": "/sign-in"})
     )
     assert "redirects to https://127.0.0.1:9/sign-in" in said and "may have run" not in said
+
+
+@pytest.mark.timeout(10)
+async def test_a_long_word_is_searched_for_links_in_one_pass():
+    """The relay's one event loop reads it: at a pass for each character, it stood for seconds."""
+    payload = _refusal_of("a" * 20_000)
+    began = time.process_time()
+    for _ in range(10):
+        assert server_words.refusal_reason(payload, set()).startswith("aaa")
+    assert time.process_time() - began < 2
+
+
+def _refusal_of(message: str) -> bytes:
+    """The JSON-RPC error with which a server says ``message``."""
+    error = {"code": 1, "message": message}
+    return json.dumps({"jsonrpc": "2.0", "id": 1, "error": error}).encode()

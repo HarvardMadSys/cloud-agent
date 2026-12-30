@@ -15,6 +15,7 @@ import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import _log_control_failure
+from cloud_agent_host.owner_errors import control_plane_failure, owner_text
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.attempt_lease import (
     _RECEIPT_RETRY_STATUSES,
@@ -22,13 +23,7 @@ from cloud_agent_host.service.attempt_lease import (
     send_failure,
 )
 from cloud_agent_host.turn import earlier_retry_rules
-from cloud_agent_host.turn.run_failure import (
-    SANDBOX_NOT_PREPARED,
-    SERVER_AWAY,
-    control_plane_failure,
-    owner_text,
-    with_reason,
-)
+from cloud_agent_host.turn.run_failure import SANDBOX_NOT_PREPARED, SERVER_AWAY, with_reason
 from cloud_agent_shared.shared_protocol import (
     CONTROL_PLANE_UNAVAILABLE,
     SANDBOX_MANAGER_UNAVAILABLE,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
@@ -19,6 +19,7 @@ from cloud_agent.domain.projects import (
     resolve_project_repositories,
 )
 from cloud_agent.storage._sql.local_erasure import erase_owner_rows
+from cloud_agent_shared.environment import EnvironmentInputError
 from cloud_agent_shared.shared_protocol import FORK_HELPER, SHARED_SANDBOX_HELPER_PINS
 
 if TYPE_CHECKING:
@@ -526,3 +527,74 @@ async def test_project_builtin_environment_and_isolated_project_memory_on_postgr
             assert (
                 await conn.fetchval(f"SELECT count(*) FROM {table} WHERE user_id = 'user-env'") == 0
             )
+
+
+def _variables(prefix: str, operation: str = "replace") -> list[dict[str, Any]]:
+    """Edits of 80 variables: two such sets are more than one environment holds."""
+    value = {"value": "test-value"} if operation == "replace" else {}
+    return [{"name": f"{prefix}{at}", "operation": operation, **value} for at in range(80)]
+
+
+async def test_a_projects_environment_is_not_checked_as_the_accounts_globals(
+    job_store: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(
+        "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "test-environment-secret-key-32-bytes!!"
+    )
+    environments = job_store.environments
+    project = await job_store.projects.create_named_project(
+        user_id="alice",
+        name="Shop",
+        repositories=resolve_project_repositories([("o/a", "a"), ("o/b", "b")]),
+    )
+    env: dict[str, Any] = {"revision": 0}
+    for edits in (_variables("A"), _variables("A", "remove"), _variables("B")):
+        saved = await environments.save_project_environment(
+            "alice",
+            project["id"],
+            revision=env["revision"],
+            document={"setup_script": "npm ci"},
+            edits=edits,
+        )
+        env = saved["environment"]
+
+    # Merged with the current version, as globals are with every environment, it would not fit.
+    env = await environments.restore_environment("alice", env["id"], revision=3, source_revision=1)
+    assert (env["revision"], env["project_id"]) == (4, project["id"])
+    env = await environments.restore_environment("alice", env["id"], revision=4, source_revision=2)
+    save = functools.partial(
+        environments.save_environment,
+        "alice",
+        repo=None,
+        name="Shop",
+        document={"setup_script": "npm ci"},
+    )
+    glob = await save(
+        environment_id=None, revision=0, document={}, name="Global", edits=_variables("G")
+    )
+
+    # With the globals it does not fit, which every chat of the project would find out.
+    with pytest.raises(EnvironmentInputError):
+        await environments.restore_environment("alice", env["id"], revision=5, source_revision=1)
+    with pytest.raises(EnvironmentInputError):
+        await save(
+            environment_id=env["id"], project_id=project["id"], revision=5, edits=_variables("A")
+        )
+
+    # Neither is saved as the other.
+    one = [{"name": "ONE", "operation": "replace", "value": "test-value"}]
+    for environment_id, project_id in (
+        (env["id"], None),
+        (glob["id"], project["id"]),
+        (None, project["id"]),
+    ):
+        with pytest.raises(EnvironmentInputError, match="project cannot be changed"):
+            await save(
+                environment_id=environment_id,
+                project_id=project_id,
+                revision=5 if environment_id == env["id"] else 1,
+                document={},
+                edits=one,
+            )
+    env = await save(environment_id=env["id"], project_id=project["id"], revision=5, edits=one)
+    assert (env["revision"], env["setup_script"]) == (6, "npm ci")

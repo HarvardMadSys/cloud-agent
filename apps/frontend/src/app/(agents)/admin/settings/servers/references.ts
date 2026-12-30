@@ -43,6 +43,10 @@ export const sshKeyChoices = (connections: readonly ComputeConnection[] | null, 
     gone: 'A key that is no longer saved',
   });
 
+/** A setup's name, with its ID where others have the name too: each prepare run numbers from 1. */
+export const setupName = ({ id, label }: ComputeSetup, setups: readonly ComputeSetup[]) =>
+  setups.some((other) => other.label === label && other.id !== id) ? `${label} · ${id}` : label;
+
 /** Why auto-scaling cannot take a setup. */
 export function unfitSetup({
   ready,
@@ -64,7 +68,7 @@ export function setupChoices(
   if (!setups) return chosen.map((value) => ({ value, label: value }));
   const known = new Set(setups.map(({ id }) => id));
   return [
-    ...setups.map((one) => withReason(one.id, one.label, unfitSetup(one))),
+    ...setups.map((one) => withReason(one.id, setupName(one, setups), unfitSetup(one))),
     ...chosen.filter((id) => !known.has(id)).map((id) => withReason(id, id, 'no longer saved')),
   ];
 }
@@ -76,9 +80,10 @@ export function setupsInWords(
   setups: readonly ComputeSetup[] | null,
 ): string | null {
   const enough = servers > chosen.length ? '' : `${chosen.length} chosen, ${servers} needed.`;
-  const inUse = (setups ?? [])
+  const all = setups ?? [];
+  const inUse = all
     .filter((one) => one.autoscaling && one.servers.length)
-    .map((one) => `${one.label} (${one.servers.map(({ name }) => name).join(', ')})`);
+    .map((one) => `${setupName(one, all)} (${one.servers.map(({ name }) => name).join(', ')})`);
   return [enough, inUse.length ? `In use now: ${inUse.join(', ')}.` : ''].filter(Boolean).join(' ');
 }
 

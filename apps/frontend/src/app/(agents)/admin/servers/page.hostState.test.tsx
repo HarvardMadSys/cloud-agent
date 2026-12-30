@@ -104,6 +104,16 @@ describe.each([['row'], ['listitem']])('a server as a %s of the list', (role) =>
     expect(screen.getByRole('status')).toHaveTextContent('1 offline');
   });
 
+  it('says that it takes no new sandboxes while its host refuses them', async () => {
+    const full = host({ new_sandbox_error: 'no memory left in /dev/shm' });
+    answerPool(pool([full]), [managed()]);
+    render(<AdminServersPage />);
+    await pass(0);
+    expect(shown()).toHaveTextContent('Not accepting new sandboxes');
+    expect(shown()).not.toHaveTextContent('Online');
+    expect(screen.getByRole('status')).toHaveTextContent('1 not accepting new sandboxes');
+  });
+
   it('is still paused, and says that it is silent', async () => {
     answerPool(pool([host({ status: 'draining', seconds_since_seen: 3 * 3600 })]), [managed()]);
     render(<AdminServersPage />);

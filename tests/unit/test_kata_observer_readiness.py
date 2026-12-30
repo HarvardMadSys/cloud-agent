@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from tests.support.docker_listing import listed_row
+from tests.support.guest_network import run_guest_network_script
 
 from cloud_agent_host.container import chat_sandbox, sandbox_commands
 from cloud_agent_host.container.chat_sandbox import (
@@ -457,19 +458,10 @@ def test_guest_network_sync_refuses_a_file_the_guest_user_could_rewrite(monkeypa
     resolv.write_text("nameserver 10.0.0.2\n")
     resolv.chmod(0o666)
     guest = {"/etc/hosts": hosts, "/etc/resolv.conf": resolv}
-    actual_open, actual_stat = os.open, os.fstat
-    monkeypatch.setattr(os, "open", lambda path, flags: actual_open(guest.get(path, path), flags))
-    monkeypatch.setattr(
-        os, "fstat", lambda fd: SimpleNamespace(st_uid=0, st_mode=actual_stat(fd).st_mode)
-    )
+    (tmp_path / "observer").mkdir()
 
     def run(spec, argv, **kwargs):
-        monkeypatch.setattr("sys.argv", ["-c", *argv[4:]])
-        try:
-            exec(compile(argv[3], "<guest-network>", "exec"), {})
-        except RuntimeError as exc:
-            return SimpleNamespace(returncode=1, stderr=str(exc))
-        return SimpleNamespace(returncode=0, stderr="")
+        return run_guest_network_script(argv, guest, lock_directory=tmp_path / "observer")
 
     monkeypatch.setattr(manager, "_kata_privileged_exec", run)
     with pytest.raises(SandboxError, match=r"resolv\.conf"):

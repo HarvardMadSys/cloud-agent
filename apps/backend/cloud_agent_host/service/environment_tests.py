@@ -23,11 +23,18 @@ from cloud_agent_host.control_plane_client import worker_client
 from cloud_agent_host.environment.environment_preparation import (
     RUNNING_PROGRESS_INTERVAL_S,
     EnvironmentPreparation,
+    EnvironmentStepFailed,
     run_step,
     write_setup_marker,
 )
 from cloud_agent_host.environment.environment_run import as_created, environment_run_spec
 from cloud_agent_host.local_settings import container_limits, source_import_max_bytes
+from cloud_agent_host.owner_errors import (
+    control_plane_failure,
+    log_hidden_cause,
+    log_hidden_text,
+    owner_text,
+)
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
     sandbox_manager_from_env,
@@ -63,6 +70,28 @@ POLL_INTERVAL_S = 5.0
 #: The most time between two claims, and orphan sweeps, whatever was announced.
 BACKSTOP_INTERVAL_S = 60.0
 _SNAPSHOT_CLEANUP_INTERVAL_S = 600.0
+
+
+#: What a run says that failed for a reason only this host's log tells.
+_RUN_FAILED = "The server could not finish this run. Try again."
+_RUN_CANCELLED = "Environment test cancelled"
+
+
+class _RunFailed(RuntimeError):
+    """A run failed or was cancelled; the message is written for the environment's owner."""
+
+
+def _told(exc: Exception, *, cancelled: bool, run_id: str, redactor: SecretRedactor) -> str:
+    """What the environment's owner reads of the error that ended a run; the rest is logged.
+
+    An error may quote Docker, this host's files or an internal address
+    (:mod:`cloud_agent_host.owner_errors`).
+    """
+    if isinstance(exc, (EnvironmentStepFailed, _RunFailed)):
+        return str(exc)
+    log_hidden_cause(exc, stage="environment", job_id=run_id, redactor=redactor)
+    unnamed = _RUN_CANCELLED if cancelled else _RUN_FAILED
+    return owner_text(exc) or control_plane_failure(exc) or unnamed
 
 
 def claim_and_execute(
@@ -138,7 +167,7 @@ class _RunReporter:
         self._client = client
         self._path = f"/v1/agent/worker/environment-runs/{run['id']}"
         self._generation = int(run["lease_generation"])
-        self._redactor = redactor
+        self.redactor = redactor
         self._image_digest = image_digest
         self._stop = stop
         self.cancelled = threading.Event()
@@ -185,7 +214,7 @@ class _RunReporter:
                     "generation": self._generation,
                     "state": state,
                     "steps": [dict(s) for s in self._steps],
-                    "detail": self._redactor.text(detail)[-1000:],
+                    "detail": self.redactor.text(detail)[-1000:],
                     "image_digest": self._image_digest,
                     "cleanup_complete": cleanup_complete,
                     **({"snapshot": snapshot} if snapshot is not None else {}),
@@ -298,6 +327,41 @@ class _RunReporter:
                 return
 
 
+def _verify(
+    retained: RetainedChatBackend,
+    bound: BoundEnvironment,
+    script: str,
+    reporter: _RunReporter,
+    *,
+    run_id: str,
+) -> None:
+    """Run the environment's verify script; a failure of it fails the run."""
+    step: dict[str, Any] = {"phase": "verify", "state": "running", "output": ""}
+    result = run_step(
+        retained,
+        bound,
+        step,
+        script=script,
+        values="runtime",
+        timeout_s=300,
+        on_output=reporter.step,
+        cancel=reporter.cancelled,
+    )
+    reporter.step(step)
+    if not result.exit_code:
+        return
+    if result.script_output is None:
+        # Its exec failed, and the script did not.
+        log_hidden_text(
+            result.detail,
+            error_type="exec failed",
+            stage="environment",
+            job_id=run_id,
+            redactor=reporter.redactor,
+        )
+    raise _RunFailed(f"Verification failed ({result.exit_code})")
+
+
 def execute_test(
     *,
     client: httpx.Client,
@@ -340,10 +404,10 @@ def execute_test(
     detail = "Environment test interrupted"
     try:
         if cancelled.is_set():
-            raise RuntimeError("Environment test cancelled")
+            raise _RunFailed(_RUN_CANCELLED)
         if prebuild and (target is None or not bound.setup_fingerprint):
             # Its snapshot was deleted after it was queued.
-            raise RuntimeError("This prebuild has no installation snapshot to save")
+            raise _RunFailed("This prebuild has no installation snapshot to save")
         manager.create(spec)
         inspection = manager.start(spec)
         container_id = inspection.container_id
@@ -366,22 +430,9 @@ def execute_test(
             retained, prepared, callback=reporter.step, cancel=cancelled
         )
         if bound.verify_script and not prebuild:
-            step: dict[str, Any] = {"phase": "verify", "state": "running", "output": ""}
-            result = run_step(
-                retained,
-                bound,
-                step,
-                script=bound.verify_script,
-                values="runtime",
-                timeout_s=300,
-                on_output=reporter.step,
-                cancel=cancelled,
-            )
-            reporter.step(step)
-            if result.exit_code:
-                raise RuntimeError(f"Verification failed ({result.exit_code})")
+            _verify(retained, bound, bound.verify_script, reporter, run_id=str(run["id"]))
         if cancelled.is_set():
-            raise RuntimeError("Environment test cancelled")
+            raise _RunFailed(_RUN_CANCELLED)
         if target is not None:
             reporter.deliver(
                 snapshot=_save_snapshot(
@@ -397,7 +448,10 @@ def execute_test(
             )
         outcome, detail = "succeeded", ""
     except Exception as exc:
-        outcome, detail = ("cancelled" if cancelled.is_set() else "failed"), str(exc)
+        outcome = "cancelled" if cancelled.is_set() else "failed"
+        detail = _told(
+            exc, cancelled=cancelled.is_set(), run_id=str(run["id"]), redactor=reporter.redactor
+        )
     finally:
         reporter.end()
         if source is not None:
@@ -445,7 +499,7 @@ def _save_snapshot(
 ) -> dict[str, Any]:
     """Turn this run's container into an installation snapshot and return its receipt."""
     if lockfiles is None:
-        raise RuntimeError("the checkout's dependency manifests are unknown")
+        raise _RunFailed("the checkout's dependency manifests are unknown")
     write_setup_marker(
         manager.markers,
         spec,
@@ -481,7 +535,7 @@ def _save_snapshot(
                 ": a tracked path is a directory with content, such as a submodule the install "
                 "script initialised, which a snapshot cannot keep"
             )
-        raise RuntimeError(message)
+        raise _RunFailed(message)
     manager.stop(spec, expected_container_id=container_id)
     receipt = sandbox_manager_from_env().capture_environment_snapshot(
         run_id=str(run["id"]),

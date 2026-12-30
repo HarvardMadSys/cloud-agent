@@ -423,9 +423,31 @@ describe('the provider on the Account page', () => {
     await open('Unlink Example Inference');
     fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Add a phone number, or an email address and a password, first',
+      'Add an email address and a password first, or a phone number where phone sign-in is offered',
     );
     expectReady(screen.getByRole('button', { name: 'Unlink' }));
+  });
+
+  it.each([
+    ['Unlink Example Inference', 'Unlink', 'unlinkProvider'],
+    ['Remove phone number', 'Remove phone number', 'removePhone'],
+  ] as const)('says why an account not accepted cannot %s', async (row, button, call) => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue({
+      ...IDENTITY,
+      phone: '+8613800000000',
+      provider_linked: true,
+    });
+    vi.mocked(self[call]).mockRejectedValue(
+      new APIError('sign_in_method_kept', 'Server words.', 409),
+    );
+    render(<AccountSecurity />);
+    await open(row);
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('turned down or withdrawn');
   });
 
   it('opens the account the models use once the owner proves it', async () => {

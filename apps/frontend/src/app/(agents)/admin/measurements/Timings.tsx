@@ -11,6 +11,7 @@ import type { ProfilingRun } from '@/lib/api/adminMeasurements';
 
 import { useAdminView } from '../adminKept';
 import { profilingSummary } from '../reads/measurements';
+import { useHostNames } from '../serverNames';
 import { useAdminRead } from '../useAdminRead';
 import { LISTED_OPERATIONS, timingRows, type TimingRow } from './present';
 import { runLabel } from './runLabel';
@@ -128,11 +129,12 @@ function RunPicker({
   runs: ProfilingRun[];
   onPick: (runId: string) => void;
 }) {
+  const servers = useHostNames();
   const run = runs.find((entry) => entry.run_id === runId);
   if (runs.length === (run ? 1 : 0))
     return (
       <span className="truncate text-[13px] text-muted sm:ml-auto" title={runId}>
-        Run {run ? runLabel(run) : runId}
+        Run {run ? runLabel(run, servers) : runId}
       </span>
     );
   return (
@@ -144,7 +146,7 @@ function RunPicker({
         options={[
           // One that the address names may not be among the newest.
           ...(run ? [] : [{ value: runId, label: runId }]),
-          ...runs.map((entry) => ({ value: entry.run_id, label: runLabel(entry) })),
+          ...runs.map((entry) => ({ value: entry.run_id, label: runLabel(entry, servers) })),
         ]}
       />
     </FormField>
