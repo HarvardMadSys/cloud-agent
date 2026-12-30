@@ -3,7 +3,7 @@
 // What a signed-out visitor sees at the app's root.
 
 import Link from 'next/link';
-import { useAuthOptionsState } from '@/components/features/auth/useAuthOptions';
+import { useAuthOptionsState } from '@/components/providers/useAuthOptions';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { BrandMark } from '@/components/BrandMark';

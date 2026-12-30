@@ -25,7 +25,7 @@ import { EmailCodeForm } from './EmailCodeForm';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInChoice } from './ProviderSignIn';
-import { useAuthOptions } from './useAuthOptions';
+import { useAuthOptions } from '@/components/providers/useAuthOptions';
 
 function useSignedIn() {
   const params = useSearchParams();

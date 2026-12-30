@@ -10,7 +10,7 @@ import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import { announce } from '@/lib/announce';
 import type { AttachedFile } from '../types';
-import { RewindIcon } from './messageIcons';
+import { RewindIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';

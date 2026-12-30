@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
-import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
+import { DialogLoading } from '@/components/ui/DialogLoading';
 import type { PreTaskSignInTarget } from './PreTaskSignInDialog';
 
 interface Props {
@@ -14,12 +14,9 @@ interface Props {
 function WaitingDialog({ target, onClose, waiting }: Props & { waiting: Waiting }) {
   const t = useT();
   return (
-    <ComposerDialogLoading
-      title={t('subscription.signIn', { account: target.account })}
-      onClose={onClose}
-    >
+    <DialogLoading title={t('subscription.signIn', { account: target.account })} onClose={onClose}>
       <PartWaiting {...waiting} />
-    </ComposerDialogLoading>
+    </DialogLoading>
   );
 }
 

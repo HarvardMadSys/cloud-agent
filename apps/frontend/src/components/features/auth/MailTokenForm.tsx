@@ -14,7 +14,7 @@ import { EmailCodeForm, wantsPassword } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
 import { checkNewPassword } from './passwordPolicy';
-import { useAuthOptions } from './useAuthOptions';
+import { useAuthOptions } from '@/components/providers/useAuthOptions';
 import { useMailToken } from './useMailToken';
 import '@/lib/i18n/dictionaries/accountParity';
 

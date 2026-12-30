@@ -140,6 +140,26 @@ describe('the list', () => {
     expect(screen.getByText('2 accounts')).toBeInTheDocument();
   });
 
+  it('says Withdrawn only of an active account, as its view and its filter do', async () => {
+    const withdrawn = (id: string, status: AccountEntry['status']) =>
+      person(id, { status, waitlist: { ...person(id).waitlist, status: 'revoked' } });
+    lists([
+      withdrawn('former', 'active'),
+      withdrawn('paused', 'suspended'),
+      withdrawn('gone', 'deleted'),
+      person('applied', { status: 'suspended' }),
+    ]);
+    render(<PeoplePage />);
+    await screen.findByRole('link', { name: 'Former' });
+    const states = (name: string) => cells(name).slice(0, 2);
+    expect(states('Former')).toEqual(['Withdrawn', 'Active']);
+    expect(states('Paused')).toEqual(['None', 'Suspended']);
+    expect(states('Gone')).toEqual(['None', 'Closed']);
+    // What suspending leaves as it was is said still.
+    expect(states('Applied')[0]).toMatch(/^Waiting/);
+    expect(states('Applied')[1]).toBe('Suspended');
+  });
+
   it('shows the last sign-in while it is ordered by it', async () => {
     lists([lead, person('user')]);
     render(<PeoplePage />);
@@ -338,7 +358,7 @@ describe('the views and filters', () => {
       view ? 0 : 2,
     );
     const panel = await openFilters();
-    expect(panel.getByRole('combobox', { name: 'Application status' })).toHaveTextContent(
+    expect(panel.getByRole('combobox', { name: 'Access' })).toHaveTextContent(
       nameOf(FILTERS, status),
     );
     expect(panel.getByRole('combobox', { name: 'Account state' })).toHaveTextContent(
@@ -346,18 +366,51 @@ describe('the views and filters', () => {
     );
   });
 
+  it.each([
+    ['?status=revoked', '?status=revoked&state=active', 'revoked', 'active'],
+    ['?status=revoked&state=suspended', '?state=suspended', '', 'suspended'],
+  ])('read the address %s as %s', async (address, _query, status, state) => {
+    at(address);
+    render(<PeoplePage />);
+    await waitFor(() =>
+      expect(api.listAccounts).toHaveBeenCalledWith(
+        status,
+        0,
+        expect.any(AbortSignal),
+        expect.objectContaining({ accountStatus: state }),
+      ),
+    );
+    expect(api.listAccounts).toHaveBeenCalledOnce();
+    const [pressed] = within(views()).getAllByRole('button', { pressed: true });
+    expect(pressed).toHaveTextContent(status ? 'Withdrawn' : 'Suspended');
+  });
+
+  it('take Withdrawn as the view does, with active accounts alone', async () => {
+    render(<PeoplePage />);
+    const panel = await openFilters();
+    const status = panel.getByRole('combobox', { name: 'Access' });
+    const state = panel.getByRole('combobox', { name: 'Account state' });
+    chooseOption(status, 'Withdrawn');
+    await waitFor(() => expect(window.location.search).toBe('?status=revoked&state=active'));
+    chooseOption(state, 'Suspended');
+    await waitFor(() => expect(window.location.search).toBe('?state=suspended'));
+    expect(status).toHaveTextContent('All accounts');
+  });
+
   it('reach every status with every state, each leaving the other', async () => {
     render(<PeoplePage />);
     const panel = await openFilters();
-    const status = panel.getByRole('combobox', { name: 'Application status' });
+    const status = panel.getByRole('combobox', { name: 'Access' });
     const state = panel.getByRole('combobox', { name: 'Account state' });
     for (const chosenStatus of FILTERS)
       for (const chosenState of STATES) {
         chooseOption(status, nameOf(FILTERS, chosenStatus.value));
         chooseOption(state, nameOf(STATES, chosenState.value));
+        // Withdrawn is said of active accounts alone.
+        const contradicts = chosenStatus.value === 'revoked' && chosenState.value !== 'active';
         await waitFor(() =>
           expect(api.listAccounts).toHaveBeenLastCalledWith(
-            chosenStatus.value,
+            contradicts ? '' : chosenStatus.value,
             0,
             expect.any(AbortSignal),
             expect.objectContaining({ accountStatus: chosenState.value }),
