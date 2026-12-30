@@ -613,6 +613,30 @@ def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path
     assert not upload_pack_ran.exists()
 
 
+@pytest.mark.parametrize("needs_parent", [False, True])
+def test_a_base_bundle_is_imported_beside_a_branch_whose_commit_is_gone(
+    tmp_path, monkeypatch, needs_parent
+):
+    source = _repo(tmp_path / "source")
+    parent = _git("rev-parse", "HEAD", cwd=source).strip()
+    workspace = tmp_path / "ws"
+    _git("clone", "-q", "source", "ws", cwd=tmp_path)
+    (source / "a.txt").write_text("one\ntwo\n")
+    _git("commit", "-q", "-am", "second", cwd=source)
+    tip = _git("rev-parse", "HEAD", cwd=source).strip()
+    bundle = tmp_path / "base.bundle"
+    revisions = f"{parent}..HEAD" if needs_parent else "HEAD"
+    _git("bundle", "create", "-q", str(bundle), revisions, cwd=source)
+    (workspace / ".git" / "refs" / "heads" / "lost").write_text("1" * 40 + "\n")
+    manager, spec = manager_of(workspace, tmp_path, monkeypatch)
+
+    with bundle.open("rb") as bundle_file:
+        manager.files.import_base_bundle(spec, bundle_file, commit=tip, env={})
+
+    assert _git("show", f"{tip}:a.txt", cwd=workspace) == "one\ntwo\n"
+    assert _git("rev-parse", "HEAD", cwd=workspace).strip() == parent
+
+
 def _committed(repo: Path, name: str, raw: bytes) -> str:
     (repo / name).write_bytes(raw)
     _git("add", "--", name, cwd=repo)

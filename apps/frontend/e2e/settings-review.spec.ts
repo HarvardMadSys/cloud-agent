@@ -54,11 +54,13 @@ test('the review has the room of its buttons before its code is there', async ({
   await page.getByRole('textbox', { name: 'Service name' }).fill('Lab Agent');
   await bar(page).getByRole('button', { name: 'Review' }).click();
   const foot = page.getByRole('dialog').locator('.border-t').last();
+  // As laid out: the dialog grows as it opens, and its box on the screen with it.
+  const height = () => foot.evaluate((element: HTMLElement) => element.offsetHeight);
   await expect(page.getByRole('dialog', { name: 'Review', exact: true })).toBeVisible();
-  const room = await foot.boundingBox();
+  const room = await height();
   parts.release();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toBeVisible();
-  expect((await foot.boundingBox())!.height).toBe(room!.height);
+  expect(await height()).toBe(room);
 });
 
 test('an address that a saved secret goes to leads to the secret', async ({ page }, testInfo) => {

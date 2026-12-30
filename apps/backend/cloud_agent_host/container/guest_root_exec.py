@@ -13,6 +13,7 @@ import subprocess
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.bounded_output import capture_bounded
+from cloud_agent_host.container.chat_sandbox_models import GUEST_OBSERVER_ROOT
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 
 if TYPE_CHECKING:
@@ -27,6 +28,9 @@ RELAY_BLOCK_BEGIN = "# BEGIN FREEINFERENCE RELAYS\n"
 RELAY_BLOCK_END = "# END FREEINFERENCE RELAYS\n"
 
 #: Writes the relay block and the one resolver, each file only while root-owned and protected.
+#: Rewrites take turns by a lock on a directory only guest root can open, held until the script's
+#: process ends. Never lock the two files themselves: every sandbox process can read them, which is
+#: enough to hold a lock on them, and each activation of the group would wait for it.
 _GUEST_NETWORK_SCRIPT = (
     "import fcntl, ipaddress, json, os, stat, sys\n"
     "entries=json.loads(sys.argv[1])\n"
@@ -37,9 +41,10 @@ _GUEST_NETWORK_SCRIPT = (
     "  raise RuntimeError('guest '+name+' is not root-owned and protected')\n"
     f"begin={RELAY_BLOCK_BEGIN!r}\n"
     f"end={RELAY_BLOCK_END!r}\n"
+    f"lock=os.open({GUEST_OBSERVER_ROOT!r}, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)\n"
+    "fcntl.flock(lock, fcntl.LOCK_EX)\n"
     "fd=os.open('/etc/hosts', os.O_RDWR | os.O_NOFOLLOW)\n"
     "with os.fdopen(fd, 'r+') as f:\n"
-    " fcntl.flock(f.fileno(), fcntl.LOCK_EX)\n"
     " protected(f, 'hosts file')\n"
     " original=f.read(65537)\n"
     " text=original\n"
@@ -54,7 +59,6 @@ _GUEST_NETWORK_SCRIPT = (
     "  f.seek(0); f.write(text+end); f.truncate()\n"
     "fd=os.open('/etc/resolv.conf', os.O_RDWR | os.O_NOFOLLOW)\n"
     "with os.fdopen(fd, 'r+') as f:\n"
-    " fcntl.flock(f.fileno(), fcntl.LOCK_EX)\n"
     " protected(f, 'resolv.conf')\n"
     " desired='nameserver '+resolver+'\\n'\n"
     " if f.read(len(desired)+1) != desired:\n"

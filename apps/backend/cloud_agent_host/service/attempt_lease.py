@@ -16,7 +16,6 @@ import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import (
-    _HEARTBEAT_TIMEOUT_S,
     EDGE_FAILURE_STATUSES,
     ControlPlane,
     _log_control_failure,
@@ -49,10 +48,6 @@ _LIFECYCLE_RETRY_STATUSES = frozenset({408, 502, 503, 504})
 
 #: Heartbeat answers no retry can change: the worker token and its job are fixed.
 _HEARTBEAT_REFUSALS = frozenset({401, 403, 404})
-
-#: The longest lease that still cannot be renewed: a renewal is sent one interval
-#: after the last and may take a whole request timeout to land.
-_UNRENEWABLE_LEASE_S = HEARTBEAT_INTERVAL_S + _HEARTBEAT_TIMEOUT_S
 
 
 def _retry_lifecycle_receipt[Request: BaseModel](

@@ -75,7 +75,7 @@ export function ShowKeysButton({
         aria-label={keysLabel}
         aria-keyshortcuts={singleKeys ? '?' : undefined}
         aria-haspopup="dialog"
-        className="ui-focus-ring ui-press inline-flex h-6 shrink-0 items-center rounded-md px-2 font-mono text-[12px] text-muted hover:bg-surface-hover hover:text-foreground"
+        className="ui-focus-ring ui-press inline-flex h-6 shrink-0 items-center justify-center rounded-md px-2 font-mono text-[12px] text-muted [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 hover:bg-surface-hover hover:text-foreground"
       >
         ?
       </button>

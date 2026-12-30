@@ -104,7 +104,7 @@ function ExpandedCard({
             aria-controls={bodyId}
             onClick={onFold}
             title={t('trajectory.overviewFold')}
-            className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-foreground ui-press hover:bg-surface-hover"
+            className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-foreground [@media(pointer:coarse)]:min-h-11 ui-press hover:bg-surface-hover"
           >
             <DisclosureChevron open className="text-muted" />
             {t('trajectory.overview')}

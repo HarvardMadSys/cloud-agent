@@ -54,16 +54,20 @@ export function serverTitle(names: readonly string[], hosts: readonly string[]):
 /** One server, named as the Servers page names it, with its host ID on hover. */
 export function ServerName({
   host,
+  given,
   reported,
   link = false,
   className = '',
 }: {
   host: string;
+  /** Its name in `useHostNames`, once that is read. */
+  given?: string;
+  /** The machine's own name, which stands in for it. */
   reported?: string | null;
   link?: boolean;
   className?: string;
 }) {
-  const name = serverName(host, reported);
+  const name = given ?? serverName(host, reported);
   const title = serverTitle([name], [host]);
   if (!link) {
     return (

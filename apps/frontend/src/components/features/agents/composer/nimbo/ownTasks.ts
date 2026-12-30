@@ -6,7 +6,7 @@
 // here. So the first sight of a task only sets its state, and an end is told of a task that was
 // seen to run since: by the change stream, or by a later read of it.
 import { useSyncExternalStore } from 'react';
-import { onAgentRecordsChanged, type AgentRecordsChange } from '../../agentPush';
+import { onAgentRecordsChanged, type AgentRecordsChange } from '../../pushedRecords';
 
 export interface OwnTask {
   threadId: string;

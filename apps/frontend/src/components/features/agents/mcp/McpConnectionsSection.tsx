@@ -439,7 +439,11 @@ export function McpConnectionsSection({
             }}
           />
         ) : null}
-        <SettingsGroup as="ul" rows={data ? connections.map((connection) => connection.id) : null}>
+        <SettingsGroup
+          as="ul"
+          rows={data ? connections.map((connection) => connection.id) : null}
+          data-loading={loading && !data ? '' : undefined}
+        >
           {loading && !data ? (
             <SettingsRow
               as="li"

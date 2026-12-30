@@ -10,7 +10,6 @@ import { SectionList } from '@/components/ui/SectionList';
 
 import type { ServerChoices } from './catalogue';
 import { COUNTS } from './counts';
-import { poolNeeds } from './poolNeeds';
 import { missingIn, SetupRequired, SetupUnread } from './SetupRequired';
 import { SubjectGroups } from './SubjectGroups';
 import { useConfiguration } from './useConfiguration';
@@ -35,7 +34,6 @@ export function ConfigurationSetup({
   const settings = useConfiguration({
     servers: NO_SERVERS,
     leads,
-    needsOf: poolNeeds,
     onDenied,
     onSubject: ({ key }) => setChosen(key),
     recoveryToken,

@@ -152,7 +152,7 @@ export function PhoneListButton({ shortcut, settings, admin, onToggleSidebar }: 
           <span
             // Another number, or another ink, arrives as a new one.
             key={`${said}:${waits}`}
-            className={`ui-icon-in absolute right-0.5 top-1 min-w-4 rounded-full px-1 text-center text-[12px] font-semibold leading-4 tabular-nums text-surface ${waits ? 'bg-status-warning' : 'bg-secondary'}`}
+            className={`ui-icon-in absolute left-[calc(50%+3px)] top-1 min-w-4 rounded-full px-0.5 text-center text-[12px] font-semibold leading-4 tabular-nums text-surface ${waits ? 'bg-status-warning' : 'bg-secondary'}`}
           >
             {said}
           </span>
@@ -184,7 +184,7 @@ function PhoneListIcon({ back, short = false }: { back: boolean; short?: boolean
         strokeWidth={1.7}
         strokeLinecap="round"
       >
-        <path d={short ? 'M4 7h7M4 12h12M4 17h10' : 'M4 7h16M4 12h16M4 17h10'} />
+        <path d={short ? 'M4 7h7M4 12h10M4 17h10' : 'M4 7h16M4 12h16M4 17h10'} />
       </svg>
     </>
   );

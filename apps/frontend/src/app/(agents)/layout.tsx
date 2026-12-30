@@ -15,7 +15,7 @@ import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSideba
 import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
 import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sidebarMotionSignal';
 import { useSidebarFoldPreference } from '@/lib/sidebarFoldPreference';
-import { useAgentChangeStream } from '@/components/features/agents/agentPush';
+import { DeferredAgentChangeStream } from '@/components/features/agents/DeferredAgentChangeStream';
 import { DeferredAgentNotifications } from '@/components/features/agents/DeferredAgentNotifications';
 import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredNewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
@@ -191,11 +191,6 @@ function CollapsedRail({
   );
 }
 
-function AgentChangeStream({ userId }: { userId: string | undefined }) {
-  useAgentChangeStream(userId);
-  return null;
-}
-
 function AgentsShell({
   children,
   sidebarCollapsed,
@@ -255,7 +250,7 @@ function AgentsShell({
   return (
     <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>
-        <AgentChangeStream userId={state.user?.id} />
+        <DeferredAgentChangeStream />
         <DeferredAgentNotifications />
         {mobile ? null : notices}
         <div className="flex min-h-0 flex-1 compact:relative compact:overflow-x-clip">

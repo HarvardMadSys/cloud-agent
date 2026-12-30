@@ -203,6 +203,19 @@ test('settings whose code cannot be read say so, and are there after Retry', asy
   await expect(alert).toHaveCount(0);
 });
 
+test('auto-scaling found by a search says what it needs before the code of its groups is there', async ({
+  page,
+}) => {
+  await holdParts(page, ['ComputeGroups']);
+  await openInTurn(page, '/admin/settings/general', readsOf('/admin/settings/general'), 'few');
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('autoscaling.enabled');
+  const row = page.locator('[data-setting="autoscaling//enabled"]');
+  await expect(row).toContainText('Needs');
+  await row.getByRole('switch').click();
+  await expect(row.getByRole('switch')).toHaveAttribute('aria-invalid', 'true');
+  await expect(row).toContainText('Server setups: ');
+});
+
 const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });
 
 /** Where each view of the list starts, and the room between its last word and the next one's. */

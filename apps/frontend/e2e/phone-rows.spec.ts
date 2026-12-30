@@ -89,6 +89,45 @@ test('the button says how many tasks have something for the reader, and they are
   await expect(row(page, 'other')).toHaveAttribute('aria-current', 'page');
 });
 
+for (const [hand, use] of Object.entries({
+  'a finger': {},
+  'a mouse': { viewport: { width: 720, height: 450 }, isMobile: false, hasTouch: false },
+}))
+  test.describe(`with ${hand}`, () => {
+    test.use(use);
+
+    for (const count of [1, 12])
+      test(`the number ${count} covers neither the lines of the button nor the title`, async ({
+        page,
+        request,
+      }) => {
+        const read = { state: 'cancelled', conversation_state: 'cancelled' };
+        await configure(request, {
+          jobs: Object.fromEntries([
+            ...['asks', 'working', 'other'].map((id) => [id, { ...read, ...JOBS.source }]),
+            ...Array.from({ length: count }, (_, index) => [`failed${index}`, JOBS.failed]),
+            ['failed', count === 1 ? {} : JOBS.failed],
+          ]),
+        });
+        await page.goto('/source');
+        const number = listButton(page).locator('span').last();
+        await expect(number).toHaveText(/^\d+$/);
+        await settled(page.locator('body'));
+        const badge = await box(number);
+        const lines = await listButton(page)
+          .locator('path')
+          .evaluate((path: SVGPathElement) => {
+            const drawn = path.getBBox();
+            const pen = parseFloat(getComputedStyle(path).strokeWidth) / 2;
+            const { a, e } = path.getScreenCTM()!;
+            return (drawn.x + drawn.width + pen) * a + e;
+          });
+        expect(badge.x).toBeGreaterThanOrEqual(lines);
+        const title = await box(page.locator('header.app-bar h1'));
+        expect(badge.x + badge.width).toBeLessThanOrEqual(title.x);
+      });
+  });
+
 test('a row is a finger high, and holding it opens its menu', async ({ page }) => {
   await page.goto('/source');
   await openList(page);

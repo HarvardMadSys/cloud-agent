@@ -249,7 +249,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._saw_api_retry = False
         #: How often in a row the provider refused the current request of an agent with a 401,
         #: by the agent's id, whether that ended the turn, and whether the owner was told.
-        self._key_refusals: dict[str | None, int] = {}
+        self._key_refusals: dict[str, int] = {}
         self._key_refused = False
         self._key_refused_told = False
         #: Whether the line being normalized settles the turn, while ``raw_lines`` pumps it.
@@ -307,11 +307,12 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if record is not None:
             if record.get("type") == "system" and record.get("subtype") == "api_retry":
                 self._saw_api_retry = True
-                self._note_key_refusal(None, record)
+                self._note_key_refusal("", record)
             elif isinstance(retry := record.get("subagent_retry"), dict):
                 self._note_key_refusal(str(retry.get("agent_id")), retry)
             elif record.get("type") == "assistant":
-                self._key_refusals.clear()
+                for agent in list(self._key_refusals):
+                    self._forget_key_refusals(agent)
             if self._key_refused:
                 event = self._refused_key_event(record, event)
             if record.get("type") == "assistant" and not record.get("parent_tool_use_id"):
@@ -362,7 +363,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             return HarnessEvent(LINE, raw_line=event.raw_line)  # "Request interrupted by user".
         return event
 
-    def _note_key_refusal(self, agent: str | None, retry: dict[str, Any]) -> None:
+    def _note_key_refusal(self, agent: str, retry: dict[str, Any]) -> None:
         """End the turn once the provider has refused its owner's key several times in a row.
 
         The CLI retries a 401 as it does a busy provider, for six minutes. It can renew a vendor
@@ -373,16 +374,21 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             return
         attempt = retry.get("attempt")
         if retry.get("error_status") != 401 or not isinstance(attempt, int):
-            self._key_refusals.pop(agent, None)
+            self._forget_key_refusals(agent)
             return
         # Several requests may be refused at once, each for the first time.
         refusals = min(self._key_refusals.get(agent, 0) + 1, attempt)
+        self.ids_held.hold_new(agent, self._key_refusals)
         self._key_refusals[agent] = refusals
         if refusals < KEY_REFUSALS or not self._begin_cancel():
             return
         self._key_refused = self._saw_api_retry = True
         with contextlib.suppress(OSError, DriverError):
             self._send_interrupt()
+
+    def _forget_key_refusals(self, agent: str) -> None:
+        if self._key_refusals.pop(agent, None) is not None:
+            self.ids_held.release(agent)
 
     def _note_result(self, *, failed: bool) -> None:
         """Keep a failure of this turn for :meth:`wait`: the process survives an API failure.

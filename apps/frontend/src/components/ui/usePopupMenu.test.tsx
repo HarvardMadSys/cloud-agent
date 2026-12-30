@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { createRef, useRef, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MENU_POSITIONED,
@@ -13,6 +21,8 @@ import {
   menuOptionClass,
   menuRowClass,
 } from './menuStyles';
+import { stubMedia } from '@/lib/mediaTestSupport';
+import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { usePopupMenu } from './usePopupMenu';
 
 afterEach(cleanup);
@@ -149,6 +159,54 @@ describe('usePopupMenu', () => {
       }),
     );
     expect(result.current.style.visibility).toBe('hidden');
+  });
+});
+
+describe('Back on a phone', () => {
+  const router = vi.fn();
+  beforeEach(() => {
+    stubMedia((query) => query === PHONE_QUERY);
+    window.history.pushState({ router: true }, '', '/before');
+    window.history.pushState({ router: true }, '', '/page');
+    router.mockClear();
+    window.addEventListener('popstate', router);
+  });
+  afterEach(() => {
+    window.removeEventListener('popstate', router);
+    vi.unstubAllGlobals();
+  });
+  /** A press on Back, and the moves that follow from it. */
+  const back = async () => {
+    window.history.back();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 60)));
+  };
+
+  it('closes the menu, as Escape does, and then leaves the page', async () => {
+    const onOpenChange = vi.fn();
+    render(<Menu onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    await back();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus();
+    expect(window.location.pathname).toBe('/page');
+    expect(router).not.toHaveBeenCalled();
+
+    await back();
+    expect(window.location.pathname).toBe('/before');
+    expect(router).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the page once after a menu that was closed in another way', async () => {
+    render(<Menu />);
+    for (const _ of [1, 2]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+    }
+    await back();
+    await waitFor(() => expect(window.location.pathname).toBe('/before'));
+    expect(router).toHaveBeenCalledTimes(1);
   });
 });
 

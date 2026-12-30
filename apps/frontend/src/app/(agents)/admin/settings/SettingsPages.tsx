@@ -56,7 +56,7 @@ import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { provideValuesOnScreen } from './valuesOnScreen';
 import { useFindShortcut, useSearch } from './useSearch';
 import { unreadInWords, useServerChoices, type Unread } from './useServerChoices';
-import { ComputeGroups, isCompute, useNeedsOfPool, useSubjectDrawn } from './useSubjectDrawn';
+import { ComputeGroups, isCompute, useSubjectDrawn } from './useSubjectDrawn';
 import { useWanted } from './useWanted';
 
 /** It has the names of accounts with it, and stands in the info icon of one group. */
@@ -682,7 +682,6 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const settings = useConfiguration({
     servers,
     leads,
-    needsOf: useNeedsOfPool(),
     onDenied: denied,
     onSubject: ({ key }) => {
       search.clear();

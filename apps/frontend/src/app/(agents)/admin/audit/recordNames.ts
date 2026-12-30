@@ -1,6 +1,8 @@
 import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 import type { ServerName } from '@/lib/api/serverNames';
 
+import { setupName } from '../settings/servers/references';
+
 interface RecordName {
   name: string;
   kind: 'server' | 'account' | 'key' | 'setup';
@@ -54,7 +56,8 @@ export function withSetups(
 ): RecordNames {
   if (!setups?.length) return readingSetups ? { ...names, readingSetups } : names;
   const known = new Map(names.known);
-  for (const { id, label } of setups) known.set(id, { name: label, kind: 'setup' });
+  for (const setup of setups)
+    known.set(setup.id, { name: setupName(setup, setups), kind: 'setup' });
   return { ...names, known };
 }
 

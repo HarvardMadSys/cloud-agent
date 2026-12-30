@@ -453,6 +453,9 @@ services:
       AGENT_CONTROL_TOKEN_SECRET: ${AGENT_CONTROL_TOKEN_SECRET:-}
       # Addresses a provider's Base URL may never resolve to.
       AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
+      # A provider on this machine, and its address on a network an override joins
+      # this service to. Unset, every provider is reached at its public address.
+      AGENT_MODEL_RELAY_DIRECT_ROUTE: ${AGENT_MODEL_RELAY_DIRECT_ROUTE:-}
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
     volumes:

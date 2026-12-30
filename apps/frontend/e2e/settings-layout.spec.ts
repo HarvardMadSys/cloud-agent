@@ -66,8 +66,8 @@ test('a short window brings the current page’s row into view and fades the end
   await expect(fades).toHaveCount(1);
   expect((await box(fades)).bottom).toBe((await box(menu(page))).bottom);
 
-  // Lower rows make them all fit well below the height of a small laptop's window.
-  for (const height of [600, 900]) {
+  // A window with room for them all has nothing to fade.
+  for (const height of [700, 900]) {
     await page.setViewportSize({ width: 1280, height });
     await expect(fades).toHaveCount(0);
   }

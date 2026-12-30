@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin-1' } } }),
@@ -14,6 +14,8 @@ vi.mock('@/lib/api/admin', async (importOriginal) => ({
 
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
+import { getComputeServers } from '@/lib/api/compute';
+import { serversNamed } from '@/test/compute';
 import { control } from '@/test/measurements';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
@@ -65,4 +67,15 @@ it('offers a server held from new turns while it answers, and no silent one', as
   render(<TurnOnDialog control={control()} {...quiet} onTurnOn={() => {}} />);
   await waitFor(() => expect(optionNames(server())).toContain('answers'));
   expect(optionNames(server())).not.toContain('silent');
+});
+
+it('offers each server by the name that the Servers page has for it', async () => {
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] }),
+  );
+  vi.mocked(getComputeServers).mockResolvedValue(serversNamed({ 'runner-a': 'oak' }));
+  onTestFinished(() => void vi.mocked(getComputeServers).mockReset());
+  render(<TurnOnDialog control={control()} {...quiet} onTurnOn={() => {}} />);
+  await act(async () => {});
+  expect(optionNames(server())).toEqual(['Choose a server…', 'All servers', 'oak']);
 });

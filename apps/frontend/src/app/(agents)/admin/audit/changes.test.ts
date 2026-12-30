@@ -188,5 +188,13 @@ describe('a change as the page shows it', () => {
     );
     expect(changeValue([], setups.key, [setups], names)).toBe('None');
     expect(changeValue('setup-1', 'reason', [], names)).toBe('setup-1');
+    const twice = withSetups(recordNames(new Map(), []), [
+      { id: 'auto-1a', label: 'Server 1' },
+      { id: 'auto-2b', label: 'Server 2' },
+      { id: 'auto-3c', label: 'Server 1' },
+    ]);
+    expect(changeValue(['auto-1a', 'auto-2b', 'auto-3c'], setups.key, [setups], twice)).toBe(
+      'Server 1 · auto-1a, Server 2, Server 1 · auto-3c',
+    );
   });
 });

@@ -5,6 +5,9 @@ import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
 import {
   currentServers,
+  existingServers,
+  existingServerStatus,
+  hostsStatus,
   isBeingCreated,
   sandboxesOn,
   serverStatus,
@@ -208,6 +211,27 @@ describe('a server whose creation is not done', () => {
     const online = host('compute-a', 'online', heard);
     expect(serverStatus(server, [online])).toBe('Online');
     expect(serverWarning(server, [online])).toBeUndefined();
+    // Short of room for a while, it has been set up all the same.
+    const full = { ...online, new_sandbox_error: 'no memory left in /dev/shm' };
+    expect(serverStatus(server, [full])).toBe('Not accepting new sandboxes');
+    expect(serverWarning(server, [full])).toBeUndefined();
+  });
+
+  it('is told of one added by hand also where the inventory cannot be read', () => {
+    const members = [{ host: 'one', status: 'online', new_sandbox_error: 'no memory left' }];
+    const [server] = existingServers([], null, [{ name: 'box', host: members[0], members }]);
+    expect(existingServerStatus(server)).toBe('Not accepting new sandboxes');
+  });
+
+  it('goes by what the hosts say of new sandboxes too', () => {
+    const full = { ...host('one', 'online'), new_sandbox_error: 'no memory left in /dev/shm' };
+    const cleared = { ...host('two', 'online'), new_sandbox_error: '' };
+    expect(hostsStatus([full])).toBe('Not accepting new sandboxes');
+    expect(hostsStatus([full, cleared])).toBe('Partly online');
+    expect(existingServerStatus(full)).toBe('Not accepting new sandboxes');
+    expect(existingServerStatus(cleared)).toBe('online');
+    // What is worse is said first.
+    expect(existingServerStatus({ ...full, status: 'offline' })).toBe('offline');
   });
 
   it('says that it goes once its release waits', () => {

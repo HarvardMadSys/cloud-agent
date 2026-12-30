@@ -7,7 +7,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useReconnecting } from '@/lib/api/serverReach';
 import { setPageIsEarlier } from '@/lib/earlierRelease';
 
-import { onAgentRecordsChanged } from './agentPush';
+import { onAgentRecordsChanged } from './pushedRecords';
 
 /** Checks are at least this far apart, and the first comes this long after the page loads. */
 export const DEPLOYMENT_CHECK_GAP_MS = 60_000;

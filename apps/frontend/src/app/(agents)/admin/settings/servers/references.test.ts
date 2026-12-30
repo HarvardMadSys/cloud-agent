@@ -4,7 +4,13 @@ import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 
 import { cloudLabSshKey, connections } from '../../hosts/computeTestFixtures';
 import { tokensNeeded } from './connectionStates';
-import { accountChoices, setupChoices, setupsMissing, sshKeyChoices } from './references';
+import {
+  accountChoices,
+  setupChoices,
+  setupsInUse,
+  setupsMissing,
+  sshKeyChoices,
+} from './references';
 
 const account = (id: string, over: Partial<ComputeConnection> = {}): ComputeConnection => ({
   ...connections[0],
@@ -115,6 +121,23 @@ describe('setupChoices', () => {
     ]);
     expect(setupChoices(null, ['one'])).toEqual([{ value: 'one', label: 'one' }]);
   });
+});
+
+it('tells setups with the same name apart by their IDs, and leaves the others alone', () => {
+  const used = { autoscaling: true, servers: [{ id: 'a', name: 'willow' }] };
+  const setups = [
+    setup('auto-1a', { label: 'Server 1', ...used }),
+    setup('auto-2b', { label: 'Server 2' }),
+    setup('auto-3c', { label: 'Server 1' }),
+    setup('auto-4d', { label: 'Server 1', ready: false }),
+  ];
+  expect(setupChoices(setups, []).map(({ label }) => label)).toEqual([
+    'Server 1 · auto-1a',
+    'Server 2',
+    'Server 1 · auto-3c',
+    'Server 1 · auto-4d (not ready)',
+  ]);
+  expect(setupsInUse(setups)).toBe('In use now: Server 1 · auto-1a (willow).');
 });
 
 describe('setupsMissing', () => {
