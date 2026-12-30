@@ -1661,6 +1661,45 @@ The revision changes only the catalog, locks one table at a time and waits at mo
 five seconds for each lock. When it cannot get one it fails, and the running control
 plane serves in that state too. Apply it again to drop the rest.
 
+### Sandboxes are no longer archived at their start and at each stop
+
+A host took an archive of a sandbox before a new chat's first prompt and another at each
+clean stop. It takes neither any more. No program read them, and there is nothing to
+configure. [Checkpoints](operations.md#restorable-checkpoints), environment snapshots
+and **Archive and delete** work as before, under the same setting, **Archive to S3**.
+
+- **In the bucket.** What earlier releases stored under `cloud-agent/sandbox/v1/` stays.
+  You can delete it, or have a retention rule do so. The rule must leave
+  `cloud-agent/sandbox/v2/`, `env/` and `deletion/` alone.
+- **On a host.** The new Sandbox Manager deletes the archives of first prompts that the
+  earlier one had packed and not uploaded yet
+  (`sandbox_initial_archives_removed`). Checkpoints and archives of deletions that wait
+  there are kept and finished. A sandbox whose stop waited for its last archive, for
+  example because the disk was full, can start and be deleted again.
+- **When an agent cannot write its session history at a stop.** Earlier, the sandbox could
+  then neither start nor be deleted. Now the stop takes no checkpoint and the chat goes on.
+  It stays on its server until a later stop takes one. The host logs
+  `sandbox_native_history_flush_failed`, as before.
+- **Order.** The control plane and the hosts can be updated in either order. The control
+  plane still signs these archives for hosts of an earlier release.
+- **Going back.** The Sandbox Manager of an earlier release does not take the checkpoints
+  that this one had left on record. Such a chat goes on working, but it stays on its server
+  until its next stop. The archives deleted on the host do not come back.
+
+These parts stay for hosts of earlier releases. They can go when no enrolled host runs one,
+from 2027-01-31 on at the earliest:
+
+- the signing of requests for `v1/` objects, and the column
+  `agent_runner_hosts.archive_namespace`;
+- the copy of packed first archives when a server is replaced, and their deletion when a
+  Sandbox Manager starts;
+- the reading of the marker that an earlier release left in a new chat's sandbox;
+- the reason `sandbox_disk_full` for a turn that goes back to the queue, and the message that
+  a chat shows for it;
+- the texts of the earlier refusals to delete a sandbox.
+
+The names of startup stages and incidents stay for as long as stored records use them.
+
 ## When a change needs a note here
 
 Describe it here in the same pull request:

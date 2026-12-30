@@ -3106,6 +3106,114 @@ msgid ""
 "again to drop the rest."
 msgstr "这个修订版只改动系统目录，一次锁一张表，每把锁最多等待五秒。拿不到锁时它会失败，正在运行的控制平面在这种状态下也能照常服务。再次应用即可删除剩下的列。"
 
+#: ../developer/upgrade-notes.md:1581
+msgid "Sandboxes are no longer archived at their start and at each stop"
+msgstr "不再在沙箱开始时和每次停止时归档"
+
+#: ../developer/upgrade-notes.md:1583
+msgid ""
+"A host took an archive of a sandbox before a new chat's first prompt and "
+"another at each clean stop. It takes neither any more. No program read "
+"them, and there is nothing to configure. [Checkpoints](operations.md"
+"#restorable-checkpoints), environment snapshots and **Archive and "
+"delete** work as before, under the same setting, **Archive to S3**."
+msgstr ""
+"主机过去会在新对话的第一条提示之前为沙箱做一份归档，并在每次干净停止时再做一份。现在两者都不再做。没有任何程序读取它们，也没有需要配置的内容。[检查点](operations.md"
+"#restorable-checkpoints)、环境快照和 **Archive and delete** 照旧工作，使用同一个设置 "
+"**Archive to S3**。"
+
+#: ../developer/upgrade-notes.md:1588
+msgid ""
+"**In the bucket.** What earlier releases stored under `cloud-"
+"agent/sandbox/v1/` stays. You can delete it, or have a retention rule do "
+"so. The rule must leave `cloud-agent/sandbox/v2/`, `env/` and `deletion/`"
+" alone."
+msgstr ""
+"**存储桶中。** 较早版本保存在 `cloud-agent/sandbox/v1/` "
+"下的内容会保留。您可以删除它们，也可以交给保留规则删除。这条规则不得影响 `cloud-agent/sandbox/v2/`、`env/` 和 "
+"`deletion/`。"
+
+#: ../developer/upgrade-notes.md:1591
+msgid ""
+"**On a host.** The new Sandbox Manager deletes the archives of first "
+"prompts that the earlier one had packed and not uploaded yet "
+"(`sandbox_initial_archives_removed`). Checkpoints and archives of "
+"deletions that wait there are kept and finished. A sandbox whose stop "
+"waited for its last archive, for example because the disk was full, can "
+"start and be deleted again."
+msgstr ""
+"**主机上。** 新的 Sandbox Manager 会删除旧的 Sandbox Manager "
+"已打包但尚未上传的第一条提示归档（`sandbox_initial_archives_removed`）。在那里等待的检查点和删除归档会保留并完成。如果某个沙箱的停止曾在等待最终归档（例如因为磁盘已满），它现在又可以启动和删除。"
+
+#: ../developer/upgrade-notes.md:1596
+msgid ""
+"**When an agent cannot write its session history at a stop.** Earlier, "
+"the sandbox could then neither start nor be deleted. Now the stop takes "
+"no checkpoint and the chat goes on. It stays on its server until a later "
+"stop takes one. The host logs `sandbox_native_history_flush_failed`, as "
+"before."
+msgstr ""
+"**智能体在停止时无法写入会话历史的情况。** "
+"过去，这样的沙箱既不能启动，也不能删除。现在，这次停止不生成检查点，对话继续。在之后某次停止生成检查点之前，它只能留在原来的服务器上。主机照旧记录"
+" `sandbox_native_history_flush_failed`。"
+
+#: ../developer/upgrade-notes.md:1600
+msgid ""
+"**Order.** The control plane and the hosts can be updated in either "
+"order. The control plane still signs these archives for hosts of an "
+"earlier release."
+msgstr "**顺序。** 控制平面和主机可以按任意顺序更新。控制平面仍会为较早版本的主机签名这些归档请求。"
+
+#: ../developer/upgrade-notes.md:1602
+msgid ""
+"**Going back.** The Sandbox Manager of an earlier release does not take "
+"the checkpoints that this one had left on record. Such a chat goes on "
+"working, but it stays on its server until its next stop. The archives "
+"deleted on the host do not come back."
+msgstr ""
+"**回退。** 较早版本的 Sandbox Manager "
+"不会保存这个版本留在记录中的检查点。这样的对话可以继续使用，但在下一次停止之前只能留在原来的服务器上。主机上已删除的归档不会恢复。"
+
+#: ../developer/upgrade-notes.md:1606
+msgid ""
+"These parts stay for hosts of earlier releases. They can go when no "
+"enrolled host runs one, from 2027-01-31 on at the earliest:"
+msgstr "以下部分为较早版本的主机保留。当没有已注册的主机运行较早版本时即可删除，最早从 2027-01-31 开始："
+
+#: ../developer/upgrade-notes.md:1609
+msgid ""
+"the signing of requests for `v1/` objects, and the column "
+"`agent_runner_hosts.archive_namespace`;"
+msgstr "为 `v1/` 对象的请求签名，以及 `agent_runner_hosts.archive_namespace` 列；"
+
+#: ../developer/upgrade-notes.md:1611
+msgid ""
+"the copy of packed first archives when a server is replaced, and their "
+"deletion when a Sandbox Manager starts;"
+msgstr "更换服务器时复制已打包的初始归档，以及 Sandbox Manager 启动时将其删除；"
+
+#: ../developer/upgrade-notes.md:1613
+msgid ""
+"the reading of the marker that an earlier release left in a new chat's "
+"sandbox;"
+msgstr "读取较早版本留在新对话沙箱中的标记；"
+
+#: ../developer/upgrade-notes.md:1614
+msgid ""
+"the reason `sandbox_disk_full` for a turn that goes back to the queue, "
+"and the message that a chat shows for it;"
+msgstr "轮次回到队列的原因 `sandbox_disk_full`，以及对话为此显示的消息；"
+
+#: ../developer/upgrade-notes.md:1616
+msgid "the texts of the earlier refusals to delete a sandbox."
+msgstr "较早版本拒绝删除沙箱时所用的文本。"
+
+#: ../developer/upgrade-notes.md:1618
+msgid ""
+"The names of startup stages and incidents stay for as long as stored "
+"records use them."
+msgstr "只要已保存的记录还在使用，启动阶段和事件的名称就会保留。"
+
 #: ../developer/upgrade-notes.md:1068
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"

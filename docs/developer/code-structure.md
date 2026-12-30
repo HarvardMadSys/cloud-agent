@@ -368,8 +368,7 @@ chat's sandbox, and which places it waits for. The route's handler names that
 it, so the two sides cannot differ in any of them. A turn is answered with a
 stream: its `Call` answers with `Lines`, and its handler names it with
 `streams`. So do the download of a workspace and a terminal's output, with
-`Bytes`. Three routes still name their path on each side, with `route`: the
-initial archive, its status, and the health check. The control plane asks an
+`Bytes`. One route still names its path on each side, with `route`: the health check. The control plane asks an
 error which refusal it is with `refused_with`, which also knows what a host says
 that is not updated yet. It sends a chat's requests about files and Git through
 `ChatWorkspace.ask`. What takes more than one request, such as the start of a
@@ -453,8 +452,8 @@ metadata lock protects in-memory ownership only.
 
 A group's lifecycle is one value, `GroupLifecycleState`
 (`supervisor/group_lifecycle_state.py`): which start, stop, exclusive workspace
-operation and lifecycle check hold it, the barriers still owed (a final
-archive, an orphan finalization), and the run's fence label. Only that module's
+operation and lifecycle check hold it, the stop that is not finished yet, if any,
+and the run's fence label. Only that module's
 transitions change it, and a test refuses any other assignment.
 `supervisor/group_lifecycle.py` is the admission table that decides what may
 run now.

@@ -1168,7 +1168,7 @@ before the extension horizon.
 Inside the window the Host gets a `move_out` admission hold only when its groups
 can move:
 
-- lifecycle archives and checkpoints are on, and every Host of the allocation
+- archives and checkpoints are on, and every Host of the allocation
   has applied the current archive revision;
 - another online Host that restores and archives on that revision would pass
   admission for new groups now. A Host under a `new_groups` hold, in its own
@@ -1181,7 +1181,7 @@ started move continues if its target goes away, and stops if checkpoints do.
 
 During the hold the Host claims nothing. Every 15 seconds the control plane
 stops each idle group as an administrator would; a group with a running turn,
-operation or open terminal waits for a later pass. The stop stores a final
+operation or open terminal waits for a later pass. The stop stores a
 checkpoint, after which the group is `cold` and its next turn is restored on
 another Host; the user sees that message wait a little longer. A sandbox whose
 deletion failed before its archive moves like any other; a pending or verified
@@ -1243,11 +1243,11 @@ claims pause even if the candidate is still preparing. Running turns finish and
 new messages queue; no move kills an active turn. Environment runs, sign-ins and
 forks finish too, unless the lease ends in less than 40 minutes. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox
-cleanly and, with lifecycle archives on, stores its final archive), then the
+cleanly), then the
 remaining containers and daemons. It copies the final changes, transfers the
 database binding, and starts and verifies the replacement. The records of
 checkpoints that this stop left unfinished or unreported are copied too, and the
-replacement stores and reports them. So are first archives that wait for their upload
+replacement stores and reports them. So are first archives that a Host of an earlier release has not uploaded yet,
 and deletions whose archive was already sent. They go to the replacement's system
 disk. If they do not fit there, the Host is not stopped: the move waits for archives to
 be stored, looks again every minute, and sends the alert `compute_rotation_waits_for_disk`

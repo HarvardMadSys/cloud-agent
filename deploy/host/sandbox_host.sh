@@ -767,8 +767,8 @@ cmd_prepare() {
 }
 
 # Resolve every process before stopping any, then let each finish its own
-# shutdown: the sandbox manager stores the checkpoint of every group it stops,
-# which no Compose grace period bounds.
+# shutdown: the sandbox manager stops every group and finishes a checkpoint it has
+# begun, which no Compose grace period bounds.
 drain_runners_then_sandbox_manager() {
   local runner_ids_text sandbox_manager_ids_text
   local -a runner_ids=()
