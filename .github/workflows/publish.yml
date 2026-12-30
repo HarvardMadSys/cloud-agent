@@ -42,7 +42,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PYTHON_VERSION: "3.12"
+  UV_PYTHON: "3.12"
   UV_VERSION: "0.9.7"
   # The sandbox has a package of its own, because it bundles third-party Agent
   # CLIs and GHCR visibility is per package. Deployments address artifacts by
