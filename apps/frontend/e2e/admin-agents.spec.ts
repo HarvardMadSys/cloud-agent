@@ -98,7 +98,7 @@ test('no row moves when the newest versions tell of an update that failed', asyn
     await read;
     return route.fulfill({ json: updating({ state: 'failed', error: 'npm answered 503.' }) });
   });
-  const servers = page.waitForResponse('**/api/v1/admin/runner-hosts');
+  const servers = page.waitForResponse('**/api/v1/admin/hosts');
   // Where Codex was in every frame since it was drawn.
   await page.addInitScript(() => {
     const places = new Set<number>();
@@ -131,7 +131,7 @@ test.describe('on a phone', () => {
     const hosts = answerTo('hosts', 'many') as { hosts: Record<string, object>[] };
     for (const host of hosts.hosts)
       host.runtime_versions = { ...host.runtime_versions, 'claude-code': '2.1.337' };
-    await page.route('**/api/v1/admin/runner-hosts', (route) => route.fulfill({ json: hosts }));
+    await page.route('**/api/v1/admin/hosts', (route) => route.fulfill({ json: hosts }));
     let now = upgrades();
     await routeUpgrades(page, () => now);
     await page.goto('/admin/agents');

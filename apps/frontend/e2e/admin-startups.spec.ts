@@ -198,7 +198,7 @@ test("a turn's page leads to the startup of each of its runs, and Back returns",
     started_at: at,
     finished_at: at,
   }));
-  await page.route('**/api/v1/admin/runs/ajob_1', (route) =>
+  await page.route('**/api/v1/admin/turns/ajob_1', (route) =>
     route.fulfill({ json: { ...TURN_DETAIL, attempts } }),
   );
   await page.goto('/admin/runs/ajob_1');

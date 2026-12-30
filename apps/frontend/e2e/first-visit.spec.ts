@@ -22,7 +22,7 @@ async function newcomer(page: Page, repos: string[] = []) {
       },
     });
   });
-  await page.route('**/api/v1/conversations?*', (route) =>
+  await page.route('**/api/v1/search/tasks?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
   await globals(page);
@@ -49,14 +49,14 @@ async function globals(page: Page) {
 
 /** `source` is their first and only task. */
 async function onlyTask(page: Page) {
-  await page.route('**/api/v1/conversations?*', async (route) => {
+  await page.route('**/api/v1/search/tasks?*', async (route) => {
     const list = await (await route.fetch()).json();
     const [first] = list.conversations.filter(
       (row: { job: { id: string } }) => row.job.id === 'source',
     );
     await route.fulfill({ json: { conversations: [first], next_cursor: null } });
   });
-  await page.route('**/jobs/source/artifacts/images**', (route) =>
+  await page.route('**/tasks/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [] } }),
   );
 }
@@ -98,7 +98,7 @@ for (const { name, viewport } of [
     const run = page.getByRole('button', { name: /^Run/ });
     await expect(run).toBeInViewport({ ratio: 1 });
     const [submitted] = await Promise.all([
-      page.waitForRequest((sent) => sent.method() === 'POST' && /\/v1\/jobs$/.test(sent.url())),
+      page.waitForRequest((sent) => sent.method() === 'POST' && /\/v1\/tasks$/.test(sent.url())),
       run.click(),
     ]);
     const job = submitted.postDataJSON();

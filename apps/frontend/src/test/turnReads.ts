@@ -307,19 +307,21 @@ function openStream({ jobId, query, signal }: Asked): Response {
   return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
 }
 
-const PATH = /^\/v1\/jobs\/([^/?]+)(\/thread|\/thread\/trajectory|\/trajectory\/stream)?$/;
+const PATH = /^\/v1\/(tasks|turns)\/([^/?]+)(\/trajectory|\/trajectory\/stream)?$/;
 const PARTS: Record<string, Part> = {
-  '/thread': 'thread',
-  '/thread/trajectory': 'steps',
-  '/trajectory/stream': 'stream',
+  turns: 'row',
+  tasks: 'thread',
+  'tasks/trajectory': 'steps',
+  'turns/trajectory/stream': 'stream',
 };
 
 async function answer(path: string, signal?: AbortSignal | null): Promise<Response> {
   const [address, search = ''] = path.split('?');
   const found = PATH.exec(address);
   if (!found) throw new Error(`This server has no ${path}`);
-  const [, jobId, rest] = found;
-  const part = rest === undefined ? 'row' : PARTS[rest];
+  const [, kind, jobId, rest = ''] = found;
+  const part = PARTS[`${kind}${rest}`];
+  if (!part) throw new Error(`This server has no ${path}`);
   server.requests.push([part, jobId, search].filter(Boolean).join(' '));
   const index = once.findIndex((next) => next.part === part);
   const own = index < 0 ? instead[part] : once.splice(index, 1)[0].answer;

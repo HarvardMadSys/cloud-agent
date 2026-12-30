@@ -50,7 +50,7 @@ async function routeLongSettings(page: Page) {
   await new SettingsServer(LONG_VALUES).route(page);
   const pool = answerTo('hosts', 'many') as { hosts: object[] };
   const answers = {
-    'runner-hosts': {
+    hosts: {
       ...pool,
       hosts: pool.hosts.map((host) => ({
         ...host,

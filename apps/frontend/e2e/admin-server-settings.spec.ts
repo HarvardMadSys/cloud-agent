@@ -81,7 +81,7 @@ async function routeServer(page: Page, own: Changes = {}) {
     }),
   );
   await page.route('**/api/v1/admin/servers', (route) => route.fulfill({ json: servers }));
-  await page.route('**/api/v1/admin/runner-hosts', (route) => route.fulfill({ json: pool }));
+  await page.route('**/api/v1/admin/hosts', (route) => route.fulfill({ json: pool }));
   await page.route('**/api/v1/admin/configuration', (route) => {
     if (route.request().method() !== 'PUT') return route.fulfill({ json: configurationOf() });
     const { documents } = route.request().postDataJSON();

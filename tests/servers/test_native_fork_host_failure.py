@@ -55,7 +55,7 @@ async def _fork(store: FakeStorage, monkeypatch: pytest.MonkeyPatch, manager: An
             "resident_slot_capacity": 8,
         }
         return await client.post(
-            f"/v1/jobs/{job_id}/fork", headers={"Idempotency-Key": "host-fails"}
+            f"/v1/turns/{job_id}/fork", headers={"Idempotency-Key": "host-fails"}
         )
 
 

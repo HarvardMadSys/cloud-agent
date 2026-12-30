@@ -135,8 +135,8 @@ export function overviewAnswers(now = Date.now()) {
         }),
       ],
     },
-    '/v1/admin/runs': { runs: [], next_cursor: null, since: iso(now - DAY), until: iso(now) },
-    '/v1/admin/runs/counts': {
+    '/v1/admin/turns': { runs: [], next_cursor: null, since: iso(now - DAY), until: iso(now) },
+    '/v1/admin/turns/counts': {
       since: iso(now - DAY),
       until: iso(now),
       step_hours: 1,
@@ -206,8 +206,8 @@ export function overviewAnswers(now = Date.now()) {
       observed_at: iso(now),
     },
     // The page of the server that a line leads to.
-    '/v1/admin/runner-hosts/compute-maple/capacity-history': answerTo('capacityHistory', 'many'),
-    '/v1/admin/runner-hosts': {
+    '/v1/admin/hosts/compute-maple/capacity-history': answerTo('capacityHistory', 'many'),
+    '/v1/admin/hosts': {
       hosts: servers.map(({ name, status }) =>
         host({
           host: `compute-${name}`,

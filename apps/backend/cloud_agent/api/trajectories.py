@@ -12,6 +12,7 @@ from pydantic import Field
 from cloud_agent.api._owner_auth import _require_owned_job, require_agent_owner
 from cloud_agent.api._revalidation import revalidated_json
 from cloud_agent.api._sensitive_routes import never_cached, no_store
+from cloud_agent.api._task_ids import TurnId, TurnOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._trajectory_views import (
     history_json,
     record_json,
@@ -55,10 +56,10 @@ def _place(text: str) -> HistoryPlace:
     return HistoryPlace(attempt_id, opened, seq)
 
 
-@router.get("/jobs/{job_id}/thread/trajectory", response_model=AgentThreadTrajectory)
+@router.get("/tasks/{task_id}/trajectory", response_model=AgentThreadTrajectory)
 async def read_thread_trajectory(
     request: Request,
-    job_id: str,
+    job_id: TurnOfTask,
     after: Annotated[
         DbBigint, Query(ge=0, description="Return only attempts with a higher id than this.")
     ] = 0,
@@ -89,11 +90,11 @@ async def read_thread_trajectory(
 
 
 @router.get(
-    "/jobs/{job_id}/attempts/{attempt_id}/records",
+    "/turns/{turn_id}/attempts/{attempt_id}/records",
     response_model=AgentAttemptRecords,
 )
 async def read_attempt_records(
-    job_id: str,
+    job_id: TurnId,
     attempt_id: int = Path(ge=1, le=BIGINT_MAX),
     span: Annotated[
         list[Annotated[DbInteger, Field(ge=-INTEGER_MAX)]] | None,
@@ -123,11 +124,11 @@ async def read_attempt_records(
 
 
 @router.get(
-    "/jobs/{job_id}/attempts/{attempt_id}/trajectory",
+    "/turns/{turn_id}/attempts/{attempt_id}/trajectory",
     response_model=AgentAttemptTrajectory,
 )
 async def read_attempt_trajectory(
-    job_id: str,
+    job_id: TurnId,
     attempt_id: int = Path(ge=1, le=2**63 - 1),
     kind: list[Kind] = Query(description="The kinds of span to read."),
     user: dict[str, Any] = Depends(require_agent_owner),

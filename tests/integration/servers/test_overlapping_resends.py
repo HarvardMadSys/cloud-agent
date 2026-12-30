@@ -71,7 +71,7 @@ async def _held_at_the_repository_check(
 
 async def _create_task(api: Api, prompt: str, *, upload: int) -> Any:
     return await api.client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         headers={"Idempotency-Key": "task-key"},
         json={
             "repo": _REPO,

@@ -257,7 +257,7 @@ export const getEnvironmentRun = (id: string, signal?: AbortSignal) =>
 export const cancelEnvironmentRun = (id: string) =>
   call<EnvironmentRun>(`environment-runs/${id}/cancel`, 'POST');
 export const getWorkspaceEnvironment = (jobId: string, signal?: AbortSignal) =>
-  call<EnvironmentBinding>(`jobs/${jobId}/thread/environment`, 'GET', undefined, undefined, signal);
+  call<EnvironmentBinding>(`tasks/${jobId}/environment`, 'GET', undefined, undefined, signal);
 /** The scripts run before the answer, and an edge proxy gives up a silent request long before. */
 export async function retryWorkspaceEnvironment(jobId: string): Promise<unknown> {
   const ask = await import('./progressAnswer').then(
@@ -266,12 +266,12 @@ export async function retryWorkspaceEnvironment(jobId: string): Promise<unknown>
         fetchWithProgress(path, init, () => undefined),
     () => fetchWithAuth,
   );
-  const path = `/v1/jobs/${jobId}/thread/environment/retry`;
+  const path = `/v1/tasks/${jobId}/environment/retry`;
   return jsonOrThrow(await ask(path, { method: 'POST', cache: 'no-store' }));
 }
 export const startEnvironmentAction = (jobId: string, actionId: string, key: string) =>
   call<ActionRunView>(
-    `jobs/${jobId}/thread/environment/actions/${actionId}/runs`,
+    `tasks/${jobId}/environment/actions/${actionId}/runs`,
     'POST',
     undefined,
     key,
@@ -282,8 +282,8 @@ export const stopEnvironmentAction = (id: string) =>
   call<ActionRunView>(`environment-action-runs/${id}/stop`, 'POST');
 
 export const refreshWorkspaceRuntime = (jobId: string, runtime_revision: number) =>
-  call<ApiSchemas['RuntimeRefreshed']>(`jobs/${jobId}/thread/environment/runtime`, 'POST', {
+  call<ApiSchemas['RuntimeRefreshed']>(`tasks/${jobId}/environment/runtime`, 'POST', {
     runtime_revision,
   });
 export const skipWorkspaceStart = (jobId: string) =>
-  call<ApiSchemas['StartSkipped']>(`jobs/${jobId}/thread/environment/skip-start`, 'POST');
+  call<ApiSchemas['StartSkipped']>(`tasks/${jobId}/environment/skip-start`, 'POST');

@@ -99,8 +99,8 @@ async function asAdministrator(page: Page) {
     }),
   );
   await page.route('**/api/v1/admin/usage?*', (route) => route.fulfill({ json: usage }));
-  await page.route('**/api/v1/admin/conversations?*', (route) => route.fulfill({ json: sessions }));
-  await page.route('**/api/v1/admin/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/tasks?*', (route) => route.fulfill({ json: sessions }));
+  await page.route('**/api/v1/admin/hosts', (route) =>
     route.fulfill({
       json: {
         hosts: [],
@@ -279,7 +279,7 @@ test.describe('at 1,440px', () => {
         },
       }),
     );
-    await page.route('**/api/v1/admin/runner-hosts', (route) =>
+    await page.route('**/api/v1/admin/hosts', (route) =>
       route.fulfill({
         json: {
           hosts: [host({ host: 'lab-box', last_heartbeat_at: iso(now) })],

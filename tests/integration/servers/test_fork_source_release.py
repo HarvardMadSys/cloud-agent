@@ -107,7 +107,9 @@ async def _settled_chat(api: Api, *, environment: bool = False) -> dict[str, Any
 
 async def _fork(api: Api, job: dict[str, Any], key: str) -> dict[str, str]:
     """The error the owner is answered when forking ``job`` under ``key``."""
-    response = await api.client.post(f"/v1/jobs/{job['id']}/fork", headers={"Idempotency-Key": key})
+    response = await api.client.post(
+        f"/v1/turns/{job['id']}/fork", headers={"Idempotency-Key": key}
+    )
     assert response.status_code >= 400, response.text
     return response.json()["detail"]["error"]
 
@@ -178,7 +180,7 @@ async def test_a_chat_can_be_deleted_after_its_fork_was_refused(api: Api, host: 
     job = await _settled_chat(api, environment=True)
     await _fork(api, job, "one")
 
-    deleted = await api.client.post("/v1/sessions/delete", json={"thread_ids": [job["thread_id"]]})
+    deleted = await api.client.post("/v1/tasks/delete", json={"thread_ids": [job["thread_id"]]})
 
     assert deleted.status_code == 200, deleted.text
 

@@ -1673,7 +1673,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
                 json={
                     "connection_id": connection_id,
                     "alias": "docs",
@@ -1693,7 +1693,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
                 json={"connection_id": connection_id, "tools": {"delete_all": "allow"}},
             )
         assert response.status_code == 400
@@ -1707,7 +1707,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
                 json={"connection_id": connection_id, "tools": {}},
             )
         assert response.status_code == 200
@@ -1722,7 +1722,7 @@ class TestBindings:
         with _client(store) as client:
             for alias in ("../etc", "docs/api", "with space", "-leading", "x" * 41):
                 response = client.put(
-                    f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
+                    f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
                     json={
                         "connection_id": connection_id,
                         "alias": alias,
@@ -1739,7 +1739,7 @@ class TestBindings:
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store) as client:
             response = client.put(
-                f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
+                f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
                 json={"connection_id": connection_id, "tools": {"search": "allow"}},
             )
         assert response.status_code == 200
@@ -1750,7 +1750,7 @@ class TestBindings:
         store = FakeStore()
         store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
         with _client(store, user_id=_OTHER) as client:
-            response = client.get("/v1/mcp/threads/thread-1/bindings")
+            response = client.get("/v1/tasks/thread-1/mcp-bindings")
         assert response.status_code == 404
 
 
@@ -1919,7 +1919,7 @@ class TestAutomaticServerAccess:
         with _client(store) as client:
             for cid in (first, second):
                 response = client.put(
-                    f"/v1/mcp/threads/thread-1/bindings/{cid}",
+                    f"/v1/tasks/thread-1/mcp-bindings/{cid}",
                     json={"connection_id": cid, "use_defaults": True},
                 )
                 assert response.status_code == 200
@@ -1928,7 +1928,7 @@ class TestAutomaticServerAccess:
             )
             store.connections[second]["authorization_epoch"] += 1
             response = client.put(
-                f"/v1/mcp/threads/thread-1/bindings/{first}",
+                f"/v1/tasks/thread-1/mcp-bindings/{first}",
                 json={"connection_id": first, "enabled": False, "use_defaults": True},
             )
         assert response.status_code == 200
@@ -1944,7 +1944,7 @@ class TestAutomaticServerAccess:
         with _client(store) as client:
             for cid, expected in ((first, 200), (second, 400)):
                 response = client.put(
-                    f"/v1/mcp/threads/thread-1/bindings/{cid}",
+                    f"/v1/tasks/thread-1/mcp-bindings/{cid}",
                     json={"connection_id": cid, "alias": "wiki", "use_defaults": True},
                 )
                 assert response.status_code == expected

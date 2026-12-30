@@ -109,7 +109,7 @@ async def test_the_listener_contains_only_the_relay(monkeypatch):
     ):
         assert (await client.get("/healthz")).json() == {"status": "ok"}
         # Every other path is the relay's, and without a placeholder it answers nothing.
-        for path in ("/docs", "/openapi.json", "/v1/jobs", "/v1/admin/hosts", "/mcp"):
+        for path in ("/docs", "/openapi.json", "/v1/tasks", "/v1/admin/hosts", "/mcp"):
             response = await client.get(path)
             assert response.status_code == 401, path
             assert response.json()["error"]["code"] == "invalid_credential"

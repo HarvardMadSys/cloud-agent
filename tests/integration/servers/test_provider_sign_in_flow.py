@@ -632,8 +632,8 @@ async def test_the_refusal_of_a_closed_account_s_link_names_who_can_help(env, pr
 #: What the web app reads when a new account opens New task, Usage and each settings page.
 _READ_BY_THE_PAGES = (
     "/v1/config",
-    "/v1/conversations",
-    "/v1/conversations/read-receipts",
+    "/v1/search/tasks",
+    "/v1/read-receipts",
     "/v1/environment-globals",
     "/v1/environments",
     "/v1/insights",
@@ -644,8 +644,8 @@ _READ_BY_THE_PAGES = (
     "/v1/model-connections",
     "/v1/model-connections/kept-models",
     "/v1/profile",
-    "/v1/projects",
-    "/v1/sessions",
+    "/v1/task-groups",
+    "/v1/tasks",
     "/v1/skills",
     "/v1/ssh-servers",
     "/v1/subscription-logins",

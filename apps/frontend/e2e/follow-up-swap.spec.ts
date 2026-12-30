@@ -111,7 +111,7 @@ async function conversation(page: Page, request: APIRequestContext, turns: numbe
   const attempts = [finishedTurn('source', 1)];
   await configure(request, { jobs: { source: { repo: null, ...run(1) } } });
   if (turns === 2) {
-    await request.post('/api/v1/threads/thread-source/messages', {
+    await request.post('/api/v1/tasks/thread-source/messages', {
       data: { prompt: 'Look at the writer too' },
       headers: { 'Idempotency-Key': 'second-turn' },
     });
@@ -249,9 +249,9 @@ for (const [turns, turn, level] of [
       level,
     ] as const);
     const { shown, next } = await conversation(page, request, turns);
-    const row = await gate(page, new RegExp(`/jobs/${next}(\\?|$)`));
-    const thread = await gate(page, new RegExp(`/jobs/${next}/thread(\\?|$)`));
-    const steps = await gate(page, new RegExp(`/jobs/${next}/thread/trajectory`));
+    const row = await gate(page, new RegExp(`/turns/${next}(\\?|$)`));
+    const thread = await gate(page, new RegExp(`/tasks/${next}(\\?|$)`));
+    const steps = await gate(page, new RegExp(`/tasks/${next}/trajectory`));
 
     await page.goto(`/${shown}`);
     const finished = view(page).getByRole('region', { name: `Run ${turns}`, exact: true });
@@ -290,7 +290,7 @@ for (const [turns, turn, level] of [
     await drawn(page);
 
     // The new turn's row, on its own and again when the server says the turn has changed.
-    const read = () => page.waitForResponse(new RegExp(`/jobs/${next}(\\?|$)`));
+    const read = () => page.waitForResponse(new RegExp(`/turns/${next}(\\?|$)`));
     const first = read();
     row.open();
     await first;
@@ -312,7 +312,7 @@ for (const [turns, turn, level] of [
     await expect(view(page).locator(`[data-turn-key="${next}"]`)).toBeVisible();
     await drawn(page);
 
-    const stream = page.waitForRequest(new RegExp(`/jobs/${next}/trajectory/stream`));
+    const stream = page.waitForRequest(new RegExp(`/turns/${next}/trajectory/stream`));
     steps.open();
     await stream;
     await drawn(page);

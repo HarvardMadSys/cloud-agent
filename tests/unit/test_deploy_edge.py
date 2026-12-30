@@ -57,10 +57,10 @@ WEB_DOCKERFILE = REPO_ROOT / "deploy/control-plane/Dockerfile.web"
 STREAMS = {
     "/v1/admin/database-backup",
     "/v1/changes",
-    "/v1/jobs/{job_id}/terminals/open",
-    "/v1/jobs/{job_id}/terminals/{terminal_id}/stream",
-    "/v1/jobs/{job_id}/trajectory/stream",
-    "/v1/jobs/{job_id}/workspace/archive",
+    "/v1/tasks/{task_id}/terminals/open",
+    "/v1/tasks/{task_id}/terminals/{terminal_id}/stream",
+    "/v1/turns/{turn_id}/trajectory/stream",
+    "/v1/tasks/{task_id}/workspace/archive",
     "/v1/subscription-logins/{runtime}/sign-in/{session_id}/stream",
 }
 

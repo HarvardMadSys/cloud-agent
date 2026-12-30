@@ -106,6 +106,6 @@ describe('mcp api', () => {
 
     await getMcpThreadBindings('thread/one');
 
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/mcp/threads/thread%2Fone/bindings', undefined);
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/tasks/thread%2Fone/mcp-bindings', undefined);
   });
 });

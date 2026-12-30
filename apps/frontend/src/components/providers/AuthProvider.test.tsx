@@ -769,7 +769,7 @@ describe('a page the server found signed in', () => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
     vi.stubGlobal('fetch', fetch);
     function Reader() {
-      useEffect(() => void fetchWithAuth('/v1/projects'), []);
+      useEffect(() => void fetchWithAuth('/v1/task-groups'), []);
       return null;
     }
     render(

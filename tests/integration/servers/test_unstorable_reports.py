@@ -131,7 +131,7 @@ async def test_a_failed_turn_ends_with_the_reason_its_sandbox_printed(api: Api, 
 
     assert abandoned.status_code == 200, abandoned.text
     assert finished.status_code == 200, finished.text
-    ended = (await api.client.get(f"/v1/jobs/{job['id']}")).json()
+    ended = (await api.client.get(f"/v1/turns/{job['id']}")).json()
     assert (ended["state"], ended["detail"]) == ("failed", f"agent exited 1: {stored}")
     async with api.pool.acquire() as conn:
         released = await conn.fetchrow(
@@ -237,7 +237,7 @@ def _sandbox_manager(replies: dict[str, dict[str, Any]]) -> SandboxManagerClient
 async def _bound_job(api: Api, env: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """A chat that uses ``env``, and the binding its workspace was given."""
     job = await api.create(environment_id=env["id"], environment_revision=1, global_revision=0)
-    view = await api.client.get(f"/v1/jobs/{job['id']}/thread/environment")
+    view = await api.client.get(f"/v1/tasks/{job['id']}/environment")
     assert view.status_code == 200, view.text
     return job, view.json()["binding_id"]
 
@@ -353,7 +353,7 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
     monkeypatch.setattr(pending_message_queue, "_claim_body", lambda _worker_id: claim)
     await api.start(job)
 
-    retried = await api.client.post(f"/v1/jobs/{job['id']}/thread/environment/retry")
+    retried = await api.client.post(f"/v1/tasks/{job['id']}/environment/retry")
 
     assert retried.status_code == 200, retried.text
     async with api.pool.acquire() as conn:

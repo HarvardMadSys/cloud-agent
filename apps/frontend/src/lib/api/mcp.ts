@@ -208,7 +208,7 @@ export async function getMcpConnectionCapabilities(
 }
 
 export async function getMcpThreadBindings(threadId: string): Promise<McpBindingsApi> {
-  return requestJson(`/v1/mcp/threads/${encodeURIComponent(threadId)}/bindings`);
+  return requestJson(`/v1/tasks/${encodeURIComponent(threadId)}/mcp-bindings`);
 }
 
 export async function updateMcpThreadBinding(
@@ -216,7 +216,7 @@ export async function updateMcpThreadBinding(
   binding: McpBindingRequest,
 ): Promise<McpBindingsApi> {
   return requestJson(
-    `/v1/mcp/threads/${encodeURIComponent(threadId)}/bindings/${binding.connection_id}`,
+    `/v1/tasks/${encodeURIComponent(threadId)}/mcp-bindings/${binding.connection_id}`,
     jsonRequest('PUT', binding),
   );
 }

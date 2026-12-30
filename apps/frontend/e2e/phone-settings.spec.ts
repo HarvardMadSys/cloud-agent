@@ -198,7 +198,7 @@ for (const order of [
 
 test('Archived has its name in the bar too', async ({ page, request }) => {
   await configure(request, {});
-  await page.route('**/api/v1/sessions?*', (route) =>
+  await page.route('**/api/v1/tasks?*', (route) =>
     route.fulfill({ json: { sessions: [], total: 0, next_cursor: null } }),
   );
   await page.goto('/archived');

@@ -21,6 +21,7 @@ from cloud_agent.api._owner_auth import (
     require_agent_owner,
 )
 from cloud_agent.api._stream_slots import STREAM_SLOTS
+from cloud_agent.api._task_ids import TurnId  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._trajectory_views import record_json, timing_fields
 from cloud_agent.api.deps import get_job_event_signal, get_storage, require_store
 from cloud_agent.domain.execution import TERMINAL_STATES
@@ -117,9 +118,9 @@ class _Reader:
             yield f"event: attempt\ndata: {view.model_dump_json()}\n\n"
 
 
-@router.get("/jobs/{job_id}/trajectory/stream")
+@router.get("/turns/{turn_id}/trajectory/stream")
 async def stream_turn_trajectory(
-    job_id: str,
+    job_id: TurnId,
     request: Request,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
     after: Annotated[

@@ -18,7 +18,7 @@ from cloud_agent.storage.repositories.projects import PostgresProjectRepository
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_PATH = "/v1/named-projects"
+_PATH = "/v1/projects"
 
 
 async def _project(api: Api, name: str = "Checkout") -> str:
@@ -110,7 +110,7 @@ async def test_no_conversation_starts_in_a_project_deleted_while_it_is_admitted(
 
     monkeypatch.setattr(PostgresProjectRepository, "get_named_project", deleted_after_the_read)
     refused = await api.client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json={
             "project_id": project_id,
             "task_prompt": "fix it",

@@ -130,6 +130,23 @@ class AllCapabilities(FakeProjectsMixin):
         job = await self.get_job(job_id)  # type: ignore[attr-defined]
         return job is not None and job["user_id"] == user_id and job.get("deleted_at") is None
 
+    async def newest_turn_id(self, *, thread_id: str, user_id: str) -> str | None:
+        """The newest of the fake's turns in the owner's conversation."""
+        turns = [
+            job
+            for job in self.jobs.values()  # type: ignore[attr-defined]
+            if job["thread_id"] == thread_id
+            and job["user_id"] == user_id
+            and job.get("deleted_at") is None
+        ]
+        return max(turns, key=lambda job: job["turn_no"])["id"] if turns else None
+
+    async def owned_job_thread_id(self, *, job_id: str, user_id: str) -> str | None:
+        """The conversation of the owner's job, from the fake's full job read."""
+        if not await self.owns_job(job_id=job_id, user_id=user_id):
+            return None
+        return await self.job_thread_id(job_id)
+
     async def job_thread_id(self, job_id: str) -> str | None:
         """The job's conversation, from the fake's full job read."""
         job = await self.get_job(job_id)  # type: ignore[attr-defined]

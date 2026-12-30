@@ -180,7 +180,7 @@ class _Case:
 _PROJECT_ROW = {"id": _PROJECT, "name": "Shop", "revision": 1, "repositories": []}
 _PROJECT_BODY = {"name": "Shop", "repositories": [{"repo": _REPO}]}
 _TWICE = {"name": "Shop", "repositories": [{"repo": _REPO}, {"repo": _REPO}]}
-_PROJECTS = "/v1/named-projects"
+_PROJECTS = "/v1/projects"
 _TAKEN = "A project named 'Shop' already exists."
 _MOVED = "The project changed since you opened it."
 _NO_PROJECT = _typed("project_not_found", "Project not found.")
@@ -428,7 +428,7 @@ _GOAL_CHANGED = _typed(
     "goal_revision_conflict",
     "This goal changed while you were editing it. Reload and try again.",
 )
-_GOAL_PATH = "/v1/threads/thread-1/goal"
+_GOAL_PATH = "/v1/tasks/thread-1/goal"
 
 GOAL_CASES = {
     "set": _Case(
@@ -506,7 +506,7 @@ SSH_CASES = {
     ),
     "bind_unavailable": _Case(
         "PUT",
-        f"{_SERVERS}/threads/thread-1/bindings",
+        "/v1/tasks/thread-1/ssh-bindings",
         422,
         _typed("ssh_server_unavailable", "Only servers that passed their check can be selected."),
         body={"server_ids": [_SERVER]},
@@ -1010,7 +1010,7 @@ def _refuse_repository(monkeypatch: pytest.MonkeyPatch, error: Exception) -> Non
 async def _create_job(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], None]) -> Any:
     refuse()
     body = on_connection({"repo": _REPO, "task_prompt": "fix it"})
-    return await _ask(app, FakeStorage(), "POST", "/v1/jobs", body)
+    return await _ask(app, FakeStorage(), "POST", "/v1/tasks", body)
 
 
 async def _create_project_job(app: FastAPI, monkeypatch: Any, refuse: Callable[[], None]) -> Any:
@@ -1021,16 +1021,16 @@ async def _create_project_job(app: FastAPI, monkeypatch: Any, refuse: Callable[[
         store.projects, "get_named_project", AsyncMock(return_value=project), raising=False
     )
     body = on_connection({"project_id": _PROJECT, "task_prompt": "fix it"})
-    return await _ask(app, store, "POST", "/v1/jobs", body)
+    return await _ask(app, store, "POST", "/v1/tasks", body)
 
 
 async def _send_message(app: FastAPI, _monkeypatch: Any, refuse: Callable[[], None]) -> Any:
     store = FakeStorage()
     body = on_connection({"repo": _REPO, "task_prompt": "fix it"})
-    created = await _ask(app, store, "POST", "/v1/jobs", body)
+    created = await _ask(app, store, "POST", "/v1/tasks", body)
     assert created.status_code == 201, created.text
     refuse()
-    path = f"/v1/threads/{created.json()['thread_id']}/messages"
+    path = f"/v1/tasks/{created.json()['thread_id']}/messages"
     return await _ask(app, store, "POST", path, {"prompt": "and the docs"})
 
 

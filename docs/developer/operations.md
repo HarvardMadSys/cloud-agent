@@ -302,7 +302,7 @@ read. An application setting is then saved only together with that secret,
 entered again or cleared. `servers` counts the connected servers that use a
 value and names those that do not yet, and those with a value of their own,
 which it answers too. The values of one server are in
-`GET /v1/admin/runner-hosts`, and those of its lease in
+`GET /v1/admin/hosts`, and those of its lease in
 `GET /v1/admin/servers`, with `policy_revision`.
 
 `setup` in the same answer names the features that still need settings, and the
@@ -440,9 +440,9 @@ connections to the control plane and the web app open between requests. It
 closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
 pages, and buffers API answers in memory. The event streams (`/api/v1/changes`,
-`/api/v1/jobs/<job>/trajectory/stream`,
-`/api/v1/jobs/<job>/terminals/open`,
-`/api/v1/jobs/<job>/terminals/<terminal>/stream` and
+`/api/v1/turns/<turn>/trajectory/stream`,
+`/api/v1/tasks/<task>/terminals/open`,
+`/api/v1/tasks/<task>/terminals/<terminal>/stream` and
 `/api/v1/subscription-logins/<runtime>/sign-in/<session>/stream`), the
 workspace archive and the database backup
 (`/api/v1/admin/database-backup`) pass through unbuffered and uncompressed, because buffering and
@@ -465,7 +465,7 @@ Four routes take a larger body than the others:
 |---|---|---|
 | `/v1/uploads` | A user attaches a file of up to 5 MiB | 8 MiB |
 | `/v1/profile` | A user saves a profile picture of up to 2 MiB | 3 MiB |
-| `/v1/jobs/<job>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
+| `/v1/tasks/<task>/files` | An API client saves a file of up to 2 MiB of text | 13 MiB |
 | `/v1/admin/compute-deployment-profiles` | An administrator enters a server setup by hand, release bundle included | 16 MiB |
 
 The limit is on the request as JSON, where a character of text can take six bytes
@@ -800,7 +800,7 @@ removing the profile keeps the volume.
 ## What a job does
 
 ```text
-POST /v1/jobs             owner queues work
+POST /v1/tasks            owner queues work
   → enrolled host claims        exact shared-live capability attestation
     → runner creates/starts     one retained Docker group and its writable layer
       → native Agent CLI        one live process/session per member chat
@@ -853,12 +853,12 @@ request that also names `base_ref`, `base_sha` or `environment_id` is refused.
 The GitHub relay sends the agent's requests without credentials and records no
 pull request. Everything else (archive, delete, Fork, Side chat, goals, MCP,
 retention, checkpoints, S3 archiving) works as for a repository chat, but no
-project memory is built. `temporary=true` on `GET /v1/jobs`,
-`/conversations` and `/sessions` lists only these conversations and cannot be
+project memory is built. `temporary=true` on `GET /v1/tasks`,
+`/v1/turns` and `/v1/search/tasks` lists only these conversations and cannot be
 combined with `repo`. While a configured GitHub App cannot be loaded, creating
 one answers `503`, like any job.
 
-`GET /v1/jobs/{job_id}/workspace/archive` downloads any retained chat's
+`GET /v1/tasks/{task_id}/workspace/archive` downloads any retained chat's
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
 compression) is refused with `413` instead of arriving truncated. The download
@@ -1245,8 +1245,8 @@ It shows no disk usage and no cost.
 ## Usage
 
 The owner's Usage page, the admin Usage page (`/v1/admin/usage`), a run's
-usage line in a conversation's Context tab (`/v1/jobs/{id}/usage`), Token
-stats in the same tab (`/v1/jobs/{id}/thread/stats`) and the admin run
+usage line in a conversation's Context tab (`/v1/turns/{id}/usage`), Token
+stats in the same tab (`/v1/tasks/{id}/stats`) and the admin run
 detail all show the tokens each turn's agent reported about its own model
 calls. They are not a provider bill, and these pages hold no pricing,
 quota or billing. Several accounts using keys of one provider account share that
@@ -1450,7 +1450,7 @@ Three admin routes read them:
 |---|---|
 | `GET /v1/admin/startups/summary` | The startups of a period: how many there were and how each ended, and the median, 95th percentile, shortest and longest of those that are done, together and by agent, agent version, execution profile and path. Then each stage, with the part that ran it |
 | `GET /v1/admin/startups` | The startups themselves, newest first. With `job_id`, `thread_id` or `attempt_id` and no `since`, those from any time |
-| `GET /v1/admin/runs/{job_id}/attempts/{attempt_id}/trajectory?kind=stage` | One startup with its stages |
+| `GET /v1/admin/turns/{job_id}/attempts/{attempt_id}/trajectory?kind=stage` | One startup with its stages |
 
 A startup that was still open when its attempt ended is `lost`. An attempt whose
 process never started has no stages, and is counted as `never_started`. A
@@ -2058,9 +2058,9 @@ CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
 - **Screenshots** go to `/workspace/.cloud-agent-artifacts`
   (`CLOUD_AGENT_ARTIFACTS_DIR`), which is listed in `.git/info/exclude`. A turn
   shows the images written there
-  (`GET /v1/jobs/{job_id}/artifacts/images`, up to 200), and
-  `GET /v1/jobs/{job_id}/files/image` opens PNG, JPEG, GIF and WebP files
-  of up to 10 MiB. `GET /v1/jobs/{job_id}/files/download` answers any
+  (`GET /v1/tasks/{task_id}/artifacts/images`, up to 200), and
+  `GET /v1/tasks/{task_id}/files/image` opens PNG, JPEG, GIF and WebP files
+  of up to 10 MiB. `GET /v1/tasks/{task_id}/files/download` answers any
   workspace file of up to 10 MiB as an attachment.
 
 To check a host, run `cloud-agent-browser status` and `cloud-agent-browser self-test`
@@ -2302,7 +2302,7 @@ reverse-forward settings.
 
 ```bash
 # Admin API; the response shows the single-use token once.
-POST /v1/admin/runner-hosts/enroll-token
+POST /v1/admin/hosts/enroll-token
 ```
 
 Put it in `AGENT_ENROLL_TOKEN` for the first start. Registration replaces it with
@@ -2922,7 +2922,7 @@ session and CLI process, and members run turns concurrently.
 #### Execution slots
 
 Set a host's concurrency on its server's **Settings** tab (**Turns at once**), or
-with `PUT /v1/admin/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
+with `PUT /v1/admin/hosts/<host>/slots` and `{"slots": N}`. An empty
 field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 cores and 4 GiB by default, so
@@ -3018,7 +3018,7 @@ server's **History** shows:
 Once the provider confirms the machine is gone, stopped operations no longer
 hold the server. The API is `DELETE /v1/admin/servers/<allocation_id>` with
 `{"expected_revision": N}` (refresh after a revision conflict), or
-`DELETE /v1/admin/runner-hosts/<host>` for a host without an allocation. Stop
+`DELETE /v1/admin/hosts/<host>` for a host without an allocation. Stop
 an unmanaged host agent first; removal does not touch its machine or files.
 
 A server that has ended is removed on its own once its provider confirms the
@@ -3095,7 +3095,7 @@ curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
 A key that somebody else changed since that revision is answered with 409, and
 nothing is saved. One server's own values are saved in the same way, with the document
 `server` and the server's name as `host`. Its revision is `settings_revision` in
-`GET /v1/admin/runner-hosts`, and `null` returns a key to the value for every server.
+`GET /v1/admin/hosts`, and `null` returns a key to the value for every server.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
@@ -3694,8 +3694,8 @@ A turn that a server has taken shows that it is starting, that its sandbox is
 being restored, or that its user has to sign in to the agent first. Two causes
 are not known to the page, which then shows only "Waiting": the limit on restores
 at once, and a server that ran short of storage after its last heartbeat. The
-answer is `wait` in `GET /v1/admin/runs/<job>`, and in
-`GET /v1/admin/conversations/<thread>` for the newest turn.
+answer is `wait` in `GET /v1/admin/turns/<job>`, and in
+`GET /v1/admin/tasks/<thread>` for the newest turn.
 
 #### Running turns per user
 
@@ -3924,7 +3924,7 @@ its sandbox manager has answered. In such a pool, a host you update yourself fai
 is draining, does not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last
 24 hours: its own activation may have failed. Bring it back, or [remove it](#removing-a-server) if
 it is gone. Its records cannot be deleted while it holds sandboxes: revoke it then with `POST
-/v1/admin/runner-hosts/<host>/remove?force=true&reason=gone` once it has been silent for 10
+/v1/admin/hosts/<host>/remove?force=true&reason=gone` once it has been silent for 10
 minutes, after which it no longer counts here ([what happens to its
 sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment log names the hosts that were let
 through and those that were not checked: hosts that have been silent for longer, removed hosts, and
@@ -5577,7 +5577,7 @@ it, and Meta's written permission comes first.
 1. The owner signs in from a chat's **Terminal** tab, which says that this
    service keeps the sign-in for their other chats. As soon as the login
    command succeeds, the web app asks the control plane to keep it
-   (`POST /v1/jobs/{job_id}/kept-sign-in`), and the control plane asks
+   (`POST /v1/tasks/{task_id}/kept-sign-in`), and the control plane asks
    the chat's sandbox manager for it: the host reads the login file as the
    chat's member, only while the chat's marker says it is a new sign-in:
    Codex's and Grok Build's `auth.json`, or Muse Code's `muse/auth.json`, in

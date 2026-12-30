@@ -53,7 +53,7 @@ async def _report_cli_lines(api: Api, turn: dict[str, Any], lines: list[str]) ->
 
 
 async def _title(api: Api, job_id: str) -> tuple[str, str]:
-    job = await api.client.get(f"/v1/jobs/{job_id}")
+    job = await api.client.get(f"/v1/turns/{job_id}")
     assert job.status_code == 200, job.text
     return job.json()["title"], job.json()["title_source"]
 
@@ -74,9 +74,7 @@ async def test_a_rename_in_a_later_turn_names_the_conversation_until_its_owner_d
     await _report_cli_lines(api, second, rename_turn)
     assert await _title(api, job["id"]) == ("Rattle language examples", "generated")
 
-    renamed = await api.client.patch(
-        f"/v1/jobs/{job['id']}/title", json={"title": "My rattle notes"}
-    )
+    renamed = await api.client.patch(f"/v1/tasks/{job['id']}", json={"title": "My rattle notes"})
     assert renamed.status_code == 200, renamed.text
     named_again = {**json.loads(rename_turn[0]), "title": "Rattle examples in French"}
     await _report_cli_lines(api, second, [json.dumps(named_again)])

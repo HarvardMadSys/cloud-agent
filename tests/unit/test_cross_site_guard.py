@@ -199,17 +199,17 @@ async def test_the_main_listener_refuses_a_cross_site_sign_out():
 #: Each GET route that starts a chat's stopped container, or records an
 #: environment action's outcome, as one concrete request of it.
 _STATE_CHANGING = [
-    "/v1/jobs/ajob_1/files",
-    "/v1/jobs/ajob_1/files/restore",
-    "/v1/jobs/ajob_1/files/image",
-    "/v1/jobs/ajob_1/files/download",
-    "/v1/jobs/ajob_1/workspace/archive",
-    "/v1/jobs/ajob_1/artifacts/images",
-    "/v1/jobs/ajob_1/terminals",
-    "/v1/jobs/ajob_1/terminals/term_1/stream",
-    "/v1/jobs/ajob_1/git",
-    "/v1/jobs/ajob_1/git/metadata",
-    "/v1/jobs/ajob_1/git/file",
+    "/v1/tasks/ajob_1/files",
+    "/v1/tasks/ajob_1/files/restore",
+    "/v1/tasks/ajob_1/files/image",
+    "/v1/tasks/ajob_1/files/download",
+    "/v1/tasks/ajob_1/workspace/archive",
+    "/v1/tasks/ajob_1/artifacts/images",
+    "/v1/tasks/ajob_1/terminals",
+    "/v1/tasks/ajob_1/terminals/term_1/stream",
+    "/v1/tasks/ajob_1/git",
+    "/v1/tasks/ajob_1/git/metadata",
+    "/v1/tasks/ajob_1/git/file",
     "/v1/environment-action-runs/arun_1",
 ]
 
@@ -255,7 +255,7 @@ async def test_a_get_that_starts_a_container_is_checked_as_a_write(guarded, path
 @pytest.mark.parametrize(
     "path",
     [
-        "/v1/jobs/ajob_1",
+        "/v1/turns/ajob_1",
         "/v1/environment-runs/a",
     ],
 )

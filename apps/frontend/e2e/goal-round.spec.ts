@@ -165,7 +165,7 @@ test('an owner’s turn under a goal keeps the report folded under its reply', a
   await expectNoProtocol();
 
   // The stored reply is on the page before the log that says what its run was told.
-  await page.route(/\/thread(\?|$)/, async (route) => {
+  await page.route(/\/v1\/tasks\/[^/]+(\?|$)/, async (route) => {
     const response = await route.fetch();
     const thread = await response.json();
     const reply = { id: 90, role: 'assistant', content: TEXT, job_id: 'source', created_at: null };
@@ -173,7 +173,7 @@ test('an owner’s turn under a goal keeps the report folded under its reply', a
   });
   let read = () => {};
   const held = new Promise<void>((resolve) => (read = resolve));
-  await page.route(/\/thread\/trajectory/, async (route) => {
+  await page.route(/\/tasks\/[^/]+\/trajectory/, async (route) => {
     await held;
     await route.continue();
   });

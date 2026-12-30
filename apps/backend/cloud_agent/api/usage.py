@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import TurnId  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.domain.attempt_totals import sum_tokens
@@ -39,9 +40,9 @@ async def job_usage_response(
     )
 
 
-@router.get("/jobs/{job_id}/usage", response_model=JobUsageResponse)
+@router.get("/turns/{turn_id}/usage", response_model=JobUsageResponse)
 async def get_job_usage(
-    job_id: str,
+    job_id: TurnId,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> JobUsageResponse:

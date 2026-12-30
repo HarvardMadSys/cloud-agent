@@ -215,9 +215,7 @@ def control_plane(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(admin_hosts, "get_client_ip", lambda _request: "127.0.0.1")
     store = _RecordingStore()
     with TestClient(_build_app(store)) as client:
-        issued = client.post(
-            "/v1/admin/runner-hosts/enroll-token", json={"host": HOST}, headers=ADMIN
-        )
+        issued = client.post("/v1/admin/hosts/enroll-token", json={"host": HOST}, headers=ADMIN)
         registered = client.post(
             "/v1/agent/host/register",
             json={

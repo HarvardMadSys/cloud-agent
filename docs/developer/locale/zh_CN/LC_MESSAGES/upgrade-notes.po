@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 17:51+0000\n"
+"POT-Creation-Date: 2026-12-30 17:53+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -975,7 +975,9 @@ msgstr ""
 msgid ""
 "Before the upgrade, note the server's `policy`, `revision` and "
 "`expires_at` from `GET /v1/admin/servers`."
-msgstr "升级之前，从 `GET /v1/admin/servers` 记下这台服务器的 `policy`、`revision` 和 `expires_at`。"
+msgstr ""
+"升级之前，从 `GET /v1/admin/servers` 记下这台服务器的 `policy`、`revision` 和 "
+"`expires_at`。"
 
 #: ../developer/upgrade-notes.md:518
 #, python-brace-format
@@ -985,7 +987,11 @@ msgid ""
 "\"observe\"`, and the noted policy with `enabled` and `rotation_enabled` "
 "set to `false`. The request replaces the whole policy. Nothing renews the"
 " server from here on, so finish before it expires."
-msgstr "发送 `PATCH /v1/admin/compute-allocations/{allocation_id}/policy`，其中 `expected_revision` 为记下的 revision，并带上 `\"management_mode\": \"observe\"` 和记下的策略，但把 `enabled` 和 `rotation_enabled` 设为 `false`。这个请求会替换整个策略。从这时起不再有任何续期，所以请在服务器到期之前完成后面的步骤。"
+msgstr ""
+"发送 `PATCH /v1/admin/compute-allocations/{allocation_id}/policy`，其中 "
+"`expected_revision` 为记下的 revision，并带上 `\"management_mode\": \"observe\"` "
+"和记下的策略，但把 `enabled` 和 `rotation_enabled` 设为 "
+"`false`。这个请求会替换整个策略。从这时起不再有任何续期，所以请在服务器到期之前完成后面的步骤。"
 
 #: ../developer/upgrade-notes.md:523
 msgid "After the upgrade the release ends as `blocked`. Cancel it."
@@ -2069,7 +2075,11 @@ msgid ""
 " also asked for an attachment and a profile picture. A new edge in front "
 "of the earlier control plane answers these four paths with `503` until "
 "the control plane is replaced."
-msgstr "读取正文之前会先检查登录状态：`auth_request` 询问 `POST /v1/session/file-save-access` 或 `POST /v1/admin/compute-deployment-profiles/access`，它们返回 `204`、`401`、`403` 或 `409`。附件和头像也用第一个地址检查。如果新的 edge 先于控制平面替换，在控制平面替换之前，这四个路径会返回 `503`。"
+msgstr ""
+"读取正文之前会先检查登录状态：`auth_request` 询问 `POST /v1/session/file-save-access` 或 "
+"`POST /v1/admin/compute-deployment-profiles/access`，它们返回 "
+"`204`、`401`、`403` 或 `409`。附件和头像也用第一个地址检查。如果新的 edge "
+"先于控制平面替换，在控制平面替换之前，这四个路径会返回 `503`。"
 
 #: ../developer/upgrade-notes.md:1087
 msgid "With the shipped edge there is nothing to do."
@@ -2641,7 +2651,10 @@ msgid ""
 "whole input `prompt_tokens`, which was `normalized_input_tokens`. `GET "
 "/v1/jobs/{id}/thread/stats` returns only turns, tokens, the uncached "
 "input, the cache hit ratio and the output rate."
-msgstr "`GET /v1/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
+msgstr ""
+"`GET /v1/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 "
+"`normalized_input_tokens`。`GET /v1/jobs/{id}/thread/stats` "
+"只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
 
 #: ../developer/upgrade-notes.md:1374
 msgid "Models are set up on the provider account an owner linked"
@@ -2730,7 +2743,15 @@ msgid ""
 "sidebar.md#conversation-history-api)). A proxy of your own must pass "
 "`/api/v1/jobs/<job>/trajectory/stream` unbuffered ([the "
 "edge](operations.md#the-edge-and-request-logs))."
-msgstr "更新期间打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/jobs/{id}/thread/events`、`GET /v1/jobs/{id}/events`、`GET /v1/jobs/{id}/stream` 和 `POST /v1/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/jobs/{id}/thread/trajectory`、`GET /v1/jobs/{id}/trajectory/stream` 和 `GET /v1/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-sidebar.md#conversation-history-api)）。自己部署的代理必须不经缓冲地转发 `/api/v1/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+msgstr ""
+"更新期间打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/jobs/{id}/thread/events`、`GET "
+"/v1/jobs/{id}/events`、`GET /v1/jobs/{id}/stream` 和 `POST /v1/jobs"
+"/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET "
+"/v1/jobs/{id}/thread/trajectory`、`GET /v1/jobs/{id}/trajectory/stream` 和 "
+"`GET /v1/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-"
+"sidebar.md#conversation-history-api)）。自己部署的代理必须不经缓冲地转发 "
+"`/api/v1/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-"
+"and-request-logs)）。"
 
 #: ../developer/upgrade-notes.md:1417
 #, python-brace-format
@@ -2741,7 +2762,12 @@ msgid ""
 "coverage of `GET /v1/jobs/{id}/thread/files` counts calls, which were "
 "events. Context, Context insights and commands answer 503 with "
 "`read_timed_out` when a read takes longer than ten seconds."
-msgstr "`GET /v1/jobs/{id}/thread/context/commands` 和 `GET /v1/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的 attempt 及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。读取超过十秒时，Context、“上下文洞察”和命令返回 503，代码为 `read_timed_out`。"
+msgstr ""
+"`GET /v1/jobs/{id}/thread/context/commands` 和 `GET "
+"/v1/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的 attempt "
+"及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/jobs/{id}/thread/files` "
+"的覆盖范围统计的是调用数，以前是事件数。读取超过十秒时，Context、“上下文洞察”和命令返回 503，代码为 "
+"`read_timed_out`。"
 
 #: ../developer/upgrade-notes.md:1424
 msgid "Some figures of earlier turns change:"
@@ -3079,13 +3105,17 @@ msgstr "三个用于设置的管理路由已移除"
 msgid ""
 "The admin pages stopped using them. A script of yours that calls one with"
 " `ADMIN_TOKEN` or a named token uses `/v1/admin/configuration` instead:"
-msgstr "管理页面已不再使用它们。如果你自己的脚本用 `ADMIN_TOKEN` 或命名令牌调用其中之一，请改用 `/v1/admin/configuration`："
+msgstr ""
+"管理页面已不再使用它们。如果你自己的脚本用 `ADMIN_TOKEN` 或命名令牌调用其中之一，请改用 "
+"`/v1/admin/configuration`："
 
 #: ../developer/upgrade-notes.md:1582
 msgid ""
 "**`PUT /v1/admin/host-settings`:** `PUT` with the document `servers`, as "
 "in [the example](operations.md#sandbox-settings)."
-msgstr "**`PUT /v1/admin/host-settings`**：改为 `PUT`，文档为 `servers`，见[示例](operations.md#sandbox-settings)。"
+msgstr ""
+"**`PUT /v1/admin/host-settings`**：改为 `PUT`，文档为 "
+"`servers`，见[示例](operations.md#sandbox-settings)。"
 
 #: ../developer/upgrade-notes.md:1584
 msgid ""
@@ -3093,7 +3123,10 @@ msgid ""
 "`documents[\"sandbox-archive\"].settings.<key>.value`. `s3_uri` is "
 "`bucket` now, the secret shows only `configured`, and there is no "
 "`updated_at`."
-msgstr "**`GET /v1/admin/sandbox-archive-settings`**：改为 `GET`，每个值在 `documents[\"sandbox-archive\"].settings.<key>.value`。`s3_uri` 现在是 `bucket`，密钥只显示 `configured`，并且不再有 `updated_at`。"
+msgstr ""
+"**`GET /v1/admin/sandbox-archive-settings`**：改为 `GET`，每个值在 `documents"
+"[\"sandbox-archive\"].settings.<key>.value`。`s3_uri` 现在是 `bucket`，密钥只显示 "
+"`configured`，并且不再有 `updated_at`。"
 
 #: ../developer/upgrade-notes.md:1587
 msgid ""
@@ -3102,7 +3135,10 @@ msgid ""
 "old route replaced all of them. `bucket` takes the name of the bucket, in"
 " place of the address in `s3_uri`. A bucket that cannot be changed is "
 "refused with 422, no longer 409."
-msgstr "**`PUT /v1/admin/sandbox-archive-settings`**：改为 `PUT`，文档为 `sandbox-archive`。它只更改请求中写明的设置，而旧路由会替换全部设置。`bucket` 填写存储桶的名称，代替 `s3_uri` 中的地址。无法更换的存储桶现在以 422 拒绝，不再是 409。"
+msgstr ""
+"**`PUT /v1/admin/sandbox-archive-settings`**：改为 `PUT`，文档为 `sandbox-"
+"archive`。它只更改请求中写明的设置，而旧路由会替换全部设置。`bucket` 填写存储桶的名称，代替 `s3_uri` "
+"中的地址。无法更换的存储桶现在以 422 拒绝，不再是 409。"
 
 #: ../developer/upgrade-notes.md:1591
 msgid ""
@@ -3134,7 +3170,9 @@ msgid ""
 "The admin pages stopped using these routes too. If a script of yours "
 "calls one, change it to what the table names. The documents are read and "
 "saved at `/v1/admin/configuration`, with `GET` and `PUT`:"
-msgstr "管理页面也不再使用以下路由。如果你自己的脚本调用其中之一，请改用表中写明的方式。文档都在 `/v1/admin/configuration`，用 `GET` 读取，用 `PUT` 保存："
+msgstr ""
+"管理页面也不再使用以下路由。如果你自己的脚本调用其中之一，请改用表中写明的方式。文档都在 `/v1/admin/configuration`，用 "
+"`GET` 读取，用 `PUT` 保存："
 
 #: ../developer/upgrade-notes.md
 msgid "Gone"
@@ -3215,7 +3253,10 @@ msgid ""
 "scaling, the same values sent again let a pool add servers again that had"
 " stopped, or waited, because servers failed. Use `POST /v1/admin/compute-"
 "autoscaling/retry` for that."
-msgstr "**没有更改的保存不起任何作用**。使用旧的自动扩缩容 `PUT` 时，因服务器失败而停止或等待的服务器池，在再次收到相同的值后会重新添加服务器。现在请使用 `POST /v1/admin/compute-autoscaling/retry`。"
+msgstr ""
+"**没有更改的保存不起任何作用**。使用旧的自动扩缩容 `PUT` "
+"时，因服务器失败而停止或等待的服务器池，在再次收到相同的值后会重新添加服务器。现在请使用 `POST /v1/admin/compute-"
+"autoscaling/retry`。"
 
 #: ../developer/upgrade-notes.md:1655
 msgid ""
@@ -3238,7 +3279,10 @@ msgid ""
 "**`sandbox_archive_settings_applied_revision`** is no longer in the "
 "answer of `GET /v1/admin/runner-hosts`. `documents[\"sandbox-"
 "archive\"].servers` says which servers use the saved values."
-msgstr "**`sandbox_archive_settings_applied_revision`** 不再出现在 `GET /v1/admin/runner-hosts` 的响应中。`documents[\"sandbox-archive\"].servers` 说明哪些服务器已在使用保存的值。"
+msgstr ""
+"**`sandbox_archive_settings_applied_revision`** 不再出现在 `GET /v1/admin"
+"/runner-hosts` 的响应中。`documents[\"sandbox-archive\"].servers` "
+"说明哪些服务器已在使用保存的值。"
 
 #: ../developer/upgrade-notes.md:1664
 msgid "Model time and output speed leave out the sandbox's start"
@@ -3517,7 +3561,10 @@ msgid ""
 "`/v1/agent/hosts/…`) and the MCP relay that sandboxes call "
 "(`/v1/agent/mcp`) are unchanged, so hosts and running turns are not "
 "affected. A browser tab opened before the update must be reloaded."
-msgstr "主机调用的路由（`/v1/agent/worker/…`、`/v1/agent/host/…` 和 `/v1/agent/hosts/…`）以及沙箱调用的 MCP 中继（`/v1/agent/mcp`）没有变化，所以主机和正在运行的轮次不受影响。更新之前打开的浏览器标签页必须重新加载。"
+msgstr ""
+"主机调用的路由（`/v1/agent/worker/…`、`/v1/agent/host/…` 和 "
+"`/v1/agent/hosts/…`）以及沙箱调用的 MCP "
+"中继（`/v1/agent/mcp`）没有变化，所以主机和正在运行的轮次不受影响。更新之前打开的浏览器标签页必须重新加载。"
 
 #: ../developer/upgrade-notes.md:1781
 msgid "Before deploying, change what names an old path:"
@@ -3531,7 +3578,11 @@ msgid ""
 " its callback too, before signing in again: `/v1/agent/mcp/` becomes "
 "`/v1/mcp/`. Other connections register a client at each sign-in and need "
 "nothing."
-msgstr "**GitHub MCP 登录**。如果为它注册了 OAuth App 或 GitHub App，把回调地址改为 `<public API base>/v1/mcp/oauth/callback/github`。如果所有者为某个 MCP 连接填写了自己的客户端 ID，也必须在再次登录之前修改它的回调地址：`/v1/agent/mcp/` 改为 `/v1/mcp/`。其他连接每次登录时都会注册客户端，无需改动。"
+msgstr ""
+"**GitHub MCP 登录**。如果为它注册了 OAuth App 或 GitHub App，把回调地址改为 `<public API "
+"base>/v1/mcp/oauth/callback/github`。如果所有者为某个 MCP 连接填写了自己的客户端 "
+"ID，也必须在再次登录之前修改它的回调地址：`/v1/agent/mcp/` 改为 "
+"`/v1/mcp/`。其他连接每次登录时都会注册客户端，无需改动。"
 
 #: ../developer/upgrade-notes.md:1788
 msgid ""
@@ -3540,7 +3591,10 @@ msgid ""
 "as the new address until 2027-03-31. By then, save it with "
 "`/v1/admin/pgadmin` in Admin Settings, or in "
 "`AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` if it is set there."
-msgstr "**pgAdmin**。目前无需改动。在管理后台设置 pgAdmin 时保存的公开 URL 以 `/admin/agent/pgadmin` 结尾，2027-03-31 之前会被当作新地址读取。在此之前，请在管理设置中把它改为以 `/v1/admin/pgadmin` 结尾；如果它设置在 `AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` 中，就在那里修改。"
+msgstr ""
+"**pgAdmin**。目前无需改动。在管理后台设置 pgAdmin 时保存的公开 URL 以 `/admin/agent/pgadmin` "
+"结尾，2027-03-31 之前会被当作新地址读取。在此之前，请在管理设置中把它改为以 `/v1/admin/pgadmin` 结尾；如果它设置在"
+" `AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` 中，就在那里修改。"
 
 #: ../developer/upgrade-notes.md:1792
 msgid ""
@@ -3559,31 +3613,187 @@ msgid "**Scripts** that call the API with an administrator token."
 msgstr "用管理员令牌调用 API 的**脚本**。"
 
 #: ../developer/upgrade-notes.md:1797
+msgid "API paths name tasks and turns"
+msgstr "API 路径使用任务和轮次的名称"
+
+#: ../developer/upgrade-notes.md:1799
+msgid ""
+"A conversation is a task in the API's paths, as in the web app, and each "
+"message the agent answers is a turn of it. The old paths answer 404. "
+"Database tables and the fields of answers keep their names, and so do the"
+" routes that hosts call."
+msgstr "与网页应用一致，对话在 API 路径中称为任务（task），智能体回答的每条消息是它的一个轮次（turn）。旧路径返回 404。数据库表和响应字段的名称不变，主机调用的路由也不变。"
+
+#: ../developer/upgrade-notes.md
+msgid "Before, under `/v1`"
+msgstr "之前（在 `/v1` 下）"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /sessions`, `POST /jobs`"
+msgstr "`GET /sessions`、`POST /jobs`"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /tasks`, `POST /tasks`"
+msgstr "`GET /tasks`、`POST /tasks`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`GET /jobs/{id}/thread`"
+msgstr "`GET /jobs/{id}/thread`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`GET /tasks/{task_id}`"
+msgstr "`GET /tasks/{task_id}`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/jobs/{id}/archive`, `/pin` and `/title`"
+msgstr "`/jobs/{id}/archive`、`/pin` 和 `/title`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`PATCH /tasks/{task_id}` with one of `archived`, `pinned` and `title`"
+msgstr "`PATCH /tasks/{task_id}`，带 `archived`、`pinned`、`title` 之一"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid ""
+"`/jobs/{id}/files`, `/git`, `/terminals`, `/workspace/archive` and "
+"`/artifacts/images`"
+msgstr "`/jobs/{id}/files`、`/git`、`/terminals`、`/workspace/archive` 和 `/artifacts/images`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "the same under `/tasks/{task_id}`"
+msgstr "相同，在 `/tasks/{task_id}` 下"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/jobs/{id}/thread/context`, `/environment`, `/stats` and `/trajectory`"
+msgstr "`/jobs/{id}/thread/context`、`/environment`、`/stats` 和 `/trajectory`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/jobs/{id}/thread/files`"
+msgstr "`/jobs/{id}/thread/files`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/tasks/{task_id}/file-activity`"
+msgstr "`/tasks/{task_id}/file-activity`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/jobs/{id}/thread/messages/{message_id}`"
+msgstr "`/jobs/{id}/thread/messages/{message_id}`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/tasks/{task_id}/transcript/{message_id}`"
+msgstr "`/tasks/{task_id}/transcript/{message_id}`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/threads/{id}/…`"
+msgstr "`/threads/{id}/…`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/tasks/{task_id}/…`"
+msgstr "`/tasks/{task_id}/…`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/mcp/threads/{id}/bindings`, `/ssh-servers/threads/{id}/bindings`"
+msgstr "`/mcp/threads/{id}/bindings`、`/ssh-servers/threads/{id}/bindings`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`/tasks/{task_id}/mcp-bindings`, `/tasks/{task_id}/ssh-bindings`"
+msgstr "`/tasks/{task_id}/mcp-bindings`、`/tasks/{task_id}/ssh-bindings`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`GET /jobs`, `GET /jobs/{id}`"
+msgstr "`GET /jobs`、`GET /jobs/{id}`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "`GET /turns`, `GET /turns/{turn_id}`"
+msgstr "`GET /turns`、`GET /turns/{turn_id}`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid ""
+"`/jobs/{id}/cancel`, `/fork`, `/usage`, `/attempts/…` and "
+"`/trajectory/stream`"
+msgstr "`/jobs/{id}/cancel`、`/fork`、`/usage`、`/attempts/…` 和 `/trajectory/stream`"
+
+#: ../developer/upgrade-notes.md
+#, python-brace-format
+msgid "the same under `/turns/{turn_id}`"
+msgstr "相同，在 `/turns/{turn_id}` 下"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /conversations`, `/conversations/read-receipts`"
+msgstr "`GET /conversations`、`/conversations/read-receipts`"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /search/tasks`, `/read-receipts`"
+msgstr "`GET /search/tasks`、`/read-receipts`"
+
+#: ../developer/upgrade-notes.md
+msgid "`/named-projects`, `GET /projects`"
+msgstr "`/named-projects`、`GET /projects`"
+
+#: ../developer/upgrade-notes.md
+msgid "`/projects`, `GET /task-groups`"
+msgstr "`/projects`、`GET /task-groups`"
+
+#: ../developer/upgrade-notes.md
+msgid "`/admin/runner-hosts`, `/admin/conversations`, `/admin/runs`"
+msgstr "`/admin/runner-hosts`、`/admin/conversations`、`/admin/runs`"
+
+#: ../developer/upgrade-notes.md
+msgid "`/admin/hosts`, `/admin/tasks`, `/admin/turns`"
+msgstr "`/admin/hosts`、`/admin/tasks`、`/admin/turns`"
+
+#: ../developer/upgrade-notes.md:1820
+#, python-brace-format
+msgid ""
+"`{task_id}` is the task's own id (`athr_…`) or the id of any of its turns"
+" (`ajob_…`), so links to a task go on working. A browser tab opened "
+"before the update must be reloaded. Before deploying, change a parent "
+"site's proxy and any script that names an old path."
+msgstr "`{task_id}` 是任务自己的 ID（`athr_…`）或它任一轮次的 ID（`ajob_…`），所以任务的链接仍然有效。更新之前打开的浏览器标签页需要重新加载。部署之前，修改上级站点的代理以及写有旧路径的脚本。"
+
+#: ../developer/upgrade-notes.md:1825
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:1799
+#: ../developer/upgrade-notes.md:1827
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:1801
+#: ../developer/upgrade-notes.md:1829
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:1804
+#: ../developer/upgrade-notes.md:1832
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:1805
+#: ../developer/upgrade-notes.md:1833
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:1808
+#: ../developer/upgrade-notes.md:1836
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

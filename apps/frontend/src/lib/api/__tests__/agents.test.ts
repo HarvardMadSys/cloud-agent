@@ -38,7 +38,7 @@ describe('agents api', () => {
       thread_id: 'thread-1',
       title: 'New title',
     });
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/jobs/job%2F1/title', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/tasks/job%2F1', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: 'New title' }),
@@ -51,7 +51,7 @@ describe('agents api', () => {
       fetchWithAuth.mockResolvedValue(jsonResponse({ conversations: [], next_cursor: null }));
       await listAgentConversations({ pinned });
       expect(fetchWithAuth).toHaveBeenCalledWith(
-        `/v1/conversations?limit=50${pinned === undefined ? '' : `&pinned=${pinned}`}`,
+        `/v1/search/tasks?limit=50${pinned === undefined ? '' : `&pinned=${pinned}`}`,
         { signal: undefined },
       );
     },
@@ -75,7 +75,7 @@ describe('agents api', () => {
     controller.abort();
     await cancellation;
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/conversations?limit=200&q=fix+bugs&repo=owner%2Frepo&include_archived=true&cursor=next',
+      '/v1/search/tasks?limit=200&q=fix+bugs&repo=owner%2Frepo&include_archived=true&cursor=next',
       { signal: controller.signal },
     );
   });
@@ -259,7 +259,7 @@ describe('agents api', () => {
     await getAgentJobFiles('job/one', 'src/a file.ts');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/jobs/job%2Fone/files?path=src%2Fa+file.ts',
+      '/v1/tasks/job%2Fone/files?path=src%2Fa+file.ts',
       undefined,
     );
   });
@@ -300,7 +300,7 @@ describe('agents api', () => {
     });
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/jobs/job%2Fone/terminals/term%2F1/stream?after=7',
+      '/v1/tasks/job%2Fone/terminals/term%2F1/stream?after=7',
       { headers: { Accept: 'text/event-stream' }, signal: expect.any(AbortSignal) },
     );
     expect(onReset).toHaveBeenCalledWith({ seq: 8, reason: 'output_truncated' });
@@ -336,7 +336,7 @@ describe('agents api', () => {
     expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      '/v1/jobs/job-1/terminals/term-1/stream?after=8',
+      '/v1/tasks/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
   });
@@ -378,7 +378,7 @@ describe('agents api', () => {
 
         expect(fetchWithAuth).toHaveBeenCalledTimes(3);
         for (const request of fetchWithAuth.mock.calls.slice(1)) {
-          expect(request[0]).toBe('/v1/jobs/job-1/terminals/term-1/stream?after=8');
+          expect(request[0]).toBe('/v1/tasks/job-1/terminals/term-1/stream?after=8');
         }
         expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
         expect(onExit).toHaveBeenCalledOnce();
@@ -490,7 +490,7 @@ describe('agents api', () => {
     expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      '/v1/jobs/job-1/terminals/term-1/stream?after=8',
+      '/v1/tasks/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
   });
@@ -546,7 +546,7 @@ describe('agents api', () => {
     expect(onReset).toHaveBeenCalledOnce();
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      '/v1/jobs/job-1/terminals/term-1/stream?after=8',
+      '/v1/tasks/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
   });
@@ -595,7 +595,7 @@ describe('agents api', () => {
 
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       1,
-      '/v1/jobs',
+      '/v1/tasks',
       expect.objectContaining({
         body: JSON.stringify({
           repo: 'owner/name',
@@ -616,11 +616,11 @@ describe('agents api', () => {
     );
     await clearAgentGoal('thread-1', 7);
     const body = JSON.stringify({ revision: 7 });
-    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/threads/thread-1/goal', {
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/tasks/thread-1/goal', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body,
     });
-    expect(contractErrors('DELETE', '/v1/threads/thread-1/goal', body)).toEqual([]);
+    expect(contractErrors('DELETE', '/v1/tasks/thread-1/goal', body)).toEqual([]);
   });
 });

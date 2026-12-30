@@ -140,7 +140,7 @@ def _claim_body(worker_id: str = "w1", **fields: Any) -> dict[str, Any]:
 async def _create_job_raw(client: AsyncClient, *, model: str = "glm-5.1"):
     """Post a job and hand back the raw response, refusals included."""
     return await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": model}),
     )
 
@@ -172,7 +172,7 @@ async def _send(
 ) -> Any:
     """Send a message to the conversation containing ``job_id``."""
     return await client.post(
-        f"/v1/threads/{_thread_of(store, job_id)}/messages", json=body, headers=headers
+        f"/v1/tasks/{_thread_of(store, job_id)}/messages", json=body, headers=headers
     )
 
 

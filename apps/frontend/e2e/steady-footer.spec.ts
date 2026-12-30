@@ -33,7 +33,7 @@ async function hold(page: Page, matches: (url: URL) => boolean, answer: (route: 
 const holdSteps = (page: Page) =>
   hold(
     page,
-    (url) => url.pathname.endsWith('/thread/trajectory'),
+    (url) => url.pathname.endsWith('/trajectory'),
     (route) => route.fallback(),
   );
 
@@ -63,14 +63,14 @@ for (const locale of ['en', 'zh-CN'] as const) {
       const copy = COPY[locale];
 
       test.beforeEach(async ({ page }) => {
-        await page.route('**/jobs/source/artifacts/images**', (route) =>
+        await page.route('**/tasks/source/artifacts/images**', (route) =>
           route.fulfill({ json: { images: [] } }),
         );
         await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
       });
 
       async function openSettled(page: Page) {
-        await page.route('**/jobs/source/thread?*', async (route) => {
+        await page.route('**/tasks/source?*', async (route) => {
           const response = await route.fetch();
           const thread = await response.json();
           thread.messages.push({

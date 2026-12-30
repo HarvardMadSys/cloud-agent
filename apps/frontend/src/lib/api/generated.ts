@@ -1900,12 +1900,6 @@ export interface ApiSchemas {
     pending?: ApiSchemas['AgentPendingMessageResponse'] | null;
     queue_paused_reason?: 'stopped' | 'failed' | 'archived' | null;
   };
-  /** Pin state for the thread containing a requested job. */
-  AgentThreadPinResponse: {
-    pinned: boolean;
-    pinned_at?: string | null;
-    thread_id: string;
-  };
   /** Pending native questions and the exact attempt that asked them. */
   AgentThreadQuestionsResponse: {
     attempt_id?: number | null;
@@ -1921,15 +1915,6 @@ export interface ApiSchemas {
     pending_messages?: ApiSchemas['AgentPendingMessageResponse'][];
     queue_paused_reason?: 'stopped' | 'failed' | 'archived' | null;
     thread_id: string;
-  };
-  /** An owner-selected title for the entire conversation. */
-  AgentThreadRenameRequest: {
-    title: string;
-  };
-  /** The persisted title for the thread containing a requested job. */
-  AgentThreadRenameResponse: {
-    thread_id: string;
-    title: string;
   };
   /** Conversation context and runs for the thread containing a job. */
   AgentThreadResponse: {
@@ -6283,6 +6268,21 @@ export interface ApiSchemas {
   /** Make another account signed in on this browser the active one. */
   SwitchAccountRequest: {
     account_id: string;
+  };
+  /** One change to a task: its title, whether it is archived, or whether it is pinned. */
+  TaskChange: {
+    archived?: boolean | null;
+    pinned?: boolean | null;
+    title?: string | null;
+  };
+  /** What the change saved; the fields it did not touch are null. */
+  TaskChanged: {
+    archived?: boolean | null;
+    archived_at?: string | null;
+    pinned?: boolean | null;
+    pinned_at?: string | null;
+    thread_id: string;
+    title?: string | null;
   };
   /** A page of audit events, newest first; pass ``next_before`` for the next. */
   TeamAuditEventListResponse: {

@@ -219,7 +219,7 @@ shows, touch-sized, beside the title, and a long press on the row opens its
 menu. A phone's rows show no button at all ([On a phone](web-phone.md#on-a-phone)).
 Permanent deletion is never a
 button of the row, and it opens a confirmation that names the conversation;
-nothing is sent (`POST /v1/sessions/delete`) until the owner confirms
+nothing is sent (`POST /v1/tasks/delete`) until the owner confirms
 there. The **Archived** page offers its bulk delete only while its last read
 found archived conversations in scope. When a conversation without a
 repository is among those to delete, the confirmation says that its files go
@@ -282,29 +282,29 @@ to the Models settings and the new-task box.
 the same steps for every account, new or not, each ticked once it is done, and
 links to Environments for an optional repository environment. Repositories can be
 chosen there once GitHub is connected. All of these share one first-run check,
-`GET /v1/conversations?include_archived=true&limit=2`, and one copy of
+`GET /v1/search/tasks?include_archived=true&limit=2`, and one copy of
 `/config`. **Skip**, beside the examples or on the row, hides both for that
 account in that browser; **Undo** and the settings page bring them back.
 
 ## Conversations API
 
-`GET /v1/conversations` returns `conversations` and `next_cursor`. Each
+`GET /v1/search/tasks` returns `conversations` and `next_cursor`. Each
 row carries the latest `job`, the canonical `title`, `archived`,
 `last_activity_at` and `forked_from_thread_id`, the conversation it was copied
 from while the owner still has that one, archived or not. The `job`'s
 `title_source` is `inherited` while the title is the one a Fork copied, with
 `(fork of run N)` added, or `(rewind to run N)` for an **Edit & rewind**, which
-sends `{"rewind": true}` as the body of `POST /v1/jobs/{job_id}/fork`; N
+sends `{"rewind": true}` as the body of `POST /v1/turns/{turn_id}/fork`; N
 is the run the copy ends with. A row with either is a copy, so a renamed one
 stays marked until its source is deleted.
 
 A side chat is not listed. It is the Fork a workspace's **Side chat** or
 **Review** tab makes, with `{"side_chat": true}` as the body of
-`POST /v1/jobs/{job_id}/fork`, and it belongs to the conversation it was
-opened beside. The project counts, `/jobs` and `/sessions` leave it out too,
+`POST /v1/turns/{turn_id}/fork`, and it belongs to the conversation it was
+opened beside. The project counts, `/v1/turns` and `/v1/tasks` leave it out too,
 and archiving, restoring or deleting that conversation does the same to its
 side chats. Restoring it restores every one of them, including one archived on
-its own, which no list showed. `GET /v1/threads/{thread_id}/side-chats`
+its own, which no list showed. `GET /v1/tasks/{task_id}/side-chats`
 lists the side chats of one conversation, and the **Side chats** button in the
 workspace's tab bar shows that list once there is one. It opens a side chat
 again in any browser, stops a running one and deletes one. Closing a tab
@@ -333,7 +333,7 @@ Sources: [`AgentsSidebar.tsx`](../../apps/frontend/src/components/features/agent
 
 ## Conversation history API
 
-`GET /v1/jobs/{job_id}/thread` answers with a bounded page of the
+`GET /v1/tasks/{task_id}` answers with a bounded page of the
 conversation. The message and job arrays keep their chronological order:
 at most 50 turn and message entries by default, `limit` up to 100, and at most
 512 KiB serialized. Small histories stay complete. `current_job_id` names the
@@ -353,13 +353,13 @@ against the owner's undeleted conversation.
 
 A message longer than 4,096 Unicode characters carries `content_truncated` and
 `next_offset`. Read the rest through
-`GET /v1/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most
+`GET /v1/tasks/{task_id}/transcript/{message_id}?offset=...`, at most
 16,384 characters per request, with offsets in Unicode characters rather than
 UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
 fields need the single-job detail read. The page carries no waiting messages:
-read the queue from `GET /v1/threads/{thread_id}/messages`.
+read the queue from `GET /v1/tasks/{task_id}/messages`.
 
-`GET /v1/jobs/{job_id}/thread/trajectory` reads what was done in the
+`GET /v1/tasks/{task_id}/trajectory` reads what was done in the
 conversation, the newest attempts first. An attempt comes with its spans, the
 oldest first, and their texts: one span for each answer, text, tool call and
 event. The attempt's processes and its requests to the model's provider are
@@ -368,14 +368,14 @@ also ends once its texts pass 4 MiB. While `next` is not null, pass it as
 `before` to read on. An attempt too large for one page goes on at the top of
 the next. With `after`, only attempts with a higher id are read.
 
-`GET /v1/jobs/{job_id}/trajectory/stream` sends what a running turn's log
+`GET /v1/turns/{turn_id}/trajectory/stream` sends what a running turn's log
 gains, as server-sent events: `attempt` when an attempt begins or stands
 differently, `record` for each record, and `turn` for the turn's state. A
 record's event id is its attempt's id and its place in the log, such as
 `12.40`. The stream goes on after the one named by `after` or `Last-Event-ID`,
 and ends after the `turn` that says the turn is over.
 
-`GET /v1/jobs/{job_id}/attempts/{attempt_id}/records` reads an attempt's
+`GET /v1/turns/{turn_id}/attempts/{attempt_id}/records` reads an attempt's
 log as it is stored, at most 1,000 records a page: with `span`, only the
 records of those spans. While `has_more` is true, pass the last record's `seq`
 as `after`. **Download log** in the task's menu and **Download** in a run's

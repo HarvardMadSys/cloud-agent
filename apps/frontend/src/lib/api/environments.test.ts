@@ -158,7 +158,7 @@ describe('environment credentials and commands', () => {
       .spyOn(client, 'fetchWithAuth')
       .mockResolvedValue(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
     await startEnvironmentAction('job', 'build', 'request-key');
-    expect(fetch.mock.calls[0][0]).toBe('/v1/jobs/job/thread/environment/actions/build/runs');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/tasks/job/environment/actions/build/runs');
     expect(fetch.mock.calls[0][1]?.body).toBeUndefined();
     expect(fetch.mock.calls[0][1]?.headers).toHaveProperty('Idempotency-Key');
   });
@@ -197,7 +197,7 @@ describe('retrying the preparation of a workspace', () => {
       .mockResolvedValueOnce(answer(503, { detail: 'Host is unavailable' }));
     expect(await retryWorkspaceEnvironment('job')).toEqual({ steps: [] });
     const [path, init] = fetch.mock.calls[0];
-    expect(path).toBe('/v1/jobs/job/thread/environment/retry');
+    expect(path).toBe('/v1/tasks/job/environment/retry');
     expect(new Headers(init?.headers).get('Accept')).toBe('text/event-stream');
     await expect(retryWorkspaceEnvironment('job')).rejects.toThrow('Host is unavailable');
   });

@@ -52,13 +52,13 @@ async function holdContext(page: Page) {
     release = resolve;
   });
   const asked: string[] = [];
-  await page.route('**/api/v1/jobs/*/thread/context', async (route) => {
+  await page.route('**/api/v1/tasks/*/context', async (route) => {
     asked.push(route.request().url());
     await gate;
     await route.fulfill({ json: CONTEXT });
   });
   for (const part of ['timing', 'dna**', 'requests/**'])
-    await page.route(`**/api/v1/jobs/*/thread/context/${part}`, (route) =>
+    await page.route(`**/api/v1/tasks/*/context/${part}`, (route) =>
       route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
     );
   return { asked, release };

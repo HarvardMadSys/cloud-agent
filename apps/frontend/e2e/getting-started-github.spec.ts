@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
-  await page.route('**/api/v1/conversations?*', (route) =>
+  await page.route('**/api/v1/search/tasks?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
   await page.route('**/api/v1/environment-globals', (route) =>

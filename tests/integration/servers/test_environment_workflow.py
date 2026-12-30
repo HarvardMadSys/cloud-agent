@@ -116,7 +116,7 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
         environment_revision=1,
         global_revision=1,
     )
-    path = f"/v1/jobs/{first['id']}/thread/environment"
+    path = f"/v1/tasks/{first['id']}/environment"
     original = _sent(WorkspaceEnvironmentView, await http.get(path))
     assert original["revision"] == 1
     assert {v["name"]: v["source"] for v in original["variables"]} == {
@@ -147,7 +147,7 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
     second = await api.create(
         "New version task", environment_id=env["id"], environment_revision=2, global_revision=1
     )
-    newer = await http.get(f"/v1/jobs/{second['id']}/thread/environment")
+    newer = await http.get(f"/v1/tasks/{second['id']}/environment")
     assert newer.status_code == 200, newer.text
     assert newer.json()["revision"] == 2
     assert newer.json()["setup_script"] == "npm ci --ignore-scripts"
@@ -285,7 +285,7 @@ async def test_environment_answers_are_what_their_published_models_describe(api,
     job = await api.create(
         "Bound task", environment_id=env["id"], environment_revision=3, global_revision=2
     )
-    path = f"/v1/jobs/{job['id']}/thread/environment"
+    path = f"/v1/tasks/{job['id']}/environment"
     bound = _sent(WorkspaceEnvironmentView, await http.get(path))
     refreshed = await http.post(
         f"{path}/runtime", json={"runtime_revision": bound["runtime_revision"]}
@@ -348,7 +348,7 @@ async def test_a_secret_without_a_value_is_told_apart_and_still_hides_a_global_o
     job = await api.create(
         "Bound task", environment_id=env["id"], environment_revision=1, global_revision=1
     )
-    view = await http.get(f"/v1/jobs/{job['id']}/thread/environment")
+    view = await http.get(f"/v1/tasks/{job['id']}/environment")
     binding_id = _sent(WorkspaceEnvironmentView, view)["binding_id"]
     bound = await api.store.environments.get_environment_binding(OWNER_ID, binding_id)
     assert bound.values("runtime") == {"TOKEN": "", "UNUSED": ""}
@@ -394,18 +394,18 @@ async def test_a_version_that_is_not_current_is_refused_with_a_code_of_its_own(a
 
     changed = {"variables": [{"name": "REGION", "value": "east", "secret": False}], "revision": 0}
     assert (await http.patch("/v1/environment-globals", json=changed)).status_code == 200
-    assert await refusal("/v1/jobs", task | current) == (409, "environment_changed", 1)
+    assert await refusal("/v1/tasks", task | current) == (409, "environment_changed", 1)
     assert await refusal("/v1/environment-runs", current) == (409, "environment_changed", 1)
 
     # The same click goes through once it names what is current.
     current["global_revision"] = 1
     response = await http.post(
-        "/v1/jobs", json=task | current, headers={"Idempotency-Key": "one-click"}
+        "/v1/tasks", json=task | current, headers={"Idempotency-Key": "one-click"}
     )
     assert response.status_code == 201, response.text
 
     gone = await http.delete(f"/v1/environments/{env['id']}?revision=1")
     assert gone.status_code == 204
-    response = await http.post("/v1/jobs", json=task | current)
+    response = await http.post("/v1/tasks", json=task | current)
     assert response.status_code == 404
     assert response.json()["detail"]["error"]["type"] == "environment_not_found"

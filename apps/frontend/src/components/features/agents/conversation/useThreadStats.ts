@@ -1,6 +1,6 @@
 'use client';
 
-// The conversation's token totals (`GET …/thread/stats`), kept current while anything in it runs.
+// The conversation's token totals (`GET …/stats`), kept current while anything in it runs.
 
 import { useEffect, useRef, useState } from 'react';
 

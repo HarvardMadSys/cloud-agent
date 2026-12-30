@@ -45,7 +45,7 @@ async def test_metadata_nested_past_its_limit_stores_no_task(
 ) -> None:
     body = {"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"}
     refused = await client.post(
-        "/v1/jobs", json=on_connection({**body, "metadata": _nested(levels)})
+        "/v1/tasks", json=on_connection({**body, "metadata": _nested(levels)})
     )
     assert refused.status_code == 422, refused.text
     assert [error["loc"] for error in refused.json()["detail"]] == [["body", "metadata"]]
@@ -55,7 +55,7 @@ async def test_metadata_nested_past_its_limit_stores_no_task(
 async def test_metadata_at_its_limit_is_kept_as_it_was_sent(client: AsyncClient) -> None:
     metadata = _nested(MAX_JOB_METADATA_DEPTH)
     created = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -75,7 +75,7 @@ async def test_a_stored_task_with_deeper_metadata_is_listed_and_claimed(
     job_id = await _create_job(client)
     store.jobs[job_id]["metadata"] = {"origin": "script", **_nested(_TOO_DEEP)}
 
-    listed = await client.get("/v1/jobs")
+    listed = await client.get("/v1/turns")
     assert listed.status_code == 200, listed.text
     [shown] = listed.json()["jobs"]
     assert shown["metadata"]["origin"] == "script"

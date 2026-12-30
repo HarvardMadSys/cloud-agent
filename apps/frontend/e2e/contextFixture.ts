@@ -297,9 +297,9 @@ export const ATTEMPT = attempt(
 
 /** Serves the task `source` as this conversation. */
 export async function routeContext(page: Page, view: Partial<ThreadContextApi> = {}) {
-  await page.route('**/api/v1/jobs/source/thread/**', (route) => {
+  await page.route('**/api/v1/tasks/source/**', (route) => {
     const url = new URL(route.request().url());
-    const path = url.pathname.split('/thread/')[1];
+    const path = url.pathname.split('/tasks/source/')[1];
     if (path === 'context') return route.fulfill({ json: contextView(view) });
     if (path === 'context/timing') return route.fulfill({ json: timing() });
     if (path === 'context/dna') {
@@ -312,7 +312,7 @@ export async function routeContext(page: Page, view: Partial<ThreadContextApi> =
       return route.fulfill({ json: composition(index) });
     }
     if (path === 'stats') return route.fulfill({ json: stats() });
-    if (path.startsWith('context') || path.startsWith('files')) {
+    if (path.startsWith('context') || path.startsWith('file-activity')) {
       return route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } });
     }
     return route.fallback();

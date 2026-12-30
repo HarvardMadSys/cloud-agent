@@ -342,7 +342,7 @@ for (const reduced of [false, true]) {
       last_error: null,
     };
     let waiting: unknown[] = [];
-    await page.route('**/api/v1/threads/thread-source/messages**', async (route) => {
+    await page.route('**/api/v1/tasks/thread-source/messages**', async (route) => {
       const method = route.request().method();
       if (method === 'POST') waiting = [message];
       if (method === 'DELETE') waiting = [];

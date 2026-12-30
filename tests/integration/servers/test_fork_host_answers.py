@@ -186,7 +186,9 @@ _GIVEN_UP = {"type": "native_fork_failed", "message": session_fork._GIVEN_UP}
 
 async def _forked(api: Api, job: dict[str, Any], key: str) -> str:
     """The new chat the owner is answered when forking ``job`` under ``key``."""
-    response = await api.client.post(f"/v1/jobs/{job['id']}/fork", headers={"Idempotency-Key": key})
+    response = await api.client.post(
+        f"/v1/turns/{job['id']}/fork", headers={"Idempotency-Key": key}
+    )
     assert response.status_code == 201, response.text
     return response.json()["thread_id"]
 

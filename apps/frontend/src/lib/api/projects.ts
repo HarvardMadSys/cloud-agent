@@ -35,7 +35,7 @@ export function announceNamedProjectsChanged(): void {
 }
 
 export async function listNamedProjects(signal?: AbortSignal): Promise<NamedProjectApi[]> {
-  const res = await requestJson<{ projects: NamedProjectApi[] }>('/v1/named-projects', {
+  const res = await requestJson<{ projects: NamedProjectApi[] }>('/v1/projects', {
     signal,
   });
   return res.projects;
@@ -45,17 +45,14 @@ export async function getNamedProject(
   projectId: string,
   signal?: AbortSignal,
 ): Promise<NamedProjectApi> {
-  return requestJson(`/v1/named-projects/${encodeURIComponent(projectId)}`, { signal });
+  return requestJson(`/v1/projects/${encodeURIComponent(projectId)}`, { signal });
 }
 
 export async function createNamedProject(body: {
   name: string;
   repositories: ProjectRepositoryInputApi[];
 }): Promise<NamedProjectApi> {
-  const created = await requestJson<NamedProjectApi>(
-    '/v1/named-projects',
-    jsonRequest('POST', body),
-  );
+  const created = await requestJson<NamedProjectApi>('/v1/projects', jsonRequest('POST', body));
   announceNamedProjectsChanged();
   announceAgentSessionsChanged({ threadIds: [] });
   return created;
@@ -70,7 +67,7 @@ export async function updateNamedProject(
   },
 ): Promise<NamedProjectApi> {
   const updated = await requestJson<NamedProjectApi>(
-    `/v1/named-projects/${encodeURIComponent(projectId)}`,
+    `/v1/projects/${encodeURIComponent(projectId)}`,
     jsonRequest('PATCH', body),
   );
   announceNamedProjectsChanged();
@@ -82,7 +79,7 @@ export async function deleteNamedProject(
   projectId: string,
   conversations: ProjectConversationsAction = 'keep',
 ): Promise<NamedProjectDeleteApi> {
-  const path = withQuery(`/v1/named-projects/${encodeURIComponent(projectId)}`, {
+  const path = withQuery(`/v1/projects/${encodeURIComponent(projectId)}`, {
     conversations,
   });
   const result = await requestJson<NamedProjectDeleteApi>(path, { method: 'DELETE' });
@@ -108,7 +105,7 @@ export async function getNamedProjectEnvironment(
   const raw = await requestJson<{
     environment: Omit<SavedEnvironment, 'id'> & { id: string | null; project_id?: string | null };
     globals: GlobalEnvironment;
-  }>(`/v1/named-projects/${encodeURIComponent(projectId)}/environment`, { signal });
+  }>(`/v1/projects/${encodeURIComponent(projectId)}/environment`, { signal });
   return {
     environment: toProjectEnvironmentConfig(raw.environment),
     globals: raw.globals,
@@ -128,7 +125,7 @@ export async function saveNamedProjectEnvironment(
     environment: Omit<SavedEnvironment, 'id'> & { id: string | null; project_id?: string | null };
     globals: GlobalEnvironment;
   }>(
-    `/v1/named-projects/${encodeURIComponent(projectId)}/environment`,
+    `/v1/projects/${encodeURIComponent(projectId)}/environment`,
     jsonRequest('PUT', {
       revision: value.revision,
       setup_script: value.setup_script,

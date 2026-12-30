@@ -46,7 +46,7 @@ replayed.
 ### Reaching the fence without a credential
 
 The orchestrator can read the pool and hold the fence through the admin API
-(`GET /v1/admin/runner-hosts`, `POST …/<host>/drain` and `…/undrain`), which
+(`GET /v1/admin/hosts`, `POST …/<host>/drain` and `…/undrain`), which
 needs a [named admin token](local-accounts.md#admin-tokens) with the `deploy`
 scope, or `ADMIN_TOKEN`, every use of which is recorded and alerted. On the
 control-plane machine it can instead run the same
@@ -61,7 +61,7 @@ docker exec -i <project>-control-plane-1 python -m cloud_agent.deployment.host_f
 
 `drain` and `undrain` read the API's request body on standard input, never as
 arguments, which any process on the machine can read. Each command prints the
-`GET /v1/admin/runner-hosts` document. A refusal prints
+`GET /v1/admin/hosts` document. A refusal prints
 `{"status", "code", "detail"}` on standard error, with the status the API would
 answer, and exits 2. The audit trail records `agent.runner_host.drain` and
 `agent.runner_host.undrain` with the actor `service:deployment-drain`.

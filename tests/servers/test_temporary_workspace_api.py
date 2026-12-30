@@ -54,7 +54,7 @@ def _no_repository_check(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _create_temporary(client: AsyncClient) -> dict[str, Any]:
-    created = await client.post("/v1/jobs", json=_TEMPORARY)
+    created = await client.post("/v1/tasks", json=_TEMPORARY)
     assert created.status_code == 201, created.text
     return created.json()
 
@@ -72,7 +72,7 @@ async def test_null_repo_creates_a_temporary_workspace_and_follow_ups_on_the_fix
     # Nothing is published, so there is no branch to show.
     assert job["output_branch"] is None
     assert store.jobs[job["id"]]["repo"] is None
-    fetched = await client.get(f"/v1/jobs/{job['id']}")
+    fetched = await client.get(f"/v1/turns/{job['id']}")
     assert fetched.json()["repo"] is None
 
     store.jobs[job["id"]]["state"] = "succeeded"
@@ -98,7 +98,7 @@ async def test_a_temporary_workspace_request_names_nothing_in_a_repository(
     client: AsyncClient, store: FakeStorage, body: dict[str, Any], detail: str
 ) -> None:
     """Leaving repo out is still refused, and repository settings need a repository."""
-    refused = await client.post("/v1/jobs", json=body)
+    refused = await client.post("/v1/tasks", json=body)
 
     assert refused.status_code == 422
     assert detail in refused.text
@@ -112,9 +112,11 @@ async def test_lists_select_temporary_workspaces_or_one_repository(
     repo_job = await _create_job(client)
     temporary = await _create_temporary(client)
 
-    everything = await client.get("/v1/jobs")
-    only_temporary = await client.get("/v1/jobs", params={"temporary": "true"})
-    contradiction = await client.get("/v1/jobs", params={"temporary": "true", "repo": "owner/name"})
+    everything = await client.get("/v1/turns")
+    only_temporary = await client.get("/v1/turns", params={"temporary": "true"})
+    contradiction = await client.get(
+        "/v1/turns", params={"temporary": "true", "repo": "owner/name"}
+    )
 
     assert {job["id"] for job in everything.json()["jobs"]} == {repo_job, temporary["id"]}
     assert [job["id"] for job in only_temporary.json()["jobs"]] == [temporary["id"]]
@@ -126,12 +128,12 @@ async def test_lists_select_temporary_workspaces_or_one_repository(
     ("path", "method", "page"),
     [
         (
-            "/v1/conversations",
+            "/v1/search/tasks",
             "list_conversations",
             {"conversations": [], "next_cursor": None},
         ),
         (
-            "/v1/sessions",
+            "/v1/tasks",
             "list_sessions",
             {"sessions": [], "total": 0, "projects": [], "next_cursor": None},
         ),
@@ -256,8 +258,8 @@ async def test_the_workspace_downloads_as_one_archive_from_its_host(
         job = await _create_temporary(client)
         store.jobs[job["id"]]["title"] = "数据/分析"
         workspace_id = _attach_shared_workspace(store, job["id"])
-        listing = await client.get(f"/v1/jobs/{job['id']}/files")
-        download = await client.get(f"/v1/jobs/{job['id']}/workspace/archive")
+        listing = await client.get(f"/v1/tasks/{job['id']}/files")
+        download = await client.get(f"/v1/tasks/{job['id']}/workspace/archive")
 
     assert listing.status_code == 200, listing.text
     assert download.status_code == 200, download.text
@@ -287,7 +289,7 @@ async def test_a_workspace_over_the_hosts_download_limit_is_refused_whole(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)
         _attach_shared_workspace(store, job["id"])
-        refused = await client.get(f"/v1/jobs/{job['id']}/workspace/archive")
+        refused = await client.get(f"/v1/tasks/{job['id']}/workspace/archive")
 
     assert refused.status_code == 413
     assert "1024 MiB download limit" in refused.json()["detail"]["error"]["message"]
@@ -364,9 +366,9 @@ async def test_a_download_needs_an_owned_retained_workspace(
     store.jobs[theirs["id"]]["user_id"] = "someone-else"
     _attach_shared_workspace(store, theirs["id"])
 
-    not_yet = await client.get(f"/v1/jobs/{job['id']}/workspace/archive")
-    missing = await client.get("/v1/jobs/ajob_missing/workspace/archive")
-    foreign = await client.get(f"/v1/jobs/{theirs['id']}/workspace/archive")
+    not_yet = await client.get(f"/v1/tasks/{job['id']}/workspace/archive")
+    missing = await client.get("/v1/tasks/ajob_missing/workspace/archive")
+    foreign = await client.get(f"/v1/tasks/{theirs['id']}/workspace/archive")
 
     assert not_yet.status_code == 409
     assert not_yet.json()["detail"]["error"]["type"] == "workspace_unavailable"

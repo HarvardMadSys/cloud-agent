@@ -73,7 +73,7 @@ describe('downloading a workspace', () => {
 
     const { blob, filename } = await downloadAgentWorkspace('ajob/1');
 
-    expect(fetch.mock.calls[0][0]).toBe('/v1/jobs/ajob%2F1/workspace/archive');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/tasks/ajob%2F1/workspace/archive');
     expect(filename).toBe('notes.tar.gz');
     expect(blob.size).toBe(2);
   });

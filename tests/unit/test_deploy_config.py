@@ -423,7 +423,7 @@ def test_edge_allows_the_largest_profile_request_the_api_reads():
     ("location", "check", "limit"),
     [
         (
-            "~ ^/api/v1/jobs/[^/]+/files$",
+            "~ ^/api/v1/tasks/[^/]+/files$",
             "/_file_save_access",
             MAX_WORKSPACE_WRITE_REQUEST_BYTES,
         ),

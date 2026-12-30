@@ -129,8 +129,8 @@ test.describe('on a touch screen', () => {
       await page.setViewportSize({ width: 640, height: 800 });
       await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
       await busyRun(request, 'source', LONG);
-      const answerTask = await hold(page, '/api/v1/jobs/source/thread');
-      const answerSteps = await hold(page, '/api/v1/jobs/source/thread/trajectory');
+      const answerTask = await hold(page, '/api/v1/tasks/source');
+      const answerSteps = await hold(page, '/api/v1/tasks/source/trajectory');
       await page.goto('/source');
       await expect(outline(page)).toBeVisible();
       const reserved = await rows(outline(page));
@@ -176,8 +176,8 @@ test('beside the sidebar at 768px the first changed file and the first subagent 
   await page.setViewportSize({ width: 768, height: 800 });
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
   await busyRun(request, 'source', LONG);
-  const answerSteps = await hold(page, '/api/v1/jobs/source/thread/trajectory');
-  const answerChanges = await hold(page, '/api/v1/jobs/source/git/metadata');
+  const answerSteps = await hold(page, '/api/v1/tasks/source/trajectory');
+  const answerChanges = await hold(page, '/api/v1/tasks/source/git/metadata');
   await page.goto('/source');
   const activity = page.getByRole('button', { name: /^Activity: / });
   await expect(stop(page)).toBeVisible();

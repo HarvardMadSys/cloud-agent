@@ -22,7 +22,7 @@ export interface TrajectoryPage {
   next: string | null;
 }
 
-const jobPath = (jobId: string) => `/v1/jobs/${encodeURIComponent(jobId)}`;
+const turnPath = (jobId: string) => `/v1/turns/${encodeURIComponent(jobId)}`;
 
 /** A page of what was done in the conversation that `jobId` is a turn of. */
 export function readTrajectoryPage(
@@ -39,7 +39,10 @@ export function readTrajectoryPage(
     signal?: AbortSignal;
   } = {},
 ): Promise<TrajectoryPage> {
-  const path = withQuery(`${jobPath(jobId)}/thread/trajectory`, { after: after || null, before });
+  const path = withQuery(`/v1/tasks/${encodeURIComponent(jobId)}/trajectory`, {
+    after: after || null,
+    before,
+  });
   return requestJson(path, { signal });
 }
 
@@ -104,7 +107,7 @@ export async function readAttemptRecords(
 ): Promise<AttemptRecords> {
   const records: TrajectoryRecord[] = [];
   for (;;) {
-    const path = withQuery(`${jobPath(jobId)}/attempts/${attemptId}/records`, {
+    const path = withQuery(`${turnPath(jobId)}/attempts/${attemptId}/records`, {
       span: spans.map(String),
       after: records.at(-1)?.seq,
     });
@@ -174,7 +177,7 @@ export async function streamTurn(
     const connection = watchConnection(signal);
     let answer: Response;
     try {
-      answer = await fetchWithAuth(`${jobPath(jobId)}/trajectory/stream?after=${place}`, {
+      answer = await fetchWithAuth(`${turnPath(jobId)}/trajectory/stream?after=${place}`, {
         headers: { Accept: 'text/event-stream' },
         signal: connection.signal,
       });

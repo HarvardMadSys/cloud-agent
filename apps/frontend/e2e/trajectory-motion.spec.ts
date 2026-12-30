@@ -364,10 +364,10 @@ async function openRunning(page: Page, request: APIRequestContext) {
     jobs: { source },
     attempts: [attempt([happened('started', {}, at(60))])],
   });
-  await page.route('**/api/v1/jobs/source/cancel', (route) =>
+  await page.route('**/api/v1/turns/source/cancel', (route) =>
     route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } }),
   );
-  await page.route('**/api/v1/jobs/source/artifacts/images**', (route) =>
+  await page.route('**/api/v1/tasks/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [], truncated: false } }),
   );
   await page.goto('/source');

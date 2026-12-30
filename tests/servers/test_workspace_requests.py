@@ -85,46 +85,48 @@ class _Request(NamedTuple):
 _SIZE = {"rows": 24, "cols": 80}
 _FILE = {"path": "{folder}/a.py"}
 _REQUESTS = {
-    "list the files": _Request("GET", "jobs/{job}/files"),
-    "open a file": _Request("GET", "jobs/{job}/files", _FILE),
-    "open a file to edit it": _Request("GET", "jobs/{job}/files", {**_FILE, "editing": "true"}),
-    "save a file": _Request("PUT", "jobs/{job}/files", _FILE, {"content": "x"}),
-    "show an image": _Request("GET", "jobs/{job}/files/image", _FILE),
-    "download a file": _Request("GET", "jobs/{job}/files/download", _FILE),
-    "list the screenshots": _Request("GET", "jobs/{job}/artifacts/images"),
-    "download the workspace": _Request("GET", "jobs/{job}/workspace/archive"),
-    "summarize the changes": _Request("GET", "jobs/{job}/git/metadata", {"changes_limit": "9"}),
-    "show the changes": _Request("GET", "jobs/{job}/git"),
-    "download a file as it was": _Request("GET", "jobs/{job}/git/file", _FILE),
-    "preview a restore": _Request("GET", "jobs/{job}/files/restore"),
-    "restore the files": _Request("POST", "jobs/{job}/files/restore", {}, {"request_id": _REQUEST}),
-    "list the terminals": _Request("GET", "jobs/{job}/terminals"),
-    "open a terminal": _Request("POST", "jobs/{job}/terminals", {}, _SIZE),
-    "open a terminal with its stream": _Request("POST", "jobs/{job}/terminals/open", {}, _SIZE),
-    "sign in in a terminal": _Request(
-        "POST", "jobs/{job}/terminals", {}, {**_SIZE, "sign_in": True}
+    "list the files": _Request("GET", "tasks/{job}/files"),
+    "open a file": _Request("GET", "tasks/{job}/files", _FILE),
+    "open a file to edit it": _Request("GET", "tasks/{job}/files", {**_FILE, "editing": "true"}),
+    "save a file": _Request("PUT", "tasks/{job}/files", _FILE, {"content": "x"}),
+    "show an image": _Request("GET", "tasks/{job}/files/image", _FILE),
+    "download a file": _Request("GET", "tasks/{job}/files/download", _FILE),
+    "list the screenshots": _Request("GET", "tasks/{job}/artifacts/images"),
+    "download the workspace": _Request("GET", "tasks/{job}/workspace/archive"),
+    "summarize the changes": _Request("GET", "tasks/{job}/git/metadata", {"changes_limit": "9"}),
+    "show the changes": _Request("GET", "tasks/{job}/git"),
+    "download a file as it was": _Request("GET", "tasks/{job}/git/file", _FILE),
+    "preview a restore": _Request("GET", "tasks/{job}/files/restore"),
+    "restore the files": _Request(
+        "POST", "tasks/{job}/files/restore", {}, {"request_id": _REQUEST}
     ),
-    "keep a sign-in": _Request("POST", "jobs/{job}/kept-sign-in"),
-    "attach to a terminal": _Request("GET", "jobs/{job}/terminals/term_1/stream", {"after": "1"}),
-    "type": _Request("POST", "jobs/{job}/terminals/term_1/input", {}, {"data": "bHMK"}),
-    "resize a terminal": _Request("POST", "jobs/{job}/terminals/term_1/resize", {}, _SIZE),
-    "close a terminal": _Request("DELETE", "jobs/{job}/terminals/term_1"),
+    "list the terminals": _Request("GET", "tasks/{job}/terminals"),
+    "open a terminal": _Request("POST", "tasks/{job}/terminals", {}, _SIZE),
+    "open a terminal with its stream": _Request("POST", "tasks/{job}/terminals/open", {}, _SIZE),
+    "sign in in a terminal": _Request(
+        "POST", "tasks/{job}/terminals", {}, {**_SIZE, "sign_in": True}
+    ),
+    "keep a sign-in": _Request("POST", "tasks/{job}/kept-sign-in"),
+    "attach to a terminal": _Request("GET", "tasks/{job}/terminals/term_1/stream", {"after": "1"}),
+    "type": _Request("POST", "tasks/{job}/terminals/term_1/input", {}, {"data": "bHMK"}),
+    "resize a terminal": _Request("POST", "tasks/{job}/terminals/term_1/resize", {}, _SIZE),
+    "close a terminal": _Request("DELETE", "tasks/{job}/terminals/term_1"),
     "start an action": _Request(
         "POST",
-        "jobs/{job}/thread/environment/actions/deploy/runs",
+        "tasks/{job}/environment/actions/deploy/runs",
         headers={"Idempotency-Key": "first"},
     ),
     "start an action again": _Request(
         "POST",
-        "jobs/{job}/thread/environment/actions/deploy/runs",
+        "tasks/{job}/environment/actions/deploy/runs",
         headers={"Idempotency-Key": "again"},
     ),
     "look at an action": _Request("GET", "environment-action-runs/run"),
     "stop an action": _Request("POST", "environment-action-runs/run/stop"),
-    "prepare the environment": _Request("POST", "jobs/{job}/thread/environment/retry"),
-    "skip the start script": _Request("POST", "jobs/{job}/thread/environment/skip-start"),
-    "show the environment": _Request("GET", "jobs/{job}/thread/environment"),
-    "stop the turn": _Request("POST", "jobs/{job}/cancel"),
+    "prepare the environment": _Request("POST", "tasks/{job}/environment/retry"),
+    "skip the start script": _Request("POST", "tasks/{job}/environment/skip-start"),
+    "show the environment": _Request("GET", "tasks/{job}/environment"),
+    "stop the turn": _Request("POST", "turns/{job}/cancel"),
 }
 
 

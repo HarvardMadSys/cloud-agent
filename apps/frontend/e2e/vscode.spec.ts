@@ -26,7 +26,7 @@ async function offer(page: Page, extensions: string[] = []) {
 
 /** Serves `files`, by path, and keeps what is saved to them. */
 async function serve(page: Page, files: Map<string, string>) {
-  await page.route(/\/api\/v1\/jobs\/source\/files(\?|$)/, async (route) => {
+  await page.route(/\/api\/v1\/tasks\/source\/files(\?|$)/, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).searchParams.get('path') ?? '';
     if (request.method() === 'PUT') files.set(path, request.postDataJSON().content);
@@ -142,7 +142,7 @@ test('opens the chat’s terminal and ends it with the page', async ({ page, req
     await page.keyboard.press('Control+Shift+Backquote');
     await expect.poll(terminals, { timeout: 2000 }).not.toEqual([]);
   }).toPass();
-  const typed = page.waitForRequest('**/jobs/source/terminals/*/input');
+  const typed = page.waitForRequest('**/tasks/source/terminals/*/input');
   await page.locator('.terminal.xterm').click();
   await page.keyboard.type('l');
   expect((await typed).postDataJSON()).toEqual({ data: btoa('l') });

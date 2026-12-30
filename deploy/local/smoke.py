@@ -132,7 +132,7 @@ def main() -> int:
     require(status == 200 and agent.get("model_connection_required"), f"config: {agent}")
     require("local/demo" in (agent.get("repos") or []), f"config offers no repository: {agent}")
     status, refused = client.request(
-        "/api/v1/jobs",
+        "/api/v1/tasks",
         method="POST",
         body={"repo": "local/demo", "task_prompt": "hello", "runtime": "codex", "model": "m"},
     )

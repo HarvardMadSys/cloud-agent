@@ -33,21 +33,21 @@ _NOT_AN_OWNERS = re.compile(
 _STATES_ITS_OWN = {
     # Event streams.
     "GET /v1/changes",
-    "GET /v1/jobs/{job_id}/trajectory/stream",
-    "GET /v1/jobs/{job_id}/terminals/{terminal_id}/stream",
-    "POST /v1/jobs/{job_id}/terminals/open",
-    "POST /v1/jobs/{job_id}/fork",
+    "GET /v1/turns/{turn_id}/trajectory/stream",
+    "GET /v1/tasks/{task_id}/terminals/{terminal_id}/stream",
+    "POST /v1/tasks/{task_id}/terminals/open",
+    "POST /v1/turns/{turn_id}/fork",
     # Kept by the browser, which asks before each use.
-    "GET /v1/jobs/{job_id}/thread/trajectory",
+    "GET /v1/tasks/{task_id}/trajectory",
     # ``no-store`` on the response they build.
-    "GET /v1/jobs/{job_id}/attempts/{attempt_id}/records",
-    "GET /v1/jobs/{job_id}/files",
-    "GET /v1/jobs/{job_id}/files/image",
-    "GET /v1/jobs/{job_id}/files/download",
-    "GET /v1/jobs/{job_id}/git/file",
-    "GET /v1/jobs/{job_id}/workspace/archive",
-    "GET /v1/jobs/{job_id}/terminals",
-    "POST /v1/jobs/{job_id}/terminals",
+    "GET /v1/turns/{turn_id}/attempts/{attempt_id}/records",
+    "GET /v1/tasks/{task_id}/files",
+    "GET /v1/tasks/{task_id}/files/image",
+    "GET /v1/tasks/{task_id}/files/download",
+    "GET /v1/tasks/{task_id}/git/file",
+    "GET /v1/tasks/{task_id}/workspace/archive",
+    "GET /v1/tasks/{task_id}/terminals",
+    "POST /v1/tasks/{task_id}/terminals",
     # A 302, which nothing keeps unless it is told to.
     "GET /v1/mcp/oauth/callback/{provider}",
     # ``no-store`` set in each route, not by the router.
@@ -59,8 +59,8 @@ _STATES_ITS_OWN = {
     "POST /v1/ssh-servers/{server_id}/verify",
     "POST /v1/ssh-servers/{server_id}/rotate-key",
     "DELETE /v1/ssh-servers/{server_id}",
-    "GET /v1/ssh-servers/threads/{thread_id}/bindings",
-    "PUT /v1/ssh-servers/threads/{thread_id}/bindings",
+    "GET /v1/tasks/{task_id}/ssh-bindings",
+    "PUT /v1/tasks/{task_id}/ssh-bindings",
 }
 
 
@@ -96,7 +96,7 @@ def personal() -> dict[str, Any]:
 
 
 def test_every_route_about_a_person_says_its_answer_is_not_kept(personal: dict[str, Any]) -> None:
-    assert "GET /v1/session/me" in personal and "GET /v1/jobs/{job_id}" in personal
+    assert "GET /v1/session/me" in personal and "GET /v1/turns/{turn_id}" in personal
     silent = [
         name
         for name, route in personal.items()

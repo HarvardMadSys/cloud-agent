@@ -108,7 +108,7 @@ def test_a_chat_reads_what_its_servers_offer_at_once(monkeypatch) -> None:
     first, second, off = _seed(store), _seed(store), _seed(store, enabled=False)
     store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
     with _client(store) as client:
-        path = "/v1/mcp/threads/thread-1/bindings"
+        path = "/v1/tasks/thread-1/mcp-bindings"
         for connection_id in (first, second, off):
             body = {"connection_id": connection_id, "alias": f"server-{connection_id}"}
             assert client.put(f"{path}/{connection_id}", json=body).status_code == 200
@@ -134,7 +134,7 @@ def test_a_chat_without_servers_reads_no_connections(monkeypatch) -> None:
     connections = AsyncMock(return_value=[])
     monkeypatch.setattr(store, "list_mcp_connections", connections)
     with _client(store) as client:
-        sent = client.get("/v1/mcp/threads/thread-1/bindings").json()
+        sent = client.get("/v1/tasks/thread-1/mcp-bindings").json()
     assert sent == {"bindings": []}
     connections.assert_not_awaited()
 
@@ -156,7 +156,7 @@ def test_a_binding_sends_its_policies_and_capabilities_as_stored() -> None:
     store.threads["thread-1"] = {"id": "thread-1", "user_id": _OWNER}
     with _client(store) as client:
         written = client.put(
-            f"/v1/mcp/threads/thread-1/bindings/{connection_id}",
+            f"/v1/tasks/thread-1/mcp-bindings/{connection_id}",
             json={
                 "connection_id": connection_id,
                 "alias": "docs",
@@ -165,7 +165,7 @@ def test_a_binding_sends_its_policies_and_capabilities_as_stored() -> None:
                 "prompts": {"summarize": "allow"},
             },
         )
-        read = client.get("/v1/mcp/threads/thread-1/bindings")
+        read = client.get("/v1/tasks/thread-1/mcp-bindings")
     assert written.status_code == read.status_code == 200
     assert written.json() == read.json()
     (binding,) = read.json()["bindings"]

@@ -9,15 +9,15 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from cloud_agent.api._job_views import _iso
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
-from cloud_agent.api._thread_history import message_response, thread_response
+from cloud_agent.api._task_ids import ThreadOfTask, TurnOfTask  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent.api._thread_history import message_response
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import no_such_thread_error, typed_error
 from cloud_agent.domain.attempt_totals import ThreadStats, thread_stats
-from cloud_agent.domain.thread_history import THREAD_DETAIL_CHARS, THREAD_PAGE_MAX, THREAD_PAGE_SIZE
+from cloud_agent.domain.thread_history import THREAD_DETAIL_CHARS
 from cloud_agent.schemas.conversations import (
     AgentSideChat,
     AgentSideChatsResponse,
-    AgentThreadResponse,
 )
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
 from cloud_agent_shared import log_context
@@ -29,47 +29,9 @@ if TYPE_CHECKING:
 router = APIRouter(prefix="/v1", dependencies=[Depends(never_cached)])
 
 
-@router.get("/jobs/{job_id}/thread", response_model=AgentThreadResponse)
-async def get_agent_thread(
-    job_id: str,
-    cursor: str | None = Query(None, max_length=512, description="Continue toward older history."),
-    after: str | None = Query(
-        None, max_length=512, description="Read newer history from sync_cursor."
-    ),
-    limit: int = Query(THREAD_PAGE_SIZE, ge=1, le=THREAD_PAGE_MAX),
-    anchor: bool = Query(
-        False, description="Start at the selected job instead of the newest turn."
-    ),
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentThreadResponse:
-    """Return a bounded recent history page; follow cursors for explicit backfill.
-
-    Wide messages are explicit previews with a chunked detail endpoint.
-    """
-    job_store = require_store(store)
-    try:
-        thread = await job_store.conversation_queries.get_thread_for_job(
-            job_id=job_id,
-            user_id=user["user_id"],
-            cursor=cursor,
-            after=after,
-            limit=limit,
-            anchor=anchor,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if thread is None:
-        raise typed_error(404, "not_found", f"No thread for {job_id}")
-    log_context.add(job_id=job_id, thread_id=thread["id"])
-    return thread_response(thread)
-
-
-@router.get(
-    "/jobs/{job_id}/thread/messages/{message_id}", response_model=AgentThreadMessageResponse
-)
+@router.get("/tasks/{task_id}/transcript/{message_id}", response_model=AgentThreadMessageResponse)
 async def get_agent_thread_message(
-    job_id: str,
+    job_id: TurnOfTask,
     message_id: int = Path(..., ge=1, le=2**63 - 1),
     offset: int = Query(0, ge=0, le=2**31 - 2),
     limit: int = Query(THREAD_DETAIL_CHARS, ge=1, le=THREAD_DETAIL_CHARS),
@@ -90,9 +52,9 @@ async def get_agent_thread_message(
     return message_response(message, offset)
 
 
-@router.get("/threads/{thread_id}/side-chats", response_model=AgentSideChatsResponse)
+@router.get("/tasks/{task_id}/side-chats", response_model=AgentSideChatsResponse)
 async def list_agent_side_chats(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentSideChatsResponse:
@@ -115,9 +77,9 @@ async def list_agent_side_chats(
     )
 
 
-@router.get("/jobs/{job_id}/thread/stats", response_model=ThreadStats)
+@router.get("/tasks/{task_id}/stats", response_model=ThreadStats)
 async def get_agent_thread_stats(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> ThreadStats:

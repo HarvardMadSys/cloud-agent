@@ -34,7 +34,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _WEB = "https://agents.example"
 _CONNECTIONS = "/v1/model-connections"
-_JOBS = "/v1/jobs"
+_JOBS = "/v1/tasks"
 _CONFIG = "/v1/config"
 _MODEL = "same-model"
 _BASE = "https://freeinference.example/v1"

@@ -36,8 +36,8 @@ beforeEach(() => {
   asked.length = 0;
   answers = {
     // The newest first, and an attempt that one page could not hold goes on in the next.
-    'ajob_2/thread/trajectory': () => ({ attempts: [LAST, CUT], next: '7.0.1' }),
-    'ajob_2/thread/trajectory?before=7.0.1': () => ({ attempts: [CUT, FIRST], next: null }),
+    'ajob_2/trajectory': () => ({ attempts: [LAST, CUT], next: '7.0.1' }),
+    'ajob_2/trajectory?before=7.0.1': () => ({ attempts: [CUT, FIRST], next: null }),
     'ajob_1/attempts/3/records': () => ({
       records: [record(3, 1), record(3, 2)],
       has_more: true,
@@ -53,7 +53,7 @@ beforeEach(() => {
   };
   vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (path, init) => {
     init?.signal?.throwIfAborted();
-    const name = String(path).replace('/v1/jobs/', '');
+    const name = String(path).replace(/^\/v1\/(tasks|turns)\//, '');
     asked.push(name);
     return jsonResponse(answers[name]());
   });
@@ -115,7 +115,7 @@ it('saves nothing when a part of it could not be read', async () => {
 });
 
 it.each([
-  ['while the turns are read', 'ajob_2/thread/trajectory'],
+  ['while the turns are read', 'ajob_2/trajectory'],
   ['while the records are read', 'ajob_1/attempts/3/records'],
   ['as the last record comes', 'ajob_2/attempts/8/records'],
 ])('saves nothing for a reader who left %s', async (_, path) => {

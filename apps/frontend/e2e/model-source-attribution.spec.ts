@@ -40,7 +40,7 @@ for (const unavailable of [false, true]) {
         }),
       }),
     );
-    await page.route('**/api/v1/jobs', async (route) => {
+    await page.route('**/api/v1/tasks', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
       submitted.push(route.request().postDataJSON());
       // Refused, so that no running upstream provider is fabricated.

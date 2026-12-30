@@ -416,21 +416,21 @@ describe('named admin tokens', () => {
     expect(
       said('agent.admin_token.shared_use', {
         method: 'GET',
-        route: '/v1/admin/runner-hosts',
+        route: '/v1/admin/hosts',
         window_s: 3600,
       }),
     ).toBe(
-      'Used the shared recovery token for GET /v1/admin/runner-hosts. Further uses from the same address in the next hour are not listed',
+      'Used the shared recovery token for GET /v1/admin/hosts. Further uses from the same address in the next hour are not listed',
     );
     expect(
       said('agent.admin_token.shared_use', {
         method: 'GET',
-        route: '/v1/admin/runner-hosts',
+        route: '/v1/admin/hosts',
         window_s: 3600,
         user_agent_hash: '3f1c0a5e9b2d4c71',
       }),
     ).toBe(
-      'Used the shared recovery token for GET /v1/admin/runner-hosts. Further uses from the same address and User-Agent in the next hour are not listed',
+      'Used the shared recovery token for GET /v1/admin/hosts. Further uses from the same address and User-Agent in the next hour are not listed',
     );
     expect(said('agent.admin_token.shared_use', { window_s: 1800 })).toContain('in the next 30m');
   });

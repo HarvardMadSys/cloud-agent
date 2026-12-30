@@ -19,6 +19,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._task_ids import ThreadOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.integrations.ssh_servers import (
@@ -53,7 +54,7 @@ from cloud_agent_shared.storable_fields import DbBigint
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-router = APIRouter(prefix="/v1/ssh-servers", tags=["ssh-servers"])
+router = APIRouter(prefix="/v1", tags=["ssh-servers"])
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CHECK_MESSAGES = {
@@ -406,7 +407,7 @@ async def _check_failed(
     return typed_error(422, f"ssh_check_{failure.error}", _CHECK_MESSAGES[failure.error])
 
 
-@router.get("", response_model=SshServerList)
+@router.get("/ssh-servers", response_model=SshServerList)
 async def list_servers(
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -423,7 +424,7 @@ async def list_servers(
     return SshServerList(configured=configured, servers=[_view(row) for row in rows])
 
 
-@router.post("", response_model=SshServerView, status_code=201)
+@router.post("/ssh-servers", response_model=SshServerView, status_code=201)
 async def create_server(
     body: SshServerCreate,
     response: Response,
@@ -452,7 +453,7 @@ async def create_server(
     return _view(row)
 
 
-@router.patch("/{server_id}", response_model=SshServerView)
+@router.patch("/ssh-servers/{server_id}", response_model=SshServerView)
 async def update_server(
     server_id: str,
     body: SshServerUpdate,
@@ -497,7 +498,7 @@ async def update_server(
     return _view(updated)
 
 
-@router.post("/{server_id}/scan", response_model=SshServerView)
+@router.post("/ssh-servers/{server_id}/scan", response_model=SshServerView)
 async def scan_server(
     server_id: str,
     body: SshAtRevision,
@@ -541,7 +542,7 @@ async def scan_server(
     return _view(updated)
 
 
-@router.post("/{server_id}/verify", response_model=SshServerView)
+@router.post("/ssh-servers/{server_id}/verify", response_model=SshServerView)
 async def verify_server(
     server_id: str,
     body: SshServerVerify,
@@ -637,7 +638,7 @@ async def verify_server(
     return _view(updated)
 
 
-@router.post("/{server_id}/rotate-key", response_model=SshServerView)
+@router.post("/ssh-servers/{server_id}/rotate-key", response_model=SshServerView)
 async def rotate_key(
     server_id: str,
     body: SshAtRevision,
@@ -666,7 +667,7 @@ async def rotate_key(
     return _view(updated)
 
 
-@router.delete("/{server_id}", status_code=204)
+@router.delete("/ssh-servers/{server_id}", status_code=204)
 async def delete_server(
     server_id: str,
     background: BackgroundTasks,
@@ -685,9 +686,9 @@ async def delete_server(
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
-@router.get("/threads/{thread_id}/bindings", response_model=SshBindingList)
+@router.get("/tasks/{task_id}/ssh-bindings", response_model=SshBindingList)
 async def list_bindings(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -703,9 +704,9 @@ async def list_bindings(
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])
 
 
-@router.put("/threads/{thread_id}/bindings", response_model=SshBindingList)
+@router.put("/tasks/{task_id}/ssh-bindings", response_model=SshBindingList)
 async def replace_bindings(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: SshServerSelection,
     response: Response,
     background: BackgroundTasks,

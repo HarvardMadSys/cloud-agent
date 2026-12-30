@@ -63,7 +63,7 @@ const nextStep = (page: Page) =>
 /** Somebody without a task, whose steps are known after `until`. Counts the reads of them. */
 async function routeNewcomer(page: Page, until: Promise<void> = Promise.resolve()) {
   let reads = 0;
-  await page.route('**/api/v1/conversations?*', (route) =>
+  await page.route('**/api/v1/search/tasks?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
   await page.route('**/api/v1/config', async (route) => {

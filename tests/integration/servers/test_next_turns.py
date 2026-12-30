@@ -196,13 +196,13 @@ class _Scene:
         return held.json()["pending"]
 
     async def stop(self) -> None:
-        stopped = await self.api.client.post(f"/v1/jobs/{self.job['id']}/cancel")
+        stopped = await self.api.client.post(f"/v1/turns/{self.job['id']}/cancel")
         assert stopped.status_code == 200, stopped.text
         await finish_detached_work(30)
 
     async def goal(self, method: str, path: str = "", **body: Any) -> None:
         written = await self.api.client.request(
-            method, f"/v1/threads/{self.chat}/goal{path}", json=body or None
+            method, f"/v1/tasks/{self.chat}/goal{path}", json=body or None
         )
         assert written.status_code == 200, written.text
 

@@ -5,28 +5,28 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Query
 
 from cloud_agent.api._job_views import (
     _goal_view,
-    _iso,
     _job_response,
 )
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
-from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._project_filter import (
     ProjectIdFilter,
     TemporaryFilter,
     require_single_project_filter,
 )
+from cloud_agent.api._task_ids import (  # noqa: TC001 — FastAPI resolves it.
+    ThreadOfTask,
+    TurnId,
+)
 from cloud_agent.api.deps import (
-    get_agent_app_credentials,
     get_github_app,
     get_owner_directory,
     get_storage,
     require_store,
 )
-from cloud_agent.application.messages.job_admission import create_job_as
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.application.turns.goal_start import start_goal
 from cloud_agent.application.turns.turn_stop import interrupt_stopped_turn
@@ -36,12 +36,6 @@ from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas.conversations import (
-    AgentThreadArchiveResponse,
-    AgentThreadPinResponse,
-    AgentThreadRenameRequest,
-    AgentThreadRenameResponse,
-)
 from cloud_agent.schemas.goals import (
     GoalClearedResponse,
     GoalRequest,
@@ -50,7 +44,6 @@ from cloud_agent.schemas.goals import (
 )
 from cloud_agent.schemas.jobs import (
     AgentJobCancelResponse,
-    AgentJobCreate,
     AgentJobListResponse,
     AgentJobResponse,
 )
@@ -64,7 +57,6 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
 from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.errors import no_such_thread_error, typed_error
 
@@ -77,31 +69,7 @@ logger = get_logger("cloud_agent.api.routes")
 CANCEL_RESUME_TIMEOUT_S = 5.0
 
 
-async def create_agent_job(
-    body: AgentJobCreate,
-    idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-    app_credentials: Any | None = Depends(get_agent_app_credentials),
-) -> AgentJobResponse:
-    """Queue a new agent job for the authenticated user.
-
-    A resend with the same ``Idempotency-Key`` returns the job the first send created; the same
-    key under different content is a 409 ``idempotency_conflict``.
-    """
-    job_store = require_store(store)
-    job = await create_job_as(
-        body,
-        user,
-        job_store=job_store,
-        app_credentials=app_credentials,
-        client_request_id=idempotency_key,
-    )
-    log_context.add(job_id=job["id"], thread_id=job.get("thread_id"))
-    return _job_response(job)
-
-
-@router.get("/jobs", response_model=AgentJobListResponse)
+@router.get("/turns", response_model=AgentJobListResponse)
 async def list_agent_jobs(
     limit: int = Query(50, ge=1, le=200),
     archived: bool = Query(False),
@@ -125,9 +93,9 @@ async def list_agent_jobs(
     return AgentJobListResponse(jobs=[_job_response(job) for job in jobs])
 
 
-@router.get("/jobs/{job_id}", response_model=AgentJobResponse)
+@router.get("/turns/{turn_id}", response_model=AgentJobResponse)
 async def get_agent_job(
-    job_id: str,
+    job_id: TurnId,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentJobResponse:
@@ -141,9 +109,9 @@ async def get_agent_job(
     return _job_response(job, await job_store.execution_queries.newest_attempt(job_id=job_id))
 
 
-@router.post("/jobs/{job_id}/cancel", response_model=AgentJobCancelResponse)
+@router.post("/turns/{turn_id}/cancel", response_model=AgentJobCancelResponse)
 async def cancel_agent_job(
-    job_id: str,
+    job_id: TurnId,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     github_app: GitHubAppSource | None = Depends(get_github_app),
@@ -205,91 +173,6 @@ async def _resume_terminals_after_cancel(job_store: Storage, job: JobRow) -> Non
         )
 
 
-async def _set_agent_thread_archived(
-    *,
-    job_id: str,
-    archived: bool,
-    user: dict[str, Any],
-    store: Storage | None,
-) -> AgentThreadArchiveResponse:
-    """Set archive state without exposing whether another user's job exists."""
-    job_store = require_store(store)
-    result = await job_store.conversation_commands.set_thread_archived(
-        job_id=job_id,
-        user_id=user["user_id"],
-        archived=archived,
-    )
-    if result is None:
-        raise typed_error(404, "not_found", f"No such agent job: {job_id}")
-    log_context.add(job_id=job_id, thread_id=result["thread_id"])
-    return AgentThreadArchiveResponse(
-        thread_id=result["thread_id"],
-        archived=archived,
-        archived_at=_iso(result["archived_at"]),
-    )
-
-
-@router.post("/jobs/{job_id}/archive", response_model=AgentThreadArchiveResponse)
-async def archive_agent_thread(
-    job_id: str,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentThreadArchiveResponse:
-    """Archive the entire task thread containing an owned job."""
-    return await _set_agent_thread_archived(job_id=job_id, archived=True, user=user, store=store)
-
-
-@router.delete("/jobs/{job_id}/archive", response_model=AgentThreadArchiveResponse)
-async def restore_agent_thread(
-    job_id: str,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentThreadArchiveResponse:
-    """Restore the entire task thread containing an owned job."""
-    return await _set_agent_thread_archived(job_id=job_id, archived=False, user=user, store=store)
-
-
-@router.patch("/jobs/{job_id}/title", response_model=AgentThreadRenameResponse)
-async def rename_agent_thread(
-    job_id: str,
-    body: AgentThreadRenameRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentThreadRenameResponse:
-    """Rename the entire conversation containing an owned job."""
-    result = await require_store(store).conversation_commands.set_thread_title(
-        job_id=job_id, user_id=user["user_id"], title=body.title
-    )
-    if result is None:
-        raise typed_error(404, "not_found", f"No such agent job: {job_id}")
-    log_context.add(job_id=job_id, thread_id=result["thread_id"])
-    return AgentThreadRenameResponse(**result)
-
-
-async def _set_agent_thread_pinned(
-    *,
-    job_id: str,
-    pinned: bool,
-    user: dict[str, Any],
-    store: Storage | None,
-) -> AgentThreadPinResponse:
-    """Set pin state without exposing whether another user's job exists."""
-    job_store = require_store(store)
-    result = await job_store.conversation_commands.set_thread_pinned(
-        job_id=job_id,
-        user_id=user["user_id"],
-        pinned=pinned,
-    )
-    if result is None:
-        raise typed_error(404, "not_found", f"No such agent job: {job_id}")
-    log_context.add(job_id=job_id, thread_id=result["thread_id"])
-    return AgentThreadPinResponse(
-        thread_id=result["thread_id"],
-        pinned=pinned,
-        pinned_at=_iso(result["pinned_at"]),
-    )
-
-
 async def _require_goal_support(job_store: Storage, thread_id: str, user: dict[str, Any]) -> None:
     """Refuse a goal that would pause after one round: the agent cannot say how it goes."""
     state = await job_store.goals.get_thread_goal_state(
@@ -329,9 +212,9 @@ async def _goal_to_change(
     return goal
 
 
-@router.get("/threads/{thread_id}/goal", response_model=GoalResponse)
+@router.get("/tasks/{task_id}/goal", response_model=GoalResponse)
 async def get_agent_goal(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> GoalResponse:
@@ -376,9 +259,9 @@ async def _started_goal(
         return goal
 
 
-@router.put("/threads/{thread_id}/goal", response_model=GoalResponse)
+@router.put("/tasks/{task_id}/goal", response_model=GoalResponse)
 async def set_agent_goal(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: GoalRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -419,9 +302,9 @@ async def set_agent_goal(
     return _goal_response(thread_id, goal)
 
 
-@router.post("/threads/{thread_id}/goal/pause", response_model=GoalResponse)
+@router.post("/tasks/{task_id}/goal/pause", response_model=GoalResponse)
 async def pause_agent_goal(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -443,9 +326,9 @@ async def pause_agent_goal(
     return _goal_response(thread_id, goal)
 
 
-@router.post("/threads/{thread_id}/goal/resume", response_model=GoalResponse)
+@router.post("/tasks/{task_id}/goal/resume", response_model=GoalResponse)
 async def resume_agent_goal(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -477,9 +360,9 @@ async def resume_agent_goal(
     return _goal_response(thread_id, started)
 
 
-@router.delete("/threads/{thread_id}/goal", response_model=GoalClearedResponse)
+@router.delete("/tasks/{task_id}/goal", response_model=GoalClearedResponse)
 async def clear_agent_goal(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -509,34 +392,3 @@ async def clear_agent_goal(
         cleared=cleared,
         revision=int(state["revision"]),
     )
-
-
-@router.post("/jobs/{job_id}/pin", response_model=AgentThreadPinResponse)
-async def pin_agent_thread(
-    job_id: str,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentThreadPinResponse:
-    """Pin the entire task thread containing an owned job."""
-    return await _set_agent_thread_pinned(job_id=job_id, pinned=True, user=user, store=store)
-
-
-@router.delete("/jobs/{job_id}/pin", response_model=AgentThreadPinResponse)
-async def unpin_agent_thread(
-    job_id: str,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentThreadPinResponse:
-    """Unpin the entire task thread containing an owned job."""
-    return await _set_agent_thread_pinned(job_id=job_id, pinned=False, user=user, store=store)
-
-
-router.add_api_route(
-    "/jobs",
-    create_agent_job,
-    methods=["POST"],
-    response_model=AgentJobResponse,
-    status_code=201,
-    responses={429: {"description": "The owner has as many turns waiting to start as allowed."}},
-    route_class_override=EnvironmentSensitiveRoute,
-)

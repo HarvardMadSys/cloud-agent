@@ -9,7 +9,7 @@ test.afterEach(noUnknownCalls);
 test('while a task is deleted, the pressed button keeps its colour and Cancel greys', async ({
   page,
 }) => {
-  await page.route('**/api/v1/sessions/delete', () => {}); // Never answered.
+  await page.route('**/api/v1/tasks/delete', () => {}); // Never answered.
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   const sidebar = page.locator('#agents-sidebar');
@@ -100,7 +100,7 @@ async function runningTask(page: Page, request: APIRequestContext) {
     revision: 1,
     prompt: 'Then lint.',
   };
-  await page.route('**/api/v1/threads/thread-source/messages', (route) =>
+  await page.route('**/api/v1/tasks/thread-source/messages', (route) =>
     route.fulfill({
       json: {
         ...thread,
@@ -112,7 +112,7 @@ async function runningTask(page: Page, request: APIRequestContext) {
     }),
   );
   const side = { thread_id: 'side', job_id: 'side-job', first_message: 'Why?', sandbox_id: 'box' };
-  await page.route('**/api/v1/threads/*/side-chats', (route) =>
+  await page.route('**/api/v1/tasks/*/side-chats', (route) =>
     route.fulfill({
       json: {
         side_chats: [

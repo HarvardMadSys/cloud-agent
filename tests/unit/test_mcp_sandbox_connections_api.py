@@ -329,7 +329,7 @@ def test_a_chats_bindings_say_which_are_programs() -> None:
         {**_SELECTED, "connection_id": program, "alias": "browser"},
     ]
     with _client(store) as client:
-        response = client.get("/v1/mcp/threads/thread-1/bindings")
+        response = client.get("/v1/tasks/thread-1/mcp-bindings")
 
     assert response.status_code == 200, response.text
     locations = {item["alias"]: item["location"] for item in response.json()["bindings"]}

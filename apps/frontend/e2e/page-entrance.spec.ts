@@ -180,7 +180,7 @@ test('a task opened from the sidebar fades in at the click, once', async ({ page
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   await outlineGone(page);
-  const { release } = hold(page, (url) => url.pathname.endsWith('/jobs/other/thread'));
+  const { release } = hold(page, (url) => url.pathname.endsWith('/tasks/other'));
 
   await page
     .locator('#agents-sidebar')

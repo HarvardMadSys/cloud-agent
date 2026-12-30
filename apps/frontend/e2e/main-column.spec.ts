@@ -50,14 +50,14 @@ const STATS = {
 };
 
 async function routeContext(page: Page) {
-  await page.route('**/api/v1/jobs/source/thread/context**', (route) => {
+  await page.route('**/api/v1/tasks/source/context**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/thread/context')) return route.fulfill({ json: CONTEXT });
-    if (path.endsWith('/thread/context/timing')) return route.fulfill({ json: timing() });
+    if (path.endsWith('/context')) return route.fulfill({ json: CONTEXT });
+    if (path.endsWith('/context/timing')) return route.fulfill({ json: timing() });
     return route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } });
   });
-  await page.route('**/api/v1/jobs/source/thread/stats', (route) => route.fulfill({ json: STATS }));
-  await page.route('**/api/v1/jobs/source/thread/files**', (route) =>
+  await page.route('**/api/v1/tasks/source/stats', (route) => route.fulfill({ json: STATS }));
+  await page.route('**/api/v1/tasks/source/file-activity**', (route) =>
     route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
   );
 }
@@ -146,7 +146,7 @@ test('on a phone the composer stays at the bottom while Context loads', async ({
   const held = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  await page.route('**/api/v1/jobs/source/thread/context', async (route) => {
+  await page.route('**/api/v1/tasks/source/context', async (route) => {
     await held;
     await route.fallback();
   });

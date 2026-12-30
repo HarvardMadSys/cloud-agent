@@ -129,11 +129,11 @@ async def door():
     app = FastAPI()
     use_services(app, storage=SimpleNamespace(admin_tokens=tokens), owners=Owners())
 
-    @app.get("/v1/admin/runner-hosts")
+    @app.get("/v1/admin/hosts")
     async def hosts(actor: str = Depends(verify_admin_access)) -> dict[str, str]:
         return {"actor": actor}
 
-    @app.post("/v1/admin/runner-hosts/{host}/drain")
+    @app.post("/v1/admin/hosts/{host}/drain")
     async def drain(host: str, actor: str = Depends(verify_admin_access)) -> dict[str, str]:
         return {"actor": actor}
 
@@ -176,7 +176,7 @@ def _error(response) -> str:
 async def test_a_valid_token_acts_as_itself_and_its_use_is_noted(door) -> None:
     secret = door.tokens.add(scope="read")
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert response.status_code == 200
     assert response.json() == {"actor": "token:atk_1"}
@@ -192,7 +192,7 @@ async def test_a_valid_token_acts_as_itself_and_its_use_is_noted(door) -> None:
 async def test_a_deploy_token_holds_the_fence(door) -> None:
     secret = door.tokens.add(scope="deploy")
 
-    response = await door.client.post("/v1/admin/runner-hosts/rtx/drain", headers=_bearer(secret))
+    response = await door.client.post("/v1/admin/hosts/rtx/drain", headers=_bearer(secret))
 
     assert response.status_code == 200
     assert response.json() == {"actor": "token:atk_1"}
@@ -202,13 +202,13 @@ async def test_a_scope_that_does_not_name_the_route_is_refused(door) -> None:
     read = door.tokens.add(scope="read")
     deploy = door.tokens.add(scope="deploy")
 
-    drain = await door.client.post("/v1/admin/runner-hosts/rtx/drain", headers=_bearer(read))
+    drain = await door.client.post("/v1/admin/hosts/rtx/drain", headers=_bearer(read))
     add = await door.client.post("/v1/admin/servers", headers=_bearer(deploy))
 
     assert drain.status_code == 403
     assert _error(drain) == "admin_token_scope"
     message = drain.json()["detail"]["error"]["message"]
-    assert "POST /v1/admin/runner-hosts/{host}/drain" in message
+    assert "POST /v1/admin/hosts/{host}/drain" in message
     assert add.status_code == 403
     assert door.tokens.uses == []
 
@@ -226,7 +226,7 @@ async def test_no_token_changes_an_account_or_makes_a_token(door) -> None:
 async def test_an_expired_token_is_refused(door) -> None:
     secret = door.tokens.add(expires_at=NOW)
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert (response.status_code, _error(response)) == (401, "admin_token_expired")
     assert door.tokens.uses == []
@@ -235,7 +235,7 @@ async def test_an_expired_token_is_refused(door) -> None:
 async def test_a_revoked_token_is_refused(door) -> None:
     secret = door.tokens.add(revoked_at=NOW - timedelta(minutes=1))
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert (response.status_code, _error(response)) == (401, "admin_token_revoked")
 
@@ -244,7 +244,7 @@ async def test_a_token_whose_owner_is_no_longer_an_administrator_is_refused(door
     secret = door.tokens.add()
     door.app.state.services.owners.permissions[OWNER] = ["agent.use"]
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert (response.status_code, _error(response)) == (403, "admin_token_owner_not_admin")
 
@@ -253,20 +253,20 @@ async def test_a_token_whose_owner_cannot_sign_in_is_refused(door) -> None:
     """A suspended or deleted owner reads as no access at all."""
     secret = door.tokens.add(owner_account_id="acct_gone")
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert (response.status_code, _error(response)) == (403, "admin_token_owner_not_admin")
 
 
 async def test_an_unknown_token_is_refused(door) -> None:
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(new_admin_token()))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(new_admin_token()))
 
     assert response.status_code == 401
     assert door.tokens.lookups == 1
 
 
 async def test_a_malformed_token_is_refused_without_a_lookup(door) -> None:
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer("caat1.too-short"))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer("caat1.too-short"))
 
     assert response.status_code == 401
     assert door.tokens.lookups == 0
@@ -276,7 +276,7 @@ async def test_without_a_store_a_token_cannot_be_checked(door) -> None:
     secret = door.tokens.add()
     use_services(door.app, storage=SimpleNamespace())
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert response.status_code == 503
 
@@ -285,7 +285,7 @@ async def test_a_store_that_cannot_answer_refuses_with_a_retry(door) -> None:
     secret = door.tokens.add()
     door.tokens.fail_lookup = True
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert response.status_code == 503
     assert response.headers["retry-after"]
@@ -297,8 +297,8 @@ async def test_a_recent_use_from_the_same_address_is_not_noted_again(door) -> No
         last_used_at=NOW - timedelta(seconds=5), last_used_ip="198.51.100.4"
     )
 
-    await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
-    await door.client.get("/v1/admin/runner-hosts", headers=_bearer(elsewhere))
+    await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
+    await door.client.get("/v1/admin/hosts", headers=_bearer(elsewhere))
 
     assert [use["token_id"] for use in door.tokens.uses] == ["atk_2"]
 
@@ -307,7 +307,7 @@ async def test_a_use_that_cannot_be_noted_does_not_fail_the_request(door) -> Non
     secret = door.tokens.add()
     door.tokens.fail_note = True
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(secret))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(secret))
 
     assert response.status_code == 200
 
@@ -318,15 +318,15 @@ async def test_a_use_that_cannot_be_noted_does_not_fail_the_request(door) -> Non
 async def test_the_shared_token_still_works_and_is_recorded_once_per_window(door, caplog) -> None:
     caplog.set_level(logging.WARNING, logger="cloud_agent.api.admin_token_access")
 
-    first = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
-    second = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    first = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
+    second = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
 
     assert first.json() == second.json() == {"actor": "admin-token"}
     assert door.tokens.shared == [
         {
             "admin_ip": "203.0.113.9",
             "user_agent_hash": None,
-            "details": {"method": "GET", "route": "/v1/admin/runner-hosts", "window_s": 3600},
+            "details": {"method": "GET", "route": "/v1/admin/hosts", "window_s": 3600},
             "window_s": 3600,
         }
     ]
@@ -339,7 +339,7 @@ async def test_a_read_the_database_already_covers_is_not_alerted(door, caplog) -
     caplog.set_level(logging.WARNING, logger="cloud_agent.api.admin_token_access")
     door.tokens.shared_answer = "covered"
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
 
     assert response.status_code == 200
     assert len(door.tokens.shared) == 1
@@ -350,16 +350,12 @@ async def test_every_write_with_the_shared_token_is_alerted(door, caplog) -> Non
     caplog.set_level(logging.WARNING, logger="cloud_agent.api.admin_token_access")
 
     for _ in range(2):
-        response = await door.client.post(
-            "/v1/admin/runner-hosts/rtx/drain", headers=_bearer(SHARED)
-        )
+        response = await door.client.post("/v1/admin/hosts/rtx/drain", headers=_bearer(SHARED))
         assert response.json() == {"actor": "admin-token"}
 
     assert len(door.tokens.shared) == 1
     alerts = [r for r in caplog.records if r.getMessage() == "admin_token_shared_use"]
-    assert [(r.method, r.route) for r in alerts] == [
-        ("POST", "/v1/admin/runner-hosts/{host}/drain")
-    ] * 2
+    assert [(r.method, r.route) for r in alerts] == [("POST", "/v1/admin/hosts/{host}/drain")] * 2
 
 
 async def test_a_server_setup_with_the_shared_token_is_recorded_once(door, caplog) -> None:
@@ -396,10 +392,10 @@ async def test_a_use_that_cannot_be_recorded_is_asked_again_next_time(door, capl
     caplog.set_level(logging.WARNING, logger="cloud_agent.api.admin_token_access")
     door.tokens.fail_shared = True
 
-    first = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    first = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
     door.tokens.fail_shared = False
-    second = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
-    third = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    second = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
+    third = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
 
     assert first.status_code == second.status_code == third.status_code == 200
     # The failed use was asked about again; the recorded one covers the hour.
@@ -408,7 +404,7 @@ async def test_a_use_that_cannot_be_recorded_is_asked_again_next_time(door, capl
         r for r in caplog.records if r.getMessage() == "admin_token_shared_use_unrecorded"
     ]
     assert [(r.address, r.method, r.route) for r in unrecorded] == [
-        ("203.0.113.9", "GET", "/v1/admin/runner-hosts")
+        ("203.0.113.9", "GET", "/v1/admin/hosts")
     ]
     alerts = [r for r in caplog.records if r.getMessage() == "admin_token_shared_use"]
     assert len(alerts) == 1
@@ -417,9 +413,9 @@ async def test_a_use_that_cannot_be_recorded_is_asked_again_next_time(door, capl
 async def test_a_store_that_cannot_be_reached_is_asked_again_next_time(door) -> None:
     door.tokens.shared_unreachable = True
 
-    first = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    first = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
     door.tokens.shared_unreachable = False
-    await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
 
     assert first.status_code == 200
     assert len(door.tokens.shared) == 1
@@ -430,7 +426,7 @@ async def test_behind_a_proxy_each_user_agent_has_its_own_window(door) -> None:
     async with _from(door.app, "10.0.0.5") as proxied:
         for agent in ("monitor/1.0", "monitor/1.0", "curl/8.5.0"):
             response = await proxied.get(
-                "/v1/admin/runner-hosts", headers={**_bearer(SHARED), "User-Agent": agent}
+                "/v1/admin/hosts", headers={**_bearer(SHARED), "User-Agent": agent}
             )
             assert response.status_code == 200
 
@@ -442,9 +438,7 @@ async def test_behind_a_proxy_each_user_agent_has_its_own_window(door) -> None:
 
 async def test_a_public_address_has_one_window_whatever_its_user_agent(door) -> None:
     for agent in ("monitor/1.0", "curl/8.5.0"):
-        await door.client.get(
-            "/v1/admin/runner-hosts", headers={**_bearer(SHARED), "User-Agent": agent}
-        )
+        await door.client.get("/v1/admin/hosts", headers={**_bearer(SHARED), "User-Agent": agent})
 
     assert [(use["admin_ip"], use["user_agent_hash"]) for use in door.tokens.shared] == [
         ("203.0.113.9", None)
@@ -477,7 +471,7 @@ async def test_an_address_no_client_owns_is_told_apart_by_user_agent(
 async def test_without_a_store_the_shared_token_still_works(door) -> None:
     use_services(door.app, storage=None)
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
 
     assert response.json() == {"actor": "admin-token"}
 
@@ -491,13 +485,13 @@ async def test_a_recorded_use_is_sent_to_the_alert_webhook(door, monkeypatch) ->
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/alert")
     monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
 
-    await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
     await asyncio.gather(*detached_work.under_way)
 
     assert sent == [
         (
             "admin_token_shared_use",
-            {"address": "203.0.113.9", "method": "GET", "route": "/v1/admin/runner-hosts"},
+            {"address": "203.0.113.9", "method": "GET", "route": "/v1/admin/hosts"},
         )
     ]
 
@@ -511,7 +505,7 @@ async def test_a_webhook_that_fails_does_not_log_its_message(door, monkeypatch, 
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/secret-path")
     monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
 
-    response = await door.client.get("/v1/admin/runner-hosts", headers=_bearer(SHARED))
+    response = await door.client.get("/v1/admin/hosts", headers=_bearer(SHARED))
     await asyncio.gather(*detached_work.under_way)
 
     assert response.status_code == 200

@@ -50,7 +50,7 @@ server {
     }
     # Two more routes whose sign-in the edge asks about first, and the questions. A
     # question that carries a body fails, which the edge answers as 503.
-    location ~ ^/v1/jobs/[^/]+/files$ {
+    location ~ ^/v1/tasks/[^/]+/files$ {
         return 201 '{"path":"$request_uri","body_bytes":"$http_content_length"}';
     }
     location = /v1/admin/compute-deployment-profiles {
@@ -230,7 +230,7 @@ def _kept_body_bytes(network: str) -> int:
 
 #: The bodies of which the edge keeps four for one address.
 COUNTED = [
-    ("PUT", "/v1/jobs/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
+    ("PUT", "/v1/tasks/ajob_1/files?path=src%2Fa%20b.txt", 13 << 20),
     ("POST", "/v1/admin/compute-deployment-profiles", 16 << 20),
 ]
 #: Several people at one address may attach files at the same time.

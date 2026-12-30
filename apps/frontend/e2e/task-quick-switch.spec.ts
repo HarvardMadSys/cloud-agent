@@ -54,7 +54,7 @@ async function openFirst(page: Page) {
   await page.goto('/source');
   await expect(reply(page, 'Said in the first task.')).toBeVisible();
   await expect
-    .poll(() => tasksOf(answered, (task) => `/jobs/${task}/thread/trajectory`))
+    .poll(() => tasksOf(answered, (task) => `/tasks/${task}/trajectory`))
     .toEqual([...NAMES]);
   return { asked, answered };
 }
@@ -140,7 +140,7 @@ test('quick clicks end on the last task, and none shows what belongs to another'
   expectWholeTasks(await frames());
   // The tasks clicked past sent little: what a page shows beside its conversation waits.
   await expect
-    .poll(() => tasksOf(asked.slice(before), (task) => `/jobs/${task}/usage`))
+    .poll(() => tasksOf(asked.slice(before), (task) => `/turns/${task}/usage`))
     .toContain('bravo');
   const usage = asked.slice(before).filter((line) => line.endsWith('/usage'));
   expect(usage.length).toBeLessThan(clicks.length);
@@ -157,15 +157,15 @@ test('reading ahead asks for conversations alone, and a running one goes on from
     if (sent.url().endsWith('/read-receipts')) receipts.push(sent.postData() ?? '');
   });
   const { asked } = await openFirst(page);
-  const ofTasks = asked.filter((line) => NAMES.some((task) => line.includes(`/jobs/${task}`)));
-  const reads = /^GET \/api\/v1\/jobs\/\w+($|\/thread\?|\/thread\/trajectory$)/;
+  const ofTasks = asked.filter((line) => NAMES.some((task) => line.includes(`/turns/${task}`)));
+  const reads = /^GET \/api\/v1\/(turns\/\w+$|tasks\/\w+(\?|\/trajectory$))/;
   expect(ofTasks.filter((line) => !reads.test(line))).toEqual([]);
-  expect(asked.filter((line) => line.includes('/threads/thread-alpha/messages'))).toEqual([]);
+  expect(asked.filter((line) => line.includes('/tasks/thread-alpha/messages'))).toEqual([]);
   expect(tasksOf(receipts, (task) => task)).toEqual([]);
 
   // More was said since it was read ahead.
   await emit(request, { job: 'alpha', records: [tells(2, text('Said while away.'))] });
-  const steps = hold(page, (url) => url.pathname.endsWith('/jobs/alpha/thread/trajectory'));
+  const steps = hold(page, (url) => url.pathname.endsWith('/tasks/alpha/trajectory'));
   await row(page, titled('alpha')).click();
   await expect(reply(page, saying('alpha'))).toBeVisible();
   await expect(reply(page, 'Said while away.')).toHaveCount(0);
@@ -188,7 +188,7 @@ test('a task that went on is read again in the list, and opens at its new turn',
   await write(request);
   await configure(request, { changesLive: true });
   const { answered } = await openFirst(page);
-  const sent = await request.post('/api/v1/threads/thread-delta/messages', {
+  const sent = await request.post('/api/v1/tasks/thread-delta/messages', {
     data: { prompt: 'Asked elsewhere.' },
     headers: { 'Idempotency-Key': 'elsewhere' },
   });
@@ -196,7 +196,7 @@ test('a task that went on is read again in the list, and opens at its new turn',
   await emit(request, { job: job.id, changes: [{ event: 'job', data: job }] });
   await expect(row(page, titled('delta'))).toHaveAttribute('href', `/${job.id}`);
   await expect
-    .poll(() => answered.some((url) => url.includes(`/jobs/${job.id}/thread/trajectory`)))
+    .poll(() => answered.some((url) => url.includes(`/tasks/${job.id}/trajectory`)))
     .toBe(true);
   const server = holdServer(page);
   await row(page, titled('delta')).click();
@@ -265,17 +265,17 @@ test('after an answer that there were too many requests, nothing is read ahead',
 }) => {
   await write(request);
   let refused = 0;
-  await page.route('**/api/v1/jobs/*/thread?*', async (route) => {
+  await page.route('**/api/v1/tasks/*?*', async (route) => {
     // The first read of a task that is not on the page.
-    if (refused || route.request().url().includes('/jobs/source/')) return route.fallback();
+    if (refused || route.request().url().includes('/tasks/source?')) return route.fallback();
     refused += 1;
     await route.fulfill({ status: 429, headers: { 'Retry-After': '60' } });
   });
   const api = recordApi(page);
   const ahead = () =>
     tasksOf(
-      api.filter((line) => line.includes('/thread?')),
-      (task) => `/jobs/${task}/`,
+      api.filter((line) => /\/tasks\/\w+\?/.test(line)),
+      (task) => `/tasks/${task}?`,
     );
   await page.goto('/source');
   await expect(reply(page, 'Said in the first task.')).toBeVisible();

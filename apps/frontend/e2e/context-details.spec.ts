@@ -22,12 +22,12 @@ const CONTEXT = threadContext({
 });
 
 async function routeContext(page: Page) {
-  await page.route('**/api/v1/jobs/source/thread/context**', (route) =>
-    new URL(route.request().url()).pathname.endsWith('/thread/context')
+  await page.route('**/api/v1/tasks/source/context**', (route) =>
+    new URL(route.request().url()).pathname.endsWith('/context')
       ? route.fulfill({ json: CONTEXT })
       : route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
   );
-  await page.route('**/api/v1/jobs/source/thread/files**', (route) =>
+  await page.route('**/api/v1/tasks/source/file-activity**', (route) =>
     route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
   );
 }
@@ -42,7 +42,7 @@ const TIMING = threadTiming({
 });
 
 async function routeRunTiming(page: Page) {
-  await page.route('**/api/v1/jobs/source/thread/context/timing**', (route) =>
+  await page.route('**/api/v1/tasks/source/context/timing**', (route) =>
     route.fulfill({ json: TIMING }),
   );
 }
@@ -223,8 +223,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await routeContext(page);
     let reads = 0;
     // The view fades in what comes after it. Its own first request says that it is there.
-    const viewThere = page.waitForRequest(/\/thread\/stats$/);
-    await page.route(/\/thread\/context(\?|$)/, async (route) => {
+    const viewThere = page.waitForRequest(/\/stats$/);
+    await page.route(/\/tasks\/[^/]+\/context(\?|$)/, async (route) => {
       await viewThere;
       reads += 1;
       const latest = { ...CONTEXT.latest, turn_active: true };
@@ -248,7 +248,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
 /** The files a conversation touched, each with a few operations to open. */
 async function routeFiles(page: Page, count: number) {
-  await page.route('**/api/v1/jobs/source/thread/files**', (route) => {
+  await page.route('**/api/v1/tasks/source/file-activity**', (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/operations')) {
       const path = url.searchParams.get('path');
@@ -300,7 +300,7 @@ test.describe('the files a conversation touched', () => {
     await openFiles(page, 4);
     let answer = () => {};
     const asked = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/thread/files/operations**', async (route) => {
+    await page.route('**/file-activity/operations**', async (route) => {
       await asked;
       return route.fallback();
     });

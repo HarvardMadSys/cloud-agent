@@ -120,7 +120,7 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "server for new sandboxes": (
-        "/v1/admin/runner-hosts/active",
+        "/v1/admin/hosts/active",
         {"host": "runner-a"},
         "agent.runner_host.set_active",
         {
@@ -136,7 +136,7 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         {"runtime": "claude-code", "old_version": None, "new_version": "2.1.220"},
     ),
     "turns at once": (
-        "/v1/admin/runner-hosts/runner-a/slots",
+        "/v1/admin/hosts/runner-a/slots",
         {"slots": 3},
         "agent.runner_host.set_slots",
         {

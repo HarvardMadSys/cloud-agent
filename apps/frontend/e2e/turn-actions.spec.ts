@@ -13,7 +13,7 @@ const CHANGES = /^(View changes|1 changed file)$/;
 /** Opens a settled chat with changed files and a reply, and gives its row's actions. */
 async function open(page: Page, request: APIRequestContext, job: object = {}) {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await page.route('**/jobs/source/artifacts/images**', (route) =>
+  await page.route('**/tasks/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [] } }),
   );
   await configure(request, {

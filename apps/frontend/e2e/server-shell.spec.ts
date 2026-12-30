@@ -236,7 +236,7 @@ test.describe('a signed-in reader', () => {
     const shifted = await watchShifts(page);
     let answer = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/api/v1/conversations?*', async (route) => {
+    await page.route('**/api/v1/search/tasks?*', async (route) => {
       await held;
       await route.fulfill({ json: { conversations: [], next_cursor: null } });
     });
@@ -486,7 +486,7 @@ test.describe('a tab whose account changes', () => {
         const profile = { ...(await response.json()), first_name: session };
         return route.fulfill({ response, json: profile });
       });
-      await context.route('**/api/v1/conversations?*', async (route) => {
+      await context.route('**/api/v1/search/tasks?*', async (route) => {
         const response = await route.fetch();
         const list = await response.json();
         for (const row of list.conversations) row.title = `${row.title} of ${session}`;

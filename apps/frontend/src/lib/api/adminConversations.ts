@@ -35,7 +35,7 @@ export function getAdminConversations(
   filters: AdminRunFilters,
   signal?: AbortSignal,
 ): Promise<AdminConversationsPage> {
-  return getJson(`/v1/admin/conversations${conversationQuery(filters)}`, signal);
+  return getJson(`/v1/admin/tasks${conversationQuery(filters)}`, signal);
 }
 
 export function getAdminConversation(
@@ -44,7 +44,7 @@ export function getAdminConversation(
   signal?: AbortSignal,
 ): Promise<AdminConversationDetail> {
   return getJson(
-    `/v1/admin/conversations/${encodeURIComponent(threadId)}${conversationQuery(filters)}`,
+    `/v1/admin/tasks/${encodeURIComponent(threadId)}${conversationQuery(filters)}`,
     signal,
   );
 }

@@ -21,7 +21,7 @@ it('uses admin-only, uncached reads and preserves encoded filter and cursor iden
     controller.signal,
   );
   const url = new URL(fetch.mock.calls[0][0], 'http://test');
-  expect(url.pathname).toBe('/v1/admin/conversations');
+  expect(url.pathname).toBe('/v1/admin/tasks');
   expect(Object.fromEntries(url.searchParams)).toEqual({
     user_id: 'owner&one',
     repo: 'org/repo',
@@ -29,7 +29,7 @@ it('uses admin-only, uncached reads and preserves encoded filter and cursor iden
     cursor: 'page+2',
   });
   await getAdminConversation('thread/one', { cursor: 'older+2' }, controller.signal);
-  expect(fetch).toHaveBeenLastCalledWith('/v1/admin/conversations/thread%2Fone?cursor=older%2B2', {
+  expect(fetch).toHaveBeenLastCalledWith('/v1/admin/tasks/thread%2Fone?cursor=older%2B2', {
     signal: controller.signal,
     cache: 'no-store',
   });

@@ -89,7 +89,7 @@ async def test_execution_profile_is_server_owned_and_reserved_metadata_is_droppe
     """The deployment chooses the boundary; a request cannot forge or lower it."""
     monkeypatch.setenv("AGENT_DEFAULT_EXECUTION_PROFILE", "untrusted-kata-v1")
     created = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -111,7 +111,7 @@ async def test_execution_profile_is_server_owned_and_reserved_metadata_is_droppe
     assert store.jobs[created.json()["id"]]["execution_profile"] == "untrusted-kata-v1"
 
     rejected = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -127,7 +127,7 @@ async def test_execution_profile_is_server_owned_and_reserved_metadata_is_droppe
 
 async def test_repo_filter_rejects_a_value_git_would_read_as_an_option(client: AsyncClient):
     """The filter is shape-checked like the create field it mirrors."""
-    rejected = await client.get("/v1/jobs?repo=--upload-pack=sh")
+    rejected = await client.get("/v1/turns?repo=--upload-pack=sh")
     assert rejected.status_code == 422
 
 
@@ -153,7 +153,7 @@ async def test_conversation_search_forwards_owner_filters_and_shapes_latest_job(
     )
     monkeypatch.setattr(store, "list_conversations", search, raising=False)
     response = await client.get(
-        "/v1/conversations",
+        "/v1/search/tasks",
         params={
             "q": "  Original  ",
             "repo": "owner/name",
@@ -192,7 +192,7 @@ async def test_conversation_search_forwards_owner_filters_and_shapes_latest_job(
 )
 async def test_conversation_search_rejects_invalid_parameters(client: AsyncClient, params):
     """Malformed searches never reach persistence."""
-    response = await client.get("/v1/conversations", params=params)
+    response = await client.get("/v1/search/tasks", params=params)
     assert response.status_code == 422
 
 
@@ -201,7 +201,7 @@ async def test_conversation_search_rejects_invalid_cursor(
 ):
     search = AsyncMock(side_effect=ValueError("Invalid pagination cursor for these filters."))
     monkeypatch.setattr(store, "list_conversations", search, raising=False)
-    response = await client.get("/v1/conversations", params={"cursor": "invalid"})
+    response = await client.get("/v1/search/tasks", params={"cursor": "invalid"})
     assert response.status_code == 422
     assert response.json()["detail"] == "Invalid pagination cursor for these filters."
 
@@ -215,11 +215,11 @@ async def test_conversation_search_requires_owner_and_accepts_browser_session(
     app = _build_app(store)
     app.dependency_overrides.pop(authenticate_agent_owner)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        anonymous = await client.get("/v1/conversations")
+        anonymous = await client.get("/v1/search/tasks")
         assert anonymous.status_code == 401
         search.assert_not_awaited()
         response = await client.get(
-            "/v1/conversations",
+            "/v1/search/tasks",
             headers={"Authorization": f"Bearer {_browser_session(store)}"},
         )
     assert response.status_code == 200
@@ -252,12 +252,12 @@ async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
 
     store.conversation_queries.get_job = counting_get_job
 
-    for suffix in ("/thread", "/thread/stats", "/thread/trajectory"):
-        owned = await client.get(f"/v1/jobs/{job_id}{suffix}")
+    for suffix in ("", "/stats", "/trajectory"):
+        owned = await client.get(f"/v1/tasks/{job_id}{suffix}")
         assert owned.status_code == 200, (suffix, owned.text)
-        foreign = await client.get(f"/v1/jobs/{foreign_id}{suffix}")
+        foreign = await client.get(f"/v1/tasks/{foreign_id}{suffix}")
         assert foreign.status_code == 404, suffix
-        missing = await client.get(f"/v1/jobs/ajob_missing{suffix}")
+        missing = await client.get(f"/v1/tasks/ajob_missing{suffix}")
         assert missing.status_code == 404, suffix
     assert calls["whole_job"] == 0
 
@@ -266,16 +266,14 @@ async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
 async def test_rename_rejects_invalid_titles(client: AsyncClient, title):
     """Blank and oversized titles cannot overwrite a conversation's name."""
     job_id = await _create_job(client)
-    response = await client.patch(f"/v1/jobs/{job_id}/title", json={"title": title})
+    response = await client.patch(f"/v1/tasks/{job_id}", json={"title": title})
     assert response.status_code == 422
 
 
 async def test_rename_accepts_trimmed_title_limit(client: AsyncClient):
     """Surrounding whitespace does not consume the canonical title limit."""
     job_id = await _create_job(client)
-    response = await client.patch(
-        f"/v1/jobs/{job_id}/title", json={"title": " " + "名" * 160 + " "}
-    )
+    response = await client.patch(f"/v1/tasks/{job_id}", json={"title": " " + "名" * 160 + " "})
     assert response.status_code == 200
     assert response.json()["title"] == "名" * 160
 
@@ -289,7 +287,7 @@ async def test_rename_hides_foreign_missing_and_deleted_jobs(
     deleted_id = await _create_job(client)
     store.jobs[deleted_id]["deleted_at"] = datetime.now(UTC)
     for job_id in (foreign_id, deleted_id, "ajob_missing"):
-        response = await client.patch(f"/v1/jobs/{job_id}/title", json={"title": "New title"})
+        response = await client.patch(f"/v1/tasks/{job_id}", json={"title": "New title"})
         assert response.status_code == 404
         assert response.json()["detail"]["error"]["type"] == "not_found"
 
@@ -297,7 +295,7 @@ async def test_rename_hides_foreign_missing_and_deleted_jobs(
 async def test_follow_up_response_inherits_the_thread_pin(client: AsyncClient, store: FakeStorage):
     """A new turn reports the conversation state without waiting for a list refresh."""
     parent_id = await _create_job(client)
-    pinned = await client.post(f"/v1/jobs/{parent_id}/pin")
+    pinned = await client.patch(f"/v1/tasks/{parent_id}", json={"pinned": True})
 
     follow_up = await _next_turn(client, store, parent_id, {"prompt": "also update the docs"})
 
@@ -326,7 +324,7 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     assert waiting["prompt"] == "now add a regression test"
     assert waiting["model"] == "qwen-next"
 
-    thread = await client.get(f"/v1/jobs/{parent_id}/thread")
+    thread = await client.get(f"/v1/tasks/{parent_id}")
     assert thread.status_code == 200
     assert [message["content"] for message in thread.json()["messages"]] == ["fix it"]
 
@@ -348,7 +346,7 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     )
     assert finished.status_code == 200
 
-    thread = (await client.get(f"/v1/jobs/{parent_id}/thread")).json()
+    thread = (await client.get(f"/v1/tasks/{parent_id}")).json()
     child = next(job for job in thread["jobs"] if job["id"] != parent_id)
     assert child["state"] == "queued"
     assert child["parent_job_id"] == parent_id
@@ -399,7 +397,7 @@ async def test_a_waiting_message_is_held_when_its_owners_agent_access_was_withdr
 async def test_create_without_a_connection_is_a_verdict_not_an_outage(client: AsyncClient):
     """There is no other source: the owner is asked to choose a connection's model."""
     response = await client.post(
-        "/v1/jobs", json={"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"}
+        "/v1/tasks", json={"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"}
     )
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["error"]["type"] == "model_connection_required"
@@ -418,7 +416,7 @@ async def test_follow_up_model_switch_without_its_connection_is_refused(
 async def test_an_unregistered_runtime_is_refused_at_create(client: AsyncClient):
     """An arbitrary runtime string dies here, not as a claimed-then-dead job."""
     response = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -445,7 +443,7 @@ async def test_a_first_turn_is_bounded_like_every_later_message(
 ):
     """Whitespace is not a task, and nothing a turn stores is unbounded."""
     response = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1", **change}
         ),
@@ -466,7 +464,7 @@ async def test_an_upload_lost_between_resolving_and_claiming_is_a_400(
     monkeypatch.setattr(store, "create_job", AsyncMock(side_effect=lost))
 
     response = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -543,7 +541,7 @@ async def test_chat_without_shared_native_state_cannot_be_forked(
     source_id = await _create_job(client)
     store.jobs[source_id]["state"] = "succeeded"
 
-    response = await client.post(f"/v1/jobs/{source_id}/fork")
+    response = await client.post(f"/v1/turns/{source_id}/fork")
 
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "native_context_unavailable"
@@ -561,7 +559,7 @@ async def test_a_fork_from_a_removed_hosts_sandbox_says_its_server_is_gone(
 
     on_a_removed_host = AsyncMock(side_effect=ForkRefused("host_removed"))
     monkeypatch.setattr(store, "prepare_session_fork", on_a_removed_host)
-    response = await client.post(f"/v1/jobs/{source_id}/fork")
+    response = await client.post(f"/v1/turns/{source_id}/fork")
 
     assert response.status_code == 409
     error = response.json()["detail"]["error"]
@@ -573,7 +571,7 @@ async def test_fork_of_an_active_turn_is_refused(client: AsyncClient, store: Fak
     """A running turn's output is not history yet, so it cannot anchor a fork."""
     job_id = await _create_job(client)
 
-    queued = await client.post(f"/v1/jobs/{job_id}/fork")
+    queued = await client.post(f"/v1/turns/{job_id}/fork")
     assert queued.status_code == 409
     assert queued.json()["detail"]["error"]["type"] == "not_settled"
     assert queued.json()["detail"]["error"]["message"] == (
@@ -581,7 +579,7 @@ async def test_fork_of_an_active_turn_is_refused(client: AsyncClient, store: Fak
     )
 
     store.jobs[job_id]["state"] = "running"
-    running = await client.post(f"/v1/jobs/{job_id}/fork")
+    running = await client.post(f"/v1/turns/{job_id}/fork")
     assert running.status_code == 409
 
 
@@ -605,8 +603,8 @@ async def test_fork_is_advertised_only_from_a_succeeded_turn_with_a_native_ordin
         },
     )
 
-    detail = await client.get(f"/v1/jobs/{job_id}")
-    fork = await client.post(f"/v1/jobs/{job_id}/fork")
+    detail = await client.get(f"/v1/turns/{job_id}")
+    fork = await client.post(f"/v1/turns/{job_id}/fork")
 
     assert detail.status_code == 200
     assert detail.json()["native_fork_available"] is False
@@ -614,9 +612,9 @@ async def test_fork_is_advertised_only_from_a_succeeded_turn_with_a_native_ordin
     assert fork.json()["detail"]["error"]["type"] == "anchor_not_settled"
 
     job.update(state="succeeded", native_turn_no=None)
-    without_ordinal = await client.get(f"/v1/jobs/{job_id}")
+    without_ordinal = await client.get(f"/v1/turns/{job_id}")
     job["native_turn_no"] = 1
-    with_ordinal = await client.get(f"/v1/jobs/{job_id}")
+    with_ordinal = await client.get(f"/v1/turns/{job_id}")
 
     assert without_ordinal.json()["native_fork_available"] is False
     assert with_ordinal.json()["native_fork_available"] is True
@@ -628,7 +626,7 @@ async def test_fork_is_owner_scoped(client: AsyncClient, store: FakeStorage):
     store.jobs[job_id]["state"] = "succeeded"
     store.jobs[job_id]["user_id"] = _OTHER
 
-    response = await client.post(f"/v1/jobs/{job_id}/fork")
+    response = await client.post(f"/v1/turns/{job_id}/fork")
 
     assert response.status_code == 404
 
@@ -644,7 +642,7 @@ async def test_an_ended_session_is_refused(store: FakeStorage):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as session_client:
         response = await session_client.get(
-            "/v1/jobs",
+            "/v1/turns",
             headers={"Authorization": f"Bearer {token}"},
         )
 
@@ -667,7 +665,7 @@ async def test_sandbox_token_stays_out_of_owner_routes(store: FakeStorage):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as sandbox_client:
         response = await sandbox_client.get(
-            "/v1/jobs",
+            "/v1/turns",
             headers={"Authorization": f"Bearer {token}"},
         )
 
@@ -685,51 +683,46 @@ async def test_other_users_jobs_are_404_not_403(client: AsyncClient, store: Fake
         model="glm-5.1",
     )
     for path in (
-        f"/v1/jobs/{foreign['id']}",
-        f"/v1/jobs/{foreign['id']}/thread/trajectory",
-        f"/v1/jobs/{foreign['id']}/trajectory/stream",
-        f"/v1/jobs/{foreign['id']}/files",
-        f"/v1/jobs/{foreign['id']}/git",
-        f"/v1/jobs/{foreign['id']}/git/metadata",
+        f"/v1/turns/{foreign['id']}",
+        f"/v1/tasks/{foreign['id']}/trajectory",
+        f"/v1/turns/{foreign['id']}/trajectory/stream",
+        f"/v1/tasks/{foreign['id']}/files",
+        f"/v1/tasks/{foreign['id']}/git",
+        f"/v1/tasks/{foreign['id']}/git/metadata",
     ):
         response = await client.get(path)
         assert response.status_code == 404, path
 
     write = await client.put(
-        f"/v1/jobs/{foreign['id']}/files",
+        f"/v1/tasks/{foreign['id']}/files",
         params={"path": "README.md"},
         json={"content": "forbidden"},
     )
     terminal_session_requests = [
         await client.post(
-            f"/v1/jobs/{foreign['id']}/terminals",
+            f"/v1/tasks/{foreign['id']}/terminals",
             json={"rows": 24, "cols": 80},
         ),
-        await client.get(f"/v1/jobs/{foreign['id']}/terminals"),
-        await client.get(f"/v1/jobs/{foreign['id']}/terminals/term_1/stream"),
+        await client.get(f"/v1/tasks/{foreign['id']}/terminals"),
+        await client.get(f"/v1/tasks/{foreign['id']}/terminals/term_1/stream"),
         await client.post(
-            f"/v1/jobs/{foreign['id']}/terminals/term_1/input",
+            f"/v1/tasks/{foreign['id']}/terminals/term_1/input",
             json={"data": "bHMK"},
         ),
         await client.post(
-            f"/v1/jobs/{foreign['id']}/terminals/term_1/resize",
+            f"/v1/tasks/{foreign['id']}/terminals/term_1/resize",
             json={"rows": 30, "cols": 100},
         ),
-        await client.delete(f"/v1/jobs/{foreign['id']}/terminals/term_1"),
+        await client.delete(f"/v1/tasks/{foreign['id']}/terminals/term_1"),
     ]
     assert write.status_code == 404
     assert all(response.status_code == 404 for response in terminal_session_requests)
-    cancel = await client.post(f"/v1/jobs/{foreign['id']}/cancel")
+    cancel = await client.post(f"/v1/turns/{foreign['id']}/cancel")
     assert cancel.status_code == 404
-    for method in (client.post, client.delete):
-        archive = await method(f"/v1/jobs/{foreign['id']}/archive")
-        assert archive.status_code == 404
-        missing = await method("/v1/jobs/ajob_missing/archive")
-        assert missing.status_code == 404
-        pin = await method(f"/v1/jobs/{foreign['id']}/pin")
-        assert pin.status_code == 404
-        missing_pin = await method("/v1/jobs/ajob_missing/pin")
-        assert missing_pin.status_code == 404
+    for change in ({"archived": True}, {"archived": False}, {"pinned": True}, {"pinned": False}):
+        for task_id in (foreign["id"], "ajob_missing"):
+            changed = await client.patch(f"/v1/tasks/{task_id}", json=change)
+            assert changed.status_code == 404
 
 
 async def test_missing_shared_workspace_is_a_conflict_not_a_missing_file(
@@ -751,7 +744,7 @@ async def test_missing_shared_workspace_is_a_conflict_not_a_missing_file(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
-        response = await client.get(f"/v1/jobs/{job_id}/files")
+        response = await client.get(f"/v1/tasks/{job_id}/files")
 
     assert response.status_code == 409
     assert response.json()["detail"]["error"] == {
@@ -781,7 +774,9 @@ async def test_a_backslash_in_a_file_name_reaches_the_host_as_it_is(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
-        response = await client.get(f"/v1/jobs/{job_id}/files", params={"path": r"dir\one/a\b.txt"})
+        response = await client.get(
+            f"/v1/tasks/{job_id}/files", params={"path": r"dir\one/a\b.txt"}
+        )
 
     assert response.status_code == 200, response.text
     assert asked == [r"dir\one/a\b.txt"]
@@ -807,7 +802,9 @@ async def test_a_save_that_the_host_did_not_answer_is_not_called_a_failure(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
-        saved = await client.put(f"/v1/jobs/{job_id}/files?path=README.md", json={"content": "new"})
+        saved = await client.put(
+            f"/v1/tasks/{job_id}/files?path=README.md", json={"content": "new"}
+        )
 
     assert saved.status_code == 503
     assert "to see whether it was saved" in saved.json()["detail"]["error"]["message"]
@@ -857,18 +854,18 @@ async def test_retained_mutations_honor_thread_fence_even_through_a_settled_turn
         store.thread_files_readiness[job["thread_id"]] = False
 
         saved = await client.put(
-            f"/v1/jobs/{job_id}/files?path=README.md",
+            f"/v1/tasks/{job_id}/files?path=README.md",
             json={"content": "blocked"},
         )
         wrote = await client.post(
-            f"/v1/jobs/{job_id}/terminals/term_1/input",
+            f"/v1/tasks/{job_id}/terminals/term_1/input",
             json={"data": "eA=="},
         )
         resized = await client.post(
-            f"/v1/jobs/{job_id}/terminals/term_1/resize",
+            f"/v1/tasks/{job_id}/terminals/term_1/resize",
             json={"rows": 30, "cols": 100},
         )
-        killed = await client.delete(f"/v1/jobs/{job_id}/terminals/term_1")
+        killed = await client.delete(f"/v1/tasks/{job_id}/terminals/term_1")
 
     assert {saved.status_code, wrote.status_code, resized.status_code} == {409}
     for response in (saved, wrote, resized):
@@ -890,7 +887,7 @@ async def test_a_live_terminal_stream_ends_at_the_owner_stream_cap_between_frame
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
         response = await asyncio.wait_for(
-            client.get(f"/v1/jobs/{job_id}/terminals/term_1/stream"), 5
+            client.get(f"/v1/tasks/{job_id}/terminals/term_1/stream"), 5
         )
 
     assert response.status_code == 200
@@ -926,7 +923,7 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
             headers=auth,
         )
         input_during_run = await local_client.post(
-            f"/v1/jobs/{job_id}/terminals/term_1/input",
+            f"/v1/tasks/{job_id}/terminals/term_1/input",
             json={"data": "eA=="},
         )
         suspended_again = await local_client.post(
@@ -935,7 +932,7 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
             headers=auth,
         )
         input_while_suspended = await local_client.post(
-            f"/v1/jobs/{job_id}/terminals/term_1/input",
+            f"/v1/tasks/{job_id}/terminals/term_1/input",
             json={"data": "eA=="},
         )
         finished = await local_client.post(
@@ -944,7 +941,7 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
             headers=auth,
         )
         input_after_finish = await local_client.post(
-            f"/v1/jobs/{job_id}/terminals/term_1/input",
+            f"/v1/tasks/{job_id}/terminals/term_1/input",
             json={"data": "eA=="},
         )
 
@@ -980,7 +977,7 @@ async def test_settled_terminal_access_replays_durable_resume_after_restart(
         workspace_id = _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["state"] = "cancelled"
         store.jobs[job_id]["terminal_resume_pending"] = True
-        response = await local_client.get(f"/v1/jobs/{job_id}/terminals")
+        response = await local_client.get(f"/v1/tasks/{job_id}/terminals")
 
     assert response.status_code == 200
     assert sandbox_manager.calls == [
@@ -1088,7 +1085,7 @@ async def test_terminal_routes_recheck_entitlement_before_contacting_sandbox_man
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as local_client:
         response = await local_client.post(
-            f"/v1/jobs/{job['id']}/terminals",
+            f"/v1/tasks/{job['id']}/terminals",
             json={"rows": 24, "cols": 80},
         )
 
@@ -1111,7 +1108,7 @@ async def test_terminal_routes_report_missing_sandbox_manager_and_workspace_as_c
         store.jobs[job_id]["state"] = "succeeded"
         monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: None)
         missing_sandbox_manager = await local_client.post(
-            f"/v1/jobs/{job_id}/terminals",
+            f"/v1/tasks/{job_id}/terminals",
             json={"rows": 24, "cols": 80},
         )
 
@@ -1126,7 +1123,7 @@ async def test_terminal_routes_report_missing_sandbox_manager_and_workspace_as_c
             lambda _host: MissingSandboxManager(),
         )
         missing_workspace = await local_client.post(
-            f"/v1/jobs/{job_id}/terminals",
+            f"/v1/tasks/{job_id}/terminals",
             json={"rows": 24, "cols": 80},
         )
 
@@ -1154,7 +1151,7 @@ async def test_interactive_terminal_request_bounds(
 ):
     """PTY dimensions, input bytes, and replay cursors are bounded at the gateway."""
     job_id = await _create_job(client)
-    url = f"/v1/jobs/{job_id}/{path}"
+    url = f"/v1/tasks/{job_id}/{path}"
     if body is None:
         response = await getattr(client, method)(url)
     else:
@@ -1186,7 +1183,7 @@ async def test_workspace_files_reject_path_traversal(store: FakeStorage, unsafe_
     async with AsyncClient(transport=transport, base_url="http://test") as local_client:
         job_id = await _create_job(local_client)
         store.jobs[job_id]["base_sha"] = "b" * 40
-        response = await local_client.get(f"/v1/jobs/{job_id}/files", params={"path": unsafe_path})
+        response = await local_client.get(f"/v1/tasks/{job_id}/files", params={"path": unsafe_path})
 
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["type"] == "invalid_path"
@@ -1210,7 +1207,7 @@ async def test_workspace_files_recheck_repository_entitlement(store: FakeStorage
     app.dependency_overrides[get_agent_app_credentials] = lambda: app_creds
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as local_client:
-        response = await local_client.get(f"/v1/jobs/{foreign_repo_job['id']}/files")
+        response = await local_client.get(f"/v1/tasks/{foreign_repo_job['id']}/files")
 
     assert response.status_code == 403
     assert app_creds.calls == []
@@ -1229,7 +1226,7 @@ async def test_cancel_requeued_job_authoritatively_resumes_terminals(
         job_id = await _create_job(local_client)
         thread_id = _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["current_attempt_id"] = 100
-        response = await local_client.post(f"/v1/jobs/{job_id}/cancel")
+        response = await local_client.post(f"/v1/turns/{job_id}/cancel")
 
     assert response.status_code == 200
     assert response.json()["state"] == "cancelled"
@@ -1256,7 +1253,7 @@ async def test_cancel_reports_its_commit_when_the_workspace_host_cannot_be_reach
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
         store.jobs[job_id]["current_attempt_id"] = 100
-        response = await client.post(f"/v1/jobs/{job_id}/cancel")
+        response = await client.post(f"/v1/turns/{job_id}/cancel")
 
     assert response.status_code == 200, response.text
     assert response.json()["state"] == "cancelled"
@@ -1650,7 +1647,7 @@ async def test_missing_store_returns_503(store: FakeStorage):
     app = _build_app(None)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/v1/jobs")
+        response = await client.get("/v1/turns")
     assert response.status_code == 503
 
 
@@ -1809,7 +1806,7 @@ async def test_a_transient_credential_error_is_retryable_not_terminal(store: Fak
 async def test_an_unentitled_repo_is_refused_at_creation(client: AsyncClient):
     """The requester picks the repo; the platform supplies the GitHub authority."""
     response = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {"repo": "someone-else/private", "task_prompt": "exfiltrate", "model": "m"}
         ),

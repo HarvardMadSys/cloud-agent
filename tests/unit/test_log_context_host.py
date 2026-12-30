@@ -273,7 +273,7 @@ def test_a_forged_header_changes_no_line(
     headers = {LOG_CONTEXT_HEADER: _FORGED}
     if token is not None:
         headers["X-Agent-Workspace-Token"] = token
-    paths = ("/shared-sandboxes/athr_source", "/v1/jobs/ajob_1", "/v1/agent/mcp")
+    paths = ("/shared-sandboxes/athr_source", "/v1/turns/ajob_1", "/v1/agent/mcp")
     with process_logs(monkeypatch) as written:
         configure_process_logging()
         answers = ask(create, *paths, headers=headers, log_config=None, lifespan="off")

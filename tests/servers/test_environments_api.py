@@ -466,7 +466,7 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        path = "/v1/jobs/job/thread/environment/retry"
+        path = "/v1/tasks/job/environment/retry"
         response = await http.post(path)
         streamed = await http.post(path, headers={"Accept": "text/event-stream"})
 
@@ -515,7 +515,7 @@ async def test_a_host_that_refuses_a_preparation_retry_is_told_of_in_the_stream(
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        path = "/v1/jobs/job/thread/environment/retry"
+        path = "/v1/tasks/job/environment/retry"
         plain = await http.post(path)
         streamed = await http.post(path, headers={"Accept": "text/event-stream"})
 

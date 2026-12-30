@@ -49,7 +49,7 @@ const rows = adminKept('test-rows', async (signal, part: string): Promise<string
   if (!response.ok) throw new Error(`refused ${response.status}`);
   return response.json();
 });
-const change = () => fetchWithAuth('/v1/admin/runner-hosts/one', { method: 'PATCH' });
+const change = () => fetchWithAuth('/v1/admin/hosts/one', { method: 'PATCH' });
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 /** Reads `part` and has it answered with `body`. */

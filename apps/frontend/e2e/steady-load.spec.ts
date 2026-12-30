@@ -85,20 +85,20 @@ for (const size of [
         await page.goto('/other');
         await chooseLevel(page, level);
 
-        await page.route('**/jobs/source/thread?*', async (route) => {
+        await page.route('**/tasks/source?*', async (route) => {
           const response = await route.fetch();
           const thread = await response.json();
           const said = { role: 'assistant', job_id: 'source', created_at: ago(20) };
           thread.messages.push({ ...said, id: 2, content: REPLY });
           await route.fulfill({ response, json: thread });
         });
-        await page.route('**/jobs/source/artifacts/images**', (route) =>
+        await page.route('**/tasks/source/artifacts/images**', (route) =>
           route.fulfill({ json: { images: [] } }),
         );
         let release = () => {};
         const gate = new Promise<void>((resolve) => (release = resolve));
         let reads = 0;
-        await page.route('**/jobs/source/thread/trajectory*', async (route) => {
+        await page.route('**/tasks/source/trajectory*', async (route) => {
           reads += 1;
           if (reads === 1) return route.fallback();
           await gate;

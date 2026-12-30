@@ -82,7 +82,7 @@ async def _pages(store: Storage, *, owner: str, job_id: str) -> tuple[dict[str, 
         read = [
             await client.get(path, headers=ADMIN)
             for path in (
-                f"/v1/jobs/{job_id}/usage",
+                f"/v1/turns/{job_id}/usage",
                 "/v1/usage/tokens?range=7d",
                 "/v1/admin/usage",
             )

@@ -31,6 +31,7 @@ from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import ThreadOfTask, TurnId  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_github_app,
@@ -136,9 +137,9 @@ def _invalid_question() -> HTTPException:
     )
 
 
-@router.get("/threads/{thread_id}/questions", response_model=AgentThreadQuestionsResponse)
+@router.get("/tasks/{task_id}/questions", response_model=AgentThreadQuestionsResponse)
 async def get_thread_questions(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentThreadQuestionsResponse:
@@ -165,9 +166,9 @@ async def get_thread_questions(
         raise _invalid_question() from exc
 
 
-@router.post("/threads/{thread_id}/questions", response_model=AgentQuestionAnswerResponse)
+@router.post("/tasks/{task_id}/questions", response_model=AgentQuestionAnswerResponse)
 async def answer_thread_question(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: AgentQuestionAnswer,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -281,13 +282,13 @@ async def _made_by_key(
 
 
 @router.post(
-    "/threads/{thread_id}/messages",
+    "/tasks/{task_id}/messages",
     response_model=AgentThreadMessageResult,
     status_code=201,
     responses={429: {"description": "The owner has as many turns waiting to start as allowed."}},
 )
 async def submit_thread_message(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     body: AgentThreadMessageCreate,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -469,9 +470,9 @@ async def _submit_message(
     )
 
 
-@router.get("/threads/{thread_id}/messages", response_model=AgentThreadQueueResponse)
+@router.get("/tasks/{task_id}/messages", response_model=AgentThreadQueueResponse)
 async def get_thread_queue(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentThreadQueueResponse:
@@ -503,9 +504,9 @@ async def _waiting_message(
     return next((message for message in messages if message["id"] == message_id), None)
 
 
-@router.patch("/threads/{thread_id}/messages/{message_id}", response_model=AgentThreadMessageResult)
+@router.patch("/tasks/{task_id}/messages/{message_id}", response_model=AgentThreadMessageResult)
 async def edit_thread_message(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     message_id: str,
     body: AgentPendingMessageUpdate,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -569,11 +570,9 @@ async def edit_thread_message(
     )
 
 
-@router.delete(
-    "/threads/{thread_id}/messages/{message_id}", response_model=AgentThreadMessageResult
-)
+@router.delete("/tasks/{task_id}/messages/{message_id}", response_model=AgentThreadMessageResult)
 async def delete_thread_message(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     message_id: str,
     revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -648,11 +647,11 @@ async def _hand_over_in_order(
 
 
 @router.post(
-    "/threads/{thread_id}/messages/{message_id}/send-now",
+    "/tasks/{task_id}/messages/{message_id}/send-now",
     response_model=AgentThreadMessageResult,
 )
 async def send_pending_message_now(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     message_id: str,
     body: AgentPendingMessageSendNow,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -763,9 +762,9 @@ async def send_pending_message_now(
     return result
 
 
-@router.post("/threads/{thread_id}/queue/resume", response_model=AgentThreadMessageResult)
+@router.post("/tasks/{task_id}/queue/resume", response_model=AgentThreadMessageResult)
 async def resume_thread_queue(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     # A 503 while the App cannot be loaded, since this asks for a turn now.
@@ -786,7 +785,7 @@ async def resume_thread_queue(
 
 
 @router.post(
-    "/jobs/{job_id}/fork",
+    "/turns/{turn_id}/fork",
     response_model=AgentForkResponse,
     status_code=201,
     responses={
@@ -801,7 +800,7 @@ async def resume_thread_queue(
     },
 )
 async def fork_agent_job(
-    job_id: str,
+    job_id: TurnId,
     request: Request,
     body: AgentForkRequest | None = None,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),

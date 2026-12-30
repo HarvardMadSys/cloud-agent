@@ -244,7 +244,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
           }),
         }),
       );
-      await page.route('**/api/v1/jobs', async (route) => {
+      await page.route('**/api/v1/tasks', async (route) => {
         if (route.request().method() !== 'POST') return route.continue();
         jobs.push(route.request().postDataJSON());
         // Captured, not run: no upstream provider is fabricated here.

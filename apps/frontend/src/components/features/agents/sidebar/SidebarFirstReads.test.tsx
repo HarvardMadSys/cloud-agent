@@ -103,10 +103,10 @@ beforeEach(() => {
       return new Response(
         new ReadableStream<Uint8Array>({ start: (stream) => void connected.push(stream) }),
       );
-    if (pathname.endsWith('/projects') || pathname.endsWith('/conversations')) {
+    if (pathname.endsWith('/task-groups') || pathname.endsWith('/search/tasks')) {
       lists.push(pathname);
       if (instead) return instead(init);
-      if (pathname.endsWith('/projects')) return json({ projects: [project] });
+      if (pathname.endsWith('/task-groups')) return json({ projects: [project] });
       const pinned = searchParams.get('pinned') === 'true';
       return json({ conversations: pinned ? [conversation] : [], next_cursor: null });
     }

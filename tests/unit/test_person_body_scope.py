@@ -194,7 +194,7 @@ def test_every_body_the_application_takes_is_a_persons_or_a_machines():
         if isinstance(route, HostBodyLimitRoute) or (method, path) in _MACHINE_BODIES
     }
     # The walk is not answering an empty question.
-    assert {("POST", "/v1/auth/signup"), ("POST", "/v1/waitlist"), ("POST", "/v1/jobs")} <= (
+    assert {("POST", "/v1/auth/signup"), ("POST", "/v1/waitlist"), ("POST", "/v1/tasks")} <= (
         checked
     )
     assert {("POST", "/v1/agent/host/heartbeat"), *_MACHINE_BODIES} <= machines

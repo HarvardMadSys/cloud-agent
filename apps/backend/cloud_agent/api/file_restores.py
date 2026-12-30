@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import TurnOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.workspace.chat_workspace import (
@@ -181,9 +182,9 @@ def _parts(changes: FileChanges) -> tuple[ChangedFiles, ...]:
     return changes.returns, changes.changes, changes.goes, changes.left_alone
 
 
-@router.get("/jobs/{job_id}/files/restore", response_model=FileChanges)
+@router.get("/tasks/{task_id}/files/restore", response_model=FileChanges)
 async def preview_file_restore(
-    job_id: str,
+    job_id: TurnOfTask,
     reverses: str | None = Query(None, max_length=64, description="A restore to undo instead."),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -205,9 +206,9 @@ async def preview_file_restore(
     return FileChanges.model_validate(answer)
 
 
-@router.post("/jobs/{job_id}/files/restore", response_model=FileRestore)
+@router.post("/tasks/{task_id}/files/restore", response_model=FileRestore)
 async def restore_files(
-    job_id: str,
+    job_id: TurnOfTask,
     body: FileRestoreRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -287,9 +288,9 @@ async def restore_files(
     return _view(finished)
 
 
-@router.get("/jobs/{job_id}/files/restores", response_model=FileRestoreList)
+@router.get("/tasks/{task_id}/files/restores", response_model=FileRestoreList)
 async def list_file_restores(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),

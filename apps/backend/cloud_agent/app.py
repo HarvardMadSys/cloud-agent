@@ -41,10 +41,10 @@ _NO_STORE_PREFIXES = (
     "/v1/insights",
     "/v1/profile",
     "/v1/config",
+    "/v1/task-groups",
     "/v1/projects",
-    "/v1/named-projects",
     "/v1/skills",
-    "/v1/conversations/read-receipts",
+    "/v1/read-receipts",
 )
 
 

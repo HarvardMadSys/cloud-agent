@@ -13,8 +13,8 @@ export const OPENING_READ_LOST_MS = 10_000;
  * turns with their usage, waiting messages and questions. That mends no other read.
  */
 const READ_AGAIN = new RegExp(
-  '^/v1/(conversations|projects|notifications/state|jobs/[^/?]+(/usage|/thread)?|' +
-    'threads/[^/]+/(messages|questions))([?]|$)',
+  '^/v1/(search/tasks|task-groups|notifications/state|turns/[^/?]+(/usage)?|' +
+    'tasks/[^/?]+(/messages|/questions)?)([?]|$)',
 );
 
 let opening = true;

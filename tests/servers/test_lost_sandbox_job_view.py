@@ -50,7 +50,7 @@ async def test_a_lost_group_reads_as_a_lost_session_and_refuses_the_next_message
     job_id = await _create_job(client)
     _settled_turn(store, job_id, group_state="lost")
 
-    detail = await client.get(f"/v1/jobs/{job_id}")
+    detail = await client.get(f"/v1/turns/{job_id}")
     follow_up = await _send(client, store, job_id, {"prompt": "Carry on"})
 
     assert detail.json()["native_state"] == "lost"
@@ -69,7 +69,7 @@ async def test_a_stopped_group_keeps_its_members_ready_session(
     job_id = await _create_job(client)
     _settled_turn(store, job_id, group_state="stopped")
 
-    detail = await client.get(f"/v1/jobs/{job_id}")
+    detail = await client.get(f"/v1/turns/{job_id}")
 
     assert detail.json()["native_state"] == "ready"
     assert detail.json()["native_fork_available"] is True

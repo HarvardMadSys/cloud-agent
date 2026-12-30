@@ -15,7 +15,6 @@ from cloud_agent.api._project_filter import (
 )
 from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
@@ -30,14 +29,6 @@ from cloud_agent.schemas.conversations import (
     AgentReadReceipt,
     AgentReadReceiptsRequest,
     AgentReadReceiptsResponse,
-    AgentSessionArchiveRequest,
-    AgentSessionArchiveResponse,
-    AgentSessionDeleteResponse,
-    AgentSessionListResponse,
-    AgentSessionResponse,
-    AgentSessionSelection,
-    AgentSessionState,
-    AgentThreadArchiveResponse,
 )
 
 if TYPE_CHECKING:
@@ -49,97 +40,7 @@ router = APIRouter(prefix="/v1", dependencies=[Depends(never_cached)])
 logger = get_logger("cloud_agent.api.routes")
 
 
-@router.get("/sessions", response_model=AgentSessionListResponse)
-async def list_agent_sessions(
-    limit: int = Query(50, ge=1, le=200),
-    archived: bool = Query(False),
-    include_summary: bool = Query(True),
-    cursor: str | None = Query(None, max_length=1024),
-    search: str | None = Query(None, max_length=200, pattern=r"^[^\x00]*$"),
-    repo: str | None = Query(None, pattern=REPO_PATTERN, max_length=140),
-    project_id: ProjectIdFilter = None,
-    temporary: TemporaryFilter = False,
-    state: AgentSessionState | None = Query(None),
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentSessionListResponse:
-    """Search complete conversations by stable title, project and display state."""
-    require_single_project_filter(repo, temporary, project_id)
-    job_store = require_store(store)
-    try:
-        result = await job_store.conversation_queries.list_sessions(
-            user_id=user["user_id"],
-            archived=archived,
-            limit=limit,
-            cursor=cursor,
-            search=(search.strip() or None) if search is not None else None,
-            repo=repo,
-            **({"project_id": project_id} if project_id is not None else {}),
-            state=state,
-            include_summary=include_summary,
-            temporary=temporary,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return AgentSessionListResponse(
-        sessions=[
-            AgentSessionResponse(
-                thread_id=session["thread_id"],
-                title=session["title"],
-                archived_at=_iso(session["archived_at"]),
-                job=_job_response(session["job"]),
-                can_delete=session["can_delete"],
-            )
-            for session in result["sessions"]
-        ],
-        total=result["total"],
-        next_cursor=result["next_cursor"],
-        projects=result["projects"],
-    )
-
-
-@router.post("/sessions/archive", response_model=AgentSessionArchiveResponse)
-async def archive_agent_sessions(
-    body: AgentSessionArchiveRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentSessionArchiveResponse:
-    """Archive or unarchive an explicit owner-selected snapshot atomically."""
-    result = await require_store(store).conversation_commands.set_sessions_archived(
-        thread_ids=body.thread_ids, user_id=user["user_id"], archived=body.archived
-    )
-    return AgentSessionArchiveResponse(
-        sessions=[
-            AgentThreadArchiveResponse(
-                thread_id=session["thread_id"],
-                archived=body.archived,
-                archived_at=_iso(session["archived_at"]),
-            )
-            for session in result["sessions"]
-        ]
-    )
-
-
-@router.post("/sessions/delete", response_model=AgentSessionDeleteResponse)
-async def delete_agent_sessions(
-    body: AgentSessionSelection,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: Storage | None = Depends(get_storage),
-) -> AgentSessionDeleteResponse:
-    """Permanently hide sessions from their owner, retaining audit data."""
-    job_store = require_store(store)
-    result = await job_store.conversation_commands.delete_sessions(
-        thread_ids=body.thread_ids, user_id=user["user_id"]
-    )
-    await close_released_residencies(
-        job_store,
-        result.get("released_residencies") or [],
-        result.get("stopping_turns") or [],
-    )
-    return AgentSessionDeleteResponse(thread_ids=result["thread_ids"])
-
-
-@router.get("/conversations/read-receipts", response_model=AgentReadReceiptsResponse)
+@router.get("/read-receipts", response_model=AgentReadReceiptsResponse)
 async def list_agent_read_receipts(
     cursor: int | None = Query(None, ge=0, le=9223372036854775807),
     limit: int = Query(READ_RECEIPT_BATCH_SIZE, ge=1, le=READ_RECEIPT_BATCH_SIZE),
@@ -153,7 +54,7 @@ async def list_agent_read_receipts(
     return AgentReadReceiptsResponse(user_id=user["user_id"], **page)
 
 
-@router.post("/conversations/read-receipts", response_model=AgentReadReceiptsResponse)
+@router.post("/read-receipts", response_model=AgentReadReceiptsResponse)
 async def merge_agent_read_receipts(
     body: AgentReadReceiptsRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -207,7 +108,7 @@ async def get_agent_notification_state(
     )
 
 
-@router.get("/conversations", response_model=AgentConversationListResponse)
+@router.get("/search/tasks", response_model=AgentConversationListResponse)
 async def list_agent_conversations(
     q: str = Query("", max_length=200),
     repo: str | None = Query(None, pattern=REPO_PATTERN, max_length=140),
@@ -252,7 +153,7 @@ async def list_agent_conversations(
     )
 
 
-@router.get("/projects", response_model=AgentProjectListResponse)
+@router.get("/task-groups", response_model=AgentProjectListResponse)
 async def list_agent_projects(
     archived: bool = Query(False),
     user: dict[str, Any] = Depends(require_agent_owner),

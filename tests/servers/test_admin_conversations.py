@@ -23,7 +23,7 @@ from cloud_agent.schemas.admin_conversations import (
 )
 from cloud_agent.schemas.admin_observability import RunFilters
 
-PREFIX = "/v1/admin/conversations"
+PREFIX = "/v1/admin/tasks"
 
 
 def conversation():

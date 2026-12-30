@@ -40,6 +40,7 @@ from cloud_agent.api._owner_auth import (
 )
 from cloud_agent.api._sensitive_routes import never_cached, no_store
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
+from cloud_agent.api._task_ids import TurnOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import as_http_exception, typed_error
 from cloud_agent.api.services import ApiServices
@@ -361,9 +362,9 @@ def _settle_failed_file_read(
         )
 
 
-@router.get("/jobs/{job_id}/files", response_model=AgentWorkspaceResponse)
+@router.get("/tasks/{task_id}/files", response_model=AgentWorkspaceResponse)
 async def get_agent_job_workspace_file(
-    job_id: str,
+    job_id: TurnOfTask,
     request: Request,
     path: str = Query("", max_length=4096),
     editing: bool = Query(
@@ -434,9 +435,9 @@ def _archive_filename(job: JobRow) -> tuple[str, str]:
     return fallback, f"{title}.tar.gz" if title else fallback
 
 
-@router.get("/jobs/{job_id}/workspace/archive")
+@router.get("/tasks/{task_id}/workspace/archive")
 async def download_agent_job_workspace(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
@@ -520,9 +521,9 @@ def _read_failure(exc: SandboxManagerError, workspace: ChatWorkspace) -> Refused
     return host_failure(exc)
 
 
-@router.get("/jobs/{job_id}/files/image")
+@router.get("/tasks/{task_id}/files/image")
 async def get_agent_job_workspace_image(
-    job_id: str,
+    job_id: TurnOfTask,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -572,9 +573,9 @@ def _file_response(body: dict[str, Any], safe_path: str) -> Response:
     )
 
 
-@router.get("/jobs/{job_id}/files/download")
+@router.get("/tasks/{task_id}/files/download")
 async def download_agent_job_workspace_file(
-    job_id: str,
+    job_id: TurnOfTask,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -598,9 +599,9 @@ async def download_agent_job_workspace_file(
     return _file_response(body, safe_path)
 
 
-@router.get("/jobs/{job_id}/artifacts/images", response_model=AgentWorkspaceImagesResponse)
+@router.get("/tasks/{task_id}/artifacts/images", response_model=AgentWorkspaceImagesResponse)
 async def list_agent_job_artifact_images(
-    job_id: str,
+    job_id: TurnOfTask,
     since: float = Query(0.0, ge=0.0),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -625,7 +626,7 @@ async def list_agent_job_artifact_images(
 
 
 async def write_agent_job_workspace_file(
-    job_id: str,
+    job_id: TurnOfTask,
     body: AgentWorkspaceWriteRequest,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -674,7 +675,7 @@ async def write_agent_job_workspace_file(
 
 
 router.add_api_route(
-    "/jobs/{job_id}/files",
+    "/tasks/{task_id}/files",
     write_agent_job_workspace_file,
     methods=["PUT"],
     response_model=AgentWorkspaceResponse,
@@ -748,11 +749,11 @@ async def _create_terminal(
 
 
 @router.post(
-    "/jobs/{job_id}/terminals",
+    "/tasks/{task_id}/terminals",
     response_model=AgentTerminalSessionResponse,
 )
 async def create_agent_job_terminal(
-    job_id: str,
+    job_id: TurnOfTask,
     request: Request,
     body: AgentTerminalSessionCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -780,9 +781,9 @@ async def create_agent_job_terminal(
     return no_store(JSONResponse(answer))
 
 
-@router.post("/jobs/{job_id}/kept-sign-in", response_model=AgentKeptSignInResponse)
+@router.post("/tasks/{task_id}/kept-sign-in", response_model=AgentKeptSignInResponse)
 async def keep_agent_job_sign_in(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
@@ -814,11 +815,11 @@ async def keep_agent_job_sign_in(
 
 
 @router.get(
-    "/jobs/{job_id}/terminals",
+    "/tasks/{task_id}/terminals",
     response_model=AgentTerminalSessionListResponse,
 )
 async def list_agent_job_terminals(
-    job_id: str,
+    job_id: TurnOfTask,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -1013,9 +1014,9 @@ async def _attach_terminal_stream(
             raise
 
 
-@router.get("/jobs/{job_id}/terminals/{terminal_id}/stream")
+@router.get("/tasks/{task_id}/terminals/{terminal_id}/stream")
 async def stream_agent_job_terminal(
-    job_id: str,
+    job_id: TurnOfTask,
     request: Request,
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     after: int = Query(0, ge=0, le=2**63 - 1),
@@ -1075,9 +1076,9 @@ def _naming_terminal(exc: Refused | Unavailable, terminal_id: str) -> HTTPExcept
     return answer
 
 
-@router.post("/jobs/{job_id}/terminals/open")
+@router.post("/tasks/{task_id}/terminals/open")
 async def open_agent_job_terminal(
-    job_id: str,
+    job_id: TurnOfTask,
     request: Request,
     body: AgentTerminalSessionCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -1134,11 +1135,11 @@ async def open_agent_job_terminal(
 
 
 @router.post(
-    "/jobs/{job_id}/terminals/{terminal_id}/input",
+    "/tasks/{task_id}/terminals/{terminal_id}/input",
     response_model=AgentTerminalSessionResponse,
 )
 async def write_agent_job_terminal_input(
-    job_id: str,
+    job_id: TurnOfTask,
     body: AgentTerminalSessionInputRequest,
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -1163,11 +1164,11 @@ async def write_agent_job_terminal_input(
 
 
 @router.post(
-    "/jobs/{job_id}/terminals/{terminal_id}/resize",
+    "/tasks/{task_id}/terminals/{terminal_id}/resize",
     response_model=AgentTerminalSessionResponse,
 )
 async def resize_agent_job_terminal(
-    job_id: str,
+    job_id: TurnOfTask,
     body: AgentTerminalSessionResizeRequest,
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -1192,11 +1193,11 @@ async def resize_agent_job_terminal(
 
 
 @router.delete(
-    "/jobs/{job_id}/terminals/{terminal_id}",
+    "/tasks/{task_id}/terminals/{terminal_id}",
     response_model=AgentTerminalSessionResponse,
 )
 async def delete_agent_job_terminal(
-    job_id: str,
+    job_id: TurnOfTask,
     terminal_id: str = Path(..., pattern=_TERMINAL_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -1252,9 +1253,9 @@ async def _agent_job_git_workspace(
         raise host_failure(exc) from exc
 
 
-@router.get("/jobs/{job_id}/git/metadata", response_model=AgentGitWorkspaceMetadataResponse)
+@router.get("/tasks/{task_id}/git/metadata", response_model=AgentGitWorkspaceMetadataResponse)
 async def get_agent_job_git_workspace_metadata(
-    job_id: str,
+    job_id: TurnOfTask,
     changes_limit: int | None = Query(
         None,
         ge=0,
@@ -1278,9 +1279,9 @@ async def get_agent_job_git_workspace_metadata(
     return AgentGitWorkspaceMetadataResponse.model_validate(result)
 
 
-@router.get("/jobs/{job_id}/git", response_model=AgentGitWorkspaceResponse)
+@router.get("/tasks/{task_id}/git", response_model=AgentGitWorkspaceResponse)
 async def get_agent_job_git_workspace(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
@@ -1295,9 +1296,9 @@ async def get_agent_job_git_workspace(
     return AgentGitWorkspaceResponse.model_validate(result)
 
 
-@router.get("/jobs/{job_id}/git/file")
+@router.get("/tasks/{task_id}/git/file")
 async def download_agent_job_base_file(
-    job_id: str,
+    job_id: TurnOfTask,
     path: str = Query(..., min_length=1, max_length=4096),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),

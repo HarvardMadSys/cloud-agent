@@ -27,7 +27,7 @@ export type SideChatApi = ApiSchemas['AgentSideChat'];
 /** The side chats of a conversation, the one last active first. */
 export async function listSideChats(threadId: string): Promise<SideChatApi[]> {
   const answer = await requestJson<ApiSchemas['AgentSideChatsResponse']>(
-    `/v1/threads/${encodeURIComponent(threadId)}/side-chats`,
+    `/v1/tasks/${encodeURIComponent(threadId)}/side-chats`,
   );
   return answer.side_chats;
 }
@@ -54,7 +54,7 @@ export async function listAgentConversations(
   } = {},
   signal?: AbortSignal,
 ): Promise<{ conversations: AgentConversationApi[]; next_cursor: string | null }> {
-  const path = withQuery('/v1/conversations', {
+  const path = withQuery('/v1/search/tasks', {
     limit: options.limit ?? 50,
     q: options.q,
     ...repoQuery(options.repo),
@@ -72,7 +72,7 @@ export async function listAgentProjects(
   archived = false,
   signal?: AbortSignal,
 ): Promise<AgentProjectApi[]> {
-  const path = `/v1/projects${archived ? '?archived=true' : ''}`;
+  const path = `/v1/task-groups${archived ? '?archived=true' : ''}`;
   return (await requestJson<{ projects: AgentProjectApi[] }>(path, { signal })).projects;
 }
 
@@ -87,7 +87,7 @@ export async function getAgentJobThread(
   jobId: string,
   options: ThreadHistoryOptions = {},
 ): Promise<AgentThreadApi | null> {
-  const path = withQuery(`/v1/jobs/${encodeURIComponent(jobId)}/thread`, { ...options });
+  const path = withQuery(`/v1/tasks/${encodeURIComponent(jobId)}`, { ...options });
   const resp = await fetchWithAuth(path);
   if (resp.status === 404) return null;
   return jsonOrThrow<AgentThreadApi>(resp);
@@ -97,7 +97,7 @@ export async function getAgentThreadStats(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<AgentThreadStatsApi | null> {
-  return getJsonOrNull(`/v1/jobs/${encodeURIComponent(jobId)}/thread/stats`, signal);
+  return getJsonOrNull(`/v1/tasks/${encodeURIComponent(jobId)}/stats`, signal);
 }
 
 export async function getAgentThreadMessage(
@@ -106,6 +106,6 @@ export async function getAgentThreadMessage(
   offset: number,
 ): Promise<AgentThreadMessageApi> {
   return requestJson(
-    `/v1/jobs/${encodeURIComponent(jobId)}/thread/messages/${messageId}?offset=${offset}`,
+    `/v1/tasks/${encodeURIComponent(jobId)}/transcript/${messageId}?offset=${offset}`,
   );
 }
