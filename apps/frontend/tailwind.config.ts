@@ -1,6 +1,7 @@
 import type { Config } from 'tailwindcss';
 import plugin from 'tailwindcss/plugin';
 import { COMPACT_QUERY, PHONE_QUERY } from './src/lib/phoneQuery';
+import { READY } from './src/design/tokens/ready';
 import { COLORS } from './src/design/tokens/tailwindColors';
 
 export default {
@@ -94,6 +95,7 @@ export default {
     },
   },
   plugins: [
+    plugin(({ addVariant }) => addVariant('ready', READY)),
     // After a control's own classes and before `sm:`, which a phone on its side has too.
     plugin(({ addVariant }) => {
       addVariant('compact', `@media ${COMPACT_QUERY}`);

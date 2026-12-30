@@ -12,6 +12,7 @@ elsewhere, greys included, apart from drawings.
 | A shadow                                                                                            | `tokens/shadows.css`                                                                    |
 | A duration, an easing, how far things move                                                          | `tokens/motion.css`, repeated for script in `lib/motion.ts`                             |
 | Edges of a phone's screen                                                                           | `tokens/edges.css`                                                                      |
+| Which controls answer the pointer: `ready:hover:`                                                   | `tokens/ready.ts`                                                                       |
 | The look of buttons, fields, dialogs and other classes shared by pages                              | the file of that name in `styles/`                                                      |
 | A typeface                                                                                          | `styles/fonts.css`, `fonts/`, `app/layout.tsx` and `fontFamily` in `tailwind.config.ts` |
 

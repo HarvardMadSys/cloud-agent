@@ -86,7 +86,7 @@ export function ContextBar({
               title={chip.title}
               disabled={disabled}
               onClick={chip.onOpen}
-              className={`ui-focus-ring ui-press-wide ${PHONE_REACH} h-full rounded-md hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 ${TEXT}`}
+              className={`ui-focus-ring ui-press-wide ${PHONE_REACH} h-full rounded-md ready:hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 ${TEXT}`}
             >
               <ChipText chip={chip} />
             </button>
@@ -108,7 +108,7 @@ export function ContextBar({
                 removed.current = { key: chip.key, index: removable.indexOf(chip) };
                 chip.onRemove?.();
               }}
-              className={`ui-focus-ring inline-flex h-full w-6 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:text-foreground disabled:opacity-50 ui-button-held ${PHONE_REACH} [@media(pointer:coarse)]:w-11`}
+              className={`ui-focus-ring inline-flex h-full w-6 shrink-0 items-center justify-center rounded-md text-muted ui-press ready:hover:text-foreground disabled:opacity-50 ui-button-held ${PHONE_REACH} [@media(pointer:coarse)]:w-11`}
             >
               <CloseIcon size={12} />
             </button>
