@@ -1,7 +1,4 @@
 export const environmentEn = {
-  'environment.title': 'Environment',
-  'environment.configure': 'Configure environment',
-  'environment.new': 'New environment',
   'environment.loading': 'Loading…',
   'environment.loadFailed':
     'Environments could not be loaded. You can still run the task with the repository default, or retry.',
