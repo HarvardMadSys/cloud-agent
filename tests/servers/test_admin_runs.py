@@ -44,7 +44,7 @@ PATHS = [
 
 
 def _admin_run_row() -> dict:
-    """One run row in the shape ``AdminRunQueries.list_runs`` returns."""
+    """One run row in the shape ``Storage.admin_runs.list_runs`` returns."""
     return {
         "id": "ajob_other",
         "thread_id": "athr_other",

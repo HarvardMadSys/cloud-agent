@@ -11,6 +11,7 @@ from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._trajectory_views import trajectory_fields
 from cloud_agent.api.deps import (
     get_owner_directory,
+    get_required_storage,
     get_storage,
     require_store,
     verify_admin_access,
@@ -44,7 +45,6 @@ from cloud_agent_shared.turn_resources import summarize_turn_resources
 
 if TYPE_CHECKING:
     from cloud_agent.domain.trajectory import AttemptTrajectory
-    from cloud_agent.ports.admin_queries import AdminRunQueries
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
@@ -53,15 +53,8 @@ logger = get_logger(__name__)
 router = admin_router("/admin/agent/runs")
 
 
-def get_admin_run_queries(
-    store: Storage | None = Depends(get_storage),
-) -> AdminRunQueries:
-    """Expose only purpose-built projections to the default admin routes."""
-    return require_store(store).admin_runs
-
-
-async def _run(queries: AdminRunQueries, job_id: str) -> dict[str, Any]:
-    row = await queries.get_run(job_id)
+async def _run(store: Storage, job_id: str) -> dict[str, Any]:
+    row = await store.admin_runs.get_run(job_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Run not found.")
     return row
@@ -80,7 +73,7 @@ async def list_admin_runs(
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(50, ge=1, le=200),
     _admin: str = Depends(verify_admin_access),
-    queries: AdminRunQueries = Depends(get_admin_run_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminRunList:
     """List metadata across owners in a bounded, creation-time window."""
     filters = RunFilters(
@@ -91,7 +84,7 @@ async def list_admin_runs(
         since, until = resolve_run_window(since=since, until=until, cursor=parsed)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return await queries.list_runs(
+    return await store.admin_runs.list_runs(
         filters=filters, since=since, until=until, cursor=parsed, limit=limit
     )
 
@@ -107,7 +100,7 @@ async def count_admin_runs(
     host: str | None = Query(None, max_length=256),
     step_hours: int = Query(6, ge=1, le=24 * 7),
     _admin: str = Depends(verify_admin_access),
-    queries: AdminRunQueries = Depends(get_admin_run_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminRunCounts:
     """Count the turns of the list by when they were created, and how many of them failed.
 
@@ -121,7 +114,7 @@ async def count_admin_runs(
         check_run_steps(since=since, until=until, step_hours=step_hours)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return await queries.count_runs(
+    return await store.admin_runs.count_runs(
         filters=filters, since=since, until=until, step_hours=step_hours
     )
 
@@ -135,7 +128,7 @@ async def get_admin_run(
 ) -> AdminRunDetail:
     """Read a turn's metadata and its agent's usage report; never its stored failure message."""
     store = require_store(storage)
-    run = await _run(store.admin_runs, job_id)
+    run = await _run(store, job_id)
     attempts = await store.trajectories.turn(job_id)
     reason = run.get("failure_reason")
     wait = await turn_wait(store.host_pool, owners, job_id=job_id, state=run["state"])

@@ -104,7 +104,6 @@ if TYPE_CHECKING:
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.admin_queries import (
-        AdminRunQueries,
         AdminUsageQueries,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -207,7 +206,7 @@ class Storage:
         self.admin_credentials = PostgresAdminCredentialQueries(pool)
         self.admin_database = PostgresAdminDatabaseQueries(pool)
         self.admin_overview = PostgresAdminOverviewQueries(pool)
-        self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
+        self.admin_runs = PostgresAdminRunQueries(pool)
         self.admin_sandboxes = PostgresAdminSandboxQueries(pool)
         self.admin_startups = PostgresAdminStartupQueries(pool)
         self.admin_usage: AdminUsageQueries = PostgresAdminUsageQueries(pool)

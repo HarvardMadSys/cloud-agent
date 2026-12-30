@@ -19,12 +19,6 @@ if TYPE_CHECKING:
     from datetime import date, datetime
 
     from cloud_agent.domain.usage_sums import AdminUsageAggregate, BucketSize
-    from cloud_agent.schemas.admin_observability import (
-        AdminRunCounts,
-        AdminRunList,
-        RunCursor,
-        RunFilters,
-    )
 
 
 class UsageQueryUnavailable(Exception):
@@ -56,49 +50,6 @@ class SummedUsage:
     total: AdminUsageAggregate
     #: A key without turns is absent. None is the key of turns that have none.
     by: Mapping[UsageKey, Mapping[str | None, AdminUsageAggregate]]
-
-
-class AdminRunQueries(Protocol):
-    """Content-free run metadata and attempts."""
-
-    async def list_runs(
-        self,
-        *,
-        filters: RunFilters,
-        since: datetime,
-        until: datetime,
-        cursor: RunCursor | None,
-        limit: int,
-    ) -> AdminRunList:
-        """A creation-time window of runs and a keyset page within it.
-
-        A Fork's copies of its source's turns are left out: they never ran.
-        ``Storage.admin_conversations.detail`` returns them.
-        """
-        ...
-
-    async def count_runs(
-        self, *, filters: RunFilters, since: datetime, until: datetime, step_hours: int
-    ) -> AdminRunCounts:
-        """Count the runs that :meth:`list_runs` lists, by the step they were created in.
-
-        Steps are counted from midnight UTC, so one of 24 hours is a UTC day.
-        """
-        ...
-
-    async def get_run(self, job_id: str) -> dict[str, Any] | None:
-        """Fetch the list's metadata fields, the session's sandbox and a failure's reason name.
-
-        Never SELECT *, and never a failure's stored message. For a failed turn
-        the reason is the name of the first failure pattern its stored message
-        matches, and the exit code the message names; the message itself stays
-        in the database (:mod:`cloud_agent.domain.turn_failures`).
-        """
-        ...
-
-    async def attempts(self, job_id: str) -> list[dict[str, Any]]:
-        """Read execution identities and their server names, without credentials or failure text."""
-        ...
 
 
 class AdminUsageQueries(Protocol):
