@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { tellNimbo } from '@/components/features/profile/nimboNews';
 import {
   cancelPreTaskSignIn,
   completePreTaskSignIn,
@@ -72,6 +73,7 @@ export function PreTaskSignInDialog({
     setError(null);
 
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
+    let kept = false;
 
     void (async () => {
       try {
@@ -113,6 +115,7 @@ export function PreTaskSignInDialog({
         }
 
         setStatus('done');
+        kept = true;
         notifyKeptSignInsChanged();
         onSignedInRef.current?.(runtime);
         closeTimer = setTimeout(() => onCloseRef.current(), 900);
@@ -136,6 +139,8 @@ export function PreTaskSignInDialog({
       if (closeTimer) clearTimeout(closeTimer);
       controller.abort();
       cancelActive(runtime);
+      // Once the dialog has gone, by itself or not: Nimbo may be right behind it.
+      if (kept) tellNimbo({ kind: 'plan', runtime, account });
     };
   }, [runtime, agent, account, attempt, cancelActive]);
 
