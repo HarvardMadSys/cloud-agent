@@ -8,12 +8,10 @@ until its next successful read. Before the first read the answer is "maybe".
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import TYPE_CHECKING
 
-
-class _Accounts(Protocol):
-    async def running_turn_exceptions_exist(self) -> bool: ...
-
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 _may_exist = True
 #: Counts the exceptions this process saved, so a read that began before one
@@ -33,11 +31,11 @@ def running_turn_exception_saved() -> None:
     _may_exist = True
 
 
-async def refresh_running_turn_exceptions(accounts: _Accounts) -> None:
+async def refresh_running_turn_exceptions(store: Storage) -> None:
     """Read the answer again; a failed read raises and keeps the last one."""
     global _may_exist
     saved = _saved
-    exist = await accounts.running_turn_exceptions_exist()
+    exist = await store.local_accounts.running_turn_exceptions_exist()
     if saved == _saved:
         _may_exist = exist
 
