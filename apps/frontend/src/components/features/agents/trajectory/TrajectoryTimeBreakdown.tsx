@@ -1,9 +1,9 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { LiveDot } from '@/components/ui/LiveDot';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import { TIME_SWATCH } from '@/design/colors/trajectory';
-import { LiveDot } from './OverviewStrip';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**
@@ -57,7 +57,7 @@ export function TrajectoryTimeBreakdown() {
             >
               <span className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums">
                 {execution}
-                {live ? <LiveDot /> : null}
+                {live ? <LiveDot data-live-dot="" size="sm" /> : null}
               </span>
             </Fact>
           </Facts>

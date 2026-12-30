@@ -226,7 +226,7 @@ export function Attention({
               type="button"
               onClick={row.onClick}
               disabled={!row.onClick}
-              className="ui-focus-ring flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[12px] enabled:hover:bg-surface-hover disabled:cursor-default"
+              className="ui-focus-ring flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-[12px] ready:hover:bg-surface-hover disabled:cursor-default"
             >
               <span className="w-20 shrink-0 text-[12px] text-secondary">{row.label}</span>
               <span className="min-w-0 flex-1 truncate font-mono text-foreground">{row.value}</span>

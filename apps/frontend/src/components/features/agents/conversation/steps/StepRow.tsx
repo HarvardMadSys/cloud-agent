@@ -6,6 +6,7 @@
 import { memo, useId, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { LiveDot } from '@/components/ui/LiveDot';
 import { formatDuration } from '@/lib/metricFormat';
 import type { LiveTool } from '../../types';
 import { FailedMark, ToolIcon } from '../activityIcons';
@@ -16,14 +17,7 @@ import { ActivityTimer } from '../LiveAgentStatus';
 import { OverlaidAnchors } from '../StatusRows';
 import { useRowDisclosure } from './rowDisclosure';
 import { StepEvidence } from './StepEvidence';
-import {
-  EVIDENCE_GROUND,
-  EVIDENCE_PLACE,
-  FAILED_INK,
-  RunningDot,
-  STEP_RESULT,
-  StepHeader,
-} from './StepHeader';
+import { EVIDENCE_GROUND, EVIDENCE_PLACE, FAILED_INK, STEP_RESULT, StepHeader } from './StepHeader';
 import { readStep, type StepReading } from './stepReading';
 import type { InspectCall, StepChatRow } from './types';
 
@@ -42,7 +36,7 @@ export interface StepRowProps {
 
 function StepMark({ reading: { running, failed, icon } }: { reading: StepReading }) {
   const t = useT();
-  if (running) return <RunningDot />;
+  if (running) return <LiveDot data-running="" />;
   if (!failed) return <ToolIcon kind={icon} />;
   return (
     // As large as the icon it takes the place of.

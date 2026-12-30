@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Button } from '@/components/ui/Button';
 import { failure, say } from '@/lib/i18n/translate';
 import type { AttemptLog } from '@/lib/api/agents/spans';
 import { useAction } from '@/lib/useAction';
@@ -31,15 +32,14 @@ export function RunRawTab({
             number: turnNo,
           })}
         </p>
-        <button
-          type="button"
+        <Button
+          size="compact"
+          busy={busy}
           disabled={attempts.length === 0}
-          aria-disabled={busy || undefined}
           onClick={() => void run(() => saveLog(attempts, `run-${turnNo}-log.ndjson`, t))}
-          className="ui-button ui-button-secondary ui-button-compact ui-button-held"
         >
           {t(busy ? 'taskActions.downloadingLog' : 'stepDetails.download')}
-        </button>
+        </Button>
       </div>
       {error ? (
         <ErrorText role="alert" className="text-[12px]">
