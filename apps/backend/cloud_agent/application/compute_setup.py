@@ -38,12 +38,12 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.domain.compute_values import AutomaticDeploymentSetup, SetupMachine
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.providers.compute.compute_secrets import (
         ComputeSecretResolver,
         ComputeSecretStore,
     )
     from cloud_agent.providers.compute.setup_tunnels import SshTunnelSetup
+    from cloud_agent.storage.assembly import Storage
 
 #: The model-tunnel's alias and port on the group bridges, from the host Compose file.
 _SANDBOX_MODEL_RELAY_URL = "http://agent-models:8000"
@@ -206,7 +206,7 @@ class AutomaticComputeSetup:
     def __init__(
         self,
         *,
-        repository: ComputeResourceRepository,
+        store: Storage,
         secrets: ComputeSecretStore,
         resolver: ComputeSecretResolver,
         tunnels: SshTunnelSetup,
@@ -215,7 +215,7 @@ class AutomaticComputeSetup:
             find_published_sandbox_image
         ),
     ) -> None:
-        self.repository = repository
+        self.repository = store.compute_resources
         self.published_sandbox_image = published_sandbox_image
         self.secrets = secrets
         self.resolver = resolver
