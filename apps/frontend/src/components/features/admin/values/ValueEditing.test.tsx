@@ -45,7 +45,9 @@ const editor = (props: Partial<Parameters<typeof Editor>[0]> = {}) => {
 const type = (name: string, value: string) =>
   fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
 
-afterEach(() => {
+afterEach(async () => {
+  // A message that is leaving is taken away by its id, which one of the next test may have.
+  await waitFor(() => expect(document.querySelector('[data-state="leaving"]')).toBeNull());
   act(() => toast.remove());
   cleanup();
 });
