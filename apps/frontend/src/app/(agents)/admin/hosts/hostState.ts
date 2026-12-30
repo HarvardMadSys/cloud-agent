@@ -65,7 +65,7 @@ function heardBefore(host: AgentRunnerHost, poolAt: number, { host: listed, at }
 
 const nameOf = ({ host, labels }: AgentRunnerHost) => serverName(host, labels?.physical_host);
 
-/** By the server's name, then by id: the pool answers in the order of the last heartbeats. */
+/** By the server's name, then by id, which is the pool's own order. */
 const byName = (one: AgentRunnerHost, two: AgentRunnerHost) =>
   nameOf(one).localeCompare(nameOf(two), undefined, { numeric: true }) ||
   one.host.localeCompare(two.host, undefined, { numeric: true });
