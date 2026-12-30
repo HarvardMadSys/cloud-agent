@@ -24,12 +24,13 @@ import { ago, AdminRequired, Time } from './shared';
 
 /** The lines of what is known, or null while nothing is and something is still coming. */
 function knownItems(reads: OverviewReads, known: boolean) {
-  const { queue, overview, servers, operations, security, settings, audit } = reads;
+  const { queue, overview, servers, operations, pool, security, settings, audit } = reads;
   const items = attentionItems({
     queue: queue.data,
     overview: overview.data,
     servers: servers.data,
     operations: operations.data,
+    pool: pool.data,
     security: security.data,
     settings: settings.data,
     audit: audit.data,
