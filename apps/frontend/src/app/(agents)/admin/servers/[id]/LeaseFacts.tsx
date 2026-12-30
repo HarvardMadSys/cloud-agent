@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import { Bone } from '@/components/ui/Bone';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { StatusText } from '@/components/ui/StatusText';
@@ -6,13 +8,14 @@ import { LiveText, useLiveClock } from '@/lib/liveClock';
 
 import { DETAIL_LINK } from '../../console';
 import { operationTone } from '../../hosts/compute-ui';
-import { lastAsked, leaseOutlook, type LeaseOutlook } from '../../hosts/lease';
+import { lastAsked, leaseOutlook, tokenNeededAt, type LeaseOutlook } from '../../hosts/lease';
 import { operationState } from '../../hosts/operationWords';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { spanOf } from '../../overview/present';
 import { Time } from '../../shared';
 
 const RENEWAL: Record<LeaseOutlook, string> = {
+  accountNeedsToken: 'Paused, its CloudLab account needs its token again',
   refused: 'Refused',
   accountRefused: 'Paused, the provider refuses the account',
   endUnknown: 'Paused, the provider has not confirmed the end',
@@ -22,7 +25,12 @@ const RENEWAL: Record<LeaseOutlook, string> = {
   released: 'None, the server is being released',
 };
 
-const STOPPED = new Set<LeaseOutlook>(['refused', 'accountRefused', 'endUnknown']);
+const STOPPED = new Set<LeaseOutlook>([
+  'accountNeedsToken',
+  'refused',
+  'accountRefused',
+  'endUnknown',
+]);
 
 const MOVES: Record<string, string> = {
   pending: 'Queued',
@@ -70,6 +78,14 @@ export function LeaseFacts({
       )}
       <Fact label="Renewal" tone={outlook && STOPPED.has(outlook) ? 'warning' : 'default'}>
         {outlook ? RENEWAL[outlook] : unread}
+        {outlook === 'accountNeedsToken' && (
+          <>
+            {' '}
+            <Link href={tokenNeededAt(allocation)!} className={DETAIL_LINK}>
+              Open the account
+            </Link>
+          </>
+        )}
       </Fact>
       {(asked || read === null) && (
         <Fact label="Last asked">

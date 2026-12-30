@@ -23,6 +23,8 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
+_PORTAL = "https://cloudlab-api.example.org/v1"
+
 
 class _BarrierResolver:
     """Stop after the repository check but before resolving the provider token."""
@@ -32,10 +34,10 @@ class _BarrierResolver:
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def resolve(self, reference: str) -> str:
+    async def resolve(self, reference: str, *, address: str | None = None) -> str:
         self.entered.set()
         await self.release.wait()
-        return await self.secrets.resolve(reference)
+        return await self.secrets.resolve(reference, address=address)
 
 
 async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
@@ -43,6 +45,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
 ):
     """A paused policy still cannot rotate credentials while its POST is in flight."""
     repo = host_pool_store.compute_resources
+    await host_pool_store.settings.seed_settings({"compute.cloudlab_api_url": _PORTAL})
     secrets = ComputeSecretStore(repo, key="credential-fence-test-key-material")
     cloudlab_id = "race-cloudlab"
     ssh_id = "race-ssh"
@@ -126,7 +129,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
     resolver = _BarrierResolver(secrets)
     client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
     provider = CloudLabProvider(
-        api_url=lambda: "https://cloudlab-api.example.org/v1",
+        api_url=lambda: _PORTAL,
         resolver=resolver,
         client=client,
     )

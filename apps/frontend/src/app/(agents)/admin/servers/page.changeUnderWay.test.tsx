@@ -11,8 +11,8 @@ import { runnerPool } from '@/test/runnerPool';
 import { changeUnderWay } from '../changeUnderWay';
 import AdminServersPage from './page';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({
