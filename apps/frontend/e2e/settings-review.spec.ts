@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { heldAdministrator, readsOf } from './adminPages';
+import { holdParts } from './buildParts';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
 
@@ -44,6 +45,20 @@ test('the web address warns when it names another origin, and still saves', asyn
   expect(server.saved).toEqual([{ web_base_url: other }]);
   // By its id: the closed dialog's fading copy repeats the sentence for a moment.
   await expect(page.locator('#setting-web_base_url-warning')).toHaveText(warning(other));
+});
+
+test('the review has the room of its buttons before its code is there', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const parts = await holdParts(page, ['ValueReview']);
+  await page.goto('/admin/settings/general');
+  await page.getByRole('textbox', { name: 'Service name' }).fill('Lab Agent');
+  await bar(page).getByRole('button', { name: 'Review' }).click();
+  const foot = page.getByRole('dialog').locator('.border-t').last();
+  await expect(page.getByRole('dialog', { name: 'Review', exact: true })).toBeVisible();
+  const room = await foot.boundingBox();
+  parts.release();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toBeVisible();
+  expect((await foot.boundingBox())!.height).toBe(room!.height);
 });
 
 test('an address that a saved secret goes to leads to the secret', async ({ page }, testInfo) => {

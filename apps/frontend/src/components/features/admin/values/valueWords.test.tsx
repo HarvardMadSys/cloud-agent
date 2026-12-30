@@ -2,7 +2,7 @@
 // Every word that the parts for changing values say comes from the provider, so that a page in
 // another language is in that language throughout.
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import { afterEach, expect, it } from 'vitest';
@@ -85,6 +85,8 @@ function leftInEnglish(): string[] {
 
 const box = (key: string) => document.getElementById(`control-${key}`)!;
 const type = (key: string, value: string) => fireEvent.change(box(key), { target: { value } });
+/** Until its code is there, the review is a frame without its buttons. */
+const saveOfReview = () => screen.findByRole('button', { name: '«Save»' });
 const press = (name: string) => fireEvent.click(screen.getAllByRole('button', { name }).at(-1)!);
 
 it('in the rows, what they refuse, and the bar', async () => {
@@ -145,9 +147,9 @@ it('in the review, and what somebody else has changed', async () => {
   type('r4', '123456789');
   fireEvent.click(box('r6'));
   press('«Review»');
-  const review = await screen.findByRole('dialog');
+  const save = await saveOfReview();
   expect(leftInEnglish()).toEqual([]);
-  fireEvent.click(within(review).getByRole('button', { name: '«Save»' }));
+  fireEvent.click(save);
   await screen.findAllByRole('button', { name: '«Keep mine»' });
   expect(leftInEnglish()).toEqual([]);
 });
@@ -167,8 +169,7 @@ it.each([
   type('r1', '8');
   type('r8', '1');
   press('«Review»');
-  const review = await screen.findByRole('dialog');
-  fireEvent.click(within(review).getByRole('button', { name: '«Save»' }));
+  fireEvent.click(await saveOfReview());
   await screen.findByText(/leaves out/);
   expect(leftInEnglish()).toEqual([]);
   press('«Undo»');
