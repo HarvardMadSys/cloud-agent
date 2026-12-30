@@ -55,7 +55,7 @@ function shownFirst(changes: ChangedBeside[], costs: (change: ChangedBeside) => 
  */
 export function ChangedBesides({ of, editor }: { of: ChangedBeside[]; editor: ValueEditor }) {
   const words = useValueWords();
-  const { showLess, settings: says } = useReviewWords();
+  const { settings: says } = useReviewWords();
   const [open, setOpen] = useState(false);
   const inWords = (change: ChangedBeside) => {
     const field = editor.fieldOf(change);
@@ -95,7 +95,7 @@ export function ChangedBesides({ of, editor }: { of: ChangedBeside[]; editor: Va
       })}
       {folded ? (
         <ShowMore open={open} onClick={() => setOpen(!open)}>
-          {open ? showLess : says.moreOfThese(folded)}
+          {open ? words.showLess : says.moreOfThese(folded)}
         </ShowMore>
       ) : null}
     </>

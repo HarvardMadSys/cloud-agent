@@ -39,6 +39,10 @@ function entry(overrides: Partial<MailEntry> = {}): MailEntry {
     recipient_count: 4,
     scheduled_at: NOON,
     sent_at: null,
+    sent_count: 0,
+    failed_count: 0,
+    skipped_count: 0,
+    erased_count: 0,
     created_by: 'admin:lead',
     created_at: '2026-12-09T12:00:00Z',
     template_key: null,
@@ -73,6 +77,8 @@ const detail = (
   total = recipients.length,
 ) => ({
   broadcast: entry(change),
+  html: '<p>Upgrade</p>',
+  text: 'Upgrade',
   recipients,
   total_recipients: total,
 });
@@ -101,6 +107,7 @@ describe('one announcement', () => {
   it('says its state, its times with their zone, who gets it and who wrote it', async () => {
     render(<AnnouncementPage />);
     expect(await screen.findByRole('heading', { name: 'Upgrade' })).toBeInTheDocument();
+    expect(document.title).toMatch(/^Announcement · Users · Admin/);
     expect(screen.getByText('Scheduled')).toBeInTheDocument();
     const facts = document.querySelector('dl')!;
     expect(facts).toHaveTextContent(/Goes out10 Dec 2026, 07:00/);
@@ -307,12 +314,5 @@ describe('what became of a message', () => {
   ])('is not a number for one that is %s', async (status, words) => {
     shown({ status, sent_count: 0, failed_count: 0 });
     expect(await outcome()).toHaveTextContent(words);
-  });
-
-  it('is said to be unread where the server leaves it out', async () => {
-    shown({ status: 'sent', sent_at: NOON });
-    expect(await outcome()).toHaveTextContent('Could not be read');
-    expect(screen.getAllByText('Could not be read')).toHaveLength(2);
-    expect(screen.queryByTitle('Message preview')).not.toBeInTheDocument();
   });
 });

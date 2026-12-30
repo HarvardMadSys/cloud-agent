@@ -20,6 +20,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
+from cloud_agent.application.turns.turn_wait import its_server_is_full
 from cloud_agent.deployment.operational_health import (
     OWNER_VISIBLE_ALARMS,
     QueueStatusReader,
@@ -96,6 +97,13 @@ class OwnerQueueStatus(BaseModel):
             "Whether the turn named by `job_id` needs a new sandbox and waits because every "
             "server that could run it is short of storage or memory. Always false while "
             "`stalled` or `at_running_turn_cap` is set."
+        )
+    )
+    waits_for_server_slot: bool = Field(
+        description=(
+            "Whether the turn named by `job_id` waits for a free slot on the server of its "
+            "chat's sandbox, the only one that can run it. Always false while `stalled`, "
+            "`at_running_turn_cap` or `waits_for_server_update` is set."
         )
     )
     sandbox_restore_failed: bool = Field(
@@ -176,20 +184,34 @@ async def _at_running_turn_cap(
     )
 
 
-async def _waits_for_server_update(
+async def _only_server(
+    store: Storage | None, user_id: str, waiting_job_id: str | None
+) -> dict[str, Any] | None:
+    """The one server that this owner's turn can run on, if there is one; a failed read is none."""
+    if store is None or waiting_job_id is None:
+        return None
+
+    async def only() -> dict[str, Any] | None:
+        if not await store.conversation_queries.owns_job(job_id=waiting_job_id, user_id=user_id):
+            return None
+        hosts = await store.host_pool.hosts_waited_for(job_id=waiting_job_id)
+        return hosts[0] if hosts else None
+
+    return await _owner_read("owner_only_server_read_failed", only())
+
+
+async def _waits_for_server_slot(
     store: Storage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
-    """Whether the one server this turn can run on refuses the control plane until its update."""
+    """Whether the server of this turn's sandbox has no slot free; a failed read is no."""
     if store is None or waiting_job_id is None:
         return False
-
-    async def refused() -> bool:
-        if not await store.conversation_queries.owns_job(job_id=waiting_job_id, user_id=user_id):
-            return False
-        hosts = await store.host_pool.hosts_waited_for(job_id=waiting_job_id)
-        return bool(hosts) and lately_refused_our_credential(hosts[0])
-
-    return bool(await _owner_read("owner_server_update_read_failed", refused()))
+    return bool(
+        await _owner_read(
+            "owner_server_slot_read_failed",
+            its_server_is_full(store, job_id=waiting_job_id, user_id=user_id),
+        )
+    )
 
 
 async def _waits_for_removed_server(
@@ -281,7 +303,9 @@ async def owner_queue_status(
 ) -> OwnerQueueStatus:
     """Why queued turns are not starting, without counts or names; null when they are."""
     status = await reader.status(store)
-    updating = await _waits_for_server_update(store, user["user_id"], job_id)
+    server = await _only_server(store, user["user_id"], job_id)
+    # Such a server takes no turns until its update.
+    updating = server is not None and lately_refused_our_credential(server)
     removed = await _waits_for_removed_server(store, user["user_id"], job_id)
     if status.alarm in OWNER_VISIBLE_ALARMS:
         return OwnerQueueStatus(
@@ -291,6 +315,7 @@ async def owner_queue_status(
             waits_for_removed_server=removed,
             waits_for_disk_space=False,
             waits_for_sandbox_storage=False,
+            waits_for_server_slot=False,
             sandbox_restore_failed=False,
         )
     at_cap = await _at_running_turn_cap(store, user["user_id"], job_id)
@@ -302,6 +327,10 @@ async def owner_queue_status(
         waits_for_disk_space=await _waits_for_disk_space(store, user["user_id"], job_id),
         waits_for_sandbox_storage=not at_cap
         and await _waits_for_sandbox_storage(store, user["user_id"], job_id, status.queue),
+        # Not asked for a turn that several servers may take, which would read each of them.
+        waits_for_server_slot=server is not None
+        and not (at_cap or updating)
+        and await _waits_for_server_slot(store, user["user_id"], job_id),
         sandbox_restore_failed=await _sandbox_restore_failed(store, user["user_id"], job_id),
     )
 

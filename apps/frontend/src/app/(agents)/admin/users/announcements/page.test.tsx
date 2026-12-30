@@ -38,6 +38,10 @@ function entry(overrides: Partial<MailEntry> = {}): MailEntry {
     recipient_count: 1,
     scheduled_at: NOON,
     sent_at: null,
+    sent_count: 0,
+    failed_count: 0,
+    skipped_count: 0,
+    erased_count: 0,
     created_by: 'admin:lead',
     created_at: '2020-12-09T09:00:00Z',
     template_key: null,
@@ -73,11 +77,11 @@ describe('the list of announcements', () => {
     answer([
       about('sent', { sent_count: 119, failed_count: 2 }),
       about('sending', { sent_count: 4, failed_count: 0 }),
-      // As the release before answers.
-      about('failed'),
+      about('failed', { sent_count: 0, failed_count: 0 }),
     ]);
     render(<AnnouncementsPage />);
     expect(cell(await rowOf('About sent'), 2)).toHaveTextContent(/^Sent ?2 not confirmed$/);
+    expect(document.title).toMatch(/^Announcements · Users · Admin/);
     expect(cell(await rowOf('About sending'), 2)).toHaveTextContent(/^Sending$/);
     expect(cell(await rowOf('About failed'), 2)).toHaveTextContent(/^Not confirmed$/);
   });

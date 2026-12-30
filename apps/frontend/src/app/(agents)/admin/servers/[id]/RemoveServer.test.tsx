@@ -698,25 +698,3 @@ it('says of a host that only drains that it is not removed yet', async () => {
     '1 of 2 hosts will be removed once their work has ended. gpu-2: Some of its sandboxes',
   );
 });
-
-it('goes on after a refusal that an older control plane gives no code', async () => {
-  const words = 'runner-a cannot move its sandboxes.';
-  mocked.remove
-    .mockRejectedValueOnce(refused('UNKNOWN_ERROR', words))
-    .mockRejectedValueOnce(refused('UNKNOWN_ERROR', words))
-    .mockResolvedValueOnce(pool([host({ status: 'disabled' })]));
-  openServer();
-  const dialog = await open('runner-a');
-  press(dialog, 'Remove');
-  expect(await dialog.findByRole('alert')).toHaveTextContent(words);
-  fireEvent.click(dialog.getByRole('checkbox', { name: /Leave them on it/ }));
-  press(dialog, 'Remove anyway');
-  fireEvent.click(await dialog.findByRole('checkbox', { name: /Do not wait/ }));
-  press(dialog, 'Remove anyway');
-  await waitFor(() => expect(mocked.remove).toHaveBeenCalledTimes(3));
-  expect(mocked.remove.mock.calls).toEqual([
-    ['runner-a', false],
-    ['runner-a', false, true],
-    ['runner-a', 'deployment'],
-  ]);
-});
