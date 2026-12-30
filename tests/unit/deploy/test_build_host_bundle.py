@@ -76,48 +76,40 @@ def test_every_host_docker_build_input_is_available_at_the_source_root() -> None
     assert not any(name.startswith("recipe/") for name in content)
 
 
-@pytest.mark.parametrize(
-    "instruction",
-    [
-        "COPY {a} {b} /opt/",
-        "copy {a} {b} /opt/",
-        "  COPY {a} {b} /opt/",
-        "COPY\t{a}\t{b}\t/opt/",
-        "COPY --chmod=0755 {a} {b} /opt/",
-        "COPY {a} \\\n  {b} /opt/",
-        "COPY {a} \\\n\n  {b} /opt/",
-        "COPY {a} \\  \n  {b} /opt/",
-        "COPY {a} \\\n  # why the next one is here\n  {b} /opt/",
-    ],
-    ids=[
-        "plain",
-        "lowercase",
-        "indented",
-        "tabs",
-        "flag",
-        "continued",
-        "blank line inside",
-        "space after the backslash",
-        "comment inside",
-    ],
-)
-def test_a_file_that_the_sandbox_image_starts_to_copy_is_shipped(
-    source_tree: Path, instruction: str
-) -> None:
+def test_a_file_that_the_sandbox_image_starts_to_copy_is_shipped(source_tree: Path) -> None:
     """A new CLI's wrapper needs its COPY instruction and no entry in a list here."""
     a, b = "deploy/sandbox/made-one", "deploy/sandbox/made-two"
+    instructions = {
+        "plain": f"COPY {a} {b} /opt/",
+        "lowercase": f"copy {a} {b} /opt/",
+        "indented": f"  COPY {a} {b} /opt/",
+        "tabs": f"COPY\t{a}\t{b}\t/opt/",
+        "flag": f"COPY --chmod=0755 {a} {b} /opt/",
+        "continued": f"COPY {a} \\\n  {b} /opt/",
+        "blank line inside": f"COPY {a} \\\n\n  {b} /opt/",
+        "space after the backslash": f"COPY {a} \\  \n  {b} /opt/",
+        "comment inside": f"COPY {a} \\\n  # why the next one is here\n  {b} /opt/",
+    }
     dockerfile = source_tree / hb.SANDBOX_DOCKERFILE
-    dockerfile.write_text(f"{dockerfile.read_text()}\n{instruction.format(a=a, b=b)}\n")
-    for missing in (a, b):
-        with pytest.raises(hb.HostBundleError, match=f"missing.*{missing}"):
-            hb.build(source_tree)
-        (source_tree / missing).write_text("#!/bin/sh\n")
-    assert {a, b} <= set(members(hb.build(source_tree)))
+    before = dockerfile.read_text()
+    found = {}
+    for name, instruction in instructions.items():
+        dockerfile.write_text(f"{before}\n{instruction}\n")
+        asked = []
+        for missing in (a, b):
+            try:
+                hb.build(source_tree)
+            except hb.HostBundleError as refused:
+                asked.append(bool(re.search(f"missing.*{missing}", str(refused))))
+            (source_tree / missing).write_text("#!/bin/sh\n")
+        found[name] = (asked, {a, b} <= set(members(hb.build(source_tree))))
+        for made in (a, b):
+            (source_tree / made).unlink()
+    assert found == dict.fromkeys(instructions, ([True, True], True))
 
 
-@pytest.mark.parametrize(
-    "instruction",
-    [
+def test_a_form_that_the_bundle_does_not_read_is_refused(source_tree: Path) -> None:
+    instructions = [
         "ADD deploy/sandbox/made-one /opt/",
         "  add deploy/sandbox/made-one /opt/",
         "ONBUILD COPY deploy/sandbox/made-one /opt/",
@@ -129,16 +121,21 @@ def test_a_file_that_the_sandbox_image_starts_to_copy_is_shipped(
         "COPY deploy/sandbox/made-one",
         "RUN --mount=type=bind,source=deploy/sandbox,target=/src cp /src/made-one /opt/",
         "RUN --mount=type=cache,target=/c --mount=target=/src cp /src/made-one /opt/",
-    ],
-)
-def test_a_form_that_the_bundle_does_not_read_is_refused(
-    source_tree: Path, instruction: str
-) -> None:
+    ]
     dockerfile = source_tree / hb.SANDBOX_DOCKERFILE
+    before = dockerfile.read_text()
     (source_tree / "deploy/sandbox/made-one").write_text("#!/bin/sh\n")
-    dockerfile.write_text(f"{dockerfile.read_text()}\n{instruction}\n")
-    with pytest.raises(hb.HostBundleError, match="may take files that the bundle would lack"):
-        hb.build(source_tree)
+    answers = {}
+    for instruction in instructions:
+        dockerfile.write_text(f"{before}\n{instruction}\n")
+        try:
+            hb.build(source_tree)
+        except hb.HostBundleError as refused:
+            answers[instruction] = str(refused)
+        else:
+            answers[instruction] = "built"
+    lacks = "may take files that the bundle would lack"
+    assert {i: said for i, said in answers.items() if lacks not in said} == {}
 
 
 def test_another_escape_character_is_refused(source_tree: Path) -> None:
@@ -245,12 +242,10 @@ def test_missing_host_asset_is_refused(source_tree: Path) -> None:
         hb.build(source_tree)
 
 
-@pytest.mark.parametrize("commit", ["unknown", "A" * 40, "a" * 41])
-def test_non_revision_identity_cannot_publish_a_release(
-    source_tree: Path, tmp_path: Path, commit: str
-) -> None:
-    with pytest.raises(hb.HostBundleError, match="40-character"):
-        hb.write_release(source_tree, tmp_path / "release", commit)
+def test_non_revision_identity_cannot_publish_a_release(source_tree: Path, tmp_path: Path) -> None:
+    for commit in ("unknown", "A" * 40, "a" * 41):
+        with pytest.raises(hb.HostBundleError, match="40-character"):
+            hb.write_release(source_tree, tmp_path / "release", commit)
 
 
 def test_release_manifest_binds_the_exact_archive_and_source_revision(
