@@ -787,6 +787,25 @@ export async function heldAdministrator(
   };
 }
 
+/** Answers what the forms of new servers start from. */
+export function computeDefaults(page: Page) {
+  return page.route('**/api/admin/agent/compute-defaults/cloudlab', (route) =>
+    route.fulfill({
+      json: {
+        defaults: {
+          project: 'example-lab',
+          duration: 24,
+          node_types: ['xl170'],
+          profile_project: 'example-lab',
+          profile_name: 'agent-server',
+          node_type_binding: 'phystype',
+          ssh_username: 'operator',
+        },
+      },
+    }),
+  );
+}
+
 export interface Shift {
   value: number;
   /** What the spec had last let happen. */

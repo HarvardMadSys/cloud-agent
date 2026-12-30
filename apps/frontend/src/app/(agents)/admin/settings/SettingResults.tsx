@@ -15,8 +15,7 @@ import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
 import { governorOf, hrefIn, isChanged } from './catalogue';
 import type { Only } from './ListChips';
-import { findSettings, type Found } from './searchSettings';
-import type { SearchPlace } from './searchWords';
+import { findSettings, type Found, type Place } from './searchSettings';
 import type { SetupLeft } from './setupLeft';
 import { AT_RULE, GROUP, Rows, SubjectOutline } from './SubjectGroups';
 import type { ConfigurationState } from './useConfiguration';
@@ -63,7 +62,7 @@ export function foundInWords(
 }
 
 /** Something in the settings that has a form of its own. */
-function PlaceRow({ label, path, href }: SearchPlace) {
+function PlaceRow({ label, path, href }: Place) {
   return (
     <div className="relative flex min-h-[57px] items-center border-b border-border/60 py-2 text-sm leading-5">
       <div className="min-w-0 flex-1">

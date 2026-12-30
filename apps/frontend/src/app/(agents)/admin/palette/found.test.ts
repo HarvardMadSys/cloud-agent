@@ -81,6 +81,18 @@ describe('the settings that the console’s search finds', () => {
     });
   });
 
+  it('lead to the form of a setting that has no row', () => {
+    const [found] = rows('Floating IP network');
+    expect(found).toEqual({
+      label: 'Floating IP network',
+      kind: 'Servers settings › Chameleon',
+      href: '/admin/settings/servers#chameleon.public_network',
+    });
+    expect(rows('blocked networks')[0].href).toBe(
+      '/admin/settings/servers/setup#server_setup.protected_cidrs',
+    );
+  });
+
   it('are six at most', () => {
     expect(rows('limit')).toHaveLength(FOUND);
   });

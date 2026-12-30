@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { account, heldAdministrator, readsOf, type Read } from './adminPages';
+import { account, computeDefaults, heldAdministrator, readsOf, type Read } from './adminPages';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
@@ -128,8 +128,8 @@ test('a section of the settings comes on screen from the page it is on, and take
   await page.setViewportSize({ width: 1440, height: 600 });
   await page.goto('/admin/settings/servers');
   const heading = (name: string) => page.getByRole('heading', { name, exact: true });
-  const [ssh, chameleon] = [heading('SSH key'), heading('Chameleon defaults')];
-  await expect(ssh).toBeInViewport();
+  const chameleon = heading('Chameleon defaults');
+  await expect(heading('SSH key')).toBeInViewport();
   await expect(chameleon).not.toBeInViewport();
 
   await search(page, 'chameleon defaults');
@@ -139,11 +139,31 @@ test('a section of the settings comes on screen from the page it is on, and take
   await expect(chameleon).toBeFocused();
 
   // Find a setting leads there in the same way.
-  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('ssh key');
-  await page.getByRole('link', { name: 'SSH key', exact: true }).click();
-  await expect(ssh).toBeInViewport();
-  await expect(ssh).toBeFocused();
-  await expect(chameleon).not.toBeInViewport();
+  const cloudLab = heading('CloudLab defaults');
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('cloudlab defaults');
+  await page.getByRole('link', { name: 'CloudLab defaults', exact: true }).click();
+  await expect(cloudLab).toBeInViewport();
+  await expect(cloudLab).toBeFocused();
+});
+
+test('a setting that has a form is found by its name, and opens there', async ({ page }) => {
+  const answer = await administrator(page);
+  await answer('providers');
+  await answer('connections');
+  await computeDefaults(page);
+  await page.goto('/admin');
+  await search(page, 'template name');
+  await expect(option(page, /^Template name.*Servers settings › CloudLab/)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/admin\/settings\/servers#cloudlab\.profile_name$/);
+  const control = page.getByRole('textbox', { name: 'Template name' });
+  await expect(control).toBeFocused();
+  await expect(control).toBeInViewport();
+
+  // Find a setting shows it as a link beside the settings that have rows.
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('template project');
+  await page.getByRole('link', { name: 'Template project' }).click();
+  await expect(page.getByRole('textbox', { name: 'Template project' })).toBeFocused();
 });
 
 test('a move in the settings puts the focus on the heading of the page it leads to', async ({

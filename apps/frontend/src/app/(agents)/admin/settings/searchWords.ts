@@ -1,6 +1,7 @@
 // Words that find a setting beside what the server publishes of it.
 import { agentName, KNOWN_AGENTS } from '../agents/agentNames';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
+import { NEW_SERVER_KEY } from './settingsInForms';
 import { subjectHref } from './subjects';
 
 /** Something in the settings that is not a published setting: a form or a list of its own. */
@@ -101,7 +102,12 @@ export const SEARCH_PLACES: SearchPlace[] = [
     href: `/admin/agents#agent-version-${runtime}`,
     words: `${runtime} agent versions default version update install go back roll back 智能体 版本 更新`,
   })),
-  compute('SSH key', 'ssh-key', 'public key sign-in key authorized_keys 密钥 公钥'),
+  {
+    label: 'SSH key',
+    path: 'Servers',
+    href: NEW_SERVER_KEY,
+    words: 'public key sign-in key authorized_keys 密钥 公钥 服务器',
+  },
   {
     label: 'Cloud accounts',
     path: 'Servers',
@@ -120,18 +126,10 @@ export const SEARCH_PLACES: SearchPlace[] = [
     path: 'Servers',
     href: SERVER_SETUP,
     words:
-      'automatic setup manual setup prepare tunnel control plane this node ssh sandbox networks DNS server blocked networks 部署 隧道 服务器',
+      'automatic setup manual setup prepare tunnel control plane this node ssh 部署 隧道 服务器',
   },
-  compute(
-    'CloudLab defaults',
-    'cloudlab',
-    'settings project initial duration hours lifetime template project template name profile_project profile_name CloudLab SSH user ssh_username 默认',
-  ),
-  compute(
-    'Chameleon defaults',
-    'chameleon',
-    'settings lease initial duration hours image network flavor Chameleon SSH user 默认',
-  ),
+  compute('CloudLab defaults', 'cloudlab', 'settings initial duration hours lifetime 默认'),
+  compute('Chameleon defaults', 'chameleon', 'settings initial duration hours lifetime 默认'),
   {
     label: 'Auto-scaling',
     path: 'Auto-scaling',
