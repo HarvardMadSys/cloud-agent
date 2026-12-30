@@ -30,7 +30,6 @@ type TabStripProps<T extends string> = {
   current: string;
   size?: keyof typeof SIZES;
   className?: string;
-  lang?: string;
 } & (
   | { kind: 'link'; items: readonly TabLink[] }
   | {
@@ -52,7 +51,7 @@ type TabStripProps<T extends string> = {
  * for its tabs scrolls sideways and keeps the current one in view.
  */
 export function TabStrip<T extends string>(props: TabStripProps<T>) {
-  const { label, current, size = 'md', className = '', lang } = props;
+  const { label, current, size = 'md', className = '' } = props;
   const rule = useSlidingIndicator<HTMLElement>(
     current,
     props.items.map((item) => item.label).join('\n'),
@@ -100,7 +99,6 @@ export function TabStrip<T extends string>(props: TabStripProps<T>) {
       ref={rule.strip as RefObject<HTMLDivElement>}
       role={roles[props.kind]}
       aria-label={label}
-      lang={lang}
       onKeyDown={props.kind === 'tab' ? moveBetweenTabs : undefined}
       className={`-mb-px flex min-w-0 max-w-full overflow-x-auto ${SIZES[size].strip} ${SLIDING_STRIP}`}
     >

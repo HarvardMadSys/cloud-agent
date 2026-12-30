@@ -73,4 +73,34 @@ describe('parseCliSignInOutput', () => {
     expect(parsed.url).toBeNull();
     expect(parsed.code).toBe('ABCD-1234');
   });
+
+  it('joins at most six wrapped lines onto a URL', () => {
+    const lines = ['https://claude.ai/oauth/authorize?a=', '1', '2', '3', '4', '5', '6', '7'];
+    const parsed = parseCliSignInOutput('claude-code', lines.join('\n'));
+    expect(parsed.url).toBe('https://claude.ai/oauth/authorize?a=123456');
+  });
+
+  it.each([
+    ['prose', 'https://claude.ai/login?a=1\nPaste the code here', 'https://claude.ai/login?a=1'],
+    ['a line after a space', 'https://claude.ai/login?a=1 \nPaste', 'https://claude.ai/login?a=1'],
+    [
+      'a line after a URL without a query',
+      'https://claude.ai/login\nPaste',
+      'https://claude.ai/login',
+    ],
+    ['another URL', 'https://claude.ai/login?a=1\nhttps://x.ai/b', 'https://claude.ai/login?a=1'],
+  ])('does not join %s', (_what, raw, url) => {
+    expect(parseCliSignInOutput('claude-code', raw).url).toBe(url);
+  });
+
+  it.each([
+    ['URLs without a space between them', 'https://x.ai/?a='.repeat(1_000)],
+    ['wrapped URLs', 'https://x.ai/?a=\nb\n'.repeat(8_000)],
+    ['punctuation', `https://x.ai/${'.'.repeat(100_000)}a`],
+    ['spaces after a label', `code${' '.repeat(100_000)}`],
+  ])('reads a long run of %s without delay', (_what, raw) => {
+    const started = performance.now();
+    parseCliSignInOutput('grok', raw);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });

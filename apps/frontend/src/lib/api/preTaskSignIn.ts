@@ -135,6 +135,9 @@ export async function streamPreTaskSignIn(
     failures = 0;
     if (event === 'output' && typeof payload.data === 'string') {
       onOutput(outputDecoder.decode(fromBase64(payload.data), { stream: true }));
+    } else if (event === 'reset') {
+      // Output was dropped here: what follows is not the rest of a character begun before it.
+      outputDecoder.decode();
     } else if (event === 'exit') {
       exited = true;
       onExit(typeof payload.exit_code === 'number' ? payload.exit_code : 1);
