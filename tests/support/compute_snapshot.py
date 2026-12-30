@@ -7,6 +7,8 @@ from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
 
 
 def snapshot_repository(**kwargs):
+    kwargs.setdefault("accounts_to_report", AsyncMock(return_value=[]))
+    kwargs.setdefault("account_reported", AsyncMock())
     repository = SimpleNamespace(**kwargs)
 
     async def snapshot():

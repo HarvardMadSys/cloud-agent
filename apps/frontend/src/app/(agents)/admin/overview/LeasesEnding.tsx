@@ -27,6 +27,7 @@ const IN_LINE = 'col-span-full grid grid-cols-subgrid';
 const ROW = `${IN_LINE} min-h-[3.3125rem] items-center border-b border-border/60 text-sm`;
 
 const OUTLOOK: Record<LeaseOutlook, string> = {
+  accountNeedsToken: 'Token needed',
   refused: 'Renewal refused',
   accountRefused: 'Account refused',
   endUnknown: 'End not confirmed',

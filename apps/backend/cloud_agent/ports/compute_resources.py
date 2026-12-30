@@ -179,10 +179,28 @@ class ComputeResourceRepository(Protocol):
         configuration: dict[str, Any],
         secret_ciphertext: str,
         masked_summary: str,
-        status: str = "unverified",
+        status: str | None = "unverified",
+        entered: bool = False,
         expected_revision: int | None = None,
     ) -> dict[str, Any]:
-        """Create or compare-and-swap encrypted connection metadata."""
+        """Create or compare-and-swap encrypted connection metadata.
+
+        ``entered`` says that the credential was entered with this save. It is then for the saved
+        address, where the provider's address is a setting. ``status`` None leaves what the
+        provider last said.
+        """
+        ...
+
+    async def accounts_to_report(self, connection_ids: Collection[str]) -> list[dict[str, Any]]:
+        """The ``id`` and ``name`` of those that need their token for ``address``.
+
+        Each is listed until :meth:`account_reported`, and again after its token was for the
+        present address.
+        """
+        ...
+
+    async def account_reported(self, *, connection_id: str, address: str) -> None:
+        """Keep that administrators were told that the account needs its token for ``address``."""
         ...
 
     async def remove_connection(self, *, connection_id: str, expected_revision: int) -> None:
