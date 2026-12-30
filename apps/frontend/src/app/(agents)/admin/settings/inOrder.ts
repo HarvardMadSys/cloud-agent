@@ -26,20 +26,13 @@ export function renewalOrders(named: (key: string) => ValueRef): Order[] {
   ];
 }
 
-/** As `tests/unit/test_web_words.py` finds them in the pages of the control plane. */
-const APPLICATION: [less: string, more: string][] = [
-  ['goals.arm_after_seconds', 'goals.stalled_after_seconds'],
-  ['attachments.max_file_bytes', 'attachments.max_total_bytes'],
-  ['attachments.max_total_bytes', 'attachments.max_user_bytes'],
-  ['skills.max_skill_bytes', 'skills.max_selection_bytes'],
-  ['goals.wakeup_backoff_seconds', 'goals.wakeup_backoff_max_seconds'],
-];
-const ofApplication = (key: string): ValueRef => ({ document: 'application', key });
-export const APPLICATION_ORDERS: Order[] = APPLICATION.map(([less, more]) => ({
-  more: ofApplication(more),
-  less: ofApplication(less),
-  orAsMuch: true,
-}));
+/** The pairs that the control plane publishes with the settings. */
+export const publishedOrders = (fields: SettingField[]): Order[] =>
+  fields.flatMap((less) =>
+    less.notAbove
+      ? { more: { document: less.document, key: less.notAbove }, less, orAsMuch: true }
+      : [],
+  );
 
 const TIMES = new Set(['seconds', 'minutes', 'hours', 'days']);
 

@@ -22,7 +22,6 @@ from cloud_agent.domain import slot_limit
 from cloud_agent.domain.compute_forms import COMPUTE_FORMS
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.providers.compute.compute_registry import build_registry
-from cloud_agent.settings_pages import SETTINGS_PAGES
 from cloud_agent.storage.repositories.compute import autoscaling
 from cloud_agent.storage.repositories.compute.autoscaling import AutoscalingMixin
 
@@ -34,7 +33,6 @@ REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "apps/backend"
 DICTIONARIES = REPO / "apps/frontend/src/lib/i18n/dictionaries"
 POOL_NEEDS = REPO / "apps/frontend/src/app/(agents)/admin/settings/poolNeeds.ts"
-IN_ORDER = REPO / "apps/frontend/src/app/(agents)/admin/settings/inOrder.ts"
 AUTOSCALING_WORDS = REPO / "apps/frontend/src/app/(agents)/admin/hosts/autoscalingWords.ts"
 
 MCP_PRESETS = ("cloud_agent/api/mcp_connections.py", "cloud_agent/mcp/sandbox_servers.py")
@@ -165,15 +163,4 @@ def test_the_page_names_each_value_that_a_provider_needs_for_auto_scaling(monkey
     written = re.findall(r"^  (\w+): \[([^\]]*)\],$", block.group(1), re.M)
     assert {name: sorted(re.findall(r"'(\w+)'", keys)) for name, keys in written} == {
         provider: sorted(keys) for provider, keys in needed.items() if keys
-    }
-
-
-def test_the_page_knows_each_setting_that_must_not_exceed_another() -> None:
-    block = re.search(
-        r"^const APPLICATION\b[^=]*= \[\n(.*?)^\];", IN_ORDER.read_text(), re.S | re.M
-    )
-    assert block is not None
-    written = re.findall(r"^  \['([\w.]+)', '([\w.]+)'\],$", block.group(1), re.M)
-    assert set(written) == {
-        (pair.smaller, pair.larger) for page in SETTINGS_PAGES for pair in page.ordered
     }

@@ -10,7 +10,7 @@ import { countOf, idOf, sameValue } from '@/components/features/admin/values/wor
 
 import type { Catalogue } from './catalogue';
 import { withNone, type ServerChoices } from './choices';
-import { APPLICATION_ORDERS, outOfOrder, renewalOrders, type Order } from './inOrder';
+import { outOfOrder, publishedOrders, renewalOrders, type Order } from './inOrder';
 import { poolNeeds } from './poolNeeds';
 import { isObject } from './servers/nodeTypes';
 import { accountChoices, setupsInUse, setupsInWords } from './servers/references';
@@ -156,7 +156,7 @@ export function unfitTogether(
   valueOf: ValueReader,
 ): Record<string, string> {
   return {
-    ...outOfOrder([...APPLICATION_ORDERS, ...ORDERS], changes, fields, valueOf),
+    ...outOfOrder([...publishedOrders(fields), ...ORDERS], changes, fields, valueOf),
     ...unfitPool(changes, valueOf),
   };
 }

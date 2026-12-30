@@ -145,6 +145,7 @@ export function toField(
     zero: given(definition.zero),
     minimum: given(definition.minimum),
     maximum: given(definition.maximum),
+    notAbove: given(definition.not_above),
     most: definition.refers_to === 'server-setup' ? MOST_SETUPS : undefined,
     maximumLength: given(definition.maximum_length),
     minimumBytes: given(definition.minimum_bytes),

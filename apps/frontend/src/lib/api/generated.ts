@@ -5892,6 +5892,8 @@ export interface ApiSchemas {
     minimum_bytes?: number | null;
     /** A text of several lines. */
     multiline?: boolean;
+    /** Of an amount, the setting of the same page that it may not exceed. */
+    not_above?: string | null;
     /** Of such a text: the first entry is tried first. */
     ordered?: boolean;
     /** What a text names; empty is any of them. */

@@ -5,7 +5,7 @@ import { idOf } from '@/components/features/admin/values/words';
 import { SERVER_SETTINGS, SETTINGS_PAGES } from '@/test/settings';
 
 import { toField } from './catalogue';
-import { APPLICATION_ORDERS, outOfOrder, renewalOrders } from './inOrder';
+import { outOfOrder, publishedOrders, renewalOrders } from './inOrder';
 
 const PUBLISHED = [...SETTINGS_PAGES.flatMap(({ groups }) => groups), ...SERVER_SETTINGS.lease];
 const FIELDS: SettingField[] = PUBLISHED.flatMap(({ settings }) =>
@@ -82,7 +82,7 @@ describe('settings of which one has to have more than another', () => {
 
   it('say it of the limits of tasks, in the units of each', () => {
     const task = (entered: Record<string, number>) =>
-      Object.values(said('application', entered, APPLICATION_ORDERS));
+      Object.values(said('application', entered, publishedOrders(FIELDS)));
     expect(task({ 'attachments.max_file_bytes': 31_457_280 })).toEqual([
       'Must not be more than Largest upload, which is 20 MiB.',
     ]);

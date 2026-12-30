@@ -179,6 +179,8 @@ export interface SettingField extends ValueRef {
   zero?: string;
   minimum?: number;
   maximum?: number;
+  /** The key of the setting in the same document that it may not exceed. */
+  notAbove?: string;
   /** Of a text, in characters. */
   maximumLength?: number;
   minimumBytes?: number;
