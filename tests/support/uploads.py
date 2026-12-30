@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.attachments.models import current_uploads
+from cloud_agent.domain.attachments import current_uploads
 from cloud_agent.storage._sql.attachments import THREAD_UPLOADS_SQL
 
 

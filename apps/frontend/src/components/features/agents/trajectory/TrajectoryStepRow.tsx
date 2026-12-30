@@ -89,7 +89,7 @@ function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
   const task = taskStepText(t, step);
   if (task) {
     return (
-      <span className="font-sans text-gray-700 dark:text-gray-300">
+      <span className="font-sans text-secondary">
         <InlineCode text={task} />
       </span>
     );
@@ -171,8 +171,7 @@ function StepRole({ step }: { step: TrajectoryStep }) {
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
   const labelTone =
-    STATUS_TONE[step.status] ??
-    (step.kind === 'tool' ? TOOL_INK : 'text-gray-800 dark:text-gray-200');
+    STATUS_TONE[step.status] ?? (step.kind === 'tool' ? TOOL_INK : 'text-foreground');
   return (
     <>
       <SteerBadge steer={step.steer} shrinks />
@@ -255,7 +254,7 @@ function StepRowView({
         <span className={half}>
           <StepName step={step} />
           <span
-            className={`min-w-0 flex-1 [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-gray-700 dark:text-gray-300'}`}
+            className={`min-w-0 flex-1 text-secondary [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono' : ''}`}
           >
             {reading ? <ToolCallRowText reading={reading} /> : null}
             {reading ? null : <RowText step={step} wrap={wrap} />}

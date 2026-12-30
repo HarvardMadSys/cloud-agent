@@ -2252,6 +2252,17 @@ msgstr ""
 "只有当同一项设置在审阅之后被改过时，应用设置的保存才会以 409 被拒绝。以前，"
 "期间的任何一次保存都会使它被拒绝。"
 
+#: ../developer/upgrade-notes.md:1158
+msgid ""
+"`0206_configuration_history_index` indexes the audit records that the "
+"history of the configuration reads. It changes no row, and the control "
+"plane being replaced serves on it and goes on writing while the index is "
+"built. After an interrupted build, run the migration again. The downgrade"
+" drops the index."
+msgstr ""
+"`0206_configuration_history_index` "
+"为配置历史所读取的审计记录建立索引。它不修改任何行；建立索引期间，被替换的控制平面仍可正常运行并继续写入。如果建立过程中断，请重新运行该迁移。降级会删除这个索引。"
+
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
@@ -2406,8 +2417,8 @@ msgid "The web app reads the steps of a conversation, its commands and file acti
 msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤、命令、文件活动和 Context。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0206_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
-msgstr "`0206_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
+msgid "`0207_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
+msgstr "`0207_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
 
 #: ../developer/upgrade-notes.md
 msgid "A worker then makes the logs of all ended turns again, newest first, as in the entry on [their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:"
@@ -2462,8 +2473,8 @@ msgid "**Update the control plane before the hosts.** A control plane of the rel
 msgstr "**先更新控制平面，再更新主机。** 上一版本的控制平面用 422 答复已更新主机的认领，所以在控制平面更新之前，这台主机不运行任何轮次。要把控制平面退回上一版本时，请先退回主机。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0206_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index is built `CONCURRENTLY`, so that messages can be added meanwhile. If the build is interrupted, run the migration again. The control plane being replaced serves on it. The downgrade drops the columns: a turn whose host writes records then ends with its lease, and the logs of turns that are over stay."
-msgstr "`0206_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。索引用 `CONCURRENTLY` 建立，期间仍可添加消息。如果建立中断，请重新运行迁移。被替换的控制平面可以在它之上继续服务。降级会删除这些列：主机自己写记录的轮次会随租约到期而结束，已经结束的轮次的日志会保留。"
+msgid "`0208_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index is built `CONCURRENTLY`, so that messages can be added meanwhile. If the build is interrupted, run the migration again. The control plane being replaced serves on it. The downgrade drops the columns: a turn whose host writes records then ends with its lease, and the logs of turns that are over stay."
+msgstr "`0208_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。索引用 `CONCURRENTLY` 建立，期间仍可添加消息。如果建立中断，请重新运行迁移。被替换的控制平面可以在它之上继续服务。降级会删除这些列：主机自己写记录的轮次会随租约到期而结束，已经结束的轮次的日志会保留。"
 
 #: ../developer/upgrade-notes.md
 msgid "`agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and `agent_process_observations` get no rows for a turn whose host writes its log. A query of your own on them reads `agent_records` and `agent_spans` instead ([what attempts record](database-schema.md#what-attempts-record))."
@@ -2535,6 +2546,25 @@ msgstr ""
 "上新增两个部分索引，管理路由用它们查找一段时间内的启动及其阶段。它不修改任何行。每个索引都以 `CONCURRENTLY` "
 "方式构建：期间写入照常进行，每次构建会等待已在运行的事务结束。`agent_spans` "
 "上的两个索引要读取整张表，可能需要几分钟。如果修订中断，重新应用即可，它会删除无效的索引并重新构建。即将被替换的控制平面可以在这个修订上继续提供服务，降级会删除这三个索引。"
+
+#: ../developer/upgrade-notes.md:1257
+msgid "Two account commands have new names"
+msgstr "两个账号命令改名"
+
+#: ../developer/upgrade-notes.md:1259
+msgid ""
+"`python -m cloud_agent.accounts.bootstrap_admin` is now `python -m "
+"cloud_agent.deployment.bootstrap_admin`, and `python -m "
+"cloud_agent.accounts.import_accounts` is now `python -m "
+"cloud_agent.deployment.import_accounts`. The old names are gone. The "
+"arguments, the output and what each writes are the same. No deployment "
+"script of this repository runs either; change the name in your own "
+"scripts."
+msgstr ""
+"`python -m cloud_agent.accounts.bootstrap_admin` 现在是 `python -m "
+"cloud_agent.deployment.bootstrap_admin`，`python -m "
+"cloud_agent.accounts.import_accounts` 现在是 `python -m "
+"cloud_agent.deployment.import_accounts`。旧名称已不存在。参数、输出和写入的内容都不变。本仓库的部署脚本都不运行这两个命令；请修改你自己脚本中的名称。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

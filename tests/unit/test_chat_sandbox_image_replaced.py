@@ -14,11 +14,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import (
     IMAGE_REPLACED_BEFORE_CREATE,
     SandboxImageReplaced,
+    checkpoint_image_reference,
 )
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork

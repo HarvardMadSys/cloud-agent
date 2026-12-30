@@ -17,16 +17,16 @@ writes any of them.
 The downgrade drops them. A turn whose host writes records cannot go on then, and the log of one
 that is over stays.
 
-Revision ID: 0206_host_records
-Revises: 0205_context_totals
+Revision ID: 0208_host_records
+Revises: 0207_context_totals
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0206_host_records"
-down_revision = "0205_context_totals"
+revision = "0208_host_records"
+down_revision = "0207_context_totals"
 branch_labels = None
 depends_on = None
 

@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from tests.support.record_plane import RecordPlane, client_of, part
+from tests.support.runner_fakes import settlements
 from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
     _JOB,
     _LEASE_TTL_S,
@@ -328,7 +329,7 @@ def test_a_turn_whose_log_cannot_be_stored_fails_instead_of_settling(monkeypatch
     finish.assert_called_once()
     assert finish.call_args.args[0] == "failed"
     assert finish.call_args.args[1].endswith(": the control plane did not answer")
-    supervisor.send_step.assert_not_called()
+    assert settlements(supervisor) == []
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
     assert clock.now <= control_plane_client._UPLOAD_RETRY_BUDGET_S + _LEASE_TTL_S

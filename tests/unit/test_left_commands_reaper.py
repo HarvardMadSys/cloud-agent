@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host.container import left_commands_reaper as reaper
+from cloud_agent_host.container import left_commands_reaper as reaper, member_preparation
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_members import (
     MemberExecMixin,
@@ -34,7 +34,6 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.left_commands_reaper import Process
 from cloud_agent_host.container.sandbox import SANDBOX_UID, ContainerBackend, SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
-from cloud_agent_host.member_setup import member_preparation
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS
 

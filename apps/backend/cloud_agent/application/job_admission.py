@@ -10,8 +10,8 @@ from cloud_agent.application.model_connections import (
     model_connections_enabled,
     resolve_turn_connection,
 )
-from cloud_agent.attachments.models import AttachmentError
 from cloud_agent.attachments.selection import resolve_attachments
+from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution_profiles import (
     RESERVED_EXECUTION_METADATA_KEYS,
@@ -22,11 +22,11 @@ from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
+from cloud_agent.domain.skills import SkillError
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFORT
 from cloud_agent.settings import integer_setting
-from cloud_agent.skills.models import SkillError
 from cloud_agent.skills.selection import resolve_skills
 from cloud_agent.source_control.github_app import CommitNotOnBranch
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA

@@ -33,7 +33,7 @@ from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import settle_queue, settle_waiting_queues
-from cloud_agent.attachments.models import AttachmentError
+from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.conversation_refusals import ConversationChanged
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable

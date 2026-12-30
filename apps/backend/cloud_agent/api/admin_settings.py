@@ -21,11 +21,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.deployment import site_content
-from cloud_agent.deployment.operational_health import (
-    WebhookRefused,
-    guard_webhook,
-    send_test_alert,
-)
+from cloud_agent.providers.alert_webhook import WebhookRefused, guard_webhook, send_test_alert
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:

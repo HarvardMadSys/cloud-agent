@@ -3,6 +3,9 @@
 Only Docker is replaced: ``docker exec`` becomes a script that runs the command here, in the
 directory and with the environment it was given, and fails as Docker does where that directory is
 missing. The paths of the container are those of the folder, wherever they are named.
+
+With ``--tty`` the command gets a terminal of its own that belongs to neither the script nor its
+caller. As in a container, it goes on when both are killed, and it stays stopped if it was.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ if TYPE_CHECKING:
     import pytest
 
 _DOCKER = """#!{python} -I
-import os, subprocess, sys
+import os, pty, select, signal, socket, subprocess, sys
 
 PATHS = {paths!r}
 
@@ -35,8 +38,47 @@ def here(text):
         text = text.replace(inside, outside)
     return text
 
+def copy(sources, targets):
+    # Until one of ``sources`` ends; its number.
+    while True:
+        for source in select.select(sources, [], [])[0]:
+            try:
+                data = os.read(source, 65536)
+            except OSError:
+                data = b""
+            if not data:
+                return source
+            while data:
+                data = data[os.write(targets[source], data):]
+
+def on_terminal(argv, env):
+    client, kept = socket.socketpair()
+    told, status = os.pipe()
+    if os.fork() == 0:
+        os.setsid()
+        if os.fork():
+            os._exit(0)
+        shell, terminal = pty.fork()
+        if shell == 0:
+            os.execvpe(argv[0], argv, env)
+        for number in (0, 1, 2, client.fileno(), told):
+            os.close(number)
+        if copy([terminal, kept.fileno()], {{terminal: kept.fileno(), kept.fileno(): terminal}}) != terminal:
+            # The client is gone. What the command prints has to go somewhere.
+            copy([terminal], {{terminal: os.open(os.devnull, os.O_WRONLY)}})
+        ended = os.waitstatus_to_exitcode(os.waitpid(shell, 0)[1])
+        os.write(status, bytes([ended if ended >= 0 else 128 - ended]))
+        os._exit(0)
+    kept.close()
+    os.close(status)
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    if copy([0, client.fileno()], {{0: client.fileno(), client.fileno(): 1}}) == 0:
+        sys.exit(1)
+    sys.exit((os.read(told, 1) or b"\1")[0])
+
 args = sys.argv[1:]
 assert args.pop(0) == "exec", args
+tty = False
 env, workdir = {{"PATH": "/usr/bin:/bin", "HOME": {home!r}}}, "/"
 while args[0].startswith("--"):
     option = args.pop(0)
@@ -47,6 +89,8 @@ while args[0].startswith("--"):
         env[name] = here(value if given else os.environ[name])
     elif option == "--user":
         args.pop(0)
+    elif option == "--tty":
+        tty = True
     else:
         assert option == "--interactive", option
 args.pop(0)  # the container
@@ -58,7 +102,10 @@ if not os.path.isdir(here(workdir)):
     )
     sys.exit(126)
 os.chdir(here(workdir))
-os.execvpe(args[0], [here(arg) for arg in args], env)
+args = [here(arg) for arg in args]
+if tty:
+    on_terminal(args, env)
+os.execvpe(args[0], args, env)
 """
 
 
@@ -66,10 +113,9 @@ def local_sandbox(
     root: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[ChatSandboxManager, ChatSandboxSpec, RetainedChatBackend]:
     """A sandbox manager, spec and turn backend whose ``/workspace`` is ``workspace``."""
-    root.mkdir()
     tmpfs, home = root / "tmpfs", root / "home"
-    tmpfs.mkdir()
-    home.mkdir()
+    for folder in (root, tmpfs, home):
+        folder.mkdir(exist_ok=True)
     docker = root / "docker"
     docker.write_text(
         _DOCKER.format(

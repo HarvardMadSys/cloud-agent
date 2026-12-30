@@ -30,6 +30,11 @@ export function areWhole(attempts: readonly Pick<AttemptHead, 'whole'>[]): boole
   return attempts.every(({ whole }) => whole);
 }
 
+/** Whether the conversation did more than the page has: its last read failed, or left some out. */
+export function isIncomplete(held: Trajectory, failed: boolean): boolean {
+  return failed || ![...held.values()].every(areWhole);
+}
+
 /**
  * `held` with the attempts that were read, each as whichever of the two knows more of it: a stream
  * can be ahead of a read, and a read ahead of a stream. A read that has fewer spans has only the

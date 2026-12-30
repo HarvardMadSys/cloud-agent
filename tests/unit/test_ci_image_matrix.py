@@ -218,7 +218,7 @@ def _compose_inputs() -> list[str]:
     paths = set(re.findall(r"(?:deploy|tests/external)/[\w./-]+\.(?:ya?ml|conf|py)", text))
     paths.add(EDGE.relative_to(REPO_ROOT).as_posix())
     # What the upload test imports, and what every `uv run` resolves.
-    paths |= {"apps/backend/cloud_agent/attachments/models.py", "pyproject.toml", "uv.lock"}
+    paths |= {"apps/backend/cloud_agent/domain/attachments.py", "pyproject.toml", "uv.lock"}
     assert all((REPO_ROOT / path).is_file() for path in paths), sorted(paths)
     return sorted(paths)
 

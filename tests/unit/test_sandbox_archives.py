@@ -42,7 +42,7 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import (
     SANDBOX_ARCHIVE_PREFIX,

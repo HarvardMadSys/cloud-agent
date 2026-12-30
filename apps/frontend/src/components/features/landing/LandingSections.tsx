@@ -196,7 +196,7 @@ export function AcknowledgementsSection() {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ui-focus-ring block rounded-md p-1 text-foreground/60 transition-colors hover:text-foreground"
+                className="ui-focus-ring block rounded-md p-1 text-muted transition-colors hover:text-foreground"
               >
                 <SupporterLogo supporter={id} className={size} />
                 <span className="sr-only">{name}</span>

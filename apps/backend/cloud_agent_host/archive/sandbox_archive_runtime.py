@@ -88,7 +88,7 @@ if TYPE_CHECKING:
         ChatSandboxSpec,
     )
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
-    from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
     from cloud_agent_shared.sandbox_incidents import UnarchivedKind
 

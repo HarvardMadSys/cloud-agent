@@ -12,10 +12,10 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import prompt_rewrite
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application.prompt_rewrite import RewriteUse
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_usage import TokenUsage
 from cloud_agent.domain.operator_models import ModelPrices

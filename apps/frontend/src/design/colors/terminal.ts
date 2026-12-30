@@ -27,11 +27,11 @@ export const TERMINAL_THEMES: Record<'light' | 'dark', ITheme> = {
     brightWhite: '#ffffff',
   },
   dark: {
-    // The pane's own `dark:bg-gray-900`.
-    background: '#111827',
-    foreground: '#e5e7eb',
-    cursor: '#e5e7eb',
-    cursorAccent: '#111827',
+    // The pane's own ground, `surface`.
+    background: '#18181b',
+    foreground: '#f4f4f5',
+    cursor: '#f4f4f5',
+    cursorAccent: '#18181b',
     selectionBackground: '#1e40af',
     black: '#484f58',
     red: '#ff7b72',

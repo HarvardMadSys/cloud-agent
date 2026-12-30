@@ -18,12 +18,12 @@ from tests.support.services import use_services
 from tests.support.teams import join, new_team
 
 from cloud_agent.accounts import config, tokens
-from cloud_agent.accounts.bootstrap_admin import create_account
 from cloud_agent.api import _owner_auth, auth, auth_phone
 from cloud_agent.application import phone_accounts
 from cloud_agent.application.account_broadcasts import send_due_broadcasts
 from cloud_agent.application.owner_termination import enforce_ended_access
 from cloud_agent.deployment import site_content
+from cloud_agent.deployment.bootstrap_admin import create_account
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

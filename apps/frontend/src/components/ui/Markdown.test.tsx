@@ -44,8 +44,8 @@ describe('Markdown', () => {
     const inline = screen.getByText('README.md');
     const block = container.querySelector('pre > code');
     expect(block).not.toBeNull();
-    expect(inline.className).toContain('bg-gray-950/[0.06]');
-    expect(block!.className).not.toContain('bg-gray-950/[0.06]');
+    expect(inline.className).toContain('bg-foreground/[0.08]');
+    expect(block!.className).not.toContain('bg-foreground/[0.08]');
     expect(block!.textContent).toBe('browser ──▶ apps/frontend/\n   ▼\napps/backend/');
   });
 

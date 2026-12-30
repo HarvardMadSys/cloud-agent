@@ -11,12 +11,12 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from cloud_agent.domain.skills import SkillError
 from cloud_agent.skills.imports import (
     fetch_github_skill,
     github_skill_location,
     parse_skill_document,
 )
-from cloud_agent.skills.models import SkillError
 from cloud_agent.skills.selection import prompt_with_skills, resolve_skills
 
 DOCUMENT = "---\nname: code-review\ndescription: Review a code change.\n---\n# Review\nFind bugs."

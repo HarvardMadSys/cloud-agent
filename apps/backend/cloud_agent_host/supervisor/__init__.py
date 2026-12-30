@@ -1,1 +1,1 @@
-"""The shared-session supervisor: one group's lifecycle, its members, and their sessions."""
+"""The shared-session supervisor: one group's lifecycle and deletion, its members, their sessions."""

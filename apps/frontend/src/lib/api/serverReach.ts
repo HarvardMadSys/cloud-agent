@@ -3,7 +3,7 @@
 // visible. The first answer to any request ends the outage, and every waiting read is asked to read
 // again once (`onRetryReads`).
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 import { agentApiBase } from '@/config/env';
 import { httpStatusToErrorCode } from '@/lib/utils/errors';
@@ -48,10 +48,14 @@ async function askControlPlane(signal: AbortSignal): Promise<boolean> {
 
 let probe: Probe = askControlPlane;
 
+function tellReconnecting(): void {
+  for (const listener of [...reconnectingListeners]) listener();
+}
+
 function setReconnecting(value: boolean): void {
   if (reconnecting === value) return;
   reconnecting = value;
-  for (const listener of [...reconnectingListeners]) listener();
+  tellReconnecting();
 }
 
 function retryReads(): void {
@@ -69,6 +73,25 @@ function startClock(): void {
     if (await probe(signal)) readAnswered();
     return next();
   }, next());
+}
+
+function startOutage(): void {
+  if (since !== null) return;
+  since = Date.now();
+  quiet = setTimeout(() => setReconnecting(true), QUIET_MS);
+  startClock();
+}
+
+if (typeof window !== 'undefined') {
+  // What is lost may have changed: the network, or only the server (`connectionLost`).
+  window.addEventListener('offline', tellReconnecting);
+  window.addEventListener('online', () => {
+    if (since === null) return;
+    tellReconnecting();
+    // Asks soon, however long the network was away.
+    clock?.();
+    startClock();
+  });
 }
 
 function endOutage(): void {
@@ -98,11 +121,7 @@ export function isUnanswered(cause: unknown): boolean {
  */
 export function readFailed(cause: unknown): boolean {
   if (!isUnanswered(cause)) return false;
-  if (since === null) {
-    since = Date.now();
-    quiet = setTimeout(() => setReconnecting(true), QUIET_MS);
-    startClock();
-  }
+  startOutage();
   return true;
 }
 
@@ -132,8 +151,81 @@ export function onReconnectingChanged(listener: () => void): () => void {
   return () => reconnectingListeners.delete(listener);
 }
 
+/**
+ * How often a request is sent again after an outage before its failure counts. The server answered
+ * in between, so something other than the connection is in its way.
+ */
+const RESENDS = 5;
+
+/** Why a request that waited for the server was given up: the reader took it back. */
+export class TakenBack extends Error {}
+
+/** Resolves once an outage is over, and rejects with `TakenBack` if `takenBack` aborts first. */
+function outageOver(takenBack: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // Taken back while a try was out.
+    if (takenBack.aborted) {
+      reject(new TakenBack());
+      return;
+    }
+    const giveUp = () => {
+      stop();
+      reject(new TakenBack());
+    };
+    const stop = onRetryReads(() => {
+      stop();
+      takenBack.removeEventListener('abort', giveUp);
+      resolve();
+    });
+    takenBack.addEventListener('abort', giveUp, { once: true });
+  });
+}
+
+/**
+ * Runs `send`, and while it does not reach the server, again each time the server is back. A
+ * request that timed out may still be running there, so it is not repeated.
+ */
+export async function sendOnceReached<T>(
+  send: () => Promise<T>,
+  { onWaiting, takenBack }: { onWaiting: (waits: boolean) => void; takenBack: AbortSignal },
+): Promise<T> {
+  for (let resends = 0; ; resends += 1) {
+    try {
+      return await send();
+    } catch (cause) {
+      const timedOut = (cause as { code?: unknown } | null)?.code === 'TIMEOUT_ERROR';
+      if (timedOut || resends === RESENDS || !readFailed(cause)) throw cause;
+    }
+    onWaiting(true);
+    await outageOver(takenBack);
+    onWaiting(false);
+  }
+}
+
 export function useReconnecting(): boolean {
   return useSyncExternalStore(onReconnectingChanged, isReconnecting, () => false);
+}
+
+function connectionLost(): 'offline' | 'reconnecting' | null {
+  if (!reconnecting) return null;
+  return navigator.onLine ? 'reconnecting' : 'offline';
+}
+
+/**
+ * Takes the browser's word that it has no network, for a page at rest, which reads nothing and
+ * would not notice. The clock asks, so a browser that is wrong ends this before anything is said.
+ */
+export function useNetworkWatch(): void {
+  useEffect(() => {
+    if (!navigator.onLine) startOutage();
+    window.addEventListener('offline', startOutage);
+    return () => window.removeEventListener('offline', startOutage);
+  }, []);
+}
+
+/** What is lost while the server does not answer: this device's network, or only the server. */
+export function useConnectionLost() {
+  return useSyncExternalStore(onReconnectingChanged, connectionLost, () => null);
 }
 
 /** Forget any outage; tests share this module, and call it before each. */

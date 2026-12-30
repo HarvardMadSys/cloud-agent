@@ -1,11 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 
 import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
-import { usePoll } from '@/lib/usePoll';
 
 import { useAdminView } from '../adminKept';
 import { sandboxCount } from '../reads/sandboxes';
 import { useAdminRead } from '../useAdminRead';
+import { useReadPoll } from '../useReadPoll';
 import { viewOf, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
 import type { OldRead } from './OldReads';
@@ -44,16 +44,18 @@ function useCount(
   filters: SandboxFilters,
   { snapshot, error }: Listed,
   [state, removed]: [state: State, removed: boolean],
-  nonce: number,
   onDenied: () => void,
 ) {
   const told = holds(filters, state, removed) && (snapshot !== null || error === null);
-  const read = useAdminRead(useAdminView(sandboxCount, state, removed), nonce, onDenied, !told);
-  if (told && snapshot) return { count: countOf(snapshot.sandboxes, state, removed), old: null };
+  const read = useAdminRead(useAdminView(sandboxCount, state, removed), 0, onDenied, !told);
+  const refresh = useReadPoll(read, told ? null : REFRESH_MS);
+  if (told && snapshot)
+    return { count: countOf(snapshot.sandboxes, state, removed), old: null, refresh };
   const { data } = read;
   return {
     count: data?.count ?? null,
     old: told ? null : oldRead('counts', data?.observedAt, read.error),
+    refresh,
   };
 }
 
@@ -81,18 +83,12 @@ export function useFleet(filters: SandboxFilters, listed: Listed, onDenied: () =
   if (read.snapshot && read.snapshot !== last) setLast(read.snapshot);
   const running = read.snapshot ?? last;
 
-  const [nonce, setNonce] = useState(0);
-  const count = useCallback(() => setNonce((value) => value + 1), []);
-  usePoll(count, REFRESH_MS);
-  const stopped = useCount(filters, listed, ['stopped', false], nonce, onDenied);
-  const onTheList = useCount(filters, listed, ['all', false], nonce, onDenied);
-  const all = useCount(filters, listed, ['all', true], nonce, onDenied);
-
-  const refreshOwn = own.refresh;
-  const refresh = useCallback(() => {
-    refreshOwn();
-    count();
-  }, [refreshOwn, count]);
+  const stopped = useCount(filters, listed, ['stopped', false], onDenied);
+  const onTheList = useCount(filters, listed, ['all', false], onDenied);
+  const all = useCount(filters, listed, ['all', true], onDenied);
+  const refresh = () => {
+    for (const each of [own, stopped, onTheList, all]) each.refresh();
+  };
 
   // Over rows from before the list says it itself, for the figures too.
   const saidByList = inList && listed.snapshot !== null;

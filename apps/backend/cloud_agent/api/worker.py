@@ -47,7 +47,6 @@ from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
 from cloud_agent.application.turn_claim import hand_over_claim
-from cloud_agent.attachments.models import AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
@@ -67,6 +66,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     refuses_our_credential,
     sandbox_manager_for_attempt,
 )
+from cloud_agent.schemas.attachments import AttachmentView
 from cloud_agent.schemas.hosts import HostResidencyEstablishResponse
 from cloud_agent.schemas.resources import (  # noqa: TC001
     WorkerResourcesRequest,

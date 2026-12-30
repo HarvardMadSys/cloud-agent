@@ -32,10 +32,10 @@ from tests.support.supervisor_stand_ins import StandInManager
 from cloud_agent.storage._sql.sandbox_transitions import PREPARE_SESSION_FORK_GROUP_SQL
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.service import host_service
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.environment import BoundEnvironment
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

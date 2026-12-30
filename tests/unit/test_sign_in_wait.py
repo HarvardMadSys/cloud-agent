@@ -28,7 +28,7 @@ from cloud_agent_host import control_plane_client, kept_logins
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.kept_logins import sync_kept_login, take_new_sign_in
+from cloud_agent_host.kept_logins import sync_kept_login
 from cloud_agent_host.manager_api.context import supervisor_error
 from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.sandbox_manager import create_app
@@ -37,6 +37,7 @@ from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, required_vendor
 from cloud_agent_host.supervisor import member_sign_ins
+from cloud_agent_host.supervisor.member_sign_ins import take_new_sign_in
 from cloud_agent_host.turn import shared_live_attempt, sign_in_wait
 from cloud_agent_shared.contract.manager_members import ACTIVATION_UNKNOWN
 from cloud_agent_shared.contract.manager_start import SIGN_IN_REQUIRED, SignInNeeded
@@ -473,7 +474,7 @@ def test_a_copy_does_not_wait_for_a_start_for_ever(monkeypatch) -> None:
     state = SimpleNamespace(
         lock=nullcontext(), member=lambda _thread: (SimpleNamespace(spec=None), member)
     )
-    monkeypatch.setattr(kept_logins, "TAKE_WAIT_S", 0.01)
+    monkeypatch.setattr(member_sign_ins, "COPY_WAIT_S", 0.01)
     with (
         _starting(state, member),
         pytest.raises(SessionBusy),

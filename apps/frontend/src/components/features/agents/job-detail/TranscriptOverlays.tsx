@@ -154,7 +154,7 @@ export function BackToBottomOverlay({
           className={
             scroll.unavailableKey === null
               ? 'sr-only'
-              : 'rounded-full bg-surface/95 px-3 py-1 text-xs text-gray-600 shadow-card dark:text-gray-300'
+              : 'rounded-full bg-surface/95 px-3 py-1 text-xs text-secondary shadow-card'
           }
         >
           {navigationNotice}

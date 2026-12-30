@@ -77,7 +77,7 @@ export function TrajectoryLiveRow({
 }) {
   const { said, agent, tool, startedAt, activity } = status;
   // Under its step's row it covers that row's border: the list's edge follows.
-  const look = onStepRow ? '-mt-px' : 'py-1.5 leading-5 text-gray-600 dark:text-gray-300';
+  const look = onStepRow ? '-mt-px' : 'py-1.5 leading-5 text-secondary';
   return (
     <div
       data-list-row=""

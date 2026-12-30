@@ -27,12 +27,12 @@ from tests.support.owners import (
 from tests.support.services import use_services
 from tests.support.start_fences import fenced
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import routes as agent_jobs_router, trajectories, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.app import install_environment_errors
+from cloud_agent.domain.agent_access import AgentAccess
 
 
 @pytest.fixture(autouse=True)

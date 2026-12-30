@@ -24,8 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.member_preparation import MemberPreparation
     from cloud_agent_host.launch_record import LaunchRecord
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 

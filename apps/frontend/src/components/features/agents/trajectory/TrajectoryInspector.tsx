@@ -271,7 +271,7 @@ export function TrajectoryInspector({
         onSelect={(tab) => onSelectTab(tab)}
       />
       {delegationParent ? (
-        <p className="border-b border-gray-100 px-4 py-2 text-xs text-secondary dark:border-white/5">
+        <p className="border-b border-border/60 px-4 py-2 text-xs text-secondary">
           {t('stepDetails.delegatedBy')}{' '}
           <button
             type="button"

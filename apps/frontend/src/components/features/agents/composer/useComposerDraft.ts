@@ -66,6 +66,11 @@ function unchangedSince(entry: DraftEntry | undefined, sent: ComposerDraftSnapsh
   return entry.held === sent && snapshot.revision === sent.revision + 1 && snapshot.value === '';
 }
 
+/** What the box holds if the send of `held` fails. */
+function putBack(held: ComposerDraftSnapshot, typed: string): string {
+  return typed.trim() ? `${held.value}\n\n${typed}` : held.value;
+}
+
 function draftKeyPrefix(userId: string): string {
   return `agents.composer.draft.${encodeURIComponent(userId)}:`;
 }
@@ -156,7 +161,8 @@ function persist(entry: DraftEntry): void {
       entry.storageKey,
       JSON.stringify({
         version: 1,
-        value: entry.snapshot.value,
+        // A held message is in no other place, and may wait for a connection for a long time.
+        value: entry.held ? putBack(entry.held, entry.snapshot.value) : entry.snapshot.value,
         revision: entry.snapshot.revision,
       }),
     );
@@ -201,6 +207,23 @@ export function offerComposerDraft(userId: string, threadId: string, text: strin
 const mountedComposers = new Set<
   (sent: ComposerDraftSnapshot, cleared: ComposerDraftSnapshot) => void
 >();
+
+function tellMounted(sent: ComposerDraftSnapshot, left: ComposerDraftSnapshot): void {
+  for (const composer of [...mountedComposers]) composer(sent, left);
+}
+
+/** Takes a message that went out of the stored draft, which keeps what was typed after it. */
+function dropSent(entry: DraftEntry, sent: ComposerDraftSnapshot, mounted: boolean): void {
+  if (!entry.persisted || !entry.storageKey) return;
+  const { scope, value, revision } = entry.snapshot;
+  const stored = { scope, value: putBack(sent, value), revision };
+  const saved = readDraft(entry.place, entry.storageKey);
+  // Another composer or browser tab may have edited this draft meanwhile.
+  if (saved.revision !== revision || saved.value !== stored.value) return;
+  entry.snapshot = { scope, value, revision: revision + 1 };
+  persist(entry);
+  if (!mounted) tellMounted(stored, entry.snapshot);
+}
 
 interface ComposerDraftOptions {
   userId?: string;
@@ -374,9 +397,14 @@ export function useComposerDraftStore({
   const acknowledge = useCallback(
     (sent: ComposerDraftSnapshot) => {
       const current = entries.current.get(sent.scope);
+      if (!current) return;
       const unchanged = unchangedSince(current, sent);
-      if (current?.held === sent) current.held = null;
-      if (!current || !unchanged) return;
+      const held = current.held === sent;
+      if (held) current.held = null;
+      if (!unchanged) {
+        if (held) dropSent(current, sent, mounted.current);
+        return;
+      }
 
       if (current.persisted && current.storageKey) {
         const saved = readDraft(current.place, current.storageKey);
@@ -393,9 +421,7 @@ export function useComposerDraftStore({
       persist(current);
       if (activeScope.current === sent.scope) rerender();
       // Left while the send was out, so the draft on screen is another composer's.
-      if (!mounted.current) {
-        for (const composer of [...mountedComposers]) composer(sent, current.snapshot);
-      }
+      if (!mounted.current) tellMounted(sent, current.snapshot);
     },
     [rerender],
   );
@@ -424,10 +450,9 @@ export function useComposerDraftStore({
         draftCleared(current.place, current.storageKey)
       )
         return;
-      const typed = current.snapshot.value;
       current.snapshot = {
         scope: sent.scope,
-        value: typed.trim() ? `${sent.value}\n\n${typed}` : sent.value,
+        value: putBack(sent, current.snapshot.value),
         revision: current.snapshot.revision + 1,
       };
       persist(current);

@@ -7,8 +7,8 @@ import time
 from typing import TYPE_CHECKING
 
 from cloud_agent.application.detached_work import start_detached
-from cloud_agent.deployment.operational_health import deliver_event, delivery_failure
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.providers.alert_webhook import deliver_event, delivery_failure
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:
