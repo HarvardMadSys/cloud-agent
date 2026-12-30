@@ -52,12 +52,12 @@ const NOT_SENT =
   'Nothing was saved, because a part of this page could not be loaded. ' +
   'Check your connection, or reload the page.';
 
-const saveIn =
-  (store: ConfigurationStore): Save =>
-  async (changes, note) => {
+function saveIn(store: ConfigurationStore): Save {
+  return async (changes, note) => {
     const code = await saving().catch(() => null);
     return code ? code.configurationSave(store)(changes, note) : { failed: NOT_SENT };
   };
+}
 
 /** What a recovery token reads is kept nowhere: it goes with the page. */
 function setupView(token: string): AdminView<Configuration> {
