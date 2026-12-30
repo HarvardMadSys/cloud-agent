@@ -15,8 +15,8 @@ import pytest
 from tests.support.live_processes import is_alive, live_descendants
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
+from cloud_agent_host.cli_events.normalized_event import TEXT_LIMITS, cut_once_masked
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.normalized_event import TEXT_LIMITS, cut_once_masked
 from cloud_agent_host.runtimes import OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.sandbox_mcp import SANDBOX_TOOLS_LIMIT_S

@@ -21,12 +21,12 @@ from tests.unit.test_acp_session import (
     _update,
 )
 
+from cloud_agent_host.cli_events.normalized_event import MESSAGE, TOOL_RESULT, TOOL_USE
 from cloud_agent_host.drivers import DriverError, TurnInput
-from cloud_agent_host.normalized_event import MESSAGE, TOOL_RESULT, TOOL_USE
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 
 if TYPE_CHECKING:
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 _FILE = "/workspace/a.txt"
 

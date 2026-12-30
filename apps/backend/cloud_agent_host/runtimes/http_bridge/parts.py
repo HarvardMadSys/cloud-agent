@@ -15,8 +15,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
     CONTEXT_TEXT_CHARS,
     LIFECYCLE,
     RAW,
@@ -27,7 +27,7 @@ from cloud_agent_host.normalized_event import (
     raw_payload,
     reported_compaction,
 )
-from cloud_agent_host.reply_preview import ReplyPreview
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
 from cloud_agent_host.runtimes.base import merged_mcp_server
 
 if TYPE_CHECKING:

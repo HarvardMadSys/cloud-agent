@@ -17,8 +17,8 @@ from tests.support.sandbox_manager_stand_ins import QuestionlessTurn, manager_ap
 from tests.support.stand_in_manager import address, serving
 
 from cloud_agent_host import sandbox_manager_client
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.drivers import InputOutcome, TurnResult
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared.secret_redaction import SecretRedactor

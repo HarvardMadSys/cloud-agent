@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { fullDay } from '@/components/features/admin/dates';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
@@ -11,7 +12,7 @@ import type { AdminToken } from '@/lib/api/adminTokens';
 import { adminUserHref } from '../adminLinks';
 import { auditHref } from '../audit/filters';
 import { ago, Time } from '../shared';
-import { day, scopeLabel, scopeReach, stateBadge, stateNote } from './adminTokenText';
+import { scopeLabel, scopeReach, stateBadge, stateNote } from './adminTokenText';
 
 /** What the token did: the audit log names it by its id, which no other actor contains. */
 export const tokenAuditHref = (token: AdminToken) => auditHref({ actor: `token:${token.id}` });
@@ -86,10 +87,10 @@ export function AdminTokenDrawer({
           <LastUsed token={token} />
         </Fact>
         <Fact label="Created">
-          <Time value={token.created_at}>{day(token.created_at)}</Time>
+          <Time value={token.created_at}>{fullDay(new Date(token.created_at))}</Time>
         </Fact>
         <Fact label={token.state === 'expired' ? 'Expired' : 'Expires'}>
-          <Time value={token.expires_at}>{day(token.expires_at)}</Time>
+          <Time value={token.expires_at}>{fullDay(new Date(token.expires_at))}</Time>
         </Fact>
       </Facts>
     </Drawer>

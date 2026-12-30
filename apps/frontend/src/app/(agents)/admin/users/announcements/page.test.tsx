@@ -165,7 +165,7 @@ describe('the list of announcements', () => {
         <AnnouncementsPage />
       </LocaleProvider>,
     );
-    const hover = /^Dec 10, 2020, 7:00:00\sAM EST\nDec 10, 2020, 12:00:00\sPM UTC$/;
+    const hover = /^10 Dec 2020, 07:00:00 EST\n10 Dec 2020, 12:00:00 UTC$/;
     const first = await rowOf('Upgrade');
     expect(within(first).getByText('10 Dec 2020, 07:00')).toHaveAttribute(
       'title',
@@ -178,7 +178,7 @@ describe('the list of announcements', () => {
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expect(await within(first).findByText('2020年12月10日 07:00')).toHaveAttribute(
       'title',
-      expect.stringMatching(/\n2020年12月10日 UTC 12:00:00$/),
+      expect.stringMatching(/\n2020年12月10日 12:00:00 UTC$/),
     );
     expect(cell(first, 1)).toHaveTextContent('已批准的用户，1 人');
     expect(cell(first, 2)).toHaveTextContent('已安排');

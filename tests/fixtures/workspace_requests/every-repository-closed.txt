@@ -42,6 +42,7 @@ answer 403 {"detail":{"error":{"type":"repo_not_allowed","message":"Terminals, t
 store sandbox.terminal_control_route
 host DELETE /workspaces/{chat}/terminals/term_1, for 30 s, in a place of close {chat}
 answer 200 {"id":"term_1","shell":"/bin/bash","state":"running","cwd":"/workspace","rows":24,"cols":80,"last_seq":2}
+  with {"cache-control": "no-store"}
 
 == start an action
 store conversation_queries.get_job
@@ -116,3 +117,4 @@ host POST /workspaces/{chat}/terminals/resume, for 60 s
 store sandbox.mark_terminal_resume_complete
 store conversation_queries.get_job
 answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}
+  with {"cache-control": "no-store"}

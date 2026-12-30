@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
-from cloud_agent_host.normalized_event import SERVER_FAILED_PREFIX
+from cloud_agent_host.cli_events.normalized_event import SERVER_FAILED_PREFIX
 from cloud_agent_host.turn import run_failure
 from cloud_agent_host.turn.group_reservation import SITE_MISCONFIGURED_MCP
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED

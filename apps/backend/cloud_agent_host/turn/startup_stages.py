@@ -14,8 +14,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_start import StagesHad
 from cloud_agent_shared.trajectory.stages import CLONE, STAGE, STARTUP, StageLog

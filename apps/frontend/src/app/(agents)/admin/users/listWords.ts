@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ListTimeWords } from '@/components/features/admin/list/listTime';
+import type { ListTimeWords } from '@/components/features/admin/dates';
 import type { ListWords } from '@/components/features/admin/list/listWords';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 

@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 
+import { utcDayName } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import type { AdminUsageDay } from '@/lib/api/adminUsage';
 import { dayBar } from '@/design/colors/charts';
 
 import { countOf, number } from '../shared';
 import type { PartRead } from '../useAdminRead';
-import { isPartialDay, shortDay } from '../usage/dashboard';
+import { isPartialDay } from '../usage/dashboard';
 import { NoTurns, NoTurnsOutline, OverviewPart } from './OverviewPart';
 import { dayTurnsHref, USAGE_DAYS, usageHref } from './present';
 import type { UsageRead } from './useOverview';
@@ -20,14 +21,14 @@ const DAY = 'w-full whitespace-nowrap border-t border-border pt-1.5 text-center 
 const BAR = 'block w-[56%] max-w-14 rounded-t';
 const TALLEST_PX = 132;
 
-/** `Dec 22`. In a narrow chart, whose days would touch, the month is said where it starts. */
+/** `22 Dec`. In a narrow chart, whose days would touch, the month is said where it starts. */
 function DayName({ date, first }: { date: string; first: boolean }) {
-  const [month, day] = shortDay(date).split(' ');
+  const [day, month] = utcDayName(date, { year: 'never' }).split(' ');
   const starts = first || day === '1';
   return (
     <span className={`${DAY} tabular-nums text-muted`}>
-      <span className={starts ? '' : 'hidden [@container(min-width:26rem)]:inline'}>{month} </span>
       {day}
+      <span className={starts ? '' : 'hidden [@container(min-width:26rem)]:inline'}> {month}</span>
     </span>
   );
 }
@@ -77,7 +78,7 @@ function Days({ days }: { days: AdminUsageDay[] }) {
         const turns = day.usage.run_count;
         const height = turns === 0 ? 0 : Math.max(2, (turns / peak) * TALLEST_PX);
         const partial = isPartialDay(day);
-        const name = `${shortDay(day.date)}${partial ? ' (part of the day)' : ''}`;
+        const name = `${utcDayName(day.date)}${partial ? ' (part of the day)' : ''}`;
         return (
           <li key={day.date} className="flex min-w-0 flex-1">
             <Link

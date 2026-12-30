@@ -13,18 +13,18 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.cli_events.normalized_event import (
+    NormalizedEvent,  # noqa: TC001 — Public method introspection.
+)
+from cloud_agent_host.cli_events.stream_redaction import StreamRedactors
 from cloud_agent_host.control_plane_answers import (
     NotTheControlPlane,
     raise_for_another_refusal,
 )
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.normalized_event import (
-    NormalizedEvent,  # noqa: TC001 — Public method introspection.
-)
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_NAME
 from cloud_agent_host.ordered_sender import OrderedSender
 from cloud_agent_host.shared_client import SharedClient
-from cloud_agent_host.stream_redaction import StreamRedactors
 from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.secret_redaction import SecretRedactor, merged_secrets
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS

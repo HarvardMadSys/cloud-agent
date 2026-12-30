@@ -169,4 +169,7 @@ it('says how long ago somebody else saved', () => {
   expect(agoInWords('2026-12-10T11:58:00Z', now)).toBe('2 minutes ago');
   expect(agoInWords('2026-12-10T10:59:00Z', now)).toBe('1 hour ago');
   expect(agoInWords('2026-12-08T11:00:00Z', now)).toBe('2 days ago');
+  expect(agoInWords('2026-12-03T12:00:01Z', now)).toBe('6 days ago');
+  // After a week the day, which is the next one far east of Greenwich.
+  expect(agoInWords('2026-12-01T12:00:00Z', now)).toMatch(/^[12] Dec$/);
 });

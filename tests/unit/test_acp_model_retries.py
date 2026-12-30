@@ -19,14 +19,14 @@ from tests.unit.test_acp_session import (
     _update,
 )
 
+from cloud_agent_host.cli_events.normalized_event import ERROR, LIFECYCLE, MESSAGE
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.normalized_event import ERROR, LIFECYCLE, MESSAGE
 from cloud_agent_host.runtimes.acp import session as acp
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 _REASON = "API error (status 500 Internal Server Error): x: overloaded"
 _FAILED = f"Grok Build could not run the turn: {_REASON}"

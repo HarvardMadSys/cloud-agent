@@ -23,9 +23,10 @@ from tests.unit.test_agent_runner import (
 )
 from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
-from cloud_agent_host import control_plane_client, normalized_event, question_change_signals
+from cloud_agent_host import control_plane_client, question_change_signals
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.normalized_event import NormalizedEvent
+from cloud_agent_host.cli_events import normalized_event
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_shared.errors import SourceRefused
