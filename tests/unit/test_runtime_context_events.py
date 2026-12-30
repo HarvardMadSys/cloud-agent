@@ -7,6 +7,7 @@ import json
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.cli_events.normalized_event import TEXT_LIMITS, cut_once_masked
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, KiloRuntime, OpencodeRuntime, PiRuntime
 from cloud_agent_host.runtimes.live import driver_for
@@ -123,6 +124,50 @@ def test_a_synthetic_user_part_is_one_injection_and_never_the_answer(tmp_path):
     assert [e.payload["source"] for e in injections] == ["server_synthetic_part"]
     assert injections[0].payload["chars"] == len("Summarize the task tool output above.")
     assert turn.wait().final_output == "done"
+
+
+def test_a_delta_costs_no_look_at_the_answer_before_it(tmp_path, monkeypatch):
+    """Only a text that came whole, or before its message's role, is compared as a whole."""
+    process, turn, turn_id = _bridge_turn(tmp_path, OpencodeRuntime)
+    compared: list[str] = []
+    grow_to = ReplyPreview.grow_to
+
+    def counted(preview, preview_id, text):
+        compared.append(text)
+        return grow_to(preview, preview_id, text)
+
+    monkeypatch.setattr(ReplyPreview, "grow_to", counted)
+    # Every piece is due at once.
+    monkeypatch.setattr(ReplyPreview, "INTERVAL_S", 0.0)
+
+    def delta(text):
+        fields = {"partID": "ans", "messageID": "a1", "field": "text", "delta": text}
+        return _event(turn_id, "message.part.delta", fields)
+
+    def whole(text):
+        part = {"id": "ans", "messageID": "a1", "type": "text", "text": text}
+        return _event(turn_id, "message.part.updated", {"part": part})
+
+    process.feed = _turn_lines(
+        whole(""),
+        delta("Early, "),
+        _event(turn_id, "message.updated", {"info": {"id": "a1", "role": "assistant"}}),
+        *[delta("word ")] * 50,
+        whole("Another"),
+        *[delta(" word")] * 50,
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+    shown = ""
+    for event in turn.iter_events():
+        if event.payload.get("protocol") == "reply-preview":
+            shown = (
+                event.payload["delta"]
+                if event.payload.get("reset")
+                else (shown + event.payload["delta"])
+            )
+
+    assert compared == ["Early, word ", "Another"]
+    assert shown == turn.wait().final_output == "Another" + " word" * 50
 
 
 def test_a_synthetic_assistant_part_is_never_previewed_as_the_answer(tmp_path):

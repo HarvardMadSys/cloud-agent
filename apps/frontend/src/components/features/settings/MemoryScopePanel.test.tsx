@@ -315,6 +315,94 @@ describe('one scope of durable memories', () => {
     await waitFor(() => expect(restoreMemory).toHaveBeenCalledWith(old, expect.any(AbortSignal)));
   });
 
+  // The service refuses more than 240 characters before it collapses whitespace and drops control
+  // characters. An emoji is one character.
+  const FITS: [string, string, string][] = [
+    [
+      'two spaces',
+      `${'a'.repeat(119)}  ${'b'.repeat(120)}`,
+      `${'a'.repeat(119)} ${'b'.repeat(120)}`,
+    ],
+    [
+      'a control character',
+      `${'a'.repeat(120)}\u0007${'b'.repeat(120)}`,
+      'a'.repeat(120) + 'b'.repeat(120),
+    ],
+    [
+      'a zero-width space',
+      `${'a'.repeat(120)}\u200b${'b'.repeat(120)}`,
+      'a'.repeat(120) + 'b'.repeat(120),
+    ],
+    ['emoji', '😀'.repeat(240), '😀'.repeat(240)],
+  ];
+  const OVER: [string, string, string][] = [
+    ['one run of text', 'x'.repeat(292), '292/240'],
+    ['two spaces', `${'a'.repeat(120)}  ${'b'.repeat(120)}`, '241/240'],
+  ];
+
+  async function newMemory() {
+    render(panel());
+    await screen.findByText(saved.content);
+    return {
+      field: screen.getByRole('textbox', { name: 'New memory' }),
+      send: screen.getByRole('button', { name: 'Add' }),
+    };
+  }
+  async function editedMemory() {
+    render(panel());
+    const row = within((await screen.findByText(saved.content)).closest('li')!);
+    fireEvent.click(row.getByRole('button', { name: 'Edit' }));
+    return {
+      field: row.getByRole('textbox', { name: 'Memory text' }),
+      send: row.getByRole('button', { name: 'Save' }),
+    };
+  }
+
+  it.each(FITS)('adds a memory that fits with %s as it is stored', async (_what, typed, stored) => {
+    const answer = deferred<AgentMemory>();
+    vi.mocked(addMemory).mockReturnValue(answer.promise);
+    const { field, send } = await newMemory();
+    fireEvent.change(field, { target: { value: typed } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(send);
+    expect(addMemory).toHaveBeenCalledWith('alice/api', stored, expect.any(AbortSignal));
+    expect(field).toHaveValue(typed);
+    await act(async () => answer.resolve(written));
+    expect(field).toHaveValue('');
+  });
+
+  it.each(FITS)('saves an edit that fits with %s as it is stored', async (_what, typed, stored) => {
+    const answer = deferred<AgentMemory>();
+    vi.mocked(updateMemory).mockReturnValue(answer.promise);
+    const { field, send } = await editedMemory();
+    fireEvent.change(field, { target: { value: typed } });
+    expect(screen.getByText('240/240')).toBeInTheDocument();
+    fireEvent.click(send);
+    expect(updateMemory).toHaveBeenCalledWith(saved, stored, 'alice/api', expect.any(AbortSignal));
+    expect(field).toHaveValue(typed);
+    await act(async () => answer.resolve(saved));
+    expect(field).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a new memory', newMemory],
+    ['an edit', editedMemory],
+  ])('keeps all of %s over the limit, and does not send it', async (_which, open) => {
+    const { field, send } = await open();
+    // The browser cuts a paste to `maxLength`; jsdom does not.
+    expect(field).not.toHaveAttribute('maxlength');
+    for (const [, typed, count] of OVER) {
+      fireEvent.change(field, { target: { value: typed } });
+      expect(field).toHaveValue(typed);
+      expect(screen.getByRole('alert')).toHaveTextContent('at most 240 characters');
+      expect(field).toHaveAccessibleDescription(new RegExp(`at most 240 characters.*${count}`));
+      expect(send).toBeDisabled();
+      fireEvent.submit(field.closest('form')!);
+    }
+    expect(addMemory).not.toHaveBeenCalled();
+    expect(updateMemory).not.toHaveBeenCalled();
+  });
+
   it('says that an edit would repeat a saved memory', async () => {
     vi.mocked(updateMemory).mockRejectedValueOnce(new APIError('memory_exists', 'No.', 409));
     render(panel());

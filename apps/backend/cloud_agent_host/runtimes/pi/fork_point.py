@@ -44,8 +44,13 @@ def end_of_turn(session: dict[str, Any], turn_no: int) -> str | None:
     following = next((e for e in entries.values() if e["turn"] == turn_no + 1), None)
     end = session["leaf"] if following is None else following["parent"]
     way = []
+    passed = set()
     entry = entries.get(end)
     while entry is not None:
+        # The sandbox writes the entries, so the way may lead in a circle.
+        if entry["id"] in passed:
+            return None
+        passed.add(entry["id"])
         way.append(entry)
         entry = entries.get(entry["parent"])
     numbers = [entry["turn"] for entry in reversed(way) if entry["turn"] is not None]

@@ -119,11 +119,14 @@ def _members(*admitted: tuple[str, str, int]) -> MemberCredentials:
 
 
 def _observer(
-    read=lambda _sandbox, _request: None, members=None, client_factory=None
+    read=lambda _sandbox, _request: None, members=None, client_factory=None, clock=None
 ) -> SandboxIncidents:
     members = members or _members((A, "thread-a", 0), (B, "thread-b", 1))
     incidents = SandboxIncidents(
-        read_journals=read, clock=Clock(), members=members, client_factory=client_factory
+        read_journals=read,
+        clock=clock or Clock(),
+        members=members,
+        client_factory=client_factory,
     )
     incidents.sync(
         [{"sandbox_id": "sb", "container_id": CONTAINER, "running": True}],
@@ -480,6 +483,40 @@ def test_a_journal_time_far_from_the_hosts_is_replaced_by_the_hosts(ts) -> None:
     incidents = _observer(lambda *_: json.dumps({slot_journal(0): [line]}).encode())
     incidents.drain("sb")
     assert [row["observed_at"] for row in incidents.outbox.pending("sb")] == [1_800_000_000.0]
+
+
+@pytest.mark.parametrize("offset", [0, 80_000, -80_000])
+def test_a_journals_own_times_neither_hold_windows_open_nor_raise_the_hourly_cap(offset) -> None:
+    """The host's clock decides both; a line's time is only what its row reports."""
+    clock = Clock(3600.0 * 500_000)
+    lines: list[str] = []
+    incidents = _observer(lambda *_: json.dumps({slot_journal(0): lines}).encode(), clock=clock)
+    sent: list[dict] = []
+    for drained in range(5):
+        lines[:] = [
+            json.dumps(
+                {
+                    "journal": "k",
+                    "seq": drained * 100 + n,
+                    # Hours apart, so that no two lines are of one hour.
+                    "ts": clock.now + offset - 3600 * (n % 5) * (offset != 0),
+                    "kind": "mcp_server_failed",
+                    "member": A,
+                    "alias": f"s{drained}-{n}",
+                    "phase": "start",
+                }
+            )
+            for n in range(100)
+        ]
+        assert incidents.drain("sb") == 100
+        assert len(incidents.outbox._windows) <= HOURLY_CAP
+        sent += incidents.outbox.pending("sb")
+        incidents.outbox.confirm("sb", [row["incident_id"] for row in sent])
+        clock.now += 61
+        incidents.outbox.tick()
+        assert not incidents.outbox._windows
+    assert len(sent) == HOURLY_CAP
+    assert {row["observed_at"] for row in sent} >= {3600.0 * 500_000 + offset}
 
 
 def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> None:
