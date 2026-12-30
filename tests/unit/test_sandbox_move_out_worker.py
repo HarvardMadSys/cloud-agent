@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from cloud_agent.domain.compute import move_out_window_seconds
-from cloud_agent.schemas.compute import RenewalPolicy
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.workers.sandbox_move_out import MOVE_OUT_ACTOR, move_out_sandboxes
 
 

@@ -68,6 +68,7 @@ from cloud_agent.domain.compute import (
     rejected_recheck_seconds,
     repeats_safely,
 )
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
@@ -86,7 +87,6 @@ from cloud_agent.providers.compute import compute_config
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
-from cloud_agent.schemas.compute import RenewalPolicy
 from cloud_agent_shared.shared_protocol import shared_deployment_capability
 
 if TYPE_CHECKING:

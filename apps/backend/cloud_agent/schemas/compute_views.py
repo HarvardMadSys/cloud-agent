@@ -17,13 +17,13 @@ from cloud_agent.domain.compute import (
     LastCopyReason,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     ReleaseBlock,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent.schemas.audit import (
-    AuditActorType,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
-from cloud_agent.schemas.compute import (
+from cloud_agent.domain.compute_values import (
     ChameleonDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     CloudLabDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     RenewalPolicy,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent.schemas.audit import (
+    AuditActorType,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 
 AcquisitionMode = Literal["attach", "provision"]

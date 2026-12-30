@@ -14,13 +14,13 @@ from tests.unit.test_compute_reconcile import NOW, harness
 from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import public_connection, rejected_recheck_seconds
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderCapabilities,
     ProviderError,
     ResourceRef,
 )
 from cloud_agent.providers.compute.cloudlab import TOKEN_REJECTED, TOKEN_USER_GONE
-from cloud_agent.schemas.compute import RenewalPolicy
 
 
 async def _refusal(status: int, **body: object) -> ProviderError:

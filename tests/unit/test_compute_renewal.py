@@ -16,9 +16,9 @@ from cloud_agent.application.compute_renewal import (
     not_needed,
     retry_before_end,
 )
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
-from cloud_agent.schemas.compute import RenewalPolicy
 
 END = NOW + timedelta(hours=2)
 FIRST = f"renew:allocation-a:{int(END.timestamp())}:3"
