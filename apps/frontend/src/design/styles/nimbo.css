@@ -80,7 +80,7 @@
    * It drops onto the box where a notice stood over it (`NimboOnBox.tsx`), once the box has moved
    * into the notice's place. The times are those of `LANDS_MS` in `Nimbo.tsx`.
    */
-  .ui-nimbo[data-flying='in'] > span {
+  .ui-nimbo[data-landing] > span {
     animation: ui-nimbo-land var(--ui-duration-gentle) var(--ui-ease) var(--ui-duration-gentle)
       backwards;
   }

@@ -58,7 +58,7 @@ function NimboImpl(
       aria-expanded={talks}
       data-mood={mood}
       data-sky={weather?.sky}
-      data-flying={landing ? 'in' : undefined}
+      data-landing={landing ? '' : undefined}
       className={standing ? 'ui-nimbo ui-nimbo-standing' : 'ui-nimbo'}
       {...handlers}
     >

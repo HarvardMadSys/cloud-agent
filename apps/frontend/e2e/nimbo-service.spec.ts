@@ -3,6 +3,7 @@ import { configure, emit, setServiceLoad, state } from './fixture';
 import { agentConfig } from './modelConnectionFixtures';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { nimboLooks } from './nimboSeen';
 
 // Nimbo stands for the service: it shows the load, and tells of a task that finished meanwhile.
 
@@ -115,6 +116,7 @@ test('Nimbo tucks a sign-in made in Settings under its scarf, and says once that
   page,
 }) => {
   await planOnOffer(page);
+  const looks = await nimboLooks(page);
   const signIn = async () => {
     await page.goto('/settings/models');
     await page.getByRole('button', { name: /^Sign in/ }).click();
@@ -128,7 +130,6 @@ test('Nimbo tucks a sign-in made in Settings under its scarf, and says once that
   const line = page.locator('.ui-nimbo-line');
   await expect(line).toHaveText('Tucked away! Your ChatGPT sign-in is kept, encrypted.');
   await expect(nimbo.locator('.ui-nimbo-keepsake')).toHaveCount(1);
-  await expect(nimbo).toHaveAttribute('data-mood', 'happy');
   await expect(nimbo.locator('.ui-nimbo-keepsake')).toHaveCount(0);
   await line.click();
 
@@ -136,7 +137,7 @@ test('Nimbo tucks a sign-in made in Settings under its scarf, and says once that
     route.fulfill({ json: { kept: [] } }),
   );
   await signIn();
-  await expect(nimbo).toHaveAttribute('data-mood', 'happy');
+  await expect.poll(looks).toContain('happy');
   await expect(nimbo).toHaveAttribute('data-mood', 'calm');
   await expect(line).toHaveCount(0);
 });

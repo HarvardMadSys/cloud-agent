@@ -47,9 +47,9 @@ const SETUP: ModelSetup = {
 };
 
 it.each([
-  ['drops onto its seat once the models are set up', true, 'in'],
-  ['is just there again after a setup that failed', false, null],
-])('%s', (_name, done, flying) => {
+  ['drops onto its seat once the models are set up', true, true],
+  ['is just there again after a setup that failed', false, false],
+])('%s', (_name, done, lands) => {
   vi.useFakeTimers();
   const box = createRef<HTMLTextAreaElement>();
   const drawn = () => (
@@ -74,7 +74,7 @@ it.each([
   act(() => setModelSetup({}));
   notice.shown = false;
   rerender(drawn());
-  expect(nimbo()?.getAttribute('data-flying')).toBe(flying);
+  expect(nimbo()!.hasAttribute('data-landing')).toBe(lands);
   act(() => void vi.advanceTimersByTime(LANDS_MS));
-  expect(nimbo()).not.toHaveAttribute('data-flying');
+  expect(nimbo()).not.toHaveAttribute('data-landing');
 });

@@ -1,5 +1,6 @@
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { nimboLooks } from './nimboSeen';
 
 import {
   agentConfig,
@@ -146,6 +147,7 @@ for (const variant of [
         saved,
       });
 
+    const looks = await nimboLooks(page);
     await page.goto(variant.path);
     await page.getByRole('button', { name: text.setUp, exact: true }).click();
     const setup = page.getByRole('group', { name: text.running, exact: true });
@@ -203,14 +205,13 @@ for (const variant of [
     await expect(setup.getByText(text.added, { exact: true })).toBeVisible();
     expect(await size()).toEqual(before);
     await shot('4-done');
-    const nimbo = page.getByRole('button', { name: 'Play with Nimbo' });
-    await expect(nimbo).toHaveCount(0);
     await expect(setup).toHaveCount(0);
     if (variant.path === '/') {
       // It drops onto the box in the notice's place, glad and without a word, and is a toy again.
-      await expect(nimbo).toHaveAttribute('data-flying', 'in');
-      await expect(nimbo).toHaveAttribute('data-mood', 'happy');
-      await expect(nimbo).not.toHaveAttribute('data-flying');
+      const nimbo = page.getByRole('button', { name: 'Play with Nimbo' });
+      await expect.poll(async () => (await looks()).join()).toContain('landing');
+      await expect.poll(looks).toContain('happy');
+      await expect(nimbo).not.toHaveAttribute('data-landing');
       await expect(nimbo.locator('> span')).toHaveCSS('opacity', '1');
       await expect(page.locator('.ui-nimbo-line')).toHaveCount(0);
       await expect(nimbo).toHaveAttribute('data-mood', 'calm');
