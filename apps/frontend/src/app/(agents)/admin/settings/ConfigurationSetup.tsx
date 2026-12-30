@@ -13,6 +13,7 @@ import { COUNTS } from './counts';
 import { missingIn, SetupRequired, SetupUnread } from './SetupRequired';
 import { SubjectGroups } from './SubjectGroups';
 import { useConfiguration } from './useConfiguration';
+import { useWanted } from './useWanted';
 
 /** Setup reads no servers: a new deployment has none. */
 const NO_SERVERS: ServerChoices = { names: new Map(), available: null };
@@ -29,13 +30,19 @@ export function ConfigurationSetup({
   onDenied: () => void;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
+  const leads = useWanted();
   const settings = useConfiguration({
     servers: NO_SERVERS,
+    leads,
     onDenied,
     onSubject: ({ key }) => setChosen(key),
     recoveryToken,
   });
   const { configuration, catalogue, editor, failed, reading, retry, reveal } = settings;
+  const follow = (key: string) => {
+    leads.arrived();
+    reveal(key);
+  };
   const setup = configuration?.setup;
   const missing = useMemo(() => missingIn(setup), [setup]);
 
@@ -63,7 +70,7 @@ export function ConfigurationSetup({
           <SetupUnread {...settings} />
         </div>
       ) : null}
-      <SetupRequired setup={setup} hrefOf={(key) => `#${key}`} onFollow={reveal} />
+      <SetupRequired setup={setup} hrefOf={(key) => `#${key}`} onFollow={follow} />
       {setup && !setup.required ? (
         <p role="status" className="my-4 text-sm leading-6 text-status-success">
           Required setup is complete. You can return to sign-in.

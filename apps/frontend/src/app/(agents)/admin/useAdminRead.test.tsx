@@ -74,6 +74,22 @@ it('shows the answer kept from before while it reads, and keeps it when that rea
   expect(result.current.error).toBe('Out of reach');
 });
 
+it('shows what a read answered after it was left, once it goes on', async () => {
+  const { asked, view } = answeredByHand();
+  const { result, rerender } = renderHook(
+    ({ enabled }) => useAdminRead(view, 0, onDenied, enabled),
+    {
+      initialProps: { enabled: true },
+    },
+  );
+  rerender({ enabled: false });
+  await act(async () => asked[0].resolve('answered meanwhile'));
+  expect(result.current.data).toBeNull();
+  view.last = () => 'answered meanwhile';
+  rerender({ enabled: true });
+  expect(result.current).toMatchObject({ data: 'answered meanwhile', loading: true });
+});
+
 it('shows nothing kept from before once the read is refused', async () => {
   const { asked, view } = answeredByHand('kept');
   const denied = vi.fn();

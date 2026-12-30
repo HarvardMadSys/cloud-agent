@@ -1,15 +1,11 @@
-import { listAdminAuditLog, type AdminAuditLogEntry } from '@/lib/api/admin';
 import {
   getCloudLabAutoscaling,
   getComputeAutomaticSetup,
   getComputeConnections,
   getComputeProviders,
   getComputeServers,
-  getComputeSetups,
-  type AutomaticComputeSetupStatus,
   type ComputeCatalog,
   type ComputeConnection,
-  type ComputeSetup,
 } from '@/lib/api/compute';
 
 import { adminKept } from '../adminKept';
@@ -76,26 +72,3 @@ export const serverChoices = adminKept('server-choices', async (signal): Promise
 
 /** The settings of the last run alone, for a run that is about to start. */
 export const setupStatus = adminKept('setup-status', getComputeAutomaticSetup);
-
-export interface ServerSetup {
-  status: AutomaticComputeSetupStatus;
-  setups: ComputeSetup[];
-  catalog: ComputeCatalog;
-  connections: ComputeConnection[];
-  /** The last prepare run in the audit log, if it can be read. */
-  prepared: AdminAuditLogEntry | null;
-}
-
-export const serverSetup = adminKept('server-setup', async (signal): Promise<ServerSetup> => {
-  const [status, { setups }, catalog, { connections }, prepared] = await Promise.all([
-    getComputeAutomaticSetup(signal),
-    getComputeSetups(signal),
-    getComputeProviders(signal),
-    getComputeConnections(signal),
-    listAdminAuditLog(
-      { action: 'agent.compute.profile.automatic_create', actors: 'all', limit: 1 },
-      signal,
-    ).catch(() => null),
-  ]);
-  return { status, setups, catalog, connections, prepared: prepared?.entries[0] ?? null };
-});

@@ -1,4 +1,6 @@
 import type { Page, Route } from '@playwright/test';
+import { autoscalingPool } from '../src/test/autoscaling';
+import { connectionFields } from '../src/test/compute';
 import { configurationOf } from '../src/test/settings';
 import { holdParts } from './buildParts';
 import {
@@ -10,6 +12,7 @@ import {
   needingSetup,
   step,
   watchShifts,
+  withoutLongTimers,
   type AdminPath,
   type Read,
   type Size,
@@ -32,24 +35,16 @@ const ALARM = {
 };
 
 /**
- * Timers of three seconds or more never fire. A page stops waiting for a read that hangs after
- * that long, and a slow machine may hold the last answer back for longer.
+ * Opens the page with every read held, then answers them one at a time in the order given. `last`
+ * lets come what the page waits for besides these.
  */
-async function withoutLongTimers(page: Page) {
-  await page.addInitScript(() => {
-    const setTimer = window.setTimeout.bind(window);
-    window.setTimeout = ((run: TimerHandler, delay = 0, ...rest: unknown[]) =>
-      setTimer(run, delay >= 3_000 ? 2 ** 30 : delay, ...rest)) as typeof window.setTimeout;
-  });
-}
-
-/** Opens the page with every read held, then answers them one at a time in the order given. */
 async function openInTurn(
   page: Page,
   address: string,
   order: Read[],
   size: Size,
   replies: Partial<Record<Read, unknown>> = {},
+  last = async () => {},
 ) {
   const reads = await heldAdministrator(page, size, replies);
   await withoutLongTimers(page);
@@ -62,6 +57,7 @@ async function openInTurn(
     await step(page, read);
     await reads.answer(read);
   }
+  await last();
   await expect(page.locator('[data-outline]')).toHaveCount(0);
   await step(page, 'end');
   return reads;
@@ -131,12 +127,51 @@ for (const [name, viewport] of [
       }) => {
         const parts = await holdParts(page, ['ComputeGroups']);
         const address = `/admin/settings/${subject}` as const;
-        await openInTurn(page, address, readsOf(address), 'few');
         const group = page.getByRole('heading', { name: shown, exact: true });
-        await expect(group).toHaveCount(0);
-        parts.release();
+        await openInTurn(page, address, readsOf(address), 'few', {}, async () => {
+          await expect(group).toHaveCount(0);
+          parts.release();
+        });
         await expect(group).toBeVisible();
         await expectSteady(page);
+      });
+
+    test('the servers settings stay where they are when their rows say what to do first', async ({
+      page,
+    }) => {
+      const account = { ...connectionFields, provider_id: 'cloudlab', configuration: {} };
+      const connections = [
+        { ...account, id: 'new', name: 'Example CloudLab', status: 'verified' },
+        { ...account, id: 'old', name: 'Example CloudLab, old address', status: 'needs_token' },
+      ];
+      const status = { ...(answerTo('setupStatus', 'few') as object), values_changed: true };
+      const address = '/admin/settings/servers';
+      await openInTurn(page, address, readsOf(address), 'few', {
+        connections: { connections },
+        setupStatus: status,
+      });
+      const rows = page.getByRole('region', { name: 'New servers' });
+      await expect(rows.getByText('old address needs its token again.')).toBeVisible();
+      await expect(rows.getByRole('button', { name: 'Prepare' })).toBeVisible();
+      await expectSteady(page);
+    });
+
+    for (const last of ['autoScaling', 'connections'] as const)
+      test(`the auto-scaling settings stay where they are when it has stopped, ${last} last`, async ({
+        page,
+      }) => {
+        const account = { ...connectionFields, provider_id: 'cloudlab', configuration: {} };
+        const connections = [{ ...account, id: 'lab', name: 'Example', status: 'needs_token' }];
+        const address = '/admin/settings/auto-scaling';
+        const order = readsOf(address).filter((read) => read !== last);
+        await openInTurn(page, address, [...order, last], 'few', {
+          autoScaling: autoscalingPool({}, { blocker_code: 'autoscaling_acquire_blocked' }),
+          configuration: configurationOf({ 'autoscaling/connection_id': { value: 'lab' } }),
+          connections: { connections },
+        });
+        await expect(page.getByRole('status').filter({ hasText: 'Stopped' })).toBeVisible();
+        await expect(page.getByText('Enter the token of Example again.')).toBeVisible();
+        expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
       });
 
     test('the listed sign-up domains arrive without moving what is around them', async ({

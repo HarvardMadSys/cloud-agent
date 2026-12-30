@@ -39,7 +39,9 @@ let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
   const { answer } = await heldAdministrator(page, 'few', { connections: { connections } });
-  for (const read of readsOf('/admin/settings/auto-scaling')) await answer(read);
+  // One test goes on to Servers.
+  for (const page of ['auto-scaling', 'servers'] as const)
+    for (const read of readsOf(`/admin/settings/${page}`)) await answer(read);
   server = new SettingsServer(SAVED);
   await server.route(page);
 });
@@ -136,5 +138,7 @@ test('the switch says what is missing, and each leads to where it is solved', as
   await expect(
     page.locator('[data-setting="compute//ssh_connection_id"]').getByRole('combobox'),
   ).toBeFocused();
-  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toContainText(
+    '1 unsaved change',
+  );
 });

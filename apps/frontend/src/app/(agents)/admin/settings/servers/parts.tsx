@@ -4,13 +4,12 @@ import { idOf, valueInWords } from '@/components/features/admin/values/words';
 import { Bone } from '@/components/ui/Bone';
 
 import { SECTION_LINK } from '../../console';
-import type { PoolRead } from '../../hosts/AutoscalingDrawer';
 import { AUTO_SCALING_HREF } from '../../serverName';
 import type { ServerChoices } from '../choices';
 import type { GroupParts } from '../SubjectGroups';
 import { subjectHref } from '../subjects';
 import type { ConfigurationState } from '../useConfiguration';
-import { unreadInWords, type Unread } from '../useServerChoices';
+import { unreadInWords, type PoolNow, type Unread } from '../useServerChoices';
 import { FreeNodesButton, type OnlyType } from './FreeNodesButton';
 import { KeyNames } from './KeyNames';
 import { NewServersRows } from './NewServersRows';
@@ -18,10 +17,11 @@ import { NodeTypeNamed } from './NodeTypeNamed';
 import { isObject, namedNodeType, withNodeType, withoutNodeType } from './nodeTypes';
 import { PageRow } from './PageRow';
 import { PoolStopped } from './PoolStopped';
+import type { SetupRead } from './useServerSetup';
 
 export interface ComputeParts {
-  /** The auto-scaling pool as it is now. */
-  pool: PoolRead;
+  pool: PoolNow;
+  setup: SetupRead;
   unread: Unread;
   /** The accounts, the keys, the setups or the settings are others now. */
   onChanged: () => void;
@@ -51,14 +51,14 @@ const freeNodes = (settings: ConfigurationState, document: string, only?: OnlyTy
 /** What stands beside the settings of new servers. */
 export function serversParts(
   settings: ConfigurationState,
-  { unread, onChanged, onDenied }: ComputeParts,
+  { setup, unread, onChanged, onDenied }: ComputeParts,
 ): GroupParts {
-  const { revision = 0, settings: saved } = settings.configuration?.documents.compute ?? {};
+  const saved = settings.configuration?.documents.compute?.settings;
   return {
     'New servers': {
       before: (
         <NewServersRows
-          revision={revision}
+          read={setup}
           hasKey={Boolean(saved?.ssh_connection_id?.value)}
           unread={unreadInWords(unread, new Set(['ssh-key']))}
           onChanged={onChanged}

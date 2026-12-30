@@ -22,7 +22,7 @@ import { useAdminView } from '../../../adminKept';
 import { AuditActor } from '../../../audit/AuditActor';
 import { DETAIL_LINK, EMPTY_VALUE, LINK_REACH, PAGE_STACK } from '../../../console';
 import { GroupOutline, Outlined, RowsOutline } from '../../../outlines';
-import { serverSetup, type ServerSetup } from '../../../reads/connections';
+import { serverSetup, type ServerSetup } from '../../../reads/serverSetup';
 import { serverHref } from '../../../serverName';
 import { Time } from '../../../shared';
 import { useAdminRead } from '../../../useAdminRead';

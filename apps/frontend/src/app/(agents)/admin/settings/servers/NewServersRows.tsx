@@ -16,17 +16,16 @@ import { Button } from '@/components/ui/Button';
 import { StatusText } from '@/components/ui/StatusText';
 import type { ComputeConnection } from '@/lib/api/compute';
 
-import { useAdminView } from '../../adminKept';
 import { EMPTY_VALUE } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
-import { serverSetup, type ServerSetup } from '../../reads/connections';
-import { useAdminRead } from '../../useAdminRead';
+import type { ServerSetup } from '../../reads/serverSetup';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
 import { tokensNeeded } from './connectionStates';
 import { FirstKey } from './FirstKey';
 import { KeyNames } from './KeyNames';
 import { PageRow, type RowBox } from './PageRow';
 import { PrepareDialog, signInKey, unfinishedRun } from './setup/PrepareDialog';
+import type { SetupRead } from './useServerSetup';
 
 const SETUP =
   'Preparing gives new servers their environment and their tunnel credentials. A change of the ' +
@@ -152,14 +151,13 @@ function SetupRow({ setup, waits, onPrepare }: RowProps & { onPrepare: () => voi
 
 /** The accounts, keys and setups that new servers are made with, over the settings of these. */
 export function NewServersRows({
-  revision,
+  read: { data, error, stale, retry },
   hasKey,
   unread,
   onChanged,
   onDenied,
 }: {
-  /** Of the settings of new servers: another one may ask for another setup. */
-  revision: number;
+  read: SetupRead;
   /** One key is chosen in the settings. */
   hasKey: boolean;
   /** Why the SSH key of the settings cannot be named. */
@@ -168,8 +166,6 @@ export function NewServersRows({
   onChanged: () => void;
   onDenied: (cause: unknown) => void;
 }) {
-  const view = useAdminView(serverSetup);
-  const { data, error, stale, retry } = useAdminRead(view, revision, onDenied);
   const [preparing, setPreparing] = useState(false);
   const changed = () => {
     retry();

@@ -49,7 +49,7 @@ export function LeaseSettings({
   const values = useServerValues();
   const { lease, editor } = values;
   const places = useMemo(() => ({ groups: lease, advanced: [] }), [lease]);
-  useReveal(places, { wanted: shown ? values.wanted : null, found: values.found }, values.folds);
+  useReveal(places, { wanted: shown ? values.wanted : null, land: values.land }, values.folds);
   const applying = new Set(editor.fields.map(idOf));
   return (
     <>

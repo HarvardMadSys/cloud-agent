@@ -21,7 +21,6 @@ import { Bone } from '@/components/ui/Bone';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { PartWaiting } from '@/components/ui/PartWaiting';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
@@ -31,8 +30,7 @@ import { APIError } from '@/lib/utils/errors';
 import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
 import { useSettingsRevision } from '../adminReads';
-import { DETAIL_LINK, HEAD_LINK } from '../console';
-import { Outlined } from '../outlines';
+import { DETAIL_LINK, HEAD_LINK } from '../links';
 import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired } from '../shared';
@@ -48,15 +46,18 @@ import type { Found } from './searchSettings';
 import { setupLeft, type SetupLeft } from './setupLeft';
 import { provideSettingsMove } from './moveInSettings';
 import { missingIn } from './SetupRequired';
-import type { ComputeGroupsProps } from './servers/ComputeGroups';
 import type { ComputeParts } from './servers/parts';
-import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
+import { useServerSetup } from './servers/useServerSetup';
+import { SubjectGroups, type GroupParts } from './SubjectGroups';
+import { SubjectRead } from './SubjectRead';
 import { EXPECTED_SUBJECTS, settingIn, SETTINGS, subjectAt, subjectHref } from './subjects';
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { provideValuesOnScreen } from './valuesOnScreen';
 import { useFindShortcut, useSearch } from './useSearch';
 import { unreadInWords, useServerChoices, type Unread } from './useServerChoices';
+import { ComputeGroups, isCompute, useSubjectDrawn } from './useSubjectDrawn';
+import { useWanted } from './useWanted';
 
 /** It has the names of accounts with it, and stands in the info icon of one group. */
 const LastSaved = onDemand(
@@ -65,14 +66,6 @@ const LastSaved = onDemand(
 );
 
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
-
-const ComputeGroups = onDemand<ComputeGroupsProps>(
-  () => import('./servers/ComputeGroups').then((module) => module.ComputeGroups),
-  (_, waiting) => (waiting.failed || waiting.retry ? <PartWaiting {...waiting} /> : OUTLINE),
-);
-const OUTLINE = <SubjectOutline />;
-/** The subjects that it draws. */
-const COMPUTE = ['servers', 'auto-scaling'];
 
 /** The subject of a setting that is still looked for. */
 const LOOKED_FOR: Listed = { key: '', title: '', section: '' };
@@ -96,9 +89,9 @@ const isOfSetting = ({ pathname, hash }: { pathname: string; hash: string }) =>
 
 /**
  * Moves between the subjects without a request: all of them are drawn from one answer, and what is
- * not saved stays. Each has its address all the same.
+ * not saved stays. Each has its address all the same. Calls `arrived` with each link followed.
  */
-function useSubjectAddress() {
+function useSubjectAddress(arrived: () => void) {
   const subject = subjectAt(usePathname() ?? '') ?? null;
   /** Counts the links followed, since one to the same address leads to its setting again. */
   const [visits, setVisits] = useState(0);
@@ -109,25 +102,29 @@ function useSubjectAddress() {
   const replaces = useRef(false);
   /** Set while the console's search leads to a page, whose heading then takes the focus. */
   const searched = useRef(false);
-  const go = useCallback((href: string) => {
-    const to = new URL(href, window.location.href);
-    // The way back to Add server stays on every page of the settings.
-    const from = new URLSearchParams(window.location.search).get('from');
-    if (from) to.searchParams.set('from', from);
-    const { pathname, search, hash } = to;
-    if (replaces.current) {
-      window.history.replaceState(null, '', `${pathname}${search}${window.location.hash}`);
-      return;
-    }
-    const address = `${pathname}${search}${hash}`;
-    const now = window.location;
-    if (address !== `${now.pathname}${now.search}${now.hash}`) {
-      window.history.pushState(null, '', address);
-    }
-    if (!hash) document.getElementById('agents-workspace')?.scrollTo?.({ top: 0 });
-    setVisits((count) => count + 1);
-    setLooking(isOfSetting(to));
-  }, []);
+  const go = useCallback(
+    (href: string) => {
+      const to = new URL(href, window.location.href);
+      // The way back to Add server stays on every page of the settings.
+      const from = new URLSearchParams(window.location.search).get('from');
+      if (from) to.searchParams.set('from', from);
+      const { pathname, search, hash } = to;
+      if (replaces.current) {
+        window.history.replaceState(null, '', `${pathname}${search}${window.location.hash}`);
+        return;
+      }
+      const address = `${pathname}${search}${hash}`;
+      const now = window.location;
+      if (address !== `${now.pathname}${now.search}${now.hash}`) {
+        window.history.pushState(null, '', address);
+      }
+      arrived();
+      if (!hash) document.getElementById('agents-workspace')?.scrollTo?.({ top: 0 });
+      setVisits((count) => count + 1);
+      setLooking(isOfSetting(to));
+    },
+    [arrived],
+  );
   useEffect(
     () =>
       provideSettingsMove((href) => {
@@ -434,7 +431,7 @@ function SubjectBody({
       {subject.key === 'servers' ? null : (
         <Unnamed fields={fieldsOf(subject)} settings={settings} unread={compute.unread} />
       )}
-      {COMPUTE.includes(subject.key) ? (
+      {isCompute(subject.key) ? (
         <ComputeGroups key={subject.key} {...groups} servers={servers} compute={compute} />
       ) : (
         <SubjectGroups key={subject.key} {...groups} parts={parts[subject.key]} />
@@ -460,6 +457,8 @@ function SubjectContent({
 } & ComputeParts) {
   const { configuration, catalogue, failed } = settings;
   const subject = catalogue.subjects.find(({ key }) => key === current);
+  const { pool, setup } = compute;
+  const drawn = useSubjectDrawn(subject?.key, (current === 'servers' ? setup : pool).answered);
   return (
     <>
       {listed ? (
@@ -471,16 +470,11 @@ function SubjectContent({
       ) : null}
       {current && configuration && !subject ? <NoSubject /> : null}
       {listed && (configuration || !failed) ? (
-        <Outlined
-          name="admin:settings"
-          loading={!subject}
-          label="Loading settings…"
-          outline={OUTLINE}
-        >
+        <SubjectRead loading={!drawn}>
           {subject ? (
             <SubjectBody subject={subject} settings={settings} servers={servers} {...compute} />
           ) : null}
-        </Outlined>
+        </SubjectRead>
       ) : null}
     </>
   );
@@ -679,23 +673,26 @@ function shownOf(
 
 /** Unmounted once a read or a save says that admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
-  const address = useSubjectAddress();
+  const leads = useWanted();
+  const address = useSubjectAddress(leads.arrived);
   const { subject: current, go, follow } = address;
   const search = useSearch(current, address.visits, go);
   const { servers, pool, unread, readAgain } = useServerChoices(showsPool(current, search));
   const { unsaved, denied } = useDenied(onDenied);
   const settings = useConfiguration({
     servers,
+    leads,
     onDenied: denied,
     onSubject: ({ key }) => {
       search.clear();
       if (key !== subjectAt(window.location.pathname)) go(subjectHref(key));
     },
   });
-  useLoadWhen(true, ComputeGroups);
   useAddressedSetting(address, settings);
   const heading = useHeadingFocus(address, search.searching);
   const { configuration, catalogue, editor, failed } = settings;
+  const revision = configuration?.documents.compute?.revision;
+  const setup = useServerSetup(current === 'servers', revision, denied);
   unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
   useEffect(() => provideValuesOnScreen(editor.valueOf), [editor.valueOf]);
@@ -756,6 +753,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                 servers={servers}
                 heading={heading}
                 pool={pool}
+                setup={setup}
                 unread={unread}
                 onChanged={() => {
                   readAgain();

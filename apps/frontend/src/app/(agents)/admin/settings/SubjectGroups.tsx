@@ -13,6 +13,7 @@ import { Section } from '@/components/ui/Section';
 import { isChanged, type SettingGroup, type Subject } from './catalogue';
 import { useRowHistory } from './rowHistory';
 import type { ConfigurationState } from './useConfiguration';
+import type { Leads } from './useWanted';
 
 /** 36px between two groups, and none over the first. */
 export const GROUP = 'mt-9 first:mt-0';
@@ -125,15 +126,6 @@ export function FoldedGroup({
   );
 }
 
-/** Tints the row of `control` for a moment: a switch shows no ring once a click has led to it. */
-function markFound(control: HTMLElement) {
-  const row = control.closest<HTMLElement>('[data-setting]');
-  row?.animate?.(
-    { backgroundColor: ['rgb(var(--accent) / 0.12)', 'rgb(var(--accent) / 0)'] },
-    { duration: 2000, easing: 'ease-in' },
-  );
-}
-
 /** The folded groups that are open, by their titles. */
 export function useUnfolded() {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -151,7 +143,7 @@ export function useUnfolded() {
 /** Brings the administrator to the row of the setting that is `wanted`, once it is drawn. */
 export function useReveal(
   subject: Pick<Subject, 'groups' | 'advanced'>,
-  { wanted, found }: Pick<ConfigurationState, 'wanted' | 'found'>,
+  { wanted, land }: Pick<Leads, 'wanted' | 'land'>,
   { unfolded, unfold }: ReturnType<typeof useUnfolded>,
 ) {
   useEffect(() => {
@@ -165,12 +157,8 @@ export function useReveal(
     }
     const control = document.getElementById(controlId(wanted));
     // Its row is drawn once what it depends on is.
-    if (!control) return;
-    control.focus();
-    control.scrollIntoView?.({ block: 'center' });
-    markFound(control);
-    found();
-  }, [wanted, found, subject, unfolded, unfold]);
+    if (control) land(control);
+  }, [wanted, land, subject, unfolded, unfold]);
 }
 
 /** What stands beside, over or among the rows of a group, and what its (i) opens, by its title. */

@@ -813,6 +813,18 @@ export async function heldAdministrator(
   };
 }
 
+/**
+ * Timers of three seconds or more never fire. A page stops waiting for a read that hangs after
+ * that long, and a slow machine may hold the last answer back for longer.
+ */
+export async function withoutLongTimers(page: Page) {
+  await page.addInitScript(() => {
+    const setTimer = window.setTimeout.bind(window);
+    window.setTimeout = ((run: TimerHandler, delay = 0, ...rest: unknown[]) =>
+      setTimer(run, delay >= 3_000 ? 2 ** 30 : delay, ...rest)) as typeof window.setTimeout;
+  });
+}
+
 export interface Shift {
   value: number;
   /** What the spec had last let happen. */

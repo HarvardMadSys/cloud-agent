@@ -32,6 +32,7 @@ import type { ConfigurationStore } from './configurationSave';
 import { domainsRefused } from './domainEntries';
 import { accountWith, keepsDefaults, poolField, unfitTogether } from './poolRules';
 import { setupConfiguration } from './setupReads';
+import type { Leads } from './useWanted';
 
 const POLL_MS = 30_000;
 /** Among how many of the newest saves of a document one is looked for whose answer was lost. */
@@ -199,20 +200,19 @@ function useConfigurationRead(
 }
 const noop = () => undefined;
 
-/** A setting that a link, a refusal or the bar leads to, until its row has the focus. */
-export type Wanted = Pick<SettingField, 'document' | 'key'>;
-
 /**
  * Every setting of the deployment in one editor, whichever subject is on screen. `onSubject` brings
  * the subject of a setting on screen.
  */
 export function useConfiguration({
   servers,
+  leads,
   onDenied,
   onSubject,
   recoveryToken,
 }: {
   servers: ServerChoices;
+  leads: Leads;
   onDenied: (cause: unknown) => void;
   onSubject: (subject: Subject) => void;
   /** For administrator setup, which has no session. */
@@ -242,13 +242,12 @@ export function useConfiguration({
     () => poolField(catalogue, servers, (field) => savedOf(field).value),
     [catalogue, servers, savedOf],
   );
-  const [wanted, setWanted] = useState<Wanted | null>(null);
-  const show = (field: SettingField) => {
+  const lead = (field: SettingField) => {
     const holds = (one: Subject) => fieldsOf(one).some((other) => idOf(other) === idOf(field));
     const subject = catalogue.subjects.find(holds);
     if (!subject) return;
     onSubject(subject);
-    setWanted(field);
+    leads.want(field);
   };
   const editor = useValueEditor({
     fields: catalogue.fields,
@@ -268,7 +267,10 @@ export function useConfiguration({
         secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)),
       ...unfitTogether(changes, catalogue, valueOf),
     }),
-    onShow: show,
+    onShow: (field) => {
+      leads.arrived();
+      lead(field);
+    },
   });
   useLoadWhen(editor.unsaved.length > 0, SAVING);
 
@@ -280,16 +282,16 @@ export function useConfiguration({
     const named = catalogue.fields.filter((one) => one.key === key);
     const title = catalogue.subjects.find((one) => one.key === subject)?.title;
     const field = named.find(({ path }) => path[0] === title) ?? named[0];
-    if (field) show(governorOf(catalogue, field, editor.valueOf) ?? field);
+    if (field) lead(governorOf(catalogue, field, editor.valueOf) ?? field);
   };
-  const found = useCallback(() => setWanted(null), []);
 
   const applying = new Map(editor.fields.map((field) => [idOf(field), field]));
   /** The setting to show for `field`: itself while it applies, else what to change first. */
   const insteadOf = (field: SettingField) =>
     applying.get(idOf(field)) ?? governorOf(catalogue, field, editor.valueOf);
 
-  return { ...read, catalogue, savedOf, editor, insteadOf, reveal, wanted, found };
+  const { wanted, land } = leads;
+  return { ...read, catalogue, savedOf, editor, insteadOf, reveal, wanted, land };
 }
 
 export type ConfigurationState = ReturnType<typeof useConfiguration>;
