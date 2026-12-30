@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from cloud_agent import settings
 from cloud_agent.storage._sql.archive_document import ArchiveDocument
+from cloud_agent.storage._sql.autoscaling_document import AutoscalingDocument
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.compute_document import ComputeDocument
 from cloud_agent.storage._sql.configuration import Document, Record, read_records
@@ -216,7 +217,8 @@ class ServersDocument(Document):
         # A choice of the server for new sandboxes alone is filed under that server.
         chosen = await conn.fetch(
             """
-            SELECT details::text AS details, COALESCE(actor_label, actor_id) AS by, created_at AS at
+            SELECT action, details::text AS details, COALESCE(actor_label, actor_id) AS by,
+                   created_at AS at
             FROM agent_admin_audit_log
             WHERE target_type = 'host' AND action = $1
             ORDER BY id DESC LIMIT $2
@@ -224,7 +226,7 @@ class ServersDocument(Document):
             self.actions[1],
             self.revision - after,
         )
-        records += [record for record in read_records(chosen) if record.revision > after]
+        records += [record for record in read_records(chosen, {}) if record.revision > after]
         return sorted(records, key=lambda record: record.revision, reverse=True)
 
 
@@ -320,4 +322,5 @@ DOCUMENTS: dict[DocumentName, type[Document]] = {
     "server": ServerDocument,
     "sandbox-archive": ArchiveDocument,
     "compute": ComputeDocument,
+    "autoscaling": AutoscalingDocument,
 }

@@ -237,23 +237,29 @@ describe('All settings', () => {
     expect(within(cpu).getByRole('link')).toHaveAttribute('href', '/admin/servers/runner-a');
   });
 
-  it('tells a change of a setting that has a form of its own, and does not find it twice', async () => {
-    const server = settingsServer({ 'compute/cloudlab.project': { value: 'old-lab' } });
-    const changes = { 'cloudlab.project': 'new-lab' };
-    server.save({ documents: [{ document: 'compute', reviewed_revision: 0, changes }] });
-    await open('/admin/settings', server);
-    const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
-    const change = await recent.findByRole('listitem');
-    expect(change).toHaveTextContent('Project Servers');
-    expect(change).toHaveTextContent('old-lab→ to new-lab');
-    expect(recent.getByRole('link', { name: 'Project Servers' })).toHaveAttribute(
-      'href',
-      '/admin/settings/servers#cloudlab.project',
-    );
-    expect(subject('Servers')).not.toHaveTextContent('changed');
-    type('cloudlab.project');
-    expect(document.querySelector('[data-setting^="compute/"]')).toBeNull();
-  });
+  it.each([
+    ['compute', 'Servers', 'servers'],
+    ['autoscaling', 'Auto-scaling', 'auto-scaling'],
+  ] as const)(
+    'tells a change of %s, and finds nothing of its form twice',
+    async (stored, page, address) => {
+      const server = settingsServer({ [`${stored}/cloudlab.project`]: { value: 'old-lab' } });
+      const changes = { 'cloudlab.project': 'new-lab' };
+      server.save({ documents: [{ document: stored, reviewed_revision: 0, changes }] });
+      await open('/admin/settings', server);
+      const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
+      const change = await recent.findByRole('listitem');
+      expect(change).toHaveTextContent(`Project ${page}`);
+      expect(change).toHaveTextContent('old-lab→ to new-lab');
+      expect(recent.getByRole('link', { name: `Project ${page}` })).toHaveAttribute(
+        'href',
+        `/admin/settings/${address}#cloudlab.project`,
+      );
+      expect(subject(page)).not.toHaveTextContent('changed');
+      type('cloudlab.project');
+      expect(document.querySelector(`[data-setting^="${stored}/"]`)).toBeNull();
+    },
+  );
 
   it('lists what is left to set up under what waits for it, each setting once', async () => {
     withSetup();

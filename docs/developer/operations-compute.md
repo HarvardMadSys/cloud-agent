@@ -784,11 +784,12 @@ read the control plane's log, where each look that fails is a `compute_autoscale
   if the records show that the server never took work. After three in a row it adds no more,
   though it still releases idle servers; **Auto-scaling** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
-  node types and the profile at the provider, then save a change to the pool's
-  settings, or turn auto-scaling off and on. To look into a server that does not
-  boot or register, add one with the same settings under **Add server**: that one
-  is kept. A server that becomes ready starts the count again. One that got no
-  node, usually because none was free, does not count, and the pool goes on trying.
+  node types and the profile at the provider, then let the pool try again: call
+  `POST /admin/agent/compute-autoscaling/retry` or save a change to its settings.
+  To look into a server that does not boot or register, add one with the same
+  settings under **Add server**: that one is kept. A server that becomes ready
+  starts the count again. One that got no node, usually because none was free,
+  does not count, and the pool goes on trying.
 - **A server for which CloudLab places no node.** With a list of preferred node
   types its acquisition does not fail. It tries the next type, and each type again
   an hour later, with no end. **Auto-scaling** stays at **Adding a server**, and

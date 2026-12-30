@@ -3,7 +3,8 @@
 The pool releases a server that fails, does not boot or never registers its host keys, and adds
 another. If the cause is the account, the node type or the disk image, the next one fails too,
 and the pool would rent servers without end. After ``MAX_FAILED_SERVERS`` in a row it adds no
-more until an administrator saves its settings. It still releases idle servers.
+more until an administrator lets it try again or saves its settings. It still releases idle
+servers.
 
 A server that fails counts from when its release begins, because its provider may not confirm
 the release for hours.

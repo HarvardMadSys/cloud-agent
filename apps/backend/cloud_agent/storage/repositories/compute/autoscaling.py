@@ -10,14 +10,18 @@ from pydantic import ValidationError
 
 from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
+from cloud_agent.domain.compute_forms import flattened_pool
 from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy, RenewalPolicy
+from cloud_agent.domain.configuration import Edit, PoolMoved, PreparedPool, SettingsRefused
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
+from cloud_agent.storage._sql.autoscaling_document import START_ANEW_SQL, ResavedPolicy
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
+from cloud_agent.storage._sql.configuration import save_documents
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
@@ -27,6 +31,16 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 logger = logging.getLogger(__name__)
+
+#: What the policy's own route answers for each refusal of a save.
+_CONFLICTS: dict[str, ConflictCode] = {
+    "connection_unverified": ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED,
+    "placement_pinned": ConflictCode.AUTOSCALING_PLACEMENT_PINNED,
+    "provider_in_use": ConflictCode.AUTOSCALING_PROVIDER_IN_USE,
+    "setup_in_use": ConflictCode.AUTOSCALING_PROFILE_IN_USE,
+    "setup_unavailable": ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE,
+    "setup_removed": ConflictCode.DEPLOYMENT_PROFILE_REMOVED,
+}
 
 #: Who the audit trail names for the turns at once that autoscaling sets.
 _AUTOSCALING_ACTOR = "service:cloudlab-autoscaling"
@@ -452,19 +466,6 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
 
-    @staticmethod
-    async def _require_provider_switchable(
-        conn: Any, current: dict[str, Any], provider: str
-    ) -> None:
-        """Members keep their own provider, so the pool switches only once it is empty."""
-        if provider != current.get("provider_id", "cloudlab") and await conn.fetchval(
-            """SELECT 1 FROM agent_cloudlab_autoscaling_members m
-               JOIN agent_compute_allocations a ON a.id=m.allocation_id
-               WHERE m.state<>'released'
-                 AND a.observed_state NOT IN ('terminated','absent') LIMIT 1"""
-        ):
-            raise StorageConflict(ConflictCode.AUTOSCALING_PROVIDER_IN_USE)
-
     @override
     async def update_cloudlab_autoscaling(
         self,
@@ -475,160 +476,45 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
         actor_id: str,
         admin_ip: str,
     ) -> dict[str, Any]:
-        selected = list(policy["deployment_profiles"])
+        unset = CloudLabAutoscalingPolicy().model_dump(mode="json")
+        pool = PreparedPool(expected_revision, {**unset, **policy}, profile_snapshots)
+        changes = flattened_pool(policy)
+        edit = Edit("autoscaling", changes, reviewed_revision=expected_revision, pool=pool)
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn, exclusive=True)
-            current = await conn.fetchrow(
-                "SELECT * FROM agent_cloudlab_autoscaling_policy WHERE id FOR UPDATE"
+            try:
+                await save_documents(
+                    conn, [ResavedPolicy(edit)], actor_id=actor_id, admin_ip=admin_ip
+                )
+            except PoolMoved:
+                raise StorageConflict(ConflictCode.REVISION_CONFLICT) from None
+            except SettingsRefused as exc:
+                raise StorageConflict(_CONFLICTS[exc.refusals[0].reason]) from exc
+            return await self._cloudlab_autoscaling_snapshot(conn)
+
+    @override
+    async def retry_autoscaling(self, *, actor_id: str, admin_ip: str) -> dict[str, Any]:
+        async with self._pool.acquire() as conn, conn.transaction():
+            enabled = await conn.fetchval(
+                "SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id FOR SHARE"
             )
-            runtime = await conn.fetchrow(
-                "SELECT generation FROM agent_cloudlab_autoscaling_runtime WHERE id FOR UPDATE"
-            )
-            if current is None or runtime is None:
-                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
-            current = _row(current)
-            if current["revision"] != expected_revision:
-                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-            pause_existing = bool(
-                current["enabled"]
-                and not policy["enabled"]
-                and all(
-                    current.get(key) == value for key, value in policy.items() if key != "enabled"
+            if not enabled:
+                raise StorageConflict(ConflictCode.AUTOSCALING_DISABLED)
+            decision = load_json(
+                await conn.fetchval(
+                    "SELECT last_decision FROM agent_cloudlab_autoscaling_runtime "
+                    "WHERE id FOR UPDATE"
                 )
             )
-            if not pause_existing and set(profile_snapshots) != set(selected):
-                raise StorageConflict(ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE)
-            if policy["enabled"] and await conn.fetchval(
-                "SELECT active_host FROM agent_runner_policy WHERE id"
-            ):
-                raise StorageConflict(ConflictCode.AUTOSCALING_PLACEMENT_PINNED)
-            provider = policy.get("provider_id", "cloudlab")
-            await self._require_provider_switchable(conn, current, provider)
-            if not pause_existing:
-                await self._require_verified_connections(
-                    conn,
-                    (policy.get("connection_id"), provider),
-                    allow_missing=True,
-                )
-            if not pause_existing and (policy["enabled"] or policy.get("connection_id")):
-                # Autoscaled servers sign in with the one SSH key every server does, read
-                # under the policy lock a change to it takes.
-                await self._require_verified_connections(
-                    conn,
-                    (
-                        await conn.fetchval(
-                            """SELECT compute_defaults ->> 'ssh_connection_id'
-                               FROM agent_runner_policy WHERE id"""
-                        ),
-                        "existing_ssh",
-                    ),
-                )
-            for profile_id in () if pause_existing else selected:
-                manual_owner = await conn.fetchval(
-                    """SELECT a.id FROM agent_compute_allocations a
-                       LEFT JOIN agent_cloudlab_autoscaling_members m
-                         ON m.allocation_id=a.id
-                       WHERE a.deployment_profile->>'id'=$1
-                         AND a.observed_state NOT IN ('terminated','absent')
-                         AND m.allocation_id IS NULL LIMIT 1""",
-                    profile_id,
-                )
-                if manual_owner:
-                    raise StorageConflict(ConflictCode.AUTOSCALING_PROFILE_IN_USE)
-                await self._require_stored_profile(conn, profile_snapshots[profile_id])
-                reservation = await conn.fetchrow(
-                    """SELECT allocation_id
-                       FROM agent_cloudlab_autoscaling_profile_reservations
-                       WHERE deployment_profile=$1 FOR UPDATE""",
-                    profile_id,
-                )
-                if reservation is None:
-                    await conn.execute(
-                        """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
-                           (deployment_profile,profile_snapshot)
-                           VALUES ($1,$2::jsonb)""",
-                        profile_id,
-                        _json(profile_snapshots[profile_id]),
-                    )
-                elif reservation["allocation_id"] is None:
-                    await conn.execute(
-                        """UPDATE agent_cloudlab_autoscaling_profile_reservations
-                           SET profile_snapshot=$2::jsonb,updated_at=NOW()
-                           WHERE deployment_profile=$1""",
-                        profile_id,
-                        _json(profile_snapshots[profile_id]),
-                    )
-            await conn.execute(
-                """DELETE FROM agent_cloudlab_autoscaling_profile_reservations
-                   WHERE allocation_id IS NULL
-                     AND NOT (deployment_profile=ANY($1::text[]))""",
-                selected,
-            )
-            updated = await conn.fetchrow(
-                """UPDATE agent_cloudlab_autoscaling_policy SET
-                   enabled=$2,min_hosts=$3,max_hosts=$4,connection_id=$5,
-                   configuration=$6::jsonb,
-                   deployment_profiles=$7::text[],sandbox_storage_path=$8,
-                   renewal_policy=$9::jsonb,
-                   scale_up_sustain_seconds=$10,scale_down_idle_seconds=$11,
-                   cooldown_seconds=$12,scale_down_enabled=$13,
-                   revision=revision+1,updated_by=$14,updated_at=NOW(),
-                   provider_id=$15
-                   WHERE id AND revision=$1 RETURNING *""",
-                expected_revision,
-                policy["enabled"],
-                policy["min_hosts"],
-                policy["max_hosts"],
-                policy.get("connection_id"),
-                _json(policy.get("configuration", {})),
-                selected,
-                policy.get("sandbox_storage_path"),
-                _json(policy.get("renewal_policy", {})),
-                policy["scale_up_sustain_seconds"],
-                policy["scale_down_idle_seconds"],
-                policy["cooldown_seconds"],
-                policy["scale_down_enabled"],
-                actor_id,
-                provider,
-            )
-            if updated is None:
-                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+            failures = (decision or {}).get("failed_servers") or {}
+            if not failures.get("count") and not failures.get("failed_at"):
+                raise StorageConflict(ConflictCode.AUTOSCALING_NOTHING_TO_RETRY)
+            await conn.execute(START_ANEW_SQL)
             await insert_audit_row(
                 conn,
-                action="agent.compute.cloudlab_autoscaling.set",
+                action="agent.compute.autoscaling.retry",
                 actor_id=actor_id,
                 admin_ip=admin_ip,
-                details={
-                    "revision": updated["revision"],
-                    "changes": audited_changes(
-                        {key: current[key] for key in CloudLabAutoscalingPolicy.model_fields},
-                        policy,
-                        unset=CloudLabAutoscalingPolicy().model_dump(mode="json"),
-                        # Free-form parameters of the provider's template can hold a credential.
-                        secrets={"configuration.bindings"},
-                    ),
-                },
-            )
-            renewal_policy = _json(policy.get("renewal_policy", {}))
-            await conn.execute(
-                """UPDATE agent_compute_allocations a
-                   SET policy=$1::jsonb,revision=a.revision+1,updated_at=NOW()
-                   FROM agent_cloudlab_autoscaling_members m
-                   WHERE m.allocation_id=a.id
-                     AND m.state<>'released'
-                     AND a.observed_state NOT IN ('terminated','absent')
-                     AND a.policy IS DISTINCT FROM $1::jsonb""",
-                renewal_policy,
-            )
-            await conn.execute(
-                """UPDATE agent_cloudlab_autoscaling_runtime
-                   SET generation=generation+1,pressure_since=NULL,idle_since=NULL,
-                       cooldown_until=NULL,blocker_code=NULL,blocker_message=NULL,
-                       last_decision=CASE WHEN last_decision ? 'failed_servers'
-                           THEN jsonb_set(last_decision,'{failed_servers,count}','0')
-                               #- '{failed_servers,failed_at}' #- '{failed_servers,unplaced}'
-                           ELSE last_decision END,
-                       updated_at=NOW() WHERE id"""
+                details={"failed_servers": failures.get("count") or 0},
             )
             return await self._cloudlab_autoscaling_snapshot(conn)
 

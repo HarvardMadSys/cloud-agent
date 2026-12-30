@@ -91,7 +91,7 @@ const valueIn = (definitions: Definitions, { document, key }: ValueRef, value: u
 };
 
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
-  const { document, value, revision, by, at, destinations } = changed;
+  const { value, revision, by, at, destinations } = changed;
   const place = placeOf(changed);
   return {
     ...place,
@@ -99,10 +99,11 @@ function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict
     revision,
     by: by ?? undefined,
     at: at ?? undefined,
-    destinations: destinations?.map(({ key, value: now, ...who }) => ({
-      key,
-      value: valueIn(definitions, { document, key }, now),
-      ...who,
+    destinations: destinations?.map((one) => ({
+      key: one.key,
+      value: valueIn(definitions, one, one.value),
+      by: one.by,
+      at: one.at,
     })),
   };
 }

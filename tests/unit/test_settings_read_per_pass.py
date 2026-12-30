@@ -61,7 +61,7 @@ async def test_every_look_at_the_queue_reads_the_cap_on_running_turns(monkeypatc
         pool_usage=Mock(),
     )
     reader = operational_health.QueueStatusReader(ttl_seconds=0)
-    metrics = turns.DeploymentMetrics(store, CollectorRegistry())
+    metrics = turns.DeploymentMetrics(partial_storage(metrics=store), CollectorRegistry())
     for cap, exist in ((0, False), (2, True)):
         saved["turns.max_running_per_user"] = cap
         saved["turns.max_queued_per_user"] = cap + 5

@@ -78,6 +78,7 @@ const FIXED: Record<string, string> = {
   'agent.compute.allocation.import': 'Requested importing an existing server',
   'agent.compute.allocation.extend': 'Requested a lease extension',
   'agent.compute.allocation.retire': 'Requested releasing a server',
+  'agent.compute.autoscaling.retry': 'Let auto-scaling try again after failed servers',
   'agent.compute.operation.retry': 'Requested a retry of a server operation',
   'agent.compute.operation.cancel': 'Requested cancelling a server operation',
   'agent.compute.operation.resolve': 'Requested resolving a server operation by hand',

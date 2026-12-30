@@ -330,6 +330,20 @@ async def set_cloudlab_autoscaling(
     )
 
 
+@router.post("/compute-autoscaling/retry")
+async def retry_autoscaling(
+    request: Request,
+    actor: str = Depends(verify_admin_access),
+    commands: ComputeCommands = Depends(get_compute_commands),
+) -> dict[str, Any]:
+    """Let the pool add servers again after it stopped, or waits, because servers failed.
+
+    409 ``autoscaling_nothing_to_retry`` when none did, and ``autoscaling_disabled`` when the pool is
+    off.
+    """
+    return await commands.retry_autoscaling(actor_id=actor, admin_ip=get_client_ip(request))
+
+
 @router.get("/compute-connections", **_answers(ComputeConnectionList))
 async def connections(
     request: Request,
