@@ -23,7 +23,6 @@ from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.ports.pending_messages import PendingMessageRepository
-from cloud_agent.ports.settings import SettingsRepository
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 
 __all__ = [
@@ -39,6 +38,5 @@ __all__ = [
     "HostPoolRepository",
     "LocalAccountRepository",
     "PendingMessageRepository",
-    "SettingsRepository",
     "SubscriptionLoginRepository",
 ]

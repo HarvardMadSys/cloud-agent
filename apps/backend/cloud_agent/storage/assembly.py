@@ -100,7 +100,6 @@ if TYPE_CHECKING:
         HostPoolRepository,
         LocalAccountRepository,
         PendingMessageRepository,
-        SettingsRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -186,7 +185,7 @@ class Storage:
 
     def _configuration(self, pool: asyncpg.Pool) -> None:
         """What administrators configure: the application settings, and the save of everything."""
-        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
+        self.settings = PostgresSettingsRepository(pool)
         self.configuration = PostgresConfigurationRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:

@@ -59,7 +59,6 @@ PORTS_TO_FOLD = {
     "local_accounts",
     "metrics",
     "pending_messages",
-    "settings",
     "subscription_logins",
 }
 

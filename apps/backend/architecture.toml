@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 8
+max_exceptions = 7
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
@@ -51,8 +51,6 @@ foundation = [
     "settings -> settings_pages.tab_categories",
     # Step 1, definitions of loops: `settings` runs its own refresh loop, which records each pass.
     "settings -> domain.loop_passes",
-    # Step 4, ports: the registry declares the small Protocol it needs from storage.
-    "settings -> ports.settings (types)",
 ]
 
 # Only `outbound` builds an HTTP client or opens a connection to an outside address, so that who names
