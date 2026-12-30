@@ -58,6 +58,7 @@ def _session(name: str = LOCAL_SESSION_COOKIE) -> dict[str, str]:
         ("POST", "cross-site"),
         ("POST", "same-site"),
         ("PUT", "cross-site"),
+        ("PATCH", "cross-site"),
         ("DELETE", "cross-site"),
     ],
 )
