@@ -185,6 +185,28 @@ it('offers each of two archives its own Undo, the next row’s menu working at o
   expect(api.restore.mock.calls).toEqual([['a'], ['b']]);
 });
 
+it('holds each of two rows until its own archive is answered, and names the one that failed', async () => {
+  const first = held<void>();
+  const second = held<void>();
+  api.archive.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  const more = (title: string) => screen.getByRole('button', { name: `More actions for ${title}` });
+  chooseRowAction('Task a', 'Archive task');
+  chooseRowAction('Task b', 'Archive task');
+  expect(more('Task a')).toHaveAttribute('aria-disabled', 'true');
+  expect(more('Task b')).toHaveAttribute('aria-disabled', 'true');
+
+  await first.refuse(new Error('refused'));
+  expectReady(more('Task a'));
+  expect(more('Task b')).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('alert')).toHaveTextContent('refusedTask a');
+
+  await second.answer();
+  expect(screen.queryByRole('link', { name: 'Task b' })).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('refusedTask a');
+});
+
 it('takes its toast with it when another account signs in', async () => {
   const view = render(page);
   await screen.findByRole('link', { name: 'Task a' });

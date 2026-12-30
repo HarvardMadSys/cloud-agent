@@ -50,12 +50,18 @@ function accountToasts() {
   };
 }
 
+/** Why an archive or a pin failed, and the title of its task. */
+interface ActionError {
+  message: Message;
+  subject?: string;
+}
+
 export function useConversationActionState(userId: string | undefined) {
   const t = useT();
   const { toasts } = useMemo(() => ({ userId, toasts: accountToasts() }), [userId]);
   useEffect(() => toasts.attend(), [toasts]);
-  const [archiving, setArchiving] = useState<string | null>(null);
-  const [pinning, setPinning] = useState<string | null>(null);
+  // A row's key is there once for each archive or pin of it that is not answered yet.
+  const [busyRows, setBusyRows] = useState<readonly string[]>([]);
   const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
   const deletion = useAction((cause) => {
     const code = cause instanceof APIError ? cause.code : undefined;
@@ -66,12 +72,14 @@ export function useConversationActionState(userId: string | undefined) {
         : undefined;
     return reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed'));
   });
-  const [actionError, setActionError] = useState<Message | null>(null);
+  const [actionError, setActionError] = useState<ActionError | null>(null);
   return {
-    archiving,
-    setArchiving,
-    pinning,
-    setPinning,
+    busyRows,
+    /** Holds the row until the returned function is called. */
+    markBusy(key: string): () => void {
+      setBusyRows((rows) => [...rows, key]);
+      return () => setBusyRows((rows) => rows.toSpliced(rows.indexOf(key), 1));
+    },
     pendingDelete,
     setPendingDelete,
     deletion,
@@ -132,8 +140,7 @@ export function usePageActions({
 /** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
 export function conversationActions(
   {
-    setArchiving,
-    setPinning,
+    markBusy,
     setPendingDelete,
     deletion,
     setActionError,
@@ -203,7 +210,7 @@ export function conversationActions(
   async function archiveConversation(key: string, jobId: string, subject: string) {
     const keyboard = usedKeyboard();
     const returnFocus = focusRowBeside();
-    setArchiving(key);
+    const answered = markBusy(key);
     setActionError(null);
     try {
       await archiveAgentJob(jobId);
@@ -224,13 +231,13 @@ export function conversationActions(
         returnFocus,
       });
     } catch (cause) {
-      const failed = failure(cause, 'sidebar.archiveFailed');
-      if (listShown) setActionError(failed);
+      const message = failure(cause, 'sidebar.archiveFailed');
+      if (listShown) setActionError({ message, subject });
       else
         showToast({
           id: `archived:${key}`,
           kind: 'error',
-          message: say(t, failed),
+          message: say(t, message),
           subject,
           action: {
             label: t('sidebar.retry'),
@@ -238,7 +245,7 @@ export function conversationActions(
           },
         });
     } finally {
-      setArchiving(null);
+      answered();
     }
   }
   function requestDelete(row: SidebarConversation) {
@@ -255,16 +262,19 @@ export function conversationActions(
       if (activeKey === key) router.replace('/');
     });
   async function setConversationPinned(key: string, jobId: string, pinned: boolean) {
-    setPinning(key);
+    const answered = markBusy(key);
     setActionError(null);
     // Read before the request: its answer is announced to the sidebar, which
     // forgets the row it knew until the lists are read again. Without the row
     // each list would move it when its own read came back, the project first
     // and the pinned rows later, in place of both at once.
-    const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
+    const previous =
+      knownRows.get(key) ??
+      search.rows.find((row) => row.key === key) ??
+      (current?.key === key ? current : undefined);
     try {
       const result = await (pinned ? pinAgentJob(jobId) : unpinAgentJob(jobId));
-      if (previous?.key === key) {
+      if (previous) {
         const row = {
           ...previous,
           job: {
@@ -280,9 +290,10 @@ export function conversationActions(
       reload();
       reloadProjects();
     } catch (cause) {
-      setActionError(failure(cause, 'sidebar.pinFailed'));
+      const message = failure(cause, 'sidebar.pinFailed');
+      setActionError({ message, subject: previous?.job.title });
     } finally {
-      setPinning(null);
+      answered();
     }
   }
   return { archiveConversation, requestDelete, confirmDelete, setConversationPinned };

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
+import { expectReady, held } from '@/test/heldRequest';
 import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
 
 const api = vi.hoisted(() => ({
@@ -247,6 +248,31 @@ describe('standalone pinned section', () => {
         screen.getByRole('link', { name: 'Pinned quiet task' }),
       ),
     );
+  });
+
+  it('holds each of two rows until its own pin is answered, and names the one that failed', async () => {
+    rows.push(conversation('Another task', 'owner/recent', false));
+    const [first, second] = [held<unknown>(), held<unknown>()];
+    api.pin.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<AgentsSidebar />);
+    await screen.findByRole('link', { name: /Regular task/ });
+    const more = (title: string) =>
+      screen.getByRole('button', { name: `More actions for ${title}` });
+    chooseRowAction('Regular task', 'Pin task');
+    chooseRowAction('Another task', 'Pin task');
+    expect(more('Regular task')).toHaveAttribute('aria-disabled', 'true');
+    expect(more('Another task')).toHaveAttribute('aria-disabled', 'true');
+
+    await first.refuse(new Error('refused'));
+    expectReady(more('Regular task'));
+    expect(more('Another task')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('refusedRegular task');
+
+    const pinned_at = '2026-09-10T12:00:00Z';
+    rows.at(-1)!.job.pinned_at = pinned_at;
+    await second.answer({ pinned_at });
+    await waitFor(pinned('Another task'));
+    expectReady(more('Another task'));
   });
 
   it('moves the Projects heading with the projects when the pins come and go', async () => {

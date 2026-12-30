@@ -83,8 +83,7 @@ describe('conversation status in sidebar rows', () => {
         activeKey={activeKey}
         isUnread={() => isUnread}
         onRead={vi.fn()}
-        archiving={null}
-        pinning={null}
+        busyRows={[]}
         deleting={null}
         onArchive={vi.fn()}
         onSetPinned={vi.fn()}
@@ -182,8 +181,7 @@ describe('conversation status in sidebar rows', () => {
           activeKey={null}
           isUnread={() => false}
           onRead={vi.fn()}
-          archiving={null}
-          pinning={null}
+          busyRows={[]}
           deleting={null}
           onArchive={vi.fn()}
           onSetPinned={vi.fn()}
@@ -214,8 +212,7 @@ describe('conversation status in sidebar rows', () => {
             activeKey={null}
             isUnread={() => false}
             onRead={vi.fn()}
-            archiving={null}
-            pinning={null}
+            busyRows={[]}
             deleting={null}
             onArchive={vi.fn()}
             onSetPinned={vi.fn()}
@@ -249,8 +246,7 @@ describe('conversation status in sidebar rows', () => {
         activeKey={null}
         isUnread={() => false}
         onRead={vi.fn()}
-        archiving={null}
-        pinning={null}
+        busyRows={[]}
         deleting={null}
         onArchive={vi.fn()}
         onSetPinned={vi.fn()}
@@ -271,8 +267,7 @@ describe('where a row keeps its marks', () => {
     activeKey: null,
     isUnread: () => false,
     onRead: vi.fn(),
-    archiving: null,
-    pinning: null,
+    busyRows: [],
     deleting: null,
     onArchive: vi.fn(),
     onSetPinned: vi.fn(),
@@ -342,8 +337,7 @@ describe('sessions waiting for human review', () => {
       activeKey: row.key,
       isUnread: () => true,
       onRead,
-      archiving: null,
-      pinning: null,
+      busyRows: [],
       deleting: null,
       onArchive: vi.fn(),
       onSetPinned: vi.fn(),
@@ -383,8 +377,7 @@ describe('conversation links', () => {
     activeKey: null,
     isUnread: () => false,
     onRead: vi.fn(),
-    archiving: null,
-    pinning: null,
+    busyRows: [],
     deleting: null,
     onArchive: vi.fn(),
     onSetPinned: vi.fn(),
@@ -414,8 +407,7 @@ describe('row actions at rest', () => {
     activeKey: null,
     isUnread: () => false,
     onRead: vi.fn(),
-    archiving: null,
-    pinning: null,
+    busyRows: [],
     deleting: null,
     onArchive: vi.fn(),
     onSetPinned: vi.fn(),
@@ -508,8 +500,7 @@ describe('row actions at rest', () => {
   });
 
   it.each([
-    ['its pin is in flight', { pinning: row.key }],
-    ['its archive is in flight', { archiving: row.key }],
+    ['its pin or archive is in flight', { busyRows: ['another-row', row.key] }],
     ['its delete is being confirmed', { deleting: row.key }],
   ])('disables Pin and Archive, hidden at rest, while %s', (_when, busy) => {
     const onSetPinned = vi.fn();
@@ -526,9 +517,7 @@ describe('row actions at rest', () => {
   });
 
   it('leaves Pin and Archive enabled while another row is busy, and disables an archived row’s Archive', () => {
-    const { rerender } = render(
-      <TaskRow row={row} {...actions} pinning="another-row" archiving="another-row" />,
-    );
+    const { rerender } = render(<TaskRow row={row} {...actions} busyRows={['another-row']} />);
     expect(quick('Pin task')).toBeEnabled();
     expect(quick('Archive task')).toBeEnabled();
     rerender(<TaskRow row={{ ...row, archived: true }} {...actions} />);
@@ -547,7 +536,7 @@ describe('row actions at rest', () => {
   });
 
   it('keeps a busy row’s More hidden at rest', () => {
-    render(<TaskRow row={row} {...actions} pinning={row.key} />);
+    render(<TaskRow row={row} {...actions} busyRows={[row.key]} />);
     expect(more()).toHaveAttribute('aria-disabled', 'true');
     expect(more()).toHaveClass('opacity-0', 'group-hover:aria-disabled:opacity-60');
     expect(shownAtRestWhenDisabled(more())).toEqual([]);
@@ -567,8 +556,7 @@ describe('a row’s title and time under its buttons', () => {
     activeKey: null,
     isUnread: () => true,
     onRead: vi.fn(),
-    archiving: null,
-    pinning: null,
+    busyRows: [],
     deleting: null,
     onArchive: vi.fn(),
     onSetPinned: vi.fn(),
@@ -617,8 +605,7 @@ describe('permanent deletion from a row', () => {
     activeKey: null,
     isUnread: () => false,
     onRead: vi.fn(),
-    archiving: null,
-    pinning: null,
+    busyRows: [],
     deleting: null,
     onArchive: vi.fn(),
     onSetPinned: vi.fn(),
@@ -684,14 +671,12 @@ describe('permanent deletion from a row', () => {
     expect(content).toHaveClass('group-aria-busy:ui-pulse');
     expect(rowBox).toHaveClass('group');
     more().focus();
-    for (const busy of [{ archiving: row.key }, { pinning: row.key }]) {
-      rerender(<TaskRow row={row} {...actions} {...busy} />);
-      expectWaiting(more());
-      fireEvent.keyDown(more(), { key: 'ArrowDown' });
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-      expect(rowBox).toHaveAttribute('aria-busy', 'true');
-    }
-    rerender(<TaskRow row={row} {...actions} pinning="another-row" />);
+    rerender(<TaskRow row={row} {...actions} busyRows={[row.key]} />);
+    expectWaiting(more());
+    fireEvent.keyDown(more(), { key: 'ArrowDown' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(rowBox).toHaveAttribute('aria-busy', 'true');
+    rerender(<TaskRow row={row} {...actions} busyRows={['another-row']} />);
     expect(rowBox).toHaveAttribute('aria-busy', 'false');
   });
 });
