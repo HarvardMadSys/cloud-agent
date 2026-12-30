@@ -18,7 +18,7 @@ import { leaveFor } from '../agents/githubAccess';
 import { StatusText } from '@/components/ui/StatusText';
 import { AccountRow, OwnerForm, type FormProps, type RowProps } from './AccountRowParts';
 import { PhoneCodeFields } from './PhoneCodeFields';
-import { useProviderRefusal } from './ProviderSignIn';
+import { useProviderRefusal, useRefusal } from './ProviderSignIn';
 import { arrivedLinked, clearLinkedFlag, rememberProviderTrip } from './providerTrip';
 
 /** Adds a number, confirmed by the `bind` code sent to it. */
@@ -56,6 +56,8 @@ function PhoneForm({ account, options, onChanged, onDone, onCancel }: FormProps 
   );
 }
 
+const REMOVE_PHONE_REFUSALS = { sign_in_method_kept: 'security.signInMethodKept' } as const;
+
 function PhoneRemoveForm({ account, options, onChanged, onDone, onCancel }: FormProps & RowProps) {
   const t = useT();
   return (
@@ -65,6 +67,7 @@ function PhoneRemoveForm({ account, options, onChanged, onDone, onCancel }: Form
       purpose="remove_phone"
       submit={t('security.removePhoneName')}
       danger
+      describe={useRefusal(REMOVE_PHONE_REFUSALS, 'common.failed')}
       send={async (proof) => {
         await removePhone(proof);
         onDone(t('security.phoneRemoved'));

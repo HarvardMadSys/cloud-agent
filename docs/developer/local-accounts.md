@@ -450,7 +450,10 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
-  its phone. It ends the account's other sessions.
+  its phone. It ends the account's other sessions. A phone counts only while
+  phone sign-in is on. An account whose last review rejected or revoked it
+  cannot unlink (409 `sign_in_method_kept`), so its owner cannot start over with
+  a new account.
 - **A closed account** keeps its link, as it keeps its other identifiers, so
   Continue answers `account_deleted` until an administrator erases the account;
   erasing frees the provider account to make a new one. Someone who made a
@@ -464,8 +467,9 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 - **Linking a provider account that another account holds** is refused with the
   way out: `provider_identity_linked` (delete that account first),
   `provider_identity_in_use` (unlink it there first, after adding another way to
-  sign in where it has none) or
-  `provider_identity_out_of_use` (that account is closed or suspended, and an
+  sign in where it has none), `provider_identity_not_accepted` (that account was
+  rejected or revoked and keeps the link: apply again with it, or ask an
+  administrator) or `provider_identity_out_of_use` (that account is closed or suspended, and an
   administrator can restore or erase it).
 - **An account that signs in only with the provider** confirms its own changes
   (a first password, an email, a phone number, deletion) by having signed in
@@ -784,9 +788,9 @@ reset would not take away. Each code is bound to the change it confirms
 | Change | Rules |
 |---|---|
 | Password | Change it, or set a phone or provider account's first one. The Account page offers a first password only once the account has an email or login name to sign in with: from then on every change asks for the password, never for a phone code, and only an email can reset a forgotten one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
-| Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
-| Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it |
-| Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions |
+| Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof, and each request counts against the mail limits |
+| Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it. The provider link counts as a way in only while the deployment offers that provider. An account whose last review rejected or revoked it keeps its number (409 `sign_in_method_kept`) |
+| Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions; not after a rejection or revocation, as for the phone |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is closed, as an administrator closes one (below) |
 | Language | Kept with the account; the latest choice wins, including one made in this browser while signed out. One account's choice never moves to another account in the same browser |
 

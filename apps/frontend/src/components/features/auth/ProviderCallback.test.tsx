@@ -205,6 +205,7 @@ describe('what cannot be finished', () => {
     ['signup_disabled', 403, 'new accounts cannot be created'],
     ['provider_identity_linked', 409, 'already linked to another account here'],
     ['provider_identity_in_use', 409, 'unlink it there first'],
+    ['provider_identity_not_accepted', 409, 'turned down or withdrawn'],
     ['provider_identity_out_of_use', 409, 'closed or suspended'],
     ['provider_already_linked', 409, 'Unlink it on your Account page first'],
     ['account_changed', 409, 'changed while this was in progress'],

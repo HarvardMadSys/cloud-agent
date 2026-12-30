@@ -15,6 +15,7 @@ from cloud_agent.domain.accounts import (
     AccountRecord,
     IdentifierTaken,
     ProviderLinkTaken,
+    accepted_at_review,
     keeps_a_way_in,
     keeps_provider_link,
 )
@@ -530,6 +531,8 @@ class CredentialsMixin(LocalAccountRepository):
                 return "unavailable"
             if (current.phone if kind == "phone" else current.provider_key) is None:
                 return "not_bound" if kind == "phone" else "not_linked"
+            if not accepted_at_review(current):
+                return "not_accepted"
             if not keeps_a_way_in(current, without=kind):
                 return "last_method"
             await conn.execute(
