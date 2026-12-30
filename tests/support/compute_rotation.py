@@ -312,7 +312,7 @@ class FakeNodes:
         self.docker_stopped.add(target.display_name)
         if source.display_name in self.holding:
             self.holding.add(target.display_name)
-        return TransferResult(bytes_transferred=1024, seconds=1.5, streams=6)
+        return TransferResult(bytes_transferred=1024, seconds=1.5)
 
     async def containers_aside(self, node):
         return {}
