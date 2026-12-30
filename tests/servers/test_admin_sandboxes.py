@@ -606,15 +606,15 @@ async def test_detail_explains_unavailable_sandbox_manager_without_recording_an_
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    ("overrides", "explanation"),
     [
-        {"container_id": "container-replaced"},
-        {"generation": 2},
-        {"running": False},
+        ({"container_id": "container-replaced"}, "container changed"),
+        ({"generation": 2}, "container changed"),
+        ({"running": False}, "already stopped on its host"),
     ],
 )
 async def test_detail_rejects_sandbox_manager_census_for_a_different_or_inactive_container(
-    terminal_probe, overrides
+    terminal_probe, overrides, explanation
 ):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
     sandbox_manager.listing.return_value["sandboxes"][0].update(overrides)
@@ -623,7 +623,7 @@ async def test_detail_rejects_sandbox_manager_census_for_a_different_or_inactive
     assert response.status_code == 200
     body = response.json()
     assert body["sandbox"]["terminal_count"] is None
-    assert "container changed" in body["terminal_activity_error"]
+    assert explanation in body["terminal_activity_error"]
     queries.detail.assert_awaited_once_with("asbx_other")
     commands.record_terminal_observation.assert_not_awaited()
 

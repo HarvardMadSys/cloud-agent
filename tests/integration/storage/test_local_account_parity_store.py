@@ -1199,7 +1199,7 @@ async def _broadcast(storage: Storage, **fields) -> str:
 
 
 async def test_a_broadcast_reaches_exactly_its_verified_audience_once(storage):
-    from cloud_agent.application.account_broadcasts import send_due_broadcasts
+    from cloud_agent.application.accounts.account_broadcasts import send_due_broadcasts
 
     approved = await make_account(storage, "approved@example.edu", admission="approved")
     await make_account(storage, "waiting@example.edu", admission="pending")
@@ -1227,7 +1227,7 @@ async def test_a_broadcast_reaches_exactly_its_verified_audience_once(storage):
 async def test_a_scheduled_broadcast_waits_and_can_be_cancelled_only_while_waiting(storage):
     from datetime import UTC, datetime, timedelta
 
-    from cloud_agent.application.account_broadcasts import send_due_broadcasts
+    from cloud_agent.application.accounts.account_broadcasts import send_due_broadcasts
 
     await make_account(storage, "later@example.edu", admission="approved")
     accounts = storage.local_accounts
@@ -1248,7 +1248,7 @@ async def test_a_scheduled_broadcast_waits_and_can_be_cancelled_only_while_waiti
 
 
 async def test_concurrent_senders_claim_a_broadcast_once_and_a_stale_claim_resumes(storage, pool):
-    from cloud_agent.application.account_broadcasts import send_broadcast
+    from cloud_agent.application.accounts.account_broadcasts import send_broadcast
 
     for index in range(3):
         await make_account(storage, f"many{index}@example.edu", admission="approved")

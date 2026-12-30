@@ -28,7 +28,7 @@ from cloud_agent.accounts.directory import (
     LocalOwnerDirectory,
     OwnerDirectoryError,
 )
-from cloud_agent.application.job_admission import _admit_effort
+from cloud_agent.application.messages.job_admission import _admit_effort
 from cloud_agent.application.models.model_connections import model_connections_enabled
 from cloud_agent.bootstrap.identity import bind_identity_source
 from cloud_agent.domain.agent_access import AgentAccess

@@ -117,7 +117,11 @@ function KeysRow({
 /** Whether the setup of new servers is as the settings say. */
 function stateOf({ setups, status }: ServerSetup, unfinished: boolean): ReactNode {
   const ready = setups.filter((one) => one.ready).length;
-  const warning = (words: string) => <StatusText tone="warning">{words}</StatusText>;
+  const warning = (words: string) => (
+    <StatusText tone="warning" className="text-left">
+      {words}
+    </StatusText>
+  );
   if (unfinished) return warning('Not finished');
   if (!ready) return warning('Not prepared');
   return status.values_changed ? warning('Values changed since') : `${ready} prepared`;

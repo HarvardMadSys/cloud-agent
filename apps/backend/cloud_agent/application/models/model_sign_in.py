@@ -671,7 +671,7 @@ async def create_account(
 
     With ``link``, the provider also signs people in here: the account it makes becomes the
     owner's linked one, and an owner already linked to another is set up on that one, once
-    they allowed it (``application.model_account_link``).
+    they allowed it (``application.accounts.model_account_link``).
 
     The owner's setup claim comes first, so that two setups at once cannot each be issued
     a key: the provider keeps one per account, and the later would revoke the earlier. The

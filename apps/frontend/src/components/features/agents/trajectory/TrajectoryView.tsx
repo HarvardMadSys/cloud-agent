@@ -165,7 +165,7 @@ export function TrajectoryView({
     shown: drawn,
     reached: shown,
     listed: visibleSteps,
-    narrowed,
+    narrowing,
     selectedKey,
     live: live !== undefined && isLiveRunState(live.run),
     loading,
@@ -297,8 +297,13 @@ export function TrajectoryView({
 
   return (
     // Without `space-y-*`, here and around it: that rule has the browser work out the style of
-    // every row again when one is put among them.
-    <section ref={scroll.sectionRef} aria-label={t('trajectory.region')}>
+    // every row again when one is put among them. Without scroll anchoring: on a phone the
+    // browser would scroll as the overview opens, and take the rows that are read behind it.
+    <section
+      ref={scroll.sectionRef}
+      aria-label={t('trajectory.region')}
+      className="[overflow-anchor:none]"
+    >
       <div
         className="sticky top-0 z-10 space-y-1.5 pb-1.5"
         data-trajectory-header=""

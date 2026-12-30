@@ -46,11 +46,11 @@ from cloud_agent.accounts.directory import (
 )
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.application.models.model_connections import connection_residency_credential
-from cloud_agent.application.owner_termination import (
+from cloud_agent.application.accounts.owner_termination import (
     enforce_ended_access,
     terminate_owner_access,
 )
+from cloud_agent.application.models.model_connections import connection_residency_credential
 from cloud_agent.application.residency import close_due_residencies
 from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
 from cloud_agent.domain.execution import CANCELLED

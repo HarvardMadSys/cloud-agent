@@ -31,7 +31,7 @@ from tests.integration.servers.test_provider_sign_in_flow import (
 from tests.support.local_accounts import finish_termination, make_account
 from tests.support.services import use_services
 
-from cloud_agent.application.phone_accounts import normalize_phone
+from cloud_agent.application.accounts.phone_accounts import normalize_phone
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
